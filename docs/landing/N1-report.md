@@ -1,6 +1,6 @@
 # N1 reconciliation report
 
-Status: Chromium closeout at `3ff0fd3`, from pinned `4047e27439d7d2784a803a4a8ffcf64d98e7d1f6`, branch `harness/studio-landing`. Cases 8 and 14 PASS; cases 9 and 10 BLOCKED after two attempts at newly reached expanded-settings contrast. N1 is NOT COMPLETE. Current gates are in “Refreshed Final gate results (3ff0fd3)” below; older gate and stop records are historical. No snapshots updated. Assertion changes require the integration lead's cold review and visible changes require owner device acceptance.
+Status: latest implementation `5de0199`, from pinned `329f8ac1c7a7c716ee58c2da1520e02bd4e6517b`, branch `harness/studio-landing`. Cases 9/10 expanded panels now PASS and reach downstream table contrast failures. Firefox pending-transition engine diagnosis is recorded; all other full profiles and all five functional lists ran. N1 is NOT COMPLETE. Current gates are in “Final integrated gates (implementation 5de0199)” below; older results are historical. No snapshots updated. Cold review and owner device acceptance remain pending.
 
 ## Baseline failing tests
 
@@ -742,3 +742,129 @@ WebKit baseline functional list: 6 failed / 78 passed. All six fail inside `open
 | Exact Advanced settings text visible AND inner `details.isVisible()` false | Exact Advanced settings text visible AND its closest details `open` false | `/tmp/n1-final-functional-webkit.log`: six unchanged tests time out in workspace-actions.ts:113 with “element is outside of the viewport”; `/tmp/n1-helper-focused.log`: affected audio, marker, preset and instrument utility tests pass after explicit outer-state check. |
 
 The initial sweep conservatively capped full suites at 11 total failures. Firefox hit 11 instances of the diagnosed shared settle cause; other profiles had mixed causes, so their capped results are provisional. They are retained as failed evidence, not a completed full gate. Final uncapped runs follow below. Workflow functional runs retain exact `--reporter=github,list --global-timeout=900000 --max-failures=15` flags and all 22 spec paths from quality.yml.
+
+### Final integrated gates (implementation 5de0199)
+
+All commands use the assigned absolute worktree. Fresh check/build completed before browser serving; no concurrent build. Full suites use `npm run test:e2e:production -- --project=<profile>`; Firefox alone adds `--max-failures=11` for the explicitly diagnosed shared-cause stop. Other final full profiles are uncapped and completed. Functional list: all 22 workflow spec paths with `PLAYWRIGHT_PRODUCTION=1 npx playwright test ... --project=<profile> --reporter=github,list --global-timeout=900000 --max-failures=15`. Local browser retries remain zero. No new skips; reported skips are existing profile/test conditions.
+
+| Profile | Full production passed / failed / skipped | Interrupted / unreached | Functional passed / failed / skipped | Full / functional exit |
+| --- | --- | --- | --- | --- |
+| chromium | 272 / 2 / 6 | 0 / 0 | 84 / 0 / 0 | 1 / 0 |
+| firefox | 49 / 11 / 1 | 4 / 215 | 83 / 0 / 1 | 1 / 0 |
+| webkit | 268 / 6 / 6 | 0 / 0 | 83 / 1 / 0 | 1 / 1 |
+| Mobile Chrome | 249 / 17 / 14 | 0 / 0 | 71 / 6 / 7 | 1 / 1 |
+| Mobile Safari | 257 / 9 / 14 | 0 / 0 | 77 / 0 / 7 | 1 / 0 |
+
+**Chromium gate FAIL: 2 failed, 6 skipped, 272 passed (1.8m), 0 flaky.** Both failures are the downstream drum-table contrast scans, not expanded-settings scans. Firefox full production remains STOPPED, not complete. N1 is NOT COMPLETE.
+
+| Gate | Key output | Exit | Evidence |
+| --- | --- | --- | --- |
+| `npm run check` | Test Files  126 passed (126); Tests  1345 passed (1345); Verified 91 unique precache URLs; 10 stable public assets have content revisions; lifecycle v0.16.0-mxf6m0ng-742b8a47-170d-45cf-9215-409be22427d9 owns its cache identity. | 0 | `/tmp/n1-integrated-check.log` |
+| `npm run format:check` | All matched files use Prettier code style! | 0 | `/tmp/n1-integrated-format.log` |
+| `npm run test:e2e:storage-integration -- --project=chromium` | 5 passed (3.6s) | 0 | `/tmp/n1-integrated-storage.log` |
+| `npm run test:e2e:dev-origin` | 1 passed (8.4s) | 0 | `/tmp/n1-integrated-dev-origin.log` |
+| `npm run test:e2e:recording` | 5 passed (32.7s) | 0 | `/tmp/n1-integrated-recording.log` |
+| `npx playwright test --config=playwright.stem-recording.config.ts` | 1 passed (17.0s) | 0 | `/tmp/n1-integrated-stem.log` |
+| `npm run test:visual` | 12 failed | 1 | `/tmp/n1-integrated-visual.log` |
+
+Recording uses synthetic audio/MIDI. Stem command also sets `PLAYWRIGHT_FAKE_AUDIO_FILE=/tmp/opstudio-ci-stem-audio.wav PLAYWRIGHT_STEM_FAKE_DEVICE=1`. Visual command sets `CI=1`; failure list only below, no snapshot updates. Browser logs: `/tmp/n1-integrated-full-<profile>.log` and `/tmp/n1-integrated-functional-<profile>.log` with spaces replaced by hyphens.
+
+### Environment and engine evidence, separate from product failures
+
+- Firefox pending closed-details transitions: concrete standalone reproduction above, category (c), lead decision required. The full-suite settle assertion remains unchanged.
+- WebKit local keyboard policy: standalone `/tmp/n1-keyboard-probe.mjs` and `.log`, plain `<button>A</button><input aria-label="B"><button>C</button>`, five Tabs. WebKit visits INPUT → BODY → INPUT → BODY → INPUT; Chromium visits BUTTON A → INPUT → BUTTON C → BODY → BUTTON A. No app code involved. The three exhaustive keyboard failures on WebKit/Mobile Safari are environment-sensitive and remain unresolved; this probe is evidence of local engine behaviour, not proof that each application failure is environment-only or that CI passes. No OS preference, config, focus criterion or source changed.
+- No confirmed audio-environment-only failure in these final runs. Linux CI's virtual PulseAudio setup is absent on this Mac, but Firefox's functional list still passes (83 + 1 existing skip). Do not infer audio failure merely from that platform difference.
+- External turn interruption killed the first integrated uncapped Mobile Chrome runner before summary and left this worktree's preview orphaned (npm PID 64952, Vite 64975). Partial log preserved as `/tmp/n1-integrated-full-Mobile-Chrome-interrupted.log`; only those orphaned processes stopped, and resume reran Mobile Chrome onward. Completed integrated Firefox/WebKit/check/format results were retained. This is the reason for the interrupted-run rerun, not a rerun until green.
+
+### Remaining failure classifications and scope stops
+
+- OP-XY light `studio-light-appearance` 390/1440: reachable table-control contrast regression, scope STOP because fixing it visibly changes controls outside the affected settings panel. Expanded panels pass; later dialogs in those journeys remain unverified.
+- WebKit/Mobile Safari 390px/200% `devices-no-device`: 112px page overflow, reachable product/layout regression outside the affected panel; no threshold or product layout changed.
+- Mobile Chrome narrow exhaustive drum table: 380px empty-table overflow and 424px loaded/200% overflow. Several dialog buttons are intercepted by their own modal content (Record takes Close, Sample options Save, Zoom and edit Cancel, confirmation ok), with exact role/name locators retained. Reachable layout/actionability regressions outside the affected panel; no force-click or CSS workaround.
+- Mobile profile `drum-approved-journey`: desktop expectation 24 simultaneous rendered pad nodes receives 12 under mobile user-agent bank layout. Candidate profile/expectation mismatch, unresolved; no count weakened or profile skipped.
+- Mobile `studio-appearance` selected outline: expected Field blue `rgb(80,167,210)`, actual `rgb(237,237,232)`; product/presentation mismatch beyond this panel, unchanged assertion retained.
+- Mobile Favorites navigation and Mobile Chrome empty drum-table browse are unresolved locator/product-path mismatches; not labelled environment-only without evidence. They require same-outcome reconciliation and lead disposition alongside the product stops.
+- Final WebKit functional-only `modal-cancellation-audit`: exact `Add demo kit` absent after Load demo kit, timeout at line 14. It passes in the integrated full suite and failed in this separate functional invocation. Unresolved intermittent state/race, not declared fixed or environment-only; no rerun, new wait, widened locator or timeout change. Preserve both results.
+
+### Final failure inventory
+
+Each identity below is a failed final test, not a skipped downstream assertion. Unexecuted checks behind failures remain unresolved. Final full Firefox inventory is partial because of its explicit shared-cause stop.
+
+**full-firefox** (`/tmp/n1-integrated-full-firefox.log`):
+
+- [firefox] › tests/e2e/exhaustive-surfaces.spec.ts:801:9 › 390px field light › drum kit from empty to demo, with every cancelled dialog leaving the kit intact — Error: finite animations and transitions finish before capture
+- [firefox] › tests/e2e/exhaustive-surfaces.spec.ts:808:9 › 390px field light › multisample from empty to loaded, loop review, zoom, settings and export — Error: finite animations and transitions finish before capture
+- [firefox] › tests/e2e/exhaustive-surfaces.spec.ts:801:9 › 390px field dark › drum kit from empty to demo, with every cancelled dialog leaving the kit intact — Error: finite animations and transitions finish before capture
+- [firefox] › tests/e2e/exhaustive-surfaces.spec.ts:808:9 › 390px field dark › multisample from empty to loaded, loop review, zoom, settings and export — Error: finite animations and transitions finish before capture
+- [firefox] › tests/e2e/exhaustive-surfaces.spec.ts:801:9 › 390px opxy light › drum kit from empty to demo, with every cancelled dialog leaving the kit intact — Error: finite animations and transitions finish before capture
+- [firefox] › tests/e2e/exhaustive-surfaces.spec.ts:808:9 › 390px opxy light › multisample from empty to loaded, loop review, zoom, settings and export — Error: finite animations and transitions finish before capture
+- [firefox] › tests/e2e/exhaustive-surfaces.spec.ts:801:9 › 390px opxy dark › drum kit from empty to demo, with every cancelled dialog leaving the kit intact — Error: finite animations and transitions finish before capture
+- [firefox] › tests/e2e/exhaustive-surfaces.spec.ts:808:9 › 390px opxy dark › multisample from empty to loaded, loop review, zoom, settings and export — Error: finite animations and transitions finish before capture
+- [firefox] › tests/e2e/exhaustive-surfaces.spec.ts:801:9 › 1440px field light › drum kit from empty to demo, with every cancelled dialog leaving the kit intact — Error: finite animations and transitions finish before capture
+- [firefox] › tests/e2e/exhaustive-surfaces.spec.ts:808:9 › 1440px field light › multisample from empty to loaded, loop review, zoom, settings and export — Error: finite animations and transitions finish before capture
+- [firefox] › tests/e2e/exhaustive-surfaces.spec.ts:801:9 › 1440px field dark › drum kit from empty to demo, with every cancelled dialog leaving the kit intact — Error: finite animations and transitions finish before capture
+
+**full-webkit** (`/tmp/n1-integrated-full-webkit.log`):
+
+- [webkit] › tests/e2e/exhaustive-surfaces.spec.ts:828:3 › simulated 200% text size (root font-size CSS, not browser zoom) at 390px keeps actions reachable — Error: devices-no-device: the page scrolls sideways by 112px; widest elements:
+- [webkit] › tests/e2e/exhaustive-surfaces.spec.ts:936:3 › keyboard › 1440px: header order, workspace heading focus, and Help traps then returns focus — Error: every header control is reachable by keyboard (local WebKit skips ordinary buttons in standalone probe).
+- [webkit] › tests/e2e/exhaustive-surfaces.spec.ts:990:3 › keyboard › 1440px: export, demo and confirmation dialogs trap focus, default to the safe action and return focus — Error: Tab press 3 keeps focus inside the dialog
+- [webkit] › tests/e2e/exhaustive-surfaces.spec.ts:1040:3 › keyboard › 390px: preset details return focus, and the restore decision cannot be dismissed with Escape — Error: Tab press 3 keeps focus inside the dialog
+- [webkit] › tests/e2e/studio-light-appearance.spec.ts:425:7 › OP-XY light appearance › 390px › drum editor: empty, demo loaded, selection, settings, dialogs — Error: drum-table-390: low-contrast text, icons or control edges
+- [webkit] › tests/e2e/studio-light-appearance.spec.ts:425:7 › OP-XY light appearance › 1440px › drum editor: empty, demo loaded, selection, settings, dialogs — Error: drum-table-1440: low-contrast text, icons or control edges
+
+**full-Mobile Chrome** (`/tmp/n1-integrated-full-Mobile-Chrome.log`):
+
+- [Mobile Chrome] › tests/e2e/drum-approved-journey.spec.ts:36:1 › approved desktop journey preserves edits and exports a real OP-XY kit — Error: expect(locator).toHaveCount(expected) failed
+- [Mobile Chrome] › tests/e2e/drum-row-actions-audit.spec.ts:4:3 › drum 390px row Play Record Slice and settings preview retain the instrument — Error: locator.click: Test timeout of 30000ms exceeded.
+- [Mobile Chrome] › tests/e2e/exhaustive-surfaces.spec.ts:801:9 › 390px field light › drum kit from empty to demo, with every cancelled dialog leaving the kit intact — Error: locator.click: Test timeout of 180000ms exceeded.
+- [Mobile Chrome] › tests/e2e/exhaustive-surfaces.spec.ts:801:9 › 390px field dark › drum kit from empty to demo, with every cancelled dialog leaving the kit intact — Error: drum-empty-table: the page scrolls sideways by 380px; widest elements:
+- [Mobile Chrome] › tests/e2e/exhaustive-surfaces.spec.ts:801:9 › 390px opxy light › drum kit from empty to demo, with every cancelled dialog leaving the kit intact — Error: drum-empty-table: the page scrolls sideways by 380px; widest elements:
+- [Mobile Chrome] › tests/e2e/exhaustive-surfaces.spec.ts:801:9 › 390px opxy dark › drum kit from empty to demo, with every cancelled dialog leaving the kit intact — Error: locator.click: Test timeout of 180000ms exceeded.
+- [Mobile Chrome] › tests/e2e/exhaustive-surfaces.spec.ts:828:3 › simulated 200% text size (root font-size CSS, not browser zoom) at 390px keeps actions reachable — Error: drum-demo-table: the page scrolls sideways by 424px; widest elements:
+- [Mobile Chrome] › tests/e2e/file-entry-audit.spec.ts:130:1 › mobile empty drum table browse loads the chosen pad — Error: page.waitForEvent: Test timeout of 30000ms exceeded.
+- [Mobile Chrome] › tests/e2e/file-entry-audit.spec.ts:357:1 › sample settings waveform drag is saved once and Undo restores markers — Error: locator.click: Test timeout of 30000ms exceeded.
+- [Mobile Chrome] › tests/e2e/final-coverage-gaps.spec.ts:492:1 › a search miss in Favorites can switch to all presets and clear the query without losing the saved favorite — Error: locator.click: Test timeout of 90000ms exceeded.
+- [Mobile Chrome] › tests/e2e/focus-entry-audit.spec.ts:23:3 › drum focus import record and clear entry points preserve reviewed audio — Error: locator.click: Test timeout of 30000ms exceeded.
+- [Mobile Chrome] › tests/e2e/loop-editor.spec.ts:193:1 › drum table opens the same frame editor and Cancel preserves its markers — Error: locator.click: Test timeout of 30000ms exceeded.
+- [Mobile Chrome] › tests/e2e/studio-appearance.spec.ts:182:3 › studio appearance › switching with an edited demo kit keeps route, samples, edits, undo and focus — Error: expect(locator).toHaveCSS(expected) failed
+- [Mobile Chrome] › tests/e2e/studio-light-appearance.spec.ts:425:7 › OP-XY light appearance › 390px › drum editor: empty, demo loaded, selection, settings, dialogs — Error: drum-table-390: low-contrast text, icons or control edges
+- [Mobile Chrome] › tests/e2e/studio-light-appearance.spec.ts:425:7 › OP-XY light appearance › 1440px › drum editor: empty, demo loaded, selection, settings, dialogs — Error: drum-table-1440: low-contrast text, icons or control edges
+- [Mobile Chrome] › tests/e2e/table-control-audit.spec.ts:5:3 › drum table 390px settings Save Cancel and Undo preserve edits — Error: locator.click: Test timeout of 30000ms exceeded.
+- [Mobile Chrome] › tests/e2e/table-control-audit.spec.ts:52:3 › drum table 390px clear and undo restore a loaded pad — Error: locator.click: Test timeout of 30000ms exceeded.
+
+**full-Mobile Safari** (`/tmp/n1-integrated-full-Mobile-Safari.log`):
+
+- [Mobile Safari] › tests/e2e/drum-approved-journey.spec.ts:36:1 › approved desktop journey preserves edits and exports a real OP-XY kit — Error: expect(locator).toHaveCount(expected) failed
+- [Mobile Safari] › tests/e2e/exhaustive-surfaces.spec.ts:828:3 › simulated 200% text size (root font-size CSS, not browser zoom) at 390px keeps actions reachable — Error: devices-no-device: the page scrolls sideways by 112px; widest elements:
+- [Mobile Safari] › tests/e2e/exhaustive-surfaces.spec.ts:936:3 › keyboard › 1440px: header order, workspace heading focus, and Help traps then returns focus — Error: every header control is reachable by keyboard (local WebKit skips ordinary buttons in standalone probe).
+- [Mobile Safari] › tests/e2e/exhaustive-surfaces.spec.ts:990:3 › keyboard › 1440px: export, demo and confirmation dialogs trap focus, default to the safe action and return focus — Error: Tab press 3 keeps focus inside the dialog
+- [Mobile Safari] › tests/e2e/exhaustive-surfaces.spec.ts:1040:3 › keyboard › 390px: preset details return focus, and the restore decision cannot be dismissed with Escape — Error: Tab press 3 keeps focus inside the dialog
+- [Mobile Safari] › tests/e2e/final-coverage-gaps.spec.ts:492:1 › a search miss in Favorites can switch to all presets and clear the query without losing the saved favorite — Error: locator.click: Test timeout of 90000ms exceeded.
+- [Mobile Safari] › tests/e2e/studio-appearance.spec.ts:182:3 › studio appearance › switching with an edited demo kit keeps route, samples, edits, undo and focus — Error: expect(locator).toHaveCSS(expected) failed
+- [Mobile Safari] › tests/e2e/studio-light-appearance.spec.ts:425:7 › OP-XY light appearance › 390px › drum editor: empty, demo loaded, selection, settings, dialogs — Error: drum-table-390: low-contrast text, icons or control edges
+- [Mobile Safari] › tests/e2e/studio-light-appearance.spec.ts:425:7 › OP-XY light appearance › 1440px › drum editor: empty, demo loaded, selection, settings, dialogs — Error: drum-table-1440: low-contrast text, icons or control edges
+
+**full-chromium** (`/tmp/n1-integrated-full-chromium.log`):
+
+- [chromium] › tests/e2e/studio-light-appearance.spec.ts:425:7 › OP-XY light appearance › 390px › drum editor: empty, demo loaded, selection, settings, dialogs — Error: drum-table-390: low-contrast text, icons or control edges
+- [chromium] › tests/e2e/studio-light-appearance.spec.ts:425:7 › OP-XY light appearance › 1440px › drum editor: empty, demo loaded, selection, settings, dialogs — Error: drum-table-1440: low-contrast text, icons or control edges
+
+**functional-webkit** (`/tmp/n1-integrated-functional-webkit.log`):
+
+- [webkit] › tests/e2e/modal-cancellation-audit.spec.ts:4:1 › Escape discards demo and library dialog drafts without changing saved content — Error: locator.click: Test timeout of 30000ms exceeded.
+
+**functional-Mobile Chrome** (`/tmp/n1-integrated-functional-Mobile-Chrome.log`):
+
+- [Mobile Chrome] › tests/e2e/drum-row-actions-audit.spec.ts:4:3 › drum 390px row Play Record Slice and settings preview retain the instrument — Error: locator.click: Test timeout of 30000ms exceeded.
+- [Mobile Chrome] › tests/e2e/file-entry-audit.spec.ts:130:1 › mobile empty drum table browse loads the chosen pad — Error: page.waitForEvent: Test timeout of 30000ms exceeded.
+- [Mobile Chrome] › tests/e2e/file-entry-audit.spec.ts:357:1 › sample settings waveform drag is saved once and Undo restores markers — Error: locator.click: Test timeout of 30000ms exceeded.
+- [Mobile Chrome] › tests/e2e/focus-entry-audit.spec.ts:23:3 › drum focus import record and clear entry points preserve reviewed audio — Error: locator.click: Test timeout of 30000ms exceeded.
+- [Mobile Chrome] › tests/e2e/table-control-audit.spec.ts:5:3 › drum table 390px settings Save Cancel and Undo preserve edits — Error: locator.click: Test timeout of 30000ms exceeded.
+- [Mobile Chrome] › tests/e2e/table-control-audit.spec.ts:52:3 › drum table 390px clear and undo restore a loaded pad — Error: locator.click: Test timeout of 30000ms exceeded.
+
+Visual failure list only: `launch`, `empty drum workbench`, `drum workbench with the Studio Seed kit` in each of desktop light, narrow light, desktop dark, narrow dark (12). No baselines updated.
+
+### Closeout and authority audit
+
+Implementation commits: `1560e47` panel palette and import label; `5de0199` test helper outer-disclosure state. Final closeout is report-only. No changed assertions; helper old/new conditions are tabulated above. No forbidden file retained; generated tracked docs/verification and output/playwright changes restored before each commit, and staging uses explicit allowed paths. Pre-existing untracked screenshot directory preserved. No push, branch change, commit rewrite, model CLI, snapshot update, config/workflow/package change or sub-delegation. No vault write because it is outside the explicit file allowlist. This is an implementation handoff, not N1 acceptance: lead owns scope dispositions, intermittent WebKit modal diagnosis, cold review and CI; owner owns device checks.
