@@ -429,6 +429,7 @@ test.describe('OP-XY light appearance', () => {
         await check(page, `drum-empty-${width}`);
         await noHorizontalOverflow(page, 'drum empty');
 
+        await page.getByText('Advanced settings +', { exact: true }).click();
         await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
         await expect(
           page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded' }),
