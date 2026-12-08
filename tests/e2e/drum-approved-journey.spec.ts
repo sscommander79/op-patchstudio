@@ -118,6 +118,9 @@ test('approved desktop journey preserves edits and exports a real OP-XY kit', as
   await keyboard.getByRole('button', { name: 'KD1 drum key A', exact: true }).click();
   await expect(editor).toContainText('kick-approved.wav');
   let zoom = await trim();
+  await expect(zoom.getByLabel('Playback end frames', { exact: true })).toHaveValue(
+    /^(44100|48000)$/,
+  );
   const decodedFrames = Number(
     await zoom.getByLabel('Playback end frames', { exact: true }).inputValue(),
   );

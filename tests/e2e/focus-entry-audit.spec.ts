@@ -1,5 +1,5 @@
 import { test, expect } from './control-audit-test';
-import { gotoWorkspace } from './workspace-actions';
+import { gotoWorkspace, chooseDrumPadFile } from './workspace-actions';
 import { applyAudioImport } from './import-helpers';
 function tone() {
   const n = 4800,
@@ -25,17 +25,23 @@ for (const workspace of ['drum', 'multisample'] as const)
   }) => {
     await gotoWorkspace(page, workspace);
     if (workspace === 'drum') {
-      await page.getByRole('button', { name: 'Record here', exact: true }).click();
+      await page.getByText('Advanced settings +', { exact: true }).click();
+      await page.getByRole('button', { name: 'Table', exact: true }).click();
+      await page.getByTitle('record', { exact: true }).first().click();
       const recorder = page.getByRole('dialog', { name: 'Record takes', exact: true });
       await expect(recorder).toBeVisible();
       await recorder.getByRole('button', { name: 'Close', exact: true }).click();
+      await page.getByRole('button', { name: 'Focus', exact: true }).click();
     }
     const importButton = page.getByRole('button', {
       name: workspace === 'drum' ? 'Add sample' : 'Add samples',
       exact: true,
     });
-    const choosing = page.waitForEvent('filechooser');
-    await importButton.click();
+    const choosing =
+      workspace === 'drum'
+        ? await chooseDrumPadFile(page, 'KD1 drum key A')
+        : page.waitForEvent('filechooser');
+    if (workspace === 'multisample') await importButton.click();
     await (await choosing).setFiles(tone());
     if (workspace === 'multisample') await applyAudioImport(page);
     else
@@ -43,7 +49,7 @@ for (const workspace of ['drum', 'multisample'] as const)
         page.getByRole('region', { name: 'Drum pad instrument, 1 of 24 loaded', exact: true }),
       ).toBeVisible();
     const record = page.getByRole('button', {
-      name: workspace === 'drum' ? 'Record here' : 'Record at root',
+      name: workspace === 'drum' ? 'Record here' : 'Record at assigned key',
       exact: true,
     });
     if (workspace === 'multisample') {
@@ -54,13 +60,16 @@ for (const workspace of ['drum', 'multisample'] as const)
       await expect(recorder).toBeHidden();
     }
     if (workspace === 'drum') {
+      await page.getByRole('button', { name: 'Organize →', exact: true }).click();
       await page.getByRole('button', { name: 'Slice this sample', exact: true }).click();
       const slice = page.getByRole('dialog', { name: 'slice audio', exact: true });
       await expect(slice.locator('canvas').first()).toBeVisible();
       await slice.getByRole('button', { name: 'Cancel', exact: true }).click();
       await page.getByRole('button', { name: 'Table', exact: true }).click();
       await page.getByRole('button', { name: 'Focus', exact: true }).click();
-      await expect(page.getByRole('button', { name: 'Detailed edit', exact: true })).toBeVisible();
+      await expect(
+        page.getByRole('button', { name: 'Sound settings →', exact: true }),
+      ).toBeVisible();
     } else {
       const clear = page.getByRole('button', { name: 'Remove sample', exact: true });
       await clear.click();
@@ -78,6 +87,8 @@ for (const workspace of ['drum', 'multisample'] as const)
     }
     const adding = page.waitForEvent('filechooser');
     await page.getByRole('button', { name: 'Add sounds', exact: true }).click();
+    if (workspace === 'drum')
+      await page.getByRole('button', { name: 'Choose files', exact: true }).click();
     await (
       await adding
     ).setFiles({ name: 'not-audio.txt', mimeType: 'text/plain', buffer: Buffer.from('invalid') });

@@ -194,6 +194,7 @@ test('drum table opens the same frame editor and Cancel preserves its markers', 
   page,
 }) => {
   await uploadDrum(page);
+  await page.getByText('Advanced settings +', { exact: true }).click();
   await page.getByRole('button', { name: 'Table', exact: true }).click();
   let dialog = await openEditor(page);
   await expect(dialog.getByLabel('Playback start frames')).toHaveValue('0');
@@ -219,12 +220,15 @@ test('drum table opens the same frame editor and Cancel preserves its markers', 
 test('waveform surface opens zoom and Escape preserves existing markers', async ({ page }) => {
   await uploadDrum(page);
   const editor = page.getByRole('region', { name: 'Focused sample editor' });
-  const before = await editor.getByLabel('Playback start (seconds)', { exact: true }).inputValue();
   await editor.locator('canvas').click({ position: { x: 40, y: 45 } });
   const dialog = page.getByRole('dialog', { name: 'Zoom and edit', exact: true });
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Playback start frames', { exact: true })).toHaveValue('0');
+  const before = await dialog.getByLabel('Playback start frames', { exact: true }).inputValue();
   await dialog.getByLabel('Playback start frames').fill('100');
   await dialog.press('Escape');
   await expect(dialog).toBeHidden();
-  await expect(editor.getByLabel('Playback start (seconds)', { exact: true })).toHaveValue(before);
+  await editor.locator('canvas').click({ position: { x: 40, y: 45 } });
+  await expect(dialog.getByLabel('Playback start frames', { exact: true })).toHaveValue(before);
+  await dialog.press('Escape');
 });

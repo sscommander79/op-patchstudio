@@ -27,9 +27,10 @@ for (const workspace of ['drum', 'multisample'] as const)
     baseURL,
   }) => {
     await gotoWorkspace(page, workspace);
-    if (workspace === 'drum')
+    if (workspace === 'drum') {
+      await page.getByText('Advanced settings +', { exact: true }).click();
       await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
-    else {
+    } else {
       await page.getByLabel('choose multisample audio files').setInputFiles(tone());
       await applyAudioImport(page);
     }
@@ -63,7 +64,10 @@ for (const workspace of ['drum', 'multisample'] as const)
       ).toBeVisible();
       if (action === 'Reset whole instrument') await expect(name).toHaveValue('');
       else await expect(name).toHaveValue('Keep utility kit');
-      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await page
+        .getByRole('region', { name: 'Instrument project controls', exact: true })
+        .getByRole('button', { name: 'Undo', exact: true })
+        .click();
       await expect(loaded).toBeVisible();
       await expect(name).toHaveValue('Keep utility kit');
     }
