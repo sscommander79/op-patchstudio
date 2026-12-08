@@ -91,22 +91,22 @@ The supplied inventory contains 178 tests. Pending rows are deliberately unclass
 | tests/e2e/focus-entry-audit.spec.ts | multisample focus import record and clear entry points preserve reviewed audio | Not yet reproduced | Pending investigation | Pending | Unresolved |
 | tests/e2e/instrument-utility-audit.spec.ts | drum clear reset defaults and pin controls preserve Undo and persistence | Not yet reproduced | Pending investigation | Pending | Unresolved |
 | tests/e2e/instrument-utility-audit.spec.ts | multisample clear reset defaults and pin controls preserve Undo and persistence | Not yet reproduced | Pending investigation | Pending | Unresolved |
-| tests/e2e/large-text-controls.spec.ts | readable toolbar 1440px 150% field dark | Not yet reproduced | Pending investigation | Pending | Unresolved |
-| tests/e2e/large-text-controls.spec.ts | readable toolbar 1440px 150% field light | Not yet reproduced | Pending investigation | Pending | Unresolved |
-| tests/e2e/large-text-controls.spec.ts | readable toolbar 1440px 150% opxy dark | Not yet reproduced | Pending investigation | Pending | Unresolved |
-| tests/e2e/large-text-controls.spec.ts | readable toolbar 1440px 150% opxy light | Not yet reproduced | Pending investigation | Pending | Unresolved |
-| tests/e2e/large-text-controls.spec.ts | readable toolbar 1440px 200% field dark | Not yet reproduced | Pending investigation | Pending | Unresolved |
-| tests/e2e/large-text-controls.spec.ts | readable toolbar 1440px 200% field light | Not yet reproduced | Pending investigation | Pending | Unresolved |
-| tests/e2e/large-text-controls.spec.ts | readable toolbar 1440px 200% opxy dark | Not yet reproduced | Pending investigation | Pending | Unresolved |
-| tests/e2e/large-text-controls.spec.ts | readable toolbar 1440px 200% opxy light | Not yet reproduced | Pending investigation | Pending | Unresolved |
-| tests/e2e/large-text-controls.spec.ts | readable toolbar 390px 150% field dark | Not yet reproduced | Pending investigation | Pending | Unresolved |
-| tests/e2e/large-text-controls.spec.ts | readable toolbar 390px 150% field light | Not yet reproduced | Pending investigation | Pending | Unresolved |
-| tests/e2e/large-text-controls.spec.ts | readable toolbar 390px 150% opxy dark | Not yet reproduced | Pending investigation | Pending | Unresolved |
-| tests/e2e/large-text-controls.spec.ts | readable toolbar 390px 150% opxy light | Not yet reproduced | Pending investigation | Pending | Unresolved |
-| tests/e2e/large-text-controls.spec.ts | readable toolbar 390px 200% field dark | Not yet reproduced | Pending investigation | Pending | Unresolved |
-| tests/e2e/large-text-controls.spec.ts | readable toolbar 390px 200% field light | Not yet reproduced | Pending investigation | Pending | Unresolved |
-| tests/e2e/large-text-controls.spec.ts | readable toolbar 390px 200% opxy dark | Not yet reproduced | Pending investigation | Pending | Unresolved |
-| tests/e2e/large-text-controls.spec.ts | readable toolbar 390px 200% opxy light | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 1440px 150% field dark | Load demo kit hidden | Obsolete expectation | `cab49ea` DrumTool.tsx @@ -524 +494 | PASS; explicit Advanced settings entry |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 1440px 150% field light | Load demo kit hidden | Obsolete expectation | `cab49ea` DrumTool.tsx @@ -524 +494 | PASS; explicit Advanced settings entry |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 1440px 150% opxy dark | Load demo kit hidden | Obsolete expectation | `cab49ea` DrumTool.tsx @@ -524 +494 | PASS; explicit Advanced settings entry |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 1440px 150% opxy light | Load demo kit hidden | Obsolete expectation | `cab49ea` DrumTool.tsx @@ -524 +494 | PASS; explicit Advanced settings entry |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 1440px 200% field dark | Load demo kit hidden | Obsolete expectation | `cab49ea` DrumTool.tsx @@ -524 +494 | PASS; explicit Advanced settings entry |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 1440px 200% field light | Load demo kit hidden | Obsolete expectation | `cab49ea` DrumTool.tsx @@ -524 +494 | PASS; explicit Advanced settings entry |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 1440px 200% opxy dark | Load demo kit hidden | Obsolete expectation | `cab49ea` DrumTool.tsx @@ -524 +494 | PASS; explicit Advanced settings entry |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 1440px 200% opxy light | Load demo kit hidden | Obsolete expectation | `cab49ea` DrumTool.tsx @@ -524 +494 | PASS; explicit Advanced settings entry |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 390px 150% field dark | Load demo kit hidden | Obsolete expectation | `cab49ea` DrumTool.tsx @@ -524 +494 | PASS; explicit Advanced settings entry |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 390px 150% field light | Load demo kit hidden | Obsolete expectation | `cab49ea` DrumTool.tsx @@ -524 +494 | PASS; explicit Advanced settings entry |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 390px 150% opxy dark | Load demo kit hidden | Obsolete expectation | `cab49ea` DrumTool.tsx @@ -524 +494 | PASS; explicit Advanced settings entry |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 390px 150% opxy light | Load demo kit hidden | Obsolete expectation | `cab49ea` DrumTool.tsx @@ -524 +494 | PASS; explicit Advanced settings entry |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 390px 200% field dark | Load demo kit hidden | Obsolete expectation | `cab49ea` DrumTool.tsx @@ -524 +494 | Entry repaired; product overflow remains (43px) |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 390px 200% field light | Load demo kit hidden | Obsolete expectation | `cab49ea` DrumTool.tsx @@ -524 +494 | Entry repaired; product overflow remains (43px) |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 390px 200% opxy dark | Load demo kit hidden | Obsolete expectation | `cab49ea` DrumTool.tsx @@ -524 +494 | Entry repaired; product overflow remains (43px) |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 390px 200% opxy light | Load demo kit hidden | Obsolete expectation | `cab49ea` DrumTool.tsx @@ -524 +494 | Entry repaired; product overflow remains (43px) |
 | tests/e2e/library-collections.spec.ts | collections retain mixed presets and export every member despite a search filter | Not yet reproduced | Pending investigation | Pending | Unresolved |
 | tests/e2e/library-control-audit.spec.ts | library 1440px cancel details collections download and confirmed deletion | Not yet reproduced | Pending investigation | Pending | Unresolved |
 | tests/e2e/library-control-audit.spec.ts | library 390px cancel details collections download and confirmed deletion | Not yet reproduced | Pending investigation | Pending | Unresolved |
@@ -211,7 +211,7 @@ Not yet run. No snapshot updates authorized on this machine.
 
 ## Product regressions needing a decision
 
-None established in batch 1. Other tests remain uninvestigated.
+At 390px, 200% text size, all four appearance/theme cases fail the preserved zero-horizontal-overflow assertion: expected <= 0, received 43. The 12 other large-text cases pass. The capability is reachable; this is a layout regression, not permission to loosen the assertion. No src fix made because allowed src changes are entry-point restorations only. Reproduction: `PLAYWRIGHT_PRODUCTION=1 npx playwright test tests/e2e/large-text-controls.spec.ts --project=chromium --workers=4`; `4 failed`, `12 passed (5.6s)`.
 
 ## Final gate results
 
@@ -225,4 +225,6 @@ Batch 1 verification:
 
 ## Progress and next batch
 
-Batch 1: 2 obsolete expectations resolved from the 178-test Chromium baseline, plus the separate dev-origin CI baseline. 176 baseline tests pending. Next: shared drum setup/entry paths and layout specifications; then remaining CI profiles and visual evidence. No push or integration performed.
+Batch 1: 18 obsolete expectations classified from the 178-test Chromium baseline (14 pass, 4 expose product failures), plus the separate dev-origin CI baseline. 160 baseline tests pending. Next: shared drum setup/entry paths and layout specifications; then remaining CI profiles and visual evidence. No push or integration performed.
+
+Batch 2: large-text-controls opens the exact Advanced settings disclosure before loading the demo; every assertion remains byte-for-byte unchanged. 16 more baseline cases classified obsolete expectation at their original blocking entry, 12 now pass and 4 expose the product regression above. Batch command exit 1. All test failures retained.

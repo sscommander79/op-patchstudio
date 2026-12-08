@@ -14,6 +14,7 @@ for (const width of [390, 1440])
             { appearance, theme },
           );
           await page.goto('/#/studio/drum');
+          await page.getByText('Advanced settings +', { exact: true }).click();
           await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
           await expectDrumLoaded(page, 10);
           await page.addStyleTag({ content: `html{font-size:${percent}% !important}` });
