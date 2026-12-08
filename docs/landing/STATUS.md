@@ -77,3 +77,18 @@ Evidence: comparison scripts `/tmp/opps-landing/cmpmin.py` and `show.py` (lead-r
   - SF1: the error message doesn't state the cache-rotation consequence. **Not fixed, logged.** The opt-in's name, the doc comment and the build-time warning ("must not be used for deploy builds") already say it. A wording-only change didn't justify a fourth review round. Fold it into the next change to this file.
   - SF2: a pin left in a shell now also stops Vitest, the dev server and preview. **Accepted** as fail-closed behaviour; the error names the variable.
   - Nice-to-haves, **listed for owner**: share one UUID regex constant across verifier, function and test (drift fails closed today); drop the `node:crypto` import, or reword the "keep pure" comment's reason; a single throw assertion; extra matrix cases (opt-in without a pin, check order, variant nibble, full ID shape); show the rejected value in the UUID error; consider removing the pin feature once no reproducibility check needs it.
+
+## Owner-approved amendment: N1 product-regression scope (2026-12-08)
+
+N1 found 12 baseline tests that fail on real product behaviour from the drum redesign, not on stale expectations:
+- 5 large-text overflow at 390px/200%;
+- 1 missing initial focus on Restore saved work;
+- 1 enabled Apply fill contrast (1.10:1 vs ≥3:1);
+- 4 OP-XY light-appearance control contrast;
+- 1 phone pad key 12 containment.
+
+The owner chose **fix in N1**. N1's src scope is extended to minimal CSS and focus fixes, in the redesign's visual language, that make these existing tests pass **unchanged**. Each visible change is listed for the owner device-check sheet. These fixes run as a separate Codex step after the N1 test-reconciliation continuation (attempt N1-2), so no two engines edit the worktree at once. They are covered by N1's cold review.
+- **Scope note (lead, 2026-12-08):** the continuation (N1-2) found two more reachable product failures of the same class, which the lead brings under this decision:
+  - an explicit "Add sounds to MIDI 73" target is overridden by the detected pitch (C3) in import review;
+  - control contrast at 1056px in the loaded focus editor (2.26–2.68 against the original thresholds).
+  N1's product-fix step now covers **14** cases.
