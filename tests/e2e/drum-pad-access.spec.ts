@@ -110,10 +110,19 @@ test('phone bank controls still expose all 24 drum slots', async ({ page }) => {
   expect(lowerRow!.y).toBeGreaterThanOrEqual(upperStatus!.y + upperStatus!.height);
   await pads.getByRole('button', { name: 'Upper pads 13–24', exact: true }).click();
   await pads.locator('[data-drum-pad="23"]').click();
-  await expect(page.getByRole('heading', { name: 'Pad 24 · Empty' })).toBeVisible();
+  const focus = page.getByRole('region', { name: 'Focused sample editor', exact: true });
+  await expect(focus.getByRole('paragraph').filter({ hasText: /^GUI · key 24$/ })).toBeVisible();
+  await expect(
+    focus.getByRole('heading', { name: 'No sound assigned', exact: true }),
+  ).toBeVisible();
+  await expect(focus.getByRole('paragraph').filter({ hasText: /^Empty key$/ })).toBeVisible();
   await pads.getByRole('button', { name: 'Lower pads 1–12', exact: true }).click();
   await pads.locator('[data-drum-pad="0"]').click();
-  await expect(page.getByRole('heading', { name: 'Pad 1 · Empty' })).toBeVisible();
+  await expect(focus.getByRole('paragraph').filter({ hasText: /^KD1 · key 01$/ })).toBeVisible();
+  await expect(
+    focus.getByRole('heading', { name: 'No sound assigned', exact: true }),
+  ).toBeVisible();
+  await expect(focus.getByRole('paragraph').filter({ hasText: /^Empty key$/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
