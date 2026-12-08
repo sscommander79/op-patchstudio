@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
-import { StudioThemeContext, type StudioAppearance, type StudioThemePreference } from './StudioTheme';
+import {
+  StudioThemeContext,
+  type StudioAppearance,
+  type StudioThemePreference,
+} from './StudioTheme';
 const STORAGE_KEY = 'opstudio-theme';
 const APPEARANCE_STORAGE_KEY = 'opstudio-appearance';
 
 function systemIsDark() {
-  return typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+  return (
+    typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches
+  );
 }
 
 function readStoredPreference(): StudioThemePreference {
@@ -45,18 +51,31 @@ export function StudioThemeProvider({ children }: { children: ReactNode }) {
     document.documentElement.dataset.studioAppearance = appearance;
     document.body.dataset.studioAppearance = appearance;
     document.documentElement.style.colorScheme = resolved;
-    window.dispatchEvent(new CustomEvent('opstudio-theme-change', { detail: { resolved, appearance } }));
+    window.dispatchEvent(
+      new CustomEvent('opstudio-theme-change', { detail: { resolved, appearance } }),
+    );
   }, [resolved, appearance]);
 
   const setPreference = useCallback((value: StudioThemePreference) => {
-    try { localStorage.setItem(STORAGE_KEY, value); } catch { /* Keep the presentation preference in memory. */ }
+    try {
+      localStorage.setItem(STORAGE_KEY, value);
+    } catch {
+      /* Keep the presentation preference in memory. */
+    }
     setPreferenceState(value);
   }, []);
   const setAppearance = useCallback((value: StudioAppearance) => {
     const next: StudioAppearance = value === 'opxy' ? 'opxy' : 'field';
-    try { localStorage.setItem(APPEARANCE_STORAGE_KEY, next); } catch { /* Keep the appearance in memory. */ }
+    try {
+      localStorage.setItem(APPEARANCE_STORAGE_KEY, next);
+    } catch {
+      /* Keep the appearance in memory. */
+    }
     setAppearanceState(next);
   }, []);
-  const value = useMemo(() => ({ preference, resolved, setPreference, appearance, setAppearance }), [preference, resolved, setPreference, appearance, setAppearance]);
+  const value = useMemo(
+    () => ({ preference, resolved, setPreference, appearance, setAppearance }),
+    [preference, resolved, setPreference, appearance, setAppearance],
+  );
   return <StudioThemeContext.Provider value={value}>{children}</StudioThemeContext.Provider>;
 }

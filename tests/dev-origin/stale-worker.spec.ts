@@ -21,7 +21,10 @@ const vite = path.resolve('node_modules/.bin/vite');
 let devServer: ChildProcess | null = null;
 let legacyServer: Server | null = null;
 
-const contentTypes: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
+const contentTypes: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+};
 
 // Static host for the legacy production build: files, the old manifest, and SPA fallback to index.html.
 async function startLegacyServer() {
@@ -37,14 +40,19 @@ async function startLegacyServer() {
       const body = await readFile(path.join(fixtureRoot, path.normalize(file)));
       // Vite preview sends `Vary: Origin` on assets; module requests carry an Origin header, so a cache lookup
       // with the module Request only matches when Vary is ignored.
-      response.writeHead(200, { 'content-type': contentTypes[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-cache', vary: 'Origin', 'access-control-allow-origin': origin });
+      response.writeHead(200, {
+        'content-type': contentTypes[path.extname(file)] ?? 'application/octet-stream',
+        'cache-control': 'no-cache',
+        vary: 'Origin',
+        'access-control-allow-origin': origin,
+      });
       response.end(body);
     } catch {
       response.writeHead(200, { 'content-type': contentTypes['.html'] });
       response.end(await readFile(path.join(fixtureRoot, 'index.html')));
     }
   });
-  await new Promise<void>(resolve => legacyServer!.listen(port, '127.0.0.1', () => resolve()));
+  await new Promise<void>((resolve) => legacyServer!.listen(port, '127.0.0.1', () => resolve()));
 }
 
 async function stopLegacyServer() {
@@ -52,15 +60,22 @@ async function stopLegacyServer() {
   legacyServer = null;
   if (!server) return;
   server.closeAllConnections();
-  await new Promise<void>(resolve => server.close(() => resolve()));
+  await new Promise<void>((resolve) => server.close(() => resolve()));
 }
 
 async function startDevServer(env: Record<string, string>) {
-  devServer = spawn(vite, ['--host', '127.0.0.1', '--port', String(port), '--strictPort'], { env: { ...process.env, ...env }, stdio: 'ignore' });
+  devServer = spawn(vite, ['--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+    env: { ...process.env, ...env },
+    stdio: 'ignore',
+  });
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
-    try { if ((await fetch(`${origin}/__opstudio/build.json`)).ok) return; } catch { /* not listening yet */ }
-    await new Promise(resolve => setTimeout(resolve, 250));
+    try {
+      if ((await fetch(`${origin}/__opstudio/build.json`)).ok) return;
+    } catch {
+      /* not listening yet */
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
   }
   throw new Error('dev server did not start');
 }
@@ -69,10 +84,18 @@ async function stopDevServer() {
   const child = devServer;
   devServer = null;
   if (!child || child.exitCode !== null) return;
-  await new Promise<void>(resolve => { child.once('exit', () => resolve()); child.kill('SIGTERM'); });
+  await new Promise<void>((resolve) => {
+    child.once('exit', () => resolve());
+    child.kill('SIGTERM');
+  });
 }
 
-const registrations = (page: Page) => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).map(registration => registration.active?.scriptURL ?? null));
+const registrations = (page: Page) =>
+  page.evaluate(async () =>
+    (await navigator.serviceWorker.getRegistrations()).map(
+      (registration) => registration.active?.scriptURL ?? null,
+    ),
+  );
 
 async function expectLegacyShell(page: Page, version: string) {
   await expect(page.locator('html')).toHaveAttribute('data-legacy-shell', 'sidebar-era');
@@ -95,7 +118,9 @@ test.afterAll(async () => {
   await stopLegacyServer();
 });
 
-test('the dev server retires a legacy OP-PatchStudio worker without reloading tabs or clearing project data', async ({ page }) => {
+test('the dev server retires a legacy OP-PatchStudio worker without reloading tabs or clearing project data', async ({
+  page,
+}) => {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('ServiceWorker.enable');
 
@@ -103,10 +128,14 @@ test('the dev server retires a legacy OP-PatchStudio worker without reloading ta
   await startDevServer({});
   await page.goto(`${origin}/#/studio/drum`, { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click({ timeout: 30_000 });
-  await expect(page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded' })).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded' }),
+  ).toBeVisible();
   await page.locator('details.studio-project-menu summary').click();
   await page.getByRole('button', { name: 'Save to library', exact: true }).click();
-  await expect(page.getByText('Saved drum kit “Studio Seed” to the library in this browser.')).toBeVisible();
+  await expect(
+    page.getByText('Saved drum kit “Studio Seed” to the library in this browser.'),
+  ).toBeVisible();
   await page.evaluate(() => localStorage.setItem('opstudio-dev-origin-probe', 'kept'));
   expect(await registrations(page)).toEqual([]);
   await stopDevServer();
@@ -117,7 +146,9 @@ test('the dev server retires a legacy OP-PatchStudio worker without reloading ta
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expectLegacyShell(page, 'v0.15.6');
-  expect(await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toBe(`${origin}/sw.js`);
+  expect(await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toBe(
+    `${origin}/sw.js`,
+  );
   await stopLegacyServer();
 
   // 2. Reproduction without the guard: the dev server answers /sw.js with its HTML fallback, so the
@@ -139,18 +170,22 @@ test('the dev server retires a legacy OP-PatchStudio worker without reloading ta
   await startDevServer({});
   const guarded = await fetch(`${origin}/sw.js`);
   expect(guarded.headers.get('content-type')).toContain('text/javascript');
-  await page.evaluate(() => { (window as Window & { legacyTabMarker?: string }).legacyTabMarker = 'same-tab'; });
+  await page.evaluate(() => {
+    (window as Window & { legacyTabMarker?: string }).legacyTabMarker = 'same-tab';
+  });
   expect(await runBrowserUpdateCheck(cdp)).toBe('started');
   await expect.poll(() => registrations(page), { timeout: 15_000 }).toEqual([]);
 
   // The open legacy tab was not reloaded. It is now controlled by the retiring worker, which still serves
   // the tab's precached chunks, so a late module import loads instead of receiving the dev server's HTML
   // (the cause of the blank loads seen while diagnosing: a Vary-sensitive cache miss fell through to Vite).
-  expect(await page.evaluate(() => (window as Window & { legacyTabMarker?: string }).legacyTabMarker)).toBe('same-tab');
+  expect(
+    await page.evaluate(() => (window as Window & { legacyTabMarker?: string }).legacyTabMarker),
+  ).toBe('same-tab');
   await expectLegacyShell(page, 'v0.0.0');
   const lateChunk = await page.evaluate(async () => {
     try {
-      const module = await import('/assets/legacy-late-7f3a.js') as { legacyLateChunk: string };
+      const module = (await import('/assets/legacy-late-7f3a.js')) as { legacyLateChunk: string };
       return module.legacyLateChunk;
     } catch (error) {
       return `import failed: ${(error as Error).message}`;
@@ -160,13 +195,21 @@ test('the dev server retires a legacy OP-PatchStudio worker without reloading ta
 
   // 4. The next load reaches the dev server: current build, no worker, and all project data intact.
   // (A hash-only goto would stay in the same document, so set the route and reload explicitly.)
-  await page.evaluate(() => { window.location.hash = '#/studio/library'; });
+  await page.evaluate(() => {
+    window.location.hash = '#/studio/library';
+  });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.locator('html')).toHaveAttribute('data-opstudio-mode', 'development', { timeout: 30_000 });
+  await expect(page.locator('html')).toHaveAttribute('data-opstudio-mode', 'development', {
+    timeout: 30_000,
+  });
   expect(await page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(false);
-  const served = await (await fetch(`${origin}/__opstudio/build.json`)).json() as { buildId: string };
+  const served = (await (await fetch(`${origin}/__opstudio/build.json`)).json()) as {
+    buildId: string;
+  };
   await expect(page.locator('html')).toHaveAttribute('data-opstudio-build', served.buildId);
-  await expect(page.getByRole('main').getByText('Studio Seed', { exact: true }).first()).toBeVisible();
+  await expect(
+    page.getByRole('main').getByText('Studio Seed', { exact: true }).first(),
+  ).toBeVisible();
   const storage = await page.evaluate(async () => ({
     local: localStorage.getItem('opstudio-dev-origin-probe'),
     legacyPrecache: (await caches.keys()).includes('op-patchstudio-legacy-fixture-precache-v1'),

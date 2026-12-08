@@ -18,7 +18,9 @@ export class RouteLeaseRegistry {
 
   subscribe(listener: RouteLeaseListener): () => void {
     this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   acquire(outputId: string, owner: RouteOwner): RouteLease | undefined {
@@ -40,7 +42,7 @@ export class RouteLeaseRegistry {
   }
 
   private publish(outputId: string, owner: RouteOwner | undefined): void {
-    this.listeners.forEach(listener => listener(outputId, owner));
+    this.listeners.forEach((listener) => listener(outputId, owner));
   }
 }
 

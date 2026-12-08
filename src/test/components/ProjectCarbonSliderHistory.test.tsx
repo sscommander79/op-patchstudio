@@ -6,7 +6,9 @@ import { AppContextProvider, useAppContext } from '../../context/AppContext';
 
 const { importPresetFromFile } = vi.hoisted(() => ({ importPresetFromFile: vi.fn() }));
 vi.mock('../../utils/presetImport', async () => {
-  const actual = await vi.importActual<typeof import('../../utils/presetImport')>('../../utils/presetImport');
+  const actual = await vi.importActual<typeof import('../../utils/presetImport')>(
+    '../../utils/presetImport',
+  );
   return { ...actual, importPresetFromFile };
 });
 
@@ -14,23 +16,34 @@ function Harness() {
   const { state, dispatch } = useAppContext();
   const [showSettings, setShowSettings] = useState(true);
 
-  return <>
-    <button onClick={() => dispatch({ type: 'UNDO' })}>force undo</button>
-    <button onClick={() => dispatch({ type: 'SET_DRUM_PRESET_PLAYMODE', payload: 'mono' })}>set separate playmode</button>
-    <button onClick={() => setShowSettings(value => !value)}>toggle settings</button>
-    <output aria-label="preset-state">{JSON.stringify(state.drumSettings.presetSettings)}</output>
-    {showSettings && <DrumPresetSettings />}
-  </>;
+  return (
+    <>
+      <button onClick={() => dispatch({ type: 'UNDO' })}>force undo</button>
+      <button onClick={() => dispatch({ type: 'SET_DRUM_PRESET_PLAYMODE', payload: 'mono' })}>
+        set separate playmode
+      </button>
+      <button onClick={() => setShowSettings((value) => !value)}>toggle settings</button>
+      <output aria-label="preset-state">{JSON.stringify(state.drumSettings.presetSettings)}</output>
+      {showSettings && <DrumPresetSettings />}
+    </>
+  );
 }
 
 function renderSettings() {
-  return render(<AppContextProvider><Harness /></AppContextProvider>);
+  return render(
+    <AppContextProvider>
+      <Harness />
+    </AppContextProvider>,
+  );
 }
 
 async function expectTranspose(value: number) {
   await waitFor(() => {
     expect(screen.getByLabelText('preset-state')).toHaveTextContent(`"transpose":${value}`);
-    expect(document.querySelector('#preset-transpose')).toHaveAttribute('aria-valuenow', String(value));
+    expect(document.querySelector('#preset-transpose')).toHaveAttribute(
+      'aria-valuenow',
+      String(value),
+    );
   });
 }
 
@@ -40,7 +53,16 @@ describe('project history with the installed Carbon Slider', () => {
   it('keeps a separate edit after programmatic slider synchronization and unmount', async () => {
     importPresetFromFile.mockResolvedValue({
       success: true,
-      data: { type: 'drum', engine: { playmode: 'legato', transpose: 9, 'velocity.sensitivity': 16384, volume: 24576, width: 8192 } },
+      data: {
+        type: 'drum',
+        engine: {
+          playmode: 'legato',
+          transpose: 9,
+          'velocity.sensitivity': 16384,
+          volume: 24576,
+          width: 8192,
+        },
+      },
     });
     const { container } = renderSettings();
 

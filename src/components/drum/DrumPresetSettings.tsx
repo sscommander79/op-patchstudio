@@ -58,13 +58,16 @@ export function DrumPresetSettings() {
       message: 'are you sure you want to reset all preset settings to default values?',
       onConfirm: () => {
         // Reset to default values (from initialState in AppContext)
-        dispatch({ type: 'BATCH_EDIT', payload: [
-          { type: 'SET_DRUM_PRESET_PLAYMODE', payload: 'poly' },
-          { type: 'SET_DRUM_PRESET_TRANSPOSE', payload: 0 },
-          { type: 'SET_DRUM_PRESET_VELOCITY', payload: 20 },
-          { type: 'SET_DRUM_PRESET_VOLUME', payload: 69 },
-          { type: 'SET_DRUM_PRESET_WIDTH', payload: 0 },
-        ] });
+        dispatch({
+          type: 'BATCH_EDIT',
+          payload: [
+            { type: 'SET_DRUM_PRESET_PLAYMODE', payload: 'poly' },
+            { type: 'SET_DRUM_PRESET_TRANSPOSE', payload: 0 },
+            { type: 'SET_DRUM_PRESET_VELOCITY', payload: 20 },
+            { type: 'SET_DRUM_PRESET_VOLUME', payload: 69 },
+            { type: 'SET_DRUM_PRESET_WIDTH', payload: 0 },
+          ],
+        });
 
         // Show success notification
         dispatch({
@@ -73,12 +76,12 @@ export function DrumPresetSettings() {
             id: Date.now().toString(),
             type: 'success',
             title: 'settings reset',
-            message: 'successfully reset preset settings to default values'
-          }
+            message: 'successfully reset preset settings to default values',
+          },
         });
 
         setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} });
-      }
+      },
     });
   };
 
@@ -89,71 +92,86 @@ export function DrumPresetSettings() {
     // Reset the input so the same file can be selected again
     event.target.value = '';
 
-    if(!importPresetFile)throw new Error('Preset import is unavailable');
-    await importPresetFile(file,'drum');
+    if (!importPresetFile) throw new Error('Preset import is unavailable');
+    await importPresetFile(file, 'drum');
   };
 
   // Check if preset settings have been changed from defaults
-  const hasPresetChanges = (
+  const hasPresetChanges =
     state.drumSettings.presetSettings.playmode !== 'poly' ||
     state.drumSettings.presetSettings.transpose !== 0 ||
     state.drumSettings.presetSettings.velocity !== 20 ||
     state.drumSettings.presetSettings.volume !== 69 ||
-    state.drumSettings.presetSettings.width !== 0
-  );
+    state.drumSettings.presetSettings.width !== 0;
 
   return (
-    <div className="studio-settings-panel" style={{
-      background: 'var(--color-bg-primary)',
-      borderRadius: '15px',
-      boxShadow: '0 2px 8px var(--color-shadow-primary)',
-      border: '1px solid var(--color-border-subtle)',
-      overflow: 'hidden',
-      marginBottom: '2rem'
-    }}>
-        {/* Header */}
-        <div className="studio-settings-panel-header" style={{
+    <div
+      className="studio-settings-panel"
+      style={{
+        background: 'var(--color-bg-primary)',
+        borderRadius: '15px',
+        boxShadow: '0 2px 8px var(--color-shadow-primary)',
+        border: '1px solid var(--color-border-subtle)',
+        overflow: 'hidden',
+        marginBottom: '2rem',
+      }}
+    >
+      {/* Header */}
+      <div
+        className="studio-settings-panel-header"
+        style={{
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
           padding: isMobile ? '0.5rem 1rem 0.5rem 1rem' : '0.7rem 1rem 0.5rem 1rem',
           borderBottom: '1px solid var(--color-border-medium)',
           backgroundColor: 'var(--color-bg-secondary)',
-        }}>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem' }}>
-            <h3 style={{
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem' }}>
+          <h3
+            style={{
               margin: 0,
               color: 'var(--color-text-primary)',
               fontSize: '1.25rem',
               fontWeight: 300,
-            }}>
-              preset settings
-            </h3>
-          </div>
+            }}
+          >
+            preset settings
+          </h3>
         </div>
+      </div>
 
-        {/* Content */}
-        <div style={{
+      {/* Content */}
+      <div
+        style={{
           padding: isMobile ? '1rem' : '2rem',
-        }}>
-          {/* Settings Layout */}
-          <div style={{
+        }}
+      >
+        {/* Settings Layout */}
+        <div
+          style={{
             display: 'flex',
             flexDirection: 'column',
-            gap: '1.5rem'
-          }}>
+            gap: '1.5rem',
+          }}
+        >
           {/* Playmode - Full Width */}
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: '100px 1fr',
-            gap: '1rem',
-            alignItems: 'center'
-          }}>
-            <label style={{
-              fontSize: '0.875rem',
-              fontWeight: '500',
-              color: 'var(--color-text-primary)'
-            }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '100px 1fr',
+              gap: '1rem',
+              alignItems: 'center',
+            }}
+          >
+            <label
+              style={{
+                fontSize: '0.875rem',
+                fontWeight: '500',
+                color: 'var(--color-text-primary)',
+              }}
+            >
               playmode
             </label>
             <div style={{ maxWidth: '200px' }}>
@@ -176,12 +194,14 @@ export function DrumPresetSettings() {
             {/* Left Column */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
               <div>
-                <div style={{
-                  fontSize: '0.9rem',
-                  fontWeight: '500',
-                  color: 'var(--color-text-primary)',
-                  marginBottom: '0.5rem'
-                }}>
+                <div
+                  style={{
+                    fontSize: '0.9rem',
+                    fontWeight: '500',
+                    color: 'var(--color-text-primary)',
+                    marginBottom: '0.5rem',
+                  }}
+                >
                   transpose: {state.drumSettings.presetSettings.transpose}
                 </div>
                 <div style={{ width: '100%' }}>
@@ -198,17 +218,18 @@ export function DrumPresetSettings() {
                     {...transposeGesture.sliderProps}
                     hideTextInput
                   />
-
                 </div>
               </div>
 
               <div>
-                <div style={{
-                  fontSize: '0.9rem',
-                  fontWeight: '500',
-                  color: 'var(--color-text-primary)',
-                  marginBottom: '0.5rem'
-                }}>
+                <div
+                  style={{
+                    fontSize: '0.9rem',
+                    fontWeight: '500',
+                    color: 'var(--color-text-primary)',
+                    marginBottom: '0.5rem',
+                  }}
+                >
                   velocity: {state.drumSettings.presetSettings.velocity}%
                 </div>
                 <div style={{ width: '100%' }}>
@@ -232,12 +253,14 @@ export function DrumPresetSettings() {
             {/* Right Column */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
               <div>
-                <div style={{
-                  fontSize: '0.9rem',
-                  fontWeight: '500',
-                  color: 'var(--color-text-primary)',
-                  marginBottom: '0.5rem'
-                }}>
+                <div
+                  style={{
+                    fontSize: '0.9rem',
+                    fontWeight: '500',
+                    color: 'var(--color-text-primary)',
+                    marginBottom: '0.5rem',
+                  }}
+                >
                   volume: {state.drumSettings.presetSettings.volume}%
                 </div>
                 <div style={{ width: '100%' }}>
@@ -258,12 +281,14 @@ export function DrumPresetSettings() {
               </div>
 
               <div>
-                <div style={{
-                  fontSize: '0.9rem',
-                  fontWeight: '500',
-                  color: 'var(--color-text-primary)',
-                  marginBottom: '0.5rem'
-                }}>
+                <div
+                  style={{
+                    fontSize: '0.9rem',
+                    fontWeight: '500',
+                    color: 'var(--color-text-primary)',
+                    marginBottom: '0.5rem',
+                  }}
+                >
                   width: {state.drumSettings.presetSettings.width}%
                 </div>
                 <div style={{ width: '100%' }}>
@@ -286,15 +311,17 @@ export function DrumPresetSettings() {
           </div>
 
           {/* Action Buttons Below Settings */}
-          <div style={{
-            display: 'flex',
-            gap: '1rem',
-            justifyContent: isMobile ? 'center' : 'flex-end',
-            flexDirection: isMobile ? 'column' : 'row',
-            marginTop: '2rem',
-            paddingTop: '1.5rem',
-            borderTop: '1px solid var(--color-border-light)',
-          }}>
+          <div
+            style={{
+              display: 'flex',
+              gap: '1rem',
+              justifyContent: isMobile ? 'center' : 'flex-end',
+              flexDirection: isMobile ? 'column' : 'row',
+              marginTop: '2rem',
+              paddingTop: '1.5rem',
+              borderTop: '1px solid var(--color-border-light)',
+            }}
+          >
             <button
               onClick={handleResetClick}
               disabled={!hasPresetChanges}
@@ -305,7 +332,9 @@ export function DrumPresetSettings() {
                 border: '1px solid var(--color-interactive-focus-ring)',
                 borderRadius: '6px',
                 backgroundColor: 'var(--color-bg-primary)',
-                color: hasPresetChanges ? 'var(--color-interactive-secondary)' : 'var(--color-border-medium)',
+                color: hasPresetChanges
+                  ? 'var(--color-interactive-secondary)'
+                  : 'var(--color-border-medium)',
                 fontSize: '0.9rem',
                 fontWeight: '500',
                 cursor: hasPresetChanges ? 'pointer' : 'not-allowed',

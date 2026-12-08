@@ -37,14 +37,14 @@ export function useWebMidi(): WebMidiHookReturn {
     isInitialized: WebMidi.enabled,
     devices: [],
     isConnecting: false,
-    error: null
+    error: null,
   });
 
   // Populate devices if WebMidi is already enabled (e.g., other hook instance enabled earlier)
   useEffect(() => {
     if (WebMidi.enabled) {
       const devices = getDevicesFromWebMidi();
-      setState(prev => prev.devices.length === 0 ? ({ ...prev, devices }) : prev);
+      setState((prev) => (prev.devices.length === 0 ? { ...prev, devices } : prev));
     }
   }, []);
 
@@ -54,19 +54,19 @@ export function useWebMidi(): WebMidiHookReturn {
       if (!WebMidi.supported || automaticInitializationAttempted) return false;
       automaticInitializationAttempted = true;
     }
-    setState(prev => ({ ...prev, isConnecting: true, error: null }));
+    setState((prev) => ({ ...prev, isConnecting: true, error: null }));
 
     try {
       // If WebMidi is already enabled, just update the state
       if (WebMidi.enabled) {
         const devices = getDevicesFromWebMidi();
 
-        setState(prev => ({
+        setState((prev) => ({
           ...prev,
           isInitialized: true,
           isConnecting: false,
           devices,
-          error: null
+          error: null,
         }));
 
         return true;
@@ -76,25 +76,30 @@ export function useWebMidi(): WebMidiHookReturn {
 
       const devices = getDevicesFromWebMidi();
 
-      setState(prev => ({
+      setState((prev) => ({
         ...prev,
         isInitialized: true,
         isConnecting: false,
         devices,
-        error: null
+        error: null,
       }));
 
       return true;
     } catch (error) {
       let errorMessage = 'Unknown error';
       if (error instanceof Error) errorMessage = error.message;
-      else if (typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string') {
+      else if (
+        typeof error === 'object' &&
+        error !== null &&
+        'message' in error &&
+        typeof error.message === 'string'
+      ) {
         errorMessage = error.message;
       }
-      setState(prev => ({
+      setState((prev) => ({
         ...prev,
         isConnecting: false,
-        error: errorMessage
+        error: errorMessage,
       }));
       return false;
     }
@@ -104,11 +109,11 @@ export function useWebMidi(): WebMidiHookReturn {
   useEffect(() => {
     if (WebMidi.enabled && !state.isInitialized) {
       const devices = getDevicesFromWebMidi();
-      setState(prev => ({
+      setState((prev) => ({
         ...prev,
         isInitialized: true,
         devices,
-        error: null
+        error: null,
       }));
     }
 
@@ -117,13 +122,15 @@ export function useWebMidi(): WebMidiHookReturn {
     const interval = setInterval(() => {
       if (WebMidi.enabled) {
         const currentDevices = getDevicesFromWebMidi();
-        setState(prev => {
+        setState((prev) => {
           // Only update if device list has actually changed
-          const hasChanged = currentDevices.length !== prev.devices.length ||
-            currentDevices.some((device, index) =>
-              !prev.devices[index] ||
-              prev.devices[index].state !== device.state ||
-              prev.devices[index].id !== device.id
+          const hasChanged =
+            currentDevices.length !== prev.devices.length ||
+            currentDevices.some(
+              (device, index) =>
+                !prev.devices[index] ||
+                prev.devices[index].state !== device.state ||
+                prev.devices[index].id !== device.id,
             );
 
           if (hasChanged) {
@@ -162,7 +169,7 @@ export function useWebMidi(): WebMidiHookReturn {
         name: input.name || 'Unknown Input',
         manufacturer: input.manufacturer || 'Unknown',
         type: 'input',
-        state: connectionState
+        state: connectionState,
       });
     });
 
@@ -187,7 +194,7 @@ export function useWebMidi(): WebMidiHookReturn {
         name: output.name || 'Unknown Output',
         manufacturer: output.manufacturer || 'Unknown',
         type: 'output',
-        state: connectionState
+        state: connectionState,
       });
     });
 
@@ -198,10 +205,10 @@ export function useWebMidi(): WebMidiHookReturn {
   // This is more efficient than polling and should catch most device changes
   useEffect(() => {
     const handlePortsChanged = () => {
-      setState(prev => ({
+      setState((prev) => ({
         ...prev,
         devices: getDevicesFromWebMidi(),
-        isInitialized: WebMidi.enabled
+        isInitialized: WebMidi.enabled,
       }));
     };
 
@@ -214,10 +221,10 @@ export function useWebMidi(): WebMidiHookReturn {
     const handleEnabled = () => {
       WebMidi.addListener('portschanged', handlePortsChanged);
       // Immediately update device list when enabled
-      setState(prev => ({
+      setState((prev) => ({
         ...prev,
         devices: getDevicesFromWebMidi(),
-        isInitialized: true
+        isInitialized: true,
       }));
     };
 
@@ -301,7 +308,9 @@ export function useWebMidi(): WebMidiHookReturn {
   const offMidiEvent = useCallback(() => {
     // This is more complex to implement correctly with the current onMidiEvent structure.
     // For now, the cleanup function returned by onMidiEvent should be used.
-    console.warn('[useWebMidi] offMidiEvent is not fully implemented. Use the cleanup function from onMidiEvent.');
+    console.warn(
+      '[useWebMidi] offMidiEvent is not fully implemented. Use the cleanup function from onMidiEvent.',
+    );
   }, []);
 
   // MIDI output functions - all use 1-16 channel numbering for consistency
@@ -317,17 +326,20 @@ export function useWebMidi(): WebMidiHookReturn {
     });
   }, []);
 
-  const sendControlChange = useCallback((controller: number, value: number, channel: number = 1) => {
-    WebMidi.outputs.forEach((output: Output) => {
-      output.channels[channel]?.sendControlChange(controller, value);
-    });
-  }, []);
+  const sendControlChange = useCallback(
+    (controller: number, value: number, channel: number = 1) => {
+      WebMidi.outputs.forEach((output: Output) => {
+        output.channels[channel]?.sendControlChange(controller, value);
+      });
+    },
+    [],
+  );
 
   // Force refresh devices - useful for manual device detection
   const refreshDevices = useCallback(() => {
     if (WebMidi.enabled) {
       const devices = getDevicesFromWebMidi();
-      setState(prev => ({ ...prev, devices }));
+      setState((prev) => ({ ...prev, devices }));
     }
   }, []);
 
@@ -339,6 +351,6 @@ export function useWebMidi(): WebMidiHookReturn {
     offMidiEvent,
     sendNoteOn,
     sendNoteOff,
-    sendControlChange
+    sendControlChange,
   };
 }

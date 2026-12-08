@@ -8,16 +8,19 @@ describe('MainTabs', () => {
     return render(
       <AppContextProvider>
         <MainTabs />
-      </AppContextProvider>
+      </AppContextProvider>,
     );
   };
 
   it('renders one workspace surface without a competing navigation layer', () => {
     renderWithContext();
-    
+
     // The shell owns navigation, so there is no tablist and therefore no tabpanel semantics.
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
     expect(screen.queryAllByRole('tabpanel')).toHaveLength(0);
-    expect(screen.getByRole('region', { name: 'drum tool content' })).toHaveAttribute('id', 'drum-tabpanel');
+    expect(screen.getByRole('region', { name: 'drum tool content' })).toHaveAttribute(
+      'id',
+      'drum-tabpanel',
+    );
   });
 });

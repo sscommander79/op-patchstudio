@@ -1,5 +1,10 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { exportAudioBuffer, getAudioFileExtension, supportsFloatingPoint, type AudioFormat } from '../../utils/audioExport';
+import {
+  exportAudioBuffer,
+  getAudioFileExtension,
+  supportsFloatingPoint,
+  type AudioFormat,
+} from '../../utils/audioExport';
 
 // Mock audio context and buffer
 class MockAudioBuffer implements AudioBuffer {
@@ -14,9 +19,10 @@ class MockAudioBuffer implements AudioBuffer {
     this.length = length;
     this.sampleRate = sampleRate;
     this.duration = length / sampleRate;
-    this.channels = Array.from({length:channels}, () => {
+    this.channels = Array.from({ length: channels }, () => {
       const data = new Float32Array(length);
-      for (let i = 0; i < length; i++) data[i] = Math.sin(2 * Math.PI * 440 * i / sampleRate) * 0.5;
+      for (let i = 0; i < length; i++)
+        data[i] = Math.sin((2 * Math.PI * 440 * i) / sampleRate) * 0.5;
       return data;
     });
   }
@@ -26,7 +32,9 @@ class MockAudioBuffer implements AudioBuffer {
   }
 
   copyFromChannel(destination: Float32Array, channelNumber: number, bufferOffset = 0): void {
-    destination.set(this.channels[channelNumber].subarray(bufferOffset, bufferOffset + destination.length));
+    destination.set(
+      this.channels[channelNumber].subarray(bufferOffset, bufferOffset + destination.length),
+    );
   }
 
   copyToChannel(source: Float32Array, channelNumber: number, bufferOffset = 0): void {
@@ -45,7 +53,7 @@ describe('audioExport', () => {
     it('should export WAV format by default', async () => {
       const result = await exportAudioBuffer(mockAudioBuffer, {
         format: 'wav',
-        bitDepth: 16
+        bitDepth: 16,
       });
 
       expect(result).toBeInstanceOf(Blob);
@@ -55,7 +63,7 @@ describe('audioExport', () => {
     it('should export AIFF format', async () => {
       const result = await exportAudioBuffer(mockAudioBuffer, {
         format: 'aiff',
-        bitDepth: 16
+        bitDepth: 16,
       });
 
       expect(result).toBeInstanceOf(Blob);
@@ -66,7 +74,7 @@ describe('audioExport', () => {
       const result = await exportAudioBuffer(mockAudioBuffer, {
         format: 'aiff',
         bitDepth: 32,
-        isFloat: true
+        isFloat: true,
       });
 
       expect(result).toBeInstanceOf(Blob);
@@ -81,7 +89,7 @@ describe('audioExport', () => {
         bitDepth: 24,
         rootNote: 60,
         loopStart: 100,
-        loopEnd: 500
+        loopEnd: 500,
       });
 
       expect(result).toBeInstanceOf(Blob);
@@ -89,20 +97,22 @@ describe('audioExport', () => {
     });
 
     it('should throw error for unsupported format', async () => {
-      await expect(exportAudioBuffer(mockAudioBuffer, {
-        format: 'unsupported' as AudioFormat
-      })).rejects.toThrow('Unsupported audio format: unsupported');
+      await expect(
+        exportAudioBuffer(mockAudioBuffer, {
+          format: 'unsupported' as AudioFormat,
+        }),
+      ).rejects.toThrow('Unsupported audio format: unsupported');
     });
 
     it('should handle different bit depths for WAV', async () => {
       const result16 = await exportAudioBuffer(mockAudioBuffer, {
         format: 'wav',
-        bitDepth: 16
+        bitDepth: 16,
       });
 
       const result24 = await exportAudioBuffer(mockAudioBuffer, {
         format: 'wav',
-        bitDepth: 24
+        bitDepth: 24,
       });
 
       expect(result16).toBeInstanceOf(Blob);
@@ -114,18 +124,18 @@ describe('audioExport', () => {
     it('should handle different bit depths for AIFF', async () => {
       const result16 = await exportAudioBuffer(mockAudioBuffer, {
         format: 'aiff',
-        bitDepth: 16
+        bitDepth: 16,
       });
 
       const result24 = await exportAudioBuffer(mockAudioBuffer, {
         format: 'aiff',
-        bitDepth: 24
+        bitDepth: 24,
       });
 
       const result32 = await exportAudioBuffer(mockAudioBuffer, {
         format: 'aiff',
         bitDepth: 32,
-        isFloat: true
+        isFloat: true,
       });
 
       expect(result16).toBeInstanceOf(Blob);
@@ -142,7 +152,7 @@ describe('audioExport', () => {
 
       const result = await exportAudioBuffer(monoBuffer, {
         format: 'aiff',
-        bitDepth: 16
+        bitDepth: 16,
       });
 
       expect(result).toBeInstanceOf(Blob);
@@ -186,14 +196,14 @@ describe('audioExport', () => {
       const aiffPCM = await exportAudioBuffer(mockAudioBuffer, {
         format: 'aiff',
         bitDepth: 16,
-        isFloat: false
+        isFloat: false,
       });
 
       // Test 32-bit float AIFF
       const aiffFloat = await exportAudioBuffer(mockAudioBuffer, {
         format: 'aiff',
         bitDepth: 32,
-        isFloat: true
+        isFloat: true,
       });
 
       expect(aiffPCM).toBeInstanceOf(Blob);
@@ -210,7 +220,7 @@ describe('audioExport', () => {
         bitDepth: 24,
         rootNote: 0, // Lowest MIDI note
         loopStart: 0, // Start of file
-        loopEnd: mockAudioBuffer.length - 1 // End of file
+        loopEnd: mockAudioBuffer.length - 1, // End of file
       });
 
       expect(result).toBeInstanceOf(Blob);
@@ -221,7 +231,7 @@ describe('audioExport', () => {
       const result = await exportAudioBuffer(mockAudioBuffer, {
         format: 'aiff',
         bitDepth: 16,
-        rootNote: 127 // Highest MIDI note
+        rootNote: 127, // Highest MIDI note
       });
 
       expect(result).toBeInstanceOf(Blob);

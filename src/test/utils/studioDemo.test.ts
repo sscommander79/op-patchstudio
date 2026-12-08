@@ -14,7 +14,9 @@ describe('Studio Seed demo generator', () => {
 
     expect(kit.recipeId).toBe('studio-seed-v1');
     expect(STUDIO_SEED_RECIPE_ID).toBe('studio-seed-v1');
-    expect(kit.samples.map(sample => [sample.slot, sample.name, sample.audioBuffer.length])).toEqual([
+    expect(
+      kit.samples.map((sample) => [sample.slot, sample.name, sample.audioBuffer.length]),
+    ).toEqual([
       [0, 'Seed Kick', 21168],
       [2, 'Seed Snare', 13230],
       [4, 'Seed Rim', 4410],
@@ -26,12 +28,25 @@ describe('Studio Seed demo generator', () => {
       [16, 'Seed High Tom', 11466],
       [17, 'Seed Dual Bell', 19404],
     ]);
-    expect(kit.samples.reduce((frames, sample) => frames + sample.audioBuffer.length, 0)).toBe(134505);
+    expect(kit.samples.reduce((frames, sample) => frames + sample.audioBuffer.length, 0)).toBe(
+      134505,
+    );
     expect(STUDIO_SEED_SLOTS).toEqual([0, 2, 4, 5, 7, 8, 10, 12, 16, 17]);
   });
 
   it('produces finite, windowed, centered samples at the documented peaks', () => {
-    const expectedPeaks = new Map([[0, .28], [2, .22], [4, .14], [5, .18], [7, .10], [8, .10], [10, .12], [12, .20], [16, .16], [17, .12]]);
+    const expectedPeaks = new Map([
+      [0, 0.28],
+      [2, 0.22],
+      [4, 0.14],
+      [5, 0.18],
+      [7, 0.1],
+      [8, 0.1],
+      [10, 0.12],
+      [12, 0.2],
+      [16, 0.16],
+      [17, 0.12],
+    ]);
 
     for (const slot of STUDIO_SEED_SLOTS) {
       const audio = renderStudioSeedVoice(slot);
@@ -57,11 +72,9 @@ describe('Studio Seed demo generator', () => {
   });
 
   it('includes the documented short noise component in the rim recipe', () => {
-    const rim=renderStudioSeedVoice(4).getChannelData(0);
-    expect([rim[23],rim[100],rim[1000]]).toEqual([
-      -0.03686307743191719,
-      0.069928839802742,
-      -0.01337525900453329,
+    const rim = renderStudioSeedVoice(4).getChannelData(0);
+    expect([rim[23], rim[100], rim[1000]]).toEqual([
+      -0.03686307743191719, 0.069928839802742, -0.01337525900453329,
     ]);
   });
 
@@ -82,12 +95,18 @@ describe('Studio Seed demo generator', () => {
   });
 
   it('refuses replacement before allocation when the previous drum assets cannot be kept for Undo', () => {
-    const audioBuffer={length:34_000_000,numberOfChannels:1} as AudioBuffer;
-    const drumSamples=initialState.drumSamples.map(sample=>({...sample}));
-    drumSamples[0]={...drumSamples[0],audioBuffer,file:new File(['x'],'large.wav'),name:'large.wav',isLoaded:true};
-    const state={...initialState,drumSamples};
+    const audioBuffer = { length: 34_000_000, numberOfChannels: 1 } as AudioBuffer;
+    const drumSamples = initialState.drumSamples.map((sample) => ({ ...sample }));
+    drumSamples[0] = {
+      ...drumSamples[0],
+      audioBuffer,
+      file: new File(['x'], 'large.wav'),
+      name: 'large.wav',
+      isLoaded: true,
+    };
+    const state = { ...initialState, drumSamples };
 
-    expect(studioSeedAdmissionError(state,'replace')).toMatch(/cannot be retained for one Undo/i);
-    expect(studioSeedAdmissionError(state,'add')).toMatch(/128 MiB decoded-project limit/i);
+    expect(studioSeedAdmissionError(state, 'replace')).toMatch(/cannot be retained for one Undo/i);
+    expect(studioSeedAdmissionError(state, 'add')).toMatch(/128 MiB decoded-project limit/i);
   });
 });

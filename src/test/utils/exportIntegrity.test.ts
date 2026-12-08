@@ -82,7 +82,11 @@ function makeDrumSample(
   };
 }
 
-function makeMultisample(filename: string, rootNote: number, options: Partial<MultisampleFile> = {}): MultisampleFile {
+function makeMultisample(
+  filename: string,
+  rootNote: number,
+  options: Partial<MultisampleFile> = {},
+): MultisampleFile {
   const audioBuffer = options.audioBuffer ?? makeBuffer(9);
   return {
     file: new File([filename], filename, { type: 'audio/wav' }),
@@ -148,7 +152,11 @@ function ascii(bytes: Uint8Array, offset: number, length: number): string {
   return String.fromCharCode(...bytes.subarray(offset, offset + length));
 }
 
-function findChunk(bytes: Uint8Array, id: string, littleEndian: boolean): { dataOffset: number; size: number } {
+function findChunk(
+  bytes: Uint8Array,
+  id: string,
+  littleEndian: boolean,
+): { dataOffset: number; size: number } {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let offset = 12;
   while (offset + 8 <= bytes.length) {
@@ -214,7 +222,9 @@ describe('real patch export integrity', () => {
       ],
     });
 
-    const zip = await loadArchive(await generateDrumPatch(state, 'Collision Kit', undefined, undefined, undefined, 'wav'));
+    const zip = await loadArchive(
+      await generateDrumPatch(state, 'Collision Kit', undefined, undefined, undefined, 'wav'),
+    );
     const patch = await readPatch(zip);
     const references = patch.regions.map((region) => region.sample);
     const lowerReferences = references.map((name: string) => name.toLocaleLowerCase('en-US'));
@@ -254,11 +264,13 @@ describe('real patch export integrity', () => {
     audioMocks.convertAudioFormat.mockResolvedValueOnce(makeBuffer(7, 22_050));
     const source = makeBuffer(20, 44_100);
     const state = makeState({
-      drumSamples: [makeDrumSample('short.wav', 0, {
-        audioBuffer: source,
-        inPoint: 8 / 22_050,
-        outPoint: source.duration,
-      })],
+      drumSamples: [
+        makeDrumSample('short.wav', 0, {
+          audioBuffer: source,
+          inPoint: 8 / 22_050,
+          outPoint: source.duration,
+        }),
+      ],
     });
 
     const zip = await loadArchive(await generateDrumPatch(state, 'Resampled Kit', 22_050));
@@ -282,10 +294,12 @@ describe('real patch export integrity', () => {
     audioMocks.convertAudioFormat.mockResolvedValueOnce(makeBuffer(5, 44_100));
     const decoded = makeBuffer(8, 48_000);
     const state = makeState({
-      drumSamples: [makeDrumSample('rate.wav', 0, {
-        audioBuffer: decoded,
-        originalSampleRate: 44_100,
-      })],
+      drumSamples: [
+        makeDrumSample('rate.wav', 0, {
+          audioBuffer: decoded,
+          originalSampleRate: 44_100,
+        }),
+      ],
     });
 
     const zip = await loadArchive(await generateDrumPatch(state, 'Rate Kit', 44_100));
@@ -311,42 +325,56 @@ describe('real patch export integrity', () => {
   });
 
   it('preserves drum gain as patch metadata without baking it into the exported PCM', async () => {
-    audioMocks.convertAudioFormat.mockImplementation(async (buffer: AudioBuffer, options: { gain?: number }) => {
-      const converted = makeBuffer(buffer.length, buffer.sampleRate, 0);
-      const factor = Math.pow(10, (options.gain ?? 0) / 20);
-      converted.getChannelData(0).set(buffer.getChannelData(0).map((value) => value * factor));
-      return converted;
-    });
+    audioMocks.convertAudioFormat.mockImplementation(
+      async (buffer: AudioBuffer, options: { gain?: number }) => {
+        const converted = makeBuffer(buffer.length, buffer.sampleRate, 0);
+        const factor = Math.pow(10, (options.gain ?? 0) / 20);
+        converted.getChannelData(0).set(buffer.getChannelData(0).map((value) => value * factor));
+        return converted;
+      },
+    );
     const state = makeState({
-      drumSamples: [makeDrumSample('gain.wav', 0, { audioBuffer: makeBuffer(8, 44_100, 0.25), gain: 6 })],
+      drumSamples: [
+        makeDrumSample('gain.wav', 0, { audioBuffer: makeBuffer(8, 44_100, 0.25), gain: 6 }),
+      ],
     });
 
     const zip = await loadArchive(await generateDrumPatch(state, 'Gain Kit'));
     const patch = await readPatch(zip);
     const wav = await archiveAudioBytes(zip, patch.regions[0].sample);
     const data = findChunk(wav, 'data', true);
-    const pcm = new DataView(wav.buffer, wav.byteOffset, wav.byteLength).getInt16(data.dataOffset, true) / 0x7fff;
+    const pcm =
+      new DataView(wav.buffer, wav.byteOffset, wav.byteLength).getInt16(data.dataOffset, true) /
+      0x7fff;
 
     expect(patch.regions[0].gain).toBe(6);
     expect(pcm).toBeCloseTo(0.25, 3);
   });
 
   it('preserves multisample gain as patch metadata without baking it into the exported PCM', async () => {
-    audioMocks.convertAudioFormat.mockImplementation(async (buffer: AudioBuffer, options: { gain?: number }) => {
-      const converted = makeBuffer(buffer.length, buffer.sampleRate, 0);
-      const factor = Math.pow(10, (options.gain ?? 0) / 20);
-      converted.getChannelData(0).set(buffer.getChannelData(0).map((value) => value * factor));
-      return converted;
-    });
+    audioMocks.convertAudioFormat.mockImplementation(
+      async (buffer: AudioBuffer, options: { gain?: number }) => {
+        const converted = makeBuffer(buffer.length, buffer.sampleRate, 0);
+        const factor = Math.pow(10, (options.gain ?? 0) / 20);
+        converted.getChannelData(0).set(buffer.getChannelData(0).map((value) => value * factor));
+        return converted;
+      },
+    );
     const state = makeState({
-      multisampleFiles: [makeMultisample('multi-gain.wav', 60, { audioBuffer: makeBuffer(8, 44_100, 0.25) })],
+      multisampleFiles: [
+        makeMultisample('multi-gain.wav', 60, { audioBuffer: makeBuffer(8, 44_100, 0.25) }),
+      ],
     });
 
-    const zip = await loadArchive(await generateMultisamplePatch(state, 'Gain Multi', undefined, undefined, undefined, 6));
+    const zip = await loadArchive(
+      await generateMultisamplePatch(state, 'Gain Multi', undefined, undefined, undefined, 6),
+    );
     const patch = await readPatch(zip);
     const wav = await archiveAudioBytes(zip, patch.regions[0].sample);
     const data = findChunk(wav, 'data', true);
-    const pcm = new DataView(wav.buffer, wav.byteOffset, wav.byteLength).getInt16(data.dataOffset, true) / 0x7fff;
+    const pcm =
+      new DataView(wav.buffer, wav.byteOffset, wav.byteLength).getInt16(data.dataOffset, true) /
+      0x7fff;
 
     expect(patch.regions[0].gain).toBe(6);
     expect(pcm).toBeCloseTo(0.25, 3);
@@ -380,9 +408,10 @@ describe('real patch export integrity', () => {
     ['multisample', generateMultisamplePatch] as const,
   ])('imported %s octave', (presetType, generatePatch) => {
     it.each([3, -2, 0])('preserves scalar octave %i in patch.json', async (octave) => {
-      const state = presetType === 'drum'
-        ? makeState({ importedDrumPreset: { type: 'drum', octave } })
-        : makeState({ importedMultisamplePreset: { type: 'multisampler', octave } });
+      const state =
+        presetType === 'drum'
+          ? makeState({ importedDrumPreset: { type: 'drum', octave } })
+          : makeState({ importedMultisamplePreset: { type: 'multisampler', octave } });
 
       const zip = await loadArchive(await generatePatch(state, 'Octave'));
       const patch = await readPatch(zip);
@@ -447,8 +476,14 @@ describe('real patch export integrity', () => {
     const currentState = makeState();
     const updates = importMultisamplePresetJson(JSON.stringify(importedPreset), currentState);
     const importedState = { ...currentState, ...updates } as AppState;
-    const transposeEdited = appReducer(importedState, { type: 'SET_MULTISAMPLE_TRANSPOSE', payload: -7 });
-    const volumeEdited = appReducer(transposeEdited, { type: 'SET_MULTISAMPLE_VOLUME', payload: 50 });
+    const transposeEdited = appReducer(importedState, {
+      type: 'SET_MULTISAMPLE_TRANSPOSE',
+      payload: -7,
+    });
+    const volumeEdited = appReducer(transposeEdited, {
+      type: 'SET_MULTISAMPLE_VOLUME',
+      payload: 50,
+    });
     const editedState = appReducer(volumeEdited, {
       type: 'SET_MULTISAMPLE_AMP_ENVELOPE',
       payload: { ...importedState.multisampleSettings.ampEnvelope, attack: 999 },
@@ -510,11 +545,16 @@ describe('real patch export integrity', () => {
       multisampleFiles: [makeMultisample('piano.wav', 60)],
     });
 
-    const zip = await loadArchive(await generateMultisamplePatch(state, 'Piano', undefined, 16, undefined, 0, 'aiff'));
+    const zip = await loadArchive(
+      await generateMultisamplePatch(state, 'Piano', undefined, 16, undefined, 0, 'aiff'),
+    );
     const patch = await readPatch(zip);
     const aiff = await archiveAudioBytes(zip, patch.regions[0].sample);
     const comm = findChunk(aiff, 'COMM', false);
-    const frames = new DataView(aiff.buffer, aiff.byteOffset, aiff.byteLength).getUint32(comm.dataOffset + 2, false);
+    const frames = new DataView(aiff.buffer, aiff.byteOffset, aiff.byteLength).getUint32(
+      comm.dataOffset + 2,
+      false,
+    );
 
     expect(ascii(aiff, 0, 4)).toBe('FORM');
     expect(ascii(aiff, 8, 4)).toBe('AIFF');

@@ -40,17 +40,18 @@ vi.mock('../../utils/indexedDB', () => ({
   STORES: { PRESETS: 'presets', SESSIONS: 'sessions', SAMPLES: 'samples', METADATA: 'metadata' },
 }));
 
-const summary = (overrides: Partial<PresetSummary> = {}): PresetSummary => ({
-  id: 'preset-1',
-  name: 'Drum Kit 1',
-  type: 'drum',
-  createdAt: 1,
-  updatedAt: 1,
-  isFavorite: false,
-  sampleCount: 1,
-  hasPreview: false,
-  ...overrides,
-} as PresetSummary);
+const summary = (overrides: Partial<PresetSummary> = {}): PresetSummary =>
+  ({
+    id: 'preset-1',
+    name: 'Drum Kit 1',
+    type: 'drum',
+    createdAt: 1,
+    updatedAt: 1,
+    isFavorite: false,
+    sampleCount: 1,
+    hasPreview: false,
+    ...overrides,
+  }) as PresetSummary;
 
 afterEach(() => {
   cleanup();
@@ -63,12 +64,26 @@ describe('NotificationSystem persistence', () => {
   it('keeps an error until it is dismissed and announces it assertively', () => {
     vi.useFakeTimers();
     const dismiss = vi.fn();
-    render(<NotificationSystem notifications={[{ id: 'e', type: 'error', title: 'Load failed', message: 'Could not load this preset.' }]} onDismiss={dismiss} />);
+    render(
+      <NotificationSystem
+        notifications={[
+          { id: 'e', type: 'error', title: 'Load failed', message: 'Could not load this preset.' },
+        ]}
+        onDismiss={dismiss}
+      />,
+    );
 
-    act(() => { vi.advanceTimersByTime(60_000); });
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
     expect(dismiss).not.toHaveBeenCalled();
-    expect(screen.getByText('Could not load this preset.').closest('[data-notification-type]')).toHaveAttribute('aria-live', 'assertive');
-    expect(screen.getByRole('region', { name: 'Notifications' })).toHaveAttribute('aria-live', 'polite');
+    expect(
+      screen.getByText('Could not load this preset.').closest('[data-notification-type]'),
+    ).toHaveAttribute('aria-live', 'assertive');
+    expect(screen.getByRole('region', { name: 'Notifications' })).toHaveAttribute(
+      'aria-live',
+      'polite',
+    );
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss Load failed notification' }));
     expect(dismiss).toHaveBeenCalledWith('e');
@@ -77,17 +92,34 @@ describe('NotificationSystem persistence', () => {
   it('still honors an explicit duration on an error and the default on other types', () => {
     vi.useFakeTimers();
     const dismiss = vi.fn();
-    render(<NotificationSystem notifications={[
-      { id: 'timed-error', type: 'error', title: 'Timed', message: 'Timed error', duration: 1000 },
-      { id: 'saved', type: 'success', title: 'Saved', message: 'Saved to library' },
-    ]} onDismiss={dismiss} />);
+    render(
+      <NotificationSystem
+        notifications={[
+          {
+            id: 'timed-error',
+            type: 'error',
+            title: 'Timed',
+            message: 'Timed error',
+            duration: 1000,
+          },
+          { id: 'saved', type: 'success', title: 'Saved', message: 'Saved to library' },
+        ]}
+        onDismiss={dismiss}
+      />,
+    );
 
-    act(() => { vi.advanceTimersByTime(1000); });
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
     expect(dismiss).toHaveBeenCalledTimes(1);
     expect(dismiss).toHaveBeenCalledWith('timed-error');
-    act(() => { vi.advanceTimersByTime(4000); });
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
     expect(dismiss).toHaveBeenCalledWith('saved');
-    expect(screen.getByText('Saved to library').closest('[data-notification-type]')).not.toHaveAttribute('aria-live');
+    expect(
+      screen.getByText('Saved to library').closest('[data-notification-type]'),
+    ).not.toHaveAttribute('aria-live');
   });
 });
 
@@ -95,16 +127,27 @@ describe('Support pages', () => {
   it('gives Feedback a page heading, a way back, and an outside-service disclosure', () => {
     render(<FeedbackPage />);
     expect(screen.getByRole('heading', { level: 1, name: 'Feedback' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Back to the studio/ })).toHaveAttribute('href', '#/studio/overview');
+    expect(screen.getByRole('link', { name: /Back to the studio/ })).toHaveAttribute(
+      'href',
+      '#/studio/overview',
+    );
     expect(screen.getByText(/hosted by Google Forms/)).toBeInTheDocument();
   });
 
   it('gives Support a page heading, a way back, and names the outside services', () => {
-    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise(() => {})),
+    );
     render(<DonatePage />);
-    expect(screen.getByRole('heading', { level: 1, name: 'Support the project' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Support the project' }),
+    ).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Latest posts' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Back to the studio/ })).toHaveAttribute('href', '#/studio/overview');
+    expect(screen.getByRole('link', { name: /Back to the studio/ })).toHaveAttribute(
+      'href',
+      '#/studio/overview',
+    );
     expect(screen.getByText(/public relay service/)).toBeInTheDocument();
     expect(screen.getByText(/handled there under that service's terms/)).toBeInTheDocument();
   });
@@ -115,7 +158,10 @@ describe('PatchSizeIndicator guidance', () => {
     render(<PatchSizeIndicator type="drum" />);
     const guidance = screen.getByText(/64 MB allocated to samples across all presets/);
     expect(guidance).toHaveTextContent('8 MB limit per preset is recommended');
-    expect(screen.getByRole('progressbar', { name: 'Preset size estimate' })).toHaveAttribute('aria-describedby', guidance.id);
+    expect(screen.getByRole('progressbar', { name: 'Preset size estimate' })).toHaveAttribute(
+      'aria-describedby',
+      guidance.id,
+    );
     expect(document.querySelector('[title]')).toBeNull();
   });
 });
@@ -137,41 +183,87 @@ describe('Library rows and filters', () => {
     formatDate: () => 'today',
   };
 
-  it.each([[false, 'table'], [true, 'cards']] as const)('names visible Load and Download actions after the preset (mobile=%s, %s)', (...[isMobile]) => {
-    const onLoadPreset = vi.fn(), onDownloadPreset = vi.fn(), onSort = vi.fn();
-    const preset = summary();
-    render(<LibraryTableContent {...rowProps} presets={[preset, summary({ id: 'preset-2', name: 'Keys', type: 'multisample', sampleCount: 12 })]} isMobile={isMobile} onLoadPreset={onLoadPreset} onDownloadPreset={onDownloadPreset} onSort={onSort} />);
+  it.each([
+    [false, 'table'],
+    [true, 'cards'],
+  ] as const)(
+    'names visible Load and Download actions after the preset (mobile=%s, %s)',
+    (...[isMobile]) => {
+      const onLoadPreset = vi.fn(),
+        onDownloadPreset = vi.fn(),
+        onSort = vi.fn();
+      const preset = summary();
+      render(
+        <LibraryTableContent
+          {...rowProps}
+          presets={[
+            preset,
+            summary({ id: 'preset-2', name: 'Keys', type: 'multisample', sampleCount: 12 }),
+          ]}
+          isMobile={isMobile}
+          onLoadPreset={onLoadPreset}
+          onDownloadPreset={onDownloadPreset}
+          onSort={onSort}
+        />,
+      );
 
-    const load = screen.getByRole('button', { name: 'Load Drum Kit 1' });
-    const download = screen.getByRole('button', { name: 'Download Drum Kit 1' });
-    expect(load).toHaveTextContent(/^Load$/);
-    expect(download).toHaveTextContent(/^Download$/);
-    fireEvent.click(load);
-    fireEvent.click(download);
-    expect(onLoadPreset).toHaveBeenCalledWith(preset);
-    expect(onDownloadPreset).toHaveBeenCalledWith(preset);
-    expect(screen.getByRole('button', { name: 'Add Drum Kit 1 to favorites' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Delete Keys' })).toBeInTheDocument();
-    expect(screen.getByText(/1 sample(?!s)/)).toBeInTheDocument();
-    expect(screen.getByText(/12 samples/)).toBeInTheDocument();
-  });
+      const load = screen.getByRole('button', { name: 'Load Drum Kit 1' });
+      const download = screen.getByRole('button', { name: 'Download Drum Kit 1' });
+      expect(load).toHaveTextContent(/^Load$/);
+      expect(download).toHaveTextContent(/^Download$/);
+      fireEvent.click(load);
+      fireEvent.click(download);
+      expect(onLoadPreset).toHaveBeenCalledWith(preset);
+      expect(onDownloadPreset).toHaveBeenCalledWith(preset);
+      expect(
+        screen.getByRole('button', { name: 'Add Drum Kit 1 to favorites' }),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Delete Keys' })).toBeInTheDocument();
+      expect(screen.getByText(/1 sample(?!s)/)).toBeInTheDocument();
+      expect(screen.getByText(/12 samples/)).toBeInTheDocument();
+    },
+  );
 
   it('sorts by name from a keyboard-reachable column button', () => {
     const onSort = vi.fn();
-    render(<LibraryTableContent {...rowProps} presets={[summary()]} isMobile={false} onLoadPreset={vi.fn()} onDownloadPreset={vi.fn()} onSort={onSort} sortBy="name" sortOrder="asc" />);
+    render(
+      <LibraryTableContent
+        {...rowProps}
+        presets={[summary()]}
+        isMobile={false}
+        onLoadPreset={vi.fn()}
+        onDownloadPreset={vi.fn()}
+        onSort={onSort}
+        sortBy="name"
+        sortOrder="asc"
+      />,
+    );
     fireEvent.click(within(screen.getByRole('columnheader', { name: /Name/ })).getByRole('button'));
     expect(onSort).toHaveBeenCalledWith('name');
-    expect(screen.getByRole('columnheader', { name: /Name/ })).toHaveAttribute('aria-sort', 'ascending');
+    expect(screen.getByRole('columnheader', { name: /Name/ })).toHaveAttribute(
+      'aria-sort',
+      'ascending',
+    );
   });
 
   it('keeps sort option labels short and offers manual order only inside a collection', () => {
     const props = {
-      searchTerm: '', onSearchChange: vi.fn(), filterType: 'all' as const, onFilterTypeChange: vi.fn(),
-      filterFavorites: false, onFilterFavoritesChange: vi.fn(), sortBy: 'date' as const, onSortChange: vi.fn(),
-      sortOrder: 'desc' as const, onToggleSortOrder: vi.fn(),
+      searchTerm: '',
+      onSearchChange: vi.fn(),
+      filterType: 'all' as const,
+      onFilterTypeChange: vi.fn(),
+      filterFavorites: false,
+      onFilterFavoritesChange: vi.fn(),
+      sortBy: 'date' as const,
+      onSortChange: vi.fn(),
+      sortOrder: 'desc' as const,
+      onToggleSortOrder: vi.fn(),
     };
     const { rerender } = render(<LibraryFilters {...props} inCollection={false} />);
-    const labels = () => within(screen.getByRole('combobox', { name: 'Sort presets' })).getAllByRole('option').map(option => option.textContent);
+    const labels = () =>
+      within(screen.getByRole('combobox', { name: 'Sort presets' }))
+        .getAllByRole('option')
+        .map((option) => option.textContent);
     expect(labels()).toEqual(['Updated', 'Name', 'Type']);
     rerender(<LibraryFilters {...props} inCollection />);
     expect(labels()).toEqual(['Manual order', 'Updated', 'Name', 'Type']);
@@ -181,7 +273,11 @@ describe('Library rows and filters', () => {
 describe('Library empty states', () => {
   const db = vi.mocked(indexedDB);
   beforeEach(() => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1280 });
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      writable: true,
+      value: 1280,
+    });
     app.dispatch.mockClear();
     db.getPresetSummaries.mockResolvedValue([summary()]);
     db.getLibraryCollections.mockResolvedValue([]);
@@ -209,7 +305,10 @@ describe('Library empty states', () => {
     expect(await screen.findByText('Drum Kit 1')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: '1 preset' })).toBeInTheDocument();
 
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search presets, descriptions, and tags' }), { target: { value: 'zzz' } });
+    fireEvent.change(
+      screen.getByRole('searchbox', { name: 'Search presets, descriptions, and tags' }),
+      { target: { value: 'zzz' } },
+    );
     expect(screen.getByText('No presets match your search')).toBeInTheDocument();
     expect(screen.queryByText('No saved presets yet')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Build a drum kit' })).not.toBeInTheDocument();
@@ -219,7 +318,16 @@ describe('Library empty states', () => {
   });
 
   it('explains an empty collection and leads back to all presets', async () => {
-    db.getLibraryCollections.mockResolvedValue([{ key: 'library-collection:evening', id: 'evening', name: 'Evening set', presetIds: [], createdAt: 1, updatedAt: 1 }]);
+    db.getLibraryCollections.mockResolvedValue([
+      {
+        key: 'library-collection:evening',
+        id: 'evening',
+        name: 'Evening set',
+        presetIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ]);
     render(<LibraryPage />);
     expect(await screen.findByText('Drum Kit 1')).toBeInTheDocument();
 

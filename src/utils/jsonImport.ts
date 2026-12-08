@@ -41,7 +41,9 @@ const playmodes: ReadonlySet<AppState['multisampleSettings']['playmode']> = new 
 ]);
 
 function isPlaymode(value: unknown): value is AppState['multisampleSettings']['playmode'] {
-  return typeof value === 'string' && playmodes.has(value as AppState['multisampleSettings']['playmode']);
+  return (
+    typeof value === 'string' && playmodes.has(value as AppState['multisampleSettings']['playmode'])
+  );
 }
 
 function mergeEnvelope(
@@ -93,16 +95,17 @@ export function hydrateMultisampleSettings(
 // Import drum preset JSON and convert to UI state
 export function importDrumPresetJson(
   jsonContent: string,
-  currentState: AppState
+  currentState: AppState,
 ): Partial<AppState> {
   try {
-    const parsed:unknown = JSON.parse(jsonContent);
-    const validated=validatePresetObject(parsed,'drum');
-    if(!validated.success||!validated.data)throw new Error(validated.error||'Invalid drum preset');
-    const importedJson=validated.data as ImportedPresetJson;
+    const parsed: unknown = JSON.parse(jsonContent);
+    const validated = validatePresetObject(parsed, 'drum');
+    if (!validated.success || !validated.data)
+      throw new Error(validated.error || 'Invalid drum preset');
+    const importedJson = validated.data as ImportedPresetJson;
 
     const updates: Partial<AppState> = {
-      drumSettings: { ...currentState.drumSettings }
+      drumSettings: { ...currentState.drumSettings },
     };
 
     // Import preset name if available
@@ -139,42 +142,58 @@ export function importDrumPresetJson(
 
     return updates;
   } catch (error) {
-    throw new Error(`Failed to import drum preset: ${error instanceof Error ? error.message : 'Invalid JSON'}`, { cause: error });
+    throw new Error(
+      `Failed to import drum preset: ${error instanceof Error ? error.message : 'Invalid JSON'}`,
+      { cause: error },
+    );
   }
 }
 
 // Import multisample preset JSON and convert to UI state
 export function importMultisamplePresetJson(
   jsonContent: string,
-  currentState: AppState
+  currentState: AppState,
 ): Partial<AppState> {
   try {
-    const parsed:unknown = JSON.parse(jsonContent);
-    const validated=validatePresetObject(parsed,'multisampler');
-    if(!validated.success||!validated.data)throw new Error(validated.error||'Invalid multisample preset');
-    const importedJson=validated.data as ImportedPresetJson;
+    const parsed: unknown = JSON.parse(jsonContent);
+    const validated = validatePresetObject(parsed, 'multisampler');
+    if (!validated.success || !validated.data)
+      throw new Error(validated.error || 'Invalid multisample preset');
+    const importedJson = validated.data as ImportedPresetJson;
 
     return {
-      multisampleSettings: hydrateMultisampleSettings(currentState.multisampleSettings, importedJson),
+      multisampleSettings: hydrateMultisampleSettings(
+        currentState.multisampleSettings,
+        importedJson,
+      ),
       importedMultisamplePreset: importedJson,
     };
   } catch (error) {
-    throw new Error(`Failed to import multisample preset: ${error instanceof Error ? error.message : 'Invalid JSON'}`, { cause: error });
+    throw new Error(
+      `Failed to import multisample preset: ${error instanceof Error ? error.message : 'Invalid JSON'}`,
+      { cause: error },
+    );
   }
 }
 
 // Merge imported preset settings with base JSON during patch generation
-export function mergeImportedDrumSettings(baseJson: object, importedJson?: ImportedPresetJson | null): void {
+export function mergeImportedDrumSettings(
+  baseJson: object,
+  importedJson?: ImportedPresetJson | null,
+): void {
   if (!importedJson) return;
   const mutableBase = baseJson as Record<string, unknown>;
 
   // Merge sections that should be preserved from imported preset
   const sectionsToMerge = ['engine', 'envelope', 'fx', 'lfo'] as const;
-  
-  sectionsToMerge.forEach(section => {
+
+  sectionsToMerge.forEach((section) => {
     if (importedJson[section]) {
       if (!mutableBase[section]) mutableBase[section] = {};
-      deepMerge(mutableBase[section] as Record<string, unknown>, importedJson[section] as Record<string, unknown>);
+      deepMerge(
+        mutableBase[section] as Record<string, unknown>,
+        importedJson[section] as Record<string, unknown>,
+      );
     }
   });
 
@@ -182,17 +201,23 @@ export function mergeImportedDrumSettings(baseJson: object, importedJson?: Impor
 }
 
 // Merge imported multisample settings with base JSON during patch generation
-export function mergeImportedMultisampleSettings(baseJson: object, importedJson?: ImportedPresetJson | null): void {
+export function mergeImportedMultisampleSettings(
+  baseJson: object,
+  importedJson?: ImportedPresetJson | null,
+): void {
   if (!importedJson) return;
   const mutableBase = baseJson as Record<string, unknown>;
 
   // Merge sections that should be preserved from imported preset
   const sectionsToMerge = ['engine', 'envelope', 'fx', 'lfo'] as const;
-  
-  sectionsToMerge.forEach(section => {
+
+  sectionsToMerge.forEach((section) => {
     if (importedJson[section]) {
       if (!mutableBase[section]) mutableBase[section] = {};
-      deepMerge(mutableBase[section] as Record<string, unknown>, importedJson[section] as Record<string, unknown>);
+      deepMerge(
+        mutableBase[section] as Record<string, unknown>,
+        importedJson[section] as Record<string, unknown>,
+      );
     }
   });
 
@@ -200,14 +225,24 @@ export function mergeImportedMultisampleSettings(baseJson: object, importedJson?
 }
 
 // Validate JSON file before import
-export function validatePresetJson(jsonContent: string): { isValid: boolean; type?: string; error?: string } {
+export function validatePresetJson(jsonContent: string): {
+  isValid: boolean;
+  type?: string;
+  error?: string;
+} {
   try {
-    const json:unknown = JSON.parse(jsonContent);
-    if(!json||typeof json!=='object'||Array.isArray(json))return {isValid:false,error:'Invalid JSON format'};
-    const type=(json as Record<string,unknown>).type;
-    if(type!=='drum'&&type!=='multisampler')return {isValid:false,error:type===undefined?'Missing preset type':`Unsupported preset type: ${String(type)}`};
-    const result=validatePresetObject(json,type);
-    return result.success?{isValid:true,type}:{isValid:false,error:result.error};
+    const json: unknown = JSON.parse(jsonContent);
+    if (!json || typeof json !== 'object' || Array.isArray(json))
+      return { isValid: false, error: 'Invalid JSON format' };
+    const type = (json as Record<string, unknown>).type;
+    if (type !== 'drum' && type !== 'multisampler')
+      return {
+        isValid: false,
+        error:
+          type === undefined ? 'Missing preset type' : `Unsupported preset type: ${String(type)}`,
+      };
+    const result = validatePresetObject(json, type);
+    return result.success ? { isValid: true, type } : { isValid: false, error: result.error };
   } catch {
     return { isValid: false, error: 'Invalid JSON format' };
   }

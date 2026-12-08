@@ -8,9 +8,14 @@ import type { AppState } from '../../context/AppContext';
 
 // Mock dependencies
 vi.mock('../../context/AppContext');
-const mockUseAppContext = vi.mocked(useAppContext) as unknown as { mockReturnValue(value: unknown): void; mockImplementation(factory: () => unknown): void };
+const mockUseAppContext = vi.mocked(useAppContext) as unknown as {
+  mockReturnValue(value: unknown): void;
+  mockImplementation(factory: () => unknown): void;
+};
 vi.mock('../../hooks/useAudioPlayer');
-const mockUseAudioPlayer = vi.mocked(useAudioPlayer) as unknown as { mockReturnValue(value: unknown): void };
+const mockUseAudioPlayer = vi.mocked(useAudioPlayer) as unknown as {
+  mockReturnValue(value: unknown): void;
+};
 vi.mock('../../utils/audio', () => ({
   audioBufferToWav: vi.fn(() => new ArrayBuffer(8)),
   getPatchSizeWarning: vi.fn(() => ({ warning: false, percentage: 0 })),
@@ -32,21 +37,29 @@ vi.mock('../../hooks/usePatchGeneration', () => ({
 
 // Mock common components
 vi.mock('../../components/common/ConfirmationModal', () => ({
-  ConfirmationModal: ({ isOpen, message }: { isOpen: boolean; message: string }) => 
+  ConfirmationModal: ({ isOpen, message }: { isOpen: boolean; message: string }) =>
     isOpen ? <div data-testid="confirmation-modal">{message}</div> : null,
 }));
 
 vi.mock('../../components/common/RecordingModal', () => ({
-  RecordingModal: ({ isOpen }: { isOpen: boolean }) => 
+  RecordingModal: ({ isOpen }: { isOpen: boolean }) =>
     isOpen ? <div data-testid="recording-modal">Recording Modal</div> : null,
 }));
 
 vi.mock('../../components/common/AudioProcessingSection', () => ({
-  AudioProcessingSection: () => <div data-testid="audio-processing-section">Audio Processing Section</div>,
+  AudioProcessingSection: () => (
+    <div data-testid="audio-processing-section">Audio Processing Section</div>
+  ),
 }));
 
 vi.mock('../../components/common/GeneratePresetSection', () => ({
-  GeneratePresetSection: ({ hasChangesFromDefaults, onSaveSettingsAsDefault }: { hasChangesFromDefaults: boolean; onSaveSettingsAsDefault?: () => void }) => (
+  GeneratePresetSection: ({
+    hasChangesFromDefaults,
+    onSaveSettingsAsDefault,
+  }: {
+    hasChangesFromDefaults: boolean;
+    onSaveSettingsAsDefault?: () => void;
+  }) => (
     <div data-testid="generate-preset-section">
       <span data-testid="has-changes-from-defaults">{hasChangesFromDefaults.toString()}</span>
       {onSaveSettingsAsDefault && (
@@ -57,26 +70,38 @@ vi.mock('../../components/common/GeneratePresetSection', () => ({
 }));
 
 vi.mock('../../components/common/ErrorDisplay', () => ({
-  ErrorDisplay: ({ message }: { message: string }) => 
+  ErrorDisplay: ({ message }: { message: string }) =>
     message ? <div data-testid="error-display">{message}</div> : null,
 }));
 
 vi.mock('../../components/common/ToggleSwitch', () => ({
-  ToggleSwitch: ({ leftLabel, rightLabel, isRight, onToggle }: { leftLabel: string; rightLabel: string; isRight: boolean; onToggle(): void }) => (
+  ToggleSwitch: ({
+    leftLabel,
+    rightLabel,
+    isRight,
+    onToggle,
+  }: {
+    leftLabel: string;
+    rightLabel: string;
+    isRight: boolean;
+    onToggle(): void;
+  }) => (
     <div data-testid="toggle-switch">
-      <button onClick={onToggle}>
-        {isRight ? rightLabel : leftLabel}
-      </button>
+      <button onClick={onToggle}>{isRight ? rightLabel : leftLabel}</button>
     </div>
   ),
 }));
 
 vi.mock('../../components/multisample/MultisampleSampleTable', () => ({
-  MultisampleSampleTable: () => <div data-testid="multisample-sample-table">Multisample Sample Table</div>,
+  MultisampleSampleTable: () => (
+    <div data-testid="multisample-sample-table">Multisample Sample Table</div>
+  ),
 }));
 
 vi.mock('../../components/multisample/MultisamplePresetSettings', () => ({
-  MultisamplePresetSettings: () => <div data-testid="multisample-preset-settings">Multisample Preset Settings</div>,
+  MultisamplePresetSettings: () => (
+    <div data-testid="multisample-preset-settings">Multisample Preset Settings</div>
+  ),
 }));
 
 // Mock canvas and ResizeObserver for test environment
@@ -90,37 +115,50 @@ Object.defineProperty(window, 'ResizeObserver', {
 });
 
 // Mock canvas getContext
-HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
-  fillRect: vi.fn(),
-  clearRect: vi.fn(),
-  getImageData: vi.fn(() => ({ data: new Array(4) })),
-  putImageData: vi.fn(),
-  createImageData: vi.fn(() => ({ data: new Array(4) })),
-  setTransform: vi.fn(),
-  drawImage: vi.fn(),
-  save: vi.fn(),
-  fillText: vi.fn(),
-  restore: vi.fn(),
-  beginPath: vi.fn(),
-  moveTo: vi.fn(),
-  lineTo: vi.fn(),
-  closePath: vi.fn(),
-  stroke: vi.fn(),
-  translate: vi.fn(),
-  scale: vi.fn(),
-  rotate: vi.fn(),
-  arc: vi.fn(),
-  fill: vi.fn(),
-  measureText: vi.fn(() => ({ width: 0 })),
-  transform: vi.fn(),
-  rect: vi.fn(),
-  clip: vi.fn(),
-  setLineDash: vi.fn(), // Add this to fix the setLineDash issue
-} as unknown as CanvasRenderingContext2D)) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+HTMLCanvasElement.prototype.getContext = vi.fn(
+  () =>
+    ({
+      fillRect: vi.fn(),
+      clearRect: vi.fn(),
+      getImageData: vi.fn(() => ({ data: new Array(4) })),
+      putImageData: vi.fn(),
+      createImageData: vi.fn(() => ({ data: new Array(4) })),
+      setTransform: vi.fn(),
+      drawImage: vi.fn(),
+      save: vi.fn(),
+      fillText: vi.fn(),
+      restore: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      closePath: vi.fn(),
+      stroke: vi.fn(),
+      translate: vi.fn(),
+      scale: vi.fn(),
+      rotate: vi.fn(),
+      arc: vi.fn(),
+      fill: vi.fn(),
+      measureText: vi.fn(() => ({ width: 0 })),
+      transform: vi.fn(),
+      rect: vi.fn(),
+      clip: vi.fn(),
+      setLineDash: vi.fn(), // Add this to fix the setLineDash issue
+    }) as unknown as CanvasRenderingContext2D,
+) as unknown as typeof HTMLCanvasElement.prototype.getContext;
 
 // Mock the VirtualMidiKeyboard component with better event handling
 vi.mock('../../components/multisample/VirtualMidiKeyboard', () => ({
-  VirtualMidiKeyboard: ({ onKeyClick, onKeyRelease, onUnassignedKeyClick,isActive }: { onKeyClick(note: number): void; onKeyRelease?(note: number): void; onUnassignedKeyClick(note: number): void;isActive:boolean }) => {
+  VirtualMidiKeyboard: ({
+    onKeyClick,
+    onKeyRelease,
+    onUnassignedKeyClick,
+    isActive,
+  }: {
+    onKeyClick(note: number): void;
+    onKeyRelease?(note: number): void;
+    onUnassignedKeyClick(note: number): void;
+    isActive: boolean;
+  }) => {
     const handleMouseUp = (midiNote: number) => {
       if (onKeyRelease) {
         onKeyRelease(midiNote);
@@ -135,18 +173,15 @@ vi.mock('../../components/multisample/VirtualMidiKeyboard', () => ({
 
     return (
       <div data-testid="virtual-midi-keyboard" data-active={String(isActive)}>
-        <button 
-          data-testid="assigned-key-60" 
+        <button
+          data-testid="assigned-key-60"
           onClick={() => onKeyClick(60)}
           onMouseUp={() => handleMouseUp(60)}
           onMouseLeave={() => handleMouseLeave(60)}
         >
           C4 (Assigned)
         </button>
-        <button 
-          data-testid="unassigned-key-61" 
-          onClick={() => onUnassignedKeyClick(61)}
-        >
+        <button data-testid="unassigned-key-61" onClick={() => onUnassignedKeyClick(61)}>
           C#4 (Unassigned)
         </button>
       </div>
@@ -204,7 +239,7 @@ describe('MultisampleTool ADSR Integration', () => {
       },
       envelope: {
         amp: {
-          attack: 1000,  // Custom ADSR values
+          attack: 1000, // Custom ADSR values
           decay: 8000,
           sustain: 25000,
           release: 15000,
@@ -248,37 +283,61 @@ describe('MultisampleTool ADSR Integration', () => {
 
   it('should render multisample tool with keyboard', () => {
     render(<MultisampleTool />);
-    
+
     expect(screen.getByTestId('virtual-midi-keyboard')).toBeInTheDocument();
     expect(screen.getByTestId('assigned-key-60')).toBeInTheDocument();
     expect(screen.getByTestId('unassigned-key-61')).toBeInTheDocument();
   });
 
-  it('stops app playback and disables keyboard MIDI ownership while recording is open',()=>{
-    render(<MultisampleTool/>);expect(screen.getByTestId('virtual-midi-keyboard')).toHaveAttribute('data-active','true');fireEvent.click(screen.getAllByRole('button',{name:'Record takes'})[0]);expect(mockStopAllNotes).toHaveBeenCalledOnce();expect(screen.getByTestId('virtual-midi-keyboard')).toHaveAttribute('data-active','false');
+  it('stops app playback and disables keyboard MIDI ownership while recording is open', () => {
+    render(<MultisampleTool />);
+    expect(screen.getByTestId('virtual-midi-keyboard')).toHaveAttribute('data-active', 'true');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Record takes' })[0]);
+    expect(mockStopAllNotes).toHaveBeenCalledOnce();
+    expect(screen.getByTestId('virtual-midi-keyboard')).toHaveAttribute('data-active', 'false');
   });
 
   it('keeps the automatically selected asset after a root-note sort', async () => {
-    const dispatch=vi.fn();
-    const high={...defaultState.multisampleFiles[0],name:'high.wav',file:new File(['high'],'high.wav'),rootNote:72,note:'C5'};
-    const low={...defaultState.multisampleFiles[0],name:'low.wav',file:new File(['low'],'low.wav'),rootNote:60,note:'C4'};
-    let liveState={...defaultState,multisampleFiles:[],selectedMultisample:null} as unknown as AppState;
-    mockUseAppContext.mockImplementation(()=>({state:liveState,dispatch}));
-    const view=render(<MultisampleTool/>);
+    const dispatch = vi.fn();
+    const high = {
+      ...defaultState.multisampleFiles[0],
+      name: 'high.wav',
+      file: new File(['high'], 'high.wav'),
+      rootNote: 72,
+      note: 'C5',
+    };
+    const low = {
+      ...defaultState.multisampleFiles[0],
+      name: 'low.wav',
+      file: new File(['low'], 'low.wav'),
+      rootNote: 60,
+      note: 'C4',
+    };
+    let liveState = {
+      ...defaultState,
+      multisampleFiles: [],
+      selectedMultisample: null,
+    } as unknown as AppState;
+    mockUseAppContext.mockImplementation(() => ({ state: liveState, dispatch }));
+    const view = render(<MultisampleTool />);
 
-    liveState={...liveState,multisampleFiles:[high,low]};
-    view.rerender(<MultisampleTool/>);
-    await waitFor(()=>expect(screen.getByRole('combobox',{name:'Selected multisample zone'})).toHaveValue('0'));
+    liveState = { ...liveState, multisampleFiles: [high, low] };
+    view.rerender(<MultisampleTool />);
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Selected multisample zone' })).toHaveValue('0'),
+    );
 
-    liveState={...liveState,multisampleFiles:[low,{...high,rootNote:48,note:'C3'}]};
-    view.rerender(<MultisampleTool/>);
-    await waitFor(()=>expect(screen.getByRole('combobox',{name:'Selected multisample zone'})).toHaveValue('1'));
-    expect(dispatch).toHaveBeenCalledWith({type:'SET_SELECTED_MULTISAMPLE',payload:1});
+    liveState = { ...liveState, multisampleFiles: [low, { ...high, rootNote: 48, note: 'C3' }] };
+    view.rerender(<MultisampleTool />);
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Selected multisample zone' })).toHaveValue('1'),
+    );
+    expect(dispatch).toHaveBeenCalledWith({ type: 'SET_SELECTED_MULTISAMPLE', payload: 1 });
   });
 
   it('should play assigned key with ADSR envelope', async () => {
     render(<MultisampleTool />);
-    
+
     const assignedKey = screen.getByTestId('assigned-key-60');
     fireEvent.click(assignedKey);
 
@@ -304,41 +363,51 @@ describe('MultisampleTool ADSR Integration', () => {
           loopOnRelease: true,
           loopStart: 0,
           loopEnd: 2,
-        }
+        },
       );
     });
   });
 
-  it.each(['release','unmount'])('cancels pending playback on %s before audio initialization completes',async(reason)=>{
-    let finish!:()=>void;
-    let captured:AbortSignal|undefined;
-    let started=false;
-    mockPlayWithADSR.mockImplementationOnce((_buffer,_id,options)=>new Promise<void>(resolve=>{
-      captured=options.signal;
-      finish=()=>{if(!captured?.aborted)started=true;resolve();};
-    }));
-    const view=render(<MultisampleTool/>);
-    fireEvent.click(screen.getByTestId('assigned-key-60'));
-    if(reason==='release')fireEvent.mouseUp(screen.getByTestId('assigned-key-60'));else view.unmount();
-    finish();
-    await waitFor(()=>expect(started).toBe(false));
-    expect(captured?.aborted).toBe(true);
-  });
+  it.each(['release', 'unmount'])(
+    'cancels pending playback on %s before audio initialization completes',
+    async (reason) => {
+      let finish!: () => void;
+      let captured: AbortSignal | undefined;
+      let started = false;
+      mockPlayWithADSR.mockImplementationOnce(
+        (_buffer, _id, options) =>
+          new Promise<void>((resolve) => {
+            captured = options.signal;
+            finish = () => {
+              if (!captured?.aborted) started = true;
+              resolve();
+            };
+          }),
+      );
+      const view = render(<MultisampleTool />);
+      fireEvent.click(screen.getByTestId('assigned-key-60'));
+      if (reason === 'release') fireEvent.mouseUp(screen.getByTestId('assigned-key-60'));
+      else view.unmount();
+      finish();
+      await waitFor(() => expect(started).toBe(false));
+      expect(captured?.aborted).toBe(true);
+    },
+  );
 
   it('should release note when key is released', async () => {
     render(<MultisampleTool />);
-    
+
     const assignedKey = screen.getByTestId('assigned-key-60');
-    
+
     // Click to start note
     fireEvent.click(assignedKey);
-    
+
     // Add an active note to the global array to simulate a playing note
     window.opPatchstudioActiveNotes = ['multisample-60-1234567890'];
-    
+
     // Release note
     fireEvent.mouseUp(assignedKey);
-    
+
     await waitFor(() => {
       expect(mockReleaseNote).toHaveBeenCalledWith('multisample-60-1234567890');
     });
@@ -346,18 +415,18 @@ describe('MultisampleTool ADSR Integration', () => {
 
   it('should release note when mouse leaves key', async () => {
     render(<MultisampleTool />);
-    
+
     const assignedKey = screen.getByTestId('assigned-key-60');
-    
+
     // Click to start note
     fireEvent.click(assignedKey);
-    
+
     // Add an active note to the global array to simulate a playing note
     window.opPatchstudioActiveNotes = ['multisample-60-1234567890'];
-    
+
     // Mouse leaves key
     fireEvent.mouseLeave(assignedKey);
-    
+
     await waitFor(() => {
       expect(mockReleaseNote).toHaveBeenCalledWith('multisample-60-1234567890');
     });
@@ -375,7 +444,7 @@ describe('MultisampleTool ADSR Integration', () => {
     });
 
     render(<MultisampleTool />);
-    
+
     const assignedKey = screen.getByTestId('assigned-key-60');
     fireEvent.click(assignedKey);
 
@@ -391,7 +460,7 @@ describe('MultisampleTool ADSR Integration', () => {
             release: 12000,
           },
           playMode: 'poly',
-        })
+        }),
       );
     });
   });
@@ -411,7 +480,7 @@ describe('MultisampleTool ADSR Integration', () => {
     });
 
     render(<MultisampleTool />);
-    
+
     const assignedKey = screen.getByTestId('assigned-key-60');
     fireEvent.click(assignedKey);
 
@@ -421,7 +490,7 @@ describe('MultisampleTool ADSR Integration', () => {
         expect.stringMatching(/multisample-60-\d+/),
         expect.objectContaining({
           playMode: 'mono',
-        })
+        }),
       );
     });
   });
@@ -431,16 +500,16 @@ describe('MultisampleTool ADSR Integration', () => {
     // We'll test the mathematical calculation rather than the complex zone mapping
     const pitchOffset = 12; // C4 is 12 semitones above C3
     const expectedPlaybackRate = Math.pow(2, pitchOffset / 12);
-    
+
     // Verify the calculation is correct
     expect(expectedPlaybackRate).toBe(2); // 2^1 = 2
-    
+
     // Test that the component renders and can handle key clicks
     render(<MultisampleTool />);
-    
+
     const assignedKey = screen.getByTestId('assigned-key-60');
     expect(assignedKey).toBeInTheDocument();
-    
+
     // The actual pitch shifting logic is complex and depends on zone mapping
     // which is difficult to test in isolation. Instead, we verify the component
     // renders correctly and can handle user interactions.
@@ -467,7 +536,7 @@ describe('MultisampleTool ADSR Integration', () => {
           originalChannels: 1,
           fileSize: 1000,
           duration: 1,
-          isFloat: false
+          isFloat: false,
         },
         {
           file: new File([''], 'c4.wav'),
@@ -485,8 +554,8 @@ describe('MultisampleTool ADSR Integration', () => {
           originalChannels: 1,
           fileSize: 1000,
           duration: 1,
-          isFloat: false
-        }
+          isFloat: false,
+        },
       ],
       currentTab: 'multisample' as const,
       isMultisampleKeyboardPinned: false,
@@ -496,12 +565,12 @@ describe('MultisampleTool ADSR Integration', () => {
       importedMultisamplePreset: null,
       isSessionRestorationModalOpen: false,
       sessionInfo: null,
-      midiNoteMapping: 'C3' as const
+      midiNoteMapping: 'C3' as const,
     };
 
     mockUseAppContext.mockReturnValue({
       state: mockState,
-      dispatch: vi.fn()
+      dispatch: vi.fn(),
     });
 
     render(<MultisampleTool />);
@@ -531,7 +600,7 @@ describe('MultisampleTool ADSR Integration', () => {
           originalChannels: 1,
           fileSize: 1000,
           duration: 1,
-          isFloat: false
+          isFloat: false,
         },
         {
           file: new File([''], 'c4.wav'),
@@ -549,8 +618,8 @@ describe('MultisampleTool ADSR Integration', () => {
           originalChannels: 1,
           fileSize: 1000,
           duration: 1,
-          isFloat: false
-        }
+          isFloat: false,
+        },
       ],
       currentTab: 'multisample' as const,
       isMultisampleKeyboardPinned: false,
@@ -560,29 +629,29 @@ describe('MultisampleTool ADSR Integration', () => {
       importedMultisamplePreset: null,
       isSessionRestorationModalOpen: false,
       sessionInfo: null,
-      midiNoteMapping: 'C3' as const
+      midiNoteMapping: 'C3' as const,
     };
 
     const mockDispatch = vi.fn();
     mockUseAppContext.mockReturnValue({
       state: mockState,
-      dispatch: mockDispatch
+      dispatch: mockDispatch,
     });
 
     render(<MultisampleTool />);
 
     // The zone mapping should now correctly assign:
     // - Notes 0-47: mapped to C3 (48) with negative pitch offset
-    // - Notes 48-59: mapped to C3 (48) with 0-11 pitch offset  
+    // - Notes 48-59: mapped to C3 (48) with 0-11 pitch offset
     // - Notes 60+: mapped to C4 (60) with 0+ pitch offset
-    
+
     // Verify that both samples are properly assigned to the keyboard
     expect(screen.getByTestId('virtual-midi-keyboard')).toBeInTheDocument();
   });
 
   it('should not call playWithADSR for unassigned keys', async () => {
     render(<MultisampleTool />);
-    
+
     const unassignedKey = screen.getByTestId('unassigned-key-61');
     fireEvent.click(unassignedKey);
 
@@ -605,7 +674,7 @@ describe('MultisampleTool ADSR Integration', () => {
     });
 
     render(<MultisampleTool />);
-    
+
     const assignedKey = screen.getByTestId('assigned-key-60');
     fireEvent.click(assignedKey);
 
@@ -615,7 +684,7 @@ describe('MultisampleTool ADSR Integration', () => {
         expect.stringMatching(/multisample-60-\d+/),
         expect.objectContaining({
           gain: -6,
-        })
+        }),
       );
     });
   });
@@ -651,17 +720,17 @@ describe('MultisampleTool ADSR Integration', () => {
               release: 2500,
             },
           },
-          regions: []
-        }
+          regions: [],
+        },
       },
       dispatch: mockDispatch,
     });
 
     render(<MultisampleTool />);
 
-    expect(screen.getByRole('region',{name:'Focused multisample editor'})).toBeVisible();
-    expect(screen.getByRole('button',{name:'Change assignment'})).toBeVisible();
-    expect(screen.getByRole('spinbutton',{name:/Loop start/i})).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Focused multisample editor' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Change assignment' })).toBeVisible();
+    expect(screen.getByRole('spinbutton', { name: /Loop start/i })).toBeVisible();
     expect(screen.getByText(/^Preset and performance settings/)).toBeVisible();
     expect(screen.getByTestId('multisample-preset-settings')).not.toBeVisible();
     fireEvent.click(screen.getByText(/^Preset and performance settings/));
@@ -696,22 +765,20 @@ describe('MultisampleTool ADSR Integration', () => {
           release: 1200,
         },
       },
-      regions: []
+      regions: [],
     };
 
     mockUseAppContext.mockReturnValue({
       state: {
         ...defaultState,
-        importedMultisamplePreset: advancedPreset
+        importedMultisamplePreset: advancedPreset,
       },
       dispatch: mockDispatch,
     });
 
     render(<MultisampleTool />);
 
-    fireEvent.click(screen.getByRole('button',{name:'Table'}));
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
     expect(screen.getByTestId('multisample-sample-table')).toBeVisible();
   });
-
-
 });

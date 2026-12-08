@@ -35,7 +35,9 @@ const memoryStorageWith = (setups?: readonly DeviceSetup[]) => {
 
   const storage: SetupStorage = {
     getItem: vi.fn((key: string) => values.get(key) ?? null),
-    setItem: vi.fn((key: string, value: string) => { values.set(key, value); }),
+    setItem: vi.fn((key: string, value: string) => {
+      values.set(key, value);
+    }),
   };
 
   return { storage, values };
@@ -58,7 +60,9 @@ describe('device setup parsing', () => {
     };
     expect(parseDeviceSetup(serializeDeviceSetup(generic))).toEqual(generic);
     expect(parseDeviceSetup(JSON.stringify(validNinaSetup))).toEqual(validNinaSetup);
-    expect(() => parseDeviceSetup(JSON.stringify({ ...generic, slots: slots.slice(0, 7) }))).toThrow(/eight/i);
+    expect(() =>
+      parseDeviceSetup(JSON.stringify({ ...generic, slots: slots.slice(0, 7) })),
+    ).toThrow(/eight/i);
   });
   it('accepts only the exact v1 NINA computer-side setup shape', () => {
     const setup = parseDeviceSetup(JSON.stringify(validNinaSetup));
@@ -96,38 +100,62 @@ describe('device setup parsing', () => {
     ['forward schema version', JSON.stringify({ ...validNinaSetup, schemaVersion: 2 })],
     ['wrong profile', JSON.stringify({ ...validNinaSetup, profileId: 'another-device' })],
     ['wrong profile version', JSON.stringify({ ...validNinaSetup, profileVersion: 2 })],
-    ['missing field', JSON.stringify((({ updatedAt: _omitted, ...setup }) => setup)(validNinaSetup))],
+    [
+      'missing field',
+      JSON.stringify((({ updatedAt: _omitted, ...setup }) => setup)(validNinaSetup)),
+    ],
     ['unknown top-level field', JSON.stringify({ ...validNinaSetup, extra: 'not allowed' })],
     ['invalid channel', JSON.stringify({ ...validNinaSetup, channel: 17 })],
     ['fractional channel', JSON.stringify({ ...validNinaSetup, channel: 1.5 })],
     ['blank setup name', JSON.stringify({ ...validNinaSetup, name: '   ' })],
     ['overlong setup name', JSON.stringify({ ...validNinaSetup, name: 'n'.repeat(101) })],
     ['invalid timestamp', JSON.stringify({ ...validNinaSetup, updatedAt: 'September 21, 2026' })],
-    ['impossible timestamp', JSON.stringify({ ...validNinaSetup, updatedAt: '2026-02-30T10:00:00Z' })],
-    ['missing desired key', JSON.stringify({
-      ...validNinaSetup,
-      desired: { 'patch-volume': 100, resonance: 32, cutoff: 64 },
-    })],
-    ['unknown desired key', JSON.stringify({
-      ...validNinaSetup,
-      desired: { ...validNinaSetup.desired, brightness: 64 },
-    })],
-    ['out-of-range desired value', JSON.stringify({
-      ...validNinaSetup,
-      desired: { ...validNinaSetup.desired, cutoff: 128 },
-    })],
-    ['fractional desired value', JSON.stringify({
-      ...validNinaSetup,
-      desired: { ...validNinaSetup.desired, drive: 12.5 },
-    })],
-    ['unknown output hint field', JSON.stringify({
-      ...validNinaSetup,
-      outputHint: { ...validNinaSetup.outputHint, state: 'connected' },
-    })],
-    ['wrong output hint field type', JSON.stringify({
-      ...validNinaSetup,
-      outputHint: { name: 42 },
-    })],
+    [
+      'impossible timestamp',
+      JSON.stringify({ ...validNinaSetup, updatedAt: '2026-02-30T10:00:00Z' }),
+    ],
+    [
+      'missing desired key',
+      JSON.stringify({
+        ...validNinaSetup,
+        desired: { 'patch-volume': 100, resonance: 32, cutoff: 64 },
+      }),
+    ],
+    [
+      'unknown desired key',
+      JSON.stringify({
+        ...validNinaSetup,
+        desired: { ...validNinaSetup.desired, brightness: 64 },
+      }),
+    ],
+    [
+      'out-of-range desired value',
+      JSON.stringify({
+        ...validNinaSetup,
+        desired: { ...validNinaSetup.desired, cutoff: 128 },
+      }),
+    ],
+    [
+      'fractional desired value',
+      JSON.stringify({
+        ...validNinaSetup,
+        desired: { ...validNinaSetup.desired, drive: 12.5 },
+      }),
+    ],
+    [
+      'unknown output hint field',
+      JSON.stringify({
+        ...validNinaSetup,
+        outputHint: { ...validNinaSetup.outputHint, state: 'connected' },
+      }),
+    ],
+    [
+      'wrong output hint field type',
+      JSON.stringify({
+        ...validNinaSetup,
+        outputHint: { name: 42 },
+      }),
+    ],
   ])('rejects %s', (_label, json) => {
     expect(() => parseDeviceSetup(json)).toThrow();
   });
@@ -204,10 +232,13 @@ describe('device setup storage', () => {
 
   it('rejects invalid stored array data without attempting a replacement write', () => {
     const { storage, values } = memoryStorageWith();
-    values.set(DEVICE_SETUP_STORAGE_KEY, JSON.stringify([
-      validNinaSetup,
-      { ...validNinaSetup, desired: { ...validNinaSetup.desired, unexpected: 1 } },
-    ]));
+    values.set(
+      DEVICE_SETUP_STORAGE_KEY,
+      JSON.stringify([
+        validNinaSetup,
+        { ...validNinaSetup, desired: { ...validNinaSetup.desired, unexpected: 1 } },
+      ]),
+    );
 
     expect(() => new DeviceSetupStore(storage).load()).toThrow(/desired/i);
     expect(storage.setItem).not.toHaveBeenCalled();
@@ -217,12 +248,16 @@ describe('device setup storage', () => {
     const readError = new Error('read denied');
     const writeError = new Error('write denied');
     const readFailure: SetupStorage = {
-      getItem: vi.fn(() => { throw readError; }),
+      getItem: vi.fn(() => {
+        throw readError;
+      }),
       setItem: vi.fn(),
     };
     const writeFailure: SetupStorage = {
       getItem: vi.fn(() => null),
-      setItem: vi.fn(() => { throw writeError; }),
+      setItem: vi.fn(() => {
+        throw writeError;
+      }),
     };
 
     expect(() => new DeviceSetupStore(readFailure).load()).toThrow(readError);

@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { savePresetToLibrary, resetAllSettings, restoreLibrarySamples, deserializeLibraryPreset, type LibraryPreset } from '../../utils/libraryUtils';
+import {
+  savePresetToLibrary,
+  resetAllSettings,
+  restoreLibrarySamples,
+  deserializeLibraryPreset,
+  type LibraryPreset,
+} from '../../utils/libraryUtils';
 import { indexedDB, STORES } from '../../utils/indexedDB';
 import { sessionStorageIndexedDB } from '../../utils/sessionStorageIndexedDB';
 import type { AppState, DrumSample } from '../../context/AppContext';
@@ -19,7 +25,7 @@ vi.mock('../../utils/indexedDB', () => {
   const mockGetSession = vi.fn().mockResolvedValue(null);
   const mockSaveSample = vi.fn().mockResolvedValue(undefined);
   const mockGetSample = vi.fn().mockResolvedValue(null);
-  
+
   class MockIDBObjectStore {
     name: string;
     put: typeof mockPut;
@@ -43,7 +49,7 @@ vi.mock('../../utils/indexedDB', () => {
     }
   }
   const mockDb = new MockIDBDatabase();
-  
+
   return {
     indexedDB: {
       add: mockAdd,
@@ -65,7 +71,7 @@ vi.mock('../../utils/indexedDB', () => {
       METADATA: 'metadata',
     },
     initializeDatabase: vi.fn().mockResolvedValue(mockDb),
-    getDatabase: vi.fn().mockResolvedValue(mockDb)
+    getDatabase: vi.fn().mockResolvedValue(mockDb),
   };
 });
 
@@ -73,7 +79,7 @@ vi.mock('../../utils/sessionStorageIndexedDB', () => ({
   sessionStorageIndexedDB: {
     markSessionAsSavedToLibrary: vi.fn(),
     resetSavedToLibraryFlag: vi.fn(),
-  }
+  },
 }));
 
 vi.mock('../../utils/audio', () => ({
@@ -83,7 +89,7 @@ vi.mock('../../utils/audio', () => ({
 // Mock the global indexedDB
 Object.defineProperty(window, 'indexedDB', {
   value: indexedDB, // Use the mocked indexedDB directly
-  writable: true
+  writable: true,
 });
 
 // Mock AudioBuffer
@@ -94,7 +100,7 @@ const mockAudioBuffer = {
   numberOfChannels: 1,
   getChannelData: () => new Float32Array(44100),
   copyFromChannel: () => {},
-  copyToChannel: () => {}
+  copyToChannel: () => {},
 } as unknown as AudioBuffer;
 
 // Mock File
@@ -115,15 +121,15 @@ const mockAppState: Partial<AppState> = {
       transpose: 0,
       velocity: 20,
       volume: 69,
-      width: 0
+      width: 0,
     },
     renameFiles: false,
     filenameSeparator: ' ' as const,
-    audioFormat: 'wav' as const
+    audioFormat: 'wav' as const,
   },
   multisampleSettings: createCompleteMultisampleSettings({
     presetName: 'Test Multisample',
-    normalizeLevel: -6.0
+    normalizeLevel: -6.0,
   }),
   drumSamples: [
     {
@@ -145,8 +151,8 @@ const mockAppState: Partial<AppState> = {
       originalSampleRate: 44100,
       originalChannels: 2,
       fileSize: 1024,
-      duration: 1.0
-    }
+      duration: 1.0,
+    },
   ],
   multisampleFiles: [
     {
@@ -164,8 +170,8 @@ const mockAppState: Partial<AppState> = {
       originalSampleRate: 44100,
       originalChannels: 2,
       fileSize: 1024,
-      duration: 1.0
-    }
+      duration: 1.0,
+    },
   ],
   selectedMultisample: null,
   isDrumKeyboardPinned: false,
@@ -177,7 +183,7 @@ const mockAppState: Partial<AppState> = {
   importedDrumPreset: null,
   importedMultisamplePreset: null,
   isSessionRestorationModalOpen: false,
-  sessionInfo: null
+  sessionInfo: null,
 };
 
 export const mockPut = vi.fn().mockResolvedValue('mock-id');
@@ -197,22 +203,51 @@ describe('LibraryUtils', () => {
   describe('savePresetToLibrary', () => {
     it('round trips slice source identity and original-frame provenance through library storage', async () => {
       vi.mocked(sessionStorageIndexedDB.markSessionAsSavedToLibrary).mockResolvedValue(undefined);
-      const sourceIdentity='source-library-1';
-      const sliceProvenance={sourceIdentity,sourceName:'break.wav',startFrame:1200,endFrame:2400,sourceFrameCount:48000,sourceSampleRate:48000,sourceChannels:1};
-      const state={...mockAppState,drumSamples:[{...mockAppState.drumSamples![0],sourceIdentity,sliceProvenance}]} as AppState;
-      const result=await savePresetToLibrary(state,'Sliced library kit','drum');
+      const sourceIdentity = 'source-library-1';
+      const sliceProvenance = {
+        sourceIdentity,
+        sourceName: 'break.wav',
+        startFrame: 1200,
+        endFrame: 2400,
+        sourceFrameCount: 48000,
+        sourceSampleRate: 48000,
+        sourceChannels: 1,
+      };
+      const state = {
+        ...mockAppState,
+        drumSamples: [{ ...mockAppState.drumSamples![0], sourceIdentity, sliceProvenance }],
+      } as AppState;
+      const result = await savePresetToLibrary(state, 'Sliced library kit', 'drum');
       expect(result.success).toBe(true);
-      const saved=vi.mocked(indexedDB.savePreset).mock.calls.at(-1)?.[0] as LibraryPreset;
-      const stored=saved.data.drumSamples[0];
-      expect(stored).toMatchObject({sourceIdentity,sliceProvenance});
-      const storedBytes=await new Promise<ArrayBuffer>((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(reader.error);reader.onload=()=>resolve(reader.result as ArrayBuffer);reader.readAsArrayBuffer(stored.audioBlob);});
-      Object.defineProperty(stored.audioBlob,'arrayBuffer',{value:async()=>storedBytes});
-      const PositionalAudioBuffer=globalThis.AudioBuffer as unknown as new(numberOfChannels:number,length:number,sampleRate:number)=>AudioBuffer;
-      vi.stubGlobal('AudioBuffer',class extends PositionalAudioBuffer {constructor(options:AudioBufferOptions){super(options.numberOfChannels ?? 1,options.length ?? 1,options.sampleRate);}});
+      const saved = vi.mocked(indexedDB.savePreset).mock.calls.at(-1)?.[0] as LibraryPreset;
+      const stored = saved.data.drumSamples[0];
+      expect(stored).toMatchObject({ sourceIdentity, sliceProvenance });
+      const storedBytes = await new Promise<ArrayBuffer>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(reader.error);
+        reader.onload = () => resolve(reader.result as ArrayBuffer);
+        reader.readAsArrayBuffer(stored.audioBlob);
+      });
+      Object.defineProperty(stored.audioBlob, 'arrayBuffer', { value: async () => storedBytes });
+      const PositionalAudioBuffer = globalThis.AudioBuffer as unknown as new (
+        numberOfChannels: number,
+        length: number,
+        sampleRate: number,
+      ) => AudioBuffer;
+      vi.stubGlobal(
+        'AudioBuffer',
+        class extends PositionalAudioBuffer {
+          constructor(options: AudioBufferOptions) {
+            super(options.numberOfChannels ?? 1, options.length ?? 1, options.sampleRate);
+          }
+        },
+      );
       try {
-        const [restored]=await restoreLibrarySamples([stored],'drum',new AudioContext());
-        expect(restored).toMatchObject({sourceIdentity,sliceProvenance});
-      } finally {vi.unstubAllGlobals();}
+        const [restored] = await restoreLibrarySamples([stored], 'drum', new AudioContext());
+        expect(restored).toMatchObject({ sourceIdentity, sliceProvenance });
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
 
     it('should successfully save a drum preset to library', async () => {
@@ -223,13 +258,15 @@ describe('LibraryUtils', () => {
       const result = await savePresetToLibrary(mockAppState as AppState, 'Test Drum Kit', 'drum');
       expect(result.success).toBe(true);
       expect(result.error).toBeUndefined();
-      expect(addSpy).toHaveBeenCalledWith(expect.objectContaining({
-        name: 'Test Drum Kit',
-        type: 'drum',
-        isFavorite: false,
-        sampleCount: 1
-      }));
-      const saved=vi.mocked(indexedDB.savePreset).mock.calls.at(-1)?.[0] as LibraryPreset;
+      expect(addSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Test Drum Kit',
+          type: 'drum',
+          isFavorite: false,
+          sampleCount: 1,
+        }),
+      );
+      const saved = vi.mocked(indexedDB.savePreset).mock.calls.at(-1)?.[0] as LibraryPreset;
       expect(saved.data.drumSamples).toHaveLength(1);
       expect(saved.data.multisampleFiles).toEqual([]);
       expect(saved.data.multisampleSettings).toBeUndefined();
@@ -239,22 +276,27 @@ describe('LibraryUtils', () => {
     it('should successfully save a multisample preset to library', async () => {
       vi.mocked(sessionStorageIndexedDB.markSessionAsSavedToLibrary).mockResolvedValue(undefined);
       const { savePresetToLibrary } = await import('../../utils/libraryUtils');
-      const state={...mockAppState,midiNoteMapping:'C4'} as AppState;
+      const state = { ...mockAppState, midiNoteMapping: 'C4' } as AppState;
       const result = await savePresetToLibrary(state, 'Test Multisample', 'multisample');
       expect(result.success).toBe(true);
       expect(result.error).toBeUndefined();
-      expect(indexedDB.savePreset).toHaveBeenCalledWith(expect.objectContaining({
-        name: 'Test Multisample',
-        type: 'multisample',
-        isFavorite: false,
-        sampleCount: 1
-      }));
-      const saved=vi.mocked(indexedDB.savePreset).mock.calls.at(-1)?.[0] as LibraryPreset;
+      expect(indexedDB.savePreset).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Test Multisample',
+          type: 'multisample',
+          isFavorite: false,
+          sampleCount: 1,
+        }),
+      );
+      const saved = vi.mocked(indexedDB.savePreset).mock.calls.at(-1)?.[0] as LibraryPreset;
       expect(saved.data.multisampleFiles).toHaveLength(1);
       expect(saved.data.drumSamples).toEqual([]);
       expect(saved.data.drumSettings).toBeUndefined();
       expect(saved.data.midiNoteMapping).toBe('C4');
-      const restored=await deserializeLibraryPreset({...saved,data:{...saved.data,multisampleFiles:[]}});
+      const restored = await deserializeLibraryPreset({
+        ...saved,
+        data: { ...saved.data, multisampleFiles: [] },
+      });
       expect(restored.midiNoteMapping).toBe('C4');
       expect(sessionStorageIndexedDB.markSessionAsSavedToLibrary).toHaveBeenCalled();
     });
@@ -273,18 +315,23 @@ describe('LibraryUtils', () => {
       expect(result.error).toBe('please enter a preset name before saving');
     });
 
-          it('should handle IndexedDB add failure', async () => {
-        vi.mocked(indexedDB.savePreset).mockRejectedValueOnce(new Error('Database error'));
-        const { savePresetToLibrary } = await import('../../utils/libraryUtils');
-        const result = await savePresetToLibrary(mockAppState as AppState, 'Test Preset', 'drum');
-        expect(result.success).toBe(false);
-        expect(result.error).toBe('failed to save preset to library');
-        expect(console.error).toHaveBeenCalledWith('Failed to save preset:', new Error('Database error'));
-      });
+    it('should handle IndexedDB add failure', async () => {
+      vi.mocked(indexedDB.savePreset).mockRejectedValueOnce(new Error('Database error'));
+      const { savePresetToLibrary } = await import('../../utils/libraryUtils');
+      const result = await savePresetToLibrary(mockAppState as AppState, 'Test Preset', 'drum');
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('failed to save preset to library');
+      expect(console.error).toHaveBeenCalledWith(
+        'Failed to save preset:',
+        new Error('Database error'),
+      );
+    });
 
     it('should keep committed preset success when the optional session marker fails', async () => {
       const originalMarkSession = sessionStorageIndexedDB.markSessionAsSavedToLibrary;
-      sessionStorageIndexedDB.markSessionAsSavedToLibrary = vi.fn().mockRejectedValueOnce(new Error('Session storage error'));
+      sessionStorageIndexedDB.markSessionAsSavedToLibrary = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('Session storage error'));
       const { savePresetToLibrary } = await import('../../utils/libraryUtils');
       const result = await savePresetToLibrary(mockAppState as AppState, 'Test Preset', 'drum');
       expect(result.success).toBe(true);
@@ -296,57 +343,67 @@ describe('LibraryUtils', () => {
     it('should handle empty drum samples array', async () => {
       const stateWithEmptySamples = {
         ...mockAppState,
-        drumSamples: []
+        drumSamples: [],
       };
       vi.mocked(sessionStorageIndexedDB.markSessionAsSavedToLibrary).mockResolvedValue(undefined);
       const { savePresetToLibrary } = await import('../../utils/libraryUtils');
-      const result = await savePresetToLibrary(stateWithEmptySamples as AppState, 'Empty Kit', 'drum');
+      const result = await savePresetToLibrary(
+        stateWithEmptySamples as AppState,
+        'Empty Kit',
+        'drum',
+      );
       expect(result.success).toBe(true);
-      expect(indexedDB.savePreset).toHaveBeenCalledWith(expect.objectContaining({
-        sampleCount: 0
-      }));
+      expect(indexedDB.savePreset).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sampleCount: 0,
+        }),
+      );
     });
 
     it('should handle null/undefined samples gracefully', async () => {
       const stateWithNullSamples = {
         ...mockAppState,
         drumSamples: null,
-        multisampleFiles: undefined
+        multisampleFiles: undefined,
       };
       vi.mocked(sessionStorageIndexedDB.markSessionAsSavedToLibrary).mockResolvedValue(undefined);
       const { savePresetToLibrary } = await import('../../utils/libraryUtils');
-      const result = await savePresetToLibrary(stateWithNullSamples as unknown as AppState, 'Null Samples', 'drum');
+      const result = await savePresetToLibrary(
+        stateWithNullSamples as unknown as AppState,
+        'Null Samples',
+        'drum',
+      );
       expect(result.success).toBe(true);
     });
 
     it('should generate unique preset IDs', async () => {
       const { savePresetToLibrary } = await import('../../utils/libraryUtils');
-              await savePresetToLibrary(mockAppState as AppState, 'Preset 1', 'drum');
-        await savePresetToLibrary(mockAppState as AppState, 'Preset 2', 'drum');
-        expect(indexedDB.savePreset).toHaveBeenCalledTimes(2);
-        const calls = vi.mocked(indexedDB.savePreset).mock.calls;
-        const preset1 = calls[0][0] as LibraryPreset;
-        const preset2 = calls[1][0] as LibraryPreset;
+      await savePresetToLibrary(mockAppState as AppState, 'Preset 1', 'drum');
+      await savePresetToLibrary(mockAppState as AppState, 'Preset 2', 'drum');
+      expect(indexedDB.savePreset).toHaveBeenCalledTimes(2);
+      const calls = vi.mocked(indexedDB.savePreset).mock.calls;
+      const preset1 = calls[0][0] as LibraryPreset;
+      const preset2 = calls[1][0] as LibraryPreset;
       expect(preset1.id).not.toBe(preset2.id);
     });
 
     it('should include all required preset data', async () => {
-              const { savePresetToLibrary } = await import('../../utils/libraryUtils');
-        await savePresetToLibrary(mockAppState as AppState, 'Complete Preset', 'drum');
-        expect(indexedDB.savePreset).toHaveBeenCalled();
-        const savedPreset = vi.mocked(indexedDB.savePreset).mock.calls[0][0] as LibraryPreset;
+      const { savePresetToLibrary } = await import('../../utils/libraryUtils');
+      await savePresetToLibrary(mockAppState as AppState, 'Complete Preset', 'drum');
+      expect(indexedDB.savePreset).toHaveBeenCalled();
+      const savedPreset = vi.mocked(indexedDB.savePreset).mock.calls[0][0] as LibraryPreset;
       expect(savedPreset).toMatchObject({
         name: 'Complete Preset',
         type: 'drum',
         data: expect.objectContaining({
           drumSettings: expect.any(Object),
           drumSamples: expect.any(Array),
-          multisampleFiles: expect.any(Array)
+          multisampleFiles: expect.any(Array),
         }),
         createdAt: expect.any(Number),
         updatedAt: expect.any(Number),
         isFavorite: false,
-        sampleCount: expect.any(Number)
+        sampleCount: expect.any(Number),
       });
     });
   });
@@ -380,7 +437,7 @@ describe('LibraryUtils', () => {
 describe('Drum Sample Index Preservation', () => {
   beforeEach(async () => {
     // Clear any existing presets
-    const existingPresets = await indexedDB.getAll<LibraryPreset>(STORES.PRESETS) || [];
+    const existingPresets = (await indexedDB.getAll<LibraryPreset>(STORES.PRESETS)) || [];
     for (const preset of existingPresets) {
       await indexedDB.delete(STORES.PRESETS, preset.id);
     }
@@ -406,26 +463,26 @@ describe('Drum Sample Index Preservation', () => {
       originalSampleRate: 44100,
       originalChannels: 2,
       fileSize: 1000,
-      duration: 1.5
+      duration: 1.5,
     }));
 
-         // Add samples at specific indexes (2, 5, 8, 12)
-     const sampleIndexes = [2, 5, 8, 12];
-     sampleIndexes.forEach((index) => {
-       mockDrumSamples[index] = {
-         ...mockDrumSamples[index],
-         file: new File(['mock'], `sample${index}.wav`, { type: 'audio/wav' }),
-         audioBuffer: mockAudioBuffer as AudioBuffer,
-         name: `Sample ${index}`,
-         isLoaded: true,
-         hasBeenEdited: true,
-         inPoint: 0.1,
-         outPoint: 1.4,
-         transpose: index * 2,
-         pan: index * 5,
-         gain: index
-       };
-     });
+    // Add samples at specific indexes (2, 5, 8, 12)
+    const sampleIndexes = [2, 5, 8, 12];
+    sampleIndexes.forEach((index) => {
+      mockDrumSamples[index] = {
+        ...mockDrumSamples[index],
+        file: new File(['mock'], `sample${index}.wav`, { type: 'audio/wav' }),
+        audioBuffer: mockAudioBuffer as AudioBuffer,
+        name: `Sample ${index}`,
+        isLoaded: true,
+        hasBeenEdited: true,
+        inPoint: 0.1,
+        outPoint: 1.4,
+        transpose: index * 2,
+        pan: index * 5,
+        gain: index,
+      };
+    });
 
     const mockState: AppState = {
       currentTab: 'drum',
@@ -442,20 +499,20 @@ describe('Drum Sample Index Preservation', () => {
           transpose: 0,
           velocity: 20,
           volume: 69,
-          width: 0
+          width: 0,
         },
         renameFiles: false,
         filenameSeparator: ' ' as const,
-        audioFormat: 'wav' as const
+        audioFormat: 'wav' as const,
       },
       multisampleSettings: createCompleteMultisampleSettings({
         presetName: 'Test Multisample',
-        normalizeLevel: -6.0
+        normalizeLevel: -6.0,
       }),
-      drumSamples: mockDrumSamples.map(sample => ({
+      drumSamples: mockDrumSamples.map((sample) => ({
         ...sample,
         isAssigned: true,
-        assignedKey: 0
+        assignedKey: 0,
       })),
       multisampleFiles: [],
       selectedMultisample: null,
@@ -468,7 +525,7 @@ describe('Drum Sample Index Preservation', () => {
       importedMultisamplePreset: null,
       isSessionRestorationModalOpen: false,
       sessionInfo: null,
-      midiNoteMapping: 'C3' as const
+      midiNoteMapping: 'C3' as const,
     };
 
     // Set up the mock to return the expected preset data
@@ -487,7 +544,7 @@ describe('Drum Sample Index Preservation', () => {
             pan: 10,
             gain: 2,
             audioBlob: new Blob(['mock'], { type: 'audio/wav' }),
-            metadata: { duration: 1.5, bitDepth: 16, sampleRate: 44100, channels: 2 }
+            metadata: { duration: 1.5, bitDepth: 16, sampleRate: 44100, channels: 2 },
           },
           {
             originalIndex: 5,
@@ -496,7 +553,7 @@ describe('Drum Sample Index Preservation', () => {
             pan: 25,
             gain: 5,
             audioBlob: new Blob(['mock'], { type: 'audio/wav' }),
-            metadata: { duration: 1.5, bitDepth: 16, sampleRate: 44100, channels: 2 }
+            metadata: { duration: 1.5, bitDepth: 16, sampleRate: 44100, channels: 2 },
           },
           {
             originalIndex: 8,
@@ -505,7 +562,7 @@ describe('Drum Sample Index Preservation', () => {
             pan: 40,
             gain: 8,
             audioBlob: new Blob(['mock'], { type: 'audio/wav' }),
-            metadata: { duration: 1.5, bitDepth: 16, sampleRate: 44100, channels: 2 }
+            metadata: { duration: 1.5, bitDepth: 16, sampleRate: 44100, channels: 2 },
           },
           {
             originalIndex: 12,
@@ -514,17 +571,17 @@ describe('Drum Sample Index Preservation', () => {
             pan: 60,
             gain: 12,
             audioBlob: new Blob(['mock'], { type: 'audio/wav' }),
-            metadata: { duration: 1.5, bitDepth: 16, sampleRate: 44100, channels: 2 }
-          }
+            metadata: { duration: 1.5, bitDepth: 16, sampleRate: 44100, channels: 2 },
+          },
         ],
-        multisampleFiles: []
+        multisampleFiles: [],
       },
       createdAt: Date.now(),
       updatedAt: Date.now(),
       isFavorite: false,
-      sampleCount: 4
+      sampleCount: 4,
     };
-    
+
     vi.mocked(indexedDB.getAll).mockResolvedValue([expectedPreset]);
 
     // Save the preset
@@ -532,10 +589,10 @@ describe('Drum Sample Index Preservation', () => {
     expect(result.success).toBe(true);
 
     // Get the saved preset
-    const presets = await indexedDB.getAll<LibraryPreset>(STORES.PRESETS) || [];
+    const presets = (await indexedDB.getAll<LibraryPreset>(STORES.PRESETS)) || [];
     console.log('Retrieved presets:', presets);
     expect(presets.length).toBe(1);
-    
+
     const savedPreset = presets[0];
     expect(savedPreset.type).toBe('drum');
     expect(savedPreset.data.drumSamples.length).toBe(4); // Should have 4 loaded samples
@@ -571,15 +628,15 @@ describe('Drum Sample Index Preservation', () => {
           transpose: 0,
           velocity: 20,
           volume: 69,
-          width: 0
+          width: 0,
         },
         renameFiles: false,
         filenameSeparator: ' ' as const,
-        audioFormat: 'wav' as const
+        audioFormat: 'wav' as const,
       },
       multisampleSettings: createCompleteMultisampleSettings({
         presetName: 'Test Multisample',
-        normalizeLevel: -6.0
+        normalizeLevel: -6.0,
       }),
       drumSamples: Array.from({ length: 24 }, () => ({
         file: null,
@@ -595,7 +652,7 @@ describe('Drum Sample Index Preservation', () => {
         gain: 0,
         hasBeenEdited: false,
         isAssigned: false,
-        assignedKey: undefined
+        assignedKey: undefined,
       })),
       multisampleFiles: [],
       selectedMultisample: null,
@@ -608,7 +665,7 @@ describe('Drum Sample Index Preservation', () => {
       importedMultisamplePreset: null,
       isSessionRestorationModalOpen: false,
       sessionInfo: null,
-      midiNoteMapping: 'C3' as const
+      midiNoteMapping: 'C3' as const,
     };
 
     // Set up the mock to return the expected empty preset data
@@ -620,33 +677,33 @@ describe('Drum Sample Index Preservation', () => {
         drumSettings: mockState.drumSettings,
         multisampleSettings: mockState.multisampleSettings,
         drumSamples: [],
-        multisampleFiles: []
+        multisampleFiles: [],
       },
       createdAt: Date.now(),
       updatedAt: Date.now(),
       isFavorite: false,
-      sampleCount: 0
+      sampleCount: 0,
     };
-    
+
     vi.mocked(indexedDB.getAll).mockResolvedValue([expectedEmptyPreset]);
 
     const result = await savePresetToLibrary(mockState, 'Empty Drum Kit', 'drum');
     expect(result.success).toBe(true);
 
-    const presets = await indexedDB.getAll<LibraryPreset>(STORES.PRESETS) || [];
-    const savedPreset = presets.find(p => p.name === 'Empty Drum Kit');
-    
+    const presets = (await indexedDB.getAll<LibraryPreset>(STORES.PRESETS)) || [];
+    const savedPreset = presets.find((p) => p.name === 'Empty Drum Kit');
+
     expect(savedPreset).toBeDefined();
     expect(savedPreset!.data.drumSamples).toEqual([]);
     expect(savedPreset!.sampleCount).toBe(0);
   });
-}); 
+});
 
 // Test for multisample loop points preservation
 describe('Multisample Loop Points Preservation', () => {
   beforeEach(async () => {
     // Clear any existing presets
-    const existingPresets = await indexedDB.getAll<LibraryPreset>(STORES.PRESETS) || [];
+    const existingPresets = (await indexedDB.getAll<LibraryPreset>(STORES.PRESETS)) || [];
     for (const preset of existingPresets) {
       await indexedDB.delete(STORES.PRESETS, preset.id);
     }
@@ -670,7 +727,7 @@ describe('Multisample Loop Points Preservation', () => {
         originalSampleRate: 44100,
         originalChannels: 2,
         fileSize: 1000,
-        duration: 3.0
+        duration: 3.0,
       },
       {
         file: new File(['mock'], 'sample_F4.wav', { type: 'audio/wav' }),
@@ -687,35 +744,35 @@ describe('Multisample Loop Points Preservation', () => {
         originalSampleRate: 44100,
         originalChannels: 2,
         fileSize: 1200,
-        duration: 2.0
-      }
+        duration: 2.0,
+      },
     ];
 
-         const mockAppState = {
-       currentTab: 'multisample' as const,
-             drumSettings: {
-         sampleRate: 44100,
-         bitDepth: 16,
-         channels: 2,
-         presetName: '',
-         normalize: false,
-         normalizeLevel: -6.0,
-         autoZeroCrossing: true,
-         presetSettings: {
-           playmode: 'poly' as const,
-           transpose: 0,
-           velocity: 20,
-           volume: 69,
-           width: 0
-         },
-         renameFiles: false,
-         filenameSeparator: ' ' as const,
-        audioFormat: 'wav' as const
-       },
-              multisampleSettings: createCompleteMultisampleSettings({
-          presetName: 'Test Multisample',
-          normalizeLevel: -6.0
-        }),
+    const mockAppState = {
+      currentTab: 'multisample' as const,
+      drumSettings: {
+        sampleRate: 44100,
+        bitDepth: 16,
+        channels: 2,
+        presetName: '',
+        normalize: false,
+        normalizeLevel: -6.0,
+        autoZeroCrossing: true,
+        presetSettings: {
+          playmode: 'poly' as const,
+          transpose: 0,
+          velocity: 20,
+          volume: 69,
+          width: 0,
+        },
+        renameFiles: false,
+        filenameSeparator: ' ' as const,
+        audioFormat: 'wav' as const,
+      },
+      multisampleSettings: createCompleteMultisampleSettings({
+        presetName: 'Test Multisample',
+        normalizeLevel: -6.0,
+      }),
       drumSamples: [],
       multisampleFiles: mockMultisampleFiles,
       selectedMultisample: null,
@@ -728,7 +785,7 @@ describe('Multisample Loop Points Preservation', () => {
       importedMultisamplePreset: null,
       isSessionRestorationModalOpen: false,
       sessionInfo: null,
-      midiNoteMapping: 'C3' as const
+      midiNoteMapping: 'C3' as const,
     };
 
     // Set up the mock to return the expected multisample preset data
@@ -750,7 +807,7 @@ describe('Multisample Loop Points Preservation', () => {
             loopStart: 1.0,
             loopEnd: 2.5,
             audioBlob: new Blob(['mock'], { type: 'audio/wav' }),
-            metadata: { duration: 3.0, bitDepth: 16, sampleRate: 44100, channels: 2 }
+            metadata: { duration: 3.0, bitDepth: 16, sampleRate: 44100, channels: 2 },
           },
           {
             name: 'sample_F4.wav',
@@ -761,24 +818,28 @@ describe('Multisample Loop Points Preservation', () => {
             loopStart: 0.4,
             loopEnd: 1.6,
             audioBlob: new Blob(['mock'], { type: 'audio/wav' }),
-            metadata: { duration: 2.0, bitDepth: 16, sampleRate: 44100, channels: 2 }
-          }
-        ]
+            metadata: { duration: 2.0, bitDepth: 16, sampleRate: 44100, channels: 2 },
+          },
+        ],
       },
       createdAt: Date.now(),
       updatedAt: Date.now(),
       isFavorite: false,
-      sampleCount: 2
+      sampleCount: 2,
     };
-    
+
     vi.mocked(indexedDB.getAll).mockResolvedValue([expectedMultisamplePreset]);
 
     // Save the preset
-    const result = await savePresetToLibrary(mockAppState, 'Test Multisample Loop Points', 'multisample');
+    const result = await savePresetToLibrary(
+      mockAppState,
+      'Test Multisample Loop Points',
+      'multisample',
+    );
     expect(result.success).toBe(true);
 
     // Get the saved preset
-    const presets = await indexedDB.getAll<LibraryPreset>(STORES.PRESETS) || [];
+    const presets = (await indexedDB.getAll<LibraryPreset>(STORES.PRESETS)) || [];
     console.log('Retrieved multisample presets:', presets);
     expect(presets.length).toBe(1);
 

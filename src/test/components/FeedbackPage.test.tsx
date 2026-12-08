@@ -17,10 +17,17 @@ function expectSharedLayout() {
 
   const panels = Array.from(content.querySelectorAll<HTMLElement>('section.studio-setup-panel'));
   expect(panels).toHaveLength(2);
-  panels.forEach(panel => expect(panel.style.padding).toBe(''));
+  panels.forEach((panel) => expect(panel.style.padding).toBe(''));
 }
 
-it('does not connect to Google until the form is requested',()=>{render(<FeedbackPage/>);expect(screen.queryByTitle('OP-PatchStudio feedback form')).not.toBeInTheDocument();if(navigator.onLine){fireEvent.click(screen.getByRole('button',{name:'Load Google form'}));expect(screen.getByTitle('OP-PatchStudio feedback form')).toBeInTheDocument();}});
+it('does not connect to Google until the form is requested', () => {
+  render(<FeedbackPage />);
+  expect(screen.queryByTitle('OP-PatchStudio feedback form')).not.toBeInTheDocument();
+  if (navigator.onLine) {
+    fireEvent.click(screen.getByRole('button', { name: 'Load Google form' }));
+    expect(screen.getByTitle('OP-PatchStudio feedback form')).toBeInTheDocument();
+  }
+});
 
 describe('FeedbackPage', () => {
   beforeEach(() => {
@@ -30,30 +37,32 @@ describe('FeedbackPage', () => {
 
   it('should render feedback page with header', () => {
     render(<FeedbackPage />);
-    if(navigator.onLine)fireEvent.click(screen.getByRole('button',{name:'Load Google form'}));
+    if (navigator.onLine) fireEvent.click(screen.getByRole('button', { name: 'Load Google form' }));
 
     expect(screen.getByRole('heading', { level: 1, name: 'Feedback' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Before you send' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Feedback form' })).toBeInTheDocument();
-    expect(screen.getByText(/hosted by Google Forms/)).toHaveTextContent(/Your presets, samples, and projects are not attached or sent/);
+    expect(screen.getByText(/hosted by Google Forms/)).toHaveTextContent(
+      /Your presets, samples, and projects are not attached or sent/,
+    );
   });
 
   it('should render GitHub issues link', () => {
     render(<FeedbackPage />);
-    if(navigator.onLine)fireEvent.click(screen.getByRole('button',{name:'Load Google form'}));
+    if (navigator.onLine) fireEvent.click(screen.getByRole('button', { name: 'Load Google form' }));
 
     const link = screen.getByText(/check if your bug or request has already been raised here/i);
     expect(link).toBeInTheDocument();
     expect(link.closest('a')).toHaveAttribute(
       'href',
-      'https://github.com/sscommander79/op-patchstudio/issues'
+      'https://github.com/sscommander79/op-patchstudio/issues',
     );
   });
 
   it('replaces the hosted form with clear offline guidance', () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     render(<FeedbackPage />);
-    if(navigator.onLine)fireEvent.click(screen.getByRole('button',{name:'Load Google form'}));
+    if (navigator.onLine) fireEvent.click(screen.getByRole('button', { name: 'Load Google form' }));
 
     expect(screen.queryByTitle('OP-PatchStudio feedback form')).not.toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(/unavailable while offline/i);
@@ -62,11 +71,13 @@ describe('FeedbackPage', () => {
 
   it('should render feedback form iframe', () => {
     render(<FeedbackPage />);
-    if(navigator.onLine)fireEvent.click(screen.getByRole('button',{name:'Load Google form'}));
+    if (navigator.onLine) fireEvent.click(screen.getByRole('button', { name: 'Load Google form' }));
 
     const iframe = document.querySelector('iframe') as HTMLIFrameElement;
     expect(iframe).toBeInTheDocument();
-    expect(iframe.src).toBe('https://docs.google.com/forms/d/e/1FAIpQLSdgfoCaXzmQL6iF4QR08owfFSAwH651jlGChzcnz-pqwsI4Gw/viewform?embedded=true');
+    expect(iframe.src).toBe(
+      'https://docs.google.com/forms/d/e/1FAIpQLSdgfoCaXzmQL6iF4QR08owfFSAwH651jlGChzcnz-pqwsI4Gw/viewform?embedded=true',
+    );
   });
 
   it('should handle mobile layout', () => {
@@ -79,7 +90,7 @@ describe('FeedbackPage', () => {
     });
 
     render(<FeedbackPage />);
-    if(navigator.onLine)fireEvent.click(screen.getByRole('button',{name:'Load Google form'}));
+    if (navigator.onLine) fireEvent.click(screen.getByRole('button', { name: 'Load Google form' }));
 
     // Shared layout and back navigation apply at mobile width
     expectSharedLayout();
@@ -102,7 +113,7 @@ describe('FeedbackPage', () => {
     });
 
     render(<FeedbackPage />);
-    if(navigator.onLine)fireEvent.click(screen.getByRole('button',{name:'Load Google form'}));
+    if (navigator.onLine) fireEvent.click(screen.getByRole('button', { name: 'Load Google form' }));
 
     // Shared layout and back navigation apply at desktop width
     expectSharedLayout();

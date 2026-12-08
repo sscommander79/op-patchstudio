@@ -19,13 +19,20 @@ export function framesToSeconds(frame: number, sampleRate: number): number {
   return frame / sampleRate;
 }
 
-export function secondsToFrames(seconds: number | undefined, sampleRate: number, frameCount: number): number {
+export function secondsToFrames(
+  seconds: number | undefined,
+  sampleRate: number,
+  frameCount: number,
+): number {
   const safeFrameCount = Math.max(0, Math.floor(finite(frameCount, 0)));
   if (!Number.isFinite(sampleRate) || sampleRate <= 0) return 0;
   return clamp(Math.round(finite(seconds, 0) * sampleRate), 0, safeFrameCount);
 }
 
-export function normalizeFrameRange(frameCount: number, range: Partial<FrameRange> | undefined): FrameRange {
+export function normalizeFrameRange(
+  frameCount: number,
+  range: Partial<FrameRange> | undefined,
+): FrameRange {
   if (!Number.isInteger(frameCount) || frameCount < 1) {
     throw new RangeError('Frame count must be a positive integer');
   }
@@ -66,12 +73,20 @@ export function normalizeSecondRanges(
     frameCount,
     {
       start: secondsToFrames(sample.start, sampleRate, frameCount),
-      end: secondsToFrames(sample.end ?? framesToSeconds(frameCount, sampleRate), sampleRate, frameCount),
+      end: secondsToFrames(
+        sample.end ?? framesToSeconds(frameCount, sampleRate),
+        sampleRate,
+        frameCount,
+      ),
     },
     loop
       ? {
           start: secondsToFrames(loop.start, sampleRate, frameCount),
-          end: secondsToFrames(loop.end ?? framesToSeconds(frameCount, sampleRate), sampleRate, frameCount),
+          end: secondsToFrames(
+            loop.end ?? framesToSeconds(frameCount, sampleRate),
+            sampleRate,
+            frameCount,
+          ),
         }
       : undefined,
   );
@@ -122,7 +137,10 @@ export interface PreviewClock {
 }
 
 export function previewFrameAtTime(clock: PreviewClock, currentTime: number): number {
-  const elapsedFrames = Math.max(0, currentTime - clock.startedAt) * clock.sampleRate * Math.abs(clock.playbackRate || 1);
+  const elapsedFrames =
+    Math.max(0, currentTime - clock.startedAt) *
+    clock.sampleRate *
+    Math.abs(clock.playbackRate || 1);
   const direction = clock.reverse ? -1 : 1;
   const raw = clock.startFrame + direction * elapsedFrames;
   if (!clock.loopEnabled) return clamp(Math.round(raw), clock.sample.start, clock.sample.end);

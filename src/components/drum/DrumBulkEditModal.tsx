@@ -1,4 +1,4 @@
-import {DraftNumberInput} from '../common/DraftNumberInput';
+import { DraftNumberInput } from '../common/DraftNumberInput';
 import { useRef, useState } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import type { AppAction, DrumSample } from '../../context/AppContext';
@@ -19,17 +19,17 @@ interface BulkSettings {
 
 export function DrumBulkEditModal({ isOpen, onClose }: DrumBulkEditModalProps) {
   const { state, dispatch } = useAppContext();
-  const dialogRef=useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   const [settings, setSettings] = useState<BulkSettings>({
     playmode: 'oneshot',
     reverse: false,
     transpose: 0,
     gain: 0,
-    pan: 0
+    pan: 0,
   });
 
-  const loadedSamplesCount = state.drumSamples.filter(sample => sample && sample.isLoaded).length;
+  const loadedSamplesCount = state.drumSamples.filter((sample) => sample && sample.isLoaded).length;
 
   const handleSave = () => {
     const actions: AppAction[] = [];
@@ -41,7 +41,7 @@ export function DrumBulkEditModal({ isOpen, onClose }: DrumBulkEditModalProps) {
           reverse: sample.reverse || false,
           transpose: sample.transpose || 0,
           gain: sample.gain || 0,
-          pan: sample.pan || 0
+          pan: sample.pan || 0,
         };
 
         const valuesChanged =
@@ -57,9 +57,9 @@ export function DrumBulkEditModal({ isOpen, onClose }: DrumBulkEditModalProps) {
             index,
             updates: {
               ...settings,
-              hasBeenEdited: sample.hasBeenEdited || valuesChanged
-            }
-          }
+              hasBeenEdited: sample.hasBeenEdited || valuesChanged,
+            },
+          },
         });
       }
     });
@@ -71,7 +71,7 @@ export function DrumBulkEditModal({ isOpen, onClose }: DrumBulkEditModalProps) {
   const handleCancel = () => {
     onClose();
   };
-  useOwnedDialog({active:isOpen,dialogRef,onClose:handleCancel});
+  useOwnedDialog({ active: isOpen, dialogRef, onClose: handleCancel });
 
   if (!isOpen) return null;
 
@@ -94,7 +94,7 @@ export function DrumBulkEditModal({ isOpen, onClose }: DrumBulkEditModalProps) {
         alignItems: 'center',
         justifyContent: 'center',
         zIndex: 1050,
-        fontFamily: '"Montserrat", "Arial", sans-serif'
+        fontFamily: '"Montserrat", "Arial", sans-serif',
       }}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
@@ -102,31 +102,45 @@ export function DrumBulkEditModal({ isOpen, onClose }: DrumBulkEditModalProps) {
         }
       }}
     >
-      <div className="studio-bulk-edit" style={{
-        backgroundColor: 'var(--color-bg-primary)',
-        color: 'var(--color-text-primary)',
-        borderRadius: '8px',
-        boxShadow: '0 4px 6px rgba(0, 0, 0, 0.1)',
-        width: '90%',
-        maxWidth: '500px',
-        maxHeight: 'calc(100dvh - 2rem)',
-        display: 'flex',
-        flexDirection: 'column',
-        overflow: 'hidden'
-      }}>
-        <div className="studio-bulk-edit-header" style={{
-          flex: '0 0 auto',
-          padding: '1.5rem 2rem',
-          borderBottom: '1px solid var(--color-border-light)'
-        }}>
-          <h3 id="drum-bulk-edit-title" style={{
-            margin: 0,
-            color: 'var(--color-text-primary)',
-            fontSize: '1.25rem',
-            fontWeight: '300'
-          }}>Bulk edit samples</h3>
+      <div
+        className="studio-bulk-edit"
+        style={{
+          backgroundColor: 'var(--color-bg-primary)',
+          color: 'var(--color-text-primary)',
+          borderRadius: '8px',
+          boxShadow: '0 4px 6px rgba(0, 0, 0, 0.1)',
+          width: '90%',
+          maxWidth: '500px',
+          maxHeight: 'calc(100dvh - 2rem)',
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+        }}
+      >
+        <div
+          className="studio-bulk-edit-header"
+          style={{
+            flex: '0 0 auto',
+            padding: '1.5rem 2rem',
+            borderBottom: '1px solid var(--color-border-light)',
+          }}
+        >
+          <h3
+            id="drum-bulk-edit-title"
+            style={{
+              margin: 0,
+              color: 'var(--color-text-primary)',
+              fontSize: '1.25rem',
+              fontWeight: '300',
+            }}
+          >
+            Bulk edit samples
+          </h3>
         </div>
-        <div className="studio-bulk-edit-body" style={{ padding: '2rem', flex: '1 1 auto', minHeight: 0, overflowY: 'auto' }}>
+        <div
+          className="studio-bulk-edit-body"
+          style={{ padding: '2rem', flex: '1 1 auto', minHeight: 0, overflowY: 'auto' }}
+        >
           <div
             id="drum-bulk-edit-scope"
             className="studio-bulk-edit-note"
@@ -137,21 +151,27 @@ export function DrumBulkEditModal({ isOpen, onClose }: DrumBulkEditModalProps) {
               border: '1px solid var(--color-border-light)',
               borderRadius: '6px',
               padding: '1rem',
-              marginBottom: '2rem'
+              marginBottom: '2rem',
             }}
           >
-            All five settings below replace the current values on all <strong>{loadedSamplesCount}</strong> loaded {loadedSamplesCount === 1 ? 'sample' : 'samples'}.
+            All five settings below replace the current values on all{' '}
+            <strong>{loadedSamplesCount}</strong> loaded{' '}
+            {loadedSamplesCount === 1 ? 'sample' : 'samples'}.
           </div>
 
           {/* Playmode */}
           <div style={{ marginBottom: '2rem' }}>
-            <label htmlFor="drum-bulk-playmode" className="studio-bulk-edit-label" style={{
-              display: 'block',
-              marginBottom: '0.5rem',
-              fontSize: '0.875rem',
-              fontWeight: '600',
-              color: 'var(--color-text-primary)'
-            }}>
+            <label
+              htmlFor="drum-bulk-playmode"
+              className="studio-bulk-edit-label"
+              style={{
+                display: 'block',
+                marginBottom: '0.5rem',
+                fontSize: '0.875rem',
+                fontWeight: '600',
+                color: 'var(--color-text-primary)',
+              }}
+            >
               Play mode
             </label>
             <select
@@ -165,10 +185,12 @@ export function DrumBulkEditModal({ isOpen, onClose }: DrumBulkEditModalProps) {
                 fontSize: '0.875rem',
                 backgroundColor: 'var(--color-bg-primary)',
                 color: 'var(--color-text-primary)',
-                outline: 'none'
+                outline: 'none',
               }}
               value={settings.playmode}
-              onChange={(e) => setSettings({...settings, playmode: e.target.value as DrumSample['playmode']})}
+              onChange={(e) =>
+                setSettings({ ...settings, playmode: e.target.value as DrumSample['playmode'] })
+              }
             >
               <option value="oneshot">One shot – play the whole sample</option>
               <option value="group">Mute group – choke when another sample plays</option>
@@ -179,13 +201,17 @@ export function DrumBulkEditModal({ isOpen, onClose }: DrumBulkEditModalProps) {
 
           {/* Direction */}
           <div style={{ marginBottom: '2rem' }}>
-            <label htmlFor="drum-bulk-direction" className="studio-bulk-edit-label" style={{
-              display: 'block',
-              marginBottom: '0.5rem',
-              fontSize: '0.875rem',
-              fontWeight: '600',
-              color: 'var(--color-text-primary)'
-            }}>
+            <label
+              htmlFor="drum-bulk-direction"
+              className="studio-bulk-edit-label"
+              style={{
+                display: 'block',
+                marginBottom: '0.5rem',
+                fontSize: '0.875rem',
+                fontWeight: '600',
+                color: 'var(--color-text-primary)',
+              }}
+            >
               Direction
             </label>
             <select
@@ -199,10 +225,10 @@ export function DrumBulkEditModal({ isOpen, onClose }: DrumBulkEditModalProps) {
                 fontSize: '0.875rem',
                 backgroundColor: 'var(--color-bg-primary)',
                 color: 'var(--color-text-primary)',
-                outline: 'none'
+                outline: 'none',
               }}
               value={settings.reverse ? 'reverse' : 'forward'}
-              onChange={(e) => setSettings({...settings, reverse: e.target.value === 'reverse'})}
+              onChange={(e) => setSettings({ ...settings, reverse: e.target.value === 'reverse' })}
             >
               <option value="forward">Forward</option>
               <option value="reverse">Reverse</option>
@@ -211,13 +237,19 @@ export function DrumBulkEditModal({ isOpen, onClose }: DrumBulkEditModalProps) {
 
           {/* Transpose */}
           <div style={{ marginBottom: '2rem' }}>
-            <label htmlFor="drum-bulk-transpose" className="studio-bulk-edit-label" style={{
-              display: 'block',
-              marginBottom: '0.5rem',
-              fontSize: '0.875rem',
-              fontWeight: '600',
-              color: 'var(--color-text-primary)'
-            }}>Transpose (semitones, −48 to 48)</label>
+            <label
+              htmlFor="drum-bulk-transpose"
+              className="studio-bulk-edit-label"
+              style={{
+                display: 'block',
+                marginBottom: '0.5rem',
+                fontSize: '0.875rem',
+                fontWeight: '600',
+                color: 'var(--color-text-primary)',
+              }}
+            >
+              Transpose (semitones, −48 to 48)
+            </label>
             <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
               <input
                 type="range"
@@ -234,9 +266,9 @@ export function DrumBulkEditModal({ isOpen, onClose }: DrumBulkEditModalProps) {
                   background: `linear-gradient(to right, #6b7280 0%, #6b7280 ${((settings.transpose + 48) / 96) * 100}%, #e5e7eb ${((settings.transpose + 48) / 96) * 100}%, #e5e7eb 100%)`,
                   outline: 'none',
                   appearance: 'none',
-                  WebkitAppearance: 'none'
+                  WebkitAppearance: 'none',
                 }}
-                onChange={(e) => setSettings({...settings, transpose: parseInt(e.target.value)})}
+                onChange={(e) => setSettings({ ...settings, transpose: parseInt(e.target.value) })}
               />
               <DraftNumberInput
                 id="drum-bulk-transpose"
@@ -253,22 +285,28 @@ export function DrumBulkEditModal({ isOpen, onClose }: DrumBulkEditModalProps) {
                   fontSize: '0.875rem',
                   backgroundColor: 'var(--color-bg-primary)',
                   color: 'var(--color-text-primary)',
-                  outline: 'none'
+                  outline: 'none',
                 }}
-                onValueChange={value=>setSettings({...settings,transpose:value})}
+                onValueChange={(value) => setSettings({ ...settings, transpose: value })}
               />
             </div>
           </div>
 
           {/* Gain */}
           <div style={{ marginBottom: '2rem' }}>
-            <label htmlFor="drum-bulk-gain" className="studio-bulk-edit-label" style={{
-              display: 'block',
-              marginBottom: '0.5rem',
-              fontSize: '0.875rem',
-              fontWeight: '600',
-              color: 'var(--color-text-primary)'
-            }}>Gain (dB, −30 to 20)</label>
+            <label
+              htmlFor="drum-bulk-gain"
+              className="studio-bulk-edit-label"
+              style={{
+                display: 'block',
+                marginBottom: '0.5rem',
+                fontSize: '0.875rem',
+                fontWeight: '600',
+                color: 'var(--color-text-primary)',
+              }}
+            >
+              Gain (dB, −30 to 20)
+            </label>
             <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
               <input
                 type="range"
@@ -285,9 +323,9 @@ export function DrumBulkEditModal({ isOpen, onClose }: DrumBulkEditModalProps) {
                   background: `linear-gradient(to right, #6b7280 0%, #6b7280 ${((settings.gain + 30) / 50) * 100}%, #e5e7eb ${((settings.gain + 30) / 50) * 100}%, #e5e7eb 100%)`,
                   outline: 'none',
                   appearance: 'none',
-                  WebkitAppearance: 'none'
+                  WebkitAppearance: 'none',
                 }}
-                onChange={(e) => setSettings({...settings, gain: parseInt(e.target.value)})}
+                onChange={(e) => setSettings({ ...settings, gain: parseInt(e.target.value) })}
               />
               <DraftNumberInput
                 id="drum-bulk-gain"
@@ -304,22 +342,28 @@ export function DrumBulkEditModal({ isOpen, onClose }: DrumBulkEditModalProps) {
                   fontSize: '0.875rem',
                   backgroundColor: 'var(--color-bg-primary)',
                   color: 'var(--color-text-primary)',
-                  outline: 'none'
+                  outline: 'none',
                 }}
-                onValueChange={value=>setSettings({...settings,gain:value})}
+                onValueChange={(value) => setSettings({ ...settings, gain: value })}
               />
             </div>
           </div>
 
           {/* Pan */}
           <div style={{ marginBottom: '2rem' }}>
-            <label htmlFor="drum-bulk-pan" className="studio-bulk-edit-label" style={{
-              display: 'block',
-              marginBottom: '0.5rem',
-              fontSize: '0.875rem',
-              fontWeight: '600',
-              color: 'var(--color-text-primary)'
-            }}>Pan (−100 left to 100 right)</label>
+            <label
+              htmlFor="drum-bulk-pan"
+              className="studio-bulk-edit-label"
+              style={{
+                display: 'block',
+                marginBottom: '0.5rem',
+                fontSize: '0.875rem',
+                fontWeight: '600',
+                color: 'var(--color-text-primary)',
+              }}
+            >
+              Pan (−100 left to 100 right)
+            </label>
             <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
               <input
                 type="range"
@@ -336,9 +380,9 @@ export function DrumBulkEditModal({ isOpen, onClose }: DrumBulkEditModalProps) {
                   background: `linear-gradient(to right, #6b7280 0%, #6b7280 ${((settings.pan + 100) / 200) * 100}%, #e5e7eb ${((settings.pan + 100) / 200) * 100}%, #e5e7eb 100%)`,
                   outline: 'none',
                   appearance: 'none',
-                  WebkitAppearance: 'none'
+                  WebkitAppearance: 'none',
                 }}
-                onChange={(e) => setSettings({...settings, pan: parseInt(e.target.value)})}
+                onChange={(e) => setSettings({ ...settings, pan: parseInt(e.target.value) })}
               />
               <DraftNumberInput
                 id="drum-bulk-pan"
@@ -356,22 +400,25 @@ export function DrumBulkEditModal({ isOpen, onClose }: DrumBulkEditModalProps) {
                   fontSize: '0.875rem',
                   backgroundColor: 'var(--color-bg-primary)',
                   color: 'var(--color-text-primary)',
-                  outline: 'none'
+                  outline: 'none',
                 }}
-                onValueChange={value=>setSettings({...settings,pan:value})}
+                onValueChange={(value) => setSettings({ ...settings, pan: value })}
               />
             </div>
           </div>
         </div>
 
-        <div className="studio-bulk-edit-actions" style={{
-          flex: '0 0 auto',
-          padding: '1.5rem 2rem',
-          borderTop: '1px solid var(--color-border-light)',
-          display: 'flex',
-          justifyContent: 'flex-end',
-          gap: '0.75rem'
-        }}>
+        <div
+          className="studio-bulk-edit-actions"
+          style={{
+            flex: '0 0 auto',
+            padding: '1.5rem 2rem',
+            borderTop: '1px solid var(--color-border-light)',
+            display: 'flex',
+            justifyContent: 'flex-end',
+            gap: '0.75rem',
+          }}
+        >
           <button
             data-initial-focus="true"
             type="button"
@@ -388,7 +435,7 @@ export function DrumBulkEditModal({ isOpen, onClose }: DrumBulkEditModalProps) {
               display: 'flex',
               alignItems: 'center',
               gap: '0.5rem',
-              transition: 'all 0.2s ease'
+              transition: 'all 0.2s ease',
             }}
             onClick={handleCancel}
             onMouseEnter={(e) => {
@@ -412,7 +459,10 @@ export function DrumBulkEditModal({ isOpen, onClose }: DrumBulkEditModalProps) {
               border: 'none',
               borderRadius: '3px',
               // Filled with the text token so the label inverts correctly in light and dark.
-              backgroundColor: loadedSamplesCount === 0 ? 'var(--color-text-secondary)' : 'var(--color-text-primary)',
+              backgroundColor:
+                loadedSamplesCount === 0
+                  ? 'var(--color-text-secondary)'
+                  : 'var(--color-text-primary)',
               color: 'var(--color-bg-primary)',
               fontSize: '0.9rem',
               fontWeight: '500',
@@ -421,7 +471,7 @@ export function DrumBulkEditModal({ isOpen, onClose }: DrumBulkEditModalProps) {
               display: 'flex',
               alignItems: 'center',
               gap: '0.5rem',
-              transition: 'all 0.2s ease'
+              transition: 'all 0.2s ease',
             }}
             onClick={handleSave}
             disabled={loadedSamplesCount === 0}

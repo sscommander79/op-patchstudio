@@ -31,9 +31,14 @@ function importedRegions(preset: ImportedPresetJson | null | undefined): {
     const raw = value['loop.crossfade'];
     const framecount = value.framecount;
     if (
-      typeof identity !== 'string' || identity.length === 0 ||
-      typeof raw !== 'number' || !Number.isFinite(raw) || raw < 0 ||
-      typeof framecount !== 'number' || !Number.isSafeInteger(framecount) || framecount < 1
+      typeof identity !== 'string' ||
+      identity.length === 0 ||
+      typeof raw !== 'number' ||
+      !Number.isFinite(raw) ||
+      raw < 0 ||
+      typeof framecount !== 'number' ||
+      !Number.isSafeInteger(framecount) ||
+      framecount < 1
     ) {
       uninterpreted += 1;
       continue;
@@ -68,7 +73,8 @@ export function associateImportedCrossfades(
 ): CrossfadeAssociationResult {
   const scan = importedRegions(preset);
   const { regions } = scan;
-  if (regions.length === 0 && scan.uninterpreted === 0 && !options.replaceMatched) return { files: files.map((file) => ({ ...file })) };
+  if (regions.length === 0 && scan.uninterpreted === 0 && !options.replaceMatched)
+    return { files: files.map((file) => ({ ...file })) };
 
   const fileCounts = new Map<string, number>();
   for (const file of files) {
@@ -76,9 +82,12 @@ export function associateImportedCrossfades(
     if (identity) fileCounts.set(identity, (fileCounts.get(identity) ?? 0) + 1);
   }
   const regionCounts = new Map<string, number>();
-  for (const region of regions) regionCounts.set(region.identity, (regionCounts.get(region.identity) ?? 0) + 1);
+  for (const region of regions)
+    regionCounts.set(region.identity, (regionCounts.get(region.identity) ?? 0) + 1);
   const uniqueRegions = new Map(
-    regions.filter((region) => regionCounts.get(region.identity) === 1).map((region) => [region.identity, region]),
+    regions
+      .filter((region) => regionCounts.get(region.identity) === 1)
+      .map((region) => [region.identity, region]),
   );
 
   let matched = 0;
@@ -107,7 +116,9 @@ export function associateImportedCrossfades(
       return { ...file };
     }
     matched += 1;
-    const effective = options.replaceMatched ? region.crossfade : (file.loopCrossfade ?? region.crossfade);
+    const effective = options.replaceMatched
+      ? region.crossfade
+      : (file.loopCrossfade ?? region.crossfade);
     aboveNormalRange ||= effective.fraction > 0.75;
     return { ...file, loopCrossfade: { ...effective } };
   });
@@ -115,14 +126,21 @@ export function associateImportedCrossfades(
   const unmatched = regions.length - matched;
   const messages: string[] = [];
   if (scan.uninterpreted > 0) {
-    messages.push('Some imported crossfades could not be interpreted and were left only in the original JSON.');
+    messages.push(
+      'Some imported crossfades could not be interpreted and were left only in the original JSON.',
+    );
   }
   if (unmatched > 0) {
-    messages.push(ambiguous
-      ? 'Some imported crossfades are ambiguous and were left only in the original JSON.'
-      : 'Some imported crossfades could not be matched to an exact loaded file identity and were left only in the original JSON.');
+    messages.push(
+      ambiguous
+        ? 'Some imported crossfades are ambiguous and were left only in the original JSON.'
+        : 'Some imported crossfades could not be matched to an exact loaded file identity and were left only in the original JSON.',
+    );
   }
-  if (aboveNormalRange) messages.push('An imported crossfade is above 75%; preview is approximate until you choose a normal value.');
+  if (aboveNormalRange)
+    messages.push(
+      'An imported crossfade is above 75%; preview is approximate until you choose a normal value.',
+    );
   return { files: mapped, notice: messages.length ? messages.join(' ') : undefined };
 }
 

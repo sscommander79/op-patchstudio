@@ -5,7 +5,7 @@ import { decodeStoredAudio, restoreSourceFile } from './storedAudio';
 import { createProjectSnapshot, restoreProjectSettings } from './projectSerialization';
 import type { RestoredProject } from './projectSerialization';
 import { framesToSeconds, normalizeSecondRanges } from './loopEditing';
-import {serializeAudioBounds,serializeLibraryAudioAsset} from './audioAssetSerialization';
+import { serializeAudioBounds, serializeLibraryAudioAsset } from './audioAssetSerialization';
 
 // --- AudioBuffer <-> Blob utilities ---
 // You must have a utility to convert AudioBuffer to WAV ArrayBuffer
@@ -15,7 +15,10 @@ export async function audioBufferToWavBlob(audioBuffer: AudioBuffer): Promise<Bl
   return await audioBufferToWav(audioBuffer);
 }
 
-export async function blobToAudioBuffer(blob: Blob, audioContext: AudioContext): Promise<AudioBuffer> {
+export async function blobToAudioBuffer(
+  blob: Blob,
+  audioContext: AudioContext,
+): Promise<AudioBuffer> {
   return decodeStoredAudio(blob, audioContext);
 }
 
@@ -58,18 +61,23 @@ export interface LibraryPresetData {
   selectedMultisample?: number | null;
 }
 
-async function prepareDrumSamplesForStorage(drumSamples: AppState['drumSamples']): Promise<StoredDrumSample[]> {
+async function prepareDrumSamplesForStorage(
+  drumSamples: AppState['drumSamples'],
+): Promise<StoredDrumSample[]> {
   if (!Array.isArray(drumSamples)) {
     return [];
   }
-  
+
   const preparedSamples: StoredDrumSample[] = [];
   for (let index = 0; index < drumSamples.length; index++) {
     const sample = drumSamples[index];
-    
+
     if (sample && sample.isLoaded && sample.audioBuffer) {
-      const {audioBlob,audioBuffer,source:rest}=serializeLibraryAudioAsset(sample);
-      const bounds=serializeAudioBounds(audioBuffer,{start:sample.inPoint,end:sample.outPoint});
+      const { audioBlob, audioBuffer, source: rest } = serializeLibraryAudioAsset(sample);
+      const bounds = serializeAudioBounds(audioBuffer, {
+        start: sample.inPoint,
+        end: sample.outPoint,
+      });
       preparedSamples.push({
         ...rest,
         inPoint: bounds.sample.start,
@@ -81,26 +89,32 @@ async function prepareDrumSamplesForStorage(drumSamples: AppState['drumSamples']
           bitDepth: sample.originalBitDepth,
           sampleRate: sample.originalSampleRate,
           channels: sample.originalChannels,
-          fileSize: sample.fileSize
-        }
+          fileSize: sample.fileSize,
+        },
       });
     }
   }
-  
+
   return preparedSamples;
 }
 
 // --- Strip AudioBuffer and replace with Blob for multisample files ---
-async function prepareMultisampleFilesForStorage(multisampleFiles: AppState['multisampleFiles']): Promise<StoredMultisampleFile[]> {
+async function prepareMultisampleFilesForStorage(
+  multisampleFiles: AppState['multisampleFiles'],
+): Promise<StoredMultisampleFile[]> {
   if (!Array.isArray(multisampleFiles)) {
     return [];
   }
-  
+
   const preparedFiles: StoredMultisampleFile[] = [];
   for (const file of multisampleFiles) {
     if (file && file.isLoaded && file.audioBuffer) {
-      const {audioBlob,audioBuffer,source:rest}=serializeLibraryAudioAsset(file);
-      const bounds=serializeAudioBounds(audioBuffer,{start:file.inPoint,end:file.outPoint},{start:file.loopStart,end:file.loopEnd});
+      const { audioBlob, audioBuffer, source: rest } = serializeLibraryAudioAsset(file);
+      const bounds = serializeAudioBounds(
+        audioBuffer,
+        { start: file.inPoint, end: file.outPoint },
+        { start: file.loopStart, end: file.loopEnd },
+      );
       preparedFiles.push({
         ...rest,
         inPoint: bounds.sample.start,
@@ -123,8 +137,8 @@ async function prepareMultisampleFilesForStorage(multisampleFiles: AppState['mul
           loopEnd: bounds.loop!.end,
           // Format information
           format: 'PCM',
-          dataLength: file.fileSize || 0
-        }
+          dataLength: file.fileSize || 0,
+        },
       });
     }
   }
@@ -148,25 +162,40 @@ export interface LibraryPreset {
 export async function savePresetToLibrary(
   state: AppState,
   presetName: string,
-  type: 'drum' | 'multisample'
+  type: 'drum' | 'multisample',
 ): Promise<{ success: boolean; error?: string }> {
   try {
     if (!presetName.trim()) {
       return {
         success: false,
-        error: 'please enter a preset name before saving'
+        error: 'please enter a preset name before saving',
       };
     }
 
-    state = {...state, ...createProjectSnapshot(state)};
+    state = { ...state, ...createProjectSnapshot(state) };
     // Serialize only the selected instrument. Legacy combined payloads remain readable.
-    const drumSamples = type === 'drum' ? await prepareDrumSamplesForStorage(state.drumSamples) : [];
-    const multisampleFiles = type === 'multisample' ? await prepareMultisampleFilesForStorage(state.multisampleFiles) : [];
-    const presetData: LibraryPresetData = type === 'drum'
-      ? {drumSettings:state.drumSettings,drumSamples,multisampleFiles:[],importedDrumPreset:state.importedDrumPreset,midiNoteMapping:state.midiNoteMapping}
-      : {multisampleSettings:state.multisampleSettings,multisampleFiles,drumSamples:[],importedMultisamplePreset:state.importedMultisamplePreset,
-        midiNoteMapping:state.midiNoteMapping,selectedMultisample:state.selectedMultisample};
-    
+    const drumSamples =
+      type === 'drum' ? await prepareDrumSamplesForStorage(state.drumSamples) : [];
+    const multisampleFiles =
+      type === 'multisample' ? await prepareMultisampleFilesForStorage(state.multisampleFiles) : [];
+    const presetData: LibraryPresetData =
+      type === 'drum'
+        ? {
+            drumSettings: state.drumSettings,
+            drumSamples,
+            multisampleFiles: [],
+            importedDrumPreset: state.importedDrumPreset,
+            midiNoteMapping: state.midiNoteMapping,
+          }
+        : {
+            multisampleSettings: state.multisampleSettings,
+            multisampleFiles,
+            drumSamples: [],
+            importedMultisamplePreset: state.importedMultisamplePreset,
+            midiNoteMapping: state.midiNoteMapping,
+            selectedMultisample: state.selectedMultisample,
+          };
+
     const preset: LibraryPreset = {
       id: crypto.randomUUID(),
       name: presetName,
@@ -175,33 +204,37 @@ export async function savePresetToLibrary(
       createdAt: Date.now(),
       updatedAt: Date.now(),
       isFavorite: false,
-      sampleCount: type === 'drum' 
-        ? drumSamples.length // Now this counts actual loaded samples
-        : multisampleFiles.filter(f => f && f.isLoaded).length
+      sampleCount:
+        type === 'drum'
+          ? drumSamples.length // Now this counts actual loaded samples
+          : multisampleFiles.filter((f) => f && f.isLoaded).length,
     };
 
     await indexedDB.savePreset(preset);
 
     // The preset transaction is already committed. This optional marker must not
     // turn a successful save into a reported failure and encourage duplicate retries.
-    try { await sessionStorageIndexedDB.markSessionAsSavedToLibrary(); }
-    catch (error) { console.warn('Preset saved; optional session marker could not be updated:', error); }
+    try {
+      await sessionStorageIndexedDB.markSessionAsSavedToLibrary();
+    } catch (error) {
+      console.warn('Preset saved; optional session marker could not be updated:', error);
+    }
 
     return {
-      success: true
+      success: true,
     };
   } catch (error) {
     console.error('Failed to save preset:', error);
     return {
       success: false,
-      error: 'failed to save preset to library'
+      error: 'failed to save preset to library',
     };
   }
 }
 
 export async function resetAllSettings(
   _state: AppState,
-  type: 'drum' | 'multisample'
+  type: 'drum' | 'multisample',
 ): Promise<{ success: boolean; error?: string }> {
   try {
     if (type === 'drum') {
@@ -219,54 +252,112 @@ export async function resetAllSettings(
     console.error('Failed to reset settings:', error);
     return {
       success: false,
-      error: 'failed to reset settings'
+      error: 'failed to reset settings',
     };
   }
 }
 /** Decode every required sample before returning a single atomic editor update. */
-export function restoreLibrarySamples(samples: StoredDrumSample[], mode: 'drum', legacyContext?: AudioContext): Promise<Array<DrumSample & {originalIndex:number}>>;
-export function restoreLibrarySamples(samples: StoredMultisampleFile[], mode: 'multisample', legacyContext?: AudioContext): Promise<MultisampleFile[]>;
+export function restoreLibrarySamples(
+  samples: StoredDrumSample[],
+  mode: 'drum',
+  legacyContext?: AudioContext,
+): Promise<Array<DrumSample & { originalIndex: number }>>;
+export function restoreLibrarySamples(
+  samples: StoredMultisampleFile[],
+  mode: 'multisample',
+  legacyContext?: AudioContext,
+): Promise<MultisampleFile[]>;
 export async function restoreLibrarySamples(
   samples: Array<StoredDrumSample | StoredMultisampleFile>,
   mode: 'drum' | 'multisample',
   legacyContext?: AudioContext,
-): Promise<Array<(DrumSample & {originalIndex:number}) | MultisampleFile>> {
+): Promise<Array<(DrumSample & { originalIndex: number }) | MultisampleFile>> {
   if (!Array.isArray(samples)) throw new Error('Invalid library samples');
-  const restored = await Promise.all(samples.map(async (candidate) => {
-    const sample = mode === 'drum' ? candidate as StoredDrumSample : candidate as StoredMultisampleFile;
-    if (!sample?.audioBlob) throw new Error('Library sample audio is missing');
-    if (mode === 'drum') {
-      const index = (sample as StoredDrumSample).originalIndex;
-      if (!Number.isInteger(index) || index < 0 || index > 100000) throw new Error('Invalid library sample index');
-    }
-    const audioBuffer = await decodeStoredAudio(sample.audioBlob, legacyContext);
-    const {audioBlob, ...rest} = sample;
-    const file = restoreSourceFile(sample.file, sample.file?.name ?? sample.name, audioBlob, audioBuffer, sample.file?.lastModified);
-    const bounds = normalizeSecondRanges(audioBuffer.length, audioBuffer.sampleRate,
-      { start: sample.inPoint, end: sample.outPoint },
-      mode === 'multisample' ? { start: (sample as StoredMultisampleFile).loopStart, end: (sample as StoredMultisampleFile).loopEnd } : undefined);
-    return {...rest, file, audioBuffer, isLoaded:true,
-      inPoint:framesToSeconds(bounds.sample.start,audioBuffer.sampleRate),outPoint:framesToSeconds(bounds.sample.end,audioBuffer.sampleRate),
-      ...(mode === 'multisample' ? {loopStart:framesToSeconds(bounds.loop.start,audioBuffer.sampleRate),loopEnd:framesToSeconds(bounds.loop.end,audioBuffer.sampleRate)} : {}),
-      originalBitDepth: sample.originalBitDepth ?? sample.metadata?.bitDepth,
-      originalSampleRate: sample.originalSampleRate ?? sample.metadata?.sampleRate,
-      originalChannels: sample.originalChannels ?? sample.metadata?.channels,
-      fileSize: sample.fileSize ?? sample.metadata?.fileSize ?? file.size, duration:sample.duration ?? audioBuffer.duration,
-      ...(mode === 'drum' ? {isAssigned:(sample as StoredDrumSample).isAssigned ?? (sample as StoredDrumSample).originalIndex < 24,
-        assignedKey:(sample as StoredDrumSample).isAssigned === false ? undefined : (sample as StoredDrumSample).assignedKey ?? ((sample as StoredDrumSample).originalIndex < 24 ? (sample as StoredDrumSample).originalIndex : undefined)} : {}),
-    };
-  }));
-  return restored as Array<(DrumSample & {originalIndex:number}) | MultisampleFile>;
+  const restored = await Promise.all(
+    samples.map(async (candidate) => {
+      const sample =
+        mode === 'drum' ? (candidate as StoredDrumSample) : (candidate as StoredMultisampleFile);
+      if (!sample?.audioBlob) throw new Error('Library sample audio is missing');
+      if (mode === 'drum') {
+        const index = (sample as StoredDrumSample).originalIndex;
+        if (!Number.isInteger(index) || index < 0 || index > 100000)
+          throw new Error('Invalid library sample index');
+      }
+      const audioBuffer = await decodeStoredAudio(sample.audioBlob, legacyContext);
+      const { audioBlob, ...rest } = sample;
+      const file = restoreSourceFile(
+        sample.file,
+        sample.file?.name ?? sample.name,
+        audioBlob,
+        audioBuffer,
+        sample.file?.lastModified,
+      );
+      const bounds = normalizeSecondRanges(
+        audioBuffer.length,
+        audioBuffer.sampleRate,
+        { start: sample.inPoint, end: sample.outPoint },
+        mode === 'multisample'
+          ? {
+              start: (sample as StoredMultisampleFile).loopStart,
+              end: (sample as StoredMultisampleFile).loopEnd,
+            }
+          : undefined,
+      );
+      return {
+        ...rest,
+        file,
+        audioBuffer,
+        isLoaded: true,
+        inPoint: framesToSeconds(bounds.sample.start, audioBuffer.sampleRate),
+        outPoint: framesToSeconds(bounds.sample.end, audioBuffer.sampleRate),
+        ...(mode === 'multisample'
+          ? {
+              loopStart: framesToSeconds(bounds.loop.start, audioBuffer.sampleRate),
+              loopEnd: framesToSeconds(bounds.loop.end, audioBuffer.sampleRate),
+            }
+          : {}),
+        originalBitDepth: sample.originalBitDepth ?? sample.metadata?.bitDepth,
+        originalSampleRate: sample.originalSampleRate ?? sample.metadata?.sampleRate,
+        originalChannels: sample.originalChannels ?? sample.metadata?.channels,
+        fileSize: sample.fileSize ?? sample.metadata?.fileSize ?? file.size,
+        duration: sample.duration ?? audioBuffer.duration,
+        ...(mode === 'drum'
+          ? {
+              isAssigned:
+                (sample as StoredDrumSample).isAssigned ??
+                (sample as StoredDrumSample).originalIndex < 24,
+              assignedKey:
+                (sample as StoredDrumSample).isAssigned === false
+                  ? undefined
+                  : ((sample as StoredDrumSample).assignedKey ??
+                    ((sample as StoredDrumSample).originalIndex < 24
+                      ? (sample as StoredDrumSample).originalIndex
+                      : undefined)),
+            }
+          : {}),
+      };
+    }),
+  );
+  return restored as Array<(DrumSample & { originalIndex: number }) | MultisampleFile>;
 }
 
 export async function deserializeLibraryPreset(preset: LibraryPreset): Promise<RestoredProject> {
-  if (!preset.data || !['drum','multisample'].includes(preset.type)) throw new Error('Invalid library preset');
+  if (!preset.data || !['drum', 'multisample'].includes(preset.type))
+    throw new Error('Invalid library preset');
   const data = preset.data;
-  return {...restoreProjectSettings({...data,
-    drumSettings:data.drumSettings as AppState['drumSettings'],
-    multisampleSettings:data.multisampleSettings as AppState['multisampleSettings'],
-    drumSamples:[],multisampleFiles:[]}),
-    drumSamples: preset.type === 'drum' ? await restoreLibrarySamples(data.drumSamples ?? [],'drum') : [],
-    multisampleFiles: preset.type === 'multisample' ? await restoreLibrarySamples(data.multisampleFiles ?? [],'multisample') : [],
+  return {
+    ...restoreProjectSettings({
+      ...data,
+      drumSettings: data.drumSettings as AppState['drumSettings'],
+      multisampleSettings: data.multisampleSettings as AppState['multisampleSettings'],
+      drumSamples: [],
+      multisampleFiles: [],
+    }),
+    drumSamples:
+      preset.type === 'drum' ? await restoreLibrarySamples(data.drumSamples ?? [], 'drum') : [],
+    multisampleFiles:
+      preset.type === 'multisample'
+        ? await restoreLibrarySamples(data.multisampleFiles ?? [], 'multisample')
+        : [],
   };
 }

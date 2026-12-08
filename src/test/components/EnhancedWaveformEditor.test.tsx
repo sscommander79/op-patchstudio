@@ -9,7 +9,17 @@ function audio(values: number[]): AudioBuffer {
 }
 
 function rect(width: number): DOMRect {
-  return { x: 0, y: 0, top: 0, right: width, bottom: 80, left: 0, width, height: 80, toJSON: () => ({}) };
+  return {
+    x: 0,
+    y: 0,
+    top: 0,
+    right: width,
+    bottom: 80,
+    left: 0,
+    width,
+    height: 80,
+    toJSON: () => ({}),
+  };
 }
 
 describe('EnhancedWaveformEditor marker bounds', () => {
@@ -18,7 +28,14 @@ describe('EnhancedWaveformEditor marker bounds', () => {
     values[795] = 0;
     values[805] = 0;
     const onMarkersChange = vi.fn();
-    const { container } = render(<EnhancedWaveformEditor audioBuffer={audio(values)} inPoint={0} outPoint={2_000} onMarkersChange={onMarkersChange} />);
+    const { container } = render(
+      <EnhancedWaveformEditor
+        audioBuffer={audio(values)}
+        inPoint={0}
+        outPoint={2_000}
+        onMarkersChange={onMarkersChange}
+      />,
+    );
     const canvas = container.querySelector('canvas')!;
     vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(rect(2_000));
 
@@ -26,12 +43,25 @@ describe('EnhancedWaveformEditor marker bounds', () => {
     fireEvent.mouseMove(canvas, { clientX: 800 });
 
     expect(onMarkersChange).toHaveBeenLastCalledWith({ inPoint: 795, outPoint: 2_000 });
-    fireEvent.mouseUp(canvas);fireEvent.click(screen.getByRole('checkbox',{name:'Snap to zero crossings'}));fireEvent.mouseDown(canvas,{clientX:0});fireEvent.mouseMove(canvas,{clientX:800});expect(onMarkersChange).toHaveBeenLastCalledWith({inPoint:800,outPoint:2_000});fireEvent.mouseUp(canvas);
+    fireEvent.mouseUp(canvas);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Snap to zero crossings' }));
+    fireEvent.mouseDown(canvas, { clientX: 0 });
+    fireEvent.mouseMove(canvas, { clientX: 800 });
+    expect(onMarkersChange).toHaveBeenLastCalledWith({ inPoint: 800, outPoint: 2_000 });
+    fireEvent.mouseUp(canvas);
   });
 
   it('keeps marker ranges valid for clips shorter than the normal minimum gap', () => {
     const onMarkersChange = vi.fn();
-    const { container } = render(<EnhancedWaveformEditor audioBuffer={audio(new Array(16).fill(0.5))} inPoint={0} outPoint={16} onMarkersChange={onMarkersChange} defaultSnapToZero={false} />);
+    const { container } = render(
+      <EnhancedWaveformEditor
+        audioBuffer={audio(new Array(16).fill(0.5))}
+        inPoint={0}
+        outPoint={16}
+        onMarkersChange={onMarkersChange}
+        defaultSnapToZero={false}
+      />,
+    );
     const canvas = container.querySelector('canvas')!;
     vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(rect(160));
 

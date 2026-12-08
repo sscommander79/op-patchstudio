@@ -12,12 +12,14 @@ interface MidiChannelSelectorProps {
 
 function MidiChannelSelector({ selectedChannel, onChannelChange }: MidiChannelSelectorProps) {
   return (
-    <div style={{
-      display: 'flex',
-      alignItems: 'center',
-      gap: '0.5rem',
-      fontSize: '0.75rem'
-    }}>
+    <div
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: '0.5rem',
+        fontSize: '0.75rem',
+      }}
+    >
       <span style={{ color: 'var(--color-text-secondary)' }}>channel:</span>
       <select
         aria-label="MIDI audition channel"
@@ -32,7 +34,7 @@ function MidiChannelSelector({ selectedChannel, onChannelChange }: MidiChannelSe
           color: 'var(--color-text-primary)',
           fontFamily: '"Montserrat", "Arial", sans-serif',
           cursor: 'pointer',
-          minWidth: '60px'
+          minWidth: '60px',
         }}
       >
         {Array.from({ length: 16 }, (_, i) => (
@@ -56,14 +58,16 @@ export function MidiDeviceSelector({
   className = '',
   showInputsOnly = false,
   showOutputsOnly = false,
-  onChannelChange
+  onChannelChange,
 }: MidiDeviceSelectorProps) {
   const { state, initialize, refreshDevices } = useWebMidi();
   const [selectedChannel, setSelectedChannel] = useState(1); // Default to channel 1 (1-based)
 
   const handleInitialize = async () => {
     if (!state.isSupported) {
-      alert('WebMIDI is not supported in this browser. Please use Chrome, Edge, or another Chromium-based browser.');
+      alert(
+        'WebMIDI is not supported in this browser. Please use Chrome, Edge, or another Chromium-based browser.',
+      );
       return;
     }
 
@@ -75,28 +79,33 @@ export function MidiDeviceSelector({
   };
 
   // Filter devices based on props
-  const filteredDevices = state.devices.filter(device => {
+  const filteredDevices = state.devices.filter((device) => {
     if (showInputsOnly) return device.type === 'input';
     if (showOutputsOnly) return device.type === 'output';
     return true;
   });
 
-  const inputDevices = filteredDevices.filter(d => d.type === 'input');
-  const outputDevices = filteredDevices.filter(d => d.type === 'output');
+  const inputDevices = filteredDevices.filter((d) => d.type === 'input');
+  const outputDevices = filteredDevices.filter((d) => d.type === 'output');
 
   if (!state.isSupported) {
     return (
-      <div className={`midi-device-selector ${className}`} style={{
-        padding: '0.75rem 1rem',
-        background: 'var(--color-bg-primary)',
-        borderRadius: '6px',
-        border: '1px solid var(--color-border-light)',
-        textAlign: 'center'
-      }}>
-        <div style={{
-          color: 'var(--color-text-secondary)',
-          fontSize: '0.875rem'
-        }}>
+      <div
+        className={`midi-device-selector ${className}`}
+        style={{
+          padding: '0.75rem 1rem',
+          background: 'var(--color-bg-primary)',
+          borderRadius: '6px',
+          border: '1px solid var(--color-border-light)',
+          textAlign: 'center',
+        }}
+      >
+        <div
+          style={{
+            color: 'var(--color-text-secondary)',
+            fontSize: '0.875rem',
+          }}
+        >
           <i className="fas fa-exclamation-triangle" style={{ marginRight: '0.5rem' }}></i>
           webmidi not supported
         </div>
@@ -106,29 +115,36 @@ export function MidiDeviceSelector({
 
   if (!state.isInitialized) {
     return (
-      <div className={`midi-device-selector ${className}`} style={{
-        background: 'var(--color-bg-primary)',
-        overflow: 'hidden',
-        height: '60px'
-      }}>
+      <div
+        className={`midi-device-selector ${className}`}
+        style={{
+          background: 'var(--color-bg-primary)',
+          overflow: 'hidden',
+          height: '60px',
+        }}
+      >
         {/* Compact single-row layout */}
-        <div style={{
-          padding: '0.75rem 1rem',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '1rem',
-          flexWrap: 'wrap'
-        }}>
-          {/* Left side - Header */}
-          <div style={{
+        <div
+          style={{
+            padding: '0.75rem 1rem',
             display: 'flex',
             alignItems: 'center',
-            gap: '0.5rem',
-            fontSize: '0.875rem',
-            fontWeight: 500,
-            color: 'var(--color-text-primary)',
-            flexShrink: 0
-          }}>
+            gap: '1rem',
+            flexWrap: 'wrap',
+          }}
+        >
+          {/* Left side - Header */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              fontSize: '0.875rem',
+              fontWeight: 500,
+              color: 'var(--color-text-primary)',
+              flexShrink: 0,
+            }}
+          >
             <i aria-hidden="true" className="fas fa-music" style={{ fontSize: '0.75rem' }}></i>
             midi devices
           </div>
@@ -154,14 +170,14 @@ export function MidiDeviceSelector({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                gap: '0.5rem'
+                gap: '0.5rem',
               }}
-              onMouseEnter={e => {
+              onMouseEnter={(e) => {
                 if (!state.isConnecting) {
                   e.currentTarget.style.backgroundColor = 'var(--color-interactive-dark)';
                 }
               }}
-              onMouseLeave={e => {
+              onMouseLeave={(e) => {
                 if (!state.isConnecting) {
                   e.currentTarget.style.backgroundColor = 'var(--color-interactive-focus)';
                 }
@@ -182,12 +198,14 @@ export function MidiDeviceSelector({
           </div>
         </div>
         {state.error && (
-          <div style={{
-            color: 'var(--color-text-error)',
-            fontSize: '0.75rem',
-            marginTop: '0.5rem',
-            padding: '0 1rem 0.75rem 1rem'
-          }}>
+          <div
+            style={{
+              color: 'var(--color-text-error)',
+              fontSize: '0.75rem',
+              marginTop: '0.5rem',
+              padding: '0 1rem 0.75rem 1rem',
+            }}
+          >
             {state.error}
           </div>
         )}
@@ -196,34 +214,43 @@ export function MidiDeviceSelector({
   }
 
   return (
-    <div className={`midi-device-selector ${className}`} style={{
-      background: 'var(--color-bg-primary)',
-      overflow: 'hidden',
-      height: '60px'
-    }}>
+    <div
+      className={`midi-device-selector ${className}`}
+      style={{
+        background: 'var(--color-bg-primary)',
+        overflow: 'hidden',
+        height: '60px',
+      }}
+    >
       {/* Compact single-row layout */}
-      <div style={{
-        padding: '0.75rem 1rem',
-        display: 'flex',
-        alignItems: 'center',
-        gap: '1rem',
-        flexWrap: 'wrap'
-      }}>
-        {/* Left side - Header and channel selector */}
-        <div style={{
+      <div
+        style={{
+          padding: '0.75rem 1rem',
           display: 'flex',
           alignItems: 'center',
           gap: '1rem',
-          flexShrink: 0
-        }}>
-          <div style={{
+          flexWrap: 'wrap',
+        }}
+      >
+        {/* Left side - Header and channel selector */}
+        <div
+          style={{
             display: 'flex',
             alignItems: 'center',
-            gap: '0.5rem',
-            fontSize: '0.875rem',
-            fontWeight: 500,
-            color: 'var(--color-text-primary)'
-          }}>
+            gap: '1rem',
+            flexShrink: 0,
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              fontSize: '0.875rem',
+              fontWeight: 500,
+              color: 'var(--color-text-primary)',
+            }}
+          >
             <i className="fas fa-music" style={{ fontSize: '0.75rem' }}></i>
             midi devices
           </div>
@@ -238,14 +265,16 @@ export function MidiDeviceSelector({
         </div>
 
         {/* Center - Device count & Rescan */}
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.75rem',
-          fontSize: '0.75rem',
-          color: 'var(--color-text-secondary)',
-          flexShrink: 0
-        }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.75rem',
+            fontSize: '0.75rem',
+            color: 'var(--color-text-secondary)',
+            flexShrink: 0,
+          }}
+        >
           <span>{filteredDevices.length} connected</span>
           <button
             onClick={refreshDevices}
@@ -262,49 +291,57 @@ export function MidiDeviceSelector({
               opacity: state.isConnecting ? 0.6 : 1,
               transition: 'color 0.2s ease',
             }}
-            onMouseEnter={e => {
+            onMouseEnter={(e) => {
               if (!state.isConnecting) e.currentTarget.style.color = 'var(--color-text-primary)';
             }}
-            onMouseLeave={e => {
+            onMouseLeave={(e) => {
               if (!state.isConnecting) e.currentTarget.style.color = 'var(--color-text-secondary)';
             }}
           >
-            {state.isConnecting
-              ? <i className="fas fa-spinner fa-spin"></i>
-              : <i className="fas fa-sync-alt"></i>}
+            {state.isConnecting ? (
+              <i className="fas fa-spinner fa-spin"></i>
+            ) : (
+              <i className="fas fa-sync-alt"></i>
+            )}
           </button>
         </div>
 
         {/* Right side - Compact device list */}
         <div style={{ flex: 1, minWidth: 0 }}>
           {filteredDevices.length === 0 ? (
-            <div style={{
-              textAlign: 'center',
-              color: 'var(--color-text-secondary)',
-              fontSize: '0.75rem'
-            }}>
+            <div
+              style={{
+                textAlign: 'center',
+                color: 'var(--color-text-secondary)',
+                fontSize: '0.75rem',
+              }}
+            >
               <i className="fas fa-search" style={{ marginRight: '0.5rem' }}></i>
               no midi devices detected
             </div>
           ) : (
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              flexWrap: 'wrap'
-            }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                flexWrap: 'wrap',
+              }}
+            >
               {/* Input Devices */}
               {inputDevices.length > 0 && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <span style={{
-                    fontSize: '0.7rem',
-                    color: 'var(--color-text-secondary)',
-                    fontWeight: 500,
-                    textTransform: 'uppercase'
-                  }}>
+                  <span
+                    style={{
+                      fontSize: '0.7rem',
+                      color: 'var(--color-text-secondary)',
+                      fontWeight: 500,
+                      textTransform: 'uppercase',
+                    }}
+                  >
                     in:
                   </span>
-                  {inputDevices.map(device => (
+                  {inputDevices.map((device) => (
                     <CompactDeviceItem key={device.id} device={device} />
                   ))}
                 </div>
@@ -313,15 +350,17 @@ export function MidiDeviceSelector({
               {/* Output Devices */}
               {outputDevices.length > 0 && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <span style={{
-                    fontSize: '0.7rem',
-                    color: 'var(--color-text-secondary)',
-                    fontWeight: 500,
-                    textTransform: 'uppercase'
-                  }}>
+                  <span
+                    style={{
+                      fontSize: '0.7rem',
+                      color: 'var(--color-text-secondary)',
+                      fontWeight: 500,
+                      textTransform: 'uppercase',
+                    }}
+                  >
                     out:
                   </span>
-                  {outputDevices.map(device => (
+                  {outputDevices.map((device) => (
                     <CompactDeviceItem key={device.id} device={device} />
                   ))}
                 </div>
@@ -339,51 +378,59 @@ function CompactDeviceItem({ device }: { device: import('../../utils/midi').Midi
   const isConnected = device.state === 'connected';
 
   return (
-    <div style={{
-      display: 'flex',
-      alignItems: 'center',
-      gap: '0.5rem',
-      padding: '0.25rem 0.5rem',
-      background: isConnected ? 'var(--color-bg-secondary)' : 'var(--color-bg-primary)',
-      borderRadius: '3px',
-      border: `1px solid ${isConnected ? 'var(--color-border-light)' : 'var(--color-border-subtle)'}`,
-      transition: 'all 0.2s ease',
-      fontSize: '0.7rem'
-    }}>
+    <div
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: '0.5rem',
+        padding: '0.25rem 0.5rem',
+        background: isConnected ? 'var(--color-bg-secondary)' : 'var(--color-bg-primary)',
+        borderRadius: '3px',
+        border: `1px solid ${isConnected ? 'var(--color-border-light)' : 'var(--color-border-subtle)'}`,
+        transition: 'all 0.2s ease',
+        fontSize: '0.7rem',
+      }}
+    >
       {/* Connection Status */}
-      <div style={{
-        width: '6px',
-        height: '6px',
-        borderRadius: '50%',
-        background: isConnected ? 'var(--color-interactive-focus)' : 'var(--color-text-secondary)',
-        flexShrink: 0,
-        transition: 'all 0.2s ease'
-      }}></div>
+      <div
+        style={{
+          width: '6px',
+          height: '6px',
+          borderRadius: '50%',
+          background: isConnected
+            ? 'var(--color-interactive-focus)'
+            : 'var(--color-text-secondary)',
+          flexShrink: 0,
+          transition: 'all 0.2s ease',
+        }}
+      ></div>
 
       {/* Device Name */}
-      <span style={{
-        color: 'var(--color-text-primary)',
-        fontWeight: 500,
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
-        whiteSpace: 'nowrap',
-        maxWidth: '120px'
-      }}>
+      <span
+        style={{
+          color: 'var(--color-text-primary)',
+          fontWeight: 500,
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+          maxWidth: '120px',
+        }}
+      >
         {device.name}
       </span>
 
       {/* Device Type Badge */}
-      <span style={{
-        fontSize: '0.65rem',
-        color: isConnected ? 'var(--color-text-primary)' : 'var(--color-text-secondary)',
-        textTransform: 'uppercase',
-        fontWeight: 600,
-        flexShrink: 0
-      }}>
+      <span
+        style={{
+          fontSize: '0.65rem',
+          color: isConnected ? 'var(--color-text-primary)' : 'var(--color-text-secondary)',
+          textTransform: 'uppercase',
+          fontWeight: 600,
+          flexShrink: 0,
+        }}
+      >
         {device.type}
       </span>
     </div>
   );
 }
-
-

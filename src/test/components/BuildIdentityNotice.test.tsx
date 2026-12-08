@@ -19,11 +19,16 @@ describe('BuildIdentityNotice', () => {
   it('names both builds, asks for a manual reload, and never reloads by itself', async () => {
     const reload = vi.fn();
     vi.stubGlobal('location', { ...window.location, reload });
-    const check = vi.fn(async () => ({ status: 'different' as const, served: { version: '0.16.0', buildId: 'server-build-abcdef12', mode: 'development' as const } }));
+    const check = vi.fn(async () => ({
+      status: 'different' as const,
+      served: { version: '0.16.0', buildId: 'server-build-abcdef12', mode: 'development' as const },
+    }));
     render(<BuildIdentityNotice check={check} />);
 
     const notice = await screen.findByRole('status');
-    expect(notice).toHaveTextContent('This tab is running a different build from the local server.');
+    expect(notice).toHaveTextContent(
+      'This tab is running a different build from the local server.',
+    );
     expect(notice).toHaveTextContent('Server: v0.16.0 development build abcdef12.');
     expect(notice).toHaveTextContent('Save or back up your work, then reload this page.');
     expect(reload).not.toHaveBeenCalled();

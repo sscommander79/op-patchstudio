@@ -25,7 +25,8 @@ export type NinaValuesValidation =
 const isParameterId = (parameter: string): parameter is NinaParameterId =>
   Object.prototype.hasOwnProperty.call(NINA_PROFILE.parameters, parameter);
 
-const isMidiByte = (value: number): boolean => Number.isInteger(value) && value >= 0 && value <= 127;
+const isMidiByte = (value: number): boolean =>
+  Number.isInteger(value) && value >= 0 && value <= 127;
 
 export const validateNinaValues = (values: NinaDesiredValues): NinaValuesValidation => {
   const errors: Partial<Record<NinaParameterId, string>> = {};
@@ -34,7 +35,8 @@ export const validateNinaValues = (values: NinaDesiredValues): NinaValuesValidat
     const value = values[parameter];
     const metadata = NINA_PROFILE.parameters[parameter];
     if (!Number.isInteger(value) || value < metadata.min || value > metadata.max) {
-      errors[parameter] = `${metadata.label} must be a whole number from ${metadata.min} to ${metadata.max}.`;
+      errors[parameter] =
+        `${metadata.label} must be a whole number from ${metadata.min} to ${metadata.max}.`;
     }
   }
 
@@ -53,7 +55,9 @@ export const buildNinaCc = (
 
   const metadata = NINA_PROFILE.parameters[parameter];
   if (!isMidiByte(value) || value < metadata.min || value > metadata.max) {
-    throw new Error(`MIDI value must be an integer; allowed whole numbers are from ${metadata.min} to ${metadata.max}.`);
+    throw new Error(
+      `MIDI value must be an integer; allowed whole numbers are from ${metadata.min} to ${metadata.max}.`,
+    );
   }
 
   return { channel, controller: metadata.controller, value, label: metadata.label };

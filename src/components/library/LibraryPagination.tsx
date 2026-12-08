@@ -9,7 +9,7 @@ export function LibraryPagination({
   currentPage,
   totalPages,
   onPageChange,
-  isMobile
+  isMobile,
 }: LibraryPaginationProps) {
   const baseButtonStyle = {
     minHeight: '44px',
@@ -28,23 +28,25 @@ export function LibraryPagination({
     boxSizing: 'border-box',
   } as const;
 
-  const nextButtonStyle = (disabled: boolean) => ({
-    ...baseButtonStyle,
-    backgroundColor: 'var(--color-interactive-focus)',
-    color: 'var(--color-white)',
-    border: 'none',
-    opacity: disabled ? 0.5 : 1,
-    cursor: disabled ? 'not-allowed' : 'pointer',
-  } as const);
+  const nextButtonStyle = (disabled: boolean) =>
+    ({
+      ...baseButtonStyle,
+      backgroundColor: 'var(--color-interactive-focus)',
+      color: 'var(--color-white)',
+      border: 'none',
+      opacity: disabled ? 0.5 : 1,
+      cursor: disabled ? 'not-allowed' : 'pointer',
+    }) as const;
 
-  const previousButtonStyle = (disabled: boolean) => ({
-    ...baseButtonStyle,
-    backgroundColor: 'var(--color-bg-primary)',
-    color: 'var(--color-interactive-secondary)',
-    border: '1px solid var(--color-interactive-focus-ring)',
-    opacity: disabled ? 0.6 : 1,
-    cursor: disabled ? 'not-allowed' : 'pointer',
-  } as const);
+  const previousButtonStyle = (disabled: boolean) =>
+    ({
+      ...baseButtonStyle,
+      backgroundColor: 'var(--color-bg-primary)',
+      color: 'var(--color-interactive-secondary)',
+      border: '1px solid var(--color-interactive-focus-ring)',
+      opacity: disabled ? 0.6 : 1,
+      cursor: disabled ? 'not-allowed' : 'pointer',
+    }) as const;
 
   const handlePrevious = () => {
     if (currentPage > 1) {
@@ -67,15 +69,19 @@ export function LibraryPagination({
         <button
           onClick={handlePrevious}
           disabled={isPreviousDisabled}
-          style={isPreviousDisabled ? previousButtonStyle(isPreviousDisabled) : previousButtonStyle(false)}
-          onMouseEnter={e => {
+          style={
+            isPreviousDisabled
+              ? previousButtonStyle(isPreviousDisabled)
+              : previousButtonStyle(false)
+          }
+          onMouseEnter={(e) => {
             if (!isPreviousDisabled) {
               e.currentTarget.style.backgroundColor = 'var(--color-bg-secondary)';
               e.currentTarget.style.borderColor = 'var(--color-border-medium)';
               e.currentTarget.style.color = 'var(--color-interactive-dark)';
             }
           }}
-          onMouseLeave={e => {
+          onMouseLeave={(e) => {
             if (!isPreviousDisabled) {
               e.currentTarget.style.backgroundColor = 'var(--color-bg-primary)';
               e.currentTarget.style.borderColor = 'var(--color-interactive-focus-ring)';
@@ -85,19 +91,21 @@ export function LibraryPagination({
         >
           Previous
         </button>
-        <span style={{ alignSelf: 'center', color: 'var(--color-text-secondary)', fontSize: '1rem' }}>
+        <span
+          style={{ alignSelf: 'center', color: 'var(--color-text-secondary)', fontSize: '1rem' }}
+        >
           Page {currentPage} of {totalPages}
         </span>
         <button
           onClick={handleNext}
           disabled={isNextDisabled}
           style={nextButtonStyle(isNextDisabled)}
-          onMouseEnter={e => {
+          onMouseEnter={(e) => {
             if (!isNextDisabled) {
               e.currentTarget.style.backgroundColor = 'var(--color-interactive-dark)';
             }
           }}
-          onMouseLeave={e => {
+          onMouseLeave={(e) => {
             if (!isNextDisabled) {
               e.currentTarget.style.backgroundColor = 'var(--color-interactive-focus)';
             }
@@ -128,14 +136,14 @@ export function LibraryPagination({
         onClick={handlePrevious}
         disabled={isPreviousDisabled}
         style={previousButtonStyle(isPreviousDisabled)}
-        onMouseEnter={e => {
+        onMouseEnter={(e) => {
           if (!isPreviousDisabled) {
             e.currentTarget.style.backgroundColor = 'var(--color-bg-secondary)';
             e.currentTarget.style.borderColor = 'var(--color-border-medium)';
             e.currentTarget.style.color = 'var(--color-interactive-dark)';
           }
         }}
-        onMouseLeave={e => {
+        onMouseLeave={(e) => {
           if (!isPreviousDisabled) {
             e.currentTarget.style.backgroundColor = 'var(--color-bg-primary)';
             e.currentTarget.style.borderColor = 'var(--color-interactive-focus-ring)';
@@ -152,12 +160,12 @@ export function LibraryPagination({
         onClick={handleNext}
         disabled={isNextDisabled}
         style={nextButtonStyle(isNextDisabled)}
-        onMouseEnter={e => {
+        onMouseEnter={(e) => {
           if (!isNextDisabled) {
             e.currentTarget.style.backgroundColor = 'var(--color-interactive-dark)';
           }
         }}
-        onMouseLeave={e => {
+        onMouseLeave={(e) => {
           if (!isNextDisabled) {
             e.currentTarget.style.backgroundColor = 'var(--color-interactive-focus)';
           }
@@ -167,4 +175,4 @@ export function LibraryPagination({
       </button>
     </div>
   );
-} 
+}

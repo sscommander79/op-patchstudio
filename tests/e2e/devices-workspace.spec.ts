@@ -13,7 +13,9 @@ declare global {
   }
 }
 
-test('Devices keeps setup actions silent, honors route locks, and rejects a stale selected output', async ({ page }) => {
+test('Devices keeps setup actions silent, honors route locks, and rejects a stale selected output', async ({
+  page,
+}) => {
   test.setTimeout(90_000);
   await page.addInitScript(() => {
     class FakeMidiOutput extends EventTarget {
@@ -54,7 +56,9 @@ test('Devices keeps setup actions silent, honors route locks, and rejects a stal
     const ports = [primary, secondary];
     const access = Object.assign(new EventTarget(), {
       inputs: new Map<string, MIDIInput>(),
-      outputs: new Map<string, MIDIOutput>(ports.map(output => [output.id, output as unknown as MIDIOutput])),
+      outputs: new Map<string, MIDIOutput>(
+        ports.map((output) => [output.id, output as unknown as MIDIOutput]),
+      ),
       sysexEnabled: false,
       onstatechange: null,
     });
@@ -70,12 +74,14 @@ test('Devices keeps setup actions silent, honors route locks, and rejects a stal
     Object.defineProperty(window, '__devicesMidiEvidence', {
       value: () => ({
         requests,
-        outputs: Object.fromEntries(ports.map(output => [output.id, output.messages.map(bytes => [...bytes])])),
+        outputs: Object.fromEntries(
+          ports.map((output) => [output.id, output.messages.map((bytes) => [...bytes])]),
+        ),
       }),
     });
     Object.defineProperty(window, '__devicesDisconnectOutput', {
       value: (id: string) => {
-        const output = ports.find(candidate => candidate.id === id);
+        const output = ports.find((candidate) => candidate.id === id);
         if (!output) throw new Error(`Unknown fake MIDI output: ${id}`);
         output.state = 'disconnected';
         access.outputs.delete(id);
@@ -101,20 +107,24 @@ test('Devices keeps setup actions silent, honors route locks, and rejects a stal
   await expect(page.getByRole('alert')).toContainText('Choose channel 1–16');
   const importChooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Import setup', exact: true }).click();
-  await (await importChooser).setFiles({
+  await (
+    await importChooser
+  ).setFiles({
     name: 'imported-nina.json',
     mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify({
-      schemaVersion: 1,
-      profileId: 'melbourne-instruments-nina',
-      profileVersion: 1,
-      id: 'browser-import',
-      name: 'Imported browser setup',
-      channel: 16,
-      desired: { 'patch-volume': 0, resonance: 0, cutoff: 64, drive: 0 },
-      createdAt: '2026-09-21T12:00:00.000Z',
-      updatedAt: '2026-09-21T12:00:00.000Z',
-    })),
+    buffer: Buffer.from(
+      JSON.stringify({
+        schemaVersion: 1,
+        profileId: 'melbourne-instruments-nina',
+        profileVersion: 1,
+        id: 'browser-import',
+        name: 'Imported browser setup',
+        channel: 16,
+        desired: { 'patch-volume': 0, resonance: 0, cutoff: 64, drive: 0 },
+        createdAt: '2026-09-21T12:00:00.000Z',
+        updatedAt: '2026-09-21T12:00:00.000Z',
+      }),
+    ),
   });
   await expect(page.getByRole('option', { name: 'Imported browser setup' })).toBeAttached();
   expect(await evidence()).toEqual({
@@ -149,17 +159,19 @@ test('Devices keeps setup actions silent, honors route locks, and rejects a stal
   await page.getByLabel('Import setup file').setInputFiles({
     name: 'selected-route-import.json',
     mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify({
-      schemaVersion: 1,
-      profileId: 'melbourne-instruments-nina',
-      profileVersion: 1,
-      id: 'selected-route-import',
-      name: 'Selected route import',
-      channel: 16,
-      desired: { 'patch-volume': 91, resonance: 42, cutoff: 64, drive: 17 },
-      createdAt: '2026-09-21T12:05:00.000Z',
-      updatedAt: '2026-09-21T12:05:00.000Z',
-    })),
+    buffer: Buffer.from(
+      JSON.stringify({
+        schemaVersion: 1,
+        profileId: 'melbourne-instruments-nina',
+        profileVersion: 1,
+        id: 'selected-route-import',
+        name: 'Selected route import',
+        channel: 16,
+        desired: { 'patch-volume': 91, resonance: 42, cutoff: 64, drive: 17 },
+        createdAt: '2026-09-21T12:05:00.000Z',
+        updatedAt: '2026-09-21T12:05:00.000Z',
+      }),
+    ),
   });
   await expect(page.getByRole('option', { name: 'Selected route import' })).toBeAttached();
   await page.getByRole('button', { name: 'Load setup', exact: true }).click();
@@ -185,12 +197,9 @@ test('Devices keeps setup actions silent, honors route locks, and rejects a stal
   if (process.env.PLAYWRIGHT_PRODUCTION !== '1') {
     const acquired = await page.evaluate(async () => {
       const modulePath = '/src/midi/routeLease.ts';
-      const { midiRoutes } = await import(modulePath) as {
+      const { midiRoutes } = (await import(modulePath)) as {
         midiRoutes: {
-          acquire: (
-            outputId: string,
-            owner: 'autosampling',
-          ) => { release: () => void } | undefined;
+          acquire: (outputId: string, owner: 'autosampling') => { release: () => void } | undefined;
         };
       };
       const lease = midiRoutes.acquire('nina-primary', 'autosampling');
@@ -231,7 +240,9 @@ test('Devices keeps setup actions silent, honors route locks, and rejects a stal
   await page.evaluate(() => window.__devicesDisconnectOutput('nina-primary'));
   await expect(page.getByLabel('MIDI output')).toHaveValue('');
   await expect(page.getByRole('button', { name: 'Send Cutoff', exact: true })).toBeDisabled();
-  await expect(page.getByRole('alert')).toContainText('selected MIDI output is no longer available');
+  await expect(page.getByRole('alert')).toContainText(
+    'selected MIDI output is no longer available',
+  );
   expect(await evidence()).toEqual({
     requests: 1,
     outputs: { 'nina-primary': [[191, 29, 64]], 'nina-secondary': [] },

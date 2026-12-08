@@ -10,32 +10,56 @@ const THEME_KEY = 'opstudio-theme';
 
 function Probe() {
   const { appearance, preference, setPreference } = useStudioTheme();
-  return <>
-    <output data-testid="appearance">{appearance}</output>
-    <output data-testid="preference">{preference}</output>
-    <button type="button" onClick={() => setPreference('dark')}>Use dark</button>
-  </>;
+  return (
+    <>
+      <output data-testid="appearance">{appearance}</output>
+      <output data-testid="preference">{preference}</output>
+      <button type="button" onClick={() => setPreference('dark')}>
+        Use dark
+      </button>
+    </>
+  );
 }
 
 function renderWithProvider() {
-  return render(<StudioThemeProvider><AppearanceSwitch /><Probe /></StudioThemeProvider>);
+  return render(
+    <StudioThemeProvider>
+      <AppearanceSwitch />
+      <Probe />
+    </StudioThemeProvider>,
+  );
 }
 
 function memoryStorage(): Storage {
   const data = new Map<string, string>();
   return {
-    get length() { return data.size; },
+    get length() {
+      return data.size;
+    },
     clear: () => data.clear(),
-    getItem: key => data.get(key) ?? null,
-    key: index => [...data.keys()][index] ?? null,
-    removeItem: key => { data.delete(key); },
-    setItem: (key, value) => { data.set(key, String(value)); },
+    getItem: (key) => data.get(key) ?? null,
+    key: (index) => [...data.keys()][index] ?? null,
+    removeItem: (key) => {
+      data.delete(key);
+    },
+    setItem: (key, value) => {
+      data.set(key, String(value));
+    },
   };
 }
 
 function blockedStorage(): Storage {
-  const blocked = () => { throw new DOMException('blocked', 'SecurityError'); };
-  return { length: 0, clear: blocked, getItem: blocked, key: blocked, removeItem: blocked, setItem: blocked };
+  const blocked = () => {
+    throw new DOMException('blocked', 'SecurityError');
+  };
+  return {
+    length: 0,
+    clear: blocked,
+    getItem: blocked,
+    key: blocked,
+    removeItem: blocked,
+    setItem: blocked,
+  };
 }
 
 beforeEach(() => {
@@ -43,7 +67,10 @@ beforeEach(() => {
   delete document.documentElement.dataset.studioAppearance;
   delete document.body.dataset.studioAppearance;
 });
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe('studio appearance preference', () => {
   it('defaults to OP-1 Field and marks html and body', () => {
@@ -99,9 +126,15 @@ describe('studio appearance preference', () => {
   it('announces a change on the existing canvas repaint event after the attribute is applied', () => {
     renderWithProvider();
     const seen: Array<{ attr: string | undefined; appearance: unknown }> = [];
-    const listener = (event: Event) => seen.push({ attr: document.documentElement.dataset.studioAppearance, appearance: (event as CustomEvent<{ appearance?: string }>).detail?.appearance });
+    const listener = (event: Event) =>
+      seen.push({
+        attr: document.documentElement.dataset.studioAppearance,
+        appearance: (event as CustomEvent<{ appearance?: string }>).detail?.appearance,
+      });
     window.addEventListener('opstudio-theme-change', listener);
-    act(() => { fireEvent.click(screen.getByRole('radio', { name: 'OP-XY' })); });
+    act(() => {
+      fireEvent.click(screen.getByRole('radio', { name: 'OP-XY' }));
+    });
     window.removeEventListener('opstudio-theme-change', listener);
     expect(seen).toContainEqual({ attr: 'opxy', appearance: 'opxy' });
   });
@@ -112,8 +145,8 @@ describe('AppearanceSwitch', () => {
     renderWithProvider();
     const group = screen.getByRole('group', { name: 'Appearance' });
     const radios = within(group).getAllByRole('radio');
-    expect(radios.map(radio => radio.getAttribute('value'))).toEqual(['field', 'opxy']);
-    expect(radios.map(radio => (radio as HTMLInputElement).type)).toEqual(['radio', 'radio']);
+    expect(radios.map((radio) => radio.getAttribute('value'))).toEqual(['field', 'opxy']);
+    expect(radios.map((radio) => (radio as HTMLInputElement).type)).toEqual(['radio', 'radio']);
     expect(within(group).getByText('OP-1 Field')).toBeVisible();
     expect(within(group).getByText('OP-XY')).toBeVisible();
     expect(screen.queryByRole('tablist')).toBeNull();

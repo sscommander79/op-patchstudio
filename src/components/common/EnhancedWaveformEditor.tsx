@@ -25,7 +25,7 @@ export function EnhancedWaveformEditor({
   defaultSnapToZero = true,
 }: EnhancedWaveformEditorProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const canvasColors=useStudioCanvasColors();
+  const canvasColors = useStudioCanvasColors();
   const [snapToZero, setSnapToZero] = useState(defaultSnapToZero);
   const [dragging, setDragging] = useState<'in' | 'out' | null>(null);
 
@@ -39,34 +39,42 @@ export function EnhancedWaveformEditor({
     return frame >= 0 && frame < data.length && Math.abs(data[frame]) < threshold;
   };
 
-  const findNearestZeroCrossing = useCallback((position: number, searchDirection: number, maxSearchDistance = 1000): number => {
-    const data = audioBuffer.getChannelData(0);
-    const searchStart = Math.max(0, Math.min(position, data.length - 1));
-    let bestPosition = searchStart;
-    let minAbsValue = Math.abs(data[searchStart]);
+  const findNearestZeroCrossing = useCallback(
+    (position: number, searchDirection: number, maxSearchDistance = 1000): number => {
+      const data = audioBuffer.getChannelData(0);
+      const searchStart = Math.max(0, Math.min(position, data.length - 1));
+      let bestPosition = searchStart;
+      let minAbsValue = Math.abs(data[searchStart]);
 
-    const searchLimit = Math.min(maxSearchDistance,
-      searchDirection > 0 ? data.length - 1 - searchStart
-        : searchDirection < 0 ? searchStart
-          : Math.max(searchStart, data.length - 1 - searchStart));
+      const searchLimit = Math.min(
+        maxSearchDistance,
+        searchDirection > 0
+          ? data.length - 1 - searchStart
+          : searchDirection < 0
+            ? searchStart
+            : Math.max(searchStart, data.length - 1 - searchStart),
+      );
 
-    for (let i = 1; i <= searchLimit; i++) {
-      const positions = searchDirection === 0
-        ? [searchStart - i, searchStart + i]
-        : [searchStart + (i * searchDirection)];
-      for (const checkPos of positions) {
-        if (checkPos < 0 || checkPos >= data.length) continue;
-        const absValue = Math.abs(data[checkPos]);
-        if (absValue < minAbsValue) {
-          minAbsValue = absValue;
-          bestPosition = checkPos;
+      for (let i = 1; i <= searchLimit; i++) {
+        const positions =
+          searchDirection === 0
+            ? [searchStart - i, searchStart + i]
+            : [searchStart + i * searchDirection];
+        for (const checkPos of positions) {
+          if (checkPos < 0 || checkPos >= data.length) continue;
+          const absValue = Math.abs(data[checkPos]);
+          if (absValue < minAbsValue) {
+            minAbsValue = absValue;
+            bestPosition = checkPos;
+          }
+          if (absValue < 0.01) return checkPos;
         }
-        if (absValue < 0.01) return checkPos;
       }
-    }
 
-    return bestPosition;
-  }, [audioBuffer]);
+      return bestPosition;
+    },
+    [audioBuffer],
+  );
 
   const drawWaveform = useCallback(() => {
     const canvas = canvasRef.current;
@@ -83,7 +91,8 @@ export function EnhancedWaveformEditor({
     ctx.clearRect(0, 0, width, height);
 
     // Background drawing logic
-    const sampleToPixel = (frame: number) => (audioBuffer.length > 1 ? (frame / audioBuffer.length) * width : 0);
+    const sampleToPixel = (frame: number) =>
+      audioBuffer.length > 1 ? (frame / audioBuffer.length) * width : 0;
     const inX = sampleToPixel(inPoint);
     const outX = sampleToPixel(outPoint);
 
@@ -120,8 +129,6 @@ export function EnhancedWaveformEditor({
     ctx.moveTo(0, height / 2);
     ctx.lineTo(width, height / 2);
     ctx.stroke();
-
-
   }, [audioBuffer, canvasColors, inPoint, outPoint]);
 
   const drawMarkers = useCallback(() => {
@@ -290,100 +297,122 @@ export function EnhancedWaveformEditor({
       />
 
       {showFrameDisplay && (
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 1fr',
-          gap: '1rem',
-          marginTop: '0.5rem'
-        }}>
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.25rem',
-            flexWrap: 'nowrap'
-          }}>
-            <span style={{
-              minWidth: '70px',
-              fontSize: '0.7rem',
-              color: c.textSecondary,
-              flexShrink: 0
-            }}>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '1rem',
+            marginTop: '0.5rem',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.25rem',
+              flexWrap: 'nowrap',
+            }}
+          >
+            <span
+              style={{
+                minWidth: '70px',
+                fontSize: '0.7rem',
+                color: c.textSecondary,
+                flexShrink: 0,
+              }}
+            >
               Playback start:
             </span>
-            <span style={{
-              padding: '0.2rem 0.4rem',
-              backgroundColor: c.bgAlt,
-              border: `1px solid ${c.border}`,
-              borderRadius: '3px',
-              fontSize: '0.75rem',
-              fontWeight: '500',
-              minWidth: '80px',
-              textAlign: 'right',
-              flexShrink: 0
-            }}>
+            <span
+              style={{
+                padding: '0.2rem 0.4rem',
+                backgroundColor: c.bgAlt,
+                border: `1px solid ${c.border}`,
+                borderRadius: '3px',
+                fontSize: '0.75rem',
+                fontWeight: '500',
+                minWidth: '80px',
+                textAlign: 'right',
+                flexShrink: 0,
+              }}
+            >
               {inPoint.toLocaleString()}
             </span>
-            <span style={{
-              fontSize: '0.7rem',
-              color: c.textSecondary,
-              marginLeft: '0.25rem',
-              flexShrink: 0
-            }}>
+            <span
+              style={{
+                fontSize: '0.7rem',
+                color: c.textSecondary,
+                marginLeft: '0.25rem',
+                flexShrink: 0,
+              }}
+            >
               frames ({frameToTime(inPoint).toFixed(3)}s)
             </span>
-            <span style={{
-              fontSize: '0.65rem',
-              color: isNearZeroCrossing(inPoint) ? '#6b7280' : '#9ca3af',
-              fontWeight: '500',
-              marginLeft: '0.25rem',
-              flexShrink: 0
-            }}>
+            <span
+              style={{
+                fontSize: '0.65rem',
+                color: isNearZeroCrossing(inPoint) ? '#6b7280' : '#9ca3af',
+                fontWeight: '500',
+                marginLeft: '0.25rem',
+                flexShrink: 0,
+              }}
+            >
               {isNearZeroCrossing(inPoint) ? '✓ At zero crossing' : '✗ Not at zero crossing'}
             </span>
           </div>
 
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.25rem',
-            flexWrap: 'nowrap'
-          }}>
-            <span style={{
-              minWidth: '70px',
-              fontSize: '0.7rem',
-              color: c.textSecondary,
-              flexShrink: 0
-            }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.25rem',
+              flexWrap: 'nowrap',
+            }}
+          >
+            <span
+              style={{
+                minWidth: '70px',
+                fontSize: '0.7rem',
+                color: c.textSecondary,
+                flexShrink: 0,
+              }}
+            >
               Playback end:
             </span>
-            <span style={{
-              padding: '0.2rem 0.4rem',
-              backgroundColor: c.bgAlt,
-              border: `1px solid ${c.border}`,
-              borderRadius: '3px',
-              fontSize: '0.75rem',
-              fontWeight: '500',
-              minWidth: '80px',
-              textAlign: 'right',
-              flexShrink: 0
-            }}>
+            <span
+              style={{
+                padding: '0.2rem 0.4rem',
+                backgroundColor: c.bgAlt,
+                border: `1px solid ${c.border}`,
+                borderRadius: '3px',
+                fontSize: '0.75rem',
+                fontWeight: '500',
+                minWidth: '80px',
+                textAlign: 'right',
+                flexShrink: 0,
+              }}
+            >
               {outPoint.toLocaleString()}
             </span>
-            <span style={{
-              fontSize: '0.7rem',
-              color: c.textSecondary,
-              marginLeft: '0.25rem',
-              flexShrink: 0
-            }}>
+            <span
+              style={{
+                fontSize: '0.7rem',
+                color: c.textSecondary,
+                marginLeft: '0.25rem',
+                flexShrink: 0,
+              }}
+            >
               frames ({frameToTime(outPoint).toFixed(3)}s)
             </span>
-            <span style={{
-              fontSize: '0.65rem',
-              color: isNearZeroCrossing(outPoint) ? '#6b7280' : '#9ca3af',
-              fontWeight: '500',
-              marginLeft: '0.25rem',
-              flexShrink: 0
-            }}>
+            <span
+              style={{
+                fontSize: '0.65rem',
+                color: isNearZeroCrossing(outPoint) ? '#6b7280' : '#9ca3af',
+                fontWeight: '500',
+                marginLeft: '0.25rem',
+                flexShrink: 0,
+              }}
+            >
               {isNearZeroCrossing(outPoint) ? '✓ At zero crossing' : '✗ Not at zero crossing'}
             </span>
           </div>
@@ -391,21 +420,25 @@ export function EnhancedWaveformEditor({
       )}
 
       {showSnapToZero && (
-        <div style={{
-          marginTop: '0.5rem',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.5rem'
-        }}>
-          <label style={{
+        <div
+          style={{
+            marginTop: '0.5rem',
             display: 'flex',
             alignItems: 'center',
-            gap: '0.25rem',
-            fontSize: '0.75rem',
-            fontWeight: '500',
-            color: c.textSecondary,
-            cursor: 'pointer'
-          }}>
+            gap: '0.5rem',
+          }}
+        >
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.25rem',
+              fontSize: '0.75rem',
+              fontWeight: '500',
+              color: c.textSecondary,
+              cursor: 'pointer',
+            }}
+          >
             <input
               type="checkbox"
               checked={snapToZero}
@@ -413,7 +446,7 @@ export function EnhancedWaveformEditor({
               style={{
                 width: '12px',
                 height: '12px',
-                accentColor: c.textSecondary
+                accentColor: c.textSecondary,
               }}
             />
             <span>Snap to zero crossings</span>

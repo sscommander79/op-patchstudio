@@ -27,7 +27,9 @@ describe('half-open loop editing contract', () => {
       sample: { start: 0, end: 1 },
       loop: { start: 0, end: 1 },
     });
-    expect(() => normalizeSampleAndLoop(0, { start: 0, end: 0 }, { start: 0, end: 0 })).toThrow('positive integer');
+    expect(() => normalizeSampleAndLoop(0, { start: 0, end: 0 }, { start: 0, end: 0 })).toThrow(
+      'positive integer',
+    );
   });
 
   it('crossfades a copied loop boundary without changing source channel data', () => {

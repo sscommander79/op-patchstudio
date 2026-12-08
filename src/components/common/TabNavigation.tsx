@@ -28,7 +28,9 @@ export function TabNavigation({ currentTab, onTabChange }: TabNavigationProps) {
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
       const baseTabs = ['drum', 'multisample', 'library'] as const;
-      const tabs: TabName[] = FEATURE_FLAGS.DONATE_PAGE ? [...baseTabs, 'donate', 'feedback'] : [...baseTabs, 'feedback'];
+      const tabs: TabName[] = FEATURE_FLAGS.DONATE_PAGE
+        ? [...baseTabs, 'donate', 'feedback']
+        : [...baseTabs, 'feedback'];
       const currentIndex = tabs.indexOf(currentTab);
       const direction = e.key === 'ArrowLeft' ? -1 : 1;
       const newIndex = (currentIndex + direction + tabs.length) % tabs.length;
@@ -36,12 +38,16 @@ export function TabNavigation({ currentTab, onTabChange }: TabNavigationProps) {
     } else if (e.key === 'Home') {
       e.preventDefault();
       const baseTabs = ['drum', 'multisample', 'library'] as const;
-      const tabs = FEATURE_FLAGS.DONATE_PAGE ? [...baseTabs, 'donate', 'feedback'] : [...baseTabs, 'feedback'];
+      const tabs = FEATURE_FLAGS.DONATE_PAGE
+        ? [...baseTabs, 'donate', 'feedback']
+        : [...baseTabs, 'feedback'];
       onTabChange(tabs[0] as TabName);
     } else if (e.key === 'End') {
       e.preventDefault();
       const baseTabs = ['drum', 'multisample', 'library'] as const;
-      const tabs = FEATURE_FLAGS.DONATE_PAGE ? [...baseTabs, 'donate', 'feedback'] : [...baseTabs, 'feedback'];
+      const tabs = FEATURE_FLAGS.DONATE_PAGE
+        ? [...baseTabs, 'donate', 'feedback']
+        : [...baseTabs, 'feedback'];
       onTabChange(tabs[tabs.length - 1] as TabName);
     }
   };
@@ -62,11 +68,12 @@ export function TabNavigation({ currentTab, onTabChange }: TabNavigationProps) {
     position: 'relative' as const,
     zIndex: 1,
     outline: 'none',
-    borderColor: 'var(--color-border-subtle) var(--color-border-subtle) var(--color-border-subtle) var(--color-border-subtle)',
+    borderColor:
+      'var(--color-border-subtle) var(--color-border-subtle) var(--color-border-subtle) var(--color-border-subtle)',
     minHeight: '44px', // Ensure minimum touch target size
     display: 'flex',
     alignItems: 'center',
-    justifyContent: 'center'
+    justifyContent: 'center',
   };
 
   const activeTabStyle = {
@@ -76,7 +83,7 @@ export function TabNavigation({ currentTab, onTabChange }: TabNavigationProps) {
     borderColor: 'var(--color-border-subtle) var(--color-border-subtle) var(--color-bg-primary)',
     zIndex: 2,
     marginBottom: '-1px',
-    outline: 'none'
+    outline: 'none',
   };
 
   const renderTab = (name: TabName, label: string) => {
@@ -122,7 +129,7 @@ export function TabNavigation({ currentTab, onTabChange }: TabNavigationProps) {
         marginBottom: '0',
         borderBottom: '1px solid var(--color-border-subtle)',
         marginLeft: isMobile ? '8px' : '16px',
-        marginRight: isMobile ? '8px' : '16px'
+        marginRight: isMobile ? '8px' : '16px',
       }}
     >
       {renderTab('drum', 'drum')}

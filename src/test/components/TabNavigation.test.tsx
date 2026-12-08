@@ -6,8 +6,8 @@ import { FEATURE_FLAGS } from '../../utils/constants';
 // Mock FEATURE_FLAGS
 vi.mock('../../utils/constants', () => ({
   FEATURE_FLAGS: {
-    DONATE_PAGE: true
-  }
+    DONATE_PAGE: true,
+  },
 }));
 
 describe('TabNavigation', () => {
@@ -31,7 +31,7 @@ describe('TabNavigation', () => {
     expect(tabs).toHaveLength(5); // drum, multisample, library, donate, feedback
 
     // Check that each tab has proper ARIA attributes
-    tabs.forEach(tab => {
+    tabs.forEach((tab) => {
       expect(tab).toHaveAttribute('aria-selected');
       expect(tab).toHaveAttribute('aria-controls');
       expect(tab).toHaveAttribute('aria-label');
@@ -137,7 +137,7 @@ describe('TabNavigation', () => {
     render(<TabNavigation currentTab="drum" onTabChange={mockOnTabChange} />);
 
     const tabs = screen.getAllByRole('tab');
-    tabs.forEach(tab => {
+    tabs.forEach((tab) => {
       expect(tab).toHaveStyle({ minHeight: '44px' });
     });
   });

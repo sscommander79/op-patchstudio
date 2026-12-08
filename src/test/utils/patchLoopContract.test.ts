@@ -13,7 +13,11 @@ vi.mock('../../utils/audio', async (importOriginal) => {
 });
 
 const makeAudio = (frames: number, rate: number): AudioBuffer =>
-  new (AudioBuffer as unknown as new (channels: number, length: number, sampleRate: number) => AudioBuffer)(1, frames, rate);
+  new (AudioBuffer as unknown as new (
+    channels: number,
+    length: number,
+    sampleRate: number,
+  ) => AudioBuffer)(1, frames, rate);
 
 function multiState(loopEnabled = true, cutAtLoopEnd = false): AppState {
   const source = makeAudio(100, 100);
@@ -64,21 +68,26 @@ async function archive(blob: Blob) {
 
 function wavLoopCount(bytes: Uint8Array): number {
   const text = new TextDecoder();
-  for (let offset = 12; offset + 8 <= bytes.length;) {
+  for (let offset = 12; offset + 8 <= bytes.length; ) {
     const id = text.decode(bytes.subarray(offset, offset + 4));
     const size = new DataView(bytes.buffer, bytes.byteOffset + offset + 4, 4).getUint32(0, true);
-    if (id === 'smpl') return new DataView(bytes.buffer, bytes.byteOffset + offset + 8, size).getUint32(28, true);
+    if (id === 'smpl')
+      return new DataView(bytes.buffer, bytes.byteOffset + offset + 8, size).getUint32(28, true);
     offset += 8 + size + (size % 2);
   }
   throw new Error('Missing smpl');
 }
 
 describe('patch loop frame contract', () => {
-  beforeEach(() => { audioMocks.converted = null; });
+  beforeEach(() => {
+    audioMocks.converted = null;
+  });
 
   it('normalizes seconds against converted output and scales crossfade by final frame count', async () => {
     audioMocks.converted = makeAudio(200, 200);
-    const { patch, audio } = await archive(await generateMultisamplePatch(multiState(), 'converted', 200, 16, 'mono', 0, 'wav'));
+    const { patch, audio } = await archive(
+      await generateMultisamplePatch(multiState(), 'converted', 200, 16, 'mono', 0, 'wav'),
+    );
     expect(patch.regions[0]).toMatchObject({
       framecount: 200,
       'sample.start': 40,
@@ -93,7 +102,9 @@ describe('patch loop frame contract', () => {
 
   it('clamps all output markers and crossfade to the final cut buffer', async () => {
     audioMocks.converted = makeAudio(140, 200);
-    const { patch } = await archive(await generateMultisamplePatch(multiState(true, true), 'cut', 200, 16, 'mono', 0, 'wav'));
+    const { patch } = await archive(
+      await generateMultisamplePatch(multiState(true, true), 'cut', 200, 16, 'mono', 0, 'wav'),
+    );
     expect(patch.regions[0]).toMatchObject({
       framecount: 140,
       'sample.start': 40,
@@ -106,7 +117,9 @@ describe('patch loop frame contract', () => {
 
   it('keeps loop metadata disabled in the audio container when patch looping is off', async () => {
     audioMocks.converted = makeAudio(200, 200);
-    const { patch, audio } = await archive(await generateMultisamplePatch(multiState(false), 'no-loop', 200, 16, 'mono', 0, 'wav'));
+    const { patch, audio } = await archive(
+      await generateMultisamplePatch(multiState(false), 'no-loop', 200, 16, 'mono', 0, 'wav'),
+    );
     expect(patch.regions[0]['loop.enabled']).toBe(false);
     expect(wavLoopCount(audio)).toBe(0);
   });
@@ -114,13 +127,36 @@ describe('patch loop frame contract', () => {
   it('does not add a full-file container loop merely to store a drum root note', async () => {
     const state = multiState();
     state.drumSamples[0] = {
-      file: new File(['drum'], 'kick.wav', { type: 'audio/wav' }), audioBuffer: makeAudio(10, 100), name: 'kick.wav', isLoaded: true,
-      inPoint: 0, outPoint: 0.1, playmode: 'oneshot', reverse: false, transpose: 0, pan: 0, gain: 0,
-      hasBeenEdited: false, isAssigned: true, assignedKey: 0, originalBitDepth: 16, originalSampleRate: 100,
-      originalChannels: 1, duration: 0.1, fileSize: 4,
+      file: new File(['drum'], 'kick.wav', { type: 'audio/wav' }),
+      audioBuffer: makeAudio(10, 100),
+      name: 'kick.wav',
+      isLoaded: true,
+      inPoint: 0,
+      outPoint: 0.1,
+      playmode: 'oneshot',
+      reverse: false,
+      transpose: 0,
+      pan: 0,
+      gain: 0,
+      hasBeenEdited: false,
+      isAssigned: true,
+      assignedKey: 0,
+      originalBitDepth: 16,
+      originalSampleRate: 100,
+      originalChannels: 1,
+      duration: 0.1,
+      fileSize: 4,
     };
-    state.drumSettings = { ...state.drumSettings, sampleRate: 0, bitDepth: 16, channels: 1, normalize: false };
-    const { audio } = await archive(await generateDrumPatch(state, 'drum', undefined, 16, 'mono', 'wav'));
+    state.drumSettings = {
+      ...state.drumSettings,
+      sampleRate: 0,
+      bitDepth: 16,
+      channels: 1,
+      normalize: false,
+    };
+    const { audio } = await archive(
+      await generateDrumPatch(state, 'drum', undefined, 16, 'mono', 'wav'),
+    );
     expect(wavLoopCount(audio)).toBe(0);
   });
 });

@@ -51,12 +51,14 @@ type Listener = (state: BrowserMidiSessionState) => void;
 // Every workspace send is scoped to the confirmed route so revocation can cancel it before dispatch.
 const routeSignal = { signal: expect.any(AbortSignal) };
 
-function fakeSession(options: {
-  enabled?: boolean;
-  monitor?: MidiMonitorEvent[];
-  sendResult?: SendCcResult;
-  output?: typeof connectedOutput;
-} = {}) {
+function fakeSession(
+  options: {
+    enabled?: boolean;
+    monitor?: MidiMonitorEvent[];
+    sendResult?: SendCcResult;
+    output?: typeof connectedOutput;
+  } = {},
+) {
   const sessionOutput = options.output ?? connectedOutput;
   let state: BrowserMidiSessionState = {
     enabled: options.enabled ?? false,
@@ -68,43 +70,59 @@ function fakeSession(options: {
     monitor: options.monitor ?? [],
   };
   const listeners = new Set<Listener>();
-  const publish = () => listeners.forEach(listener => listener({
-    ...state,
-    inputs: [...state.inputs],
-    outputs: [...state.outputs],
-    monitor: state.monitor.map(event => ({ ...event, bytes: [...event.bytes] })),
-  }));
+  const publish = () =>
+    listeners.forEach((listener) =>
+      listener({
+        ...state,
+        inputs: [...state.inputs],
+        outputs: [...state.outputs],
+        monitor: state.monitor.map((event) => ({ ...event, bytes: [...event.bytes] })),
+      }),
+    );
   const session = {
     enable: vi.fn(async () => {
       state = { ...state, enabled: true, inputs: [connectedInput], outputs: [sessionOutput] };
       publish();
     }),
     selectOutput: vi.fn((id: string | undefined) => {
-      state = { ...state, selectedOutputId: state.outputs.some(port => port.id === id) ? id : undefined };
+      state = {
+        ...state,
+        selectedOutputId: state.outputs.some((port) => port.id === id) ? id : undefined,
+      };
       publish();
     }),
     selectInput: vi.fn((id: string | undefined) => {
-      state = { ...state, selectedInputId: state.inputs.some(port => port.id === id) ? id : undefined };
+      state = {
+        ...state,
+        selectedInputId: state.inputs.some((port) => port.id === id) ? id : undefined,
+      };
       publish();
     }),
     sendCc: vi.fn(async (message: SendCc): Promise<SendCcResult> => {
       const result = options.sendResult ?? {
         ok: true as const,
-        bytes: [0xB0 | ((message.channel - 1) & 0x0F), message.controller, message.value] as [number, number, number],
+        bytes: [0xb0 | ((message.channel - 1) & 0x0f), message.controller, message.value] as [
+          number,
+          number,
+          number,
+        ],
       };
       if (result.ok) {
         state = {
           ...state,
-          monitor: [...state.monitor, {
-            direction: 'outgoing' as const,
-            portId: sessionOutput.id,
-            portName: sessionOutput.name,
-            bytes: [...result.bytes],
-            timestamp: Date.now(),
-            label: message.label,
-            channel: message.channel,
-            result: 'sent' as const,
-          }].slice(-100),
+          monitor: [
+            ...state.monitor,
+            {
+              direction: 'outgoing' as const,
+              portId: sessionOutput.id,
+              portName: sessionOutput.name,
+              bytes: [...result.bytes],
+              timestamp: Date.now(),
+              label: message.label,
+              channel: message.channel,
+              result: 'sent' as const,
+            },
+          ].slice(-100),
         };
         publish();
       }
@@ -113,7 +131,9 @@ function fakeSession(options: {
     subscribe: vi.fn((listener: Listener) => {
       listeners.add(listener);
       listener(state);
-      return () => { listeners.delete(listener); };
+      return () => {
+        listeners.delete(listener);
+      };
     }),
     dispose: vi.fn(async () => undefined),
     disconnectOutput() {
@@ -123,9 +143,9 @@ function fakeSession(options: {
     disconnectOutputRetained() {
       state = {
         ...state,
-        outputs: state.outputs.map(port => port.id === state.selectedOutputId
-          ? { ...port, state: 'disconnected' as const }
-          : port),
+        outputs: state.outputs.map((port) =>
+          port.id === state.selectedOutputId ? { ...port, state: 'disconnected' as const } : port,
+        ),
       };
       publish();
     },
@@ -134,27 +154,22 @@ function fakeSession(options: {
 }
 
 function memoryStore(seed: DeviceSetup[] = []) {
-  let setups = seed.map(setup => ({ ...setup, desired: { ...setup.desired } }));
+  let setups = seed.map((setup) => ({ ...setup, desired: { ...setup.desired } }));
   return {
-    load: vi.fn(() => setups.map(setup => ({ ...setup, desired: { ...setup.desired } }))),
+    load: vi.fn(() => setups.map((setup) => ({ ...setup, desired: { ...setup.desired } }))),
     save: vi.fn((next: readonly DeviceSetup[]) => {
-      setups = next.map(setup => ({ ...setup, desired: { ...setup.desired } }));
+      setups = next.map((setup) => ({ ...setup, desired: { ...setup.desired } }));
     }),
     snapshot: () => setups,
   };
 }
 
-async function enableAndSelectOutput(
-  user: ReturnType<typeof userEvent.setup>,
-) {
+async function enableAndSelectOutput(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
   await user.selectOptions(screen.getByLabelText('MIDI output'), connectedOutput.id);
 }
 
-async function chooseChannelAndConfirm(
-  user: ReturnType<typeof userEvent.setup>,
-  channel: string,
-) {
+async function chooseChannelAndConfirm(user: ReturnType<typeof userEvent.setup>, channel: string) {
   await user.selectOptions(screen.getByLabelText('MIDI channel'), channel);
   await user.click(screen.getByRole('button', { name: 'Confirm MIDI route' }));
 }
@@ -168,7 +183,9 @@ type PortListener = (event: Event) => void;
 
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
-  const promise = new Promise<T>(done => { resolve = done; });
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
   return { promise, resolve };
 }
 
@@ -212,7 +229,7 @@ function realAccess(output: ReturnType<typeof realOutput> | Array<ReturnType<typ
   const listeners = new Set<PortListener>();
   return {
     inputs: new Map<string, MIDIInput>(),
-    outputs: new Map(outputs.map(port => [port.id, port as unknown as MIDIOutput])),
+    outputs: new Map(outputs.map((port) => [port.id, port as unknown as MIDIOutput])),
     sysexEnabled: false,
     addEventListener: vi.fn((type: string, listener: EventListenerOrEventListenerObject) => {
       if (type === 'statechange') listeners.add(listener as PortListener);
@@ -221,7 +238,7 @@ function realAccess(output: ReturnType<typeof realOutput> | Array<ReturnType<typ
       if (type === 'statechange') listeners.delete(listener as PortListener);
     }),
     emitStateChange() {
-      listeners.forEach(listener => listener(new Event('statechange')));
+      listeners.forEach((listener) => listener(new Event('statechange')));
     },
   };
 }
@@ -230,7 +247,9 @@ function storageDouble() {
   const values = new Map<string, string>();
   return {
     getItem: vi.fn((key: string) => values.get(key) ?? null),
-    setItem: vi.fn((key: string, value: string) => { values.set(key, value); }),
+    setItem: vi.fn((key: string, value: string) => {
+      values.set(key, value);
+    }),
   };
 }
 
@@ -261,7 +280,10 @@ describe('DevicesWorkspace', () => {
     expect(screen.getByText('Brightness — Channel 3 · CC 74 · Value 64')).toBeInTheDocument();
     expect(session.sendCc).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Confirm Apply' }));
-    expect(session.sendCc).toHaveBeenCalledWith({ channel: 3, controller: 74, value: 64, label: 'Brightness' }, routeSignal);
+    expect(session.sendCc).toHaveBeenCalledWith(
+      { channel: 3, controller: 74, value: 64, label: 'Brightness' },
+      routeSignal,
+    );
   });
 
   it('does not send a custom CC while the enabled mapping contains duplicate controllers', async () => {
@@ -297,7 +319,11 @@ describe('DevicesWorkspace', () => {
     await user.click(screen.getByRole('button', { name: 'Save setup' }));
     await user.upload(
       screen.getByLabelText('Import setup file'),
-      new File([JSON.stringify(savedSetup({ id: 'imported', name: 'Imported NINA' }))], 'nina.json', { type: 'application/json' }),
+      new File(
+        [JSON.stringify(savedSetup({ id: 'imported', name: 'Imported NINA' }))],
+        'nina.json',
+        { type: 'application/json' },
+      ),
     );
 
     expect(session.enable).not.toHaveBeenCalled();
@@ -327,7 +353,9 @@ describe('DevicesWorkspace', () => {
     await user.selectOptions(screen.getByLabelText('MIDI channel'), '2');
 
     expect(screen.getByRole('button', { name: 'Send Cutoff' })).toBeDisabled();
-    expect(screen.getByText('Choose or review output and channel before sending')).toBeInTheDocument();
+    expect(
+      screen.getByText('Choose or review output and channel before sending'),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Preview Apply' }));
     expect(screen.queryByRole('button', { name: 'Confirm Apply' })).not.toBeInTheDocument();
 
@@ -347,16 +375,30 @@ describe('DevicesWorkspace', () => {
     await enableAndSelectOutput(user);
     await user.selectOptions(screen.getByLabelText('MIDI channel'), '2');
 
-    fireEvent.change(screen.getByLabelText('Cutoff desired value slider'), { target: { value: '75' } });
-    await act(async () => { await Promise.resolve(); });
+    fireEvent.change(screen.getByLabelText('Cutoff desired value slider'), {
+      target: { value: '75' },
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
     expect(screen.getByLabelText('Cutoff desired value')).toHaveValue(75);
     expect(session.sendCc).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'Confirm MIDI route' }));
-    fireEvent.change(screen.getByLabelText('Cutoff desired value slider'), { target: { value: '76' } });
-    await waitFor(() => expect(session.sendCc).toHaveBeenCalledWith({
-      channel: 2, controller: 29, value: 76, label: 'Cutoff',
-    }, routeSignal));
+    fireEvent.change(screen.getByLabelText('Cutoff desired value slider'), {
+      target: { value: '76' },
+    });
+    await waitFor(() =>
+      expect(session.sendCc).toHaveBeenCalledWith(
+        {
+          channel: 2,
+          controller: 29,
+          value: 76,
+          label: 'Cutoff',
+        },
+        routeSignal,
+      ),
+    );
   });
 
   it('does not claim a capture lease exists when no capture owns the route', async () => {
@@ -388,8 +430,16 @@ describe('DevicesWorkspace', () => {
     await chooseChannelAndConfirm(user, '16');
     await user.click(send);
 
-    expect(session.sendCc).toHaveBeenNthCalledWith(1, { channel: 1, controller: 29, value: 64, label: 'Cutoff' }, routeSignal);
-    expect(session.sendCc).toHaveBeenNthCalledWith(2, { channel: 16, controller: 29, value: 64, label: 'Cutoff' }, routeSignal);
+    expect(session.sendCc).toHaveBeenNthCalledWith(
+      1,
+      { channel: 1, controller: 29, value: 64, label: 'Cutoff' },
+      routeSignal,
+    );
+    expect(session.sendCc).toHaveBeenNthCalledWith(
+      2,
+      { channel: 16, controller: 29, value: 64, label: 'Cutoff' },
+      routeSignal,
+    );
   });
 
   it('sends slider user gestures but keeps setup loading and number-field edits silent', async () => {
@@ -399,10 +449,20 @@ describe('DevicesWorkspace', () => {
     await enableAndSelectOutput(user);
     await chooseChannelAndConfirm(user, '2');
 
-    fireEvent.change(screen.getByLabelText('Cutoff desired value slider'), { target: { value: '75' } });
-    await waitFor(() => expect(session.sendCc).toHaveBeenCalledWith({
-      channel: 2, controller: 29, value: 75, label: 'Cutoff',
-    }, routeSignal));
+    fireEvent.change(screen.getByLabelText('Cutoff desired value slider'), {
+      target: { value: '75' },
+    });
+    await waitFor(() =>
+      expect(session.sendCc).toHaveBeenCalledWith(
+        {
+          channel: 2,
+          controller: 29,
+          value: 75,
+          label: 'Cutoff',
+        },
+        routeSignal,
+      ),
+    );
     session.sendCc.mockClear();
 
     fireEvent.change(screen.getByLabelText('Cutoff desired value'), { target: { value: '76' } });
@@ -455,7 +515,9 @@ describe('DevicesWorkspace', () => {
 
     expect(screen.getByLabelText('MIDI output')).toHaveValue('');
     expect(screen.getByRole('button', { name: 'Send Cutoff' })).toBeDisabled();
-    expect(screen.getByRole('alert')).toHaveTextContent('selected MIDI output is no longer available');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'selected MIDI output is no longer available',
+    );
     expect(session.sendCc).not.toHaveBeenCalled();
   });
 
@@ -465,7 +527,7 @@ describe('DevicesWorkspace', () => {
         direction: 'outgoing',
         portId: connectedOutput.id,
         portName: connectedOutput.name,
-        bytes: [0xB1, 29, 64],
+        bytes: [0xb1, 29, 64],
         timestamp: 1,
         label: 'Cutoff',
         channel: 2,
@@ -475,14 +537,14 @@ describe('DevicesWorkspace', () => {
         direction: 'incoming',
         portId: connectedInput.id,
         portName: connectedInput.name,
-        bytes: [0xB1, 28, 91],
+        bytes: [0xb1, 28, 91],
         timestamp: 2,
       },
       {
         direction: 'outgoing',
         portId: connectedOutput.id,
         portName: connectedOutput.name,
-        bytes: [0xB1, 30, 48],
+        bytes: [0xb1, 30, 48],
         timestamp: 3,
         label: 'Drive',
         channel: 2,
@@ -493,9 +555,21 @@ describe('DevicesWorkspace', () => {
     const session = fakeSession({ enabled: true, monitor });
     render(<DevicesWorkspace session={session} store={memoryStore()} supported />);
 
-    expect(screen.getByText('1970-01-01T00:00:00.001Z · Outgoing · NINA USB · Channel 2 · B1 1D 40 · Cutoff · sent')).toBeInTheDocument();
-    expect(screen.getByText('1970-01-01T00:00:00.002Z · Incoming · NINA USB Input · B1 1C 5B · received')).toBeInTheDocument();
-    expect(screen.getByText('1970-01-01T00:00:00.003Z · Outgoing · NINA USB · Channel 2 · B1 1E 30 · Drive · failed: Unable to send MIDI CC to the selected output.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        '1970-01-01T00:00:00.001Z · Outgoing · NINA USB · Channel 2 · B1 1D 40 · Cutoff · sent',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        '1970-01-01T00:00:00.002Z · Incoming · NINA USB Input · B1 1C 5B · received',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        '1970-01-01T00:00:00.003Z · Outgoing · NINA USB · Channel 2 · B1 1E 30 · Drive · failed: Unable to send MIDI CC to the selected output.',
+      ),
+    ).toBeInTheDocument();
     expect(session.sendCc).not.toHaveBeenCalled();
   });
 
@@ -537,7 +611,7 @@ describe('DevicesWorkspace', () => {
     fileRead.resolve(JSON.stringify(savedSetup({ id: 'delayed-import', name: 'Delayed import' })));
 
     expect(await screen.findByRole('option', { name: 'Delayed import' })).toBeInTheDocument();
-    expect(store.snapshot().map(setup => setup.name)).toEqual([
+    expect(store.snapshot().map((setup) => setup.name)).toEqual([
       'Studio NINA',
       'Saved during import',
       'Delayed import',
@@ -563,7 +637,11 @@ describe('DevicesWorkspace', () => {
     firstRead.resolve(JSON.stringify(savedSetup({ id: 'first', name: 'First import' })));
 
     expect(await screen.findByRole('option', { name: 'First import' })).toBeInTheDocument();
-    expect(store.snapshot().map(setup => setup.name)).toEqual(['Studio NINA', 'Second import', 'First import']);
+    expect(store.snapshot().map((setup) => setup.name)).toEqual([
+      'Studio NINA',
+      'Second import',
+      'First import',
+    ]);
   });
 
   it('omits blank optional output metadata when saving through the real setup store', async () => {
@@ -608,7 +686,9 @@ describe('DevicesWorkspace', () => {
     expect(screen.getByText(/Autosampling owns NINA USB/)).toBeInTheDocument();
     expect(output.send).not.toHaveBeenCalled();
     lease?.release();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm MIDI route' })).toBeEnabled());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Confirm MIDI route' })).toBeEnabled(),
+    );
     expect(screen.getByRole('button', { name: 'Send Cutoff' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Confirm MIDI route' }));
     expect(screen.getByRole('button', { name: 'Send Cutoff' })).toBeEnabled();
@@ -622,7 +702,9 @@ describe('DevicesWorkspace', () => {
     await enableAndSelectOutput(user);
     await chooseChannelAndConfirm(user, '1');
     await user.click(screen.getByRole('button', { name: 'Preview Apply' }));
-    await user.click(screen.getByRole('checkbox', { name: /checked this synth’s MIDI input settings/ }));
+    await user.click(
+      screen.getByRole('checkbox', { name: /checked this synth’s MIDI input settings/ }),
+    );
     await user.click(screen.getByRole('button', { name: 'Send test' }));
     expect(await screen.findByRole('button', { name: 'Confirmed' })).toBeInTheDocument();
 
@@ -640,7 +722,9 @@ describe('DevicesWorkspace', () => {
     const user = userEvent.setup();
     const session = fakeSession();
     let releaseFirst!: (result: SendCcResult) => void;
-    const first = new Promise<SendCcResult>(resolve => { releaseFirst = resolve; });
+    const first = new Promise<SendCcResult>((resolve) => {
+      releaseFirst = resolve;
+    });
     session.sendCc.mockImplementationOnce(() => first);
     render(<DevicesWorkspace session={session} store={memoryStore()} supported />);
     await enableAndSelectOutput(user);
@@ -655,7 +739,7 @@ describe('DevicesWorkspace', () => {
 
     await user.click(screen.getByRole('button', { name: 'Confirm Apply' }));
     expect(session.sendCc).toHaveBeenCalledTimes(1);
-    releaseFirst({ ok: true, bytes: [0xB1, 7, 0] });
+    releaseFirst({ ok: true, bytes: [0xb1, 7, 0] });
     await waitFor(() => expect(session.sendCc).toHaveBeenCalledTimes(4));
     expect(session.sendCc.mock.calls.map(([message]) => message)).toEqual([
       { channel: 2, controller: 7, value: 0, label: 'Patch Volume' },
@@ -678,7 +762,9 @@ describe('DevicesWorkspace', () => {
     expect(session.sendCc).toHaveBeenCalledTimes(1);
 
     await user.selectOptions(screen.getByLabelText('MIDI channel'), '5');
-    await act(async () => { first.resolve({ ok: true, bytes: [0xB1, 7, 0] }); });
+    await act(async () => {
+      first.resolve({ ok: true, bytes: [0xb1, 7, 0] });
+    });
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Apply stopped');
     expect(session.sendCc).toHaveBeenCalledTimes(1);
@@ -701,7 +787,9 @@ describe('DevicesWorkspace', () => {
 
     await user.selectOptions(screen.getByLabelText('Saved setups'), 'studio-nina');
     await user.click(screen.getByRole('button', { name: 'Load setup' }));
-    await act(async () => { first.resolve({ ok: true, bytes: [0xB1, 7, 0] }); });
+    await act(async () => {
+      first.resolve({ ok: true, bytes: [0xb1, 7, 0] });
+    });
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Apply stopped');
     expect(session.sendCc).toHaveBeenCalledTimes(1);
@@ -740,19 +828,30 @@ describe('DevicesWorkspace', () => {
     await chooseChannelAndConfirm(user, '1');
 
     const sendTest = screen.getByRole('button', { name: 'Send test' });
-    expect(screen.getByText('Output: NINA USB · Channel: 1 · CC: 29 · Value: 64')).toBeInTheDocument();
+    expect(
+      screen.getByText('Output: NINA USB · Channel: 1 · CC: 29 · Value: 64'),
+    ).toBeInTheDocument();
     expect(sendTest).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Confirmed' })).not.toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText('Hardware test control'), 'cc-2');
     await user.clear(screen.getByLabelText('Hardware test value'));
     await user.type(screen.getByLabelText('Hardware test value'), '91');
-    expect(screen.getByText('Output: NINA USB · Channel: 1 · CC: 28 · Value: 91')).toBeInTheDocument();
-    await user.click(screen.getByRole('checkbox', { name: /checked this synth’s MIDI input settings/ }));
+    expect(
+      screen.getByText('Output: NINA USB · Channel: 1 · CC: 28 · Value: 91'),
+    ).toBeInTheDocument();
+    await user.click(
+      screen.getByRole('checkbox', { name: /checked this synth’s MIDI input settings/ }),
+    );
     await user.click(sendTest);
 
-    expect(session.sendCc).toHaveBeenCalledWith({ channel: 1, controller: 28, value: 91, label: 'Resonance hardware test' }, routeSignal);
+    expect(session.sendCc).toHaveBeenCalledWith(
+      { channel: 1, controller: 28, value: 91, label: 'Resonance hardware test' },
+      routeSignal,
+    );
     expect(await screen.findByRole('button', { name: 'Confirmed' })).toBeInTheDocument();
-    expect(screen.getByText('The app cannot verify panel movement automatically.')).toBeInTheDocument();
+    expect(
+      screen.getByText('The app cannot verify panel movement automatically.'),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Confirmed' }));
     expect(screen.getByText('Local observation: Confirmed')).toBeInTheDocument();
   });
@@ -770,7 +869,9 @@ describe('DevicesWorkspace', () => {
     await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
     await user.selectOptions(screen.getByLabelText('MIDI output'), output.id);
     await chooseChannelAndConfirm(user, '1');
-    await user.click(screen.getByRole('checkbox', { name: /checked this synth’s MIDI input settings/ }));
+    await user.click(
+      screen.getByRole('checkbox', { name: /checked this synth’s MIDI input settings/ }),
+    );
     await user.click(screen.getByRole('button', { name: 'Send test' }));
     await user.selectOptions(screen.getByLabelText('MIDI channel'), '2');
     await act(async () => {
@@ -786,45 +887,57 @@ describe('DevicesWorkspace', () => {
   });
 
   it.each([
-    ['channel change', async (user: ReturnType<typeof userEvent.setup>) => {
-      await user.selectOptions(screen.getByLabelText('MIDI channel'), '5');
-      expect(screen.getByLabelText('MIDI channel')).toHaveValue('5');
-    }],
-    ['profile change', async (user: ReturnType<typeof userEvent.setup>) => {
-      await user.selectOptions(screen.getByLabelText('Device profile'), 'custom-cc');
-      expect(screen.getByLabelText('Device profile')).toHaveValue('custom-cc');
-    }],
-    ['setup load', async (user: ReturnType<typeof userEvent.setup>) => {
-      await user.selectOptions(screen.getByLabelText('Saved setups'), 'studio-nina');
-      await user.click(screen.getByRole('button', { name: 'Load setup' }));
-      expect(screen.getByLabelText('MIDI channel')).toHaveValue('3');
-    }],
-  ])('cancels the undispatched first real-session Apply CC on %s while the port is opening', async (_name, revoke) => {
-    const user = userEvent.setup();
-    const opened = deferred<void>();
-    const output = realOutput(connectedOutput.id, connectedOutput.name, opened.promise);
-    const session = new BrowserMidiSession({
-      requestAccess: vi.fn(async () => realAccess(output) as unknown as MIDIAccess),
-      routes: new RouteLeaseRegistry(),
-    });
-    render(<DevicesWorkspace session={session} store={memoryStore([savedSetup()])} supported />);
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
-    await user.selectOptions(screen.getByLabelText('MIDI output'), output.id);
-    await chooseChannelAndConfirm(user, '2');
-    await user.click(screen.getByRole('button', { name: 'Preview Apply' }));
-    await user.click(screen.getByRole('button', { name: 'Confirm Apply' }));
+    [
+      'channel change',
+      async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.selectOptions(screen.getByLabelText('MIDI channel'), '5');
+        expect(screen.getByLabelText('MIDI channel')).toHaveValue('5');
+      },
+    ],
+    [
+      'profile change',
+      async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.selectOptions(screen.getByLabelText('Device profile'), 'custom-cc');
+        expect(screen.getByLabelText('Device profile')).toHaveValue('custom-cc');
+      },
+    ],
+    [
+      'setup load',
+      async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.selectOptions(screen.getByLabelText('Saved setups'), 'studio-nina');
+        await user.click(screen.getByRole('button', { name: 'Load setup' }));
+        expect(screen.getByLabelText('MIDI channel')).toHaveValue('3');
+      },
+    ],
+  ])(
+    'cancels the undispatched first real-session Apply CC on %s while the port is opening',
+    async (_name, revoke) => {
+      const user = userEvent.setup();
+      const opened = deferred<void>();
+      const output = realOutput(connectedOutput.id, connectedOutput.name, opened.promise);
+      const session = new BrowserMidiSession({
+        requestAccess: vi.fn(async () => realAccess(output) as unknown as MIDIAccess),
+        routes: new RouteLeaseRegistry(),
+      });
+      render(<DevicesWorkspace session={session} store={memoryStore([savedSetup()])} supported />);
+      await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+      await user.selectOptions(screen.getByLabelText('MIDI output'), output.id);
+      await chooseChannelAndConfirm(user, '2');
+      await user.click(screen.getByRole('button', { name: 'Preview Apply' }));
+      await user.click(screen.getByRole('button', { name: 'Confirm Apply' }));
 
-    await revoke(user);
-    await act(async () => {
-      opened.resolve();
-      await output.open.mock.results[0]?.value;
-    });
+      await revoke(user);
+      await act(async () => {
+        opened.resolve();
+        await output.open.mock.results[0]?.value;
+      });
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Apply stopped');
-    expect(output.send).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: 'Confirm Apply' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Confirm MIDI route' })).toBeEnabled();
-  });
+      expect(await screen.findByRole('alert')).toHaveTextContent('Apply stopped');
+      expect(output.send).not.toHaveBeenCalled();
+      expect(screen.queryByRole('button', { name: 'Confirm Apply' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Confirm MIDI route' })).toBeEnabled();
+    },
+  );
 
   it('cancels a real-session Apply CC waiting on send cadence when the channel changes', async () => {
     const user = userEvent.setup();
@@ -834,7 +947,10 @@ describe('DevicesWorkspace', () => {
       requestAccess: vi.fn(async () => realAccess(output) as unknown as MIDIAccess),
       routes: new RouteLeaseRegistry(),
       now: () => 0,
-      pace: () => new Promise<void>(resolve => { pendingPaces.push(resolve); }),
+      pace: () =>
+        new Promise<void>((resolve) => {
+          pendingPaces.push(resolve);
+        }),
     });
     render(<DevicesWorkspace session={session} store={memoryStore()} supported />);
     await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
@@ -843,13 +959,15 @@ describe('DevicesWorkspace', () => {
     await user.click(screen.getByRole('button', { name: 'Preview Apply' }));
     await user.click(screen.getByRole('button', { name: 'Confirm Apply' }));
     await waitFor(() => expect(pendingPaces).toHaveLength(1));
-    expect(output.send.mock.calls).toEqual([[[0xB1, 7, 0]]]);
+    expect(output.send.mock.calls).toEqual([[[0xb1, 7, 0]]]);
 
     await user.selectOptions(screen.getByLabelText('MIDI channel'), '5');
-    await act(async () => { pendingPaces[0]?.(); });
+    await act(async () => {
+      pendingPaces[0]?.();
+    });
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Apply stopped');
-    expect(output.send.mock.calls).toEqual([[[0xB1, 7, 0]]]);
+    expect(output.send.mock.calls).toEqual([[[0xb1, 7, 0]]]);
     expect(pendingPaces).toHaveLength(1);
     expect(screen.getByLabelText('MIDI channel')).toHaveValue('5');
   });
@@ -868,7 +986,9 @@ describe('DevicesWorkspace', () => {
     await user.selectOptions(screen.getByLabelText('MIDI output'), output.id);
     await chooseChannelAndConfirm(user, '1');
     await user.click(screen.getByRole('button', { name: 'Preview Apply' }));
-    await user.click(screen.getByRole('checkbox', { name: /checked this synth’s MIDI input settings/ }));
+    await user.click(
+      screen.getByRole('checkbox', { name: /checked this synth’s MIDI input settings/ }),
+    );
     await user.click(screen.getByRole('button', { name: 'Send test' }));
     expect(await screen.findByRole('button', { name: 'Confirmed' })).toBeInTheDocument();
 
@@ -882,18 +1002,20 @@ describe('DevicesWorkspace', () => {
   });
 
   it('requires a local decision before deleting a saved setup and keeps Cancel byte-silent', async () => {
-    const user = userEvent.setup(), session = fakeSession(), store = memoryStore([savedSetup()]);
+    const user = userEvent.setup(),
+      session = fakeSession(),
+      store = memoryStore([savedSetup()]);
     render(<DevicesWorkspace session={session} store={store} supported />);
     await user.selectOptions(screen.getByLabelText('Saved setups'), 'studio-nina');
-    await user.click(screen.getByRole('button', {name: 'Delete setup'}));
+    await user.click(screen.getByRole('button', { name: 'Delete setup' }));
     expect(store.snapshot()).toHaveLength(1);
-    expect(screen.getByRole('button', {name: 'Keep setup'})).toHaveFocus();
-    expect(screen.getByRole('button', {name: 'Rename setup'})).toBeDisabled();
-    await user.click(screen.getByRole('button', {name: 'Keep setup'}));
+    expect(screen.getByRole('button', { name: 'Keep setup' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Rename setup' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Keep setup' }));
     expect(store.save).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', {name: 'Delete setup'})).toHaveFocus();
-    await user.click(screen.getByRole('button', {name: 'Delete setup'}));
-    await user.click(screen.getByRole('button', {name: 'Delete saved setup'}));
+    expect(screen.getByRole('button', { name: 'Delete setup' })).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Delete setup' }));
+    await user.click(screen.getByRole('button', { name: 'Delete saved setup' }));
     expect(store.snapshot()).toHaveLength(0);
     expect(session.sendCc).not.toHaveBeenCalled();
     expect(screen.getByRole('status')).toHaveTextContent('Setup deleted locally');
@@ -901,17 +1023,21 @@ describe('DevicesWorkspace', () => {
   });
 
   it('preserves the saved setup on a storage failure and allows an explicit retry', async () => {
-    const user=userEvent.setup(), session=fakeSession(), store=memoryStore([savedSetup()]);
-    store.save.mockImplementationOnce(()=>{throw new Error('Storage unavailable');});
+    const user = userEvent.setup(),
+      session = fakeSession(),
+      store = memoryStore([savedSetup()]);
+    store.save.mockImplementationOnce(() => {
+      throw new Error('Storage unavailable');
+    });
     render(<DevicesWorkspace session={session} store={store} supported />);
-    await user.selectOptions(screen.getByLabelText('Saved setups'),'studio-nina');
-    await user.click(screen.getByRole('button',{name:'Delete setup'}));
-    await user.click(screen.getByRole('button',{name:'Delete saved setup'}));
+    await user.selectOptions(screen.getByLabelText('Saved setups'), 'studio-nina');
+    await user.click(screen.getByRole('button', { name: 'Delete setup' }));
+    await user.click(screen.getByRole('button', { name: 'Delete saved setup' }));
     expect(store.snapshot()).toHaveLength(1);
     expect(screen.getByRole('alert')).toHaveTextContent('Storage unavailable');
-    expect(screen.getByRole('button',{name:'Delete setup'})).toHaveFocus();
-    await user.click(screen.getByRole('button',{name:'Delete setup'}));
-    await user.click(screen.getByRole('button',{name:'Delete saved setup'}));
+    expect(screen.getByRole('button', { name: 'Delete setup' })).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Delete setup' }));
+    await user.click(screen.getByRole('button', { name: 'Delete saved setup' }));
     expect(store.snapshot()).toHaveLength(0);
     expect(screen.getByLabelText('Saved setups')).toHaveFocus();
     expect(session.sendCc).not.toHaveBeenCalled();
@@ -942,7 +1068,9 @@ describe('DevicesWorkspace', () => {
   it('creates a download only after explicit Export and never sends', async () => {
     const user = userEvent.setup();
     const session = fakeSession();
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
     try {
       render(<DevicesWorkspace session={session} store={memoryStore([savedSetup()])} supported />);
       await user.selectOptions(screen.getByLabelText('Saved setups'), 'studio-nina');
@@ -960,7 +1088,9 @@ describe('DevicesWorkspace', () => {
   it('unsubscribes and disposes the MIDI session after unmount', async () => {
     const session = fakeSession();
     const view = render(<DevicesWorkspace session={session} store={memoryStore()} supported />);
-    const unsubscribe = session.subscribe.mock.results[0]?.value as ReturnType<typeof vi.fn> | undefined;
+    const unsubscribe = session.subscribe.mock.results[0]?.value as
+      | ReturnType<typeof vi.fn>
+      | undefined;
     view.unmount();
 
     await waitFor(() => expect(session.dispose).toHaveBeenCalledOnce());

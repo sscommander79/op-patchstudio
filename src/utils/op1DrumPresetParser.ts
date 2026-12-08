@@ -5,10 +5,7 @@
 // No code was copied from proprietary or third-party sources.
 
 import { audioContextManager } from './audioContext';
-import {
-  parseCommChunk,
-  parseMarkChunk
-} from './aifParser';
+import { parseCommChunk, parseMarkChunk } from './aifParser';
 import type { AudioMetadata } from './audioFormats';
 
 export interface OP1DrumSample {
@@ -31,7 +28,10 @@ export interface OP1DrumPreset {
 }
 
 // Parse OP-1 drum preset AIFF file
-export async function parseOP1DrumPreset(arrayBuffer: ArrayBuffer, filename: string): Promise<OP1DrumPreset> {
+export async function parseOP1DrumPreset(
+  arrayBuffer: ArrayBuffer,
+  filename: string,
+): Promise<OP1DrumPreset> {
   try {
     const dataView = new DataView(arrayBuffer);
     const textDecoder = new TextDecoder('ascii');
@@ -48,7 +48,9 @@ export async function parseOP1DrumPreset(arrayBuffer: ArrayBuffer, filename: str
     // Check AIFF/AIFC format identifier
     const formatId = textDecoder.decode(new Uint8Array(arrayBuffer, 8, 4));
     if (formatId !== 'AIFF' && formatId !== 'AIFC') {
-      throw new Error(`Invalid AIFF file: expected AIFF or AIFC format identifier, got "${formatId}"`);
+      throw new Error(
+        `Invalid AIFF file: expected AIFF or AIFC format identifier, got "${formatId}"`,
+      );
     }
 
     // Parse chunks to extract metadata and sample positions
@@ -76,7 +78,13 @@ export async function parseOP1DrumPreset(arrayBuffer: ArrayBuffer, filename: str
 
       // Parse COMM chunk for core audio properties
       if (chunkId === 'COMM') {
-        const commChunk = parseCommChunk(dataView, arrayBuffer, chunkDataOffset, chunkSize, formatId);
+        const commChunk = parseCommChunk(
+          dataView,
+          arrayBuffer,
+          chunkDataOffset,
+          chunkSize,
+          formatId,
+        );
         channels = commChunk.channels;
         numSampleFrames = commChunk.numSampleFrames;
         bitDepth = commChunk.bitDepth;
@@ -110,7 +118,7 @@ export async function parseOP1DrumPreset(arrayBuffer: ArrayBuffer, filename: str
             keyIndex,
             startSample,
             endSample,
-            name: name || `${baseFilename} sample ${i + 1}`
+            name: name || `${baseFilename} sample ${i + 1}`,
           });
 
           sampleOffset += 10 + nameLength;
@@ -158,7 +166,12 @@ export async function parseOP1DrumPreset(arrayBuffer: ArrayBuffer, filename: str
               // Check if this is a drum preset
               if (op1Metadata.type === 'drum' && op1Metadata.drum_version) {
                 // Extract sample positions from the metadata
-                if (op1Metadata.start && op1Metadata.end && Array.isArray(op1Metadata.start) && Array.isArray(op1Metadata.end)) {
+                if (
+                  op1Metadata.start &&
+                  op1Metadata.end &&
+                  Array.isArray(op1Metadata.start) &&
+                  Array.isArray(op1Metadata.end)
+                ) {
                   const numSamples = Math.min(op1Metadata.start.length, op1Metadata.end.length, 24);
 
                   // Track unique samples to avoid duplicates
@@ -174,7 +187,11 @@ export async function parseOP1DrumPreset(arrayBuffer: ArrayBuffer, filename: str
                     const startSample = op1Metadata.start[i];
                     const endSample = op1Metadata.end[i];
 
-                    if (startSample !== undefined && endSample !== undefined && endSample > startSample) {
+                    if (
+                      startSample !== undefined &&
+                      endSample !== undefined &&
+                      endSample > startSample
+                    ) {
                       const sampleKey = `${startSample}-${endSample}`;
 
                       // Only add if this is a unique sample
@@ -184,7 +201,7 @@ export async function parseOP1DrumPreset(arrayBuffer: ArrayBuffer, filename: str
                           keyIndex: i,
                           startSample,
                           endSample,
-                          name: `${baseFilename} sample ${i + 1}`
+                          name: `${baseFilename} sample ${i + 1}`,
                         });
                       }
                     }
@@ -220,7 +237,7 @@ export async function parseOP1DrumPreset(arrayBuffer: ArrayBuffer, filename: str
               keyIndex,
               startSample: marker.position,
               endSample: 0, // Will be calculated from next marker
-              name: marker.name || `${baseFilename} sample ${keyIndex + 1}`
+              name: marker.name || `${baseFilename} sample ${keyIndex + 1}`,
             });
           }
         }
@@ -266,7 +283,7 @@ export async function parseOP1DrumPreset(arrayBuffer: ArrayBuffer, filename: str
 
     // If using byte offsets and the largest end offset is greater than the actual SSND data, scale all offsets
     if (isByteOffsets && sampleMetadata.length > 0 && ssndDataLength > 0) {
-      const maxEnd = Math.max(...sampleMetadata.map(m => m.endSample));
+      const maxEnd = Math.max(...sampleMetadata.map((m) => m.endSample));
       if (maxEnd > ssndDataLength) {
         // Scale all start/end values proportionally
         for (const m of sampleMetadata) {
@@ -295,29 +312,35 @@ export async function parseOP1DrumPreset(arrayBuffer: ArrayBuffer, filename: str
           sampleByteLength = sampleEndByte - sampleStartByte;
         } else {
           // start/end are sample frames
-          sampleStartByte = ssndDataStart + (metadata.startSample * bytesPerSample);
-          sampleEndByte = ssndDataStart + (metadata.endSample * bytesPerSample);
+          sampleStartByte = ssndDataStart + metadata.startSample * bytesPerSample;
+          sampleEndByte = ssndDataStart + metadata.endSample * bytesPerSample;
           sampleByteLength = (metadata.endSample - metadata.startSample) * bytesPerSample;
         }
         const sampleLength = isByteOffsets
           ? Math.floor(sampleByteLength / bytesPerSample)
           : metadata.endSample - metadata.startSample;
         // Only proceed if all values are valid
-        if (sampleLength > 0 && sampleByteLength > 0 && sampleStartByte < sampleEndByte && sampleStartByte + sampleByteLength <= arrayBuffer.byteLength && channels >= 1) {
+        if (
+          sampleLength > 0 &&
+          sampleByteLength > 0 &&
+          sampleStartByte < sampleEndByte &&
+          sampleStartByte + sampleByteLength <= arrayBuffer.byteLength &&
+          channels >= 1
+        ) {
           // Additional check for valid AudioBuffer creation
           if (sampleLength <= 0 || channels <= 0 || sampleRate <= 0) {
-            console.warn(`Skipping sample ${sampleIdx}: Invalid AudioBuffer params (sampleLength=${sampleLength}, channels=${channels}, sampleRate=${sampleRate})`);
+            console.warn(
+              `Skipping sample ${sampleIdx}: Invalid AudioBuffer params (sampleLength=${sampleLength}, channels=${channels}, sampleRate=${sampleRate})`,
+            );
             continue;
           }
           // Create AudioBuffer for this sample
-          const audioBuffer = audioContext.createBuffer(
-            channels,
-            sampleLength,
-            sampleRate
-          );
+          const audioBuffer = audioContext.createBuffer(channels, sampleLength, sampleRate);
           // Debug: Check if audioBuffer was created successfully
           if (!audioBuffer) {
-            console.warn(`Skipping sample ${sampleIdx}: audioBuffer creation failed (sampleLength=${sampleLength}, channels=${channels}, sampleRate=${sampleRate})`);
+            console.warn(
+              `Skipping sample ${sampleIdx}: audioBuffer creation failed (sampleLength=${sampleLength}, channels=${channels}, sampleRate=${sampleRate})`,
+            );
             continue;
           }
 
@@ -343,9 +366,8 @@ export async function parseOP1DrumPreset(arrayBuffer: ArrayBuffer, filename: str
                 }
 
                 // Convert to signed 16-bit integer
-                const signedSample = (sample & 0x8000) ? sample - 0x10000 : sample;
+                const signedSample = sample & 0x8000 ? sample - 0x10000 : sample;
                 channelData[i] = signedSample / 32768.0;
-
               }
             }
           } else if (bitDepth === 24) {
@@ -354,9 +376,10 @@ export async function parseOP1DrumPreset(arrayBuffer: ArrayBuffer, filename: str
               const channelData = audioBuffer.getChannelData(channel);
               for (let i = 0; i < sampleLength; i++) {
                 const sampleOffset = (i * channels + channel) * 3;
-                const sample = (audioData[sampleOffset] << 16) |
-                              (audioData[sampleOffset + 1] << 8) |
-                              audioData[sampleOffset + 2];
+                const sample =
+                  (audioData[sampleOffset] << 16) |
+                  (audioData[sampleOffset + 1] << 8) |
+                  audioData[sampleOffset + 2];
                 // Convert 24-bit signed integer to float
                 const floatSample = sample >= 0x800000 ? sample - 0x1000000 : sample;
                 channelData[i] = floatSample / 8388608.0;
@@ -375,7 +398,7 @@ export async function parseOP1DrumPreset(arrayBuffer: ArrayBuffer, filename: str
             midiNote: 60 + metadata.keyIndex, // Map key index to MIDI note
             loopStart: 0,
             loopEnd: 0,
-            hasLoopData: false
+            hasLoopData: false,
           };
           samples.push({
             keyIndex: metadata.keyIndex,
@@ -384,7 +407,7 @@ export async function parseOP1DrumPreset(arrayBuffer: ArrayBuffer, filename: str
             duration: sampleLength / sampleRate,
             name: metadata.name,
             audioBuffer,
-            metadata: sampleMetadataObj
+            metadata: sampleMetadataObj,
           });
         } else {
           // Skip invalid or empty sample
@@ -401,12 +424,14 @@ export async function parseOP1DrumPreset(arrayBuffer: ArrayBuffer, filename: str
       totalDuration: numSampleFrames / sampleRate,
       sampleRate,
       channels,
-      bitDepth
+      bitDepth,
     };
-
   } catch (error) {
     console.error('Error parsing OP-1 drum preset:', error);
-    throw new Error(`Failed to parse OP-1 drum preset: ${error instanceof Error ? error.message : 'Unknown error'}`, { cause: error });
+    throw new Error(
+      `Failed to parse OP-1 drum preset: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      { cause: error },
+    );
   }
 }
 
@@ -434,10 +459,30 @@ export function extractKeyIndexFromMarker(markerId: number, markerName: string):
 
   // Try to extract from common drum sample names
   const drumNameMap: { [key: string]: number } = {
-    'kick': 0, 'kick alt': 1, 'snare': 2, 'snare alt': 3, 'rim': 4, 'hand clap': 5,
-    'tambourine': 6, 'shaker': 7, 'closed hi-hat': 8, 'clave': 9, 'open hi-hat': 10, 'cabasa': 11,
-    'low tom': 12, 'ride cymbal': 13, 'mid-tom': 14, 'crash cymbal': 15, 'hi-tom': 16, 'cowbell': 17,
-    'triangle': 18, 'low tom alt': 19, 'low conga': 20, 'wood stick': 21, 'hi-conga': 22, 'guiro': 23
+    kick: 0,
+    'kick alt': 1,
+    snare: 2,
+    'snare alt': 3,
+    rim: 4,
+    'hand clap': 5,
+    tambourine: 6,
+    shaker: 7,
+    'closed hi-hat': 8,
+    clave: 9,
+    'open hi-hat': 10,
+    cabasa: 11,
+    'low tom': 12,
+    'ride cymbal': 13,
+    'mid-tom': 14,
+    'crash cymbal': 15,
+    'hi-tom': 16,
+    cowbell: 17,
+    triangle: 18,
+    'low tom alt': 19,
+    'low conga': 20,
+    'wood stick': 21,
+    'hi-conga': 22,
+    guiro: 23,
   };
 
   for (const [drumName, index] of Object.entries(drumNameMap)) {
@@ -519,12 +564,25 @@ export function isOP1DrumPreset(arrayBuffer: ArrayBuffer): boolean {
 
               if (op1Metadata.type === 'drum' && op1Metadata.drum_version) {
                 // Check if there are any valid samples (not just duplicates)
-                if (op1Metadata.start && op1Metadata.end && Array.isArray(op1Metadata.start) && Array.isArray(op1Metadata.end)) {
+                if (
+                  op1Metadata.start &&
+                  op1Metadata.end &&
+                  Array.isArray(op1Metadata.start) &&
+                  Array.isArray(op1Metadata.end)
+                ) {
                   const uniqueSamples = new Set<string>();
-                  for (let i = 0; i < Math.min(op1Metadata.start.length, op1Metadata.end.length); i++) {
+                  for (
+                    let i = 0;
+                    i < Math.min(op1Metadata.start.length, op1Metadata.end.length);
+                    i++
+                  ) {
                     const startSample = op1Metadata.start[i];
                     const endSample = op1Metadata.end[i];
-                    if (startSample !== undefined && endSample !== undefined && endSample > startSample) {
+                    if (
+                      startSample !== undefined &&
+                      endSample !== undefined &&
+                      endSample > startSample
+                    ) {
                       uniqueSamples.add(`${startSample}-${endSample}`);
                     }
                   }
@@ -565,7 +623,9 @@ export function isOP1DrumPreset(arrayBuffer: ArrayBuffer): boolean {
   }
 }
 const removeControlCharacters = (value: string): string =>
-  Array.from(value).filter((character) => {
-    const code = character.charCodeAt(0);
-    return code >= 32 && code !== 127;
-  }).join('');
+  Array.from(value)
+    .filter((character) => {
+      const code = character.charCodeAt(0);
+      return code >= 32 && code !== 127;
+    })
+    .join('');

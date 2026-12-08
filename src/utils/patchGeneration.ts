@@ -6,12 +6,20 @@ import { baseDrumJson } from '../components/drum/baseDrumJson';
 import { baseMultisampleJson } from '../components/multisample/baseMultisampleJson';
 import { internalToPercent, percentToInternal } from './valueConversions';
 import { mergeImportedDrumSettings, mergeImportedMultisampleSettings } from './jsonImport';
-import { allocateUniqueExportNames, planAudioConversion, validateArchiveReferences } from './exportPlanning';
+import {
+  allocateUniqueExportNames,
+  planAudioConversion,
+  validateArchiveReferences,
+} from './exportPlanning';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import { normalizeSecondRanges } from './loopEditing';
 
-interface IndexedDrumSample extends DrumSample { originalIndex: number }
-interface IndexedMultisampleFile extends MultisampleFile { originalIndex: number }
+interface IndexedDrumSample extends DrumSample {
+  originalIndex: number;
+}
+interface IndexedMultisampleFile extends MultisampleFile {
+  originalIndex: number;
+}
 
 interface DrumRegion {
   'fade.in': number;
@@ -75,7 +83,10 @@ interface MultisampleJson {
   version: number;
 }
 
-interface PlannedDrumSample { sample: IndexedDrumSample; outputName: string }
+interface PlannedDrumSample {
+  sample: IndexedDrumSample;
+  outputName: string;
+}
 interface PlannedMultisampleSample {
   sample: IndexedMultisampleFile;
   outputName: string;
@@ -83,13 +94,17 @@ interface PlannedMultisampleSample {
   lowKey: number;
   highKey: number;
 }
-interface ExportedAudio<T> { plan: T; buffer: AudioBuffer; blob: Blob }
+interface ExportedAudio<T> {
+  plan: T;
+  buffer: AudioBuffer;
+  blob: Blob;
+}
 
 function importedEngine(preset: unknown): Record<string, unknown> | undefined {
   if (!preset || typeof preset !== 'object' || Array.isArray(preset)) return undefined;
   const engine = (preset as Record<string, unknown>).engine;
   return engine && typeof engine === 'object' && !Array.isArray(engine)
-    ? engine as Record<string, unknown>
+    ? (engine as Record<string, unknown>)
     : undefined;
 }
 
@@ -118,11 +133,20 @@ function desiredOutputName(
   const extension = getAudioFileExtension(audioFormat);
   return renameFiles
     ? generateFilename(presetName, separator, type, keyOrNote, originalName, mapping, extension)
-    : `${sanitizeName(originalName).replace(/\.[^/.]+$/, '').replace(/\.+$/, '') || 'sample'}.${extension}`;
+    : `${
+        sanitizeName(originalName)
+          .replace(/\.[^/.]+$/, '')
+          .replace(/\.+$/, '') || 'sample'
+      }.${extension}`;
 }
 
 function requireUsableBuffer(sampleName: string, buffer: AudioBuffer): void {
-  if (!Number.isInteger(buffer.length) || buffer.length < 1 || !Number.isFinite(buffer.sampleRate) || buffer.sampleRate <= 0) {
+  if (
+    !Number.isInteger(buffer.length) ||
+    buffer.length < 1 ||
+    !Number.isFinite(buffer.sampleRate) ||
+    buffer.sampleRate <= 0
+  ) {
     throw new Error(`Cannot export sample ${sampleName}: audio buffer has no usable frames`);
   }
 }
@@ -133,21 +157,26 @@ function planDrumSamples(state: AppState, audioFormat: AudioFormat): PlannedDrum
     .filter((sample): sample is IndexedDrumSample & { file: File; audioBuffer: AudioBuffer } =>
       Boolean(sample.isLoaded && sample.file && sample.audioBuffer),
     );
-  const desiredNames = samples.map((sample) => desiredOutputName(
-    sample.file.name,
-    state.drumSettings.renameFiles,
-    state.drumSettings.presetName,
-    state.drumSettings.filenameSeparator,
-    'drum',
-    sample.assignedKey ?? sample.originalIndex,
-    state.midiNoteMapping,
-    audioFormat,
-  ));
+  const desiredNames = samples.map((sample) =>
+    desiredOutputName(
+      sample.file.name,
+      state.drumSettings.renameFiles,
+      state.drumSettings.presetName,
+      state.drumSettings.filenameSeparator,
+      'drum',
+      sample.assignedKey ?? sample.originalIndex,
+      state.midiNoteMapping,
+      audioFormat,
+    ),
+  );
   const outputNames = allocateUniqueExportNames(desiredNames);
   return samples.map((sample, index) => ({ sample, outputName: outputNames[index] }));
 }
 
-function planMultisampleSamples(state: AppState, audioFormat: AudioFormat): PlannedMultisampleSample[] {
+function planMultisampleSamples(
+  state: AppState,
+  audioFormat: AudioFormat,
+): PlannedMultisampleSample[] {
   const samples = state.multisampleFiles
     .map((sample, originalIndex) => ({ ...sample, originalIndex }))
     .filter((sample): sample is IndexedMultisampleFile & { file: File; audioBuffer: AudioBuffer } =>
@@ -158,21 +187,29 @@ function planMultisampleSamples(state: AppState, audioFormat: AudioFormat): Plan
       const rightNote = right.rootNote >= 0 ? right.rootNote : 60 + right.originalIndex;
       return leftNote - rightNote;
     });
-  const desiredNames = samples.map((sample) => desiredOutputName(
-    sample.file.name,
-    state.multisampleSettings.renameFiles,
-    state.multisampleSettings.presetName,
-    state.multisampleSettings.filenameSeparator,
-    'multisample',
-    sample.rootNote >= 0 ? sample.rootNote : 60 + sample.originalIndex,
-    state.midiNoteMapping,
-    audioFormat,
-  ));
+  const desiredNames = samples.map((sample) =>
+    desiredOutputName(
+      sample.file.name,
+      state.multisampleSettings.renameFiles,
+      state.multisampleSettings.presetName,
+      state.multisampleSettings.filenameSeparator,
+      'multisample',
+      sample.rootNote >= 0 ? sample.rootNote : 60 + sample.originalIndex,
+      state.midiNoteMapping,
+      audioFormat,
+    ),
+  );
   const outputNames = allocateUniqueExportNames(desiredNames);
   let lastKey = 0;
   return samples.map((sample, index) => {
     const sampleNote = sample.rootNote >= 0 ? sample.rootNote : 60 + sample.originalIndex;
-    const plan = { sample, outputName: outputNames[index], sampleNote, lowKey: lastKey, highKey: sampleNote };
+    const plan = {
+      sample,
+      outputName: outputNames[index],
+      sampleNote,
+      lowKey: lastKey,
+      highKey: sampleNote,
+    };
     lastKey = sampleNote + 1;
     return plan;
   });
@@ -195,11 +232,17 @@ function applyMultisampleSettings(patchJson: MultisampleJson, state: AppState): 
     const imported = importedEngine(state.importedMultisamplePreset);
     if (settings.playmode) patchJson.engine.playmode = settings.playmode;
     if (!isNaN(settings.transpose)) patchJson.engine.transpose = settings.transpose;
-    applyPercentSetting(patchJson.engine, 'velocity.sensitivity', settings.velocitySensitivity, imported);
+    applyPercentSetting(
+      patchJson.engine,
+      'velocity.sensitivity',
+      settings.velocitySensitivity,
+      imported,
+    );
     applyPercentSetting(patchJson.engine, 'volume', settings.volume, imported);
     applyPercentSetting(patchJson.engine, 'width', settings.width, imported);
     applyPercentSetting(patchJson.engine, 'highpass', settings.highpass, imported);
-    if (settings.portamentoType) patchJson.engine['portamento.type'] = settings.portamentoType === 'linear' ? 0 : 32767;
+    if (settings.portamentoType)
+      patchJson.engine['portamento.type'] = settings.portamentoType === 'linear' ? 0 : 32767;
     applyPercentSetting(patchJson.engine, 'portamento.amount', settings.portamentoAmount, imported);
     if (!isNaN(settings.tuningRoot)) patchJson.engine['tuning.root'] = settings.tuningRoot;
   }
@@ -208,13 +251,17 @@ function applyMultisampleSettings(patchJson: MultisampleJson, state: AppState): 
     const importedFilter = patchJson.envelope.filter;
     if (settings.ampEnvelope) {
       patchJson.envelope.amp = {
-        ...(importedAmp && typeof importedAmp === 'object' && !Array.isArray(importedAmp) ? importedAmp : {}),
+        ...(importedAmp && typeof importedAmp === 'object' && !Array.isArray(importedAmp)
+          ? importedAmp
+          : {}),
         ...settings.ampEnvelope,
       };
     }
     if (settings.filterEnvelope) {
       patchJson.envelope.filter = {
-        ...(importedFilter && typeof importedFilter === 'object' && !Array.isArray(importedFilter) ? importedFilter : {}),
+        ...(importedFilter && typeof importedFilter === 'object' && !Array.isArray(importedFilter)
+          ? importedFilter
+          : {}),
         ...settings.filterEnvelope,
       };
     }
@@ -255,12 +302,17 @@ async function exportDrumAudio(
     const blob = await exportAudioBuffer(buffer, {
       format: audioFormat,
       bitDepth: conversion.bitDepth,
-      isFloat: audioFormat === 'aiff' && (targetBitDepth === 32 || (!targetBitDepth && sample.originalBitDepth === 32)),
+      isFloat:
+        audioFormat === 'aiff' &&
+        (targetBitDepth === 32 || (!targetBitDepth && sample.originalBitDepth === 32)),
       rootNote: 60,
     });
     return { plan, buffer, blob };
   } catch (error) {
-    throw new Error(`Failed to convert sample ${sample.name} to audio file: ${error instanceof Error ? error.message : error}`, { cause: error });
+    throw new Error(
+      `Failed to convert sample ${sample.name} to audio file: ${error instanceof Error ? error.message : error}`,
+      { cause: error },
+    );
   }
 }
 
@@ -314,14 +366,19 @@ async function exportMultisampleAudio(
     const blob = await exportAudioBuffer(buffer, {
       format: audioFormat,
       bitDepth: conversion.bitDepth,
-      isFloat: audioFormat === 'aiff' && (targetBitDepth === 32 || (!targetBitDepth && sample.originalBitDepth === 32)),
+      isFloat:
+        audioFormat === 'aiff' &&
+        (targetBitDepth === 32 || (!targetBitDepth && sample.originalBitDepth === 32)),
       rootNote: sampleNote,
       loopStart: state.multisampleSettings.loopEnabled ? outputRanges.loop.start : undefined,
       loopEnd: state.multisampleSettings.loopEnabled ? outputRanges.loop.end : undefined,
     });
     return { plan, buffer, blob };
   } catch (error) {
-    throw new Error(`Failed to convert sample ${sample.name} to audio file: ${error instanceof Error ? error.message : error}`, { cause: error });
+    throw new Error(
+      `Failed to convert sample ${sample.name} to audio file: ${error instanceof Error ? error.message : error}`,
+      { cause: error },
+    );
   }
 }
 
@@ -340,19 +397,35 @@ export async function generateDrumPatch(
   mergeImportedDrumSettings(patchJson, state.importedDrumPreset);
   applyDrumSettings(patchJson, state);
   const plans = planDrumSamples(state, audioFormat);
-  const exported = await Promise.all(plans.map((plan) => exportDrumAudio(plan, state, targetSampleRate, targetBitDepth, targetChannels, audioFormat)));
+  const exported = await Promise.all(
+    plans.map((plan) =>
+      exportDrumAudio(plan, state, targetSampleRate, targetBitDepth, targetChannels, audioFormat),
+    ),
+  );
   const assigned = exported
     .filter(({ plan }) => {
       const { sample } = plan;
-      return (sample.isAssigned && typeof sample.assignedKey === 'number' && sample.assignedKey >= 0 && sample.assignedKey < 24) ||
-        (sample.originalIndex < 24 && sample.isAssigned !== false);
+      return (
+        (sample.isAssigned &&
+          typeof sample.assignedKey === 'number' &&
+          sample.assignedKey >= 0 &&
+          sample.assignedKey < 24) ||
+        (sample.originalIndex < 24 && sample.isAssigned !== false)
+      );
     })
-    .sort((left, right) => (left.plan.sample.assignedKey ?? left.plan.sample.originalIndex) - (right.plan.sample.assignedKey ?? right.plan.sample.originalIndex))
+    .sort(
+      (left, right) =>
+        (left.plan.sample.assignedKey ?? left.plan.sample.originalIndex) -
+        (right.plan.sample.assignedKey ?? right.plan.sample.originalIndex),
+    )
     .slice(0, 24);
   patchJson.regions = assigned.map(({ plan, buffer }) => {
     const { sample, outputName } = plan;
     const sampleKey = sample.assignedKey ?? sample.originalIndex;
-    const marker = normalizeSecondRanges(buffer.length, buffer.sampleRate, { start: sample.inPoint, end: sample.outPoint }).sample;
+    const marker = normalizeSecondRanges(buffer.length, buffer.sampleRate, {
+      start: sample.inPoint,
+      end: sample.outPoint,
+    }).sample;
     const midiNote = 53 + sampleKey;
     return {
       'fade.in': 0,
@@ -395,7 +468,18 @@ export async function generateMultisamplePatch(
   mergeImportedMultisampleSettings(patchJson, state.importedMultisamplePreset);
   applyMultisampleSettings(patchJson, state);
   const plans = planMultisampleSamples(state, audioFormat);
-  const exported = await Promise.all(plans.map((plan) => exportMultisampleAudio(plan, state, targetSampleRate, targetBitDepth, targetChannels, audioFormat)));
+  const exported = await Promise.all(
+    plans.map((plan) =>
+      exportMultisampleAudio(
+        plan,
+        state,
+        targetSampleRate,
+        targetBitDepth,
+        targetChannels,
+        audioFormat,
+      ),
+    ),
+  );
   patchJson.regions = exported.map(({ plan, buffer }) => {
     const ranges = normalizeSecondRanges(
       buffer.length,
@@ -403,7 +487,10 @@ export async function generateMultisamplePatch(
       { start: plan.sample.inPoint, end: plan.sample.outPoint },
       { start: plan.sample.loopStart, end: plan.sample.loopEnd },
     );
-    const crossfade = Math.max(0, Math.round((plan.sample.loopCrossfade?.fraction ?? 0) * buffer.length));
+    const crossfade = Math.max(
+      0,
+      Math.round((plan.sample.loopCrossfade?.fraction ?? 0) * buffer.length),
+    );
     return {
       framecount: buffer.length,
       gain: multisampleGain,

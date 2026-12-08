@@ -37,4 +37,4 @@ export const FEATURE_FLAGS = {
 } as const;
 
 // Filename separator options for generated preset files
-export type FilenameSeparator = ' ' | '-'; 
+export type FilenameSeparator = ' ' | '-';

@@ -14,8 +14,13 @@ import {
 } from '../../midi/deviceSetup';
 import { NINA_PROFILE } from '../../midi/ninaProfile';
 import {
-  buildCcMessage, createCcSlots, CUSTOM_CC_PROFILE_ID, slotsFromLegacyNina,
-  validateCcSlots, type CcProfileId, type CcSlot,
+  buildCcMessage,
+  createCcSlots,
+  CUSTOM_CC_PROFILE_ID,
+  slotsFromLegacyNina,
+  validateCcSlots,
+  type CcProfileId,
+  type CcSlot,
 } from '../../midi/ccProfile';
 
 export type DevicesMidiSession = Pick<
@@ -71,7 +76,7 @@ const errorMessage = (reason: unknown): string =>
   reason instanceof Error ? reason.message : 'An unexpected error occurred.';
 
 const selectedConnectedOutput = (state: BrowserMidiSessionState) =>
-  state.outputs.find(port => port.id === state.selectedOutputId && port.state === 'connected');
+  state.outputs.find((port) => port.id === state.selectedOutputId && port.state === 'connected');
 
 const optionalHintText = (value: string, maximumLength: number): string | undefined => {
   const normalized = value.trim();
@@ -86,7 +91,9 @@ const outputHintFor = (
     name: optionalHintText(output.name, 100),
     manufacturer: optionalHintText(output.manufacturer, 100),
   };
-  const usable = Object.fromEntries(Object.entries(hint).filter((entry): entry is [string, string] => entry[1] !== undefined));
+  const usable = Object.fromEntries(
+    Object.entries(hint).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  );
   return Object.keys(usable).length > 0 ? usable : undefined;
 };
 
@@ -113,7 +120,9 @@ export function useDevicesWorkspace({ session, store, supported }: UseDevicesWor
   const [hardwareTestReceipt, setHardwareTestReceipt] = useState<HardwareTestReceipt | null>(null);
   const [hardwareObservation, setHardwareObservation] = useState<HardwareObservation | null>(null);
   const [hardwareTestParameter, setHardwareTestParameterState] = useState('cc-3');
-  const [hardwareTestValue, setHardwareTestValueState] = useState<number>(NINA_PROFILE.parameters.cutoff.safeTestValue);
+  const [hardwareTestValue, setHardwareTestValueState] = useState<number>(
+    NINA_PROFILE.parameters.cutoff.safeTestValue,
+  );
   const setupsRef = useRef<StoredDeviceSetup[]>([]);
   const lastMidi = useRef<BrowserMidiSessionState>(EMPTY_SESSION_STATE);
   const expectedOutputChange = useRef<string | null | undefined>(undefined);
@@ -157,13 +166,14 @@ export function useDevicesWorkspace({ session, store, supported }: UseDevicesWor
   useEffect(() => {
     const token = ++lifecycle.current;
     const lifecycleAtSetup = lifecycle;
-    const unsubscribe = session.subscribe(next => {
+    const unsubscribe = session.subscribe((next) => {
       const previous = lastMidi.current;
-      const previousPort = previous.outputs.find(port => port.id === previous.selectedOutputId);
-      const nextPort = next.outputs.find(port => port.id === next.selectedOutputId);
-      const routeChanged = previous.selectedOutputId !== next.selectedOutputId
-        || previousPort?.state !== nextPort?.state
-        || Boolean(previousPort) !== Boolean(nextPort);
+      const previousPort = previous.outputs.find((port) => port.id === previous.selectedOutputId);
+      const nextPort = next.outputs.find((port) => port.id === next.selectedOutputId);
+      const routeChanged =
+        previous.selectedOutputId !== next.selectedOutputId ||
+        previousPort?.state !== nextPort?.state ||
+        Boolean(previousPort) !== Boolean(nextPort);
       const leaseChanged = previous.selectedOutputOwner !== next.selectedOutputOwner;
       const expected = expectedOutputChange.current;
       const intendedChange = expected !== undefined && (next.selectedOutputId ?? null) === expected;
@@ -172,7 +182,11 @@ export function useDevicesWorkspace({ session, store, supported }: UseDevicesWor
         advanceRouteRevision();
         setRouteConfirmed(false);
         invalidatePreparedActions();
-        if (!intendedChange && previous.selectedOutputId && previous.selectedOutputId !== next.selectedOutputId) {
+        if (
+          !intendedChange &&
+          previous.selectedOutputId &&
+          previous.selectedOutputId !== next.selectedOutputId
+        ) {
           setStatus({
             kind: 'error',
             message: next.selectedOutputId
@@ -180,7 +194,11 @@ export function useDevicesWorkspace({ session, store, supported }: UseDevicesWor
               : 'The selected MIDI output is no longer available. Choose a connected output.',
           });
         } else if (next.selectedOutputId && nextPort?.state !== 'connected') {
-          setStatus({ kind: 'error', message: 'The selected MIDI output is disconnected. Reconnect it or choose another output.' });
+          setStatus({
+            kind: 'error',
+            message:
+              'The selected MIDI output is disconnected. Reconnect it or choose another output.',
+          });
         }
       }
       if (leaseChanged) {
@@ -201,27 +219,39 @@ export function useDevicesWorkspace({ session, store, supported }: UseDevicesWor
   }, [advanceRouteRevision, invalidatePreparedActions, session]);
 
   const output = useMemo(() => selectedConnectedOutput(midi), [midi]);
-  const validChannel = channel !== null && Number.isInteger(channel) && channel >= 1 && channel <= 16;
+  const validChannel =
+    channel !== null && Number.isInteger(channel) && channel >= 1 && channel <= 16;
   const resolvedChannel = validChannel ? channel : undefined;
-  const canSend = browserSupported && midi.enabled && Boolean(output) && resolvedChannel !== undefined
-    && routeConfirmed && !midi.selectedOutputOwner && !sending;
+  const canSend =
+    browserSupported &&
+    midi.enabled &&
+    Boolean(output) &&
+    resolvedChannel !== undefined &&
+    routeConfirmed &&
+    !midi.selectedOutputOwner &&
+    !sending;
 
-  const persist = useCallback((
-    update: StoredDeviceSetup[] | ((current: readonly StoredDeviceSetup[]) => StoredDeviceSetup[]),
-    success: string,
-  ): boolean => {
-    try {
-      const next = typeof update === 'function' ? update(setupsRef.current) : update;
-      store.save(next);
-      setupsRef.current = next;
-      setSetups(next);
-      setStatus({ kind: 'success', message: success });
-      return true;
-    } catch (reason) {
-      setStatus({ kind: 'error', message: `Could not save setups: ${errorMessage(reason)}` });
-      return false;
-    }
-  }, [store]);
+  const persist = useCallback(
+    (
+      update:
+        | StoredDeviceSetup[]
+        | ((current: readonly StoredDeviceSetup[]) => StoredDeviceSetup[]),
+      success: string,
+    ): boolean => {
+      try {
+        const next = typeof update === 'function' ? update(setupsRef.current) : update;
+        store.save(next);
+        setupsRef.current = next;
+        setSetups(next);
+        setStatus({ kind: 'success', message: success });
+        return true;
+      } catch (reason) {
+        setStatus({ kind: 'error', message: `Could not save setups: ${errorMessage(reason)}` });
+        return false;
+      }
+    },
+    [store],
+  );
 
   const enableMidi = useCallback(async () => {
     if (!browserSupported) {
@@ -231,121 +261,172 @@ export function useDevicesWorkspace({ session, store, supported }: UseDevicesWor
     setStatus(null);
     try {
       await session.enable();
-      setStatus({ kind: 'success', message: 'MIDI access enabled. Choose the intended synth output before sending.' });
+      setStatus({
+        kind: 'success',
+        message: 'MIDI access enabled. Choose the intended synth output before sending.',
+      });
     } catch (reason) {
       setStatus({ kind: 'error', message: `Could not enable MIDI: ${errorMessage(reason)}` });
     }
   }, [browserSupported, session]);
 
-  const selectOutput = useCallback((id: string) => {
-    if ((lastMidi.current.selectedOutputId ?? '') !== id) setChannelState(null);
-    expectedOutputChange.current = id || null;
-    setStatus(null);
-    revokeRoute();
-    session.selectOutput(id || undefined);
-  }, [revokeRoute, session]);
+  const selectOutput = useCallback(
+    (id: string) => {
+      if ((lastMidi.current.selectedOutputId ?? '') !== id) setChannelState(null);
+      expectedOutputChange.current = id || null;
+      setStatus(null);
+      revokeRoute();
+      session.selectOutput(id || undefined);
+    },
+    [revokeRoute, session],
+  );
 
-  const selectInput = useCallback((id: string) => {
-    setStatus(null);
-    session.selectInput(id || undefined);
-  }, [session]);
+  const selectInput = useCallback(
+    (id: string) => {
+      setStatus(null);
+      session.selectInput(id || undefined);
+    },
+    [session],
+  );
 
-  const selectProfile = useCallback((id: string) => {
-    if (id !== NINA_PROFILE.id && id !== CUSTOM_CC_PROFILE_ID) return;
-    setProfileId(id);
-    setDeviceName(id === NINA_PROFILE.id ? NINA_PROFILE.label : 'External synth');
-    setSlots(createCcSlots(id));
-    setHardwareTestParameterState(id === NINA_PROFILE.id ? 'cc-3' : 'cc-1');
-    setHardwareTestValueState(64);
-    setSelectedSetupId('');
-    revokeRoute();
-  }, [revokeRoute]);
+  const selectProfile = useCallback(
+    (id: string) => {
+      if (id !== NINA_PROFILE.id && id !== CUSTOM_CC_PROFILE_ID) return;
+      setProfileId(id);
+      setDeviceName(id === NINA_PROFILE.id ? NINA_PROFILE.label : 'External synth');
+      setSlots(createCcSlots(id));
+      setHardwareTestParameterState(id === NINA_PROFILE.id ? 'cc-3' : 'cc-1');
+      setHardwareTestValueState(64);
+      setSelectedSetupId('');
+      revokeRoute();
+    },
+    [revokeRoute],
+  );
 
-  const setChannel = useCallback((next: number | null) => {
-    setChannelState(next);
-    revokeRoute();
-  }, [revokeRoute]);
+  const setChannel = useCallback(
+    (next: number | null) => {
+      setChannelState(next);
+      revokeRoute();
+    },
+    [revokeRoute],
+  );
 
   const confirmRoute = useCallback(() => {
-    if (!selectedConnectedOutput(lastMidi.current) || resolvedChannel === undefined || lastMidi.current.selectedOutputOwner) {
-      setStatus({ kind: 'error', message: 'Choose a connected output and MIDI channel before confirming the route.' });
+    if (
+      !selectedConnectedOutput(lastMidi.current) ||
+      resolvedChannel === undefined ||
+      lastMidi.current.selectedOutputOwner
+    ) {
+      setStatus({
+        kind: 'error',
+        message: 'Choose a connected output and MIDI channel before confirming the route.',
+      });
       return;
     }
     setRouteConfirmed(true);
     setStatus({ kind: 'info', message: 'MIDI route confirmed. No CC was sent.' });
   }, [resolvedChannel]);
 
-  const updateSlot = useCallback((id: string, patch: Partial<CcSlot>) => {
-    setSlots(current => current.map(slot => slot.id === id ? { ...slot, ...patch } : slot));
-    invalidatePreparedActions();
-  }, [invalidatePreparedActions]);
+  const updateSlot = useCallback(
+    (id: string, patch: Partial<CcSlot>) => {
+      setSlots((current) => current.map((slot) => (slot.id === id ? { ...slot, ...patch } : slot)));
+      invalidatePreparedActions();
+    },
+    [invalidatePreparedActions],
+  );
 
-  const setSlotFromGesture = useCallback(async (id: string, value: number) => {
-    const slot = slots.find(candidate => candidate.id === id);
-    if (!slot) return;
-    updateSlot(id, { value });
-    if (
-      !browserSupported
-      || !lastMidi.current.enabled
-      || !selectedConnectedOutput(lastMidi.current)
-      || resolvedChannel === undefined
-      || !routeConfirmed
-      || lastMidi.current.selectedOutputOwner
-      || !slot.enabled
-    ) return;
-    try {
-      validateCcSlots(slots.map(candidate => candidate.id === id ? { ...candidate, value } : candidate));
-      const result = await session.sendCc(
-        buildCcMessage({ ...slot, value }, resolvedChannel),
-        { signal: routeAbort.current.signal },
-      );
-      if (!result.ok && !result.error.includes('replaced this unsent value')) {
-        setStatus({ kind: 'error', message: result.error });
-      }
-    } catch (reason) {
-      setStatus({ kind: 'error', message: errorMessage(reason) });
-    }
-  }, [browserSupported, resolvedChannel, routeConfirmed, session, slots, updateSlot]);
-
-  const performSend = useCallback(async (message: SendCc): Promise<SendCcResult> => {
-    setSending(true);
-    try {
-      const result = await session.sendCc(message, { signal: routeAbort.current.signal });
-      if (!result.ok) setStatus({ kind: 'error', message: result.error });
-      return result;
-    } finally {
-      setSending(false);
-    }
-  }, [session]);
-
-  const send = useCallback(async (id: string) => {
-    if (!canSend || resolvedChannel === undefined) return;
-    try {
-      validateCcSlots(slots);
-      const slot = slots.find(candidate => candidate.id === id);
+  const setSlotFromGesture = useCallback(
+    async (id: string, value: number) => {
+      const slot = slots.find((candidate) => candidate.id === id);
       if (!slot) return;
-      const message = buildCcMessage(slot, resolvedChannel);
-      const result = await performSend(message);
-      if (result.ok) setStatus({ kind: 'success', message: `${message.label} sent as a deliberate MIDI CC action.` });
-    } catch (reason) {
-      setStatus({ kind: 'error', message: errorMessage(reason) });
-    }
-  }, [canSend, performSend, resolvedChannel, slots]);
+      updateSlot(id, { value });
+      if (
+        !browserSupported ||
+        !lastMidi.current.enabled ||
+        !selectedConnectedOutput(lastMidi.current) ||
+        resolvedChannel === undefined ||
+        !routeConfirmed ||
+        lastMidi.current.selectedOutputOwner ||
+        !slot.enabled
+      )
+        return;
+      try {
+        validateCcSlots(
+          slots.map((candidate) => (candidate.id === id ? { ...candidate, value } : candidate)),
+        );
+        const result = await session.sendCc(buildCcMessage({ ...slot, value }, resolvedChannel), {
+          signal: routeAbort.current.signal,
+        });
+        if (!result.ok && !result.error.includes('replaced this unsent value')) {
+          setStatus({ kind: 'error', message: result.error });
+        }
+      } catch (reason) {
+        setStatus({ kind: 'error', message: errorMessage(reason) });
+      }
+    },
+    [browserSupported, resolvedChannel, routeConfirmed, session, slots, updateSlot],
+  );
+
+  const performSend = useCallback(
+    async (message: SendCc): Promise<SendCcResult> => {
+      setSending(true);
+      try {
+        const result = await session.sendCc(message, { signal: routeAbort.current.signal });
+        if (!result.ok) setStatus({ kind: 'error', message: result.error });
+        return result;
+      } finally {
+        setSending(false);
+      }
+    },
+    [session],
+  );
+
+  const send = useCallback(
+    async (id: string) => {
+      if (!canSend || resolvedChannel === undefined) return;
+      try {
+        validateCcSlots(slots);
+        const slot = slots.find((candidate) => candidate.id === id);
+        if (!slot) return;
+        const message = buildCcMessage(slot, resolvedChannel);
+        const result = await performSend(message);
+        if (result.ok)
+          setStatus({
+            kind: 'success',
+            message: `${message.label} sent as a deliberate MIDI CC action.`,
+          });
+      } catch (reason) {
+        setStatus({ kind: 'error', message: errorMessage(reason) });
+      }
+    },
+    [canSend, performSend, resolvedChannel, slots],
+  );
 
   const previewApply = useCallback(() => {
     try {
       const validSlots = validateCcSlots(slots);
-      const active = validSlots.filter(slot => slot.enabled);
-      if (resolvedChannel === undefined || !output || !routeConfirmed || midi.selectedOutputOwner || active.length === 0) {
-        throw new Error('Choose a connected output, channel 1–16, and at least one valid enabled CC control.');
+      const active = validSlots.filter((slot) => slot.enabled);
+      if (
+        resolvedChannel === undefined ||
+        !output ||
+        !routeConfirmed ||
+        midi.selectedOutputOwner ||
+        active.length === 0
+      ) {
+        throw new Error(
+          'Choose a connected output, channel 1–16, and at least one valid enabled CC control.',
+        );
       }
       setPreparedApply({
-        messages: active.map(slot => buildCcMessage(slot, resolvedChannel)),
+        messages: active.map((slot) => buildCcMessage(slot, resolvedChannel)),
         outputId: output.id,
         outputName: output.name || 'Unnamed MIDI port',
         routeRevision: routeRevision.current,
       });
-      setStatus({ kind: 'info', message: `Review all ${active.length} MIDI messages. Nothing has been sent.` });
+      setStatus({
+        kind: 'info',
+        message: `Review all ${active.length} MIDI messages. Nothing has been sent.`,
+      });
     } catch (reason) {
       setPreparedApply(null);
       setStatus({ kind: 'error', message: errorMessage(reason) });
@@ -355,11 +436,14 @@ export function useDevicesWorkspace({ session, store, supported }: UseDevicesWor
   const confirmApply = useCallback(async () => {
     if (!canSend || !preparedApply) return;
     const destinationMatches = () =>
-      routeRevision.current === preparedApply.routeRevision
-      && selectedConnectedOutput(lastMidi.current)?.id === preparedApply.outputId;
+      routeRevision.current === preparedApply.routeRevision &&
+      selectedConnectedOutput(lastMidi.current)?.id === preparedApply.outputId;
     if (!destinationMatches()) {
       setPreparedApply(null);
-      setStatus({ kind: 'error', message: 'Apply destination changed. Preview the messages again.' });
+      setStatus({
+        kind: 'error',
+        message: 'Apply destination changed. Preview the messages again.',
+      });
       return;
     }
     setSending(true);
@@ -377,7 +461,10 @@ export function useDevicesWorkspace({ session, store, supported }: UseDevicesWor
         }
       }
       setPreparedApply(null);
-      setStatus({ kind: 'success', message: `Applied the ${preparedApply.messages.length} reviewed desired values.` });
+      setStatus({
+        kind: 'success',
+        message: `Applied the ${preparedApply.messages.length} reviewed desired values.`,
+      });
     } finally {
       setSending(false);
     }
@@ -396,7 +483,8 @@ export function useDevicesWorkspace({ session, store, supported }: UseDevicesWor
     let validSlots: CcSlot[];
     try {
       validSlots = validateCcSlots(slots);
-      if (!validSlots.some(slot => slot.enabled)) throw new Error('Enable at least one CC control before saving.');
+      if (!validSlots.some((slot) => slot.enabled))
+        throw new Error('Enable at least one CC control before saving.');
     } catch (reason) {
       setStatus({ kind: 'error', message: errorMessage(reason) });
       return;
@@ -408,7 +496,7 @@ export function useDevicesWorkspace({ session, store, supported }: UseDevicesWor
     }
     const now = new Date().toISOString();
     const currentSetups = setupsRef.current;
-    const existing = currentSetups.find(setup => setup.id === selectedSetupId);
+    const existing = currentSetups.find((setup) => setup.id === selectedSetupId);
     const outputHint = output ? outputHintFor(output) : undefined;
     const nextSetup: CustomDeviceSetup = {
       schemaVersion: 2,
@@ -423,7 +511,7 @@ export function useDevicesWorkspace({ session, store, supported }: UseDevicesWor
       ...(outputHint ? { outputHint } : {}),
     };
     const next = existing
-      ? currentSetups.map(setup => setup.id === existing.id ? nextSetup : setup)
+      ? currentSetups.map((setup) => (setup.id === existing.id ? nextSetup : setup))
       : [...currentSetups, nextSetup];
     if (persist(next, existing ? 'Setup updated locally.' : 'Setup saved locally.')) {
       setSelectedSetupId(nextSetup.id);
@@ -431,7 +519,7 @@ export function useDevicesWorkspace({ session, store, supported }: UseDevicesWor
   }, [deviceName, output, persist, profileId, resolvedChannel, selectedSetupId, setupName, slots]);
 
   const loadSetup = useCallback(() => {
-    const setup = setups.find(candidate => candidate.id === selectedSetupId);
+    const setup = setups.find((candidate) => candidate.id === selectedSetupId);
     if (!setup) {
       setStatus({ kind: 'error', message: 'Choose a saved setup to load.' });
       return;
@@ -440,7 +528,11 @@ export function useDevicesWorkspace({ session, store, supported }: UseDevicesWor
     setChannelState(setup.channel);
     setProfileId(setup.profileId);
     setDeviceName(setup.schemaVersion === 1 ? NINA_PROFILE.label : setup.deviceName);
-    setSlots(setup.schemaVersion === 1 ? slotsFromLegacyNina(setup.desired) : setup.slots.map(slot => ({ ...slot })));
+    setSlots(
+      setup.schemaVersion === 1
+        ? slotsFromLegacyNina(setup.desired)
+        : setup.slots.map((slot) => ({ ...slot })),
+    );
     setHardwareTestParameterState(setup.profileId === NINA_PROFILE.id ? 'cc-3' : 'cc-1');
     setHardwareTestValueState(64);
     revokeRoute();
@@ -455,46 +547,55 @@ export function useDevicesWorkspace({ session, store, supported }: UseDevicesWor
   const renameSetup = useCallback(() => {
     const name = setupName.trim();
     const currentSetups = setupsRef.current;
-    const selected = currentSetups.find(setup => setup.id === selectedSetupId);
+    const selected = currentSetups.find((setup) => setup.id === selectedSetupId);
     if (!selected || !name) {
       setStatus({ kind: 'error', message: 'Choose a saved setup and enter a nonblank name.' });
       return;
     }
-    const next = currentSetups.map(setup => setup.id === selected.id
-      ? { ...setup, name, updatedAt: new Date().toISOString() }
-      : setup);
+    const next = currentSetups.map((setup) =>
+      setup.id === selected.id ? { ...setup, name, updatedAt: new Date().toISOString() } : setup,
+    );
     persist(next, 'Setup renamed locally.');
   }, [persist, selectedSetupId, setupName]);
 
   const deleteSetup = useCallback(() => {
     const currentSetups = setupsRef.current;
-    const selected = currentSetups.find(setup => setup.id === selectedSetupId);
+    const selected = currentSetups.find((setup) => setup.id === selectedSetupId);
     if (!selected) {
       setStatus({ kind: 'error', message: 'Choose a saved setup to delete.' });
       return;
     }
-    const next = currentSetups.filter(setup => setup.id !== selected.id);
+    const next = currentSetups.filter((setup) => setup.id !== selected.id);
     if (persist(next, 'Setup deleted locally.')) {
       setSelectedSetupId('');
       setSetupName('');
     }
   }, [persist, selectedSetupId]);
 
-  const importSetup = useCallback(async (file: File) => {
-    try {
-      const imported = parseDeviceSetup(await file.text());
-      if (persist(current => current.some(setup => setup.id === imported.id)
-        ? current.map(setup => setup.id === imported.id ? imported : setup)
-        : [...current, imported], 'Setup imported locally.')) {
-        setSelectedSetupId(imported.id);
+  const importSetup = useCallback(
+    async (file: File) => {
+      try {
+        const imported = parseDeviceSetup(await file.text());
+        if (
+          persist(
+            (current) =>
+              current.some((setup) => setup.id === imported.id)
+                ? current.map((setup) => (setup.id === imported.id ? imported : setup))
+                : [...current, imported],
+            'Setup imported locally.',
+          )
+        ) {
+          setSelectedSetupId(imported.id);
+        }
+      } catch (reason) {
+        setStatus({ kind: 'error', message: `Could not import setup: ${errorMessage(reason)}` });
       }
-    } catch (reason) {
-      setStatus({ kind: 'error', message: `Could not import setup: ${errorMessage(reason)}` });
-    }
-  }, [persist]);
+    },
+    [persist],
+  );
 
   const exportSetup = useCallback(() => {
-    const setup = setups.find(candidate => candidate.id === selectedSetupId);
+    const setup = setups.find((candidate) => candidate.id === selectedSetupId);
     if (!setup) {
       setStatus({ kind: 'error', message: 'Choose a saved setup to export.' });
       return;
@@ -504,7 +605,12 @@ export function useDevicesWorkspace({ session, store, supported }: UseDevicesWor
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download = `${setup.name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'cc-setup'}.json`;
+      anchor.download = `${
+        setup.name
+          .replace(/[^a-z0-9]+/gi, '-')
+          .replace(/^-|-$/g, '')
+          .toLowerCase() || 'cc-setup'
+      }.json`;
       anchor.click();
       URL.revokeObjectURL(url);
       setStatus({ kind: 'success', message: 'Setup export downloaded.' });
@@ -521,13 +627,16 @@ export function useDevicesWorkspace({ session, store, supported }: UseDevicesWor
       setStatus({ kind: 'error', message: errorMessage(reason) });
       return;
     }
-    const slot = slots.find(candidate => candidate.id === hardwareTestParameter);
+    const slot = slots.find((candidate) => candidate.id === hardwareTestParameter);
     if (!slot || !slot.enabled || slot.controller === null) {
       setStatus({ kind: 'error', message: 'Choose an enabled CC control for the hardware test.' });
       return;
     }
     if (!Number.isInteger(hardwareTestValue) || hardwareTestValue < 0 || hardwareTestValue > 127) {
-      setStatus({ kind: 'error', message: `${slot.label} test value must be a whole number from 0 to 127.` });
+      setStatus({
+        kind: 'error',
+        message: `${slot.label} test value must be a whole number from 0 to 127.`,
+      });
       return;
     }
     const operation = ++hardwareOperation.current;
@@ -549,25 +658,43 @@ export function useDevicesWorkspace({ session, store, supported }: UseDevicesWor
       label: `${identity.label} hardware test`,
     });
     if (
-      result.ok
-      && hardwareOperation.current === operation
-      && selectedConnectedOutput(lastMidi.current)?.id === identity.outputId
+      result.ok &&
+      hardwareOperation.current === operation &&
+      selectedConnectedOutput(lastMidi.current)?.id === identity.outputId
     ) {
       setHardwareTestReceipt(identity);
-      setStatus({ kind: 'info', message: 'Test message sent. Record only what you observe locally.' });
+      setStatus({
+        kind: 'info',
+        message: 'Test message sent. Record only what you observe locally.',
+      });
     }
-  }, [canSend, echoFilterAcknowledged, hardwareTestParameter, hardwareTestValue, output, performSend, resolvedChannel, slots]);
+  }, [
+    canSend,
+    echoFilterAcknowledged,
+    hardwareTestParameter,
+    hardwareTestValue,
+    output,
+    performSend,
+    resolvedChannel,
+    slots,
+  ]);
 
-  const setHardwareTestParameter = useCallback((parameter: string) => {
-    if (!slots.some(slot => slot.id === parameter && slot.enabled)) return;
-    setHardwareTestParameterState(parameter);
-    invalidatePreparedActions();
-  }, [invalidatePreparedActions, slots]);
+  const setHardwareTestParameter = useCallback(
+    (parameter: string) => {
+      if (!slots.some((slot) => slot.id === parameter && slot.enabled)) return;
+      setHardwareTestParameterState(parameter);
+      invalidatePreparedActions();
+    },
+    [invalidatePreparedActions, slots],
+  );
 
-  const setHardwareTestValue = useCallback((value: number) => {
-    setHardwareTestValueState(value);
-    invalidatePreparedActions();
-  }, [invalidatePreparedActions]);
+  const setHardwareTestValue = useCallback(
+    (value: number) => {
+      setHardwareTestValueState(value);
+      invalidatePreparedActions();
+    },
+    [invalidatePreparedActions],
+  );
 
   return {
     state: {

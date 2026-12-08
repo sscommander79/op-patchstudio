@@ -25,9 +25,18 @@ export function useProjectEditGesture(token: string) {
 
   useEffect(() => cancel, [cancel]);
 
-  const beginForSliderKey = useCallback((event: KeyboardEvent<HTMLElement>) => {
-    if (event.key === 'ArrowDown' || event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'ArrowUp') begin();
-  }, [begin]);
+  const beginForSliderKey = useCallback(
+    (event: KeyboardEvent<HTMLElement>) => {
+      if (
+        event.key === 'ArrowDown' ||
+        event.key === 'ArrowLeft' ||
+        event.key === 'ArrowRight' ||
+        event.key === 'ArrowUp'
+      )
+        begin();
+    },
+    [begin],
+  );
 
   return {
     begin,

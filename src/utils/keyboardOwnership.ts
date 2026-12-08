@@ -1,4 +1,5 @@
-const EDITABLE_SELECTOR = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+const EDITABLE_SELECTOR =
+  'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
 const MODAL_SELECTOR = 'dialog[open], [role="dialog"][aria-modal="true"]';
 
 function targetElement(target: EventTarget | null): Element | null {
@@ -13,7 +14,7 @@ export function isEditableKeyboardTarget(target: EventTarget | null): boolean {
 export function hasBlockingModal(owner?: Element | null): boolean {
   const openModals = Array.from(document.querySelectorAll(MODAL_SELECTOR));
   if (!owner) return openModals.length > 0;
-  return openModals.some(modal => modal !== owner);
+  return openModals.some((modal) => modal !== owner);
 }
 
 interface KeyboardOwnershipOptions {

@@ -6,12 +6,12 @@ interface ToggleSwitchProps {
   disabled?: boolean;
 }
 
-export function ToggleSwitch({ 
-  leftLabel, 
-  rightLabel, 
-  isRight, 
-  onToggle, 
-  disabled = false
+export function ToggleSwitch({
+  leftLabel,
+  rightLabel,
+  isRight,
+  onToggle,
+  disabled = false,
 }: ToggleSwitchProps) {
   // Exact match to amp/filter toggle for md size
   const knobLeft = isRight ? 19 : 3;
@@ -25,13 +25,15 @@ export function ToggleSwitch({
 
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-      <span style={{ 
-        fontSize: '0.875rem', 
-        fontWeight: 400,
-        color: !isRight ? activeColor : inactiveColor,
-        userSelect: 'none',
-        letterSpacing: 0
-      }}>
+      <span
+        style={{
+          fontSize: '0.875rem',
+          fontWeight: 400,
+          color: !isRight ? activeColor : inactiveColor,
+          userSelect: 'none',
+          letterSpacing: 0,
+        }}
+      >
         {leftLabel}
       </span>
       <div
@@ -40,7 +42,7 @@ export function ToggleSwitch({
         aria-label={rightLabel}
         aria-checked={isRight}
         aria-disabled={disabled}
-        onKeyDown={event => {
+        onKeyDown={(event) => {
           if (disabled || (event.key !== ' ' && event.key !== 'Enter')) return;
           event.preventDefault();
           if (!event.repeat) onToggle();
@@ -54,7 +56,7 @@ export function ToggleSwitch({
           position: 'relative',
           cursor: disabled ? 'default' : 'pointer',
           transition: 'all 0.2s ease',
-          opacity: disabled ? 0.5 : 1
+          opacity: disabled ? 0.5 : 1,
         }}
       >
         <div
@@ -67,19 +69,21 @@ export function ToggleSwitch({
             top: '3px',
             left: `${knobLeft}px`,
             transition: 'left 0.2s ease',
-            boxShadow: '0 1px 3px rgba(0, 0, 0, 0.3)'
+            boxShadow: '0 1px 3px rgba(0, 0, 0, 0.3)',
           }}
         />
       </div>
-      <span style={{ 
-        fontSize: '0.875rem', 
-        fontWeight: 400,
-        color: isRight ? activeColor : inactiveColor,
-        userSelect: 'none',
-        letterSpacing: 0
-      }}>
+      <span
+        style={{
+          fontSize: '0.875rem',
+          fontWeight: 400,
+          color: isRight ? activeColor : inactiveColor,
+          userSelect: 'none',
+          letterSpacing: 0,
+        }}
+      >
         {rightLabel}
       </span>
     </div>
   );
-} 
+}

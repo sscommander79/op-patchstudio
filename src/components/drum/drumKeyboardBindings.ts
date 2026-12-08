@@ -12,4 +12,3 @@ export const drumComputerKeyHint = {
   bankKeys,
   switchBanks: `Use ${bankKeys.lower} or ${bankKeys.upper} to switch pad banks`,
 } as const;
-

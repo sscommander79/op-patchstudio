@@ -20,7 +20,7 @@ function createMockAudioBuffer(length = 1000, sampleRate = 44100, channels = 1) 
     duration: length / sampleRate,
     getChannelData: (channel: number) => buffers[channel],
     copyFromChannel: () => {},
-    copyToChannel: () => {}
+    copyToChannel: () => {},
   } as AudioBuffer;
 }
 
@@ -46,10 +46,13 @@ describe('SMPL Chunk Functionality', () => {
       // Look for "smpl" chunk identifier
       let foundSmpl = false;
       for (let i = 0; i < uint8Array.length - 4; i++) {
-        if (uint8Array[i] === 0x73 && // 's'
-            uint8Array[i + 1] === 0x6D && // 'm'
-            uint8Array[i + 2] === 0x70 && // 'p'
-            uint8Array[i + 3] === 0x6C) { // 'l'
+        if (
+          uint8Array[i] === 0x73 && // 's'
+          uint8Array[i + 1] === 0x6d && // 'm'
+          uint8Array[i + 2] === 0x70 && // 'p'
+          uint8Array[i + 3] === 0x6c
+        ) {
+          // 'l'
           foundSmpl = true;
           break;
         }
@@ -60,7 +63,7 @@ describe('SMPL Chunk Functionality', () => {
 
     it('should create WAV with SMPL chunk when root note provided', async () => {
       const result = await audioBufferToWav(mockBuffer, 16, {
-        rootNote: 60
+        rootNote: 60,
       });
 
       expect(result).toBeInstanceOf(Blob);
@@ -74,10 +77,13 @@ describe('SMPL Chunk Functionality', () => {
       // Look for "smpl" chunk identifier
       let foundSmpl = false;
       for (let i = 0; i < uint8Array.length - 4; i++) {
-        if (uint8Array[i] === 0x73 && // 's'
-            uint8Array[i + 1] === 0x6D && // 'm'
-            uint8Array[i + 2] === 0x70 && // 'p'
-            uint8Array[i + 3] === 0x6C) { // 'l'
+        if (
+          uint8Array[i] === 0x73 && // 's'
+          uint8Array[i + 1] === 0x6d && // 'm'
+          uint8Array[i + 2] === 0x70 && // 'p'
+          uint8Array[i + 3] === 0x6c
+        ) {
+          // 'l'
           foundSmpl = true;
           break;
         }
@@ -89,7 +95,7 @@ describe('SMPL Chunk Functionality', () => {
     it('should create WAV with SMPL chunk when loop points provided', async () => {
       const result = await audioBufferToWav(mockBuffer, 16, {
         loopStart: 100,
-        loopEnd: 900
+        loopEnd: 900,
       });
 
       expect(result).toBeInstanceOf(Blob);
@@ -103,10 +109,13 @@ describe('SMPL Chunk Functionality', () => {
       // Look for "smpl" chunk identifier
       let foundSmpl = false;
       for (let i = 0; i < uint8Array.length - 4; i++) {
-        if (uint8Array[i] === 0x73 && // 's'
-            uint8Array[i + 1] === 0x6D && // 'm'
-            uint8Array[i + 2] === 0x70 && // 'p'
-            uint8Array[i + 3] === 0x6C) { // 'l'
+        if (
+          uint8Array[i] === 0x73 && // 's'
+          uint8Array[i + 1] === 0x6d && // 'm'
+          uint8Array[i + 2] === 0x70 && // 'p'
+          uint8Array[i + 3] === 0x6c
+        ) {
+          // 'l'
           foundSmpl = true;
           break;
         }
@@ -119,7 +128,7 @@ describe('SMPL Chunk Functionality', () => {
       const result = await audioBufferToWav(mockBuffer, 16, {
         rootNote: 72, // C4
         loopStart: 200,
-        loopEnd: 800
+        loopEnd: 800,
       });
 
       expect(result).toBeInstanceOf(Blob);
@@ -134,10 +143,13 @@ describe('SMPL Chunk Functionality', () => {
       // Find SMPL chunk
       let smplOffset = -1;
       for (let i = 0; i < uint8Array.length - 4; i++) {
-        if (uint8Array[i] === 0x73 && // 's'
-            uint8Array[i + 1] === 0x6D && // 'm'
-            uint8Array[i + 2] === 0x70 && // 'p'
-            uint8Array[i + 3] === 0x6C) { // 'l'
+        if (
+          uint8Array[i] === 0x73 && // 's'
+          uint8Array[i + 1] === 0x6d && // 'm'
+          uint8Array[i + 2] === 0x70 && // 'p'
+          uint8Array[i + 3] === 0x6c
+        ) {
+          // 'l'
           smplOffset = i;
           break;
         }
@@ -169,13 +181,13 @@ describe('SMPL Chunk Functionality', () => {
       const result16 = await audioBufferToWav(mockBuffer, 16, {
         rootNote: 60,
         loopStart: 100,
-        loopEnd: 900
+        loopEnd: 900,
       });
 
       const result24 = await audioBufferToWav(mockBuffer, 24, {
         rootNote: 60,
         loopStart: 100,
-        loopEnd: 900
+        loopEnd: 900,
       });
 
       expect(result16).toBeInstanceOf(Blob);
@@ -193,7 +205,7 @@ describe('SMPL Chunk Functionality', () => {
       const result = await audioBufferToWav(stereoBuffer, 16, {
         rootNote: 60,
         loopStart: 100,
-        loopEnd: 900
+        loopEnd: 900,
       });
 
       expect(result).toBeInstanceOf(Blob);
@@ -202,7 +214,7 @@ describe('SMPL Chunk Functionality', () => {
 
     it('should use default values when metadata is partially provided', async () => {
       const result = await audioBufferToWav(mockBuffer, 16, {
-        rootNote: 60
+        rootNote: 60,
         // loopStart and loopEnd not provided
       });
 
@@ -218,10 +230,13 @@ describe('SMPL Chunk Functionality', () => {
       // Find SMPL chunk
       let smplOffset = -1;
       for (let i = 0; i < uint8Array.length - 4; i++) {
-        if (uint8Array[i] === 0x73 && // 's'
-            uint8Array[i + 1] === 0x6D && // 'm'
-            uint8Array[i + 2] === 0x70 && // 'p'
-            uint8Array[i + 3] === 0x6C) { // 'l'
+        if (
+          uint8Array[i] === 0x73 && // 's'
+          uint8Array[i + 1] === 0x6d && // 'm'
+          uint8Array[i + 2] === 0x70 && // 'p'
+          uint8Array[i + 3] === 0x6c
+        ) {
+          // 'l'
           smplOffset = i;
           break;
         }
@@ -245,7 +260,7 @@ describe('SMPL Chunk Functionality', () => {
       const result = await audioBufferToWav(mockBuffer, 16, {
         rootNote: 60,
         loopStart: 100,
-        loopEnd: 900
+        loopEnd: 900,
       });
 
       const arrayBuffer = await result.arrayBuffer();
@@ -256,10 +271,13 @@ describe('SMPL Chunk Functionality', () => {
       // Find SMPL chunk
       let smplOffset = -1;
       for (let i = 0; i < uint8Array.length - 4; i++) {
-        if (uint8Array[i] === 0x73 && // 's'
-            uint8Array[i + 1] === 0x6D && // 'm'
-            uint8Array[i + 2] === 0x70 && // 'p'
-            uint8Array[i + 3] === 0x6C) { // 'l'
+        if (
+          uint8Array[i] === 0x73 && // 's'
+          uint8Array[i + 1] === 0x6d && // 'm'
+          uint8Array[i + 2] === 0x70 && // 'p'
+          uint8Array[i + 3] === 0x6c
+        ) {
+          // 'l'
           smplOffset = i;
           break;
         }
@@ -274,7 +292,7 @@ describe('SMPL Chunk Functionality', () => {
 
     it('should have correct sample period calculation', async () => {
       const result = await audioBufferToWav(mockBuffer, 16, {
-        rootNote: 60
+        rootNote: 60,
       });
 
       const arrayBuffer = await result.arrayBuffer();
@@ -285,10 +303,13 @@ describe('SMPL Chunk Functionality', () => {
       // Find SMPL chunk
       let smplOffset = -1;
       for (let i = 0; i < uint8Array.length - 4; i++) {
-        if (uint8Array[i] === 0x73 && // 's'
-            uint8Array[i + 1] === 0x6D && // 'm'
-            uint8Array[i + 2] === 0x70 && // 'p'
-            uint8Array[i + 3] === 0x6C) { // 'l'
+        if (
+          uint8Array[i] === 0x73 && // 's'
+          uint8Array[i + 1] === 0x6d && // 'm'
+          uint8Array[i + 2] === 0x70 && // 'p'
+          uint8Array[i + 3] === 0x6c
+        ) {
+          // 'l'
           smplOffset = i;
           break;
         }

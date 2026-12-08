@@ -52,8 +52,16 @@ const SETUP_KEYS = [
   'updatedAt',
 ] as const;
 const V2_SETUP_KEYS = [
-  'schemaVersion', 'profileId', 'id', 'name', 'deviceName', 'outputHint',
-  'channel', 'slots', 'createdAt', 'updatedAt',
+  'schemaVersion',
+  'profileId',
+  'id',
+  'name',
+  'deviceName',
+  'outputHint',
+  'channel',
+  'slots',
+  'createdAt',
+  'updatedAt',
 ] as const;
 const REQUIRED_SETUP_KEYS = SETUP_KEYS.filter((key) => key !== 'outputHint');
 const REQUIRED_V2_SETUP_KEYS = V2_SETUP_KEYS.filter((key) => key !== 'outputHint');
@@ -82,16 +90,14 @@ const assertExactKeys = (
     const details = [
       missing.length > 0 ? `missing ${missing.join(', ')}` : '',
       unknown.length > 0 ? `unknown ${unknown.join(', ')}` : '',
-    ].filter(Boolean).join('; ');
+    ]
+      .filter(Boolean)
+      .join('; ');
     throw new Error(`${label} has an invalid shape${details ? `: ${details}` : ''}.`);
   }
 };
 
-const readBoundedText = (
-  value: unknown,
-  label: string,
-  maximumLength: number,
-): string => {
+const readBoundedText = (value: unknown, label: string, maximumLength: number): string => {
   if (typeof value !== 'string' || value.trim().length === 0 || value.length > maximumLength) {
     throw new Error(`${label} must be a nonblank string of at most ${maximumLength} characters.`);
   }
@@ -104,10 +110,23 @@ const isLeapYear = (year: number): boolean =>
 const readIsoTimestamp = (value: unknown, label: string): string => {
   if (typeof value !== 'string') throw new Error(`${label} must be an ISO timestamp.`);
 
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-](\d{2}):(\d{2}))$/.exec(value);
+  const match =
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-](\d{2}):(\d{2}))$/.exec(
+      value,
+    );
   if (!match) throw new Error(`${label} must be an ISO timestamp.`);
 
-  const [, yearText, monthText, dayText, hourText, minuteText, secondText, offsetHourText, offsetMinuteText] = match;
+  const [
+    ,
+    yearText,
+    monthText,
+    dayText,
+    hourText,
+    minuteText,
+    secondText,
+    offsetHourText,
+    offsetMinuteText,
+  ] = match;
   const year = Number(yearText);
   const month = Number(monthText);
   const day = Number(dayText);
@@ -119,10 +138,15 @@ const readIsoTimestamp = (value: unknown, label: string): string => {
   const offsetMinute = offsetMinuteText === undefined ? 0 : Number(offsetMinuteText);
 
   if (
-    month < 1 || month > 12
-    || day < 1 || day > monthLengths[month - 1]
-    || hour > 23 || minute > 59 || second > 59
-    || offsetHour > 23 || offsetMinute > 59
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > monthLengths[month - 1] ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59 ||
+    offsetHour > 23 ||
+    offsetMinute > 59
   ) {
     throw new Error(`${label} must be a valid ISO timestamp.`);
   }
@@ -135,10 +159,16 @@ const readOutputHint = (value: unknown): DeviceSetup['outputHint'] => {
   assertExactKeys(value, [], OUTPUT_HINT_KEYS, 'outputHint');
 
   const outputHint: NonNullable<DeviceSetup['outputHint']> = {};
-  if (owns(value, 'id')) outputHint.id = readBoundedText(value.id, 'outputHint.id', MAX_OUTPUT_ID_LENGTH);
-  if (owns(value, 'name')) outputHint.name = readBoundedText(value.name, 'outputHint.name', MAX_NAME_LENGTH);
+  if (owns(value, 'id'))
+    outputHint.id = readBoundedText(value.id, 'outputHint.id', MAX_OUTPUT_ID_LENGTH);
+  if (owns(value, 'name'))
+    outputHint.name = readBoundedText(value.name, 'outputHint.name', MAX_NAME_LENGTH);
   if (owns(value, 'manufacturer')) {
-    outputHint.manufacturer = readBoundedText(value.manufacturer, 'outputHint.manufacturer', MAX_NAME_LENGTH);
+    outputHint.manufacturer = readBoundedText(
+      value.manufacturer,
+      'outputHint.manufacturer',
+      MAX_NAME_LENGTH,
+    );
   }
   return outputHint;
 };
@@ -175,8 +205,13 @@ const validateLegacyDeviceSetup = (value: unknown): DeviceSetup => {
 
   if (value.schemaVersion !== 1) throw new Error('Unsupported device setup schemaVersion.');
   if (value.profileId !== NINA_PROFILE.id) throw new Error('Unsupported device setup profileId.');
-  if (value.profileVersion !== NINA_PROFILE.version) throw new Error('Unsupported device setup profileVersion.');
-  if (!Number.isInteger(value.channel) || (value.channel as number) < 1 || (value.channel as number) > 16) {
+  if (value.profileVersion !== NINA_PROFILE.version)
+    throw new Error('Unsupported device setup profileVersion.');
+  if (
+    !Number.isInteger(value.channel) ||
+    (value.channel as number) < 1 ||
+    (value.channel as number) > 16
+  ) {
     throw new Error('Device setup channel must be a whole number from 1 to 16.');
   }
 
@@ -201,7 +236,11 @@ const validateV2DeviceSetup = (value: JsonRecord): CustomDeviceSetup => {
   if (value.profileId !== CUSTOM_CC_PROFILE_ID && value.profileId !== NINA_PROFILE.id) {
     throw new Error('Unsupported device setup profileId.');
   }
-  if (!Number.isInteger(value.channel) || (value.channel as number) < 1 || (value.channel as number) > 16) {
+  if (
+    !Number.isInteger(value.channel) ||
+    (value.channel as number) < 1 ||
+    (value.channel as number) > 16
+  ) {
     throw new Error('Device setup channel must be a whole number from 1 to 16.');
   }
   const setup: CustomDeviceSetup = {
@@ -221,7 +260,9 @@ const validateV2DeviceSetup = (value: JsonRecord): CustomDeviceSetup => {
 
 const validateDeviceSetup = (value: unknown): StoredDeviceSetup => {
   if (!isRecord(value)) throw new Error('Device setup must be an object.');
-  return value.schemaVersion === 2 ? validateV2DeviceSetup(value) : validateLegacyDeviceSetup(value);
+  return value.schemaVersion === 2
+    ? validateV2DeviceSetup(value)
+    : validateLegacyDeviceSetup(value);
 };
 
 export const parseDeviceSetup = (json: string): StoredDeviceSetup => {

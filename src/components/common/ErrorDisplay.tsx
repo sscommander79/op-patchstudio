@@ -16,13 +16,16 @@ export function ErrorDisplay({ message, style }: ErrorDisplayProps) {
     marginBottom: '1rem',
     color: 'var(--color-text-secondary)',
     fontSize: '0.9rem',
-    ...style
+    ...style,
   };
 
   return (
     <div style={defaultStyle}>
-              <i className="fas fa-exclamation-triangle" style={{ marginRight: '0.5rem', color: 'var(--color-text-secondary)' }}></i>
+      <i
+        className="fas fa-exclamation-triangle"
+        style={{ marginRight: '0.5rem', color: 'var(--color-text-secondary)' }}
+      ></i>
       {message}
     </div>
   );
-} 
+}

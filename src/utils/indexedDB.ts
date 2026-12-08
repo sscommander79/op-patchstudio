@@ -3,33 +3,56 @@ import type { AppState, DrumSample, MultisampleFile } from '../context/AppContex
 // Store bytes rather than Blob/File objects: some WebKit runtimes abort Blob writes.
 // Public reads still return Blobs/Files; existing native Blob records remain readable.
 const binaryBytes = new WeakMap<Blob, Promise<ArrayBuffer>>();
-type BinaryRecord = { __opPatchBinary: 1; bytes: ArrayBuffer; mime: string; name?: string; lastModified?: number };
+type BinaryRecord = {
+  __opPatchBinary: 1;
+  bytes: ArrayBuffer;
+  mime: string;
+  name?: string;
+  lastModified?: number;
+};
 function isBinaryRecord(value: unknown): value is BinaryRecord {
   return value !== null && typeof value === 'object' && '__opPatchBinary' in value;
 }
 async function prepareDatabaseValue(value: unknown): Promise<unknown> {
   if (value instanceof Blob) {
     let bytes = binaryBytes.get(value);
-    if (!bytes) { bytes = value.arrayBuffer(); binaryBytes.set(value,bytes); }
-    const record: BinaryRecord = {__opPatchBinary:1,bytes:await bytes,mime:value.type};
-    if (value instanceof File) { record.name=value.name; record.lastModified=value.lastModified; }
+    if (!bytes) {
+      bytes = value.arrayBuffer();
+      binaryBytes.set(value, bytes);
+    }
+    const record: BinaryRecord = { __opPatchBinary: 1, bytes: await bytes, mime: value.type };
+    if (value instanceof File) {
+      record.name = value.name;
+      record.lastModified = value.lastModified;
+    }
     return record;
   }
   if (Array.isArray(value)) return Promise.all(value.map(prepareDatabaseValue));
   if (value && Object.prototype.toString.call(value) === '[object Object]') {
-    return Object.fromEntries(await Promise.all(Object.entries(value).map(async ([key,item]) => [key,await prepareDatabaseValue(item)])));
+    return Object.fromEntries(
+      await Promise.all(
+        Object.entries(value).map(async ([key, item]) => [key, await prepareDatabaseValue(item)]),
+      ),
+    );
   }
   return value;
 }
 function restoreDatabaseValue(value: unknown): unknown {
-  if (isBinaryRecord(value) && value.__opPatchBinary === 1 && Object.prototype.toString.call(value.bytes) === '[object ArrayBuffer]' && typeof value.mime === 'string') {
+  if (
+    isBinaryRecord(value) &&
+    value.__opPatchBinary === 1 &&
+    Object.prototype.toString.call(value.bytes) === '[object ArrayBuffer]' &&
+    typeof value.mime === 'string'
+  ) {
     return typeof value.name === 'string'
-      ? new File([value.bytes],value.name,{type:value.mime,lastModified:value.lastModified})
-      : new Blob([value.bytes],{type:value.mime});
+      ? new File([value.bytes], value.name, { type: value.mime, lastModified: value.lastModified })
+      : new Blob([value.bytes], { type: value.mime });
   }
   if (Array.isArray(value)) return value.map(restoreDatabaseValue);
   if (value && Object.prototype.toString.call(value) === '[object Object]') {
-    return Object.fromEntries(Object.entries(value).map(([key,item]) => [key,restoreDatabaseValue(item)]));
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, restoreDatabaseValue(item)]),
+    );
   }
   return value;
 }
@@ -44,7 +67,7 @@ export const STORES = {
   SAMPLES: 'samples',
   PRESETS: 'presets', // Future use
   PRESET_SUMMARIES: 'presetSummaries',
-  METADATA: 'metadata' // Future use
+  METADATA: 'metadata', // Future use
 } as const;
 
 // Database schema interfaces
@@ -100,7 +123,9 @@ export interface SessionData {
 
 export class SessionRevisionConflictError extends Error {
   constructor() {
-    super('Saved recovery changed in another tab. Your edits are still open; back them up, then reload or restore before saving again.');
+    super(
+      'Saved recovery changed in another tab. Your edits are still open; back them up, then reload or restore before saving again.',
+    );
     this.name = 'SessionRevisionConflictError';
   }
 }
@@ -153,12 +178,31 @@ export interface PresetSummary {
 }
 
 function summarizePreset(preset: PresetData): PresetSummary {
-  const data = preset.data as {drumSamples?:unknown[];multisampleFiles?:unknown[]};
+  const data = preset.data as { drumSamples?: unknown[]; multisampleFiles?: unknown[] };
   const samples = preset.type === 'drum' ? data?.drumSamples : data?.multisampleFiles;
-  const sampleCount = typeof preset.sampleCount === 'number' ? preset.sampleCount : Array.isArray(samples) ? samples.length : 0;
-  const hasPreview=Array.isArray(samples)&&samples.some(sample=>sample!==null&&typeof sample==='object'&&'audioBlob' in sample);
-  return {id:preset.id,name:preset.name,type:preset.type,createdAt:preset.createdAt,updatedAt:preset.updatedAt,
-    isFavorite:!!preset.isFavorite,tags:preset.tags,description:preset.description,sampleCount,hasPreview};
+  const sampleCount =
+    typeof preset.sampleCount === 'number'
+      ? preset.sampleCount
+      : Array.isArray(samples)
+        ? samples.length
+        : 0;
+  const hasPreview =
+    Array.isArray(samples) &&
+    samples.some(
+      (sample) => sample !== null && typeof sample === 'object' && 'audioBlob' in sample,
+    );
+  return {
+    id: preset.id,
+    name: preset.name,
+    type: preset.type,
+    createdAt: preset.createdAt,
+    updatedAt: preset.updatedAt,
+    isFavorite: !!preset.isFavorite,
+    tags: preset.tags,
+    description: preset.description,
+    sampleCount,
+    hasPreview,
+  };
 }
 
 export interface LibraryCollection {
@@ -209,21 +253,31 @@ class IndexedDBManager {
       };
 
       request.onsuccess = () => {
-        if (blocked) { request.result.close(); return; }
-        const opened=request.result;
+        if (blocked) {
+          request.result.close();
+          return;
+        }
+        const opened = request.result;
         this.db = opened;
-        opened.onversionchange = () => { opened.close(); if(this.db===opened)this.db = null; };
+        opened.onversionchange = () => {
+          opened.close();
+          if (this.db === opened) this.db = null;
+        };
         resolve();
       };
 
       request.onblocked = () => {
         blocked = true;
-        reject(new Error('Library database upgrade is blocked by another open tab. Close other OP PatchStudio tabs and reload.'));
+        reject(
+          new Error(
+            'Library database upgrade is blocked by another open tab. Close other OP PatchStudio tabs and reload.',
+          ),
+        );
       };
 
       request.onupgradeneeded = (event: IDBVersionChangeEvent) => {
         const db = (event.target as IDBOpenDBRequest).result;
-        
+
         // Create sessions store
         if (!db.objectStoreNames.contains(STORES.SESSIONS)) {
           const sessionsStore = db.createObjectStore(STORES.SESSIONS, { keyPath: 'id' });
@@ -249,11 +303,13 @@ class IndexedDBManager {
         }
 
         if (!db.objectStoreNames.contains(STORES.PRESET_SUMMARIES)) {
-          const summaries = db.createObjectStore(STORES.PRESET_SUMMARIES, {keyPath:'id'});
-          summaries.createIndex('type','type',{unique:false});
-          summaries.createIndex('updatedAt','updatedAt',{unique:false});
+          const summaries = db.createObjectStore(STORES.PRESET_SUMMARIES, { keyPath: 'id' });
+          summaries.createIndex('type', 'type', { unique: false });
+          summaries.createIndex('updatedAt', 'updatedAt', { unique: false });
           if (db.objectStoreNames.contains(STORES.PRESETS)) {
-            const cursor = (event.target as IDBOpenDBRequest).transaction!.objectStore(STORES.PRESETS).openCursor();
+            const cursor = (event.target as IDBOpenDBRequest)
+              .transaction!.objectStore(STORES.PRESETS)
+              .openCursor();
             cursor.onsuccess = () => {
               const row = cursor.result;
               if (!row) return;
@@ -267,8 +323,6 @@ class IndexedDBManager {
         if (!db.objectStoreNames.contains(STORES.METADATA)) {
           db.createObjectStore(STORES.METADATA, { keyPath: 'key' });
         }
-
-
       };
     });
   }
@@ -276,14 +330,16 @@ class IndexedDBManager {
   // Ensure database is initialized
   private async ensureInit(): Promise<void> {
     if (!this.db) {
-      this.initializing ??= this.init().finally(() => { this.initializing = null; });
+      this.initializing ??= this.init().finally(() => {
+        this.initializing = null;
+      });
       await this.initializing;
     }
   }
 
   // Generic CRUD operations
   async add<T>(storeName: string, data: T): Promise<void> {
-    if (storeName === STORES.PRESETS) return this.writePreset(data as PresetData,'add');
+    if (storeName === STORES.PRESETS) return this.writePreset(data as PresetData, 'add');
     const prepared = await prepareDatabaseValue(data);
     await this.ensureInit();
     return new Promise((resolve, reject) => {
@@ -292,7 +348,8 @@ class IndexedDBManager {
       const request = store.add(prepared);
 
       transaction.oncomplete = () => resolve();
-      transaction.onabort = transaction.onerror = () => reject(transaction.error ?? request.error ?? new Error('Database transaction aborted'));
+      transaction.onabort = transaction.onerror = () =>
+        reject(transaction.error ?? request.error ?? new Error('Database transaction aborted'));
     });
   }
 
@@ -309,7 +366,7 @@ class IndexedDBManager {
   }
 
   async update<T>(storeName: string, data: T): Promise<void> {
-    if (storeName === STORES.PRESETS) return this.writePreset(data as PresetData,'put');
+    if (storeName === STORES.PRESETS) return this.writePreset(data as PresetData, 'put');
     const prepared = await prepareDatabaseValue(data);
     await this.ensureInit();
     return new Promise((resolve, reject) => {
@@ -318,7 +375,8 @@ class IndexedDBManager {
       const request = store.put(prepared);
 
       transaction.oncomplete = () => resolve();
-      transaction.onabort = transaction.onerror = () => reject(transaction.error ?? request.error ?? new Error('Database transaction aborted'));
+      transaction.onabort = transaction.onerror = () =>
+        reject(transaction.error ?? request.error ?? new Error('Database transaction aborted'));
     });
   }
 
@@ -331,7 +389,8 @@ class IndexedDBManager {
       const request = store.delete(id);
 
       transaction.oncomplete = () => resolve();
-      transaction.onabort = transaction.onerror = () => reject(transaction.error ?? request.error ?? new Error('Database transaction aborted'));
+      transaction.onabort = transaction.onerror = () =>
+        reject(transaction.error ?? request.error ?? new Error('Database transaction aborted'));
     });
   }
 
@@ -347,7 +406,11 @@ class IndexedDBManager {
     });
   }
 
-  async getByIndex<T>(storeName: string, indexName: string, value: IDBValidKey | IDBKeyRange): Promise<T[]> {
+  async getByIndex<T>(
+    storeName: string,
+    indexName: string,
+    value: IDBValidKey | IDBKeyRange,
+  ): Promise<T[]> {
     await this.ensureInit();
     return new Promise((resolve, reject) => {
       const transaction = this.db!.transaction([storeName], 'readonly');
@@ -361,22 +424,44 @@ class IndexedDBManager {
   }
 
   /** Commit metadata and its complete sample set together. Prepare all blobs before calling. */
-  async replaceSessionWithSamples(session: SessionData, samples: SampleData[], expectedRevision?: string | null): Promise<void> {
-    const [preparedSession,preparedSamples] = await Promise.all([prepareDatabaseValue(session),prepareDatabaseValue(samples)]);
-    await this.mutateSessionSamples(session.id, preparedSession as SessionData, preparedSamples as SampleData[], expectedRevision);
+  async replaceSessionWithSamples(
+    session: SessionData,
+    samples: SampleData[],
+    expectedRevision?: string | null,
+  ): Promise<void> {
+    const [preparedSession, preparedSamples] = await Promise.all([
+      prepareDatabaseValue(session),
+      prepareDatabaseValue(samples),
+    ]);
+    await this.mutateSessionSamples(
+      session.id,
+      preparedSession as SessionData,
+      preparedSamples as SampleData[],
+      expectedRevision,
+    );
   }
 
   async deleteSessionWithSamples(id: string, expectedRevision?: string | null): Promise<void> {
     await this.mutateSessionSamples(id, null, [], expectedRevision);
   }
 
-  private async mutateSessionSamples(id: string, session: SessionData | null, samples: SampleData[], expectedRevision?: string | null): Promise<void> {
+  private async mutateSessionSamples(
+    id: string,
+    session: SessionData | null,
+    samples: SampleData[],
+    expectedRevision?: string | null,
+  ): Promise<void> {
     await this.ensureInit();
     return new Promise((resolve, reject) => {
       const tx = this.db!.transaction([STORES.SESSIONS, STORES.SAMPLES], 'readwrite');
       tx.oncomplete = () => resolve();
       let conflict = false;
-      tx.onabort = tx.onerror = () => reject(conflict ? new SessionRevisionConflictError() : tx.error ?? new Error('Session transaction aborted'));
+      tx.onabort = tx.onerror = () =>
+        reject(
+          conflict
+            ? new SessionRevisionConflictError()
+            : (tx.error ?? new Error('Session transaction aborted')),
+        );
       const sessions = tx.objectStore(STORES.SESSIONS);
       const audio = tx.objectStore(STORES.SAMPLES);
       const prior = sessions.get(id);
@@ -388,44 +473,71 @@ class IndexedDBManager {
             tx.abort();
             return;
           }
-          const keep = new Set(samples.map(s => s.id));
+          const keep = new Set(samples.map((s) => s.id));
           for (const ref of [...(old?.drumSamples ?? []), ...(old?.multisampleFiles ?? [])]) {
             if (!keep.has(ref.sampleId)) audio.delete(ref.sampleId);
           }
           for (const sample of samples) audio.put(sample);
-          if (session) sessions.put(session); else sessions.delete(id);
-        } catch (error) { tx.abort(); reject(error); }
-      };
-    });
-  }
-
-  /** Read a session and every referenced sample from one readonly snapshot. */
-  async getSessionWithSamples(id: string): Promise<{session: SessionData; samples: Map<string, SampleData>} | null> {
-    await this.ensureInit();
-    return new Promise((resolve, reject) => {
-      const tx = this.db!.transaction([STORES.SESSIONS, STORES.SAMPLES], 'readonly');
-      const sessionRequest = tx.objectStore(STORES.SESSIONS).get(id);
-      let result: {session: SessionData; samples: Map<string, SampleData>} | null = null;
-      tx.oncomplete = () => resolve(result ? {
-        session: restoreDatabaseValue(result.session) as SessionData,
-        samples: new Map([...result.samples].map(([key, value]) => [key, restoreDatabaseValue(value) as SampleData])),
-      } : null);
-      tx.onabort = tx.onerror = () => reject(tx.error ?? new Error('Session read transaction aborted'));
-      sessionRequest.onsuccess = () => {
-        const session = sessionRequest.result as SessionData | undefined;
-        if (!session) return;
-        const ids = [...new Set([...session.drumSamples, ...session.multisampleFiles].map(item => item.sampleId))];
-        const samples = new Map<string, SampleData>();
-        result = {session, samples};
-        for (const sampleId of ids) {
-          const request = tx.objectStore(STORES.SAMPLES).get(sampleId);
-          request.onsuccess = () => { if (request.result) samples.set(sampleId, request.result as SampleData); };
+          if (session) sessions.put(session);
+          else sessions.delete(id);
+        } catch (error) {
+          tx.abort();
+          reject(error);
         }
       };
     });
   }
 
-  async updateSessionWithRevision(id: string, expectedRevision: string | null, update: (session: SessionData) => SessionData): Promise<string | null> {
+  /** Read a session and every referenced sample from one readonly snapshot. */
+  async getSessionWithSamples(
+    id: string,
+  ): Promise<{ session: SessionData; samples: Map<string, SampleData> } | null> {
+    await this.ensureInit();
+    return new Promise((resolve, reject) => {
+      const tx = this.db!.transaction([STORES.SESSIONS, STORES.SAMPLES], 'readonly');
+      const sessionRequest = tx.objectStore(STORES.SESSIONS).get(id);
+      let result: { session: SessionData; samples: Map<string, SampleData> } | null = null;
+      tx.oncomplete = () =>
+        resolve(
+          result
+            ? {
+                session: restoreDatabaseValue(result.session) as SessionData,
+                samples: new Map(
+                  [...result.samples].map(([key, value]) => [
+                    key,
+                    restoreDatabaseValue(value) as SampleData,
+                  ]),
+                ),
+              }
+            : null,
+        );
+      tx.onabort = tx.onerror = () =>
+        reject(tx.error ?? new Error('Session read transaction aborted'));
+      sessionRequest.onsuccess = () => {
+        const session = sessionRequest.result as SessionData | undefined;
+        if (!session) return;
+        const ids = [
+          ...new Set(
+            [...session.drumSamples, ...session.multisampleFiles].map((item) => item.sampleId),
+          ),
+        ];
+        const samples = new Map<string, SampleData>();
+        result = { session, samples };
+        for (const sampleId of ids) {
+          const request = tx.objectStore(STORES.SAMPLES).get(sampleId);
+          request.onsuccess = () => {
+            if (request.result) samples.set(sampleId, request.result as SampleData);
+          };
+        }
+      };
+    });
+  }
+
+  async updateSessionWithRevision(
+    id: string,
+    expectedRevision: string | null,
+    update: (session: SessionData) => SessionData,
+  ): Promise<string | null> {
     await this.ensureInit();
     return new Promise((resolve, reject) => {
       const tx = this.db!.transaction([STORES.SESSIONS, STORES.SAMPLES], 'readwrite');
@@ -434,7 +546,8 @@ class IndexedDBManager {
       let committedRevision: string | null = null;
       let failure: Error | undefined;
       tx.oncomplete = () => resolve(committedRevision);
-      tx.onabort = tx.onerror = () => reject(failure ?? tx.error ?? new Error('Session transaction aborted'));
+      tx.onabort = tx.onerror = () =>
+        reject(failure ?? tx.error ?? new Error('Session transaction aborted'));
       const request = store.get(id);
       request.onsuccess = () => {
         const current = request.result as SessionData | undefined;
@@ -445,7 +558,7 @@ class IndexedDBManager {
           return;
         }
         committedRevision = nextRevision;
-        store.put({...update(current), revisionToken: nextRevision});
+        store.put({ ...update(current), revisionToken: nextRevision });
       };
     });
   }
@@ -490,19 +603,20 @@ class IndexedDBManager {
 
   // Preset-specific operations
   async savePreset(presetData: PresetData): Promise<void> {
-    await this.writePreset(presetData,'put');
+    await this.writePreset(presetData, 'put');
   }
 
-  private async writePreset(presetData: PresetData, mode: 'add'|'put'): Promise<void> {
-    const prepared = await prepareDatabaseValue(presetData) as PresetData;
+  private async writePreset(presetData: PresetData, mode: 'add' | 'put'): Promise<void> {
+    const prepared = (await prepareDatabaseValue(presetData)) as PresetData;
     const summary = summarizePreset(presetData);
     await this.ensureInit();
-    return new Promise((resolve,reject)=>{
-      const tx=this.db!.transaction([STORES.PRESETS,STORES.PRESET_SUMMARIES],'readwrite');
-      const request=tx.objectStore(STORES.PRESETS)[mode](prepared);
+    return new Promise((resolve, reject) => {
+      const tx = this.db!.transaction([STORES.PRESETS, STORES.PRESET_SUMMARIES], 'readwrite');
+      const request = tx.objectStore(STORES.PRESETS)[mode](prepared);
       tx.objectStore(STORES.PRESET_SUMMARIES)[mode](summary);
-      tx.oncomplete=()=>resolve();
-      tx.onabort=tx.onerror=()=>reject(tx.error??request.error??new Error('Preset transaction aborted'));
+      tx.oncomplete = () => resolve();
+      tx.onabort = tx.onerror = () =>
+        reject(tx.error ?? request.error ?? new Error('Preset transaction aborted'));
     });
   }
 
@@ -520,17 +634,35 @@ class IndexedDBManager {
 
   async getLibraryCollections(): Promise<LibraryCollection[]> {
     const rows = await this.getAll<LibraryCollection>(STORES.METADATA);
-    return rows.filter(row => row && typeof row.key === 'string' && row.key === collectionKey(row.id)
-      && typeof row.name === 'string' && Array.isArray(row.presetIds))
+    return rows
+      .filter(
+        (row) =>
+          row &&
+          typeof row.key === 'string' &&
+          row.key === collectionKey(row.id) &&
+          typeof row.name === 'string' &&
+          Array.isArray(row.presetIds),
+      )
       .sort((a, b) => a.createdAt - b.createdAt || a.name.localeCompare(b.name));
   }
 
-  async createLibraryCollection(name: string, id: string = crypto.randomUUID()): Promise<LibraryCollection> {
+  async createLibraryCollection(
+    name: string,
+    id: string = crypto.randomUUID(),
+  ): Promise<LibraryCollection> {
     const cleanName = name.trim();
-    if (!cleanName || cleanName.length > 80) throw new Error('Collection name must be 1 to 80 characters');
+    if (!cleanName || cleanName.length > 80)
+      throw new Error('Collection name must be 1 to 80 characters');
     if (!id || id.includes(':')) throw new Error('Invalid collection ID');
     const now = Date.now();
-    const collection = { key: collectionKey(id), id, name: cleanName, presetIds: [], createdAt: now, updatedAt: now };
+    const collection = {
+      key: collectionKey(id),
+      id,
+      name: cleanName,
+      presetIds: [],
+      createdAt: now,
+      updatedAt: now,
+    };
     await this.add(STORES.METADATA, collection);
     return collection;
   }
@@ -545,25 +677,43 @@ class IndexedDBManager {
       let updated: LibraryCollection | undefined;
       let failure: Error | undefined;
       tx.oncomplete = () => resolve(updated!);
-      tx.onabort = tx.onerror = () => reject(failure ?? tx.error ?? new Error('Collection update failed'));
+      tx.onabort = tx.onerror = () =>
+        reject(failure ?? tx.error ?? new Error('Collection update failed'));
       const request = collectionStore.get(collectionKey(id));
       request.onsuccess = () => {
         const current = request.result as LibraryCollection | undefined;
-        if (!current) { failure = new Error('Collection no longer exists'); tx.abort(); return; }
+        if (!current) {
+          failure = new Error('Collection no longer exists');
+          tx.abort();
+          return;
+        }
         const members = [...current.presetIds];
         if (change.type === 'rename') {
           const name = change.name.trim();
-          if (!name || name.length > 80) { failure = new Error('Collection name must be 1 to 80 characters'); tx.abort(); return; }
+          if (!name || name.length > 80) {
+            failure = new Error('Collection name must be 1 to 80 characters');
+            tx.abort();
+            return;
+          }
           updated = { ...current, name, updatedAt: Date.now() };
           collectionStore.put(updated);
         } else if (change.type === 'add') {
-          const toAdd = [...new Set(change.presetIds.filter(Boolean))].filter(presetId => !members.includes(presetId));
-          if (!toAdd.length) { updated = current; return; }
+          const toAdd = [...new Set(change.presetIds.filter(Boolean))].filter(
+            (presetId) => !members.includes(presetId),
+          );
+          if (!toAdd.length) {
+            updated = current;
+            return;
+          }
           let remaining = toAdd.length;
           for (const presetId of toAdd) {
             const presetRequest = presetStore.get(presetId);
             presetRequest.onsuccess = () => {
-              if (!presetRequest.result) { failure = new Error('Selected preset no longer exists'); tx.abort(); return; }
+              if (!presetRequest.result) {
+                failure = new Error('Selected preset no longer exists');
+                tx.abort();
+                return;
+              }
               if (--remaining === 0) {
                 updated = { ...current, presetIds: [...members, ...toAdd], updatedAt: Date.now() };
                 collectionStore.put(updated);
@@ -572,11 +722,18 @@ class IndexedDBManager {
           }
         } else {
           const index = members.indexOf(change.presetId);
-          if (index < 0) { failure = new Error('Preset is no longer in this collection'); tx.abort(); return; }
+          if (index < 0) {
+            failure = new Error('Preset is no longer in this collection');
+            tx.abort();
+            return;
+          }
           if (change.type === 'remove') members.splice(index, 1);
           else {
             const next = index + change.direction;
-            if (next < 0 || next >= members.length) { updated = current; return; }
+            if (next < 0 || next >= members.length) {
+              updated = current;
+              return;
+            }
             [members[index], members[next]] = [members[next], members[index]];
           }
           updated = { ...current, presetIds: members, updatedAt: Date.now() };
@@ -593,36 +750,60 @@ class IndexedDBManager {
       const store = tx.objectStore(STORES.METADATA);
       let missing = false;
       tx.oncomplete = () => resolve();
-      tx.onabort = tx.onerror = () => reject(missing ? new Error('Collection no longer exists') : tx.error ?? new Error('Collection delete failed'));
+      tx.onabort = tx.onerror = () =>
+        reject(
+          missing
+            ? new Error('Collection no longer exists')
+            : (tx.error ?? new Error('Collection delete failed')),
+        );
       const request = store.get(collectionKey(id));
       request.onsuccess = () => {
-        if (!request.result) { missing = true; tx.abort(); return; }
+        if (!request.result) {
+          missing = true;
+          tx.abort();
+          return;
+        }
         store.delete(collectionKey(id));
       };
     });
   }
 
   /** Merge metadata with the latest row inside one transaction; never recreate a deleted preset. */
-  async updatePresetMetadata(id:string, patch:PresetMetadataPatch):Promise<PresetSummary> {
+  async updatePresetMetadata(id: string, patch: PresetMetadataPatch): Promise<PresetSummary> {
     await this.ensureInit();
-    return new Promise((resolve,reject)=>{
-      const transaction=this.db!.transaction([STORES.PRESETS,STORES.PRESET_SUMMARIES],'readwrite');
-      const store=transaction.objectStore(STORES.PRESETS);
+    return new Promise((resolve, reject) => {
+      const transaction = this.db!.transaction(
+        [STORES.PRESETS, STORES.PRESET_SUMMARIES],
+        'readwrite',
+      );
+      const store = transaction.objectStore(STORES.PRESETS);
       let updated: PresetData | undefined;
       let summary: PresetSummary | undefined;
-      let missing=false;
-      transaction.oncomplete=()=>resolve(summary!);
-      transaction.onabort=transaction.onerror=()=>reject(missing?new Error('Preset no longer exists'):transaction.error??new Error('Preset metadata transaction aborted'));
-      const request=store.get(id);
-      request.onsuccess=()=>{
-        const current=request.result as PresetData|undefined;
-        if(!current){missing=true;transaction.abort();return;}
-        updated={...current,updatedAt:Date.now(),
-          ...(patch.toggleFavorite?{isFavorite:!current.isFavorite}:{}),
-          ...(patch.tags!==undefined?{tags:patch.tags}:{}),
-          ...(patch.description!==undefined?{description:patch.description}:{})};
+      let missing = false;
+      transaction.oncomplete = () => resolve(summary!);
+      transaction.onabort = transaction.onerror = () =>
+        reject(
+          missing
+            ? new Error('Preset no longer exists')
+            : (transaction.error ?? new Error('Preset metadata transaction aborted')),
+        );
+      const request = store.get(id);
+      request.onsuccess = () => {
+        const current = request.result as PresetData | undefined;
+        if (!current) {
+          missing = true;
+          transaction.abort();
+          return;
+        }
+        updated = {
+          ...current,
+          updatedAt: Date.now(),
+          ...(patch.toggleFavorite ? { isFavorite: !current.isFavorite } : {}),
+          ...(patch.tags !== undefined ? { tags: patch.tags } : {}),
+          ...(patch.description !== undefined ? { description: patch.description } : {}),
+        };
         store.put(updated);
-        summary=summarizePreset(updated);
+        summary = summarizePreset(updated);
         transaction.objectStore(STORES.PRESET_SUMMARIES).put(summary);
       };
     });
@@ -639,20 +820,35 @@ class IndexedDBManager {
 
   async deletePresetsFromLibrary(ids: string[]): Promise<void> {
     await this.ensureInit();
-    const unique=[...new Set(ids.filter(Boolean))];
-    if(!unique.length)return;
+    const unique = [...new Set(ids.filter(Boolean))];
+    if (!unique.length) return;
     return new Promise((resolve, reject) => {
-      const tx = this.db!.transaction([STORES.PRESETS, STORES.PRESET_SUMMARIES, STORES.METADATA], 'readwrite');
+      const tx = this.db!.transaction(
+        [STORES.PRESETS, STORES.PRESET_SUMMARIES, STORES.METADATA],
+        'readwrite',
+      );
       const metadata = tx.objectStore(STORES.METADATA);
       tx.oncomplete = () => resolve();
       tx.onabort = tx.onerror = () => reject(tx.error ?? new Error('Preset deletion failed'));
       const request = metadata.getAll();
       request.onsuccess = () => {
         for (const row of request.result as LibraryCollection[]) {
-          if (row?.key !== collectionKey(row.id) || !Array.isArray(row.presetIds) || !row.presetIds.some(member=>unique.includes(member))) continue;
-          metadata.put({ ...row, presetIds: row.presetIds.filter(member => !unique.includes(member)), updatedAt: Date.now() });
+          if (
+            row?.key !== collectionKey(row.id) ||
+            !Array.isArray(row.presetIds) ||
+            !row.presetIds.some((member) => unique.includes(member))
+          )
+            continue;
+          metadata.put({
+            ...row,
+            presetIds: row.presetIds.filter((member) => !unique.includes(member)),
+            updatedAt: Date.now(),
+          });
         }
-        for(const id of unique){tx.objectStore(STORES.PRESETS).delete(id);tx.objectStore(STORES.PRESET_SUMMARIES).delete(id);}
+        for (const id of unique) {
+          tx.objectStore(STORES.PRESETS).delete(id);
+          tx.objectStore(STORES.PRESET_SUMMARIES).delete(id);
+        }
       };
     });
   }
@@ -665,14 +861,15 @@ class IndexedDBManager {
   async clearAll(): Promise<void> {
     await this.ensureInit();
     const stores = Object.values(STORES);
-    
+
     for (const storeName of stores) {
       const transaction = this.db!.transaction([storeName], 'readwrite');
       const store = transaction.objectStore(storeName);
       await new Promise<void>((resolve, reject) => {
         const request = store.clear();
         transaction.oncomplete = () => resolve();
-        transaction.onabort = transaction.onerror = () => reject(transaction.error ?? request.error ?? new Error('Database transaction aborted'));
+        transaction.onabort = transaction.onerror = () =>
+          reject(transaction.error ?? request.error ?? new Error('Database transaction aborted'));
       });
     }
   }
@@ -681,20 +878,20 @@ class IndexedDBManager {
     // Note: This is an approximation as IndexedDB doesn't provide exact size
     const sessions = await this.getAllSessions();
     const samples = await this.getAllSamples();
-    
+
     let totalSize = 0;
-    
+
     // Estimate session size
-    sessions.forEach(session => {
+    sessions.forEach((session) => {
       totalSize += JSON.stringify(session).length;
     });
-    
+
     // Add sample sizes
-    samples.forEach(sample => {
+    samples.forEach((sample) => {
       totalSize += sample.data.size;
       totalSize += JSON.stringify(sample.metadata).length;
     });
-    
+
     return totalSize;
   }
 }

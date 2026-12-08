@@ -1,4 +1,4 @@
-import {drumComputerKeyHint} from './drumKeyboardBindings';
+import { drumComputerKeyHint } from './drumKeyboardBindings';
 import React, { useState, useEffect, useRef } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { DrumKeyboard } from './DrumKeyboard';
@@ -22,7 +22,14 @@ interface DrumKeyboardContainerProps {
  * provides identical pin / sticky behaviour while keeping the existing
  * DrumKeyboard component unchanged.
  */
-export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({ onFileUpload, isOrganizeMode, setIsOrganizeMode, selectedSampleIndex, onSelectSample, onPlaySample }) => {
+export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({
+  onFileUpload,
+  isOrganizeMode,
+  setIsOrganizeMode,
+  selectedSampleIndex,
+  onSelectSample,
+  onPlaySample,
+}) => {
   const { state } = useAppContext();
   const containerRef = useRef<HTMLDivElement>(null);
   const placeholderRef = useRef<HTMLDivElement>(null);
@@ -59,7 +66,6 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({ on
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (!document.hidden && midiState.isInitialized) {
-
         refreshDevices();
       }
     };
@@ -93,7 +99,9 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({ on
   }, [onMidiEvent]);
 
   // Indices 24+ hold the unassigned review tray, which is not a pad.
-  const loadedSamplesCount = state.drumSamples.slice(0, 24).filter(sample => sample && sample.isLoaded).length;
+  const loadedSamplesCount = state.drumSamples
+    .slice(0, 24)
+    .filter((sample) => sample && sample.isLoaded).length;
 
   const togglePin = () => {
     const newPinnedState = !isDrumKeyboardPinned;
@@ -120,17 +128,34 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({ on
   const tooltipContent = isMobile ? (
     <>
       <h3>Keyboard controls</h3>
-      <p><strong>Load:</strong> select an empty pad, then use Add sounds nearby.</p>
-      <p><strong>Play:</strong> tap a pad to play its sound.</p>
-      <p><strong>Pin:</strong> use the pin button to keep the pads at the top of the screen.</p>
+      <p>
+        <strong>Load:</strong> select an empty pad, then use Add sounds nearby.
+      </p>
+      <p>
+        <strong>Play:</strong> tap a pad to play its sound.
+      </p>
+      <p>
+        <strong>Pin:</strong> use the pin button to keep the pads at the top of the screen.
+      </p>
     </>
   ) : (
     <>
       <h3>Keyboard controls</h3>
-      <p><strong>Load:</strong> select an empty pad and use Add sounds, or drag audio directly onto a pad.</p>
+      <p>
+        <strong>Load:</strong> select an empty pad and use Add sounds, or drag audio directly onto a
+        pad.
+      </p>
       {/* Key names come from the drum keyboard's own bindings, which differ from the multisample keyboard. */}
-      <p><strong>Play:</strong> computer keys <strong>{drumComputerKeyHint.lowerRow.join(' ')}</strong> play the lower row of pads and <strong>{drumComputerKeyHint.upperRow.join(' ')}</strong> play the upper row. {drumComputerKeyHint.switchBanks}: <strong>{drumComputerKeyHint.bankKeys.lower}</strong> for pads 1–12, <strong>{drumComputerKeyHint.bankKeys.upper}</strong> for pads 13–24.</p>
-      <p><strong>Pin:</strong> use the pin button to keep the pads at the top of the screen.</p>
+      <p>
+        <strong>Play:</strong> computer keys{' '}
+        <strong>{drumComputerKeyHint.lowerRow.join(' ')}</strong> play the lower row of pads and{' '}
+        <strong>{drumComputerKeyHint.upperRow.join(' ')}</strong> play the upper row.{' '}
+        {drumComputerKeyHint.switchBanks}: <strong>{drumComputerKeyHint.bankKeys.lower}</strong> for
+        pads 1–12, <strong>{drumComputerKeyHint.bankKeys.upper}</strong> for pads 13–24.
+      </p>
+      <p>
+        <strong>Pin:</strong> use the pin button to keep the pads at the top of the screen.
+      </p>
     </>
   );
 
@@ -197,7 +222,11 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({ on
       {/* Placeholder to avoid layout shift */}
       <div
         ref={placeholderRef}
-        style={{ display: isStuck ? 'block' : 'none', height: `${placeholderHeight}px`, background: 'var(--color-bg-primary)' }}
+        style={{
+          display: isStuck ? 'block' : 'none',
+          height: `${placeholderHeight}px`,
+          background: 'var(--color-bg-primary)',
+        }}
       />
 
       {/* Actual Keyboard Container */}
@@ -211,18 +240,20 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({ on
         {/* Header */}
         <div className="studio-performance-header">
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem' }}>
-            <h3>
-              Drum pads
-            </h3>
-            <EnhancedTooltip
-              isVisible={isTooltipVisible}
-              content={tooltipContent}
-            >
+            <h3>Drum pads</h3>
+            <EnhancedTooltip isVisible={isTooltipVisible} content={tooltipContent}>
               <button
                 type="button"
                 aria-label="Keyboard controls help"
                 aria-expanded={isTooltipVisible}
-                style={{ display: 'flex', background: 'none', border: 'none', padding: 0, color: 'inherit', cursor: 'help' }}
+                style={{
+                  display: 'flex',
+                  background: 'none',
+                  border: 'none',
+                  padding: 0,
+                  color: 'inherit',
+                  cursor: 'help',
+                }}
                 onClick={(e) => {
                   e.stopPropagation();
                   setIsTooltipVisible(!isTooltipVisible);
@@ -230,16 +261,17 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({ on
                 onMouseEnter={() => setIsTooltipVisible(true)}
                 onMouseLeave={() => setIsTooltipVisible(false)}
               >
-                <i aria-hidden="true"
+                <i
+                  aria-hidden="true"
                   className="fas fa-question-circle"
                   style={{
                     fontSize: iconSize,
                     color: 'var(--color-text-secondary)',
-                    cursor: 'help'
+                    cursor: 'help',
                   }}
                 />
               </button>
-                          </EnhancedTooltip>
+            </EnhancedTooltip>
           </div>
           <div
             style={{
@@ -254,13 +286,21 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({ on
               <>
                 {/* A neutral count: the check icon appears only once something is loaded. */}
                 <div className="studio-drum-loaded-count" data-loaded-count={loadedSamplesCount}>
-                  {loadedSamplesCount > 0 && <i aria-hidden="true" className="fas fa-check-circle" style={{ fontSize: iconSize }}></i>}
+                  {loadedSamplesCount > 0 && (
+                    <i
+                      aria-hidden="true"
+                      className="fas fa-check-circle"
+                      style={{ fontSize: iconSize }}
+                    ></i>
+                  )}
                   {loadedSamplesCount} / 24 loaded
                 </div>
                 <button
                   onClick={() => setIsOrganizeMode(!isOrganizeMode)}
                   style={{
-                    background: isOrganizeMode ? 'var(--studio-system-graphite)' : 'var(--color-bg-secondary)',
+                    background: isOrganizeMode
+                      ? 'var(--studio-system-graphite)'
+                      : 'var(--color-bg-secondary)',
                     border: '1px solid var(--color-border-medium)',
                     cursor: 'pointer',
                     padding: '0.25rem 0.5rem',
@@ -269,7 +309,9 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({ on
                     alignItems: 'center',
                     gap: '0.25rem',
                     fontSize: '0.875rem',
-                    color: isOrganizeMode ? 'var(--studio-system-panel)' : 'var(--color-text-primary)',
+                    color: isOrganizeMode
+                      ? 'var(--studio-system-panel)'
+                      : 'var(--color-text-primary)',
                     transition: 'all 0.2s ease',
                     fontFamily: '"Montserrat", "Arial", sans-serif',
                     fontWeight: 500,
@@ -279,13 +321,19 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({ on
                   title="Organize mode: load several samples at once by keyboard row"
                   aria-pressed={isOrganizeMode}
                 >
-                  <i aria-hidden="true" className="fas fa-layer-group" style={{ fontSize: '0.75rem' }}></i>
+                  <i
+                    aria-hidden="true"
+                    className="fas fa-layer-group"
+                    style={{ fontSize: '0.75rem' }}
+                  ></i>
                   <span>Organize</span>
                 </button>
                 <button
                   onClick={() => {
                     setIsMidiSelectorVisible(!isMidiSelectorVisible);
-                    const midiSelector = document.querySelector('.midi-device-selector') as HTMLElement;
+                    const midiSelector = document.querySelector(
+                      '.midi-device-selector',
+                    ) as HTMLElement;
                     if (midiSelector) {
                       midiSelector.style.display = isMidiSelectorVisible ? 'none' : 'block';
                     }
@@ -302,11 +350,13 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({ on
                     alignItems: 'center',
                     gap: '0.25rem',
                     fontSize: '0.875rem',
-                    color: isMidiSelectorVisible ? 'var(--studio-system-panel)' : 'var(--color-text-primary)',
+                    color: isMidiSelectorVisible
+                      ? 'var(--studio-system-panel)'
+                      : 'var(--color-text-primary)',
                     transition: 'all 0.2s ease',
                     fontFamily: '"Montserrat", "Arial", sans-serif',
                     fontWeight: 500,
-                    minHeight: '32px'
+                    minHeight: '32px',
                   }}
                   type="button"
                   title="connect midi devices"
@@ -336,14 +386,16 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({ on
               aria-pressed={isDrumKeyboardPinned}
               title={isDrumKeyboardPinned ? 'Unpin keyboard' : 'Pin keyboard to top'}
             >
-              <i aria-hidden="true" className="fas fa-thumbtack" style={{
-                fontSize: iconSize,
-              }}></i>
+              <i
+                aria-hidden="true"
+                className="fas fa-thumbtack"
+                style={{
+                  fontSize: iconSize,
+                }}
+              ></i>
             </button>
           </div>
         </div>
-
-
 
         {/* MIDI Device Selector (Hidden by default) */}
         <div
@@ -352,7 +404,7 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({ on
             display: isMidiSelectorVisible ? 'block' : 'none',
             padding: '0.75rem 1rem',
             backgroundColor: 'var(--color-bg-primary)',
-            borderBottom: '1px solid var(--color-border-light)'
+            borderBottom: '1px solid var(--color-border-light)',
           }}
         >
           <MidiDeviceSelector
@@ -412,13 +464,26 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({ on
                 e.currentTarget.style.backgroundColor = 'transparent';
 
                 const files = Array.from(e.dataTransfer.files).filter(
-                  (file) => file.type.startsWith('audio/') || file.name.toLowerCase().endsWith('.wav')
+                  (file) =>
+                    file.type.startsWith('audio/') || file.name.toLowerCase().endsWith('.wav'),
                 );
 
                 // White key indices for both octaves (A, S, D, F, G, H, J)
                 const whiteKeyIndices = [
-                  0, 2, 4, 6, 7, 9, 11,    // Octave 0
-                  12, 14, 16, 18, 19, 21, 23, // Octave 1
+                  0,
+                  2,
+                  4,
+                  6,
+                  7,
+                  9,
+                  11, // Octave 0
+                  12,
+                  14,
+                  16,
+                  18,
+                  19,
+                  21,
+                  23, // Octave 1
                 ];
 
                 files.forEach((file, index) => {
@@ -442,7 +507,8 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({ on
                 minHeight: '120px',
               }}
             >
-              <i aria-hidden="true"
+              <i
+                aria-hidden="true"
                 className="fas fa-file-audio"
                 style={{ fontSize: '2rem', color: 'var(--color-text-secondary)' }}
               ></i>
@@ -494,13 +560,22 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({ on
                 e.currentTarget.style.backgroundColor = 'transparent';
 
                 const files = Array.from(e.dataTransfer.files).filter(
-                  (file) => file.type.startsWith('audio/') || file.name.toLowerCase().endsWith('.wav')
+                  (file) =>
+                    file.type.startsWith('audio/') || file.name.toLowerCase().endsWith('.wav'),
                 );
 
                 // Black key indices for both octaves (W, E, R, Y, U)
                 const blackKeyIndices = [
-                  1, 3, 5, 8, 10,       // Octave 0
-                  13, 15, 17, 20, 22,   // Octave 1
+                  1,
+                  3,
+                  5,
+                  8,
+                  10, // Octave 0
+                  13,
+                  15,
+                  17,
+                  20,
+                  22, // Octave 1
                 ];
 
                 files.forEach((file, index) => {
@@ -524,7 +599,8 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({ on
                 minHeight: '120px',
               }}
             >
-              <i aria-hidden="true"
+              <i
+                aria-hidden="true"
                 className="fas fa-file-audio"
                 style={{ fontSize: '2rem', color: 'var(--color-text-secondary)' }}
               ></i>

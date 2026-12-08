@@ -9,15 +9,33 @@ interface AccessibleDialogProps {
   className?: string;
 }
 
-export function AccessibleDialog({ labelledBy, onClose, returnFocus, children, className = 'studio-dialog' }: AccessibleDialogProps) {
+export function AccessibleDialog({
+  labelledBy,
+  onClose,
+  returnFocus,
+  children,
+  className = 'studio-dialog',
+}: AccessibleDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
-  useOwnedDialog({active:true,dialogRef,onClose,returnFocus});
+  useOwnedDialog({ active: true, dialogRef, onClose, returnFocus });
 
-  return <div className="studio-dialog-backdrop" onMouseDown={event => {
-    if (event.target === event.currentTarget) onClose();
-  }}>
-    <div ref={dialogRef} className={className} role="dialog" aria-modal="true" aria-labelledby={labelledBy} tabIndex={-1}>
-      {children}
+  return (
+    <div
+      className="studio-dialog-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        ref={dialogRef}
+        className={className}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={labelledBy}
+        tabIndex={-1}
+      >
+        {children}
+      </div>
     </div>
-  </div>;
+  );
 }

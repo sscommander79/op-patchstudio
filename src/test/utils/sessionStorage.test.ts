@@ -7,12 +7,12 @@ const mockLocalStorage = {
   getItem: vi.fn(),
   setItem: vi.fn(),
   removeItem: vi.fn(),
-  clear: vi.fn()
+  clear: vi.fn(),
 };
 
 Object.defineProperty(global, 'localStorage', {
   value: mockLocalStorage,
-  writable: true
+  writable: true,
 });
 
 describe('sessionStorage', () => {
@@ -53,13 +53,13 @@ describe('sessionStorage', () => {
             transpose: 0,
             velocity: 100,
             volume: 100,
-            width: 100
+            width: 100,
           },
           renameFiles: false,
           filenameSeparator: ' ' as const,
-        audioFormat: 'wav' as const
+          audioFormat: 'wav' as const,
         },
-        multisampleSettings: createCompleteMultisampleSettings()
+        multisampleSettings: createCompleteMultisampleSettings(),
       };
 
       await sessionStorage.saveSession(mockState);
@@ -67,4 +67,4 @@ describe('sessionStorage', () => {
       expect(mockLocalStorage.setItem).toHaveBeenCalled();
     });
   });
-}); 
+});

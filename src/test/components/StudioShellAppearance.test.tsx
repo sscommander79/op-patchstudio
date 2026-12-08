@@ -5,24 +5,52 @@ import { StudioThemeProvider } from '../../context/StudioThemeContext';
 import { AppearanceSwitch } from '../../components/common/AppearanceSwitch';
 
 const studio = vi.hoisted(() => ({
-  state: { currentTab: 'drum', drumSamples: [] as Array<{ isLoaded: boolean } | null>, multisampleFiles: [] as Array<{ isLoaded: boolean }>, midiNoteMapping: {} },
+  state: {
+    currentTab: 'drum',
+    drumSamples: [] as Array<{ isLoaded: boolean } | null>,
+    multisampleFiles: [] as Array<{ isLoaded: boolean }>,
+    midiNoteMapping: {},
+  },
   dispatch: vi.fn(),
 }));
 
 vi.mock('../../context/AppContext', () => ({ useAppContext: () => studio }));
-vi.mock('../../components/common/MainTabs', () => ({ MainTabs: () => <div data-testid="main-tabs" /> }));
+vi.mock('../../components/common/MainTabs', () => ({
+  MainTabs: () => <div data-testid="main-tabs" />,
+}));
 vi.mock('../../components/common/ProjectToolbar', () => ({ ProjectToolbar: () => null }));
 
-const renderShell = () => render(<StudioThemeProvider><StudioShell themePicker={<AppearanceSwitch />} /></StudioThemeProvider>);
+const renderShell = () =>
+  render(
+    <StudioThemeProvider>
+      <StudioShell themePicker={<AppearanceSwitch />} />
+    </StudioThemeProvider>,
+  );
 const launch = () => screen.getByRole('region', { name: 'What are you working on?' });
-const diagramIds = () => within(launch()).getAllByRole('article').map(module => module.querySelector('[data-launch-diagram]')?.getAttribute('data-launch-diagram'));
+const diagramIds = () =>
+  within(launch())
+    .getAllByRole('article')
+    .map((module) =>
+      module.querySelector('[data-launch-diagram]')?.getAttribute('data-launch-diagram'),
+    );
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('StudioShell appearance artwork', () => {
   beforeEach(() => {
     const data = new Map<string, string>();
-    vi.stubGlobal('localStorage', { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value); }, removeItem: (key: string) => { data.delete(key); }, clear: () => data.clear(), key: () => null, length: 0 });
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        data.set(key, value);
+      },
+      removeItem: (key: string) => {
+        data.delete(key);
+      },
+      clear: () => data.clear(),
+      key: () => null,
+      length: 0,
+    });
     studio.state.drumSamples = [];
     studio.state.multisampleFiles = [];
     window.history.replaceState(null, '', '#/studio/overview');
@@ -33,14 +61,20 @@ describe('StudioShell appearance artwork', () => {
     renderShell();
     expect(diagramIds()).toEqual(['note-range', 'capture', 'pad-map', 'tracks']);
     expect(launch().querySelectorAll('[data-appearance-art="opxy"]')).toHaveLength(0);
-    expect(within(launch()).getByRole('img', { name: 'Drum kit illustration: bass drum, snare and percussion on six colorful pads' })).toBeInTheDocument();
+    expect(
+      within(launch()).getByRole('img', {
+        name: 'Drum kit illustration: bass drum, snare and percussion on six colorful pads',
+      }),
+    ).toBeInTheDocument();
     expect(launch().querySelectorAll('[data-percussion]')).toHaveLength(6);
     expect(document.querySelector('.studio-opxy-display')).toBeNull();
   });
 
   it('switches all four launch cards to distinct original OP-XY artwork without changing actions', () => {
     renderShell();
-    const fieldButtons = within(launch()).getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent);
+    const fieldButtons = within(launch())
+      .getAllByRole('button')
+      .map((button) => button.getAttribute('aria-label') ?? button.textContent);
     fireEvent.click(screen.getByRole('radio', { name: 'OP-XY' }));
 
     expect(diagramIds()).toEqual(['note-range', 'capture', 'pad-map', 'tracks']);
@@ -49,13 +83,17 @@ describe('StudioShell appearance artwork', () => {
     // Field-only percussion drawings and colour palettes are gone in OP-XY.
     expect(launch().querySelectorAll('[data-percussion]')).toHaveLength(0);
     expect(launch().querySelectorAll('[data-art-color]')).toHaveLength(0);
-    const names = art.map(node => node.getAttribute('aria-label') ?? '');
+    const names = art.map((node) => node.getAttribute('aria-label') ?? '');
     expect(new Set(names).size).toBe(4);
     expect(names.join(' ')).not.toMatch(/colorful/i);
     // Idle launch artwork never shows a live recording indicator or invented parameter locks.
     expect(launch().textContent).not.toMatch(/\bREC\b/);
     expect(names.join(' ')).not.toMatch(/p-lock|parameter lock|recording now/i);
-    expect(within(launch()).getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent)).toEqual(fieldButtons);
+    expect(
+      within(launch())
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label') ?? button.textContent),
+    ).toEqual(fieldButtons);
     expect(document.querySelector('.studio-opxy-display')).toHaveAttribute('aria-hidden', 'true');
   });
 

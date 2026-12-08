@@ -15,7 +15,7 @@ vi.mock('../../utils/patchGeneration', async (importOriginal) => {
     ...actual,
     generateDrumPatch: vi.fn(),
     generateMultisamplePatch: vi.fn(),
-    downloadBlob: vi.fn()
+    downloadBlob: vi.fn(),
   };
 });
 
@@ -27,8 +27,8 @@ vi.mock('../../utils/sessionStorageIndexedDB', () => ({
     clearSession: vi.fn(),
     hasSession: vi.fn(),
     getSessionInfo: vi.fn(),
-    resetSavedToLibraryFlag: vi.fn()
-  }
+    resetSavedToLibraryFlag: vi.fn(),
+  },
 }));
 
 // Define a single mockAudioBuffer at the top of the file:
@@ -70,8 +70,8 @@ describe('usePatchGeneration', () => {
           originalSampleRate: 44100,
           originalChannels: 2,
           fileSize: 1024,
-          duration: 1.0
-        }
+          duration: 1.0,
+        },
       ],
       multisampleFiles: [
         {
@@ -89,8 +89,8 @@ describe('usePatchGeneration', () => {
           originalSampleRate: 44100,
           originalChannels: 2,
           fileSize: 1024,
-          duration: 1.0
-        }
+          duration: 1.0,
+        },
       ],
       selectedMultisample: null,
       isLoading: false,
@@ -116,15 +116,15 @@ describe('usePatchGeneration', () => {
           transpose: 0,
           velocity: 100,
           volume: 100,
-          width: 100
+          width: 100,
         },
         renameFiles: false,
         filenameSeparator: ' ' as const,
-        audioFormat: 'wav' as const
+        audioFormat: 'wav' as const,
       },
-      multisampleSettings: createCompleteMultisampleSettings()
+      multisampleSettings: createCompleteMultisampleSettings(),
     },
-    dispatch: mockDispatch
+    dispatch: mockDispatch,
   };
 
   beforeEach(() => {
@@ -133,65 +133,65 @@ describe('usePatchGeneration', () => {
   });
 
   it('should provide expected functions', () => {
-    const { result } = renderHook(() => usePatchGeneration())
-    
-    expect(typeof result.current.generateDrumPatchFile).toBe('function')
-    expect(typeof result.current.generateMultisamplePatchFile).toBe('function')
-  })
+    const { result } = renderHook(() => usePatchGeneration());
+
+    expect(typeof result.current.generateDrumPatchFile).toBe('function');
+    expect(typeof result.current.generateMultisamplePatchFile).toBe('function');
+  });
 
   it('should handle drum patch generation', async () => {
-    const { result } = renderHook(() => usePatchGeneration())
-    
+    const { result } = renderHook(() => usePatchGeneration());
+
     await act(async () => {
-      await result.current.generateDrumPatchFile('Test Drum Kit')
-    })
-    
+      await result.current.generateDrumPatchFile('Test Drum Kit');
+    });
+
     const { generateDrumPatch } = await import('../../utils/patchGeneration');
-    expect(vi.mocked(generateDrumPatch)).toHaveBeenCalled()
+    expect(vi.mocked(generateDrumPatch)).toHaveBeenCalled();
     expect(mockDispatch).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: 'SET_LOADING'
-      })
-    )
-  })
+        type: 'SET_LOADING',
+      }),
+    );
+  });
 
   it('should handle multisample patch generation', async () => {
-    const { result } = renderHook(() => usePatchGeneration())
-    
+    const { result } = renderHook(() => usePatchGeneration());
+
     await act(async () => {
-      await result.current.generateMultisamplePatchFile('Test Multisample')
-    })
-    
+      await result.current.generateMultisamplePatchFile('Test Multisample');
+    });
+
     const { generateMultisamplePatch } = await import('../../utils/patchGeneration');
-    expect(vi.mocked(generateMultisamplePatch)).toHaveBeenCalled()
+    expect(vi.mocked(generateMultisamplePatch)).toHaveBeenCalled();
     expect(mockDispatch).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: 'SET_LOADING'
-      })
-    )
-  })
+        type: 'SET_LOADING',
+      }),
+    );
+  });
 
   it('should handle generation errors', async () => {
     const { generateDrumPatch } = await import('../../utils/patchGeneration');
-    vi.mocked(generateDrumPatch).mockRejectedValueOnce(new Error('Generation failed'))
-    
-    const { result } = renderHook(() => usePatchGeneration())
-    
+    vi.mocked(generateDrumPatch).mockRejectedValueOnce(new Error('Generation failed'));
+
+    const { result } = renderHook(() => usePatchGeneration());
+
     let outcome;
     await act(async () => {
-      outcome = await result.current.generateDrumPatchFile('Test')
-    })
-    
+      outcome = await result.current.generateDrumPatchFile('Test');
+    });
+
     // Should have called dispatch to set error state
     expect(mockDispatch).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: 'SET_ERROR'
-      })
-    )
-    expect(outcome).toEqual({ok:false,error:'Generation failed'});
+        type: 'SET_ERROR',
+      }),
+    );
+    expect(outcome).toEqual({ ok: false, error: 'Generation failed' });
     const { downloadBlob } = await import('../../utils/patchGeneration');
     expect(vi.mocked(downloadBlob)).not.toHaveBeenCalled();
-  })
+  });
 
   it('returns a truthful download outcome to preflight callers', async () => {
     const { generateDrumPatch } = await import('../../utils/patchGeneration');
@@ -199,23 +199,27 @@ describe('usePatchGeneration', () => {
     const { result } = renderHook(() => usePatchGeneration());
 
     let outcome;
-    await act(async () => { outcome = await result.current.generateDrumPatchFile('Studio Seed'); });
+    await act(async () => {
+      outcome = await result.current.generateDrumPatchFile('Studio Seed');
+    });
 
-    expect(outcome).toEqual({ok:true,filename:'Studio Seed.preset.zip'});
+    expect(outcome).toEqual({ ok: true, filename: 'Studio Seed.preset.zip' });
   });
 
   it('should use default names when none provided', async () => {
-    const { result } = renderHook(() => usePatchGeneration())
-    
+    const { result } = renderHook(() => usePatchGeneration());
+
     await act(async () => {
-      await result.current.generateDrumPatchFile()
-      await result.current.generateMultisamplePatchFile()
-    })
-    
-    const { generateDrumPatch, generateMultisamplePatch } = await import('../../utils/patchGeneration');
-    expect(vi.mocked(generateDrumPatch)).toHaveBeenCalled()
-    expect(vi.mocked(generateMultisamplePatch)).toHaveBeenCalled()
-  })
+      await result.current.generateDrumPatchFile();
+      await result.current.generateMultisamplePatchFile();
+    });
+
+    const { generateDrumPatch, generateMultisamplePatch } = await import(
+      '../../utils/patchGeneration'
+    );
+    expect(vi.mocked(generateDrumPatch)).toHaveBeenCalled();
+    expect(vi.mocked(generateMultisamplePatch)).toHaveBeenCalled();
+  });
 
   it('should handle no samples loaded error', async () => {
     // Override mock for this test
@@ -242,41 +246,41 @@ describe('usePatchGeneration', () => {
             transpose: 0,
             velocity: 100,
             volume: 100,
-            width: 100
+            width: 100,
           },
           renameFiles: false,
           filenameSeparator: ' ' as const,
-          audioFormat: 'wav' as const
+          audioFormat: 'wav' as const,
         },
         multisampleSettings: createCompleteMultisampleSettings({
           presetName: 'Test',
-          normalizeLevel: -6.0
+          normalizeLevel: -6.0,
         }),
         notifications: [],
         importedDrumPreset: null,
         importedMultisamplePreset: null,
         isSessionRestorationModalOpen: false,
         sessionInfo: null,
-        midiNoteMapping: 'C3' as const
+        midiNoteMapping: 'C3' as const,
       },
-      dispatch: mockDispatch
-    })
+      dispatch: mockDispatch,
+    });
 
-    const { result } = renderHook(() => usePatchGeneration())
-    
+    const { result } = renderHook(() => usePatchGeneration());
+
     await act(async () => {
-      await result.current.generateDrumPatchFile()
-      await result.current.generateMultisamplePatchFile()
-    })
-    
+      await result.current.generateDrumPatchFile();
+      await result.current.generateMultisamplePatchFile();
+    });
+
     // Should have called dispatch to set error state for both
     expect(mockDispatch).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'SET_ERROR',
-        payload: 'No samples loaded'
-      })
-    )
-  })
+        payload: 'No samples loaded',
+      }),
+    );
+  });
 
   it('should verify envelope values are included in multisample preset (FIXED)', async () => {
     // Mock the generateMultisamplePatchFile function to capture the JSON that gets generated
@@ -319,17 +323,17 @@ describe('usePatchGeneration', () => {
               release: 10000,
             },
           },
-          regions: []
-        }
-      }
+          regions: [],
+        },
+      },
     });
 
-    const { result } = renderHook(() => usePatchGeneration())
-    
+    const { result } = renderHook(() => usePatchGeneration());
+
     await act(async () => {
-      await result.current.generateMultisamplePatchFile('Test Multisample')
-    })
-    
+      await result.current.generateMultisamplePatchFile('Test Multisample');
+    });
+
     // Verify that the state passed to patch generation contains envelope values
     expect(capturedJson).toBeDefined();
     const importedPreset = capturedJson.importedMultisamplePreset;
@@ -338,11 +342,11 @@ describe('usePatchGeneration', () => {
     expect(importedPreset?.envelope?.amp).toBeDefined();
     expect(importedPreset?.envelope?.filter).toBeDefined();
     if (!importedPreset?.envelope?.amp) throw new Error('Expected imported amplitude envelope');
-    
+
     // Verify specific envelope values are present
     expect(importedPreset.envelope.amp.attack).toBe(500);
     expect(importedPreset.envelope.amp.decay).toBe(6000);
     expect(importedPreset.envelope.amp.sustain).toBe(22000);
     expect(importedPreset.envelope.amp.release).toBe(12000);
-  })
-})
+  });
+});

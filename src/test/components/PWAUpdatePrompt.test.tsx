@@ -13,7 +13,8 @@ const pwa = vi.hoisted(() => ({
 vi.mock('virtual:pwa-register', () => ({
   registerSW: (options: RegisterSWOptions) => {
     pwa.options = options;
-    if (!pwa.deferRegistration) options.onRegisteredSW?.('/sw.js', {
+    if (!pwa.deferRegistration)
+      options.onRegisteredSW?.('/sw.js', {
         waiting: { postMessage: pwa.postMessage },
       } as unknown as ServiceWorkerRegistration);
     return pwa.update;
@@ -22,7 +23,10 @@ vi.mock('virtual:pwa-register', () => ({
 
 describe('PWAUpdatePrompt', () => {
   beforeEach(() => {
-    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: new EventTarget() });
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: new EventTarget(),
+    });
     pwa.options = undefined;
     pwa.deferRegistration = false;
     pwa.update.mockClear();
@@ -48,9 +52,11 @@ describe('PWAUpdatePrompt', () => {
     render(<PWAUpdatePrompt />);
     act(() => pwa.options?.onNeedRefresh?.());
     expect(pwa.postMessage).not.toHaveBeenCalled();
-    act(() => pwa.options?.onRegisteredSW?.('/sw.js', {
-      waiting: { postMessage: pwa.postMessage },
-    } as unknown as ServiceWorkerRegistration));
+    act(() =>
+      pwa.options?.onRegisteredSW?.('/sw.js', {
+        waiting: { postMessage: pwa.postMessage },
+      } as unknown as ServiceWorkerRegistration),
+    );
     expect(pwa.postMessage).toHaveBeenCalledWith({ type: 'OPSTUDIO_CLAIM_WAITING' });
   });
 
@@ -86,9 +92,13 @@ describe('PWAUpdatePrompt', () => {
   it('keeps Later as the deferral for a blocked update', async () => {
     render(<PWAUpdatePrompt />);
     act(() => pwa.options?.onNeedRefresh?.());
-    act(() => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', {
-      data: { type: 'OPSTUDIO_UPDATE_BLOCKED_OPEN_TABS' },
-    })));
+    act(() =>
+      navigator.serviceWorker.dispatchEvent(
+        new MessageEvent('message', {
+          data: { type: 'OPSTUDIO_UPDATE_BLOCKED_OPEN_TABS' },
+        }),
+      ),
+    );
 
     expect(screen.getByRole('button', { name: 'Update now' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Got it' })).not.toBeInTheDocument();
@@ -113,15 +123,22 @@ describe('PWAUpdatePrompt', () => {
     act(() => pwa.options?.onNeedRefresh?.());
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Update now' })));
 
-    act(() => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', {
-      data: { type: 'OPSTUDIO_UPDATE_BLOCKED_OPEN_TABS' },
-    })));
+    act(() =>
+      navigator.serviceWorker.dispatchEvent(
+        new MessageEvent('message', {
+          data: { type: 'OPSTUDIO_UPDATE_BLOCKED_OPEN_TABS' },
+        }),
+      ),
+    );
 
     expect(screen.getByRole('status')).toHaveTextContent('Close other OP-PatchStudio tabs');
     act(() => pwa.options?.onNeedReload?.());
     expect(reloadPage).not.toHaveBeenCalled();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Update now' })));
-    expect(pwa.postMessage.mock.calls.filter(([message]) =>
-      message.type === 'OPSTUDIO_ACTIVATE_IF_SOLE_CLIENT')).toHaveLength(2);
+    expect(
+      pwa.postMessage.mock.calls.filter(
+        ([message]) => message.type === 'OPSTUDIO_ACTIVATE_IF_SOLE_CLIENT',
+      ),
+    ).toHaveLength(2);
   });
 });

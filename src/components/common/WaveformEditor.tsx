@@ -17,7 +17,12 @@ interface WaveformEditorProps {
   outPoint?: number;
   loopStart?: number;
   loopEnd?: number;
-  onMarkersChange?: (markers: { inPoint: number; outPoint: number; loopStart?: number; loopEnd?: number }) => void;
+  onMarkersChange?: (markers: {
+    inPoint: number;
+    outPoint: number;
+    loopStart?: number;
+    loopEnd?: number;
+  }) => void;
   showLoopMarkers?: boolean;
   height?: number;
   className?: string;
@@ -34,10 +39,10 @@ export function WaveformEditor({
   showLoopMarkers = false,
   height = 80,
   className = '',
-  onZoomEdit
+  onZoomEdit,
 }: WaveformEditorProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const canvasColors=useStudioCanvasColors();
+  const canvasColors = useStudioCanvasColors();
   const [dragState, setDragState] = useState<{
     type: 'inPoint' | 'outPoint' | 'loopStart' | 'loopEnd' | null;
     startX: number;
@@ -52,7 +57,13 @@ export function WaveformEditor({
     return mobileOrTablet && isPortraitMode;
   };
 
-  const drawWaveformPath = (ctx: CanvasRenderingContext2D, width: number, height: number, data: Float32Array,color:string) => {
+  const drawWaveformPath = (
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    data: Float32Array,
+    color: string,
+  ) => {
     const step = Math.ceil(data.length / width);
     const amp = height / 2;
 
@@ -64,7 +75,7 @@ export function WaveformEditor({
       let max = -1.0;
 
       for (let j = 0; j < step; j++) {
-        const datum = data[(i * step) + j];
+        const datum = data[i * step + j];
         if (datum < min) {
           min = datum;
         }
@@ -78,32 +89,47 @@ export function WaveformEditor({
     ctx.fill();
   };
 
-  const drawMarkers = useCallback((ctx: CanvasRenderingContext2D, width: number, height: number, samples: number) => {
-    if (!samples) return;
-    const sampleToPixel = (sample: number) => (samples > 1 ? (sample / samples) * width : 0);
-    const halfStroke = 1;
-    const inX = Math.max(halfStroke, Math.min(width - halfStroke, sampleToPixel(inPoint)));
-    const outX = Math.max(halfStroke, Math.min(width - halfStroke, sampleToPixel(finalOutPoint)));
-    ctx.strokeStyle = canvasColors.waveform;
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(inX, 0); ctx.lineTo(inX, height); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(outX, 0); ctx.lineTo(outX, height); ctx.stroke();
+  const drawMarkers = useCallback(
+    (ctx: CanvasRenderingContext2D, width: number, height: number, samples: number) => {
+      if (!samples) return;
+      const sampleToPixel = (sample: number) => (samples > 1 ? (sample / samples) * width : 0);
+      const halfStroke = 1;
+      const inX = Math.max(halfStroke, Math.min(width - halfStroke, sampleToPixel(inPoint)));
+      const outX = Math.max(halfStroke, Math.min(width - halfStroke, sampleToPixel(finalOutPoint)));
+      ctx.strokeStyle = canvasColors.waveform;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(inX, 0);
+      ctx.lineTo(inX, height);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(outX, 0);
+      ctx.lineTo(outX, height);
+      ctx.stroke();
 
-    if (showLoopMarkers && loopStart !== undefined && loopEnd !== undefined) {
-      ctx.strokeStyle = canvasColors.secondary;
-      ctx.lineWidth = 1;
-      ctx.setLineDash([3, 3]);
-      if (loopStart > 0) {
-        const x = Math.max(halfStroke, Math.min(width - halfStroke, sampleToPixel(loopStart)));
-        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke();
+      if (showLoopMarkers && loopStart !== undefined && loopEnd !== undefined) {
+        ctx.strokeStyle = canvasColors.secondary;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        if (loopStart > 0) {
+          const x = Math.max(halfStroke, Math.min(width - halfStroke, sampleToPixel(loopStart)));
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, height);
+          ctx.stroke();
+        }
+        if (loopEnd < samples - 1) {
+          const x = Math.max(halfStroke, Math.min(width - halfStroke, sampleToPixel(loopEnd)));
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, height);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
       }
-      if (loopEnd < samples - 1) {
-        const x = Math.max(halfStroke, Math.min(width - halfStroke, sampleToPixel(loopEnd)));
-        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke();
-      }
-      ctx.setLineDash([]);
-    }
-  }, [canvasColors, finalOutPoint, inPoint, loopEnd, loopStart, showLoopMarkers]);
+    },
+    [canvasColors, finalOutPoint, inPoint, loopEnd, loopStart, showLoopMarkers],
+  );
 
   // Main drawing function
   const drawWaveform = useCallback(() => {
@@ -117,7 +143,8 @@ export function WaveformEditor({
     const height = canvas.height / window.devicePixelRatio;
 
     // Draw background regions
-    const sampleToPixel = (sample: number) => (audioBuffer.length > 1 ? (sample / audioBuffer.length) * width : 0);
+    const sampleToPixel = (sample: number) =>
+      audioBuffer.length > 1 ? (sample / audioBuffer.length) * width : 0;
     const inX = sampleToPixel(inPoint);
     const outX = sampleToPixel(finalOutPoint);
 
@@ -131,7 +158,7 @@ export function WaveformEditor({
 
     const data = audioBuffer.getChannelData(0);
 
-    drawWaveformPath(ctx, width, height, data,canvasColors.waveform);
+    drawWaveformPath(ctx, width, height, data, canvasColors.waveform);
     drawMarkers(ctx, width, height, audioBuffer.length);
   }, [audioBuffer, canvasColors, drawMarkers, finalOutPoint, inPoint]);
 
@@ -146,18 +173,24 @@ export function WaveformEditor({
     const x = e.clientX - rect.left;
     const samples = audioBuffer.length;
     const canvasWidth = canvas.width / window.devicePixelRatio;
-    
+
     const sampleToPixel = (sample: number) => (samples > 1 ? (sample / samples) * canvasWidth : 0);
 
     // Determine which marker is closest
-    const markers: Array<{ type: 'inPoint' | 'outPoint' | 'loopStart' | 'loopEnd', pos: number, tolerance: number }> = [
+    const markers: Array<{
+      type: 'inPoint' | 'outPoint' | 'loopStart' | 'loopEnd';
+      pos: number;
+      tolerance: number;
+    }> = [
       { type: 'inPoint' as const, pos: inPoint, tolerance: 10 },
       { type: 'outPoint' as const, pos: finalOutPoint, tolerance: 10 },
     ];
 
     if (showLoopMarkers) {
-      if (loopStart !== undefined) markers.push({ type: 'loopStart' as const, pos: loopStart, tolerance: 10 });
-      if (loopEnd !== undefined) markers.push({ type: 'loopEnd' as const, pos: loopEnd, tolerance: 10 });
+      if (loopStart !== undefined)
+        markers.push({ type: 'loopStart' as const, pos: loopStart, tolerance: 10 });
+      if (loopEnd !== undefined)
+        markers.push({ type: 'loopEnd' as const, pos: loopEnd, tolerance: 10 });
     }
 
     let closestMarker: 'inPoint' | 'outPoint' | 'loopStart' | 'loopEnd' | null = null;
@@ -187,14 +220,17 @@ export function WaveformEditor({
     const rect = canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const samples = audioBuffer.length;
-    const newSample = Math.max(0, Math.min(samples - 1, Math.floor((x / canvasWidth) * (samples - 1))));
+    const newSample = Math.max(
+      0,
+      Math.min(samples - 1, Math.floor((x / canvasWidth) * (samples - 1))),
+    );
 
     // Update marker position
-    const newMarkers = { 
-      inPoint, 
-      outPoint: finalOutPoint, 
-      loopStart, 
-      loopEnd 
+    const newMarkers = {
+      inPoint,
+      outPoint: finalOutPoint,
+      loopStart,
+      loopEnd,
     };
 
     switch (dragState.type) {
@@ -236,7 +272,7 @@ export function WaveformEditor({
     const resizeCanvas = () => {
       const container = canvas.parentElement;
       if (!container) return;
-      
+
       const rect = container.getBoundingClientRect();
       if (rect.width > 0) {
         canvas.width = rect.width * window.devicePixelRatio;
@@ -249,23 +285,23 @@ export function WaveformEditor({
           ctx.setTransform(1, 0, 0, 1, 0, 0);
           ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
         }
-        
+
         drawWaveform();
       }
     };
 
     const resizeObserver = new ResizeObserver(resizeCanvas);
-    
+
     const container = canvas.parentElement;
     if (container) {
       resizeObserver.observe(container);
     }
-    
+
     window.addEventListener('resize', resizeCanvas);
-    
+
     // Initial resize
     resizeCanvas();
-    
+
     return () => {
       window.removeEventListener('resize', resizeCanvas);
       resizeObserver.disconnect();
@@ -283,7 +319,7 @@ export function WaveformEditor({
         }
         return;
       }
-      
+
       // Otherwise, proceed with normal zoom functionality
       onZoomEdit();
       return;
@@ -295,19 +331,24 @@ export function WaveformEditor({
 
   if (!audioBuffer) {
     return (
-      <div className={`waveform-editor ${className}`} style={{ 
-        height, 
-        display: 'flex', 
-        alignItems: 'center', 
-        justifyContent: 'center',
-        backgroundColor: 'var(--color-bg-secondary)',
-        borderRadius: '3px',
-        border: '1px solid var(--color-border-subtle)'
-      }}>
-        <span style={{ 
-          color: 'var(--color-text-secondary)', 
-          fontSize: '0.9rem' 
-        }}>
+      <div
+        className={`waveform-editor ${className}`}
+        style={{
+          height,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: 'var(--color-bg-secondary)',
+          borderRadius: '3px',
+          border: '1px solid var(--color-border-subtle)',
+        }}
+      >
+        <span
+          style={{
+            color: 'var(--color-text-secondary)',
+            fontSize: '0.9rem',
+          }}
+        >
           no sample
         </span>
       </div>
@@ -336,7 +377,7 @@ export function WaveformEditor({
             color: 'var(--color-text-secondary)',
             fontSize: '14px',
             zIndex: 10,
-            padding: 0
+            padding: 0,
           }}
           title="zoom and edit"
         >
@@ -345,14 +386,14 @@ export function WaveformEditor({
       )}
       <canvas
         ref={canvasRef}
-        style={{ 
-          width: '100%', 
+        style={{
+          width: '100%',
           height: height,
           cursor: dragState.type ? 'grabbing' : onZoomEdit && audioBuffer ? 'pointer' : 'grab',
           border: '1px solid var(--color-border-subtle)',
           borderRadius: '3px',
           backgroundColor: 'var(--color-bg-primary)',
-          display: 'block'
+          display: 'block',
         }}
         onMouseDown={!onZoomEdit ? handleMouseDown : undefined}
         onMouseMove={!onZoomEdit ? handleMouseMove : undefined}

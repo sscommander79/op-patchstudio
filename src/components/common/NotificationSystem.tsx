@@ -22,7 +22,7 @@ export function NotificationSystem({ notifications, onDismiss }: NotificationSys
   useEffect(() => {
     const timers: number[] = [];
 
-    notifications.forEach(notification => {
+    notifications.forEach((notification) => {
       const duration = notification.duration || (notification.type === 'error' ? 0 : 5000);
       if (!duration) return;
       const timer = window.setTimeout(() => {
@@ -32,7 +32,7 @@ export function NotificationSystem({ notifications, onDismiss }: NotificationSys
     });
 
     return () => {
-      timers.forEach(timer => window.clearTimeout(timer));
+      timers.forEach((timer) => window.clearTimeout(timer));
     };
   }, [notifications, onDismiss]);
 
@@ -40,27 +40,38 @@ export function NotificationSystem({ notifications, onDismiss }: NotificationSys
 
   const getIcon = (type: NotificationType) => {
     switch (type) {
-      case 'success': return 'fa-check-circle';
-      case 'error': return 'fa-exclamation-circle';
-      case 'warning': return 'fa-exclamation-triangle';
-      case 'info': return 'fa-info-circle';
-      default: return 'fa-info-circle';
+      case 'success':
+        return 'fa-check-circle';
+      case 'error':
+        return 'fa-exclamation-circle';
+      case 'warning':
+        return 'fa-exclamation-triangle';
+      case 'info':
+        return 'fa-info-circle';
+      default:
+        return 'fa-info-circle';
     }
   };
 
   return (
-    <div role="region" aria-label="Notifications" aria-live="polite" aria-relevant="additions text" style={{
-      position: 'fixed',
-      top: '20px',
-      right: '20px',
-      zIndex: 900,
-      display: 'flex',
-      flexDirection: 'column',
-      gap: '10px',
-      maxWidth: '400px',
-      fontFamily: '"Montserrat", "Arial", sans-serif'
-    }}>
-      {notifications.map(notification => {
+    <div
+      role="region"
+      aria-label="Notifications"
+      aria-live="polite"
+      aria-relevant="additions text"
+      style={{
+        position: 'fixed',
+        top: '20px',
+        right: '20px',
+        zIndex: 900,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '10px',
+        maxWidth: '400px',
+        fontFamily: '"Montserrat", "Arial", sans-serif',
+      }}
+    >
+      {notifications.map((notification) => {
         const icon = getIcon(notification.type);
         const isError = notification.type === 'error';
 
@@ -79,14 +90,16 @@ export function NotificationSystem({ notifications, onDismiss }: NotificationSys
               boxShadow: '0 4px 12px var(--color-shadow-elevated)',
               color: 'var(--color-text-secondary)',
               position: 'relative',
-              animation: 'slideInRight 0.3s ease-out'
+              animation: 'slideInRight 0.3s ease-out',
             }}
           >
-            <div style={{
-              display: 'flex',
-              alignItems: 'flex-start',
-              gap: '12px'
-            }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '12px',
+              }}
+            >
               <i
                 aria-hidden="true"
                 className={`fas ${icon}`}
@@ -94,24 +107,32 @@ export function NotificationSystem({ notifications, onDismiss }: NotificationSys
                   color: 'var(--color-text-secondary)',
                   fontSize: '16px',
                   marginTop: '2px',
-                  flexShrink: 0
+                  flexShrink: 0,
                 }}
               />
               <div style={{ flex: 1 }}>
-                <div style={{
-                  fontWeight: '600',
-                  fontSize: '14px',
-                  marginBottom: '4px',
-                  color: 'var(--color-text-primary)'
-                }}>
-                  {(isError || notification.type === 'warning') && <span className="studio-visually-hidden">{isError ? 'Error: ' : 'Warning: '}</span>}
+                <div
+                  style={{
+                    fontWeight: '600',
+                    fontSize: '14px',
+                    marginBottom: '4px',
+                    color: 'var(--color-text-primary)',
+                  }}
+                >
+                  {(isError || notification.type === 'warning') && (
+                    <span className="studio-visually-hidden">
+                      {isError ? 'Error: ' : 'Warning: '}
+                    </span>
+                  )}
                   {notification.title}
                 </div>
-                <div style={{
-                  fontSize: '13px',
-                  lineHeight: '1.4',
-                  color: 'var(--color-text-secondary)'
-                }}>
+                <div
+                  style={{
+                    fontSize: '13px',
+                    lineHeight: '1.4',
+                    color: 'var(--color-text-secondary)',
+                  }}
+                >
                   {notification.message}
                 </div>
               </div>
@@ -132,7 +153,7 @@ export function NotificationSystem({ notifications, onDismiss }: NotificationSys
                   minHeight: '44px',
                   margin: '-10px -14px -10px 0',
                   opacity: 1,
-                  flexShrink: 0
+                  flexShrink: 0,
                 }}
                 onMouseEnter={(e) => {
                   e.currentTarget.style.opacity = '1';

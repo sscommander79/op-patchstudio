@@ -9,25 +9,31 @@ vi.mock('jszip', () => {
 
   const mockJSZipInstance = {
     file: vi.fn().mockReturnValue({
-      async: vi.fn().mockImplementation(() => Promise.resolve(`{"engine":{"transpose":${mockTransposeValue}}}`))
+      async: vi
+        .fn()
+        .mockImplementation(() =>
+          Promise.resolve(`{"engine":{"transpose":${mockTransposeValue}}}`),
+        ),
     }),
-    generateAsync: vi.fn().mockResolvedValue(new Blob(['mock zip'], { type: 'application/zip' }))
+    generateAsync: vi.fn().mockResolvedValue(new Blob(['mock zip'], { type: 'application/zip' })),
   };
 
-  const mockJSZip = vi.fn(function MockJSZip() { return mockJSZipInstance }) as unknown as {
+  const mockJSZip = vi.fn(function MockJSZip() {
+    return mockJSZipInstance;
+  }) as unknown as {
     (): typeof mockJSZipInstance;
     loadAsync: ReturnType<typeof vi.fn>;
     setTransposeValue(value: number): void;
   };
   mockJSZip.loadAsync = vi.fn().mockResolvedValue(mockJSZipInstance);
-  
+
   // Allow setting the transpose value for different tests
   mockJSZip.setTransposeValue = (value: number) => {
     mockTransposeValue = value;
   };
 
   return {
-    default: mockJSZip
+    default: mockJSZip,
   };
 });
 
@@ -35,21 +41,55 @@ vi.mock('jszip', () => {
 vi.mock('../../utils/audio', () => ({
   audioBufferToWav: vi.fn().mockResolvedValue(new Blob(['mock wav'], { type: 'audio/wav' })),
   sanitizeName: vi.fn().mockImplementation((name) => name.replace(/[^a-zA-Z0-9.]/g, '')),
-  generateFilename: vi.fn().mockImplementation((presetName: string, separator: string, _type: string, index: number, _originalName: string, _mapping: string, extension: string) => {
-    const drumShortLabels = [
-      'KD1', 'KD2', 'SD1', 'SD2', 'RIM', 'CLP', 'TB', 'SH', 'CH', 'CL1', 'OH', 'CAB',
-      'LT1', 'RC', 'MT', 'CC', 'HT', 'COW', 'TRI', 'LT2', 'LC', 'WS', 'HC', 'GUI'
-    ];
-    const drumLabel = drumShortLabels[index] || `DRUM${index + 1}`;
-    return `${presetName}${separator}${drumLabel}.${extension}`;
-  }),
+  generateFilename: vi
+    .fn()
+    .mockImplementation(
+      (
+        presetName: string,
+        separator: string,
+        _type: string,
+        index: number,
+        _originalName: string,
+        _mapping: string,
+        extension: string,
+      ) => {
+        const drumShortLabels = [
+          'KD1',
+          'KD2',
+          'SD1',
+          'SD2',
+          'RIM',
+          'CLP',
+          'TB',
+          'SH',
+          'CH',
+          'CL1',
+          'OH',
+          'CAB',
+          'LT1',
+          'RC',
+          'MT',
+          'CC',
+          'HT',
+          'COW',
+          'TRI',
+          'LT2',
+          'LC',
+          'WS',
+          'HC',
+          'GUI',
+        ];
+        const drumLabel = drumShortLabels[index] || `DRUM${index + 1}`;
+        return `${presetName}${separator}${drumLabel}.${extension}`;
+      },
+    ),
   getAudioFileExtension: vi.fn(() => 'wav'),
-  percentToInternal: vi.fn((percent: number) => Math.round(percent * 327.67))
+  percentToInternal: vi.fn((percent: number) => Math.round(percent * 327.67)),
 }));
 
 // Mock convertAudioFormat
 vi.mock('../../utils/audioFormats', () => ({
-  convertAudioFormat: vi.fn().mockImplementation(async (buffer: AudioBuffer) => buffer)
+  convertAudioFormat: vi.fn().mockImplementation(async (buffer: AudioBuffer) => buffer),
 }));
 
 describe('patchGeneration', () => {
@@ -75,39 +115,39 @@ describe('patchGeneration', () => {
             transpose: 0,
             velocity: 100,
             volume: 100,
-            width: 100
+            width: 100,
           },
           renameFiles: false,
           filenameSeparator: ' ',
-          audioFormat: 'wav' as const
+          audioFormat: 'wav' as const,
         },
-                 multisampleSettings: {
-           sampleRate: 44100,
-           bitDepth: 16,
-           channels: 2,
-           presetName: 'Test Multisample',
-           normalize: false,
-           normalizeLevel: -6.0,
-           autoZeroCrossing: true,
-           renameFiles: false,
-           filenameSeparator: ' ',
-           audioFormat: 'wav' as const,
-           cutAtLoopEnd: false,
-           gain: 0,
-           loopEnabled: true,
-           loopOnRelease: false,
-           playmode: 'poly',
-           transpose: 0,
-           velocitySensitivity: 100,
-           volume: 100,
-           width: 100,
-           highpass: 0,
-           portamentoType: 'linear',
-           portamentoAmount: 0,
-           tuningRoot: 60,
-           ampEnvelope: { attack: 0, decay: 0, sustain: 32767, release: 1000 },
-           filterEnvelope: { attack: 0, decay: 3276, sustain: 983, release: 23757 }
-         },
+        multisampleSettings: {
+          sampleRate: 44100,
+          bitDepth: 16,
+          channels: 2,
+          presetName: 'Test Multisample',
+          normalize: false,
+          normalizeLevel: -6.0,
+          autoZeroCrossing: true,
+          renameFiles: false,
+          filenameSeparator: ' ',
+          audioFormat: 'wav' as const,
+          cutAtLoopEnd: false,
+          gain: 0,
+          loopEnabled: true,
+          loopOnRelease: false,
+          playmode: 'poly',
+          transpose: 0,
+          velocitySensitivity: 100,
+          volume: 100,
+          width: 100,
+          highpass: 0,
+          portamentoType: 'linear',
+          portamentoAmount: 0,
+          tuningRoot: 60,
+          ampEnvelope: { attack: 0, decay: 0, sustain: 32767, release: 1000 },
+          filterEnvelope: { attack: 0, decay: 3276, sustain: 983, release: 23757 },
+        },
         drumSamples: [
           // Assigned sample (should be in both ZIP and patch.json)
           {
@@ -129,7 +169,7 @@ describe('patchGeneration', () => {
             originalSampleRate: 44100,
             originalChannels: 2,
             fileSize: 1024,
-            duration: 1.0
+            duration: 1.0,
           },
           // Unassigned sample (should be in ZIP but NOT in patch.json)
           {
@@ -151,7 +191,7 @@ describe('patchGeneration', () => {
             originalSampleRate: 44100,
             originalChannels: 2,
             fileSize: 1024,
-            duration: 1.0
+            duration: 1.0,
           },
           // Another assigned sample (should be in both ZIP and patch.json)
           {
@@ -173,8 +213,8 @@ describe('patchGeneration', () => {
             originalSampleRate: 44100,
             originalChannels: 2,
             fileSize: 1024,
-            duration: 1.0
-          }
+            duration: 1.0,
+          },
         ],
         multisampleFiles: [],
         selectedMultisample: null,
@@ -187,17 +227,21 @@ describe('patchGeneration', () => {
         importedMultisamplePreset: null,
         isSessionRestorationModalOpen: false,
         sessionInfo: null,
-        midiNoteMapping: 'C3'
+        midiNoteMapping: 'C3',
       };
 
       // Mock JSZip to capture what files are added
       const mockZip = {
         file: vi.fn(),
-        generateAsync: vi.fn().mockResolvedValue(new Blob(['mock zip'], { type: 'application/zip' }))
+        generateAsync: vi
+          .fn()
+          .mockResolvedValue(new Blob(['mock zip'], { type: 'application/zip' })),
       };
-      
+
       const JSZip = (await import('jszip')).default;
-      vi.mocked(JSZip).mockImplementation(function MockJSZip() { return mockZip as unknown as JSZip });
+      vi.mocked(JSZip).mockImplementation(function MockJSZip() {
+        return mockZip as unknown as JSZip;
+      });
 
       // Generate the patch
       await generateDrumPatch(mockState, 'Test Kit');
@@ -211,16 +255,20 @@ describe('patchGeneration', () => {
       expect(mockZip.file).toHaveBeenCalledWith('patch.json', expect.any(String));
 
       // Get the patch.json content to verify only assigned samples are included
-      const patchJsonCall = vi.mocked(mockZip.file).mock.calls.find(call => call[0] === 'patch.json');
+      const patchJsonCall = vi
+        .mocked(mockZip.file)
+        .mock.calls.find((call) => call[0] === 'patch.json');
       expect(patchJsonCall).toBeDefined();
-      
+
       const patchJsonContent = JSON.parse(patchJsonCall![1] as string);
-      
+
       // Verify that only assigned samples are in the regions array
       expect(patchJsonContent.regions).toHaveLength(2); // Only 2 assigned samples
-      
+
       // Verify the regions contain the correct sample names
-      const regionSampleNames = patchJsonContent.regions.map((region: { sample: string }) => region.sample);
+      const regionSampleNames = patchJsonContent.regions.map(
+        (region: { sample: string }) => region.sample,
+      );
       expect(regionSampleNames).toContain('assigned1.wav');
       expect(regionSampleNames).toContain('assigned2.wav');
       expect(regionSampleNames).not.toContain('unassigned1.wav'); // Should NOT be in patch.json
@@ -232,15 +280,29 @@ describe('Drum patch generation with updated mappings', () => {
   it('should generate correct filenames for drum samples with updated indices', async () => {
     // Test the filename generation directly using the mock
     const { generateFilename } = vi.mocked(await import('../../utils/audio'));
-    
+
     // Test specific indices that were changed
-    expect(generateFilename('Test Kit', ' ', 'drum', 0, 'sample0.wav', 'C3', 'wav')).toBe('Test Kit KD1.wav');
-    expect(generateFilename('Test Kit', ' ', 'drum', 12, 'sample12.wav', 'C3', 'wav')).toBe('Test Kit LT1.wav');
-    expect(generateFilename('Test Kit', ' ', 'drum', 18, 'sample18.wav', 'C3', 'wav')).toBe('Test Kit TRI.wav');
-    expect(generateFilename('Test Kit', ' ', 'drum', 19, 'sample19.wav', 'C3', 'wav')).toBe('Test Kit LT2.wav');
-    expect(generateFilename('Test Kit', ' ', 'drum', 20, 'sample20.wav', 'C3', 'wav')).toBe('Test Kit LC.wav');
-    expect(generateFilename('Test Kit', ' ', 'drum', 21, 'sample21.wav', 'C3', 'wav')).toBe('Test Kit WS.wav');
-    expect(generateFilename('Test Kit', ' ', 'drum', 22, 'sample22.wav', 'C3', 'wav')).toBe('Test Kit HC.wav');
+    expect(generateFilename('Test Kit', ' ', 'drum', 0, 'sample0.wav', 'C3', 'wav')).toBe(
+      'Test Kit KD1.wav',
+    );
+    expect(generateFilename('Test Kit', ' ', 'drum', 12, 'sample12.wav', 'C3', 'wav')).toBe(
+      'Test Kit LT1.wav',
+    );
+    expect(generateFilename('Test Kit', ' ', 'drum', 18, 'sample18.wav', 'C3', 'wav')).toBe(
+      'Test Kit TRI.wav',
+    );
+    expect(generateFilename('Test Kit', ' ', 'drum', 19, 'sample19.wav', 'C3', 'wav')).toBe(
+      'Test Kit LT2.wav',
+    );
+    expect(generateFilename('Test Kit', ' ', 'drum', 20, 'sample20.wav', 'C3', 'wav')).toBe(
+      'Test Kit LC.wav',
+    );
+    expect(generateFilename('Test Kit', ' ', 'drum', 21, 'sample21.wav', 'C3', 'wav')).toBe(
+      'Test Kit WS.wav',
+    );
+    expect(generateFilename('Test Kit', ' ', 'drum', 22, 'sample22.wav', 'C3', 'wav')).toBe(
+      'Test Kit HC.wav',
+    );
   });
 });
 
@@ -262,11 +324,11 @@ describe('Drum patch generation with sample settings', () => {
           transpose: 0,
           velocity: 100,
           volume: 100,
-          width: 100
+          width: 100,
         },
         renameFiles: false,
         filenameSeparator: ' ',
-        audioFormat: 'wav' as const
+        audioFormat: 'wav' as const,
       },
       multisampleSettings: {
         sampleRate: 44100,
@@ -296,14 +358,14 @@ describe('Drum patch generation with sample settings', () => {
           attack: 0,
           decay: 0,
           sustain: 32767,
-          release: 0
+          release: 0,
         },
         filterEnvelope: {
           attack: 0,
           decay: 0,
           sustain: 32767,
-          release: 0
-        }
+          release: 0,
+        },
       },
       drumSamples: [
         // Sample with custom settings
@@ -326,8 +388,8 @@ describe('Drum patch generation with sample settings', () => {
           originalSampleRate: 44100,
           originalChannels: 2,
           fileSize: 1024,
-          duration: 1.0
-        }
+          duration: 1.0,
+        },
       ],
       multisampleFiles: [],
       selectedMultisample: null,
@@ -340,17 +402,19 @@ describe('Drum patch generation with sample settings', () => {
       importedMultisamplePreset: null,
       isSessionRestorationModalOpen: false,
       sessionInfo: null,
-      midiNoteMapping: 'C3'
+      midiNoteMapping: 'C3',
     };
 
     // Mock JSZip to capture what files are added
     const mockZip = {
       file: vi.fn(),
-      generateAsync: vi.fn().mockResolvedValue(new Blob(['mock zip'], { type: 'application/zip' }))
+      generateAsync: vi.fn().mockResolvedValue(new Blob(['mock zip'], { type: 'application/zip' })),
     };
-    
+
     const JSZip = (await import('jszip')).default;
-    vi.mocked(JSZip).mockImplementation(function MockJSZip() { return mockZip as unknown as JSZip });
+    vi.mocked(JSZip).mockImplementation(function MockJSZip() {
+      return mockZip as unknown as JSZip;
+    });
 
     // Generate the patch
     await generateDrumPatch(mockState, 'Test Kit');
@@ -359,15 +423,17 @@ describe('Drum patch generation with sample settings', () => {
     expect(mockZip.file).toHaveBeenCalledWith('patch.json', expect.any(String));
 
     // Get the patch.json content to verify sample settings are included
-    const patchJsonCall = vi.mocked(mockZip.file).mock.calls.find(call => call[0] === 'patch.json');
+    const patchJsonCall = vi
+      .mocked(mockZip.file)
+      .mock.calls.find((call) => call[0] === 'patch.json');
     expect(patchJsonCall).toBeDefined();
-    
+
     const patchJsonContent = JSON.parse(patchJsonCall![1] as string);
-    
+
     // Verify that the region contains the correct sample settings
     expect(patchJsonContent.regions).toHaveLength(1);
     const region = patchJsonContent.regions[0];
-    
+
     // Check that all sample settings are properly included
     expect(region.playmode).toBe('group');
     expect(region.reverse).toBe(true);
@@ -376,13 +442,13 @@ describe('Drum patch generation with sample settings', () => {
     expect(region.gain).toBe(-6);
     expect(region.sample).toBe('sample1.wav');
   });
-}); 
+});
 
 describe('patch export structure', () => {
   it('should apply transpose setting to engine in drum patch', async () => {
     // Set the mock to return transpose value 12 for drum patch
     (JSZip as unknown as { setTransposeValue(value: number): void }).setTransposeValue(12);
-    
+
     const mockState: AppState = {
       currentTab: 'drum',
       drumSettings: {
@@ -398,11 +464,11 @@ describe('patch export structure', () => {
           transpose: 12, // Set transpose to +12 semitones
           velocity: 100,
           volume: 100,
-          width: 100
+          width: 100,
         },
         renameFiles: false,
         filenameSeparator: ' ',
-        audioFormat: 'wav' as const
+        audioFormat: 'wav' as const,
       },
       multisampleSettings: {
         sampleRate: 44100,
@@ -429,7 +495,7 @@ describe('patch export structure', () => {
         portamentoAmount: 0,
         tuningRoot: 60,
         ampEnvelope: { attack: 0, decay: 0, sustain: 32767, release: 1000 },
-        filterEnvelope: { attack: 0, decay: 3276, sustain: 983, release: 23757 }
+        filterEnvelope: { attack: 0, decay: 3276, sustain: 983, release: 23757 },
       },
       drumSamples: [],
       multisampleFiles: [],
@@ -443,15 +509,15 @@ describe('patch export structure', () => {
       importedMultisamplePreset: null,
       isSessionRestorationModalOpen: false,
       sessionInfo: null,
-      midiNoteMapping: 'C3'
+      midiNoteMapping: 'C3',
     };
-    
+
     const blob = await generateDrumPatch(mockState, 'Test Drum Kit');
     const zip = await JSZip.loadAsync(blob);
-    
+
     const patchJsonContent = await zip.file('patch.json')?.async('string');
     expect(patchJsonContent).toBeTruthy();
-    
+
     const patchJson = JSON.parse(patchJsonContent!);
     expect(patchJson.engine.transpose).toBe(12);
   });
@@ -459,7 +525,7 @@ describe('patch export structure', () => {
   it('should apply transpose setting to engine in multisample patch', async () => {
     // Set the mock to return transpose value -6 for multisample patch
     (JSZip as unknown as { setTransposeValue(value: number): void }).setTransposeValue(-6);
-    
+
     const mockState: AppState = {
       currentTab: 'multisample',
       drumSettings: {
@@ -475,11 +541,11 @@ describe('patch export structure', () => {
           transpose: 0,
           velocity: 100,
           volume: 100,
-          width: 100
+          width: 100,
         },
         renameFiles: false,
         filenameSeparator: ' ',
-        audioFormat: 'wav' as const
+        audioFormat: 'wav' as const,
       },
       multisampleSettings: {
         sampleRate: 44100,
@@ -506,7 +572,7 @@ describe('patch export structure', () => {
         portamentoAmount: 0,
         tuningRoot: 60,
         ampEnvelope: { attack: 0, decay: 0, sustain: 32767, release: 1000 },
-        filterEnvelope: { attack: 0, decay: 3276, sustain: 983, release: 23757 }
+        filterEnvelope: { attack: 0, decay: 3276, sustain: 983, release: 23757 },
       },
       drumSamples: [],
       multisampleFiles: [],
@@ -520,15 +586,15 @@ describe('patch export structure', () => {
       importedMultisamplePreset: null,
       isSessionRestorationModalOpen: false,
       sessionInfo: null,
-      midiNoteMapping: 'C3'
+      midiNoteMapping: 'C3',
     };
-    
+
     const blob = await generateMultisamplePatch(mockState, 'Test Multisample');
     const zip = await JSZip.loadAsync(blob);
-    
+
     const patchJsonContent = await zip.file('patch.json')?.async('string');
     expect(patchJsonContent).toBeTruthy();
-    
+
     const patchJson = JSON.parse(patchJsonContent!);
     expect(patchJson.engine.transpose).toBe(-6);
   });

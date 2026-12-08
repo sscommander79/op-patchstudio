@@ -9,28 +9,28 @@ import { useProjectEditGesture } from '../../hooks/useProjectEditGesture';
 const ADSR_PRESETS = {
   bass: {
     amp: { attack: 1000, decay: 12000, sustain: 28000, release: 15000 },
-    filter: { attack: 0, decay: 8000, sustain: 20000, release: 12000 }
+    filter: { attack: 0, decay: 8000, sustain: 20000, release: 12000 },
   },
   pad: {
     amp: { attack: 15000, decay: 20000, sustain: 30000, release: 25000 },
-    filter: { attack: 4000, decay: 15000, sustain: 25000, release: 20000 }
+    filter: { attack: 4000, decay: 15000, sustain: 25000, release: 20000 },
   },
   keys: {
     amp: { attack: 500, decay: 6000, sustain: 22000, release: 12000 },
-    filter: { attack: 0, decay: 5000, sustain: 18000, release: 10000 }
+    filter: { attack: 0, decay: 5000, sustain: 18000, release: 10000 },
   },
   pluck: {
     amp: { attack: 0, decay: 2000, sustain: 8000, release: 5000 },
-    filter: { attack: 0, decay: 3000, sustain: 12000, release: 8000 }
+    filter: { attack: 0, decay: 3000, sustain: 12000, release: 8000 },
   },
   lead: {
     amp: { attack: 800, decay: 8000, sustain: 20000, release: 12000 },
-    filter: { attack: 0, decay: 6000, sustain: 18000, release: 10000 }
+    filter: { attack: 0, decay: 6000, sustain: 18000, release: 10000 },
   },
   sustain: {
     amp: { attack: 0, decay: 0, sustain: 32767, release: 0 },
-    filter: { attack: 0, decay: 0, sustain: 32767, release: 0 }
-  }
+    filter: { attack: 0, decay: 0, sustain: 32767, release: 0 },
+  },
 };
 
 interface MultisampleAdvancedSettings {
@@ -78,7 +78,9 @@ const createTrueDefaultSettings = (): MultisampleAdvancedSettings => {
   };
 };
 
-export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?:boolean}={}) {
+export function MultisamplePresetSettings({
+  showLoopSwitch = true,
+}: { showLoopSwitch?: boolean } = {}) {
   const { state, dispatch, importPresetFile } = useAppContext();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const transposeGesture = useProjectEditGesture('multisample-preset-transpose');
@@ -89,14 +91,10 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
   const portamentoGesture = useProjectEditGesture('multisample-preset-portamento');
   const [isMobile, setIsMobile] = useState(false);
 
-
-
   // Function to convert global state to local settings format
   const createSettingsFromGlobalState = useCallback((): MultisampleAdvancedSettings => {
     const currentAmpEnvelope = state.multisampleSettings.ampEnvelope;
     const currentFilterEnvelope = state.multisampleSettings.filterEnvelope;
-
-
 
     // Always use the current envelope values from global state
     // Don't replace with preset values - preserve user's custom settings
@@ -126,7 +124,7 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
   const [expandedSections, setExpandedSections] = useState({
     basic: true,
     sound: false,
-    envelopes: true
+    envelopes: true,
   });
 
   useEffect(() => {
@@ -142,7 +140,7 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
   // Sync local settings with global state when global state changes
   useEffect(() => {
     const globalSettings = createSettingsFromGlobalState();
-    setSettings(prevSettings => {
+    setSettings((prevSettings) => {
       // Only update if the settings have actually changed to prevent unnecessary re-renders
       if (JSON.stringify(prevSettings) !== JSON.stringify(globalSettings)) {
         return globalSettings;
@@ -167,8 +165,8 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
     // Reset the input so the same file can be selected again
     event.target.value = '';
 
-    if(!importPresetFile)throw new Error('Preset import is unavailable');
-    await importPresetFile(file,'multisample');
+    if (!importPresetFile) throw new Error('Preset import is unavailable');
+    await importPresetFile(file, 'multisample');
   };
 
   const handleReset = () => {
@@ -181,7 +179,7 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
     key: K,
     value: MultisampleAdvancedSettings[K],
   ) => {
-    setSettings(prev => {
+    setSettings((prev) => {
       const newSettings = { ...prev, [key]: value };
       dispatchSettingsToContext(newSettings);
       return newSettings;
@@ -193,7 +191,10 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
     const actions: AppAction[] = [
       { type: 'SET_MULTISAMPLE_PLAYMODE', payload: currentSettings.playmode },
       { type: 'SET_MULTISAMPLE_TRANSPOSE', payload: currentSettings.transpose },
-      { type: 'SET_MULTISAMPLE_VELOCITY_SENSITIVITY', payload: currentSettings.velocitySensitivity },
+      {
+        type: 'SET_MULTISAMPLE_VELOCITY_SENSITIVITY',
+        payload: currentSettings.velocitySensitivity,
+      },
       { type: 'SET_MULTISAMPLE_VOLUME', payload: currentSettings.volume },
       { type: 'SET_MULTISAMPLE_WIDTH', payload: currentSettings.width },
       { type: 'SET_MULTISAMPLE_HIGHPASS', payload: currentSettings.highpass },
@@ -209,33 +210,38 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
   };
 
   const updateAmpEnvelope = (envelope: MultisampleAdvancedSettings['ampEnvelope']) => {
-    setSettings(prev => ({ ...prev, ampEnvelope: envelope }));
+    setSettings((prev) => ({ ...prev, ampEnvelope: envelope }));
     dispatch({ type: 'SET_MULTISAMPLE_AMP_ENVELOPE', payload: envelope });
   };
 
   const updateFilterEnvelope = (envelope: MultisampleAdvancedSettings['filterEnvelope']) => {
-    setSettings(prev => ({ ...prev, filterEnvelope: envelope }));
+    setSettings((prev) => ({ ...prev, filterEnvelope: envelope }));
     dispatch({ type: 'SET_MULTISAMPLE_FILTER_ENVELOPE', payload: envelope });
   };
 
-  const updateEnvelopes = (ampEnvelope: MultisampleAdvancedSettings['ampEnvelope'], filterEnvelope: MultisampleAdvancedSettings['filterEnvelope']) => {
-    setSettings(prev => ({ ...prev, ampEnvelope, filterEnvelope }));
-    dispatch({ type: 'BATCH_EDIT', payload: [
-      { type: 'SET_MULTISAMPLE_AMP_ENVELOPE', payload: ampEnvelope },
-      { type: 'SET_MULTISAMPLE_FILTER_ENVELOPE', payload: filterEnvelope },
-    ] });
+  const updateEnvelopes = (
+    ampEnvelope: MultisampleAdvancedSettings['ampEnvelope'],
+    filterEnvelope: MultisampleAdvancedSettings['filterEnvelope'],
+  ) => {
+    setSettings((prev) => ({ ...prev, ampEnvelope, filterEnvelope }));
+    dispatch({
+      type: 'BATCH_EDIT',
+      payload: [
+        { type: 'SET_MULTISAMPLE_AMP_ENVELOPE', payload: ampEnvelope },
+        { type: 'SET_MULTISAMPLE_FILTER_ENVELOPE', payload: filterEnvelope },
+      ],
+    });
   };
 
-
   const toggleSection = (section: keyof typeof expandedSections) => {
-    setExpandedSections(prev => ({ ...prev, [section]: !prev[section] }));
+    setExpandedSections((prev) => ({ ...prev, [section]: !prev[section] }));
   };
 
   // Get true default settings for comparison
   const trueDefaults = createTrueDefaultSettings();
 
   // Check if any settings have changed from their true default values
-  const hasPresetChanges = (
+  const hasPresetChanges =
     // Check non-envelope settings against true defaults
     settings.playmode !== trueDefaults.playmode ||
     settings.loopEnabled !== trueDefaults.loopEnabled ||
@@ -256,54 +262,65 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
     settings.filterEnvelope.attack !== trueDefaults.filterEnvelope.attack ||
     settings.filterEnvelope.decay !== trueDefaults.filterEnvelope.decay ||
     settings.filterEnvelope.sustain !== trueDefaults.filterEnvelope.sustain ||
-    settings.filterEnvelope.release !== trueDefaults.filterEnvelope.release
-  );
+    settings.filterEnvelope.release !== trueDefaults.filterEnvelope.release;
 
   return (
-    <div className="studio-settings-panel" style={{
-      background: 'var(--color-bg-primary)',
-      borderRadius: '15px',
-      boxShadow: '0 2px 8px var(--color-shadow-primary)',
-      border: '1px solid var(--color-border-subtle)',
-      overflow: 'hidden',
-      marginBottom: '1rem',
-    }}>
+    <div
+      className="studio-settings-panel"
+      style={{
+        background: 'var(--color-bg-primary)',
+        borderRadius: '15px',
+        boxShadow: '0 2px 8px var(--color-shadow-primary)',
+        border: '1px solid var(--color-border-subtle)',
+        overflow: 'hidden',
+        marginBottom: '1rem',
+      }}
+    >
       {/* Header */}
-      <div className="studio-settings-panel-header" style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        padding: isMobile ? '0.5rem 1rem 0.5rem 1rem' : '0.7rem 1rem 0.5rem 1rem',
-        borderBottom: '1px solid var(--color-border-medium)',
-        backgroundColor: 'var(--color-bg-secondary)',
-      }}>
+      <div
+        className="studio-settings-panel-header"
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          padding: isMobile ? '0.5rem 1rem 0.5rem 1rem' : '0.7rem 1rem 0.5rem 1rem',
+          borderBottom: '1px solid var(--color-border-medium)',
+          backgroundColor: 'var(--color-bg-secondary)',
+        }}
+      >
         <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem' }}>
-          <h3 style={{
-            margin: 0,
-            color: 'var(--color-text-primary)',
-            fontSize: '1.25rem',
-            fontWeight: 300,
-          }}>
+          <h3
+            style={{
+              margin: 0,
+              color: 'var(--color-text-primary)',
+              fontSize: '1.25rem',
+              fontWeight: 300,
+            }}
+          >
             preset settings
           </h3>
         </div>
       </div>
 
       {/* Content */}
-      <div style={{
-        padding: isMobile ? '1rem' : '2rem',
-      }}>
+      <div
+        style={{
+          padding: isMobile ? '1rem' : '2rem',
+        }}
+      >
         {/* Settings Grid */}
         <div style={{ display: 'grid', gap: '1rem' }}>
-
           {/* Essential Settings */}
-          <section className="studio-settings-section" style={{
-            border: '1px solid var(--color-border-light)',
-            borderRadius: '6px',
-            marginBottom: '0.75rem',
-            overflow: 'hidden',
-            background: 'var(--color-bg-primary)'
-          }}>
+          <section
+            className="studio-settings-section"
+            style={{
+              border: '1px solid var(--color-border-light)',
+              borderRadius: '6px',
+              marginBottom: '0.75rem',
+              overflow: 'hidden',
+              background: 'var(--color-bg-primary)',
+            }}
+          >
             {/* Header */}
             <div
               className="studio-settings-section-header"
@@ -311,7 +328,7 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
               tabIndex={0}
               aria-label="Basic settings"
               aria-expanded={expandedSections.basic}
-              onKeyDown={event => {
+              onKeyDown={(event) => {
                 if (event.key !== ' ' && event.key !== 'Enter') return;
                 event.preventDefault();
                 if (!event.repeat) toggleSection('basic');
@@ -325,52 +342,64 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
                 background: 'var(--color-bg-secondary)',
                 cursor: 'pointer',
                 userSelect: 'none',
-                borderBottom: expandedSections.basic ? '1px solid var(--color-border-light)' : 'none',
+                borderBottom: expandedSections.basic
+                  ? '1px solid var(--color-border-light)'
+                  : 'none',
                 transition: 'background 0.2s',
                 borderRadius: '6px 6px 0 0',
                 overflow: 'hidden',
               }}
             >
-              <h4 style={{
-                margin: 0,
-                color: 'var(--color-text-primary)',
-                fontWeight: '500',
-                fontSize: '1rem',
-                letterSpacing: '0.01em',
-              }}>basic</h4>
+              <h4
+                style={{
+                  margin: 0,
+                  color: 'var(--color-text-primary)',
+                  fontWeight: '500',
+                  fontSize: '1rem',
+                  letterSpacing: '0.01em',
+                }}
+              >
+                basic
+              </h4>
               <i
                 className="fas fa-chevron-right"
                 style={{
                   color: 'var(--color-text-secondary)',
                   fontSize: '1rem',
                   transition: 'transform 0.2s cubic-bezier(0.4,0,0.2,1)',
-                  transform: expandedSections.basic ? 'rotate(90deg)' : 'rotate(0deg)'
+                  transform: expandedSections.basic ? 'rotate(90deg)' : 'rotate(0deg)',
                 }}
               />
             </div>
             {/* Content */}
             {expandedSections.basic && (
               <div style={{ padding: '1.25rem' }}>
-                <div style={{
-                  display: 'grid',
-                  gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)',
-                  gap: isMobile ? '1.5rem' : '2rem',
-                  alignItems: 'start',
-                  justifyContent: isMobile ? 'center' : 'start'
-                }}>
-                  <div style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: isMobile ? 'center' : 'flex-start',
-                    textAlign: isMobile ? 'center' : 'left'
-                  }}>
-                    <label style={{
-                      display: 'block',
-                      marginBottom: '0.5rem',
-                      fontWeight: '500',
-                      fontSize: '0.875rem',
-                      color: 'var(--color-text-primary)'
-                    }}>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)',
+                    gap: isMobile ? '1.5rem' : '2rem',
+                    alignItems: 'start',
+                    justifyContent: isMobile ? 'center' : 'start',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: isMobile ? 'center' : 'flex-start',
+                      textAlign: isMobile ? 'center' : 'left',
+                    }}
+                  >
+                    <label
+                      style={{
+                        display: 'block',
+                        marginBottom: '0.5rem',
+                        fontWeight: '500',
+                        fontSize: '0.875rem',
+                        color: 'var(--color-text-primary)',
+                      }}
+                    >
                       playmode
                     </label>
                     <div style={{ width: '100%', maxWidth: '150px' }}>
@@ -378,7 +407,12 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
                         id="playmode"
                         labelText=""
                         value={settings.playmode}
-                        onChange={(e) => updateSetting('playmode', e.target.value as AppState['multisampleSettings']['playmode'])}
+                        onChange={(e) =>
+                          updateSetting(
+                            'playmode',
+                            e.target.value as AppState['multisampleSettings']['playmode'],
+                          )
+                        }
                         size="sm"
                       >
                         <SelectItem value="poly" text="poly" />
@@ -388,46 +422,56 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
                     </div>
                   </div>
 
-                  {showLoopSwitch&&<div style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: isMobile ? 'center' : 'flex-start',
-                    textAlign: isMobile ? 'center' : 'left'
-                  }}>
-                    <label style={{
-                      display: 'block',
-                      marginBottom: '0.5rem',
-                      fontWeight: '500',
-                      fontSize: '0.875rem',
-                      color: 'var(--color-text-primary)'
-                    }}>
-                      loop enabled
-                    </label>
-                    <div style={{ padding: '4px' }}>
-                      <Toggle
-                        id="multisample-loop-enabled"
-                        labelA="off"
-                        labelB="on"
-                        toggled={settings.loopEnabled}
-                        onToggle={(checked) => updateSetting('loopEnabled', checked)}
-                        size="sm"
-                      />
+                  {showLoopSwitch && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: isMobile ? 'center' : 'flex-start',
+                        textAlign: isMobile ? 'center' : 'left',
+                      }}
+                    >
+                      <label
+                        style={{
+                          display: 'block',
+                          marginBottom: '0.5rem',
+                          fontWeight: '500',
+                          fontSize: '0.875rem',
+                          color: 'var(--color-text-primary)',
+                        }}
+                      >
+                        loop enabled
+                      </label>
+                      <div style={{ padding: '4px' }}>
+                        <Toggle
+                          id="multisample-loop-enabled"
+                          labelA="off"
+                          labelB="on"
+                          toggled={settings.loopEnabled}
+                          onToggle={(checked) => updateSetting('loopEnabled', checked)}
+                          size="sm"
+                        />
+                      </div>
                     </div>
-                  </div>}
+                  )}
 
-                  <div style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: isMobile ? 'center' : 'flex-start',
-                    textAlign: isMobile ? 'center' : 'left'
-                  }}>
-                    <label style={{
-                      display: 'block',
-                      marginBottom: '0.5rem',
-                      fontWeight: '500',
-                      fontSize: '0.875rem',
-                      color: 'var(--color-text-primary)'
-                    }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: isMobile ? 'center' : 'flex-start',
+                      textAlign: isMobile ? 'center' : 'left',
+                    }}
+                  >
+                    <label
+                      style={{
+                        display: 'block',
+                        marginBottom: '0.5rem',
+                        fontWeight: '500',
+                        fontSize: '0.875rem',
+                        color: 'var(--color-text-primary)',
+                      }}
+                    >
                       loop on release
                     </label>
                     <div style={{ padding: '4px' }}>
@@ -447,13 +491,16 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
           </section>
 
           {/* Advanced Settings */}
-          <section className="studio-settings-section" style={{
-            border: '1px solid var(--color-border-light)',
-            borderRadius: '6px',
-            marginBottom: '0.75rem',
-            overflow: 'hidden',
-            background: 'var(--color-bg-primary)'
-          }}>
+          <section
+            className="studio-settings-section"
+            style={{
+              border: '1px solid var(--color-border-light)',
+              borderRadius: '6px',
+              marginBottom: '0.75rem',
+              overflow: 'hidden',
+              background: 'var(--color-bg-primary)',
+            }}
+          >
             {/* Header */}
             <div
               className="studio-settings-section-header"
@@ -461,7 +508,7 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
               tabIndex={0}
               aria-label="Advanced settings"
               aria-expanded={expandedSections.sound}
-              onKeyDown={event => {
+              onKeyDown={(event) => {
                 if (event.key !== ' ' && event.key !== 'Enter') return;
                 event.preventDefault();
                 if (!event.repeat) toggleSection('sound');
@@ -475,26 +522,32 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
                 background: 'var(--color-bg-secondary)',
                 cursor: 'pointer',
                 userSelect: 'none',
-                borderBottom: expandedSections.sound ? '1px solid var(--color-border-light)' : 'none',
+                borderBottom: expandedSections.sound
+                  ? '1px solid var(--color-border-light)'
+                  : 'none',
                 transition: 'background 0.2s',
                 borderRadius: '6px 6px 0 0',
                 overflow: 'hidden',
               }}
             >
-              <h4 style={{
-                margin: 0,
-                color: 'var(--color-text-primary)',
-                fontWeight: '500',
-                fontSize: '1rem',
-                letterSpacing: '0.01em',
-              }}>advanced</h4>
+              <h4
+                style={{
+                  margin: 0,
+                  color: 'var(--color-text-primary)',
+                  fontWeight: '500',
+                  fontSize: '1rem',
+                  letterSpacing: '0.01em',
+                }}
+              >
+                advanced
+              </h4>
               <i
                 className="fas fa-chevron-right"
                 style={{
                   color: 'var(--color-text-secondary)',
                   fontSize: '1rem',
                   transition: 'transform 0.2s cubic-bezier(0.4,0,0.2,1)',
-                  transform: expandedSections.sound ? 'rotate(90deg)' : 'rotate(0deg)'
+                  transform: expandedSections.sound ? 'rotate(90deg)' : 'rotate(0deg)',
                 }}
               />
             </div>
@@ -513,9 +566,34 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
                 }}
               >
                 {/* Row 1: Tuning root + Transpose */}
-                <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: isMobile ? '0.5rem' : '2rem', alignItems: 'flex-start' }}>
-                  <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
-                    <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', fontSize: '0.875rem', color: 'var(--color-text-primary)' }}>tuning root</label>
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: isMobile ? 'column' : 'row',
+                    gap: isMobile ? '0.5rem' : '2rem',
+                    alignItems: 'flex-start',
+                  }}
+                >
+                  <div
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                    }}
+                  >
+                    <label
+                      style={{
+                        display: 'block',
+                        marginBottom: '0.5rem',
+                        fontWeight: '500',
+                        fontSize: '0.875rem',
+                        color: 'var(--color-text-primary)',
+                      }}
+                    >
+                      tuning root
+                    </label>
                     <div style={{ maxWidth: '150px' }}>
                       <Select
                         id="tuning-root"
@@ -530,8 +608,27 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
                       </Select>
                     </div>
                   </div>
-                  <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', paddingLeft: isMobile ? 0 : '0.5rem' }}>
-                    <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', fontSize: '0.875rem', color: 'var(--color-text-primary)' }}>transpose: {settings.transpose}</label>
+                  <div
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      paddingLeft: isMobile ? 0 : '0.5rem',
+                    }}
+                  >
+                    <label
+                      style={{
+                        display: 'block',
+                        marginBottom: '0.5rem',
+                        fontWeight: '500',
+                        fontSize: '0.875rem',
+                        color: 'var(--color-text-primary)',
+                      }}
+                    >
+                      transpose: {settings.transpose}
+                    </label>
                     <Slider
                       id="multisample-transpose"
                       min={-36}
@@ -549,9 +646,34 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
                 </div>
 
                 {/* Row 2: Width + Highpass */}
-                <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: isMobile ? '0.5rem' : '2rem', alignItems: 'flex-start' }}>
-                  <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
-                    <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', fontSize: '0.875rem', color: 'var(--color-text-primary)' }}>width: {settings.width}%</label>
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: isMobile ? 'column' : 'row',
+                    gap: isMobile ? '0.5rem' : '2rem',
+                    alignItems: 'flex-start',
+                  }}
+                >
+                  <div
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                    }}
+                  >
+                    <label
+                      style={{
+                        display: 'block',
+                        marginBottom: '0.5rem',
+                        fontWeight: '500',
+                        fontSize: '0.875rem',
+                        color: 'var(--color-text-primary)',
+                      }}
+                    >
+                      width: {settings.width}%
+                    </label>
                     <Slider
                       id="multisample-width"
                       min={0}
@@ -566,8 +688,27 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
                       hideTextInput
                     />
                   </div>
-                  <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', paddingLeft: isMobile ? 0 : '0.5rem' }}>
-                    <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', fontSize: '0.875rem', color: 'var(--color-text-primary)' }}>highpass: {settings.highpass}%</label>
+                  <div
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      paddingLeft: isMobile ? 0 : '0.5rem',
+                    }}
+                  >
+                    <label
+                      style={{
+                        display: 'block',
+                        marginBottom: '0.5rem',
+                        fontWeight: '500',
+                        fontSize: '0.875rem',
+                        color: 'var(--color-text-primary)',
+                      }}
+                    >
+                      highpass: {settings.highpass}%
+                    </label>
                     <Slider
                       id="multisample-highpass"
                       min={0}
@@ -585,9 +726,34 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
                 </div>
 
                 {/* Row 3: Velocity Sensitivity + Volume */}
-                <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: isMobile ? '0.5rem' : '2rem', alignItems: 'flex-start' }}>
-                  <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
-                    <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', fontSize: '0.875rem', color: 'var(--color-text-primary)' }}>velocity sensitivity: {settings.velocitySensitivity}%</label>
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: isMobile ? 'column' : 'row',
+                    gap: isMobile ? '0.5rem' : '2rem',
+                    alignItems: 'flex-start',
+                  }}
+                >
+                  <div
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                    }}
+                  >
+                    <label
+                      style={{
+                        display: 'block',
+                        marginBottom: '0.5rem',
+                        fontWeight: '500',
+                        fontSize: '0.875rem',
+                        color: 'var(--color-text-primary)',
+                      }}
+                    >
+                      velocity sensitivity: {settings.velocitySensitivity}%
+                    </label>
                     <Slider
                       id="multisample-velocity-sensitivity"
                       min={0}
@@ -602,8 +768,27 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
                       hideTextInput
                     />
                   </div>
-                  <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', paddingLeft: isMobile ? 0 : '0.5rem' }}>
-                    <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', fontSize: '0.875rem', color: 'var(--color-text-primary)' }}>volume: {settings.volume}%</label>
+                  <div
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      paddingLeft: isMobile ? 0 : '0.5rem',
+                    }}
+                  >
+                    <label
+                      style={{
+                        display: 'block',
+                        marginBottom: '0.5rem',
+                        fontWeight: '500',
+                        fontSize: '0.875rem',
+                        color: 'var(--color-text-primary)',
+                      }}
+                    >
+                      volume: {settings.volume}%
+                    </label>
                     <Slider
                       id="multisample-volume"
                       min={0}
@@ -621,15 +806,45 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
                 </div>
 
                 {/* Row 4: Portamento Type + Amount */}
-                <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: isMobile ? '0.5rem' : '2rem', alignItems: 'flex-start' }}>
-                  <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
-                    <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', fontSize: '0.875rem', color: 'var(--color-text-primary)' }}>portamento type</label>
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: isMobile ? 'column' : 'row',
+                    gap: isMobile ? '0.5rem' : '2rem',
+                    alignItems: 'flex-start',
+                  }}
+                >
+                  <div
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                    }}
+                  >
+                    <label
+                      style={{
+                        display: 'block',
+                        marginBottom: '0.5rem',
+                        fontWeight: '500',
+                        fontSize: '0.875rem',
+                        color: 'var(--color-text-primary)',
+                      }}
+                    >
+                      portamento type
+                    </label>
                     <div style={{ maxWidth: '150px' }}>
                       <Select
                         id="portamento-type"
                         labelText=""
                         value={settings.portamentoType}
-                        onChange={(e) => updateSetting('portamentoType', e.target.value as AppState['multisampleSettings']['portamentoType'])}
+                        onChange={(e) =>
+                          updateSetting(
+                            'portamentoType',
+                            e.target.value as AppState['multisampleSettings']['portamentoType'],
+                          )
+                        }
                         size="sm"
                       >
                         <SelectItem value="linear" text="linear" />
@@ -637,8 +852,27 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
                       </Select>
                     </div>
                   </div>
-                  <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', paddingLeft: isMobile ? 0 : '0.5rem' }}>
-                    <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', fontSize: '0.875rem', color: 'var(--color-text-primary)' }}>portamento amount: {settings.portamentoAmount}%</label>
+                  <div
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      paddingLeft: isMobile ? 0 : '0.5rem',
+                    }}
+                  >
+                    <label
+                      style={{
+                        display: 'block',
+                        marginBottom: '0.5rem',
+                        fontWeight: '500',
+                        fontSize: '0.875rem',
+                        color: 'var(--color-text-primary)',
+                      }}
+                    >
+                      portamento amount: {settings.portamentoAmount}%
+                    </label>
                     <Slider
                       id="multisample-portamento-amount"
                       min={0}
@@ -659,13 +893,16 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
           </section>
 
           {/* Envelopes and Filters */}
-          <section className="studio-settings-section" style={{
-            border: '1px solid var(--color-border-light)',
-            borderRadius: '6px',
-            marginBottom: '0.75rem',
-            overflow: 'hidden',
-            background: 'var(--color-bg-primary)'
-          }}>
+          <section
+            className="studio-settings-section"
+            style={{
+              border: '1px solid var(--color-border-light)',
+              borderRadius: '6px',
+              marginBottom: '0.75rem',
+              overflow: 'hidden',
+              background: 'var(--color-bg-primary)',
+            }}
+          >
             {/* Header */}
             <div
               className="studio-settings-section-header"
@@ -673,7 +910,7 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
               tabIndex={0}
               aria-label="Envelopes and filters"
               aria-expanded={expandedSections.envelopes}
-              onKeyDown={event => {
+              onKeyDown={(event) => {
                 if (event.key !== ' ' && event.key !== 'Enter') return;
                 event.preventDefault();
                 if (!event.repeat) toggleSection('envelopes');
@@ -687,43 +924,54 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
                 background: 'var(--color-bg-secondary)',
                 cursor: 'pointer',
                 userSelect: 'none',
-                borderBottom: expandedSections.envelopes ? '1px solid var(--color-border-light)' : 'none',
+                borderBottom: expandedSections.envelopes
+                  ? '1px solid var(--color-border-light)'
+                  : 'none',
                 transition: 'background 0.2s',
                 borderRadius: '6px 6px 0 0',
                 overflow: 'hidden',
               }}
             >
-              <h4 style={{
-                margin: 0,
-                color: 'var(--color-text-primary)',
-                fontWeight: '500',
-                fontSize: '1rem',
-                letterSpacing: '0.01em',
-              }}>envelopes and filters</h4>
+              <h4
+                style={{
+                  margin: 0,
+                  color: 'var(--color-text-primary)',
+                  fontWeight: '500',
+                  fontSize: '1rem',
+                  letterSpacing: '0.01em',
+                }}
+              >
+                envelopes and filters
+              </h4>
               <i
                 className="fas fa-chevron-right"
                 style={{
                   color: 'var(--color-text-secondary)',
                   fontSize: '1rem',
                   transition: 'transform 0.2s cubic-bezier(0.4,0,0.2,1)',
-                  transform: expandedSections.envelopes ? 'rotate(90deg)' : 'rotate(0deg)'
+                  transform: expandedSections.envelopes ? 'rotate(90deg)' : 'rotate(0deg)',
                 }}
               />
             </div>
             {/* Content */}
             {expandedSections.envelopes && (
-              <div className="studio-settings-section-body" style={{
-                display: 'flex',
-                flexDirection: isMobile ? 'column' : 'row',
-                gap: isMobile ? '1.5rem' : '3rem',
-                padding: '1rem',
-                border: '1px solid var(--color-border-light)'
-              }}>
+              <div
+                className="studio-settings-section-body"
+                style={{
+                  display: 'flex',
+                  flexDirection: isMobile ? 'column' : 'row',
+                  gap: isMobile ? '1.5rem' : '3rem',
+                  padding: '1rem',
+                  border: '1px solid var(--color-border-light)',
+                }}
+              >
                 {/* Envelopes */}
-                <div style={{
-                  flex: isMobile ? '1' : '1 1 50%',
-                  minWidth: 0
-                }}>
+                <div
+                  style={{
+                    flex: isMobile ? '1' : '1 1 50%',
+                    minWidth: 0,
+                  }}
+                >
                   <ADSREnvelope
                     ampEnvelope={settings.ampEnvelope}
                     filterEnvelope={settings.filterEnvelope}
@@ -734,15 +982,19 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
                 </div>
 
                 {/* Filter type/cutoff are not editable here; the filter envelope beside this note is exported. */}
-                <p data-filter-note="true" style={{
-                  flex: isMobile ? '1' : '1 1 50%',
-                  minWidth: 0,
-                  margin: 0,
-                  fontSize: '0.875rem',
-                  lineHeight: 1.5,
-                  color: 'var(--color-text-secondary)'
-                }}>
-                  The amp and filter envelopes are saved in the exported preset. Filter type and cutoff cannot be edited here yet.
+                <p
+                  data-filter-note="true"
+                  style={{
+                    flex: isMobile ? '1' : '1 1 50%',
+                    minWidth: 0,
+                    margin: 0,
+                    fontSize: '0.875rem',
+                    lineHeight: 1.5,
+                    color: 'var(--color-text-secondary)',
+                  }}
+                >
+                  The amp and filter envelopes are saved in the exported preset. Filter type and
+                  cutoff cannot be edited here yet.
                 </p>
               </div>
             )}
@@ -750,15 +1002,17 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
         </div>
 
         {/* Action Buttons at Bottom */}
-        <div style={{
-          display: 'flex',
-          gap: '1rem',
-          justifyContent: isMobile ? 'center' : 'flex-end',
-          flexDirection: isMobile ? 'column' : 'row',
-          marginTop: '1.5rem',
-          paddingTop: '1.5rem',
-          borderTop: '1px solid var(--color-border-light)',
-        }}>
+        <div
+          style={{
+            display: 'flex',
+            gap: '1rem',
+            justifyContent: isMobile ? 'center' : 'flex-end',
+            flexDirection: isMobile ? 'column' : 'row',
+            marginTop: '1.5rem',
+            paddingTop: '1.5rem',
+            borderTop: '1px solid var(--color-border-light)',
+          }}
+        >
           <button
             onClick={handleReset}
             disabled={!hasPresetChanges}
@@ -769,7 +1023,9 @@ export function MultisamplePresetSettings({showLoopSwitch=true}:{showLoopSwitch?
               border: '1px solid var(--color-interactive-focus-ring)',
               borderRadius: '6px',
               backgroundColor: 'var(--color-bg-primary)',
-              color: hasPresetChanges ? 'var(--color-interactive-secondary)' : 'var(--color-border-medium)',
+              color: hasPresetChanges
+                ? 'var(--color-interactive-secondary)'
+                : 'var(--color-border-medium)',
               fontSize: '0.9rem',
               fontWeight: '500',
               cursor: hasPresetChanges ? 'pointer' : 'not-allowed',

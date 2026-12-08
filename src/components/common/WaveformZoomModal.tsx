@@ -10,12 +10,19 @@ import {
   type FrameRange,
 } from '../../utils/loopEditing';
 import { shouldIgnoreKeyboardKeyDown } from '../../utils/keyboardOwnership';
-import type { DrumSample, LoopCrossfadeProvenance, MultisampleFile } from '../../context/AppContext';
+import type {
+  DrumSample,
+  LoopCrossfadeProvenance,
+  MultisampleFile,
+} from '../../context/AppContext';
 import { useStudioCanvasColors } from '../../hooks/useStudioCanvasTheme';
 import { useOwnedDialog } from '../../hooks/useOwnedDialog';
 
 type Marker = 'in' | 'out' | 'loopStart' | 'loopEnd';
-interface DraftBounds { sample: FrameRange; loop: FrameRange }
+interface DraftBounds {
+  sample: FrameRange;
+  loop: FrameRange;
+}
 interface PreviewClock {
   startedAt: number;
   startFrame: number;
@@ -38,7 +45,13 @@ interface WaveformZoomModalProps {
   initialLoopEnd?: number;
   initialCrossfade?: LoopCrossfadeProvenance;
   crossfadeNotice?: string;
-  onSave: (inPoint: number, outPoint: number, loopStart?: number, loopEnd?: number, loopCrossfade?: LoopCrossfadeProvenance) => void;
+  onSave: (
+    inPoint: number,
+    outPoint: number,
+    loopStart?: number,
+    loopEnd?: number,
+    loopCrossfade?: LoopCrossfadeProvenance,
+  ) => void;
   loopEnabled?: boolean;
   loopOnRelease?: boolean;
   playbackRate?: number;
@@ -53,28 +66,51 @@ interface WaveformZoomModalProps {
   saveForAllScope?: string;
 }
 
-const markerLabels: Record<Marker, string> = { in: 'Playback start', out: 'Playback end', loopStart: 'Loop start', loopEnd: 'Loop end' };
+const markerLabels: Record<Marker, string> = {
+  in: 'Playback start',
+  out: 'Playback end',
+  loopStart: 'Loop start',
+  loopEnd: 'Loop end',
+};
 
 const c = {
-  bg: 'var(--color-bg-primary)', bgAlt: 'var(--color-bg-secondary)',
-  border: 'var(--color-border-light)', text: 'var(--color-text-primary)',
-  textSecondary: 'var(--color-text-secondary)', action: 'var(--color-interactive-focus)',
+  bg: 'var(--color-bg-primary)',
+  bgAlt: 'var(--color-bg-secondary)',
+  border: 'var(--color-border-light)',
+  text: 'var(--color-text-primary)',
+  textSecondary: 'var(--color-text-secondary)',
+  action: 'var(--color-interactive-focus)',
 };
 const inputStyle = {
-  width: '7.5rem', padding: '0.35rem 0.45rem', border: `1px solid ${c.border}`,
-  borderRadius: '3px', background: c.bg, color: c.text,
+  width: '7.5rem',
+  padding: '0.35rem 0.45rem',
+  border: `1px solid ${c.border}`,
+  borderRadius: '3px',
+  background: c.bg,
+  color: c.text,
 } as const;
 
 function makePreviewCopy(source: AudioBuffer, loop: FrameRange, fadeFrames: number): AudioBuffer {
   if (fadeFrames <= 0) return source;
-  const channels = Array.from({ length: source.numberOfChannels }, (_, channel) => source.getChannelData(channel));
+  const channels = Array.from({ length: source.numberOfChannels }, (_, channel) =>
+    source.getChannelData(channel),
+  );
   const mixed = crossfadeLoopChannels(channels, loop, fadeFrames);
   let copy: AudioBuffer;
   try {
-    copy = new AudioBuffer({ length: source.length, numberOfChannels: source.numberOfChannels, sampleRate: source.sampleRate });
-    if (copy.length !== source.length || copy.numberOfChannels !== source.numberOfChannels) throw new Error('Unsupported AudioBuffer constructor');
+    copy = new AudioBuffer({
+      length: source.length,
+      numberOfChannels: source.numberOfChannels,
+      sampleRate: source.sampleRate,
+    });
+    if (copy.length !== source.length || copy.numberOfChannels !== source.numberOfChannels)
+      throw new Error('Unsupported AudioBuffer constructor');
   } catch {
-    copy = new (AudioBuffer as unknown as new (channels: number, length: number, sampleRate: number) => AudioBuffer)(source.numberOfChannels, source.length, source.sampleRate);
+    copy = new (AudioBuffer as unknown as new (
+      channels: number,
+      length: number,
+      sampleRate: number,
+    ) => AudioBuffer)(source.numberOfChannels, source.length, source.sampleRate);
   }
   mixed.forEach((data, channel) => {
     if (typeof copy.copyToChannel === 'function') copy.copyToChannel(data, channel);
@@ -84,12 +120,29 @@ function makePreviewCopy(source: AudioBuffer, loop: FrameRange, fadeFrames: numb
 }
 
 export function WaveformZoomModal({
-  isOpen, onClose, audioBuffer, initialInPoint, initialOutPoint, initialLoopStart, initialLoopEnd,
-  initialCrossfade, crossfadeNotice, onSave, loopEnabled = false, loopOnRelease = false,
-  playbackRate = 1, gain = 0, reverse = false, ampEnvelope, sectionOnly = false, onSaveForAll, saveForAllCount, saveForAllScope,
+  isOpen,
+  onClose,
+  audioBuffer,
+  initialInPoint,
+  initialOutPoint,
+  initialLoopStart,
+  initialLoopEnd,
+  initialCrossfade,
+  crossfadeNotice,
+  onSave,
+  loopEnabled = false,
+  loopOnRelease = false,
+  playbackRate = 1,
+  gain = 0,
+  reverse = false,
+  ampEnvelope,
+  sectionOnly = false,
+  onSaveForAll,
+  saveForAllCount,
+  saveForAllScope,
 }: WaveformZoomModalProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const canvasColors=useStudioCanvasColors();
+  const canvasColors = useStudioCanvasColors();
   const modalRef = useRef<HTMLDivElement>(null);
   const firstButtonRef = useRef<HTMLButtonElement>(null);
   const wasOpenRef = useRef(false);
@@ -105,18 +158,32 @@ export function WaveformZoomModal({
   const playRef = useRef<() => Promise<void>>(async () => {});
   const stopRef = useRef<() => void>(() => {});
 
-  const [draft, setDraftState] = useState<DraftBounds>({ sample: { start: 0, end: 1 }, loop: { start: 0, end: 1 } });
+  const [draft, setDraftState] = useState<DraftBounds>({
+    sample: { start: 0, end: 1 },
+    loop: { start: 0, end: 1 },
+  });
   const [selectedMarker, setSelectedMarker] = useState<Marker>('in');
   const [snapToZero, setSnapToZero] = useState(true);
   const [crossfade, setCrossfade] = useState<LoopCrossfadeProvenance>({ fraction: 0 });
   const [crossfadeEdited, setCrossfadeEdited] = useState(false);
-  const [transport, setTransport] = useState<'stopped' | 'playing' | 'paused' | 'released'>('stopped');
+  const [transport, setTransport] = useState<'stopped' | 'playing' | 'paused' | 'released'>(
+    'stopped',
+  );
   const [playheadFrame, setPlayheadFrame] = useState(0);
   const [confirmingSaveForAll, setConfirmingSaveForAll] = useState(false);
-  const focusKeepEditing = useCallback((node: HTMLButtonElement | null) => { node?.focus(); }, []);
+  const focusKeepEditing = useCallback((node: HTMLButtonElement | null) => {
+    node?.focus();
+  }, []);
   const { playWithADSR, releaseNote } = useAudioPlayer();
   // Escape backs out of the Save for all question before it closes the editor.
-  useOwnedDialog({active:isOpen,dialogRef:modalRef,onClose:()=>{if(confirmingSaveForAll)setConfirmingSaveForAll(false);else onClose();}});
+  useOwnedDialog({
+    active: isOpen,
+    dialogRef: modalRef,
+    onClose: () => {
+      if (confirmingSaveForAll) setConfirmingSaveForAll(false);
+      else onClose();
+    },
+  });
 
   const hasLoopPoints = initialLoopStart !== undefined && initialLoopEnd !== undefined;
   const frameCount = audioBuffer?.length ?? 1;
@@ -135,8 +202,16 @@ export function WaveformZoomModal({
     if ((opening || changedBuffer) && audioBuffer) {
       const normalized = normalizeSampleAndLoop(
         audioBuffer.length,
-        { start: secondsToFrames(initialInPoint, audioBuffer.sampleRate, audioBuffer.length), end: secondsToFrames(initialOutPoint, audioBuffer.sampleRate, audioBuffer.length) },
-        hasLoopPoints ? { start: secondsToFrames(initialLoopStart, audioBuffer.sampleRate, audioBuffer.length), end: secondsToFrames(initialLoopEnd, audioBuffer.sampleRate, audioBuffer.length) } : undefined,
+        {
+          start: secondsToFrames(initialInPoint, audioBuffer.sampleRate, audioBuffer.length),
+          end: secondsToFrames(initialOutPoint, audioBuffer.sampleRate, audioBuffer.length),
+        },
+        hasLoopPoints
+          ? {
+              start: secondsToFrames(initialLoopStart, audioBuffer.sampleRate, audioBuffer.length),
+              end: secondsToFrames(initialLoopEnd, audioBuffer.sampleRate, audioBuffer.length),
+            }
+          : undefined,
       );
       draftRef.current = normalized;
       setDraftState(normalized);
@@ -150,20 +225,34 @@ export function WaveformZoomModal({
     }
     if (!isOpen) initializedBufferRef.current = null;
     wasOpenRef.current = isOpen;
-  }, [audioBuffer, hasLoopPoints, initialCrossfade, initialInPoint, initialLoopEnd, initialLoopStart, initialOutPoint, isOpen, reverse]);
+  }, [
+    audioBuffer,
+    hasLoopPoints,
+    initialCrossfade,
+    initialInPoint,
+    initialLoopEnd,
+    initialLoopStart,
+    initialOutPoint,
+    isOpen,
+    reverse,
+  ]);
 
   const cancelAnimation = useCallback(() => {
-    if (animationFrameRef.current !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(animationFrameRef.current);
+    if (animationFrameRef.current !== null && typeof cancelAnimationFrame === 'function')
+      cancelAnimationFrame(animationFrameRef.current);
     animationFrameRef.current = null;
   }, []);
-  const stopCurrentNote = useCallback((force: boolean) => {
-    playRequestRef.current += 1;
-    playPendingRef.current = false;
-    const noteId = currentNoteIdRef.current;
-    currentNoteIdRef.current = null;
-    if (noteId) releaseNote(noteId, force);
-    cancelAnimation();
-  }, [cancelAnimation, releaseNote]);
+  const stopCurrentNote = useCallback(
+    (force: boolean) => {
+      playRequestRef.current += 1;
+      playPendingRef.current = false;
+      const noteId = currentNoteIdRef.current;
+      currentNoteIdRef.current = null;
+      if (noteId) releaseNote(noteId, force);
+      cancelAnimation();
+    },
+    [cancelAnimation, releaseNote],
+  );
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -173,29 +262,58 @@ export function WaveformZoomModal({
     const { width, height } = canvas;
     const samples = audioBuffer.getChannelData(0);
     context.clearRect(0, 0, width, height);
-    context.fillStyle = canvasColors.outside; context.fillRect(0, 0, width, height);
-    context.fillStyle = canvasColors.inside; context.fillRect((draft.sample.start / frameCount) * width, 0, ((draft.sample.end - draft.sample.start) / frameCount) * width, height);
+    context.fillStyle = canvasColors.outside;
+    context.fillRect(0, 0, width, height);
+    context.fillStyle = canvasColors.inside;
+    context.fillRect(
+      (draft.sample.start / frameCount) * width,
+      0,
+      ((draft.sample.end - draft.sample.start) / frameCount) * width,
+      height,
+    );
     context.fillStyle = canvasColors.waveform;
     const step = Math.max(1, Math.ceil(samples.length / width));
     for (let pixel = 0; pixel < width; pixel += 1) {
-      let minimum = 1; let maximum = -1;
+      let minimum = 1;
+      let maximum = -1;
       for (let offset = 0; offset < step; offset += 1) {
         const value = samples[pixel * step + offset];
         if (value === undefined) break;
-        minimum = Math.min(minimum, value); maximum = Math.max(maximum, value);
+        minimum = Math.min(minimum, value);
+        maximum = Math.max(maximum, value);
       }
-      context.fillRect(pixel, (1 + minimum) * height / 2, 1, Math.max(1, (maximum - minimum) * height / 2));
+      context.fillRect(
+        pixel,
+        ((1 + minimum) * height) / 2,
+        1,
+        Math.max(1, ((maximum - minimum) * height) / 2),
+      );
     }
-    const markers: Array<[Marker, number, string]> = [['in', draft.sample.start, canvasColors.waveform], ['out', draft.sample.end, canvasColors.waveform]];
-    if (hasLoopPoints) markers.push(['loopStart', draft.loop.start, canvasColors.secondary], ['loopEnd', draft.loop.end, canvasColors.secondary]);
+    const markers: Array<[Marker, number, string]> = [
+      ['in', draft.sample.start, canvasColors.waveform],
+      ['out', draft.sample.end, canvasColors.waveform],
+    ];
+    if (hasLoopPoints)
+      markers.push(
+        ['loopStart', draft.loop.start, canvasColors.secondary],
+        ['loopEnd', draft.loop.end, canvasColors.secondary],
+      );
     markers.forEach(([marker, frame, color]) => {
       const x = (frame / frameCount) * width;
-      context.strokeStyle = color; context.lineWidth = marker === selectedMarker ? 3 : 1;
-      context.beginPath(); context.moveTo(x, 0); context.lineTo(x, height); context.stroke();
+      context.strokeStyle = color;
+      context.lineWidth = marker === selectedMarker ? 3 : 1;
+      context.beginPath();
+      context.moveTo(x, 0);
+      context.lineTo(x, height);
+      context.stroke();
     });
-    context.strokeStyle = canvasColors.accent; context.lineWidth = 2;
+    context.strokeStyle = canvasColors.accent;
+    context.lineWidth = 2;
     const playheadX = (playheadFrame / frameCount) * width;
-    context.beginPath(); context.moveTo(playheadX, 0); context.lineTo(playheadX, height); context.stroke();
+    context.beginPath();
+    context.moveTo(playheadX, 0);
+    context.lineTo(playheadX, height);
+    context.stroke();
   }, [audioBuffer, canvasColors, draft, frameCount, hasLoopPoints, playheadFrame, selectedMarker]);
 
   useEffect(() => {
@@ -204,75 +322,161 @@ export function WaveformZoomModal({
     if (!canvas) return;
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
-      canvas.width = Math.max(1, Math.round(rect.width || canvas.parentElement?.clientWidth || 640));
+      canvas.width = Math.max(
+        1,
+        Math.round(rect.width || canvas.parentElement?.clientWidth || 640),
+      );
       canvas.height = Math.max(120, Math.round(rect.height || 200));
       draw();
     };
-    resize(); window.addEventListener('resize', resize);
+    resize();
+    window.addEventListener('resize', resize);
     return () => window.removeEventListener('resize', resize);
   }, [audioBuffer, draw, isOpen]);
   useEffect(draw, [draw]);
 
-  const snapFrame = useCallback((frame: number): number => {
-    if (!audioBuffer || !snapToZero) return frame;
-    const samples = audioBuffer.getChannelData(0);
-    const rounded = Math.round(frame);
-    if (rounded <= 0) return 0;
-    if (rounded >= samples.length) return samples.length;
-    const origin = rounded;
-    if (Math.abs(samples[origin]) < 0.01) return origin;
-    let best = origin; let bestMagnitude = Math.abs(samples[origin]);
-    for (let distance = 1; distance <= Math.min(500, samples.length - 1); distance += 1) {
-      for (const candidate of [origin - distance, origin + distance]) {
-        if (candidate < 0 || candidate >= samples.length) continue;
-        const magnitude = Math.abs(samples[candidate]);
-        if (magnitude < bestMagnitude) { best = candidate; bestMagnitude = magnitude; }
-        if (magnitude < 0.01) return candidate;
+  const snapFrame = useCallback(
+    (frame: number): number => {
+      if (!audioBuffer || !snapToZero) return frame;
+      const samples = audioBuffer.getChannelData(0);
+      const rounded = Math.round(frame);
+      if (rounded <= 0) return 0;
+      if (rounded >= samples.length) return samples.length;
+      const origin = rounded;
+      if (Math.abs(samples[origin]) < 0.01) return origin;
+      let best = origin;
+      let bestMagnitude = Math.abs(samples[origin]);
+      for (let distance = 1; distance <= Math.min(500, samples.length - 1); distance += 1) {
+        for (const candidate of [origin - distance, origin + distance]) {
+          if (candidate < 0 || candidate >= samples.length) continue;
+          const magnitude = Math.abs(samples[candidate]);
+          if (magnitude < bestMagnitude) {
+            best = candidate;
+            bestMagnitude = magnitude;
+          }
+          if (magnitude < 0.01) return candidate;
+        }
       }
-    }
-    return best;
-  }, [audioBuffer, snapToZero]);
+      return best;
+    },
+    [audioBuffer, snapToZero],
+  );
 
-  const updateMarker = useCallback((marker: Marker, requestedFrame: number) => {
-    if (!audioBuffer) return;
-    const frame = Math.max(0, Math.min(audioBuffer.length, Math.round(requestedFrame)));
-    setDraft((current) => {
-      if (marker === 'in') return normalizeSampleAndLoop(audioBuffer.length, { ...current.sample, start: Math.min(frame, current.sample.end - 1) }, current.loop);
-      if (marker === 'out') return normalizeSampleAndLoop(audioBuffer.length, { ...current.sample, end: Math.max(frame, current.sample.start + 1) }, current.loop);
-      if (marker === 'loopStart') return normalizeSampleAndLoop(audioBuffer.length, current.sample, { ...current.loop, start: Math.min(frame, current.loop.end - 1) });
-      return normalizeSampleAndLoop(audioBuffer.length, current.sample, { ...current.loop, end: Math.max(frame, current.loop.start + 1) });
-    });
-  }, [audioBuffer, setDraft]);
-  const frameFromPointer = useCallback((clientX: number) => {
-    const canvas = canvasRef.current;
-    if (!canvas || !audioBuffer) return 0;
-    const rect = canvas.getBoundingClientRect();
-    return snapFrame(((clientX - rect.left) / (rect.width || canvas.width || 1)) * audioBuffer.length);
-  }, [audioBuffer, snapFrame]);
-  const markerAtPointer = useCallback((clientX: number, clientY: number): Marker => {
-    const canvas = canvasRef.current; const current = draftRef.current ?? draft;
-    if (!canvas || !audioBuffer) return 'in';
-    const rect = canvas.getBoundingClientRect(); const width = rect.width || canvas.width || 1; const height = rect.height || canvas.height || 1; const x = clientX - rect.left;
-    const markers: Marker[] = hasLoopPoints ? (clientY - rect.top <= height * 0.3 ? ['loopStart', 'loopEnd'] : clientY - rect.top >= height * 0.7 ? ['in', 'out'] : ['in', 'loopStart', 'loopEnd', 'out']) : ['in', 'out'];
-    const value = (marker: Marker) => marker === 'in' ? current.sample.start : marker === 'out' ? current.sample.end : marker === 'loopStart' ? current.loop.start : current.loop.end;
-    return markers.reduce((nearest, marker) => Math.abs(x - (value(marker) / audioBuffer.length) * width) < Math.abs(x - (value(nearest) / audioBuffer.length) * width) ? marker : nearest, markers[0]);
-  }, [audioBuffer, draft, hasLoopPoints]);
-  const onPointerDown = useCallback((event: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!audioBuffer) return;
-    const marker = markerAtPointer(event.clientX, event.clientY);
-    setSelectedMarker(marker);
-    dragRef.current = { marker, pointerId: event.pointerId, baseline: draftRef.current ?? draft };
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    updateMarker(marker, frameFromPointer(event.clientX)); event.preventDefault();
-  }, [audioBuffer, draft, frameFromPointer, markerAtPointer, updateMarker]);
+  const updateMarker = useCallback(
+    (marker: Marker, requestedFrame: number) => {
+      if (!audioBuffer) return;
+      const frame = Math.max(0, Math.min(audioBuffer.length, Math.round(requestedFrame)));
+      setDraft((current) => {
+        if (marker === 'in')
+          return normalizeSampleAndLoop(
+            audioBuffer.length,
+            { ...current.sample, start: Math.min(frame, current.sample.end - 1) },
+            current.loop,
+          );
+        if (marker === 'out')
+          return normalizeSampleAndLoop(
+            audioBuffer.length,
+            { ...current.sample, end: Math.max(frame, current.sample.start + 1) },
+            current.loop,
+          );
+        if (marker === 'loopStart')
+          return normalizeSampleAndLoop(audioBuffer.length, current.sample, {
+            ...current.loop,
+            start: Math.min(frame, current.loop.end - 1),
+          });
+        return normalizeSampleAndLoop(audioBuffer.length, current.sample, {
+          ...current.loop,
+          end: Math.max(frame, current.loop.start + 1),
+        });
+      });
+    },
+    [audioBuffer, setDraft],
+  );
+  const frameFromPointer = useCallback(
+    (clientX: number) => {
+      const canvas = canvasRef.current;
+      if (!canvas || !audioBuffer) return 0;
+      const rect = canvas.getBoundingClientRect();
+      return snapFrame(
+        ((clientX - rect.left) / (rect.width || canvas.width || 1)) * audioBuffer.length,
+      );
+    },
+    [audioBuffer, snapFrame],
+  );
+  const markerAtPointer = useCallback(
+    (clientX: number, clientY: number): Marker => {
+      const canvas = canvasRef.current;
+      const current = draftRef.current ?? draft;
+      if (!canvas || !audioBuffer) return 'in';
+      const rect = canvas.getBoundingClientRect();
+      const width = rect.width || canvas.width || 1;
+      const height = rect.height || canvas.height || 1;
+      const x = clientX - rect.left;
+      const markers: Marker[] = hasLoopPoints
+        ? clientY - rect.top <= height * 0.3
+          ? ['loopStart', 'loopEnd']
+          : clientY - rect.top >= height * 0.7
+            ? ['in', 'out']
+            : ['in', 'loopStart', 'loopEnd', 'out']
+        : ['in', 'out'];
+      const value = (marker: Marker) =>
+        marker === 'in'
+          ? current.sample.start
+          : marker === 'out'
+            ? current.sample.end
+            : marker === 'loopStart'
+              ? current.loop.start
+              : current.loop.end;
+      return markers.reduce(
+        (nearest, marker) =>
+          Math.abs(x - (value(marker) / audioBuffer.length) * width) <
+          Math.abs(x - (value(nearest) / audioBuffer.length) * width)
+            ? marker
+            : nearest,
+        markers[0],
+      );
+    },
+    [audioBuffer, draft, hasLoopPoints],
+  );
+  const onPointerDown = useCallback(
+    (event: React.PointerEvent<HTMLCanvasElement>) => {
+      if (!audioBuffer) return;
+      const marker = markerAtPointer(event.clientX, event.clientY);
+      setSelectedMarker(marker);
+      dragRef.current = { marker, pointerId: event.pointerId, baseline: draftRef.current ?? draft };
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+      updateMarker(marker, frameFromPointer(event.clientX));
+      event.preventDefault();
+    },
+    [audioBuffer, draft, frameFromPointer, markerAtPointer, updateMarker],
+  );
 
   useEffect(() => {
     if (!isOpen) return;
-    const move = (event: PointerEvent) => { const active = dragRef.current; if (!active || event.pointerId !== active.pointerId) return; updateMarker(active.marker, frameFromPointer(event.clientX)); event.preventDefault(); };
-    const end = (event: PointerEvent) => { if (dragRef.current?.pointerId === event.pointerId) dragRef.current = null; };
-    const cancel = (event: PointerEvent) => { const active = dragRef.current; if (!active || event.pointerId !== active.pointerId) return; setDraft(active.baseline); dragRef.current = null; };
-    document.addEventListener('pointermove', move); document.addEventListener('pointerup', end); document.addEventListener('pointercancel', cancel);
-    return () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', end); document.removeEventListener('pointercancel', cancel); dragRef.current = null; };
+    const move = (event: PointerEvent) => {
+      const active = dragRef.current;
+      if (!active || event.pointerId !== active.pointerId) return;
+      updateMarker(active.marker, frameFromPointer(event.clientX));
+      event.preventDefault();
+    };
+    const end = (event: PointerEvent) => {
+      if (dragRef.current?.pointerId === event.pointerId) dragRef.current = null;
+    };
+    const cancel = (event: PointerEvent) => {
+      const active = dragRef.current;
+      if (!active || event.pointerId !== active.pointerId) return;
+      setDraft(active.baseline);
+      dragRef.current = null;
+    };
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', end);
+    document.addEventListener('pointercancel', cancel);
+    return () => {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', end);
+      document.removeEventListener('pointercancel', cancel);
+      dragRef.current = null;
+    };
   }, [frameFromPointer, isOpen, setDraft, updateMarker]);
 
   const tickPlayhead = useCallback(() => {
@@ -292,22 +496,36 @@ export function WaveformZoomModal({
     const pausedFrameIsValid = reverse
       ? playheadFrame > current.sample.start && playheadFrame <= current.sample.end
       : playheadFrame >= current.sample.start && playheadFrame < current.sample.end;
-    const startFrame = transport === 'paused' && pausedFrameIsValid
-      ? playheadFrame
-      : reverse ? current.sample.end : current.sample.start;
+    const startFrame =
+      transport === 'paused' && pausedFrameIsValid
+        ? playheadFrame
+        : reverse
+          ? current.sample.end
+          : current.sample.start;
     try {
-      const requestedFrames = loopEnabled && hasLoopPoints ? Math.round(crossfade.fraction * audioBuffer.length) : 0;
+      const requestedFrames =
+        loopEnabled && hasLoopPoints ? Math.round(crossfade.fraction * audioBuffer.length) : 0;
       const previewBuffer = makePreviewCopy(audioBuffer, current.loop, requestedFrames);
       const requestedId = `waveform-preview-${Date.now()}`;
       let ownedNoteId = requestedId;
       const result = await playWithADSR(previewBuffer, requestedId, {
         inFrame: current.sample.start,
         outFrame: current.sample.end,
-        startTime: (reverse ? current.sample.end - startFrame : startFrame - current.sample.start) / audioBuffer.sampleRate,
-        loopEnabled, loopOnRelease, loopStart: framesToSeconds(current.loop.start, audioBuffer.sampleRate), loopEnd: framesToSeconds(current.loop.end, audioBuffer.sampleRate),
-        playbackRate, gain, reverse, adsr: ampEnvelope ?? { attack: 100, decay: 1000, sustain: 30000, release: 2000 }, velocity: 127,
+        startTime:
+          (reverse ? current.sample.end - startFrame : startFrame - current.sample.start) /
+          audioBuffer.sampleRate,
+        loopEnabled,
+        loopOnRelease,
+        loopStart: framesToSeconds(current.loop.start, audioBuffer.sampleRate),
+        loopEnd: framesToSeconds(current.loop.end, audioBuffer.sampleRate),
+        playbackRate,
+        gain,
+        reverse,
+        adsr: ampEnvelope ?? { attack: 100, decay: 1000, sustain: 30000, release: 2000 },
+        velocity: 127,
         onEnded: () => {
-          if (request !== playRequestRef.current || currentNoteIdRef.current !== ownedNoteId) return;
+          if (request !== playRequestRef.current || currentNoteIdRef.current !== ownedNoteId)
+            return;
           currentNoteIdRef.current = null;
           previewClockRef.current = null;
           cancelAnimation();
@@ -341,10 +559,42 @@ export function WaveformZoomModal({
     } finally {
       if (request === playRequestRef.current) playPendingRef.current = false;
     }
-  }, [ampEnvelope, audioBuffer, cancelAnimation, crossfade.fraction, draft, gain, hasLoopPoints, loopEnabled, loopOnRelease, playbackRate, playWithADSR, playheadFrame, releaseNote, reverse, transport]);
-  useEffect(() => { if ((transport === 'playing' || transport === 'released') && typeof requestAnimationFrame === 'function') animationFrameRef.current = requestAnimationFrame(tickPlayhead); return cancelAnimation; }, [cancelAnimation, tickPlayhead, transport]);
-  const pause = useCallback(() => { stopCurrentNote(true); setTransport('paused'); }, [stopCurrentNote]);
-  const stop = useCallback(() => { stopCurrentNote(true); previewClockRef.current = null; const current = draftRef.current ?? draft; setPlayheadFrame(reverse ? current.sample.end : current.sample.start); setTransport('stopped'); }, [draft, reverse, stopCurrentNote]);
+  }, [
+    ampEnvelope,
+    audioBuffer,
+    cancelAnimation,
+    crossfade.fraction,
+    draft,
+    gain,
+    hasLoopPoints,
+    loopEnabled,
+    loopOnRelease,
+    playbackRate,
+    playWithADSR,
+    playheadFrame,
+    releaseNote,
+    reverse,
+    transport,
+  ]);
+  useEffect(() => {
+    if (
+      (transport === 'playing' || transport === 'released') &&
+      typeof requestAnimationFrame === 'function'
+    )
+      animationFrameRef.current = requestAnimationFrame(tickPlayhead);
+    return cancelAnimation;
+  }, [cancelAnimation, tickPlayhead, transport]);
+  const pause = useCallback(() => {
+    stopCurrentNote(true);
+    setTransport('paused');
+  }, [stopCurrentNote]);
+  const stop = useCallback(() => {
+    stopCurrentNote(true);
+    previewClockRef.current = null;
+    const current = draftRef.current ?? draft;
+    setPlayheadFrame(reverse ? current.sample.end : current.sample.start);
+    setTransport('stopped');
+  }, [draft, reverse, stopCurrentNote]);
   const release = useCallback(() => {
     const noteId = currentNoteIdRef.current;
     if (!noteId) return;
@@ -361,15 +611,40 @@ export function WaveformZoomModal({
     setTransport('released');
   }, [playheadFrame, releaseNote]);
 
-  useEffect(() => { playRef.current = play; }, [play]);
-  useEffect(() => { stopRef.current = stop; }, [stop]);
+  useEffect(() => {
+    playRef.current = play;
+  }, [play]);
+  useEffect(() => {
+    stopRef.current = stop;
+  }, [stop]);
 
   useEffect(() => {
     if (!isOpen) return;
-    const keyDown = (event: KeyboardEvent) => { if ((event.key === 'p' || event.key === 'P') && !previewHeldRef.current && !shouldIgnoreKeyboardKeyDown(event, { modalOwner: modalRef.current })) { event.preventDefault(); previewHeldRef.current = true; void playRef.current(); } };
-    const keyUp = (event: KeyboardEvent) => { if ((event.key === 'p' || event.key === 'P') && previewHeldRef.current) { event.preventDefault(); previewHeldRef.current = false; stopRef.current(); } };
-    document.addEventListener('keydown', keyDown); document.addEventListener('keyup', keyUp);
-    return () => { document.removeEventListener('keydown', keyDown); document.removeEventListener('keyup', keyUp); previewHeldRef.current = false; };
+    const keyDown = (event: KeyboardEvent) => {
+      if (
+        (event.key === 'p' || event.key === 'P') &&
+        !previewHeldRef.current &&
+        !shouldIgnoreKeyboardKeyDown(event, { modalOwner: modalRef.current })
+      ) {
+        event.preventDefault();
+        previewHeldRef.current = true;
+        void playRef.current();
+      }
+    };
+    const keyUp = (event: KeyboardEvent) => {
+      if ((event.key === 'p' || event.key === 'P') && previewHeldRef.current) {
+        event.preventDefault();
+        previewHeldRef.current = false;
+        stopRef.current();
+      }
+    };
+    document.addEventListener('keydown', keyDown);
+    document.addEventListener('keyup', keyUp);
+    return () => {
+      document.removeEventListener('keydown', keyDown);
+      document.removeEventListener('keyup', keyUp);
+      previewHeldRef.current = false;
+    };
   }, [isOpen]);
   useEffect(() => () => stopCurrentNote(true), [stopCurrentNote]);
   useEffect(() => {
@@ -379,84 +654,368 @@ export function WaveformZoomModal({
     }
   }, [isOpen, stopCurrentNote]);
 
-  const setFrameValue = (marker: Marker, value: string, unit: 'frames' | 'seconds') => { const numeric = Number(value); if (!Number.isFinite(numeric)) return; setSelectedMarker(marker); updateMarker(marker, unit === 'frames' ? numeric : secondsToFrames(numeric, sampleRate, frameCount)); };
-  const adjustSelected = (event: React.KeyboardEvent<HTMLCanvasElement>) => {
-    let next: number | null = null; const current = draftRef.current ?? draft;
-    const present = selectedMarker === 'in' ? current.sample.start : selectedMarker === 'out' ? current.sample.end : selectedMarker === 'loopStart' ? current.loop.start : current.loop.end;
-    if (event.key === 'ArrowLeft') next = present - (event.shiftKey ? 10 : 1); if (event.key === 'ArrowRight') next = present + (event.shiftKey ? 10 : 1); if (event.key === 'Home') next = 0; if (event.key === 'End') next = frameCount;
-    if (next !== null) { event.preventDefault(); updateMarker(selectedMarker, next); }
+  const setFrameValue = (marker: Marker, value: string, unit: 'frames' | 'seconds') => {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return;
+    setSelectedMarker(marker);
+    updateMarker(
+      marker,
+      unit === 'frames' ? numeric : secondsToFrames(numeric, sampleRate, frameCount),
+    );
   };
-  const payload = (forAll = false): Partial<MultisampleFile> => ({ inPoint: framesToSeconds(draft.sample.start, sampleRate), outPoint: framesToSeconds(draft.sample.end, sampleRate), ...(hasLoopPoints ? { loopStart: framesToSeconds(draft.loop.start, sampleRate), loopEnd: framesToSeconds(draft.loop.end, sampleRate), loopCrossfade: forAll ? { fraction: Math.min(0.75, crossfade.fraction) } : { ...crossfade } } : {}) });
-  const save = () => { const values = payload(); onSave(values.inPoint!, values.outPoint!, values.loopStart, values.loopEnd, values.loopCrossfade); onClose(); };
-  const saveForAll = () => { setConfirmingSaveForAll(false); onSaveForAll?.(payload(true)); onClose(); };
-  const cancel = () => { stop(); onClose(); };
+  const adjustSelected = (event: React.KeyboardEvent<HTMLCanvasElement>) => {
+    let next: number | null = null;
+    const current = draftRef.current ?? draft;
+    const present =
+      selectedMarker === 'in'
+        ? current.sample.start
+        : selectedMarker === 'out'
+          ? current.sample.end
+          : selectedMarker === 'loopStart'
+            ? current.loop.start
+            : current.loop.end;
+    if (event.key === 'ArrowLeft') next = present - (event.shiftKey ? 10 : 1);
+    if (event.key === 'ArrowRight') next = present + (event.shiftKey ? 10 : 1);
+    if (event.key === 'Home') next = 0;
+    if (event.key === 'End') next = frameCount;
+    if (next !== null) {
+      event.preventDefault();
+      updateMarker(selectedMarker, next);
+    }
+  };
+  const payload = (forAll = false): Partial<MultisampleFile> => ({
+    inPoint: framesToSeconds(draft.sample.start, sampleRate),
+    outPoint: framesToSeconds(draft.sample.end, sampleRate),
+    ...(hasLoopPoints
+      ? {
+          loopStart: framesToSeconds(draft.loop.start, sampleRate),
+          loopEnd: framesToSeconds(draft.loop.end, sampleRate),
+          loopCrossfade: forAll
+            ? { fraction: Math.min(0.75, crossfade.fraction) }
+            : { ...crossfade },
+        }
+      : {}),
+  });
+  const save = () => {
+    const values = payload();
+    onSave(
+      values.inPoint!,
+      values.outPoint!,
+      values.loopStart,
+      values.loopEnd,
+      values.loopCrossfade,
+    );
+    onClose();
+  };
+  const saveForAll = () => {
+    setConfirmingSaveForAll(false);
+    onSaveForAll?.(payload(true));
+    onClose();
+  };
+  const cancel = () => {
+    stop();
+    onClose();
+  };
   if (!isOpen) return null;
 
-  const fields: Array<{ marker: Marker; label: string; frame: number }> = [{ marker: 'in', label: markerLabels.in, frame: draft.sample.start }, { marker: 'out', label: markerLabels.out, frame: draft.sample.end }];
-  if (hasLoopPoints) fields.push({ marker: 'loopStart', label: markerLabels.loopStart, frame: draft.loop.start }, { marker: 'loopEnd', label: markerLabels.loopEnd, frame: draft.loop.end });
+  const fields: Array<{ marker: Marker; label: string; frame: number }> = [
+    { marker: 'in', label: markerLabels.in, frame: draft.sample.start },
+    { marker: 'out', label: markerLabels.out, frame: draft.sample.end },
+  ];
+  if (hasLoopPoints)
+    fields.push(
+      { marker: 'loopStart', label: markerLabels.loopStart, frame: draft.loop.start },
+      { marker: 'loopEnd', label: markerLabels.loopEnd, frame: draft.loop.end },
+    );
   const saveForAllScopeText = saveForAllScope ?? 'loaded samples in this instrument';
-  const saveForAllMarkers = hasLoopPoints ? 'playback start and end, loop start and end, and loop crossfade' : 'playback start and end';
+  const saveForAllMarkers = hasLoopPoints
+    ? 'playback start and end, loop start and end, and loop crossfade'
+    : 'playback start and end';
   const importedAbovePreviewLimit = !crossfadeEdited && crossfade.fraction > 0.75;
 
-  return <div role="dialog" aria-modal="true" aria-labelledby="waveform-zoom-modal-title" ref={modalRef} tabIndex={-1}
-    style={{ position: 'fixed', inset: 0, zIndex: sectionOnly ? 10001 : 9999, background: 'rgba(0,0,0,.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}
-    onPointerDown={(event) => { if (event.target === event.currentTarget) cancel(); }}>
-    <div style={{ width: 'min(900px, 100%)', maxHeight: '100%', overflow: 'auto', background: c.bg, color: c.text, borderRadius: '6px', boxShadow: '0 8px 32px rgba(0,0,0,.15)' }}>
-      <header style={{ padding: '1rem 1.5rem', borderBottom: `1px solid ${c.border}` }}><h3 id="waveform-zoom-modal-title" style={{ margin: 0, fontWeight: 400 }}>{sectionOnly?'Choose a section':'Zoom and edit'}</h3></header>
-      <main style={{ padding: '1rem 1.5rem' }}>
-        {sectionOnly&&<p>Drag the start and end handles to keep the part you want. Press Play to listen. Your original audio stays available.</p>}
-        <canvas ref={canvasRef} aria-label={`Waveform editor: drag a marker, or use the arrow keys to move the selected marker, to set playback${hasLoopPoints ? ' and loop' : ''} points`} tabIndex={0} onPointerDown={onPointerDown} onKeyDown={adjustSelected}
-          style={{ width: '100%', height: '200px', display: 'block', border: `1px solid ${c.border}`, touchAction: 'none', cursor: dragRef.current ? 'grabbing' : 'pointer' }} />
-        <p aria-live="polite" style={{ margin: '.5rem 0' }}>Selected marker: {markerLabels[selectedMarker]}</p>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(285px, 1fr))', gap: '.75rem' }}>
-          {fields.map(({ marker, label, frame }) => <fieldset key={marker} style={{ border: `1px solid ${c.border}`, borderRadius: '3px', padding: '.6rem' }}><legend>{label}</legend>
-            <label hidden={sectionOnly} style={{ display: sectionOnly?'none':'flex', alignItems: 'center', justifyContent: 'space-between', gap: '.5rem', marginBottom: '.4rem' }}>Frames
-              <input aria-label={`${label} frames`} type="number" step="1" min="0" max={frameCount} value={frame} onFocus={() => setSelectedMarker(marker)} onChange={(event) => setFrameValue(marker, event.target.value, 'frames')} style={inputStyle} />
-            </label>
-            <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '.5rem' }}>Seconds
-              <input aria-label={`${label} seconds`} type="number" step={1 / sampleRate} min="0" max={frameCount / sampleRate} value={framesToSeconds(frame, sampleRate)} onFocus={() => setSelectedMarker(marker)} onChange={(event) => setFrameValue(marker, event.target.value, 'seconds')} style={inputStyle} />
-            </label>
-          </fieldset>)}
-        </div>
-        {hasLoopPoints && <section style={{ marginTop: '1rem', padding: '.75rem', background: c.bgAlt }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '.75rem', flexWrap: 'wrap' }}>Loop crossfade percent
-            <input aria-label="Loop crossfade percent" type="number" min="0" max="75" step="0.1" value={Math.min(75, crossfade.fraction * 100)}
-              onChange={(event) => { const percent = Math.max(0, Math.min(75, Number(event.target.value) || 0)); setCrossfade({ fraction: percent / 100 }); setCrossfadeEdited(true); }} style={inputStyle} />
-          </label>
-          <p style={{ margin: '.5rem 0 0' }}>Preview smoothing is an approximation applied to a copy. Exported audio stays unchanged; metadata uses the final frame count.</p>
-          {importedAbovePreviewLimit && <p role="status" style={{ margin: '.5rem 0 0' }}>Imported crossfade is {Math.round(crossfade.fraction * 100)}%; the preview editor supports up to 75%. Saving without editing preserves the imported raw value.</p>}
-          {crossfadeNotice && <p role="status" style={{ margin: '.5rem 0 0' }}>{crossfadeNotice}</p>}
-        </section>}
-        <section style={{ marginTop: '1rem', borderTop: `1px solid ${c.border}`, paddingTop: '1rem' }}>
-          <div style={{ display: 'flex', gap: '.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
-            <button ref={firstButtonRef} data-initial-focus="true" type="button" onClick={() => void play()} disabled={transport === 'playing'}>Play</button>
-            <button type="button" onClick={pause} disabled={transport !== 'playing'}>Pause</button>
-            <button hidden={sectionOnly} type="button" title="Let go of the held note to hear how it ends" onClick={release} disabled={transport !== 'playing'}>Release</button>
-            <button type="button" onClick={stop}>Stop</button>
-            <span hidden={sectionOnly} aria-live="polite">Playhead: {playheadFrame} frames</span>
-            <label hidden={sectionOnly}><input type="checkbox" checked={snapToZero} onChange={(event) => setSnapToZero(event.target.checked)} /> Snap to zero crossings</label>
-          </div>
-          {hasLoopPoints&&!loopEnabled&&<p>Looping is off for this instrument; these loop points are stored but not heard.</p>}
-          {hasLoopPoints && <p style={{ margin: '.6rem 0 0' }}>Loop until release stops looping when the note is released. Loop forever keeps the looped section running through the release.</p>}
-          <p hidden={sectionOnly} style={{ margin: '.6rem 0 0' }}>ADSR numbers remain the raw export values. Preview timing uses an approximate quadratic mapping up to 30 seconds; it is not calibrated hardware timing.</p>
-        </section>
-      </main>
-      <footer style={{ padding: '1rem 1.5rem', display: 'flex', justifyContent: 'flex-end', gap: '.75rem', background: c.bgAlt, borderTop: `1px solid ${c.border}` }}>
-        {confirmingSaveForAll ? <div role="alert" style={{ flex: 1, minWidth: 0 }}>
-          <p id="waveform-save-for-all-title" style={{ margin: '0 0 .35rem', fontWeight: 600 }}>
-            {saveForAllCount !== undefined ? `Replace markers on ${saveForAllCount} ${saveForAllCount === 1 ? 'sample' : 'samples'}?` : 'Replace markers on every loaded sample?'}
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="waveform-zoom-modal-title"
+      ref={modalRef}
+      tabIndex={-1}
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: sectionOnly ? 10001 : 9999,
+        background: 'rgba(0,0,0,.5)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '1rem',
+      }}
+      onPointerDown={(event) => {
+        if (event.target === event.currentTarget) cancel();
+      }}
+    >
+      <div
+        style={{
+          width: 'min(900px, 100%)',
+          maxHeight: '100%',
+          overflow: 'auto',
+          background: c.bg,
+          color: c.text,
+          borderRadius: '6px',
+          boxShadow: '0 8px 32px rgba(0,0,0,.15)',
+        }}
+      >
+        <header style={{ padding: '1rem 1.5rem', borderBottom: `1px solid ${c.border}` }}>
+          <h3 id="waveform-zoom-modal-title" style={{ margin: 0, fontWeight: 400 }}>
+            {sectionOnly ? 'Choose a section' : 'Zoom and edit'}
+          </h3>
+        </header>
+        <main style={{ padding: '1rem 1.5rem' }}>
+          {sectionOnly && (
+            <p>
+              Drag the start and end handles to keep the part you want. Press Play to listen. Your
+              original audio stays available.
+            </p>
+          )}
+          <canvas
+            ref={canvasRef}
+            aria-label={`Waveform editor: drag a marker, or use the arrow keys to move the selected marker, to set playback${hasLoopPoints ? ' and loop' : ''} points`}
+            tabIndex={0}
+            onPointerDown={onPointerDown}
+            onKeyDown={adjustSelected}
+            style={{
+              width: '100%',
+              height: '200px',
+              display: 'block',
+              border: `1px solid ${c.border}`,
+              touchAction: 'none',
+              cursor: dragRef.current ? 'grabbing' : 'pointer',
+            }}
+          />
+          <p aria-live="polite" style={{ margin: '.5rem 0' }}>
+            Selected marker: {markerLabels[selectedMarker]}
           </p>
-          <p id="waveform-save-for-all-detail" style={{ margin: '0 0 .75rem' }}>
-            {saveForAllCount !== undefined ? `Samples affected: ${saveForAllCount} (${saveForAllScopeText}).` : `Scope: all ${saveForAllScopeText}.`} This overwrites {saveForAllMarkers} on each one with the values shown here, fitted to each recording’s length. The audio itself is not changed. Use Undo to bring back the previous markers.
-          </p>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '.75rem', flexWrap: 'wrap' }}>
-            <button type="button" ref={focusKeepEditing} onClick={() => setConfirmingSaveForAll(false)}>Keep editing</button>
-            <button type="button" onClick={saveForAll}>{saveForAllCount !== undefined ? `Replace markers on ${saveForAllCount} ${saveForAllCount === 1 ? 'sample' : 'samples'}` : 'Replace markers on all samples'}</button>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(285px, 1fr))',
+              gap: '.75rem',
+            }}
+          >
+            {fields.map(({ marker, label, frame }) => (
+              <fieldset
+                key={marker}
+                style={{ border: `1px solid ${c.border}`, borderRadius: '3px', padding: '.6rem' }}
+              >
+                <legend>{label}</legend>
+                <label
+                  hidden={sectionOnly}
+                  style={{
+                    display: sectionOnly ? 'none' : 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '.5rem',
+                    marginBottom: '.4rem',
+                  }}
+                >
+                  Frames
+                  <input
+                    aria-label={`${label} frames`}
+                    type="number"
+                    step="1"
+                    min="0"
+                    max={frameCount}
+                    value={frame}
+                    onFocus={() => setSelectedMarker(marker)}
+                    onChange={(event) => setFrameValue(marker, event.target.value, 'frames')}
+                    style={inputStyle}
+                  />
+                </label>
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '.5rem',
+                  }}
+                >
+                  Seconds
+                  <input
+                    aria-label={`${label} seconds`}
+                    type="number"
+                    step={1 / sampleRate}
+                    min="0"
+                    max={frameCount / sampleRate}
+                    value={framesToSeconds(frame, sampleRate)}
+                    onFocus={() => setSelectedMarker(marker)}
+                    onChange={(event) => setFrameValue(marker, event.target.value, 'seconds')}
+                    style={inputStyle}
+                  />
+                </label>
+              </fieldset>
+            ))}
           </div>
-        </div> : <>
-          {onSaveForAll&&!sectionOnly&&<button type="button" onClick={() => setConfirmingSaveForAll(true)}>Save for all…</button>}<button type="button" onClick={cancel}>Cancel</button><button type="button" onClick={save} style={{ background: c.action, color: 'var(--studio-accent-text)' }}>{sectionOnly?'Use this section':'Save markers'}</button>
-        </>}
-      </footer>
+          {hasLoopPoints && (
+            <section style={{ marginTop: '1rem', padding: '.75rem', background: c.bgAlt }}>
+              <label
+                style={{ display: 'flex', alignItems: 'center', gap: '.75rem', flexWrap: 'wrap' }}
+              >
+                Loop crossfade percent
+                <input
+                  aria-label="Loop crossfade percent"
+                  type="number"
+                  min="0"
+                  max="75"
+                  step="0.1"
+                  value={Math.min(75, crossfade.fraction * 100)}
+                  onChange={(event) => {
+                    const percent = Math.max(0, Math.min(75, Number(event.target.value) || 0));
+                    setCrossfade({ fraction: percent / 100 });
+                    setCrossfadeEdited(true);
+                  }}
+                  style={inputStyle}
+                />
+              </label>
+              <p style={{ margin: '.5rem 0 0' }}>
+                Preview smoothing is an approximation applied to a copy. Exported audio stays
+                unchanged; metadata uses the final frame count.
+              </p>
+              {importedAbovePreviewLimit && (
+                <p role="status" style={{ margin: '.5rem 0 0' }}>
+                  Imported crossfade is {Math.round(crossfade.fraction * 100)}%; the preview editor
+                  supports up to 75%. Saving without editing preserves the imported raw value.
+                </p>
+              )}
+              {crossfadeNotice && (
+                <p role="status" style={{ margin: '.5rem 0 0' }}>
+                  {crossfadeNotice}
+                </p>
+              )}
+            </section>
+          )}
+          <section
+            style={{ marginTop: '1rem', borderTop: `1px solid ${c.border}`, paddingTop: '1rem' }}
+          >
+            <div style={{ display: 'flex', gap: '.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+              <button
+                ref={firstButtonRef}
+                data-initial-focus="true"
+                type="button"
+                onClick={() => void play()}
+                disabled={transport === 'playing'}
+              >
+                Play
+              </button>
+              <button type="button" onClick={pause} disabled={transport !== 'playing'}>
+                Pause
+              </button>
+              <button
+                hidden={sectionOnly}
+                type="button"
+                title="Let go of the held note to hear how it ends"
+                onClick={release}
+                disabled={transport !== 'playing'}
+              >
+                Release
+              </button>
+              <button type="button" onClick={stop}>
+                Stop
+              </button>
+              <span hidden={sectionOnly} aria-live="polite">
+                Playhead: {playheadFrame} frames
+              </span>
+              <label hidden={sectionOnly}>
+                <input
+                  type="checkbox"
+                  checked={snapToZero}
+                  onChange={(event) => setSnapToZero(event.target.checked)}
+                />{' '}
+                Snap to zero crossings
+              </label>
+            </div>
+            {hasLoopPoints && !loopEnabled && (
+              <p>Looping is off for this instrument; these loop points are stored but not heard.</p>
+            )}
+            {hasLoopPoints && (
+              <p style={{ margin: '.6rem 0 0' }}>
+                Loop until release stops looping when the note is released. Loop forever keeps the
+                looped section running through the release.
+              </p>
+            )}
+            <p hidden={sectionOnly} style={{ margin: '.6rem 0 0' }}>
+              ADSR numbers remain the raw export values. Preview timing uses an approximate
+              quadratic mapping up to 30 seconds; it is not calibrated hardware timing.
+            </p>
+          </section>
+        </main>
+        <footer
+          style={{
+            padding: '1rem 1.5rem',
+            display: 'flex',
+            justifyContent: 'flex-end',
+            gap: '.75rem',
+            background: c.bgAlt,
+            borderTop: `1px solid ${c.border}`,
+          }}
+        >
+          {confirmingSaveForAll ? (
+            <div role="alert" style={{ flex: 1, minWidth: 0 }}>
+              <p id="waveform-save-for-all-title" style={{ margin: '0 0 .35rem', fontWeight: 600 }}>
+                {saveForAllCount !== undefined
+                  ? `Replace markers on ${saveForAllCount} ${saveForAllCount === 1 ? 'sample' : 'samples'}?`
+                  : 'Replace markers on every loaded sample?'}
+              </p>
+              <p id="waveform-save-for-all-detail" style={{ margin: '0 0 .75rem' }}>
+                {saveForAllCount !== undefined
+                  ? `Samples affected: ${saveForAllCount} (${saveForAllScopeText}).`
+                  : `Scope: all ${saveForAllScopeText}.`}{' '}
+                This overwrites {saveForAllMarkers} on each one with the values shown here, fitted
+                to each recording’s length. The audio itself is not changed. Use Undo to bring back
+                the previous markers.
+              </p>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'flex-end',
+                  gap: '.75rem',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <button
+                  type="button"
+                  ref={focusKeepEditing}
+                  onClick={() => setConfirmingSaveForAll(false)}
+                >
+                  Keep editing
+                </button>
+                <button type="button" onClick={saveForAll}>
+                  {saveForAllCount !== undefined
+                    ? `Replace markers on ${saveForAllCount} ${saveForAllCount === 1 ? 'sample' : 'samples'}`
+                    : 'Replace markers on all samples'}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              {onSaveForAll && !sectionOnly && (
+                <button type="button" onClick={() => setConfirmingSaveForAll(true)}>
+                  Save for all…
+                </button>
+              )}
+              <button type="button" onClick={cancel}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={save}
+                style={{ background: c.action, color: 'var(--studio-accent-text)' }}
+              >
+                {sectionOnly ? 'Use this section' : 'Save markers'}
+              </button>
+            </>
+          )}
+        </footer>
+      </div>
     </div>
-  </div>;
+  );
 }

@@ -50,8 +50,8 @@ const defaultSettings: MultisampleAdvancedSettings = {
   loopEnabled: true,
   loopOnRelease: true,
   transpose: 0,
-      velocitySensitivity: 20,
-        volume: 69,
+  velocitySensitivity: 20,
+  volume: 69,
   width: 0,
   highpass: 0,
   portamentoType: 'linear',
@@ -76,44 +76,50 @@ export function MultisampleAdvancedSettings({ isOpen, onClose }: MultisampleAdva
   const [settings, setSettings] = useState<MultisampleAdvancedSettings>({
     ...defaultSettings,
     loopEnabled: state.multisampleSettings.loopEnabled,
-    loopOnRelease: state.multisampleSettings.loopOnRelease
+    loopOnRelease: state.multisampleSettings.loopOnRelease,
   });
 
   const noteNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
   const handleSave = () => {
-    dispatch({ type: 'BATCH_EDIT', payload: [
-      { type: 'SET_MULTISAMPLE_LOOP_ENABLED', payload: settings.loopEnabled },
-      { type: 'SET_MULTISAMPLE_LOOP_ON_RELEASE', payload: settings.loopOnRelease },
-      { type: 'SET_IMPORTED_MULTISAMPLE_PRESET', payload: {
-        engine: {
-          playmode: settings.playmode,
-          transpose: settings.transpose,
-          'velocity.sensitivity': percentToInternal(settings.velocitySensitivity),
-          volume: percentToInternal(settings.volume),
-          width: percentToInternal(settings.width),
-          highpass: percentToInternal(settings.highpass),
-          'portamento.amount': percentToInternal(settings.portamentoAmount),
-          'portamento.type': settings.portamentoType === 'linear' ? 32767 : 0,
-          'tuning.root': settings.tuningRoot,
-        },
-        envelope: {
-          amp: {
-            attack: settings.ampEnvelope.attack,
-            decay: settings.ampEnvelope.decay,
-            sustain: settings.ampEnvelope.sustain,
-            release: settings.ampEnvelope.release,
+    dispatch({
+      type: 'BATCH_EDIT',
+      payload: [
+        { type: 'SET_MULTISAMPLE_LOOP_ENABLED', payload: settings.loopEnabled },
+        { type: 'SET_MULTISAMPLE_LOOP_ON_RELEASE', payload: settings.loopOnRelease },
+        {
+          type: 'SET_IMPORTED_MULTISAMPLE_PRESET',
+          payload: {
+            engine: {
+              playmode: settings.playmode,
+              transpose: settings.transpose,
+              'velocity.sensitivity': percentToInternal(settings.velocitySensitivity),
+              volume: percentToInternal(settings.volume),
+              width: percentToInternal(settings.width),
+              highpass: percentToInternal(settings.highpass),
+              'portamento.amount': percentToInternal(settings.portamentoAmount),
+              'portamento.type': settings.portamentoType === 'linear' ? 32767 : 0,
+              'tuning.root': settings.tuningRoot,
+            },
+            envelope: {
+              amp: {
+                attack: settings.ampEnvelope.attack,
+                decay: settings.ampEnvelope.decay,
+                sustain: settings.ampEnvelope.sustain,
+                release: settings.ampEnvelope.release,
+              },
+              filter: {
+                attack: settings.filterEnvelope.attack,
+                decay: settings.filterEnvelope.decay,
+                sustain: settings.filterEnvelope.sustain,
+                release: settings.filterEnvelope.release,
+              },
+            },
+            regions: [], // Will be populated during patch generation
           },
-          filter: {
-            attack: settings.filterEnvelope.attack,
-            decay: settings.filterEnvelope.decay,
-            sustain: settings.filterEnvelope.sustain,
-            release: settings.filterEnvelope.release,
-          },
         },
-        regions: [] // Will be populated during patch generation
-      } },
-    ] });
+      ],
+    });
 
     // Show success notification
     dispatch({
@@ -122,8 +128,8 @@ export function MultisampleAdvancedSettings({ isOpen, onClose }: MultisampleAdva
         id: Date.now().toString(),
         type: 'success',
         title: 'Settings Saved',
-        message: 'Advanced multisample settings have been saved'
-      }
+        message: 'Advanced multisample settings have been saved',
+      },
     });
 
     onClose();
@@ -135,17 +141,17 @@ export function MultisampleAdvancedSettings({ isOpen, onClose }: MultisampleAdva
 
   const updateSetting = <K extends keyof MultisampleAdvancedSettings>(
     key: K,
-    value: MultisampleAdvancedSettings[K]
+    value: MultisampleAdvancedSettings[K],
   ) => {
-    setSettings(prev => ({ ...prev, [key]: value }));
+    setSettings((prev) => ({ ...prev, [key]: value }));
   };
 
   const updateAmpEnvelope = (envelope: MultisampleAdvancedSettings['ampEnvelope']) => {
-    setSettings(prev => ({ ...prev, ampEnvelope: envelope }));
+    setSettings((prev) => ({ ...prev, ampEnvelope: envelope }));
   };
 
   const updateFilterEnvelope = (envelope: MultisampleAdvancedSettings['filterEnvelope']) => {
-    setSettings(prev => ({ ...prev, filterEnvelope: envelope }));
+    setSettings((prev) => ({ ...prev, filterEnvelope: envelope }));
   };
 
   if (!isOpen) return null;
@@ -162,23 +168,26 @@ export function MultisampleAdvancedSettings({ isOpen, onClose }: MultisampleAdva
         onSecondarySubmit={handleReset}
         size="lg"
       >
-        <div style={{
-          display: 'grid',
-          gap: '2rem',
-          maxHeight: '70vh',
-          overflowY: 'auto',
-          padding: '1rem 0'
-        }}>
-
+        <div
+          style={{
+            display: 'grid',
+            gap: '2rem',
+            maxHeight: '70vh',
+            overflowY: 'auto',
+            padding: '1rem 0',
+          }}
+        >
           {/* Playback Settings */}
           <section>
-            <h4 style={{
-              marginBottom: '1rem',
-              color: 'var(--color-text-primary)',
-              fontWeight: '500',
-              borderBottom: '1px solid var(--color-border-subtle)',
-              paddingBottom: '0.5rem'
-            }}>
+            <h4
+              style={{
+                marginBottom: '1rem',
+                color: 'var(--color-text-primary)',
+                fontWeight: '500',
+                borderBottom: '1px solid var(--color-border-subtle)',
+                paddingBottom: '0.5rem',
+              }}
+            >
               Playback
             </h4>
 
@@ -190,7 +199,12 @@ export function MultisampleAdvancedSettings({ isOpen, onClose }: MultisampleAdva
                 <Select
                   id="playmode"
                   value={settings.playmode}
-                  onChange={(e) => updateSetting('playmode', e.target.value as AppState['multisampleSettings']['playmode'])}
+                  onChange={(e) =>
+                    updateSetting(
+                      'playmode',
+                      e.target.value as AppState['multisampleSettings']['playmode'],
+                    )
+                  }
                 >
                   <SelectItem value="poly" text="Polyphonic" />
                   <SelectItem value="mono" text="Monophonic" />
@@ -258,25 +272,30 @@ export function MultisampleAdvancedSettings({ isOpen, onClose }: MultisampleAdva
 
           {/* Global Parameters */}
           <section>
-            <h4 style={{
-              marginBottom: '1rem',
-              color: 'var(--color-text-primary)',
-              fontWeight: '500',
-              borderBottom: '1px solid #e0e0e0',
-              paddingBottom: '0.5rem'
-            }}>
+            <h4
+              style={{
+                marginBottom: '1rem',
+                color: 'var(--color-text-primary)',
+                fontWeight: '500',
+                borderBottom: '1px solid #e0e0e0',
+                paddingBottom: '0.5rem',
+              }}
+            >
               Global Parameters
             </h4>
 
             <div style={{ display: 'grid', gap: '1rem' }}>
               <div>
-                <div style={{
-                  fontSize: '0.9rem',
-                  fontWeight: '500',
-                  color: 'var(--color-text-primary)',
-                  marginBottom: '0.5rem'
-                }}>
-                  transpose: {settings.transpose > 0 ? '+' : ''}{settings.transpose}
+                <div
+                  style={{
+                    fontSize: '0.9rem',
+                    fontWeight: '500',
+                    color: 'var(--color-text-primary)',
+                    marginBottom: '0.5rem',
+                  }}
+                >
+                  transpose: {settings.transpose > 0 ? '+' : ''}
+                  {settings.transpose}
                 </div>
                 <Slider
                   id="advanced-transpose"
@@ -290,12 +309,14 @@ export function MultisampleAdvancedSettings({ isOpen, onClose }: MultisampleAdva
               </div>
 
               <div>
-                <div style={{
-                  fontSize: '0.9rem',
-                  fontWeight: '500',
-                  color: 'var(--color-text-primary)',
-                  marginBottom: '0.5rem'
-                }}>
+                <div
+                  style={{
+                    fontSize: '0.9rem',
+                    fontWeight: '500',
+                    color: 'var(--color-text-primary)',
+                    marginBottom: '0.5rem',
+                  }}
+                >
                   velocity sensitivity: {settings.velocitySensitivity}%
                 </div>
                 <Slider
@@ -310,12 +331,14 @@ export function MultisampleAdvancedSettings({ isOpen, onClose }: MultisampleAdva
               </div>
 
               <div>
-                <div style={{
-                  fontSize: '0.9rem',
-                  fontWeight: '500',
-                  color: 'var(--color-text-primary)',
-                  marginBottom: '0.5rem'
-                }}>
+                <div
+                  style={{
+                    fontSize: '0.9rem',
+                    fontWeight: '500',
+                    color: 'var(--color-text-primary)',
+                    marginBottom: '0.5rem',
+                  }}
+                >
                   volume: {settings.volume}%
                 </div>
                 <Slider
@@ -330,12 +353,14 @@ export function MultisampleAdvancedSettings({ isOpen, onClose }: MultisampleAdva
               </div>
 
               <div>
-                <div style={{
-                  fontSize: '0.9rem',
-                  fontWeight: '500',
-                  color: 'var(--color-text-primary)',
-                  marginBottom: '0.5rem'
-                }}>
+                <div
+                  style={{
+                    fontSize: '0.9rem',
+                    fontWeight: '500',
+                    color: 'var(--color-text-primary)',
+                    marginBottom: '0.5rem',
+                  }}
+                >
                   width: {settings.width}%
                 </div>
                 <Slider
@@ -350,12 +375,14 @@ export function MultisampleAdvancedSettings({ isOpen, onClose }: MultisampleAdva
               </div>
 
               <div>
-                <div style={{
-                  fontSize: '0.9rem',
-                  fontWeight: '500',
-                  color: 'var(--color-text-primary)',
-                  marginBottom: '0.5rem'
-                }}>
+                <div
+                  style={{
+                    fontSize: '0.9rem',
+                    fontWeight: '500',
+                    color: 'var(--color-text-primary)',
+                    marginBottom: '0.5rem',
+                  }}
+                >
                   highpass filter: {settings.highpass}%
                 </div>
                 <Slider
@@ -373,13 +400,15 @@ export function MultisampleAdvancedSettings({ isOpen, onClose }: MultisampleAdva
 
           {/* Portamento */}
           <section>
-            <h4 style={{
-              marginBottom: '1rem',
-              color: 'var(--color-text-primary)',
-              fontWeight: '500',
-              borderBottom: '1px solid #e0e0e0',
-              paddingBottom: '0.5rem'
-            }}>
+            <h4
+              style={{
+                marginBottom: '1rem',
+                color: 'var(--color-text-primary)',
+                fontWeight: '500',
+                borderBottom: '1px solid #e0e0e0',
+                paddingBottom: '0.5rem',
+              }}
+            >
               Portamento
             </h4>
 
@@ -391,7 +420,12 @@ export function MultisampleAdvancedSettings({ isOpen, onClose }: MultisampleAdva
                 <Select
                   id="portamento-type"
                   value={settings.portamentoType}
-                  onChange={(e) => updateSetting('portamentoType', e.target.value as AppState['multisampleSettings']['portamentoType'])}
+                  onChange={(e) =>
+                    updateSetting(
+                      'portamentoType',
+                      e.target.value as AppState['multisampleSettings']['portamentoType'],
+                    )
+                  }
                 >
                   <SelectItem value="linear" text="Linear" />
                   <SelectItem value="exponential" text="Exponential" />
@@ -399,12 +433,14 @@ export function MultisampleAdvancedSettings({ isOpen, onClose }: MultisampleAdva
               </div>
 
               <div>
-                <div style={{
-                  fontSize: '0.9rem',
-                  fontWeight: '500',
-                  color: 'var(--color-text-primary)',
-                  marginBottom: '0.5rem'
-                }}>
+                <div
+                  style={{
+                    fontSize: '0.9rem',
+                    fontWeight: '500',
+                    color: 'var(--color-text-primary)',
+                    marginBottom: '0.5rem',
+                  }}
+                >
                   amount: {settings.portamentoAmount}%
                 </div>
                 <Slider
@@ -422,13 +458,15 @@ export function MultisampleAdvancedSettings({ isOpen, onClose }: MultisampleAdva
 
           {/* Tuning */}
           <section>
-            <h4 style={{
-              marginBottom: '1rem',
-              color: 'var(--color-text-primary)',
-              fontWeight: '500',
-              borderBottom: '1px solid #e0e0e0',
-              paddingBottom: '0.5rem'
-            }}>
+            <h4
+              style={{
+                marginBottom: '1rem',
+                color: 'var(--color-text-primary)',
+                fontWeight: '500',
+                borderBottom: '1px solid #e0e0e0',
+                paddingBottom: '0.5rem',
+              }}
+            >
               Tuning
             </h4>
 

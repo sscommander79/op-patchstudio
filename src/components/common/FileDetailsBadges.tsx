@@ -16,7 +16,7 @@ export function FileDetailsBadges({
   channels,
   bitDepth,
   sampleRate,
-  isFloat = false
+  isFloat = false,
 }: FileDetailsBadgesProps) {
   if (!duration || !fileSize || !channels || !sampleRate) {
     return null;
@@ -50,21 +50,23 @@ export function FileDetailsBadges({
     fontWeight: '500',
     marginRight: '0.2rem',
     marginBottom: '0.1rem',
-    whiteSpace: 'nowrap'
+    whiteSpace: 'nowrap',
   };
 
   const iconStyle: React.CSSProperties = {
     fontSize: '0.6rem',
-    opacity: 0.8
+    opacity: 0.8,
   };
 
   return (
-    <div style={{
-      display: 'flex',
-      flexWrap: 'wrap',
-      gap: '0.1rem',
-      alignItems: 'center'
-    }}>
+    <div
+      style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        gap: '0.1rem',
+        alignItems: 'center',
+      }}
+    >
       {/* File Size */}
       <span style={badgeStyle}>
         <i className="fa fa-hdd" style={iconStyle}></i>
@@ -80,7 +82,11 @@ export function FileDetailsBadges({
       {/* Bit Depth */}
       <span style={badgeStyle}>
         <i className="fa fa-database" style={iconStyle}></i>
-        {bitDepth === undefined ? 'source depth unknown' : bitDepth === 32 && isFloat ? '32-bit float' : `${bitDepth}-bit`}
+        {bitDepth === undefined
+          ? 'source depth unknown'
+          : bitDepth === 32 && isFloat
+            ? '32-bit float'
+            : `${bitDepth}-bit`}
       </span>
 
       {/* Sample Rate */}
@@ -91,7 +97,10 @@ export function FileDetailsBadges({
 
       {/* Channels */}
       <span style={badgeStyle}>
-        <i className={`fa ${channels === 1 ? 'fa-volume-down' : 'fa-volume-up'}`} style={iconStyle}></i>
+        <i
+          className={`fa ${channels === 1 ? 'fa-volume-down' : 'fa-volume-up'}`}
+          style={iconStyle}
+        ></i>
         {formatChannels(channels)}
       </span>
     </div>

@@ -8,7 +8,10 @@ import {
 
 describe('NINA profile', () => {
   it.each([
-    ['patch-volume', 7], ['resonance', 28], ['cutoff', 29], ['drive', 30],
+    ['patch-volume', 7],
+    ['resonance', 28],
+    ['cutoff', 29],
+    ['drive', 30],
   ] as const)('encodes documented NINA %s CC', (id, controller) => {
     expect(buildNinaCc(id, 16, 127)).toEqual({
       channel: 16,
@@ -43,7 +46,10 @@ describe('NINA profile', () => {
     expect(NINA_PROFILE.id).toBe('melbourne-instruments-nina');
     expect(NINA_PROFILE.version).toBe(1);
     expect(Object.keys(NINA_PROFILE.parameters)).toEqual([
-      'patch-volume', 'resonance', 'cutoff', 'drive',
+      'patch-volume',
+      'resonance',
+      'cutoff',
+      'drive',
     ]);
     expect(NINA_PROFILE.parameters.cutoff.safeTestValue).toBe(64);
   });

@@ -71,27 +71,32 @@ type QueuedSend = {
 };
 
 const DISPOSED_ERROR: SendCcResult = { ok: false, error: 'This MIDI session has been disposed.' };
-const ABORTED_ERROR: SendCcResult = { ok: false, error: 'This MIDI value was cancelled before it was sent.' };
+const ABORTED_ERROR: SendCcResult = {
+  ok: false,
+  error: 'This MIDI value was cancelled before it was sent.',
+};
 const REPLACED_ERROR_MESSAGE = 'A newer MIDI value replaced this unsent value.';
 const REPLACED_ERROR: SendCcResult = { ok: false, error: REPLACED_ERROR_MESSAGE };
 const SEND_INTERVAL_MS = 25;
 
-const ownerLabel = (owner: RouteOwner): string => owner === 'stem-capture' ? 'stem capture' : owner;
+const ownerLabel = (owner: RouteOwner): string =>
+  owner === 'stem-capture' ? 'stem capture' : owner;
 const busyResult = (owner: RouteOwner): SendCcResult => ({
   ok: false,
   error: `This MIDI output is busy with ${ownerLabel(owner)}.`,
 });
 
-const defaultRequestAccess: RequestAccess = options => {
+const defaultRequestAccess: RequestAccess = (options) => {
   if (typeof navigator === 'undefined' || typeof navigator.requestMIDIAccess !== 'function') {
     return Promise.reject(new Error('Web MIDI is unavailable in this browser.'));
   }
   return navigator.requestMIDIAccess(options);
 };
 
-const defaultPace: Pace = milliseconds => new Promise(resolve => {
-  setTimeout(resolve, milliseconds);
-});
+const defaultPace: Pace = (milliseconds) =>
+  new Promise((resolve) => {
+    setTimeout(resolve, milliseconds);
+  });
 
 const portSummary = (port: MIDIPort): MidiPortSummary => ({
   id: port.id,
@@ -134,7 +139,11 @@ export class BrowserMidiSession {
     const inputId = this.selectedInput?.port.id;
     if (inputId) {
       const currentInput = this.access.inputs.get(inputId);
-      if (!currentInput || currentInput !== this.selectedInput?.port || currentInput.state !== 'connected') {
+      if (
+        !currentInput ||
+        currentInput !== this.selectedInput?.port ||
+        currentInput.state !== 'connected'
+      ) {
         this.clearSelectedInput();
       }
     }
@@ -142,7 +151,11 @@ export class BrowserMidiSession {
     const outputId = this.selectedOutput?.port.id;
     if (outputId) {
       const currentOutput = this.access.outputs.get(outputId);
-      if (!currentOutput || currentOutput !== this.selectedOutput?.port || currentOutput.state !== 'connected') {
+      if (
+        !currentOutput ||
+        currentOutput !== this.selectedOutput?.port ||
+        currentOutput.state !== 'connected'
+      ) {
         this.clearSelectedOutput();
       }
     }
@@ -163,12 +176,14 @@ export class BrowserMidiSession {
     });
   };
 
-  constructor(options: {
-    requestAccess?: RequestAccess;
-    routes?: RouteLeaseRegistry;
-    now?: () => number;
-    pace?: Pace;
-  } = {}) {
+  constructor(
+    options: {
+      requestAccess?: RequestAccess;
+      routes?: RouteLeaseRegistry;
+      now?: () => number;
+      pace?: Pace;
+    } = {},
+  ) {
     this.requestAccess = options.requestAccess ?? defaultRequestAccess;
     this.routes = options.routes ?? midiRoutes;
     this.now = options.now ?? Date.now;
@@ -185,7 +200,7 @@ export class BrowserMidiSession {
     if (this.access) return;
     if (this.enablePromise) return this.enablePromise;
 
-    const attempt = this.requestAccess({ sysex: false }).then(access => {
+    const attempt = this.requestAccess({ sysex: false }).then((access) => {
       if (this.disposed) return;
       this.access = access;
       access.addEventListener('statechange', this.onAccessStateChange);
@@ -225,7 +240,11 @@ export class BrowserMidiSession {
     if (!Number.isInteger(message.channel) || message.channel < 1 || message.channel > 16) {
       return { ok: false, error: 'Choose a MIDI channel from 1 to 16.' };
     }
-    if (![message.controller, message.value].every(value => Number.isInteger(value) && value >= 0 && value <= 127)) {
+    if (
+      ![message.controller, message.value].every(
+        (value) => Number.isInteger(value) && value >= 0 && value <= 127,
+      )
+    ) {
       return { ok: false, error: 'MIDI CC values must be whole numbers from 0 to 127.' };
     }
 
@@ -233,7 +252,7 @@ export class BrowserMidiSession {
     if (!output) return { ok: false, error: 'Choose a connected MIDI output.' };
 
     const bytes: [number, number, number] = [
-      0xB0 | (message.channel - 1),
+      0xb0 | (message.channel - 1),
       message.controller,
       message.value,
     ];
@@ -250,9 +269,11 @@ export class BrowserMidiSession {
       return ABORTED_ERROR;
     }
 
-    return new Promise(resolve => {
+    return new Promise((resolve) => {
       let cancel!: (result: SendCcResult) => void;
-      const cancelled = new Promise<SendCcResult>(cancelledResolve => { cancel = cancelledResolve; });
+      const cancelled = new Promise<SendCcResult>((cancelledResolve) => {
+        cancel = cancelledResolve;
+      });
       const queued: QueuedSend = {
         bytes,
         label,
@@ -274,9 +295,8 @@ export class BrowserMidiSession {
       }
       if (this.sending) {
         const active = this.activeSend;
-        const activeIsSameStream = active?.waitingForCadence
-          && this.sameSendStream(active, queued);
-        const queuedIndex = this.queuedSends.findIndex(send => this.sameSendStream(send, queued));
+        const activeIsSameStream = active?.waitingForCadence && this.sameSendStream(active, queued);
+        const queuedIndex = this.queuedSends.findIndex((send) => this.sameSendStream(send, queued));
         if (activeIsSameStream && active) {
           this.cancelSend(active, REPLACED_ERROR);
           if (queuedIndex >= 0) {
@@ -307,7 +327,9 @@ export class BrowserMidiSession {
     } catch {
       // Observer failures must not alter MIDI transport or queue state.
     }
-    return () => { this.listeners.delete(listener); };
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   async dispose(): Promise<void> {
@@ -316,7 +338,7 @@ export class BrowserMidiSession {
     this.unsubscribeRoutes();
     this.access?.removeEventListener('statechange', this.onAccessStateChange);
     if (this.activeSend) this.cancelSend(this.activeSend, DISPOSED_ERROR);
-    this.queuedSends.forEach(send => this.cancelSend(send, DISPOSED_ERROR));
+    this.queuedSends.forEach((send) => this.cancelSend(send, DISPOSED_ERROR));
     this.queuedSends.length = 0;
 
     const input = this.selectedInput;
@@ -386,7 +408,9 @@ export class BrowserMidiSession {
       if (this.activeSend) {
         this.cancelSend(
           this.activeSend,
-          this.disposed ? DISPOSED_ERROR : { ok: false, error: 'Unable to send MIDI CC to the selected output.' },
+          this.disposed
+            ? DISPOSED_ERROR
+            : { ok: false, error: 'Unable to send MIDI CC to the selected output.' },
         );
       }
       this.activeSend = undefined;
@@ -432,7 +456,10 @@ export class BrowserMidiSession {
     return { ok: true, bytes: [...queued.bytes] as [number, number, number] };
   }
 
-  private async waitOrCancel(milliseconds: number, cancelled: Promise<SendCcResult>): Promise<SendCcResult | undefined> {
+  private async waitOrCancel(
+    milliseconds: number,
+    cancelled: Promise<SendCcResult>,
+  ): Promise<SendCcResult | undefined> {
     const elapsed = this.pace(milliseconds).then(() => undefined);
     const result = await Promise.race([elapsed, cancelled]);
     return result;
@@ -443,9 +470,11 @@ export class BrowserMidiSession {
     const previousCleanup = this.portCleanups.get(port);
     this.portOwners.set(port, lifecycle);
     lifecycle.ready = previousCleanup
-      ? previousCleanup.catch(() => undefined).then(async () => {
-          if (!lifecycle.retired && this.portOwners.get(port) === lifecycle) await openPort(port);
-        })
+      ? previousCleanup
+          .catch(() => undefined)
+          .then(async () => {
+            if (!lifecycle.retired && this.portOwners.get(port) === lifecycle) await openPort(port);
+          })
       : openPort(port);
     void lifecycle.ready.catch(() => undefined);
     return lifecycle;
@@ -463,7 +492,8 @@ export class BrowserMidiSession {
     });
     this.portCleanups.set(lifecycle.port, cleanup);
     void cleanup.then(() => {
-      if (this.portCleanups.get(lifecycle.port) === cleanup) this.portCleanups.delete(lifecycle.port);
+      if (this.portCleanups.get(lifecycle.port) === cleanup)
+        this.portCleanups.delete(lifecycle.port);
     });
   }
 
@@ -479,9 +509,11 @@ export class BrowserMidiSession {
   }
 
   private sameSendStream(left: QueuedSend, right: QueuedSend): boolean {
-    return left.output === right.output
-      && left.channel === right.channel
-      && left.bytes[1] === right.bytes[1];
+    return (
+      left.output === right.output &&
+      left.channel === right.channel &&
+      left.bytes[1] === right.bytes[1]
+    );
   }
 
   private abortSend(send: QueuedSend): void {
@@ -541,14 +573,16 @@ export class BrowserMidiSession {
       outputs: this.access ? Array.from(this.access.outputs.values(), portSummary) : [],
       selectedInputId: this.selectedInput?.port.id,
       selectedOutputId: this.selectedOutput?.port.id,
-      selectedOutputOwner: this.selectedOutput ? this.routes.current(this.selectedOutput.port.id) : undefined,
-      monitor: this.monitor.map(event => ({ ...event, bytes: [...event.bytes] })),
+      selectedOutputOwner: this.selectedOutput
+        ? this.routes.current(this.selectedOutput.port.id)
+        : undefined,
+      monitor: this.monitor.map((event) => ({ ...event, bytes: [...event.bytes] })),
     };
   }
 
   private publish(): void {
     const snapshot = this.snapshot();
-    this.listeners.forEach(listener => {
+    this.listeners.forEach((listener) => {
       try {
         listener(snapshot);
       } catch {

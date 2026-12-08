@@ -13,10 +13,14 @@ export interface AudioConversionPlan {
   outputFrames: number;
 }
 
-export function convertedFrameCount(sourceFrames: number, sourceSampleRate: number, targetSampleRate: number): number {
+export function convertedFrameCount(
+  sourceFrames: number,
+  sourceSampleRate: number,
+  targetSampleRate: number,
+): number {
   return sourceSampleRate === targetSampleRate
     ? sourceFrames
-    : Math.ceil(sourceFrames * targetSampleRate / sourceSampleRate);
+    : Math.ceil((sourceFrames * targetSampleRate) / sourceSampleRate);
 }
 
 export function planAudioConversion(options: {
@@ -47,12 +51,19 @@ export function planAudioConversion(options: {
     (targetChannels === 'mono' && sourceBuffer.numberOfChannels > 1) ||
     normalize ||
     cutAtLoopEnd;
-  const sampleRate = targetSampleRate || (needsConversion ? originalSampleRate || sourceBuffer.sampleRate : sourceBuffer.sampleRate);
+  const sampleRate =
+    targetSampleRate ||
+    (needsConversion ? originalSampleRate || sourceBuffer.sampleRate : sourceBuffer.sampleRate);
   const channels = targetChannels === 'mono' ? 1 : sourceBuffer.numberOfChannels;
   const bitDepth = targetBitDepth || originalBitDepth || 16;
-  const sourceFrames = cutAtLoopEnd && loopEndFrame && loopEndFrame > 0 && loopEndFrame < sourceBuffer.length && loopEndFrame + AUDIO_CONSTANTS.LOOP_END_PADDING < sourceBuffer.length
-    ? loopEndFrame + AUDIO_CONSTANTS.LOOP_END_PADDING
-    : sourceBuffer.length;
+  const sourceFrames =
+    cutAtLoopEnd &&
+    loopEndFrame &&
+    loopEndFrame > 0 &&
+    loopEndFrame < sourceBuffer.length &&
+    loopEndFrame + AUDIO_CONSTANTS.LOOP_END_PADDING < sourceBuffer.length
+      ? loopEndFrame + AUDIO_CONSTANTS.LOOP_END_PADDING
+      : sourceBuffer.length;
   return {
     needsConversion,
     sampleRate,

@@ -54,7 +54,7 @@ class AudioContextManager {
   public createOfflineContext(
     numberOfChannels: number,
     length: number,
-    sampleRate: number
+    sampleRate: number,
   ): OfflineAudioContext {
     return new OfflineAudioContext(numberOfChannels, length, sampleRate);
   }

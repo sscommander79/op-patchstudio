@@ -35,14 +35,14 @@ const EnhancedTooltipContent: React.FC<{
 
       // Position tooltip centered above the parent
       let top = parentRect.top - tooltipRect.height - 10; // 10px gap
-      let left = parentRect.left + (parentRect.width / 2) - (tooltipRect.width / 2);
-      
+      let left = parentRect.left + parentRect.width / 2 - tooltipRect.width / 2;
+
       // Adjust if tooltip goes off-screen
       if (left < 10) left = 10;
       if (top < 10) top = parentRect.bottom + 10;
 
       setPosition({ top, left });
-      
+
       // Delay the visibility to allow position to be set first
       requestAnimationFrame(() => {
         setIsPositioned(true);
@@ -51,7 +51,7 @@ const EnhancedTooltipContent: React.FC<{
   }, [content, parentRef, isVisible]);
 
   return createPortal(
-    <div 
+    <div
       ref={tooltipRef}
       style={{
         position: 'fixed',
@@ -65,35 +65,32 @@ const EnhancedTooltipContent: React.FC<{
       }}
       className="enhanced-tooltip-wrapper"
     >
-        <div 
-          className="enhanced-tooltip-content"
-          style={{ maxWidth }}
-        >
-          {content}
-        </div>
-        <div className="enhanced-tooltip-arrow" />
+      <div className="enhanced-tooltip-content" style={{ maxWidth }}>
+        {content}
+      </div>
+      <div className="enhanced-tooltip-arrow" />
     </div>,
-    document.body
+    document.body,
   );
 };
 
-export const EnhancedTooltip: React.FC<EnhancedTooltipProps> = ({ 
-  content, 
-  children, 
-  isVisible, 
-  maxWidth 
+export const EnhancedTooltip: React.FC<EnhancedTooltipProps> = ({
+  content,
+  children,
+  isVisible,
+  maxWidth,
 }) => {
   const childRef = useRef<HTMLDivElement>(null);
-  
+
   return (
     <div ref={childRef} style={{ display: 'inline-block' }}>
       {children}
-      <EnhancedTooltipContent 
-        content={content} 
-        parentRef={childRef} 
-        isVisible={isVisible} 
+      <EnhancedTooltipContent
+        content={content}
+        parentRef={childRef}
+        isVisible={isVisible}
         maxWidth={maxWidth}
       />
     </div>
   );
-}; 
+};

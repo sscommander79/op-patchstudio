@@ -20,7 +20,7 @@ export function SessionRestorationModal({
   onStartNew,
   sessionInfo,
   pending = false,
-  error
+  error,
 }: SessionRestorationModalProps) {
   const modalRef = useRef<HTMLDivElement>(null);
   // Recovery requires an explicit Restore/Discard decision; Escape never discards it.
@@ -30,14 +30,19 @@ export function SessionRestorationModal({
     if (!isOpen) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = previousOverflow; };
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
   }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
     if (pending) modalRef.current?.focus();
     // Enter on a freshly opened dialog must never discard: land on Restore, not the first button.
-    else modalRef.current?.querySelector<HTMLButtonElement>('button[data-initial-focus="true"]:not([disabled])')?.focus();
+    else
+      modalRef.current
+        ?.querySelector<HTMLButtonElement>('button[data-initial-focus="true"]:not([disabled])')
+        ?.focus();
   }, [isOpen, pending]);
 
   if (!isOpen) return null;
@@ -145,10 +150,13 @@ export function SessionRestorationModal({
           }}
         >
           {/* Header */}
-          <div className="session-modal-header" style={{
-            padding: '1.5rem 1.5rem 1rem 1.5rem',
-            borderBottom: '1px solid var(--color-border-light)'
-          }}>
+          <div
+            className="session-modal-header"
+            style={{
+              padding: '1.5rem 1.5rem 1rem 1.5rem',
+              borderBottom: '1px solid var(--color-border-light)',
+            }}
+          >
             <h3
               id="session-restoration-title"
               style={{
@@ -158,14 +166,14 @@ export function SessionRestorationModal({
                 color: 'var(--color-text-primary)',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '0.5rem'
+                gap: '0.5rem',
               }}
             >
               <i
                 className="fas fa-clock-rotate-left"
                 style={{
                   color: 'var(--color-text-primary)',
-                  fontSize: '1.25rem'
+                  fontSize: '1.25rem',
                 }}
                 aria-hidden="true"
               ></i>
@@ -181,28 +189,38 @@ export function SessionRestorationModal({
               padding: '1.5rem',
               color: 'var(--color-text-secondary)',
               fontSize: '0.95rem',
-              lineHeight: '1.5'
+              lineHeight: '1.5',
             }}
           >
+            <p style={{ margin: '0 0 1rem 0' }}>{formatSessionInfo()}</p>
             <p style={{ margin: '0 0 1rem 0' }}>
-              {formatSessionInfo()}
-            </p>
-            <p style={{ margin: '0 0 1rem 0' }}>
-              Restore it to continue where you left off, or discard it and start with an empty workspace.
+              Restore it to continue where you left off, or discard it and start with an empty
+              workspace.
             </p>
             <p style={{ margin: '0' }}>
-              <strong>Discarding removes this saved work from this browser. It cannot be brought back afterwards.</strong> Presets saved in your library are not affected.
+              <strong>
+                Discarding removes this saved work from this browser. It cannot be brought back
+                afterwards.
+              </strong>{' '}
+              Presets saved in your library are not affected.
             </p>
           </div>
 
-          {error && <p role="alert" style={{padding: "0 1.5rem"}}>{error}</p>}
+          {error && (
+            <p role="alert" style={{ padding: '0 1.5rem' }}>
+              {error}
+            </p>
+          )}
           {/* Actions */}
-          <div className="session-modal-actions" style={{
-            padding: '1rem 1.5rem 1.5rem 1.5rem',
-            display: 'flex',
-            gap: '0.75rem',
-            justifyContent: 'flex-end'
-          }}>
+          <div
+            className="session-modal-actions"
+            style={{
+              padding: '1rem 1.5rem 1.5rem 1.5rem',
+              display: 'flex',
+              gap: '0.75rem',
+              justifyContent: 'flex-end',
+            }}
+          >
             <button
               disabled={pending}
               onClick={async () => {

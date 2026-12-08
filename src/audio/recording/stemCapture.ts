@@ -87,13 +87,17 @@ function whole(label: string, value: number, min: number, max: number) {
 }
 
 export function stemDuration(settings: Pick<StemSettings, 'bpm' | 'bars' | 'tailSeconds'>) {
-  return settings.bars * 4 * 60 / settings.bpm + settings.tailSeconds;
+  return (settings.bars * 4 * 60) / settings.bpm + settings.tailSeconds;
 }
 
 export function validateStemSettings(settings: StemSettings) {
   whole('BPM', settings.bpm, 40, 240);
   whole('Bars', settings.bars, 1, 16);
-  if (!Number.isFinite(settings.tailSeconds) || settings.tailSeconds < 0 || settings.tailSeconds > 4) {
+  if (
+    !Number.isFinite(settings.tailSeconds) ||
+    settings.tailSeconds < 0 ||
+    settings.tailSeconds > 4
+  ) {
     throw new Error('Tail must be from 0 to 4 seconds.');
   }
   whole('Settling time', settings.settleMs, 250, 2000);
@@ -102,7 +106,9 @@ export function validateStemSettings(settings: StemSettings) {
     !settings.tracks.length ||
     settings.tracks.length > STEM_LIMITS.tracks ||
     new Set(settings.tracks).size !== settings.tracks.length ||
-    settings.tracks.some(track => !Number.isInteger(track) || track < 1 || track > STEM_LIMITS.tracks)
+    settings.tracks.some(
+      (track) => !Number.isInteger(track) || track < 1 || track > STEM_LIMITS.tracks,
+    )
   ) {
     throw new Error('Choose one to eight unique tracks from 1 to 8.');
   }
@@ -110,9 +116,17 @@ export function validateStemSettings(settings: StemSettings) {
   if (duration > STEM_LIMITS.outputSeconds) {
     throw new Error('Music plus tail must be 16 seconds or less.');
   }
-  const captureMs = STEM_LIMITS.readinessMs + settings.settleMs + STEM_LIMITS.leadMs + duration * 1000 + settings.latencyMs + STEM_LIMITS.guardMs;
+  const captureMs =
+    STEM_LIMITS.readinessMs +
+    settings.settleMs +
+    STEM_LIMITS.leadMs +
+    duration * 1000 +
+    settings.latencyMs +
+    STEM_LIMITS.guardMs;
   if (captureMs / 1000 > STEM_LIMITS.captureSeconds) {
-    throw new Error('These settings do not fit within the recorder’s 20 second capture limit. Reduce bars, tail, latency, or settling time.');
+    throw new Error(
+      'These settings do not fit within the recorder’s 20 second capture limit. Reduce bars, tail, latency, or settling time.',
+    );
   }
   return duration;
 }
@@ -167,7 +181,9 @@ export class StemCaptureEngine {
 
     const duration = validateStemSettings(settings);
     const tracks = onlyTrack === undefined ? settings.tracks : [onlyTrack];
-    if (tracks.some(track => !Number.isInteger(track) || track < 1 || track > STEM_LIMITS.tracks)) {
+    if (
+      tracks.some((track) => !Number.isInteger(track) || track < 1 || track > STEM_LIMITS.tracks)
+    ) {
       throw new Error('Retry track must be from 1 to 8.');
     }
     this.checkTrackCount(tracks, onlyTrack !== undefined);
@@ -186,7 +202,14 @@ export class StemCaptureEngine {
       for (let index = 0; index < tracks.length; index += 1) {
         this.assertOwned(run);
         const track = tracks[index];
-        const result = await this.captureTrack(run, track, tracks.slice(index), settings, deviceId, duration);
+        const result = await this.captureTrack(
+          run,
+          track,
+          tracks.slice(index),
+          settings,
+          deviceId,
+          duration,
+        );
         this.assertOwned(run);
         this.deps.onResult?.(result);
         this.deps.onProgress?.(index + 1, tracks.length, track, duration);
@@ -215,7 +238,10 @@ export class StemCaptureEngine {
   outputDisconnected() {
     const run = this.currentRun;
     if (!run) return;
-    this.reportError(run, 'MIDI output disconnected. Recording stopped. On the OP-XY, stop transport and unmute tracks 1–8 manually if needed.');
+    this.reportError(
+      run,
+      'MIDI output disconnected. Recording stopped. On the OP-XY, stop transport and unmute tracks 1–8 manually if needed.',
+    );
     void this.cancel();
   }
 
@@ -230,31 +256,40 @@ export class StemCaptureEngine {
     run.hardwareTouched = false;
     run.hardwareCleaned = false;
     let take: SessionTake | undefined;
-    let format: {sampleRate: number; channels: number} | undefined;
+    let format: { sampleRate: number; channels: number } | undefined;
     let resolveReady!: () => void;
     let rejectFailure!: (reason: Error) => void;
-    const ready = new Promise<void>(resolve => { resolveReady = resolve; });
-    const failure = new Promise<never>((_, reject) => { rejectFailure = reject; });
+    const ready = new Promise<void>((resolve) => {
+      resolveReady = resolve;
+    });
+    const failure = new Promise<never>((_, reject) => {
+      rejectFailure = reject;
+    });
     // A rejected failure promise is always observed through raceWithRun.
     void failure.catch(() => undefined);
 
     const capture = this.deps.createCapture({
-      onStatus: status => {
-        if (status.sampleRate && status.channels) format = {sampleRate: status.sampleRate, channels: status.channels};
+      onStatus: (status) => {
+        if (status.sampleRate && status.channels)
+          format = { sampleRate: status.sampleRate, channels: status.channels };
         if ((status.elapsedFrames ?? 0) > 0) resolveReady();
-        if (status.state === 'error') rejectFailure(new Error('Audio capture stopped unexpectedly.'));
+        if (status.state === 'error')
+          rejectFailure(new Error('Audio capture stopped unexpectedly.'));
       },
-      onTake: value => {
+      onTake: (value) => {
         if (this.currentRun === run) take = value;
       },
-      onError: message => rejectFailure(new Error(message)),
+      onError: (message) => rejectFailure(new Error(message)),
     });
     run.capture = capture;
 
     try {
       const enabled = await this.raceWithRun(run, capture.enableInput(deviceId), failure);
       this.assertOwned(run);
-      if (!enabled) throw new Error('Audio input could not be enabled. Check permission and the selected device.');
+      if (!enabled)
+        throw new Error(
+          'Audio input could not be enabled. Check permission and the selected device.',
+        );
 
       capture.start();
       await this.waitForReadiness(run, ready, failure);
@@ -265,7 +300,8 @@ export class StemCaptureEngine {
       const sampleRate = format?.sampleRate ?? clock.sampleRate;
       const channels = format?.channels;
       if (!channels) throw new Error('The recorder did not report the actual input channel count.');
-      if (sampleRate !== clock.sampleRate) throw new Error('The input sample rate changed before recording.');
+      if (sampleRate !== clock.sampleRate)
+        throw new Error('The input sample rate changed before recording.');
       this.checkActualCapacity(run, remainingTracks, duration, sampleRate, channels);
       this.assertOwned(run);
       if (!this.deps.midi.isConnected()) throw new Error('The selected MIDI output disconnected.');
@@ -281,26 +317,30 @@ export class StemCaptureEngine {
       if (!this.deps.midi.isConnected()) throw new Error('The selected MIDI output disconnected.');
 
       const settledClock = capture.clockSnapshot();
-      if (settledClock.sampleRate !== sampleRate) throw new Error('The input sample rate changed during recording.');
+      if (settledClock.sampleRate !== sampleRate)
+        throw new Error('The input sample rate changed during recording.');
       const now = this.now();
       const startAt = now + STEM_LIMITS.leadMs;
       const startFrame = Math.round(
         settledClock.audioTime * sampleRate +
-        (startAt - settledClock.performanceTime) * sampleRate / 1000,
+          ((startAt - settledClock.performanceTime) * sampleRate) / 1000,
       );
-      const musicSeconds = settings.bars * 4 * 60 / settings.bpm;
+      const musicSeconds = (settings.bars * 4 * 60) / settings.bpm;
       const musicalEndAt = startAt + musicSeconds * 1000;
       const guardedEndAt = startAt + duration * 1000 + settings.latencyMs + STEM_LIMITS.guardMs;
 
       this.deps.midi.send([0xfa], startAt);
       const tickMs = 60_000 / settings.bpm / 24;
       const ticks = settings.bars * 4 * 24;
-      for (let tick = 0; tick < ticks; tick += 1) this.deps.midi.send([0xf8], startAt + tick * tickMs);
+      for (let tick = 0; tick < ticks; tick += 1)
+        this.deps.midi.send([0xf8], startAt + tick * tickMs);
       this.deps.midi.send([0xfc], musicalEndAt);
 
       await this.waitUntil(run, guardedEndAt, failure);
       if (this.now() > guardedEndAt + STEM_LIMITS.guardMs) {
-        throw new Error('Browser timing stalled during recording. The take was discarded; retry with fewer competing apps.');
+        throw new Error(
+          'Browser timing stalled during recording. The take was discarded; retry with fewer competing apps.',
+        );
       }
       await this.raceWithRun(run, capture.stop(), failure);
       this.assertOwned(run);
@@ -321,29 +361,43 @@ export class StemCaptureEngine {
       }
 
       const frames = Math.round(duration * take.sampleRate);
-      const latencyFrames = Math.round(settings.latencyMs * take.sampleRate / 1000);
+      const latencyFrames = Math.round((settings.latencyMs * take.sampleRate) / 1000);
       const absoluteStart = startFrame + latencyFrames;
       const absoluteEnd = absoluteStart + frames;
       const offset = absoluteStart - take.sourceStartFrame;
       if (offset < 0 || absoluteEnd > take.sourceEndFrame || offset + frames > take.frames) {
-        throw new Error('The capture did not cover the exact requested musical interval. The take was discarded; retry.');
+        throw new Error(
+          'The capture did not cover the exact requested musical interval. The take was discarded; retry.',
+        );
       }
 
       this.checkActualCapacity(run, remainingTracks, duration, take.sampleRate, take.channels);
-      const allocate = this.deps.allocate ?? ((channelCount, length, rate) => new AudioBuffer({
-        length,
-        numberOfChannels: channelCount,
-        sampleRate: rate,
-      }));
+      const allocate =
+        this.deps.allocate ??
+        ((channelCount, length, rate) =>
+          new AudioBuffer({
+            length,
+            numberOfChannels: channelCount,
+            sampleRate: rate,
+          }));
       const buffer = allocate(take.channels, frames, take.sampleRate);
       for (let channel = 0; channel < take.channels; channel += 1) {
-        buffer.copyToChannel(take.audioBuffer.getChannelData(channel).subarray(offset, offset + frames), channel);
+        buffer.copyToChannel(
+          take.audioBuffer.getChannelData(channel).subarray(offset, offset + frames),
+          channel,
+        );
       }
 
       return {
         track,
-        take: {...take, audioBuffer: buffer, frames, sourceStartFrame: absoluteStart, sourceEndFrame: absoluteEnd},
-        settings: {...settings, tracks: [...settings.tracks]},
+        take: {
+          ...take,
+          audioBuffer: buffer,
+          frames,
+          sourceStartFrame: absoluteStart,
+          sourceEndFrame: absoluteEnd,
+        },
+        settings: { ...settings, tracks: [...settings.tracks] },
         warnings: inspect(buffer),
         timingVerified: false,
       };
@@ -362,11 +416,12 @@ export class StemCaptureEngine {
   }
 
   private checkTrackCount(runTracks: number[], retry: boolean) {
-    const usage = this.deps.retainedUsage?.() ?? {count: 0, bytes: 0};
+    const usage = this.deps.retainedUsage?.() ?? { count: 0, bytes: 0 };
     const count = usage.tracks
       ? new Set([...usage.tracks, ...runTracks]).size
       : usage.count + (retry ? 0 : runTracks.length);
-    if (count > STEM_LIMITS.tracks) throw new Error('The reviewed recordings and this run exceed the 8-track limit.');
+    if (count > STEM_LIMITS.tracks)
+      throw new Error('The reviewed recordings and this run exceed the 8-track limit.');
   }
 
   private checkActualCapacity(
@@ -376,10 +431,19 @@ export class StemCaptureEngine {
     sampleRate: number,
     channels: number,
   ) {
-    if (!Number.isFinite(sampleRate) || sampleRate < 8_000 || sampleRate > 96_000 || !Number.isInteger(channels) || channels < 1 || channels > 2) {
-      throw new Error('The actual audio input format is unsupported. Choose a mono or stereo 8–96 kHz input.');
+    if (
+      !Number.isFinite(sampleRate) ||
+      sampleRate < 8_000 ||
+      sampleRate > 96_000 ||
+      !Number.isInteger(channels) ||
+      channels < 1 ||
+      channels > 2
+    ) {
+      throw new Error(
+        'The actual audio input format is unsupported. Choose a mono or stereo 8–96 kHz input.',
+      );
     }
-    const usage = this.deps.retainedUsage?.() ?? {count: 0, bytes: 0};
+    const usage = this.deps.retainedUsage?.() ?? { count: 0, bytes: 0 };
     const union = usage.tracks ? new Set([...usage.tracks, ...remainingTracks]) : undefined;
     const count = union?.size ?? usage.count + (run.retry ? 0 : remainingTracks.length);
     const outputBytes = Math.ceil(duration * sampleRate) * channels * 4;
@@ -392,7 +456,9 @@ export class StemCaptureEngine {
       peakBytes > STEM_LIMITS.pcmBytes ||
       peakBytes > RECORDING_LIMITS.ownedBytes
     ) {
-      throw new Error('The reviewed recordings and actual input format exceed the 8-track or 64 MiB recording limit.');
+      throw new Error(
+        'The reviewed recordings and actual input format exceed the 8-track or 64 MiB recording limit.',
+      );
     }
   }
 
@@ -414,15 +480,16 @@ export class StemCaptureEngine {
     const operation = this.deps.sleep
       ? this.deps.sleep(ms, run.controller.signal)
       : new Promise<void>((resolve, reject) => {
-        const timer = window.setTimeout(done, ms);
-        const cancel = () => done(aborted());
-        function done(reason?: DOMException) {
-          window.clearTimeout(timer);
-          run.controller.signal.removeEventListener('abort', cancel);
-          if (reason) reject(reason); else resolve();
-        }
-        run.controller.signal.addEventListener('abort', cancel, {once: true});
-      });
+          const timer = window.setTimeout(done, ms);
+          const cancel = () => done(aborted());
+          function done(reason?: DOMException) {
+            window.clearTimeout(timer);
+            run.controller.signal.removeEventListener('abort', cancel);
+            if (reason) reject(reason);
+            else resolve();
+          }
+          run.controller.signal.addEventListener('abort', cancel, { once: true });
+        });
     await this.raceWithRun(run, operation, failure);
   }
 
@@ -435,7 +502,11 @@ export class StemCaptureEngine {
   private async waitForReadiness(run: OwnedRun, ready: Promise<void>, failure: Promise<never>) {
     let timer: number | undefined;
     const timeout = new Promise<never>((_, reject) => {
-      timer = window.setTimeout(() => reject(new Error('No audio frames arrived within 2 seconds. Check the selected input.')), STEM_LIMITS.readinessMs);
+      timer = window.setTimeout(
+        () =>
+          reject(new Error('No audio frames arrived within 2 seconds. Check the selected input.')),
+        STEM_LIMITS.readinessMs,
+      );
     });
     try {
       await this.raceWithRun(run, Promise.race([ready, timeout]), failure);
@@ -444,12 +515,16 @@ export class StemCaptureEngine {
     }
   }
 
-  private async raceWithRun<T>(run: OwnedRun, operation: Promise<T>, failure: Promise<never>): Promise<T> {
+  private async raceWithRun<T>(
+    run: OwnedRun,
+    operation: Promise<T>,
+    failure: Promise<never>,
+  ): Promise<T> {
     let cancel!: () => void;
     const canceled = new Promise<never>((_, reject) => {
       cancel = () => reject(aborted());
       if (run.controller.signal.aborted) cancel();
-      else run.controller.signal.addEventListener('abort', cancel, {once: true});
+      else run.controller.signal.addEventListener('abort', cancel, { once: true });
     });
     try {
       const value = await Promise.race([operation, failure, canceled]);
@@ -463,10 +538,22 @@ export class StemCaptureEngine {
   private cleanupHardware(run: OwnedRun) {
     if (!run.hardwareTouched || run.hardwareCleaned) return;
     run.hardwareCleaned = true;
-    try { this.deps.midi.clear(); } catch { /* disconnected */ }
-    try { this.deps.midi.send([0xfc]); } catch { /* disconnected */ }
+    try {
+      this.deps.midi.clear();
+    } catch {
+      /* disconnected */
+    }
+    try {
+      this.deps.midi.send([0xfc]);
+    } catch {
+      /* disconnected */
+    }
     for (let channel = 1; channel <= STEM_LIMITS.tracks; channel += 1) {
-      try { this.deps.midi.send([0xb0 + channel - 1, 9, 0]); } catch { /* best effort */ }
+      try {
+        this.deps.midi.send([0xb0 + channel - 1, 9, 0]);
+      } catch {
+        /* best effort */
+      }
     }
   }
 

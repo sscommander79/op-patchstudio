@@ -2,7 +2,9 @@ import type { AppState } from '../../context/AppContext';
 import { AUDIO_CONSTANTS } from '../../utils/constants';
 
 // Helper function to create complete multisample settings for tests
-export function createCompleteMultisampleSettings(overrides: Partial<AppState['multisampleSettings']> = {}): AppState['multisampleSettings'] {
+export function createCompleteMultisampleSettings(
+  overrides: Partial<AppState['multisampleSettings']> = {},
+): AppState['multisampleSettings'] {
   return {
     sampleRate: 44100,
     bitDepth: 16,
@@ -32,14 +34,14 @@ export function createCompleteMultisampleSettings(overrides: Partial<AppState['m
       attack: 500,
       decay: 6000,
       sustain: 22000,
-      release: 12000
+      release: 12000,
     },
     filterEnvelope: {
       attack: 0,
       decay: 5000,
       sustain: 18000,
-      release: 10000
+      release: 10000,
     },
-    ...overrides
+    ...overrides,
   };
-} 
+}

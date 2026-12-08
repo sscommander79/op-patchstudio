@@ -26,9 +26,11 @@ describe('global AudioBuffer test fixture', () => {
   });
 
   it('rejects impossible constructor dimensions', () => {
-    expect(() => new AudioBuffer({ numberOfChannels: 0, length: 4, sampleRate: 48_000 }))
-      .toThrowError(expect.objectContaining({ name: 'NotSupportedError' }));
-    expect(() => new AudioBuffer({ numberOfChannels: 1, length: 0, sampleRate: 48_000 }))
-      .toThrowError(expect.objectContaining({ name: 'NotSupportedError' }));
+    expect(
+      () => new AudioBuffer({ numberOfChannels: 0, length: 4, sampleRate: 48_000 }),
+    ).toThrowError(expect.objectContaining({ name: 'NotSupportedError' }));
+    expect(
+      () => new AudioBuffer({ numberOfChannels: 1, length: 0, sampleRate: 48_000 }),
+    ).toThrowError(expect.objectContaining({ name: 'NotSupportedError' }));
   });
 });

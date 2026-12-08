@@ -26,8 +26,10 @@ function isPatreonPostUrl(value: unknown): value is string {
 
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' &&
-      (url.hostname === 'patreon.com' || url.hostname.endsWith('.patreon.com'));
+    return (
+      url.protocol === 'https:' &&
+      (url.hostname === 'patreon.com' || url.hostname.endsWith('.patreon.com'))
+    );
   } catch {
     return false;
   }
@@ -45,15 +47,9 @@ function htmlToExcerpt(content: unknown): string {
   const fragments: string[] = [];
   while (walker.nextNode()) fragments.push(walker.currentNode.textContent ?? '');
 
-  const words = fragments.join(' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .split(' ')
-    .filter(Boolean);
+  const words = fragments.join(' ').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
 
-  return words.length > 80
-    ? `${words.slice(0, 80).join(' ')}...`
-    : words.join(' ');
+  return words.length > 80 ? `${words.slice(0, 80).join(' ')}...` : words.join(' ');
 }
 
 function parsePatreonResponse(value: unknown): PatreonPost[] {
@@ -62,8 +58,14 @@ function parsePatreonResponse(value: unknown): PatreonPost[] {
   }
 
   return value.data.flatMap((candidate): PatreonPost[] => {
-    if (!candidate || typeof candidate !== 'object' || !('id' in candidate) ||
-      !('attributes' in candidate) || !candidate.attributes || typeof candidate.attributes !== 'object') {
+    if (
+      !candidate ||
+      typeof candidate !== 'object' ||
+      !('id' in candidate) ||
+      !('attributes' in candidate) ||
+      !candidate.attributes ||
+      typeof candidate.attributes !== 'object'
+    ) {
       return [];
     }
 
@@ -72,21 +74,23 @@ function parsePatreonResponse(value: unknown): PatreonPost[] {
     const fallbackUrl = id
       ? `https://www.patreon.com/posts/${encodeURIComponent(id)}`
       : FALLBACK_POST_URL;
-    const publishedAt = typeof attributes.published_at === 'string'
-      ? attributes.published_at
-      : '';
+    const publishedAt = typeof attributes.published_at === 'string' ? attributes.published_at : '';
     const publishedDate = publishedAt ? new Date(publishedAt) : null;
 
-    return [{
-      title: typeof attributes.title === 'string' && attributes.title.trim()
-        ? attributes.title
-        : 'untitled post',
-      excerpt: htmlToExcerpt(attributes.content),
-      url: isPatreonPostUrl(attributes.url) ? attributes.url : fallbackUrl,
-      date: publishedDate && !Number.isNaN(publishedDate.getTime())
-        ? publishedDate.toLocaleDateString()
-        : 'recent',
-    }];
+    return [
+      {
+        title:
+          typeof attributes.title === 'string' && attributes.title.trim()
+            ? attributes.title
+            : 'untitled post',
+        excerpt: htmlToExcerpt(attributes.content),
+        url: isPatreonPostUrl(attributes.url) ? attributes.url : fallbackUrl,
+        date:
+          publishedDate && !Number.isNaN(publishedDate.getTime())
+            ? publishedDate.toLocaleDateString()
+            : 'recent',
+      },
+    ];
   });
 }
 
@@ -111,7 +115,7 @@ async function fetchJson(url: string, headers: HeadersInit): Promise<PatreonApiR
             await reader.cancel('Patreon response is too large');
             throw new Error('Patreon response is too large');
           }
-          raw += decoder.decode(chunk.value, {stream:true});
+          raw += decoder.decode(chunk.value, { stream: true });
         }
         raw += decoder.decode();
       } finally {
@@ -132,48 +136,46 @@ async function fetchJson(url: string, headers: HeadersInit): Promise<PatreonApiR
 export async function scrapePatreonPosts(): Promise<PatreonPost[]> {
   const apiUrl = 'https://www.patreon.com/api/posts';
   const campaignId = '14433645';
-    
-    const headers = {
-      'Accept-Language': 'en-US,en;q=0.5'
-    };
 
-    // Try different CORS proxies if one fails
-    const corsProxies = [
-      'https://api.allorigins.win/raw?url=',
-      'https://cors-anywhere.herokuapp.com/',
-      'https://thingproxy.freeboard.io/fetch/'
-    ];
-    
+  const headers = {
+    'Accept-Language': 'en-US,en;q=0.5',
+  };
 
+  // Try different CORS proxies if one fails
+  const corsProxies = [
+    'https://api.allorigins.win/raw?url=',
+    'https://cors-anywhere.herokuapp.com/',
+    'https://thingproxy.freeboard.io/fetch/',
+  ];
 
-    // Try different CORS proxies until one works
-    let apiResponse: PatreonApiResponse | null = null;
-    let lastError: unknown;
-    
-    for (const proxy of corsProxies) {
-      try {
-        const apiUrlWithParams = `${apiUrl}?filter[campaign_id]=${campaignId}&sort=-published_at&page[size]=5`;
-        
-        apiResponse = await fetchJson(proxy + encodeURIComponent(apiUrlWithParams), headers);
+  // Try different CORS proxies until one works
+  let apiResponse: PatreonApiResponse | null = null;
+  let lastError: unknown;
 
-        // If we get a response with data, break out of the loop
-        if (apiResponse.data.length > 0) {
-          break;
-        }
-      } catch (error) {
-        lastError = error;
+  for (const proxy of corsProxies) {
+    try {
+      const apiUrlWithParams = `${apiUrl}?filter[campaign_id]=${campaignId}&sort=-published_at&page[size]=5`;
+
+      apiResponse = await fetchJson(proxy + encodeURIComponent(apiUrlWithParams), headers);
+
+      // If we get a response with data, break out of the loop
+      if (apiResponse.data.length > 0) {
+        break;
       }
+    } catch (error) {
+      lastError = error;
     }
-    
-    if (!apiResponse || apiResponse.data.length === 0) {
-      throw lastError instanceof Error ? lastError : new Error('Patreon posts are unavailable');
-    }
+  }
 
-    const posts = parsePatreonResponse(apiResponse);
+  if (!apiResponse || apiResponse.data.length === 0) {
+    throw lastError instanceof Error ? lastError : new Error('Patreon posts are unavailable');
+  }
 
-    if (posts.length > 0) {
-      return posts;
-    }
+  const posts = parsePatreonResponse(apiResponse);
+
+  if (posts.length > 0) {
+    return posts;
+  }
 
   throw new Error('Patreon posts are unavailable');
 }

@@ -49,7 +49,7 @@ export function GeneratePresetSection({
   filenameSeparator,
   onFilenameSeparatorChange,
   audioFormat,
-  onAudioFormatChange
+  onAudioFormatChange,
 }: GeneratePresetSectionProps) {
   const [isMobile, setIsMobile] = useState(false);
 
@@ -64,40 +64,47 @@ export function GeneratePresetSection({
   }, []);
 
   return (
-    <div style={{
-      background: 'var(--color-bg-primary)',
-      borderRadius: '15px',
-      boxShadow: '0 2px 8px var(--color-shadow-primary)',
-      border: '1px solid var(--color-border-subtle)',
-      overflow: 'hidden',
-      marginBottom: isMobile ? '1rem' : '2rem',
-    }}>
+    <div
+      style={{
+        background: 'var(--color-bg-primary)',
+        borderRadius: '15px',
+        boxShadow: '0 2px 8px var(--color-shadow-primary)',
+        border: '1px solid var(--color-border-subtle)',
+        overflow: 'hidden',
+        marginBottom: isMobile ? '1rem' : '2rem',
+      }}
+    >
       {/* Header */}
-      <div style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        padding: isMobile ? '0.5rem 1rem 0.5rem 1rem' : '0.7rem 1rem 0.5rem 1rem',
-        borderBottom: '1px solid var(--color-border-medium)',
-        backgroundColor: 'var(--color-bg-secondary)',
-      }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          padding: isMobile ? '0.5rem 1rem 0.5rem 1rem' : '0.7rem 1rem 0.5rem 1rem',
+          borderBottom: '1px solid var(--color-border-medium)',
+          backgroundColor: 'var(--color-bg-secondary)',
+        }}
+      >
         <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem' }}>
-          <h3 style={{
-            margin: 0,
-            color: 'var(--color-text-primary)',
-            fontSize: '1.25rem',
-            fontWeight: 300,
-          }}>
+          <h3
+            style={{
+              margin: 0,
+              color: 'var(--color-text-primary)',
+              fontSize: '1.25rem',
+              fontWeight: 300,
+            }}
+          >
             generate preset
           </h3>
         </div>
       </div>
 
       {/* Content */}
-      <div style={{
-        padding: isMobile ? '1rem' : '2rem',
-      }}>
-
+      <div
+        style={{
+          padding: isMobile ? '1rem' : '2rem',
+        }}
+      >
         {/* Preset Name and File Renaming Controls */}
         <div
           style={{
@@ -107,14 +114,16 @@ export function GeneratePresetSection({
             gap: isMobile ? '1.5rem' : '3rem',
             marginBottom: '2rem',
             paddingBottom: '1.5rem',
-            borderBottom: '1px solid var(--color-border-light)'
+            borderBottom: '1px solid var(--color-border-light)',
           }}
         >
           {/* Preset Name Input */}
-          <div style={{
-            width: isMobile ? '100%' : '40%',
-            minWidth: 0
-          }}>
+          <div
+            style={{
+              width: isMobile ? '100%' : '40%',
+              minWidth: 0,
+            }}
+          >
             <PresetNameInput
               id={inputId}
               labelText="preset name"
@@ -136,7 +145,7 @@ export function GeneratePresetSection({
                   timeStamp: Date.now(),
                   isDefaultPrevented: () => false,
                   isPropagationStopped: () => false,
-                  persist: () => {}
+                  persist: () => {},
                 } as React.ChangeEvent<HTMLInputElement>;
                 onPresetNameChange(syntheticEvent);
               }}
@@ -160,15 +169,17 @@ export function GeneratePresetSection({
               minWidth: 0,
               display: 'flex',
               flexDirection: 'column',
-              gap: '1.5rem'
+              gap: '1.5rem',
             }}
           >
             {/* Rename Files Toggle */}
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.75rem'
-            }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.75rem',
+              }}
+            >
               <Toggle
                 id={`rename-files-toggle-${inputId}`}
                 labelText="rename files with preset name"
@@ -212,31 +223,39 @@ export function GeneratePresetSection({
             </div>
 
             {/* Filename Separator and Export Format Row */}
-            <div style={{
-              display: 'flex',
-              flexDirection: isMobile ? 'column' : 'row',
-              gap: isMobile ? '1rem' : '2rem',
-              alignItems: isMobile ? 'center' : 'flex-start'
-            }}>
-              {/* Filename Separator Options */}
-              <div style={{
+            <div
+              style={{
                 display: 'flex',
-                flexDirection: 'column',
-                gap: '0.5rem',
-                alignItems: isMobile ? 'center' : 'flex-start'
-              }}>
-                <div style={{
-                  fontSize: '0.9rem',
-                  fontWeight: '500',
-                  color: 'var(--color-text-primary)',
-                  marginBottom: '0.25rem'
-                }}>
+                flexDirection: isMobile ? 'column' : 'row',
+                gap: isMobile ? '1rem' : '2rem',
+                alignItems: isMobile ? 'center' : 'flex-start',
+              }}
+            >
+              {/* Filename Separator Options */}
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.5rem',
+                  alignItems: isMobile ? 'center' : 'flex-start',
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: '0.9rem',
+                    fontWeight: '500',
+                    color: 'var(--color-text-primary)',
+                    marginBottom: '0.25rem',
+                  }}
+                >
                   filename separator
                 </div>
-                <div style={{
-                  display: 'flex',
-                  gap: '1rem'
-                }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    gap: '1rem',
+                  }}
+                >
                   {([' ', '-'] as const).map((separator) => (
                     <label
                       key={separator}
@@ -247,7 +266,7 @@ export function GeneratePresetSection({
                         cursor: 'pointer',
                         fontSize: '0.9rem',
                         color: 'var(--color-text-primary)',
-                        userSelect: 'none'
+                        userSelect: 'none',
                       }}
                     >
                       <input
@@ -258,27 +277,29 @@ export function GeneratePresetSection({
                         onChange={() => onFilenameSeparatorChange(separator)}
                         style={{ accentColor: 'var(--color-interactive-focus)' }}
                       />
-                      <span>
-                        {separator === ' ' ? "space ' '" : "hyphen '-'"}
-                      </span>
+                      <span>{separator === ' ' ? "space ' '" : "hyphen '-'"}</span>
                     </label>
                   ))}
                 </div>
               </div>
 
               {/* Audio Format Toggle */}
-              <div style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '0.5rem',
-                alignItems: isMobile ? 'center' : 'flex-start'
-              }}>
-                <div style={{
-                  fontSize: '0.9rem',
-                  fontWeight: '500',
-                  color: 'var(--color-text-primary)',
-                  marginBottom: '0.25rem'
-                }}>
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.5rem',
+                  alignItems: isMobile ? 'center' : 'flex-start',
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: '0.9rem',
+                    fontWeight: '500',
+                    color: 'var(--color-text-primary)',
+                    marginBottom: '0.25rem',
+                  }}
+                >
                   export format
                 </div>
                 <div>
@@ -297,75 +318,104 @@ export function GeneratePresetSection({
         </div>
 
         {/* Preset Size and Summary */}
-        <div style={{
-          display: 'flex',
-          flexDirection: isMobile ? 'column' : 'row',
-          gap: isMobile ? '1.5rem' : '2rem',
-          alignItems: 'flex-start',
-          marginBottom: '2rem'
-        }}>
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: isMobile ? 'column' : 'row',
+            gap: isMobile ? '1.5rem' : '2rem',
+            alignItems: 'flex-start',
+            marginBottom: '2rem',
+          }}
+        >
           {/* Preset Size Indicator - 50% width */}
-          <div style={{
-            width: isMobile ? '100%' : '50%'
-          }}>
+          <div
+            style={{
+              width: isMobile ? '100%' : '50%',
+            }}
+          >
             <PatchSizeIndicator type={type} />
           </div>
 
           {/* Preset Summary - 50% width */}
-          <div style={{
-            width: isMobile ? '100%' : '50%',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '0.5rem'
-          }}>
-            <div style={{
-              fontSize: '0.9rem',
-              fontWeight: '500',
-              color: 'var(--color-text-primary)',
-              marginBottom: '0.25rem'
-            }}>
+          <div
+            style={{
+              width: isMobile ? '100%' : '50%',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.5rem',
+            }}
+          >
+            <div
+              style={{
+                fontSize: '0.9rem',
+                fontWeight: '500',
+                color: 'var(--color-text-primary)',
+                marginBottom: '0.25rem',
+              }}
+            >
               preset summary
             </div>
 
-            <div style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '0.25rem',
-              fontSize: '0.8rem',
-              color: 'var(--color-text-secondary)'
-            }}>
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.25rem',
+                fontSize: '0.8rem',
+                color: 'var(--color-text-secondary)',
+              }}
+            >
               {/* Validation Message - only show when can't generate */}
               {!canGeneratePatch && !hasPresetName && (
-                <div style={{
-                  color: 'var(--color-text-secondary)',
-                  fontSize: '0.8rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  marginBottom: '0.25rem'
-                }}>
-                  <i className="fas fa-exclamation-triangle" style={{ fontSize: '0.7rem', width: '12px', textAlign: 'center' }}></i>
+                <div
+                  style={{
+                    color: 'var(--color-text-secondary)',
+                    fontSize: '0.8rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    marginBottom: '0.25rem',
+                  }}
+                >
+                  <i
+                    className="fas fa-exclamation-triangle"
+                    style={{ fontSize: '0.7rem', width: '12px', textAlign: 'center' }}
+                  ></i>
                   <span>enter preset name to continue</span>
                 </div>
               )}
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <i className={`fas ${hasLoadedSamples ? 'fa-check' : 'fa-times'}`}
-                   style={{ color: 'var(--color-text-secondary)', fontSize: '0.7rem', width: '12px', textAlign: 'center' }}></i>
-                <span>{loadedSamplesCount} {loadedSamplesCount === 1 ? 'sample' : 'samples'} loaded</span>
+                <i
+                  className={`fas ${hasLoadedSamples ? 'fa-check' : 'fa-times'}`}
+                  style={{
+                    color: 'var(--color-text-secondary)',
+                    fontSize: '0.7rem',
+                    width: '12px',
+                    textAlign: 'center',
+                  }}
+                ></i>
+                <span>
+                  {loadedSamplesCount} {loadedSamplesCount === 1 ? 'sample' : 'samples'} loaded
+                </span>
               </div>
 
               {/* Show load samples message when no samples but have preset name */}
               {!canGeneratePatch && hasPresetName && !hasLoadedSamples && (
-                <div style={{
-                  color: 'var(--color-text-secondary)',
-                  fontSize: '0.8rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  marginTop: '0.25rem'
-                }}>
-                  <i className="fas fa-exclamation-triangle" style={{ fontSize: '0.7rem', width: '12px', textAlign: 'center' }}></i>
+                <div
+                  style={{
+                    color: 'var(--color-text-secondary)',
+                    fontSize: '0.8rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    marginTop: '0.25rem',
+                  }}
+                >
+                  <i
+                    className="fas fa-exclamation-triangle"
+                    style={{ fontSize: '0.7rem', width: '12px', textAlign: 'center' }}
+                  ></i>
                   <span>load samples to continue</span>
                 </div>
               )}
@@ -373,22 +423,38 @@ export function GeneratePresetSection({
               {/* Only show custom settings info when samples are loaded and settings have been changed */}
               {hasLoadedSamples && editedSamplesCount > 0 && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <i className="fas fa-info-circle" style={{ color: 'var(--color-text-secondary)', fontSize: '0.7rem', width: '12px', textAlign: 'center' }}></i>
-                  <span>{editedSamplesCount} {editedSamplesCount === 1 ? 'sample' : 'samples'} with custom settings</span>
+                  <i
+                    className="fas fa-info-circle"
+                    style={{
+                      color: 'var(--color-text-secondary)',
+                      fontSize: '0.7rem',
+                      width: '12px',
+                      textAlign: 'center',
+                    }}
+                  ></i>
+                  <span>
+                    {editedSamplesCount} {editedSamplesCount === 1 ? 'sample' : 'samples'} with
+                    custom settings
+                  </span>
                 </div>
               )}
 
               {/* File Format Info - only show when ready to generate */}
               {canGeneratePatch && (
-                <div style={{
-                  color: 'var(--color-text-secondary)',
-                  fontSize: '0.8rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  marginTop: '0.5rem'
-                }}>
-                  <i className="fas fa-file-archive" style={{ fontSize: '0.7rem', width: '12px', textAlign: 'center' }}></i>
+                <div
+                  style={{
+                    color: 'var(--color-text-secondary)',
+                    fontSize: '0.8rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    marginTop: '0.5rem',
+                  }}
+                >
+                  <i
+                    className="fas fa-file-archive"
+                    style={{ fontSize: '0.7rem', width: '12px', textAlign: 'center' }}
+                  ></i>
                   <span>saves as '{presetName}.preset.zip'</span>
                 </div>
               )}
@@ -397,14 +463,16 @@ export function GeneratePresetSection({
         </div>
 
         {/* Action Buttons at Bottom */}
-        <div style={{
-          display: 'flex',
-          gap: '1rem',
-          justifyContent: isMobile ? 'center' : 'flex-end',
-          flexDirection: isMobile ? 'column' : 'row',
-          paddingTop: '1.5rem',
-          borderTop: '1px solid var(--color-border-light)',
-        }}>
+        <div
+          style={{
+            display: 'flex',
+            gap: '1rem',
+            justifyContent: isMobile ? 'center' : 'flex-end',
+            flexDirection: isMobile ? 'column' : 'row',
+            paddingTop: '1.5rem',
+            borderTop: '1px solid var(--color-border-light)',
+          }}
+        >
           <button
             onClick={onResetAll}
             disabled={!hasChangesFromDefaults}
@@ -415,7 +483,9 @@ export function GeneratePresetSection({
               border: '1px solid var(--color-interactive-focus-ring)',
               borderRadius: '6px',
               backgroundColor: 'var(--color-bg-primary)',
-              color: hasChangesFromDefaults ? 'var(--color-interactive-secondary)' : 'var(--color-border-medium)',
+              color: hasChangesFromDefaults
+                ? 'var(--color-interactive-secondary)'
+                : 'var(--color-border-medium)',
               fontSize: '0.9rem',
               fontWeight: '500',
               cursor: hasChangesFromDefaults ? 'pointer' : 'not-allowed',
@@ -491,7 +561,9 @@ export function GeneratePresetSection({
               border: '1px solid var(--color-interactive-focus)',
               borderRadius: '6px',
               backgroundColor: 'var(--color-bg-primary)',
-              color: canGeneratePatch ? 'var(--color-interactive-focus)' : 'var(--color-border-medium)',
+              color: canGeneratePatch
+                ? 'var(--color-interactive-focus)'
+                : 'var(--color-border-medium)',
               fontSize: '0.9rem',
               fontWeight: '500',
               cursor: canGeneratePatch ? 'pointer' : 'not-allowed',
@@ -531,7 +603,9 @@ export function GeneratePresetSection({
               padding: '0.75rem 1.5rem',
               border: 'none',
               borderRadius: '6px',
-              backgroundColor: canGeneratePatch ? 'var(--color-interactive-focus)' : 'var(--color-border-medium)',
+              backgroundColor: canGeneratePatch
+                ? 'var(--color-interactive-focus)'
+                : 'var(--color-border-medium)',
               color: canGeneratePatch ? 'var(--studio-accent-text)' : 'var(--color-text-secondary)',
               fontSize: '0.9rem',
               fontWeight: '500',
