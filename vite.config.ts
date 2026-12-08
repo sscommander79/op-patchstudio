@@ -9,8 +9,13 @@ import { devStaleWorkerGuard } from './scripts/dev-stale-worker-guard.ts'
 
 // Read version from package.json
 const packageJson = JSON.parse(readFileSync('./package.json', 'utf-8'))
-// Exact override exists for reproducible-build checks.
-const pwaBuildId = (process.env.OPSTUDIO_BUILD_ID_EXACT ?? `${process.env.OPSTUDIO_BUILD_ID ?? process.env.GITHUB_SHA ?? `v${packageJson.version}`}-${Date.now().toString(36)}-${randomUUID()}`)
+const nonEmptyEnv = (value: string | undefined) => value?.trim() ? value : undefined
+// Exact override is for reproducible-build checks only, never for deploys.
+const exactBuildId = nonEmptyEnv(process.env.OPSTUDIO_BUILD_ID_EXACT)
+if (exactBuildId) {
+  console.warn('WARNING: OPSTUDIO_BUILD_ID_EXACT pins the build ID and must not be used for deploy builds.')
+}
+const pwaBuildId = (exactBuildId ?? `${nonEmptyEnv(process.env.OPSTUDIO_BUILD_ID) ?? nonEmptyEnv(process.env.GITHUB_SHA) ?? `v${packageJson.version}`}-${Date.now().toString(36)}-${randomUUID()}`)
   .replace(/[^a-zA-Z0-9._-]/g, '-')
 const lifecycleAsset = `assets/pwa-cache-lifecycle-${pwaBuildId}.js`
 const lifecycleSource = readFileSync('./scripts/pwa-cache-lifecycle.js', 'utf-8')

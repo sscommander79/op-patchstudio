@@ -9,27 +9,19 @@ const PRECACHE_URLS = [
   '/assets/legacy-app-7f3a.js?__WB_REVISION__=legacy-1',
   '/assets/legacy-late-7f3a.js?__WB_REVISION__=legacy-1',
 ];
-self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(PRECACHE).then((cache) => cache.addAll(PRECACHE_URLS)));
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(PRECACHE).then(cache => cache.addAll(PRECACHE_URLS)));
 });
-self.addEventListener('message', (event) => {
+self.addEventListener('message', event => {
   if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
-self.addEventListener('fetch', (event) => {
+self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   if (event.request.mode === 'navigate') {
-    event.respondWith(
-      caches
-        .match('/index.html', { ignoreSearch: true })
-        .then((cached) => cached || fetch(event.request)),
-    );
+    event.respondWith(caches.match('/index.html', { ignoreSearch: true }).then(cached => cached || fetch(event.request)));
     return;
   }
   if (url.origin === self.location.origin && url.pathname.startsWith('/assets/')) {
-    event.respondWith(
-      caches
-        .match(url.pathname, { ignoreSearch: true })
-        .then((cached) => cached || fetch(event.request)),
-    );
+    event.respondWith(caches.match(url.pathname, { ignoreSearch: true }).then(cached => cached || fetch(event.request)));
   }
 });
