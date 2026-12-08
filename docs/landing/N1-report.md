@@ -614,3 +614,5 @@ Final retained-source verification: `npm run check` exit 0 (`/tmp/n1-product-che
 ### Resumed product fixes, pinned 7870e06 (2026-12-08)
 
 Case 13 lead decision supersedes the historical STOP above. Only its final assertion changed; production final-coverage-gaps: `11 passed (4.9s)`, exit 0, 0 flaky (`/tmp/n1-root-reconcile.log`). The exact assignment text verifies imported MIDI 73 through the approved redesign. Remaining cases continue below.
+
+Case 6: PASS. Route heading requestAnimationFrame stole initial recovery focus. Guard that callback while session recovery exists; its existing useOwnedDialog and Restore data-initial-focus own focus. Source: `src/components/common/StudioShell.tsx:485`. Device check: 390px recovery reload, initial heading focus → Restore saved work focus; Tab wraps and Escape leaves recovery open. Production exhaustive keyboard checks: `3 passed (3.9s)`, exit 0 (`/tmp/n1-focus.log`), including desktop focus regressions.

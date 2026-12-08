@@ -482,6 +482,8 @@ export function StudioShell({
     let attempts = 0;
     let frame = 0;
     const focusHeading = () => {
+      // Session recovery owns initial focus, including when it opens after this frame is queued.
+      if (document.querySelector('[aria-labelledby="session-restoration-title"]')) return;
       const heading = contentRef.current?.querySelector<HTMLElement>('h1');
       if (!heading) {
         if (++attempts < 30) frame = requestAnimationFrame(focusHeading);
