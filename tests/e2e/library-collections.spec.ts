@@ -71,6 +71,7 @@ test('collections retain mixed presets and export every member despite a search 
 }) => {
   await page.goto('/');
   await openWorkspace(page, 'drum');
+  await page.getByText('Advanced settings +', { exact: true }).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
   await page.getByLabel('Instrument name', { exact: true }).fill('Stage drums');
   await page.getByLabel('Instrument name', { exact: true }).blur();

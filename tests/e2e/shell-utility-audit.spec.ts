@@ -20,6 +20,7 @@ test('theme picker persists explicit choices and follows system changes', async 
 
 test('start new discards the offered session while retaining library presets', async ({ page }) => {
   await gotoWorkspace(page, 'drum');
+  await page.getByText('Advanced settings +', { exact: true }).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
   const name = page.getByLabel('Instrument name', { exact: true });
   await name.fill('Recovery library keep');

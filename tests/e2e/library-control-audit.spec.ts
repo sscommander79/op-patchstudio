@@ -9,6 +9,7 @@ for (const width of [1440, 390])
   }) => {
     await page.setViewportSize({ width, height: 1000 });
     await gotoWorkspace(page, 'drum');
+    await page.getByText('Advanced settings +', { exact: true }).click();
     await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
     await expect(
       page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded', exact: true }),

@@ -5,6 +5,7 @@ test('Escape discards demo and library dialog drafts without changing saved cont
   page,
 }) => {
   await gotoWorkspace(page, 'drum');
+  await page.getByText('Advanced settings +', { exact: true }).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
   const count = page.getByRole('region', {
     name: 'Drum pad instrument, 10 of 24 loaded',

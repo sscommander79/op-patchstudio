@@ -77,13 +77,32 @@ export async function applyAudioImport(page: Page) {
   const dialog = page.getByRole('dialog', { name: 'Import audio' });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText(/\d+ audio files? ready\./)).toBeVisible();
-  // Test fixtures without pitch metadata are deliberately assigned a note by the test user.
-  const notes = dialog.getByRole('combobox', { name: /^Recorded note for / });
-  for (let index = 0; index < (await notes.count()); index++) {
-    if ((await notes.nth(index).inputValue()) === '')
-      await notes.nth(index).selectOption(String(60 + index));
+  // The redesigned import review asks users to confirm a key, including detected notes.
+  const includes = dialog.getByRole('checkbox', { name: /^Include / });
+  for (let index = 0; index < (await includes.count()); index++) {
+    const include = includes.nth(index);
+    if (await include.isDisabled()) {
+      const fileName = (await include.getAttribute('aria-label'))!.slice('Include '.length);
+      await assignImportKey(page, fileName, 60 + index);
+    }
   }
   await expect(dialog.getByRole('button', { name: 'Add selected sounds' })).toBeEnabled();
   await dialog.getByRole('button', { name: 'Add selected sounds' }).click();
   await expect(dialog).not.toBeVisible();
+}
+
+/** Choose an explicit original key through the redesigned pitch suggestion UI. */
+export async function importKeyPicker(page: Page, fileName: string) {
+  const dialog = page.getByRole('dialog', { name: 'Import audio' });
+  const row = dialog.getByRole('listitem').filter({
+    has: page.getByRole('checkbox', { name: `Include ${fileName}`, exact: true }),
+  });
+  await expect(row.getByText('Listening for the note played…', { exact: true })).toBeHidden();
+  const choose = row.getByRole('button', { name: 'No, choose another key', exact: true });
+  if (await choose.isVisible()) await choose.click();
+  return row.getByRole('combobox', { name: `Assign key for ${fileName}`, exact: true });
+}
+
+export async function assignImportKey(page: Page, fileName: string, note: number) {
+  await (await importKeyPicker(page, fileName)).selectOption(String(note));
 }

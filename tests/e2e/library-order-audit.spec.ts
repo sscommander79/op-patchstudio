@@ -6,6 +6,7 @@ for (const width of [1440, 390])
   }) => {
     await page.setViewportSize({ width, height: 1000 });
     await gotoWorkspace(page, 'drum');
+    await page.getByText('Advanced settings +', { exact: true }).click();
     await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
     for (const name of ['First audit kit', 'Second audit kit']) {
       await page.getByLabel('Instrument name', { exact: true }).fill(name);
