@@ -6,17 +6,14 @@ import { readFileSync } from 'fs'
 import { randomUUID } from 'node:crypto'
 import type { Plugin } from 'vite'
 import { devStaleWorkerGuard } from './scripts/dev-stale-worker-guard.ts'
+import { resolvePwaBuildId } from './scripts/pwa-build-id.ts'
 
 // Read version from package.json
 const packageJson = JSON.parse(readFileSync('./package.json', 'utf-8'))
-const nonEmptyEnv = (value: string | undefined) => value?.trim() ? value : undefined
-// Exact override is for reproducible-build checks only, never for deploys.
-const exactBuildId = nonEmptyEnv(process.env.OPSTUDIO_BUILD_ID_EXACT)
-if (exactBuildId) {
+const { buildId: pwaBuildId, pinned } = resolvePwaBuildId(process.env, packageJson.version, Date.now, randomUUID)
+if (pinned) {
   console.warn('WARNING: OPSTUDIO_BUILD_ID_EXACT pins the build ID and must not be used for deploy builds.')
 }
-const pwaBuildId = (exactBuildId ?? `${nonEmptyEnv(process.env.OPSTUDIO_BUILD_ID) ?? nonEmptyEnv(process.env.GITHUB_SHA) ?? `v${packageJson.version}`}-${Date.now().toString(36)}-${randomUUID()}`)
-  .replace(/[^a-zA-Z0-9._-]/g, '-')
 const lifecycleAsset = `assets/pwa-cache-lifecycle-${pwaBuildId}.js`
 const lifecycleSource = readFileSync('./scripts/pwa-cache-lifecycle.js', 'utf-8')
   .replace('__OPSTUDIO_PWA_BUILD_ID__', pwaBuildId)
