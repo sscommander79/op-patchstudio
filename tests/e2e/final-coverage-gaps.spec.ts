@@ -485,8 +485,8 @@ test('an empty keyboard note targets the adjacent Add sounds chooser and imports
   await expect(
     page
       .getByRole('region', { name: 'Focused multisample editor' })
-      .getByRole('spinbutton', { name: 'Root note', exact: true }),
-  ).toHaveValue('73');
+      .getByText('Assigned to C#4', { exact: true }),
+  ).toBeVisible();
 });
 
 test('a search miss in Favorites can switch to all presets and clear the query without losing the saved favorite', async ({

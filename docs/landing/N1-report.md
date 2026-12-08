@@ -193,6 +193,7 @@ No behavioral assertions changed in batch 1. Entry actions only:
 
 | File                                         | Old                       | New                                                                 | Reason                                                                                                                |
 | -------------------------------------------- | ------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| final-coverage-gaps.spec.ts, case 13 | Focused multisample editor → Root note spinbutton has value `73` | Same region → exact `Assigned to C#4` is visible | Lead-approved reconciliation: `cab49ea` MultisampleFocusWorkspace hunk removes rootNote number input and renders recordedNoteName(rootNote) in assignment text; MIDI 73 = C#4. Same imported-zone root outcome. |
 | demo-control-audit.spec.ts (both tests)      | Click exact Load demo kit | Click exact text Advanced settings +, then same exact Load demo kit | cab49ea moves StudioDemoLoader under closed details; native summary has no button role in Chromium accessibility tree |
 | demo-control-audit.spec.ts (two Undo clicks) | page exact Undo button    | exact Instrument project controls region → exact Undo button        | cab49ea adds compact editor Undo; narrowed locator preserves original project action                                  |
 | dev-origin/stale-worker.spec.ts              | Click exact Load demo kit | Click exact text Advanced settings +, then same exact Load demo kit | Same disclosure move; all worker, data and cache assertions retained                                                  |
@@ -609,3 +610,7 @@ Start: `f612e073930be0e1caf1f6ba70a3603ad9ee6067`, branch `harness/studio-landin
 - No Firefox, WebKit, mobile profiles, other model CLIs, branch changes, pushes, snapshot updates or generated-output staging. Pre-existing untracked evidence directory preserved. No CSS changes retained, so there are no new CSS-driven expected visual failures from this partial step.
 
 Final retained-source verification: `npm run check` exit 0 (`/tmp/n1-product-check.log`): `Test Files 126 passed (126)`; `Tests 1345 passed (1345)`; `Verified 91 unique precache URLs`. `npm run format:check` exit 0 (`/tmp/n1-product-format.log`): `All matched files use Prettier code style!`. `git diff --check` exit 0. No tracked generated artifacts changed before commit.
+
+### Resumed product fixes, pinned 7870e06 (2026-12-08)
+
+Case 13 lead decision supersedes the historical STOP above. Only its final assertion changed; production final-coverage-gaps: `11 passed (4.9s)`, exit 0, 0 flaky (`/tmp/n1-root-reconcile.log`). The exact assignment text verifies imported MIDI 73 through the approved redesign. Remaining cases continue below.
