@@ -5,7 +5,8 @@ Plan: `GRAPH.md`. Updated by the lead as nodes complete.
 | ID | State | Commit | Review (rung) | Notes |
 |---|---|---|---|---|
 | N0 | done | 428eefe | — | worktree `harness/studio-landing`; archive tags created |
-| N0b | pending | — | — | waits on plan approval |
+| N0b | done | tags on origin | n/a — no artifact; verified mechanically | `git ls-remote` + fresh-clone checkout: serum-reviewed→93efd54, drum-foundation→428eefe, studio-upgrade→2fd3129, main-pre-landing→b669b7c |
+| N2 | building | — | — | Codex X-SOL-BUILD |
 | plan | **approved** | GRAPH v6 sha256 6b547867… | cycle 1: v1 r1 SPEC 1B/4S, STD 6B/1S; v2 r2 SPEC 2B/2S, STD 3B/4S → owner started cycle 2. Cycle 2: v3 r1 SPEC 1B/1S, STD 1B/4S; v4 r2 0B (2S+2S); v5 r3 0B (1S+3S); **v6 r4 SPEC 0/0/0, STD 0B/1S** (rung 1, codex gpt-6-astra) | final manifest 16f09b29… |
 
 ## Baseline chromium e2e at 428eefe (2026-12-07, local, PLAYWRIGHT_PRODUCTION=1, line reporter)
