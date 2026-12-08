@@ -285,3 +285,12 @@
 /* Header controls use inline legacy borders, so set their painted edge directly. */
 :root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design .studio-performance-header button { border-color: #7a7a7a !important; }
 :root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design .studio-utility-action { color: var(--studio-system-graphite); }
+
+/* N1: readable legacy identity inside the already clipped desktop pad name. */
+@media (min-width: 769px) {
+  :root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design .studio-drum-pad[data-pad-selected="true"] .studio-drum-pad-number { color: var(--studio-text); }
+}
+
+/* N1: the bulk heading sits on a document panel; labels sit on the dark body. */
+:root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design .studio-bulk-edit-header h3 { color: var(--studio-system-graphite) !important; }
+:root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design .studio-bulk-edit-label { color: var(--studio-text) !important; }
