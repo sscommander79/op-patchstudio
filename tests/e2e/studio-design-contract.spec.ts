@@ -230,6 +230,7 @@ test.describe('unified launch surface', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Drum kit editor' })).toBeAttached();
     await expect(page.getByRole('heading', { name: 'Build your kit' })).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.getByText('Advanced settings +', { exact: true }).click();
     const guide = page.getByRole('group', { name: 'Kit setup guide' });
     await expect(guide).toBeVisible();
     await guide.locator('summary').click();
@@ -287,7 +288,6 @@ test.describe('unified launch surface', () => {
     await page.setViewportSize({ width: 1440, height: 1000 });
     const launch = await openLaunch(page);
     const cyan = await resolveColor(page, 'var(--studio-system-cyan)');
-    const orange = await resolveColor(page, 'var(--studio-system-orange)');
     const red = await resolveColor(page, 'var(--studio-system-red)');
     const background = (locator: Locator) =>
       locator.evaluate((element) => getComputedStyle(element).backgroundColor);
@@ -300,6 +300,7 @@ test.describe('unified launch surface', () => {
     expect(
       await background(page.getByRole('button', { name: 'Download OP-XY preset', exact: true })),
     ).not.toBe(cyan);
+    await page.getByText('Advanced settings +', { exact: true }).click();
     expect(
       await background(page.getByRole('button', { name: 'Load demo kit', exact: true })),
     ).not.toBe(cyan);
@@ -323,10 +324,15 @@ test.describe('unified launch surface', () => {
       .locator('[data-drum-pad][data-pad-state="loaded"]:not([data-pad-selected])')
       .first();
     expect(
-      await loaded.evaluate((element) => getComputedStyle(element, '::after').backgroundColor),
-    ).toBe(cyan);
+      await loaded
+        .locator('.drum-design-cap-locator')
+        .evaluate((element) => getComputedStyle(element).backgroundColor),
+    ).toBe('rgb(80, 167, 210)');
     const selected = page.locator('[data-drum-pad][data-pad-selected="true"]').first();
-    expect(await background(selected)).toBe(orange);
+    expect(await selected.evaluate((element) => getComputedStyle(element).outlineColor)).toBe(
+      'rgb(80, 167, 210)',
+    );
+    await expect(selected).toHaveCSS('outline-width', '3px');
     await expect(page.locator('.studio-drum-loaded-count')).toHaveText('10 / 24 loaded');
     await expect(page.locator('.studio-drum-loaded-count i.fa-check-circle')).toHaveCount(1);
     await page
@@ -416,28 +422,28 @@ test.describe('narrow launch and drum workbench', () => {
 
       const toolbar = await box(page.getByRole('region', { name: 'Instrument project controls' }));
       expect(toolbar.height, 'project toolbar is a single compact row').toBeLessThanOrEqual(64);
-      const demo = await box(page.getByRole('region', { name: 'Studio Seed demo kit' }));
-      expect(demo.height, 'demo strip is compact').toBeLessThanOrEqual(64);
+      // cab49ea places the full-width hardware keyboard above the focused editor.
       const performance = await box(
-        page.locator('.studio-editor-stage--drum .studio-performance-column'),
+        page.getByRole('group', { name: 'Drum keyboard', exact: true }),
       );
-      const editor = await box(page.locator('.studio-editor-stage--drum .studio-editor-column'));
-      expect(
-        performance.y - (toolbar.y + toolbar.height),
-        'workbench starts close to the toolbar',
-      ).toBeLessThanOrEqual(90);
-      expect(editor.x).toBeGreaterThanOrEqual(performance.x + performance.width - 2);
-      expect(Math.abs(editor.y - performance.y)).toBeLessThanOrEqual(2);
-      expect(performance.width).toBeGreaterThanOrEqual(editor.width);
-      const lower = await box(
-        page.getByRole('group', { name: 'Lower octave drum keys', exact: true }),
+      const editor = await box(
+        page.getByRole('region', { name: 'Focused sample editor', exact: true }),
       );
-      const upper = await box(
-        page.getByRole('group', { name: 'Upper octave drum keys', exact: true }),
-      );
-      expect(upper.y).toBeGreaterThanOrEqual(lower.y + lower.height - 2);
-      expect(Math.abs(upper.x - lower.x)).toBeLessThanOrEqual(2);
-
+      expect(editor.y).toBeGreaterThanOrEqual(performance.y + performance.height - 2);
+      expect(editor.x + editor.width).toBeLessThanOrEqual(width);
+      for (const key of await page
+        .getByRole('group', { name: 'Drum keyboard', exact: true })
+        .getByRole('button')
+        .all()) {
+        const bounds = await box(key);
+        expect(bounds.x).toBeGreaterThanOrEqual(performance.x);
+        expect(bounds.x + bounds.width).toBeLessThanOrEqual(performance.x + performance.width);
+      }
+      await page.getByText('Advanced settings +', { exact: true }).click();
+      const demo = page.getByRole('region', { name: 'Studio Seed demo kit', exact: true });
+      await expect(demo).toBeVisible();
+      await page.getByText('Advanced settings +', { exact: true }).click();
+      await expect(demo).toBeHidden();
       const statuses = page.locator('.studio-desktop-pad-banks .studio-drum-pad-status');
       await expect(statuses).toHaveCount(24);
       const visibleEmpty = await statuses.evaluateAll(
@@ -474,7 +480,11 @@ test.describe('narrow launch and drum workbench', () => {
       ).toBeGreaterThanOrEqual(4.5);
 
       // The empty selected-pad panel is sized by its content, not a fixed tall block.
-      const emptyPanel = await box(page.locator('.studio-editor-column .studio-empty-pad'));
+      const emptyPanel = await box(
+        page
+          .getByRole('region', { name: 'Focused sample editor', exact: true })
+          .locator('.drum-sound-identity'),
+      );
       expect(emptyPanel.height, 'empty selected-pad panel height').toBeLessThanOrEqual(150);
       await noHorizontalOverflow(page);
     });
@@ -488,9 +498,11 @@ test.describe('narrow launch and drum workbench', () => {
       await page.goto('/#/studio/drum', { waitUntil: 'domcontentloaded' });
       await expect(page.getByRole('group', { name: 'Drum keyboard', exact: true })).toBeVisible();
       const performance = await box(
-        page.locator('.studio-editor-stage--drum .studio-performance-column'),
+        page.getByRole('group', { name: 'Drum keyboard', exact: true }),
       );
-      const editor = await box(page.locator('.studio-editor-stage--drum .studio-editor-column'));
+      const editor = await box(
+        page.getByRole('region', { name: 'Focused sample editor', exact: true }),
+      );
       expect(editor.y).toBeGreaterThanOrEqual(performance.y + performance.height - 2);
       expect(editor.x + editor.width).toBeLessThanOrEqual(width);
       await noHorizontalOverflow(page);

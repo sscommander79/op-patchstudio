@@ -183,7 +183,10 @@ test.describe('studio appearance', () => {
     page,
   }) => {
     await gotoWorkspace(page, 'drum');
+    await page.getByText('Advanced settings +', { exact: true }).click();
     await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
+    await page.getByRole('button', { name: 'Organize →', exact: true }).click();
+    await page.getByRole('button', { name: 'Detailed sample editor', exact: true }).click();
     const loaded = page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded' });
     await expect(loaded).toBeVisible();
     await page.getByRole('button', { name: 'Forward', exact: true }).click();
@@ -213,46 +216,21 @@ test.describe('studio appearance', () => {
     await expect(selected.locator('.studio-drum-pad-status')).toHaveText(
       compactLowerKey ? 'LOADED' : 'SELECTED',
     );
-    // OP-XY selection is an inverted key with an inset ring, in every row and width.
-    expect(await selected.evaluate((element) => getComputedStyle(element).boxShadow)).toContain(
-      'inset',
-    );
-    const selectedLuminance = () =>
-      selected.evaluate((element) => {
-        const rgb = (value: string) =>
-          value
-            .match(/[\d.]+/g)!
-            .slice(0, 3)
-            .map(Number);
-        const lum = (value: string) => {
-          const [r, g, b] = rgb(value);
-          return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-        };
-        const image = getComputedStyle(element).backgroundImage;
-        const key = image !== 'none' ? image : getComputedStyle(element).backgroundColor;
-        return [
-          lum(key),
-          lum(getComputedStyle(element.querySelector('.studio-drum-pad-name')!).color),
-        ];
-      });
-    // Wait for the existing key-colour transition to settle before measuring contrast.
-    await expect.poll(async () => (await selectedLuminance())[0]).toBeGreaterThan(0.7);
-    await expect.poll(async () => (await selectedLuminance())[1]).toBeLessThan(0.2);
+    // cab49ea hardware caps use an explicit cyan outline for selection and a round loaded locator.
+    await expect(selected).toHaveCSS('outline-style', 'solid');
+    await expect(selected).toHaveCSS('outline-width', '3px');
+    await expect(selected).toHaveCSS('outline-color', 'rgb(80, 167, 210)');
     const loadedPad = page
       .locator('.studio-drum-pad[data-pad-state="loaded"]:not([aria-current])')
       .first();
-    expect(
-      await loadedPad.evaluate((element) => getComputedStyle(element, '::after').borderRadius),
-    ).toBe('0px');
-    const selectedBg = await selected.evaluate(
-      (element) =>
-        getComputedStyle(element).backgroundImage + getComputedStyle(element).backgroundColor,
+    await expect(loadedPad.locator('.drum-design-cap-locator')).toHaveCSS(
+      'background-color',
+      'rgb(80, 167, 210)',
     );
-    const loadedBg = await loadedPad.evaluate(
-      (element) =>
-        getComputedStyle(element).backgroundImage + getComputedStyle(element).backgroundColor,
+    await expect(loadedPad.locator('.drum-design-cap-locator')).toHaveCSS('border-radius', '50%');
+    expect(await selected.evaluate((el) => getComputedStyle(el).outline)).not.toBe(
+      await loadedPad.evaluate((el) => getComputedStyle(el).outline),
     );
-    expect(selectedBg).not.toBe(loadedBg);
 
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Forward', exact: true })).toBeVisible();
@@ -274,7 +252,10 @@ test.describe('studio appearance', () => {
   test('waveform canvases repaint with the new appearance tokens', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('opstudio-theme', 'dark'));
     await gotoWorkspace(page, 'drum');
+    await page.getByText('Advanced settings +', { exact: true }).click();
     await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
+    await page.getByRole('button', { name: 'Organize →', exact: true }).click();
+    await page.getByRole('button', { name: 'Detailed sample editor', exact: true }).click();
     const canvas = page.locator('.studio-focus-main canvas').first();
     await expect(canvas).toBeVisible();
     const cornerPixel = () =>
@@ -312,6 +293,11 @@ test.describe('studio appearance', () => {
     // WebKit's platform policy can keep plain Tab off buttons and radios; calibrate on independent native HTML.
     const { forward, backward } = await nativeControlKeys(context);
     await page.goto('/#/studio/overview', { waitUntil: 'domcontentloaded' });
+    // StudioShell focuses the route heading on its first animation frame.
+    // Wait for that observable navigation completion before testing tab order.
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'What are you working on?', exact: true }),
+    ).toBeFocused();
     const theme = page.getByRole('combobox', { name: 'Theme' });
     // Entry from the preceding control lands on the checked radio only.
     await page

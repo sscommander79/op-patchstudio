@@ -529,6 +529,7 @@ test.describe('OP-XY light appearance', () => {
         await noHorizontalOverflow(page, 'library empty');
 
         await gotoWorkspace(page, 'drum');
+        await page.getByText('Advanced settings +', { exact: true }).click();
         await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
         await expect(
           page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded' }),
@@ -566,6 +567,7 @@ test.describe('OP-XY light appearance', () => {
           elements.map((element) => element.scrollWidth - element.clientWidth),
         );
     await gotoWorkspace(page, 'drum');
+    await page.getByText('Advanced settings +', { exact: true }).click();
     await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
     await expect(
       page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded' }),
@@ -574,6 +576,8 @@ test.describe('OP-XY light appearance', () => {
       '.studio-focus, .studio-focus-main, .studio-sample-controls, .studio-assignment',
     ))
       expect(value, 'drum focus overflow px').toBeLessThanOrEqual(1);
+    await page.getByRole('button', { name: 'Organize →', exact: true }).click();
+    await page.getByRole('button', { name: 'Detailed sample editor', exact: true }).click();
     const outPoint = page.getByLabel('Playback end (seconds)', { exact: true });
     const [box, column] = [
       await outPoint.boundingBox(),
