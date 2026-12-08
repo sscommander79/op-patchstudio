@@ -44,7 +44,9 @@
     "generate-icons-advanced": "node scripts/generate-pwa-icons-advanced.js",
     "generate-favicons": "node scripts/generate-all-favicons.js",
     "update-version": "node scripts/update-version.js",
-    "update-changelog": "node scripts/update-changelog.js"
+    "update-changelog": "node scripts/update-changelog.js",
+    "format": "prettier --write \"{src,tests}/**/*.{ts,tsx,js,mjs,cjs}\"",
+    "format:check": "prettier --check \"{src,tests}/**/*.{ts,tsx,js,mjs,cjs}\""
   },
   "dependencies": {
     "@carbon/react": "^1.85.1",
@@ -74,6 +76,7 @@
     "fake-indexeddb": "^6.2.5",
     "globals": "16.5.0",
     "jsdom": "^25.0.1",
+    "prettier": "3.6.2",
     "sass": "1.104.0",
     "semver": "7.8.5",
     "sharp": "0.35.4",

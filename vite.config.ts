@@ -9,7 +9,8 @@ import { devStaleWorkerGuard } from './scripts/dev-stale-worker-guard.ts'
 
 // Read version from package.json
 const packageJson = JSON.parse(readFileSync('./package.json', 'utf-8'))
-const pwaBuildId = `${process.env.OPSTUDIO_BUILD_ID ?? process.env.GITHUB_SHA ?? `v${packageJson.version}`}-${Date.now().toString(36)}-${randomUUID()}`
+// Exact override exists for reproducible-build checks.
+const pwaBuildId = (process.env.OPSTUDIO_BUILD_ID_EXACT ?? `${process.env.OPSTUDIO_BUILD_ID ?? process.env.GITHUB_SHA ?? `v${packageJson.version}`}-${Date.now().toString(36)}-${randomUUID()}`)
   .replace(/[^a-zA-Z0-9._-]/g, '-')
 const lifecycleAsset = `assets/pwa-cache-lifecycle-${pwaBuildId}.js`
 const lifecycleSource = readFileSync('./scripts/pwa-cache-lifecycle.js', 'utf-8')
