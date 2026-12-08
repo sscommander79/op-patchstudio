@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { resolvePwaBuildId } from '../../../scripts/pwa-build-id.ts';
 
@@ -22,7 +23,7 @@ const successCases: SuccessCase[] = [
   })),
   {
     name: 'EXACT is trimmed',
-    env: { OPSTUDIO_BUILD_ID_EXACT: ` ${pinnedId}\n` },
+    env: { OPSTUDIO_BUILD_ID_EXACT: ` ${pinnedId}\n`, OPSTUDIO_ALLOW_PINNED_BUILD_ID: '1' },
     buildId: pinnedId,
     pinned: true,
   },
@@ -58,37 +59,32 @@ const successCases: SuccessCase[] = [
   },
   {
     name: 'pinned ID sanitises invalid characters',
-    env: { OPSTUDIO_BUILD_ID_EXACT: `a/b:${pinnedId}` },
+    env: { OPSTUDIO_BUILD_ID_EXACT: `a/b:${pinnedId}`, OPSTUDIO_ALLOW_PINNED_BUILD_ID: '1' },
     buildId: `a-b-${pinnedId}`,
     pinned: true,
   },
   {
-    name: 'pinned outside CI wins over generated prefixes',
-    env: { OPSTUDIO_BUILD_ID_EXACT: pinnedId, OPSTUDIO_BUILD_ID: 'custom', GITHUB_SHA: 'sha' },
-    buildId: pinnedId,
-    pinned: true,
-  },
-  ...['false', '0', ' false\n', ' 0 ', '', '   ', '\n'].map((value) => ({
-    name: `CI ${JSON.stringify(value)} is disabled`,
-    env: { OPSTUDIO_BUILD_ID_EXACT: pinnedId, CI: value },
-    buildId: pinnedId,
-    pinned: true,
-  })),
-  {
-    name: 'explicit CI opt-in permits pinning',
-    env: { OPSTUDIO_BUILD_ID_EXACT: pinnedId, CI: 'true', OPSTUDIO_ALLOW_PINNED_BUILD_ID: '1' },
-    buildId: pinnedId,
-    pinned: true,
-  },
-  {
-    name: 'flags and opt-in are trimmed',
+    name: 'pin with opt-in wins over generated prefixes',
     env: {
       OPSTUDIO_BUILD_ID_EXACT: pinnedId,
-      GITHUB_ACTIONS: ' true\n',
-      OPSTUDIO_ALLOW_PINNED_BUILD_ID: ' 1\n',
+      OPSTUDIO_ALLOW_PINNED_BUILD_ID: '1',
+      OPSTUDIO_BUILD_ID: 'custom',
+      GITHUB_SHA: 'sha',
     },
     buildId: pinnedId,
     pinned: true,
+  },
+  {
+    name: 'opt-in is trimmed',
+    env: { OPSTUDIO_BUILD_ID_EXACT: pinnedId, OPSTUDIO_ALLOW_PINNED_BUILD_ID: ' 1\n' },
+    buildId: pinnedId,
+    pinned: true,
+  },
+  {
+    name: 'blank EXACT in CI generates an ID',
+    env: { OPSTUDIO_BUILD_ID_EXACT: ' \n', CI: 'true' },
+    buildId: generated('v1.2.3'),
+    pinned: false,
   },
   {
     name: 'CI without a pin generates an ID',
@@ -107,27 +103,49 @@ describe('resolvePwaBuildId', () => {
     expect(nextUuid).toHaveBeenCalledTimes(pinned ? 0 : 1);
   });
 
-  it.each([
-    { CI: 'true' },
-    { GITHUB_ACTIONS: 'true' },
-    { CI: ' true\n' },
-    { CI: '1' },
-    { CI: 'FALSE' },
-    { CI: 'false', GITHUB_ACTIONS: 'true' },
-    { CI: 'true', OPSTUDIO_ALLOW_PINNED_BUILD_ID: '' },
-    { CI: 'true', OPSTUDIO_ALLOW_PINNED_BUILD_ID: ' \n' },
-    { CI: 'true', OPSTUDIO_ALLOW_PINNED_BUILD_ID: 'true' },
-    { CI: 'true', OPSTUDIO_ALLOW_PINNED_BUILD_ID: '0' },
-    { CI: 'true', OPSTUDIO_ALLOW_PINNED_BUILD_ID: '01' },
-  ])('rejects pinning without exact opt-in in %j', (env) => {
+  it.each(
+    [undefined, 'false', 'true'].flatMap((CI) =>
+      [undefined, '', 'true', '0', '01'].map((optIn) => ({
+        CI,
+        OPSTUDIO_ALLOW_PINNED_BUILD_ID: optIn,
+      })),
+    ),
+  )('rejects pinning without exact opt-in in %j', (env) => {
     const now = vi.fn(() => 36);
     const nextUuid = vi.fn(() => uuid);
-    expect(() =>
-      resolvePwaBuildId({ ...env, OPSTUDIO_BUILD_ID_EXACT: pinnedId }, '1.2.3', now, nextUuid),
-    ).toThrow(
-      'A pinned build ID must not be used in CI or deploy builds. Set OPSTUDIO_ALLOW_PINNED_BUILD_ID=1',
-    );
+    const resolve = () =>
+      resolvePwaBuildId({ ...env, OPSTUDIO_BUILD_ID_EXACT: pinnedId }, '1.2.3', now, nextUuid);
+    expect(resolve).toThrow(/OPSTUDIO_ALLOW_PINNED_BUILD_ID=1/);
+    expect(resolve).toThrow(/OPSTUDIO_BUILD_ID_EXACT/);
+    expect(resolve).toThrow(/reproducible-build checks only/);
     expect(now).not.toHaveBeenCalled();
     expect(nextUuid).not.toHaveBeenCalled();
+  });
+
+  it.each(['n2-proof', 'id-00000000-0000-1000-8000-000000000000', `id-${uuid}!`])(
+    'rejects an opted-in pin without a v4 UUID suffix: %s',
+    (pin) => {
+      const now = vi.fn(() => 36);
+      const nextUuid = vi.fn(() => uuid);
+      expect(() =>
+        resolvePwaBuildId(
+          { OPSTUDIO_BUILD_ID_EXACT: pin, OPSTUDIO_ALLOW_PINNED_BUILD_ID: '1' },
+          '1.2.3',
+          now,
+          nextUuid,
+        ),
+      ).toThrow(/v4 UUID/);
+      expect(now).not.toHaveBeenCalled();
+      expect(nextUuid).not.toHaveBeenCalled();
+    },
+  );
+
+  it('generates an ID compatible with the build verifier using a real UUID', () => {
+    const result = resolvePwaBuildId({}, '1.2.3', Date.now, randomUUID);
+    // Keep this contract regex aligned with scripts/verify-pwa-build.mjs.
+    expect(result.buildId).toMatch(
+      /[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    );
+    expect(result.pinned).toBe(false);
   });
 });
