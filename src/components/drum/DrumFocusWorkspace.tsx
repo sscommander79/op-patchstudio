@@ -38,6 +38,7 @@ export function DrumFocusWorkspace({
   const { state, dispatch } = useAppContext();
   const { play } = useAudioPlayer();
   const { canUndo } = useProjectHistory();
+  const [detailedOpen, setDetailedOpen] = useState(false);
   const [organizeOpen, setOrganizeOpen] = useState(false);
   const [previewMessage, setPreviewMessage] = useState('');
   const input = useRef<HTMLInputElement>(null);
@@ -106,7 +107,7 @@ export function DrumFocusWorkspace({
     onSelect(target, sample);
   };
 
-  if (compact) {
+  if (compact && !detailedOpen) {
     const role = mapped
       ? [
           'KD1',
@@ -231,6 +232,9 @@ export function DrumFocusWorkspace({
         {organizeOpen && (
           <section className="drum-organize-panel" aria-label="Organize sounds">
             <div className="drum-text-actions">
+              <button type="button" onClick={() => setDetailedOpen(true)}>
+                Detailed sample editor
+              </button>
               <button
                 type="button"
                 disabled={selectedIndex <= 0 || selectedIndex >= 24}
@@ -356,6 +360,15 @@ export function DrumFocusWorkspace({
 
   return (
     <section className="studio-focus" aria-label="Focused sample editor">
+      {compact && (
+        <button
+          type="button"
+          className="studio-button-secondary"
+          onClick={() => setDetailedOpen(false)}
+        >
+          Back to compact editor
+        </button>
+      )}
       <div className="studio-focus-heading">
         <div>
           <p className="studio-eyebrow">SELECTED SOUND</p>
