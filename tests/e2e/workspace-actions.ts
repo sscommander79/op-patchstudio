@@ -125,3 +125,9 @@ export async function expectMultisampleLoaded(page: Page, count: number) {
     page.getByRole('region', { name: `Multisample instrument, ${count} of 24 loaded` }),
   ).toBeVisible();
 }
+
+export async function multisampleAssignmentPicker(page: Page) {
+  const editor = page.getByRole('region', { name: 'Focused multisample editor', exact: true });
+  await editor.getByRole('button', { name: 'Change assignment', exact: true }).click();
+  return editor.getByRole('combobox', { name: 'Assign to key', exact: true });
+}
