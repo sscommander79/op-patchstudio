@@ -45,7 +45,11 @@ async function readRecordingProject(bytes: Buffer) {
 }
 
 async function openDrumRecorder(page: Page) {
-  await page.getByRole('button', { name: 'Record takes', exact: true }).first().click();
+  await page
+    .getByRole('navigation', { name: 'Drum workflow', exact: true })
+    .getByRole('button', { name: /Add sounds$/ })
+    .click();
+  await page.getByRole('button', { name: 'Record', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Record takes' });
   await expect(dialog).toBeVisible();
   return dialog;
@@ -217,6 +221,10 @@ test('records two sound-triggered PCM takes, applies one, preserves one, and arc
     .getByRole('button', { name: 'Stop and discard' })
     .click();
   await expect(dialog).toBeHidden();
+  await page
+    .getByRole('navigation', { name: 'Drum workflow', exact: true })
+    .getByRole('button', { name: /Prepare$/ })
+    .click();
   await expectDrumLoaded(page, 1);
 
   const backupEvent = page.waitForEvent('download');
@@ -245,12 +253,23 @@ test('records two sound-triggered PCM takes, applies one, preserves one, and arc
   expect(header.getUint32(0, true)).toBe(0x5341504f);
   expect(header.getUint32(12, true)).toBe(asset!.audio.frames);
 
-  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await page
+    .getByRole('region', { name: 'Instrument project controls', exact: true })
+    .getByRole('button', { name: 'Undo', exact: true })
+    .click();
+  await page
+    .getByRole('navigation', { name: 'Drum workflow', exact: true })
+    .getByRole('button', { name: /Prepare$/ })
+    .click();
   await expectDrumLoaded(page, 0);
   await expect(page.getByRole('textbox', { name: 'Instrument name', exact: true })).toHaveValue(
     'Recording contract',
   );
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Drum workflow', exact: true })
+    .getByRole('button', { name: /Prepare$/ })
+    .click();
   await expectDrumLoaded(page, 1);
   await expect(page.getByRole('textbox', { name: 'Instrument name', exact: true })).toHaveValue(
     'Recording contract',
@@ -295,6 +314,10 @@ test('manual Start and Stop can repeat, and Cancel releases every input without 
     .getByRole('button', { name: 'Stop and discard' })
     .click();
   await expect(dialog).toBeHidden();
+  await page
+    .getByRole('navigation', { name: 'Drum workflow', exact: true })
+    .getByRole('button', { name: /Prepare$/ })
+    .click();
   await expectDrumLoaded(page, 0);
   await expect
     .poll(() =>
@@ -338,5 +361,9 @@ for (const width of [390, 1280])
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     await dialog.getByRole('button', { name: 'Stop and discard' }).click();
     await expect(dialog).toHaveCount(0);
+    await page
+      .getByRole('navigation', { name: 'Drum workflow', exact: true })
+      .getByRole('button', { name: /Prepare$/ })
+      .click();
     await expectDrumLoaded(page, 0);
   });
