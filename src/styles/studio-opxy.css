@@ -294,3 +294,18 @@
 /* N1: the bulk heading sits on a document panel; labels sit on the dark body. */
 :root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design .studio-bulk-edit-header h3 { color: var(--studio-system-graphite) !important; }
 :root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design .studio-bulk-edit-label { color: var(--studio-text) !important; }
+
+/* N1: expanded drum settings are document panels, including their legacy controls. */
+:root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design-advanced .studio-settings-panel {
+  --color-bg-primary: var(--studio-system-panel);
+  --color-bg-secondary: var(--studio-system-recess);
+  --color-text-primary: var(--studio-system-graphite);
+  --color-text-secondary: var(--studio-system-muted);
+  --color-border-light: var(--studio-system-rule);
+  --color-border-medium: var(--studio-system-rule);
+  --color-interactive-focus-ring: var(--studio-system-rule);
+  --color-interactive-secondary: var(--studio-system-graphite);
+  --color-interactive-focus: var(--studio-system-graphite);
+  --color-interactive-dark: var(--studio-system-muted);
+}
+:root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design-advanced .studio-settings-panel .studio-settings-import { color: var(--studio-system-panel) !important; }

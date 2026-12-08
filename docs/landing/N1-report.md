@@ -704,3 +704,31 @@ First full continuation Chromium run: exit 1, `3 failed`, `6 skipped`, `271 pass
 Clean final Chromium gate (no concurrent build): `PLAYWRIGHT_PRODUCTION=1 npx playwright test --project=chromium`, exit 1: **`2 failed`, `6 skipped`, `272 passed (1.8m)`**, 0 flaky reported; local retries 0 (`/tmp/n1-last-chromium-clean.log`). The two failures are `studio-light-appearance.spec.ts:425` at 390px and 1440px, both `drum editor: empty, demo loaded, selection, settings, dialogs`, stopped at line 438 (`drum-loaded-settings` contrast). `settings-control-audit.spec.ts:7` passes in this clean run; its earlier failure remains preserved above as an environment-ambiguous result. Case 8 (:86) and case 14 (now :559) pass in this full run. No further fixes attempted.
 
 Final scope audit: only the two allowed e2e files, `src/styles/studio-opxy.css`, and this report retained changes. Test-generated tracked `docs/verification` and `output/playwright` changes restored before report commit; pre-existing untracked `output/playwright/opxy-light-20260930/` preserved. No snapshots, configs, STATUS/GRAPH, other tests, branches, pushes or other-model CLIs changed/used. Implementation complete within the two-attempt limit; **overall N1 NOT COMPLETE**. Integration lead owns the next disposition for cases 9/10 and cold review; owner still owns device acceptance.
+
+## Three-part reconciliation from 329f8ac (2026-12-08)
+
+Start HEAD verified exactly `329f8ac1c7a7c716ee58c2da1520e02bd4e6517b`, branch `harness/studio-landing`. Pre-existing untracked screenshot directory preserved. This section supersedes only cases 9/10 and the Firefox diagnosis; N1 remains NOT COMPLETE. Implementation worker only; cold review and owner acceptance remain with lead. No assertion, locator, timeout, skip, config or snapshot changes.
+
+### Part 1 — expanded OP-XY light drum settings
+
+Actual scanner backgrounds: panel #f3f3f3, header #e2e2e2; legacy action backgrounds #111213. A local palette on `.drum-design-advanced .studio-settings-panel`, restricted to OP-XY light, maps legacy foreground/background/control tokens to existing OP-XY document tokens. Import has an explicit class to preserve pale text over the new graphite fill despite competing button rules.
+
+Scanner iterations (each width): baseline 18 findings; iteration 1 reduced to 2 (import text/icon), iteration 2 zero at `drum-loaded-settings`. Logs `/tmp/n1-panel-before.log`, `/tmp/n1-panel-after.log`, `/tmp/n1-panel-after2.log`. Baseline/reduced counts can be reconstructed from the scanner's emitted Object entries. Combined unchanged suites: **2 failed, 35 passed (20.3s)**, exit 1; all Field/OP-XY light/dark variants in dark-settings-contrast and studio-appearance pass. Both drum tests now reach line 446, `drum-table-390/1440`.
+
+Newly reached failure classification: reachable product regression, table browse edges #56595b on #111213 = 2.66; record edges #454545 on #111213 = 1.96, both require >=3. Scope STOP: repairing table controls visibly changes elements outside the affected settings panel. No test workaround. Later bulk/recorder/export dialog checks in these two journeys remain unverified. Lead must disposition table-control scope.
+
+Device checks (OP-XY light drum Advanced settings only; hardware acceptance pending):
+- Header/labels: #edede8 on #e2e2e2/#f3f3f3 → #0d0d0d on same surfaces.
+- Secondary text/icons: inherited pale #edede8 → #474747 on #f3f3f3.
+- Auto-zero/reset actions: #0d0d0d on #111213 → #0d0d0d on #f3f3f3; borders → #6f6f6f.
+- Import patch.json: green fill #92b7a6 with #111111 text → #0d0d0d fill with #f3f3f3 text/icon; edge ratio 1.98 → >17 against #f3f3f3. Hover uses #474747 fill with #f3f3f3 text.
+
+Changed assertion review packet: **none** (old = new for every test assertion).
+
+### Firefox settle diagnosis
+
+Disposition **(c), observed Firefox engine behaviour; STOP on this part pending lead decision**. No committed test/product fix. Temporary diagnostic instrumentation was restored byte-for-byte before commit.
+
+Reproduction: `/tmp/n1-firefox-diagnosis.log`, `/tmp/n1-firefox-diagnosis-detail.log`; focused `1440px field light` drum journey fails unchanged finite-animation poll. Weak-reference-equivalent array identity tracking shows the same IDs 3/4 throughout: `CSSTransition`, properties `color` and `opacity`, target BUTTON, empty class, aria-label null, text `auto zero crossing` in the collapsed Audio processing details. Duration 200ms, iterations 1, delay 0, endTime 200, currentTime 0, startTime null, state running. Samples at wall times 1796762172728, 2834, 3101, 3607, 4624, 5630, 6636, 7642 (same seconds prefix) show no progress or restart; ordinary pad filter transitions advance and finish.
+
+Independent minimal reproduction `/tmp/n1-engine-probe.mjs`: closed details containing a disabled button with `transition: color .2s, opacity .2s`; force computed style, enable button and change colour/opacity. No React, app or rerender loop. Five samples one second apart: Firefox retains both CSSTransitions at time 0/startTime null/endTime 200; Chromium returns [] throughout (`/tmp/n1-engine-probe.log`). This establishes local engine-dependent pending transitions for a non-rendered closed-details descendant; no claim of a verified upstream Gecko bug or cross-platform behaviour. Existing reduced-motion rules do not establish cancellation of these pending transitions. No filtering, timeout increase, sleep added to tests, or broad source animation suppression.

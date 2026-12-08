@@ -367,6 +367,7 @@ export function DrumPresetSettings() {
             </button>
 
             <button
+              className="studio-settings-import"
               onClick={handleImportClick}
               style={{
                 minHeight: '44px',
