@@ -92,3 +92,25 @@ The owner chose **fix in N1**. N1's src scope is extended to minimal CSS and foc
   - an explicit "Add sounds to MIDI 73" target is overridden by the detected pitch (C3) in import review;
   - control contrast at 1056px in the loaded focus editor (2.26–2.68 against the original thresholds).
   N1's product-fix step now covers **14** cases.
+
+## Lead decision: N1 CI scope and follow-ups (2026-12-08)
+
+`Quality` runs these jobs on push and pull_request:
+- `quality-and-chromium`: full Chromium production, plus storage, dev-origin, recording and stem;
+- `macos-visual`;
+- `browser-regressions`: the functional spec list on firefox, webkit, Mobile Chrome and Mobile Safari.
+
+`scheduled-browser-matrix` (full production suites on every browser) runs **only** on schedule or workflow_dispatch, so it is skipped on the landing PR. N1's done condition is therefore every push/PR `Quality` job green, which is GRAPH's G-ci on the landing PR.
+
+Failures that only affect the scheduled matrix are recorded as a **tracked follow-up list for the owner**, not N1 blockers:
+- Firefox closed-`<details>` pending transitions that stall the `settle()` helper (engine behaviour, with a standalone reproduction);
+- WebKit/Mobile Safari local Tab-order policy (a macOS WebKit default; CI runs WebKit on Linux);
+- the 390px/200% overflow in `devices-no-device` (the Devices workspace is removed in N3);
+- the mobile `drum-approved-journey` 24-versus-12 pad count;
+- mobile `studio-appearance` selected-outline colour;
+- the mobile exhaustive drum-table overflow and modal-interception cases, unless they also appear in the push-gated functional list.
+
+N1 still fixes, under the owner-approved product-regression decision:
+- OP-XY light table-control contrast in Chromium, which is an approved scope extension;
+- the WebKit (1) and Mobile Chrome (6) failures in the functional list;
+- the visual baselines, refreshed one by one from CI artifacts.
