@@ -40,15 +40,18 @@ for (const scheme of ['light', 'dark'] as const) {
         await expect(
           page.getByRole('region', { name: 'Drum pad instrument, 0 of 24 loaded' }),
         ).toBeVisible();
+        await page.getByText('Advanced settings +', { exact: true }).click();
         await expect(
           page.getByRole('button', { name: 'Load demo kit', exact: true }),
         ).toBeVisible();
+        await page.getByText('Advanced settings +', { exact: true }).click();
         await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
         await expect(page).toHaveScreenshot(`drum-empty-${size}-${scheme}.png`, await stable(page));
       });
 
       test('drum workbench with the Studio Seed kit', async ({ page }) => {
         await page.goto('/#/studio/drum', { waitUntil: 'networkidle' });
+        await page.getByText('Advanced settings +', { exact: true }).click();
         await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
         await expect(
           page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded' }),
@@ -56,6 +59,7 @@ for (const scheme of ['light', 'dark'] as const) {
         // The load notification auto-dismisses after five seconds; wait so it is never recorded.
         await expect(page.getByText('Studio Seed loaded')).toBeHidden({ timeout: 10_000 });
         // Studio Seed selects its first voice; blur so no transient focus ring is recorded.
+        await page.getByText('Advanced settings +', { exact: true }).click();
         await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
         await expect(page).toHaveScreenshot(`drum-${size}-${scheme}.png`, await stable(page));
       });

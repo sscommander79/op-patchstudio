@@ -242,3 +242,24 @@ Batch 4 verification: production Chromium ux-journeys, audio-settings-audit, set
 Totals after batch 4: 46 obsolete expectations classified (42 pass; 4 expose product overflow); 132 baseline cases pending. Lost functionality 0; intentional removal 0. No deletions.
 
 G-local: `npm run check` exit 0: `Tests 1343 passed (1343)`; production build and PWA verify passed (`Verified 91 unique precache URLs`). This covers the current product source, which this task has not changed.
+
+## Visual batch evidence
+
+`CI=1 npm run test:visual` exit 1: `12 failed`. CI=1 disables writing missing snapshots; no snapshot images changed. The first run also exposed hidden demo-loader locators; after explicit disclosure entry/exit, all 12 tests reach the original screenshot comparison and fail there. Native screenshots were compared without changing thresholds. Platform rendering differences remain possible; only CI/macOS-15 artifacts can settle exact pixels.
+
+| Test | Classification | Expected difference |
+| --- | --- | --- |
+| desktop light › launch | Obsolete expectation (visual baseline; pending CI review) | Approved source-choice copy and launch geometry; local platform rendering may contribute. |
+| desktop light › empty drum workbench | Obsolete expectation (visual baseline; pending CI review) | Approved keyboard-shaped banks and compact focused editor replace the old stacked-bank/editor layout; advanced guides remain collapsed. |
+| desktop light › drum workbench with the Studio Seed kit | Obsolete expectation (visual baseline; pending CI review) | Approved keyboard-shaped banks and compact focused editor replace the old stacked-bank/editor layout; advanced guides remain collapsed. |
+| narrow light › launch | Obsolete expectation (visual baseline; pending CI review) | Approved source-choice copy and launch geometry; local platform rendering may contribute. |
+| narrow light › empty drum workbench | Obsolete expectation (visual baseline; pending CI review) | Approved keyboard-shaped banks and compact focused editor replace the old stacked-bank/editor layout; advanced guides remain collapsed. |
+| narrow light › drum workbench with the Studio Seed kit | Obsolete expectation (visual baseline; pending CI review) | Approved keyboard-shaped banks and compact focused editor replace the old stacked-bank/editor layout; advanced guides remain collapsed. |
+| desktop dark › launch | Obsolete expectation (visual baseline; pending CI review) | Approved source-choice copy and launch geometry; local platform rendering may contribute. |
+| desktop dark › empty drum workbench | Obsolete expectation (visual baseline; pending CI review) | Approved keyboard-shaped banks and compact focused editor replace the old stacked-bank/editor layout; advanced guides remain collapsed. |
+| desktop dark › drum workbench with the Studio Seed kit | Obsolete expectation (visual baseline; pending CI review) | Approved keyboard-shaped banks and compact focused editor replace the old stacked-bank/editor layout; advanced guides remain collapsed. |
+| narrow dark › launch | Obsolete expectation (visual baseline; pending CI review) | Approved source-choice copy and launch geometry; local platform rendering may contribute. |
+| narrow dark › empty drum workbench | Obsolete expectation (visual baseline; pending CI review) | Approved keyboard-shaped banks and compact focused editor replace the old stacked-bank/editor layout; advanced guides remain collapsed. |
+| narrow dark › drum workbench with the Studio Seed kit | Obsolete expectation (visual baseline; pending CI review) | Approved keyboard-shaped banks and compact focused editor replace the old stacked-bank/editor layout; advanced guides remain collapsed. |
+
+Visual test entry actions only: empty workbench opens Advanced settings, retains the exact Load demo kit visibility assertion, then closes the disclosure before capture. Loaded workbench opens Advanced settings, clicks the exact demo action, retains loaded-count and notification-hidden assertions, then closes it before capture. Screenshot assertions and all images unchanged. Evidence: cab49ea DrumTool.tsx replaces studio-editor-stage with drum-design phase screens and closed Advanced settings; StudioShell launch-source copy hunk.
