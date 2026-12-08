@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { test, expect, type Page } from './control-audit-test';
-import { applyAudioImport } from './import-helpers';
+import { applyAudioImport, importKeyPicker } from './import-helpers';
 import {
   expectDrumLoaded,
   expectMultisampleLoaded,
@@ -130,8 +130,11 @@ test('footer Feedback and Support pages are reachable and returning preserves bo
   await expectMultisampleLoaded(page, 1);
 
   await openWorkspace(page, 'drum');
+  await page.getByText('Advanced settings +', { exact: true }).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
   await expectDrumLoaded(page, 10);
+  await page.getByRole('button', { name: 'Organize →', exact: true }).click();
+  await page.getByRole('button', { name: 'Detailed sample editor', exact: true }).click();
   const editor = page.getByRole('region', { name: 'Focused sample editor' });
   const selected = await editor.getByRole('heading', { level: 3 }).textContent();
   const gain = editor.getByRole('slider', { name: /^Gain/ });
@@ -165,6 +168,8 @@ test('footer Feedback and Support pages are reachable and returning preserves bo
 
   await openWorkspace(page, 'drum');
   await expectDrumLoaded(page, 10);
+  await page.getByRole('button', { name: 'Organize →', exact: true }).click();
+  await page.getByRole('button', { name: 'Detailed sample editor', exact: true }).click();
   await expect(editor.getByRole('heading', { level: 3 })).toHaveText(selected || '');
   await expect(gain).toHaveValue(edited);
   await openWorkspace(page, 'multisample');
@@ -215,7 +220,7 @@ test('a support hash cannot bypass a pending audio import review', async ({ page
   await page.getByLabel('Instrument audio files').setInputFiles(fixture);
   const review = page.getByRole('dialog', { name: 'Import audio' });
   await expect(review).toBeVisible();
-  const note = review.getByLabel('Recorded note for original-44100.wav');
+  const note = await importKeyPicker(page, 'original-44100.wav');
   await note.selectOption('64');
   await expect(review.getByLabel('Include original-44100.wav')).toBeChecked();
   await expect(page).toHaveURL(/#\/studio\/multisample$/);
@@ -227,7 +232,7 @@ test('a support hash cannot bypass a pending audio import review', async ({ page
   await expect(
     page.getByRole('heading', { level: 1, name: 'Support the project', exact: true }),
   ).toHaveCount(0);
-  await expect(note).toHaveValue('64');
+  await expect(review.getByRole('status').filter({ hasText: /^Assigned to E3$/ })).toBeVisible();
   await expect(review.getByLabel('Include original-44100.wav')).toBeChecked();
   await expect(review.getByRole('button', { name: 'Add selected sounds' })).toBeEnabled();
 
@@ -268,7 +273,10 @@ test('a blanked drum Focus playback end restores the last valid trim on blur and
   page,
 }) => {
   await gotoWorkspace(page, 'drum');
+  await page.getByText('Advanced settings +', { exact: true }).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
+  await page.getByRole('button', { name: 'Organize →', exact: true }).click();
+  await page.getByRole('button', { name: 'Detailed sample editor', exact: true }).click();
   const editor = page.getByRole('region', { name: 'Focused sample editor' });
   await expect(editor.getByRole('button', { name: 'Play selected', exact: true })).toBeVisible();
   const start = editor.getByLabel('Playback start (seconds)', { exact: true }),

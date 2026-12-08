@@ -1,5 +1,5 @@
 import { test, expect } from './control-audit-test';
-import { gotoWorkspace, openAdvanced } from './workspace-actions';
+import { gotoWorkspace, openAdvanced, chooseDrumPadFile } from './workspace-actions';
 import { applyAudioImport } from './import-helpers';
 function tone() {
   const n = 4800,
@@ -25,8 +25,7 @@ for (const workspace of ['drum', 'multisample'] as const)
   }) => {
     await gotoWorkspace(page, workspace);
     if (workspace === 'drum') {
-      const chooser = page.waitForEvent('filechooser');
-      await page.getByRole('button', { name: 'Add sample', exact: true }).click();
+      const chooser = await chooseDrumPadFile(page, 'KD1 drum key A');
       await (await chooser).setFiles(tone());
       await expect(
         page.getByRole('region', { name: 'Drum pad instrument, 1 of 24 loaded', exact: true }),
@@ -34,6 +33,10 @@ for (const workspace of ['drum', 'multisample'] as const)
     } else {
       await page.getByLabel('choose multisample audio files').setInputFiles(tone());
       await applyAudioImport(page);
+    }
+    if (workspace === 'drum') {
+      await page.getByRole('button', { name: 'Organize →', exact: true }).click();
+      await page.getByRole('button', { name: 'Detailed sample editor', exact: true }).click();
     }
     const editor = page.getByRole('region', {
       name: workspace === 'drum' ? 'Focused sample editor' : 'Focused multisample editor',

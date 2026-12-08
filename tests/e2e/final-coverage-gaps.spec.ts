@@ -95,6 +95,8 @@ async function drumKitWithPadThree(page: Page, kit: string, file: string) {
   await gotoWorkspace(page, 'drum');
   await page.getByRole('button', { name: /^(SD1 drum key|Pad 3, SD1,)/ }).click();
   await page.getByLabel('Choose audio for pad 3').setInputFiles(tone(file));
+  await page.getByRole('button', { name: 'Organize →', exact: true }).click();
+  await page.getByRole('button', { name: 'Detailed sample editor', exact: true }).click();
   await expect(page.getByRole('heading', { name: `Pad 3 · ${file}` })).toBeVisible();
   await expectDrumLoaded(page, 1);
   await instrumentName(page).fill(kit);
@@ -272,7 +274,7 @@ test('multisample focus: Zoom and edit waveform opens the loop editor, and Cance
   const editor = page.getByRole('region', { name: 'Focused multisample editor' });
   const open = editor
     .locator('.studio-action-row')
-    .getByRole('button', { name: 'Zoom and edit waveform', exact: true });
+    .getByRole('button', { name: 'Edit section', exact: true });
   const zoom = page.getByRole('dialog', { name: 'Zoom and edit', exact: true });
 
   await open.click();
@@ -473,7 +475,10 @@ test('an empty keyboard note targets the adjacent Add sounds chooser and imports
   await page.getByRole('button', { name: 'Add sounds to MIDI 73', exact: true }).click();
   await (await choosing).setFiles(tone('no-pitch-in-name.wav'));
   const review = page.getByRole('dialog', { name: 'Import audio' });
-  await expect(review.getByLabel('Recorded note for no-pitch-in-name.wav')).toHaveValue('73');
+  await expect(
+    review.getByRole('button', { name: 'Yes, assign to C#4', exact: true }),
+  ).toBeVisible();
+  await review.getByRole('button', { name: 'Yes, assign to C#4', exact: true }).click();
   await review.getByRole('button', { name: 'Add selected sounds' }).click();
   await expect(review).toBeHidden();
   await expectMultisampleLoaded(page, 1);

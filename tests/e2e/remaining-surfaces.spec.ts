@@ -1,5 +1,5 @@
 import { test as base, expect, type Locator, type Page } from './control-audit-test';
-import { applyAudioImport } from './import-helpers';
+import { applyAudioImport, importKeyPicker } from './import-helpers';
 import {
   expectDrumLoaded,
   expectMultisampleLoaded,
@@ -307,9 +307,11 @@ async function guideJourney(page: Page, s: Surface) {
   await expect(
     guide.getByRole('heading', { level: 3, name: 'Start with one recording' }),
   ).toBeVisible();
-  await expect(guide.locator('details')).toHaveCount(guideDisclosures.length);
+  await guide.getByText('Learn more', { exact: false }).click();
+  const topics = guide.locator('.studio-listening-help');
+  await expect(topics.locator('details')).toHaveCount(guideDisclosures.length);
   const disclosure = (summary: string) =>
-    guide.locator('details').filter({ has: page.locator('summary', { hasText: summary }) });
+    topics.locator('details').filter({ has: page.locator('summary', { hasText: summary }) });
   // With nothing loaded the first-instrument steps start open and the rest start closed.
   for (const [index, item] of guideDisclosures.entries())
     await expect(disclosure(item.summary)).toHaveJSProperty('open', index === 0);
@@ -339,11 +341,9 @@ async function guideJourney(page: Page, s: Surface) {
   await page.getByLabel('choose multisample audio files').setInputFiles(tone('remaining-C4.wav'));
   await applyAudioImport(page);
   await expectMultisampleLoaded(page, 1);
-  await expect(
-    guide.getByRole('heading', { level: 3, name: 'Check it by listening' }),
-  ).toBeVisible();
-  await expect(guide.getByText('Next: check the original pitch', { exact: true })).toBeVisible();
-  await expect(guide).toContainText('Current sample:');
+  await expect(guide.getByRole('heading', { level: 3, name: 'Try your sound' })).toBeVisible();
+  await expect(guide.getByText('Assigned key', { exact: true })).toBeVisible();
+  await expect(guide).toContainText('original pitch on');
   await s.capture('guide-one-recording');
 }
 
@@ -366,25 +366,18 @@ async function importReviewJourney(page: Page, s: Surface) {
   ).toBeVisible();
   await expect(dialog.getByText(/^1 audio file ready\./)).toBeVisible();
   const include = dialog.getByRole('checkbox', { name: 'Include mystery-take.wav', exact: true });
-  const note = dialog.getByRole('combobox', {
-    name: 'Recorded note for mystery-take.wav',
-    exact: true,
-  });
-  const assignment = dialog.getByRole('combobox', {
-    name: 'Assignment for mystery-take.wav',
-    exact: true,
-  });
+  const note = await importKeyPicker(page, 'mystery-take.wav');
   const add = dialog.getByRole('button', { name: 'Add selected sounds', exact: true }),
     cancel = dialog.getByRole('button', { name: 'Cancel import', exact: true });
   await expect(
-    dialog.getByText('Which note was recorded? Choose the original note before adding this file.', {
+    dialog.getByText('Which key should play this recording at its original pitch?', {
       exact: true,
     }),
   ).toBeVisible();
   await expect(note).toHaveValue('');
   await expect(include).not.toBeChecked();
   await expect(include).toBeDisabled();
-  await expect(assignment).toBeDisabled();
+  await expect(dialog.getByRole('status').filter({ hasText: /^Assigned to / })).toHaveCount(0);
   await expect(add).toBeDisabled();
   await s.captureFixed('import-unknown-pitch', dialog);
 
@@ -401,8 +394,8 @@ async function importReviewJourney(page: Page, s: Surface) {
   await note.selectOption('40');
   await expect(include).toBeEnabled();
   await expect(include).toBeChecked();
-  await expect(assignment).toBeEnabled();
-  await expect(assignment).toHaveValue('root');
+  await expect(dialog.getByRole('status').filter({ hasText: /^Assigned to E1$/ })).toBeVisible();
+  await expect(include).toBeChecked();
   await expect(add).toBeEnabled();
   await include.uncheck();
   await expect(add, 'nothing is selected, so nothing can be added').toBeDisabled();
@@ -445,6 +438,7 @@ async function libraryJourney(page: Page, s: Surface) {
   await expect(page.getByText('No saved presets yet', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Build a drum kit', exact: true }).click();
   await expectDrumLoaded(page, 0);
+  await page.getByText('Advanced settings +', { exact: true }).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
   await expectDrumLoaded(page, 10);
   await instrumentName(page).fill('Remaining kit');

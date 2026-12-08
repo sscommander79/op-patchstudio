@@ -72,7 +72,10 @@ test('Studio Seed plays, edits atomically, restores, and exports its sparse ten-
   `,
   });
   await gotoWorkspace(page, 'drum');
+  await page.getByText('Advanced settings +', { exact: true }).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
+  await page.getByRole('button', { name: 'Organize →', exact: true }).click();
+  await page.getByRole('button', { name: 'Detailed sample editor', exact: true }).click();
   await expect(
     page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded' }),
   ).toBeVisible();
@@ -146,6 +149,10 @@ test('Studio Seed plays, edits atomically, restores, and exports its sparse ten-
     ),
   ).toBe(true);
   await preflight.getByRole('button', { name: 'Close', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Drum workflow', exact: true })
+    .getByRole('button', { name: /Prepare$/ })
+    .click();
 
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(
