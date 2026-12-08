@@ -16,6 +16,7 @@ for (const width of [1440, 390])
       };
     });
     await gotoWorkspace(page, 'drum');
+    await page.getByText('Advanced settings +', { exact: true }).click();
     await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
     await page.getByRole('button', { name: 'Table', exact: true }).click();
     const plays = () =>

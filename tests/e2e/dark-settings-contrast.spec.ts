@@ -184,6 +184,7 @@ for (const appearance of ['field', 'opxy'] as const) {
       test('drum bulk edit: the enabled Apply action reads as enabled', async ({ page }) => {
         await gotoWorkspace(page, 'drum');
         await uiReady(page, appearance, theme);
+        await page.getByText('Advanced settings +', { exact: true }).click();
         await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
         await expect(
           page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded' }),
