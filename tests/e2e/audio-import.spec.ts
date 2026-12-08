@@ -72,6 +72,7 @@ test('actual codec files stay truthful through chooser review, one Apply, and Un
   await dialog.getByRole('button', { name: 'Add selected sounds' }).click();
   await expect(dialog).not.toBeVisible();
   await expectDrumLoaded(page, 0);
+  await page.getByRole('button', { name: 'Organize →', exact: true }).click();
   await expect(
     page.getByRole('region', { name: 'Unassigned sounds' }).getByRole('listitem'),
   ).toHaveCount(expectedPrepared);
@@ -91,7 +92,10 @@ test('actual codec files stay truthful through chooser review, one Apply, and Un
   expect(Buffer.from(await saved.zip.file(mp3!.sourcePath!)!.async('uint8array'))).toEqual(
     await readFile(fixture('sample-44100.mp3')),
   );
-  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await page
+    .getByRole('region', { name: 'Instrument project controls', exact: true })
+    .getByRole('button', { name: 'Undo', exact: true })
+    .click();
   await expectDrumLoaded(page, 0);
   await expect(
     page.getByRole('region', { name: 'Unassigned sounds' }).getByRole('listitem'),
@@ -126,6 +130,7 @@ test('desktop row multi-chooser is one reviewed batch with collision-free explic
 }, testInfo) => {
   test.skip(testInfo.project.name.startsWith('Mobile'), 'desktop row chooser acceptance');
   await gotoWorkspace(page, 'drum');
+  await page.getByText('Advanced settings +', { exact: true }).click();
   await page.getByRole('button', { name: 'Table', exact: true }).click();
   await page.getByLabel('choose drum row 1 audio files').setInputFiles([
     { name: 'texture.wav', mimeType: 'audio/wav', buffer: await readFile(fixture('original.wav')) },
@@ -137,7 +142,10 @@ test('desktop row multi-chooser is one reviewed batch with collision-free explic
   await expect(dialog.getByLabel('Destination for kick.wav')).toHaveValue('pad:1');
   await dialog.getByRole('button', { name: 'Add selected sounds' }).click();
   await expectDrumLoaded(page, 2);
-  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await page
+    .getByRole('region', { name: 'Instrument project controls', exact: true })
+    .getByRole('button', { name: 'Undo', exact: true })
+    .click();
   await expectDrumLoaded(page, 0);
 });
 
@@ -151,10 +159,20 @@ test('one sound added after selecting SD2 loads into SD2 rather than the first m
     mimeType: 'audio/wav',
     buffer: await readFile(fixture('original.wav')),
   });
-  await expect(page.getByRole('heading', { name: 'Pad 4 · snare.wav' })).toBeVisible();
+  await expect(
+    page
+      .getByRole('region', { name: 'Focused sample editor', exact: true })
+      .getByRole('heading', { name: 'snare.wav', exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText('SD2 · key 04', { exact: true })).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Import audio' })).not.toBeVisible();
   await page.getByRole('button', { name: /^(SD1 drum key|Pad 3, SD1,)/ }).click();
-  await expect(page.getByRole('heading', { name: 'Pad 3 · Empty' })).toBeVisible();
+  await expect(
+    page
+      .getByRole('region', { name: 'Focused sample editor', exact: true })
+      .getByRole('heading', { name: 'No sound assigned', exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText('SD1 · key 03', { exact: true })).toBeVisible();
 });
 
 test('Replace on a loaded pad proposes that pad and applies the replacement', async ({ page }) => {
@@ -165,7 +183,13 @@ test('Replace on a loaded pad proposes that pad and applies the replacement', as
     mimeType: 'audio/wav',
     buffer: await readFile(fixture('original.wav')),
   });
-  await expect(page.getByRole('heading', { name: 'Pad 3 · old-snare.wav' })).toBeVisible();
+  await expect(
+    page
+      .getByRole('region', { name: 'Focused sample editor', exact: true })
+      .getByRole('heading', { name: 'old-snare.wav', exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText('SD1 · key 03', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Organize →', exact: true }).click();
   await page.getByRole('button', { name: 'Replace', exact: true }).click();
   await page.getByLabel('Choose audio for pad 3').setInputFiles({
     name: 'new-snare.wav',
@@ -176,7 +200,12 @@ test('Replace on a loaded pad proposes that pad and applies the replacement', as
   await expect(dialog.getByLabel('Destination for new-snare.wav')).toHaveValue('replace:2');
   await dialog.getByRole('button', { name: 'Add selected sounds' }).click();
   await expect(dialog).not.toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Pad 3 · new-snare.wav' })).toBeVisible();
+  await expect(
+    page
+      .getByRole('region', { name: 'Focused sample editor', exact: true })
+      .getByRole('heading', { name: 'new-snare.wav', exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText('SD1 · key 03', { exact: true })).toBeVisible();
 });
 
 test('actual chooser sends unknown-extension, empty, and unsupported files to shared review classification', async ({

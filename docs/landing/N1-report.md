@@ -8,10 +8,10 @@ The supplied inventory contains 178 tests. Pending rows are deliberately unclass
 
 | Spec file | Full title | Baseline failure | Classification | Evidence | Resolution |
 | --- | --- | --- | --- | --- | --- |
-| tests/e2e/audio-import.spec.ts | actual codec files stay truthful through chooser review, one Apply, and Undo | Not yet reproduced | Pending investigation | Pending | Unresolved |
-| tests/e2e/audio-import.spec.ts | desktop row multi-chooser is one reviewed batch with collision-free explicit pads | Not yet reproduced | Pending investigation | Pending | Unresolved |
-| tests/e2e/audio-import.spec.ts | one sound added after selecting SD2 loads into SD2 rather than the first matching snare pad | Not yet reproduced | Pending investigation | Pending | Unresolved |
-| tests/e2e/audio-import.spec.ts | Replace on a loaded pad proposes that pad and applies the replacement | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/audio-import.spec.ts | actual codec files stay truthful through chooser review, one Apply, and Undo | Hidden table/tray entry or obsolete combined pad heading | Obsolete expectation | `cab49ea` DrumTool.tsx advanced/table hunk; DrumFocusWorkspace.tsx compact identity and Organize panel hunk | PASS; current entry, same pad identity/audio/undo checks
+| tests/e2e/audio-import.spec.ts | desktop row multi-chooser is one reviewed batch with collision-free explicit pads | Hidden table/tray entry or obsolete combined pad heading | Obsolete expectation | `cab49ea` DrumTool.tsx advanced/table hunk; DrumFocusWorkspace.tsx compact identity and Organize panel hunk | PASS; current entry, same pad identity/audio/undo checks
+| tests/e2e/audio-import.spec.ts | one sound added after selecting SD2 loads into SD2 rather than the first matching snare pad | Hidden table/tray entry or obsolete combined pad heading | Obsolete expectation | `cab49ea` DrumTool.tsx advanced/table hunk; DrumFocusWorkspace.tsx compact identity and Organize panel hunk | PASS; current entry, same pad identity/audio/undo checks
+| tests/e2e/audio-import.spec.ts | Replace on a loaded pad proposes that pad and applies the replacement | Hidden table/tray entry or obsolete combined pad heading | Obsolete expectation | `cab49ea` DrumTool.tsx advanced/table hunk; DrumFocusWorkspace.tsx compact identity and Organize panel hunk | PASS; current entry, same pad identity/audio/undo checks
 | tests/e2e/audio-settings-audit.spec.ts | drum audio output controls and normalization retain Undo behavior | Hidden processing disclosure / obsolete recorded-note picker | Obsolete expectation | `cab49ea` DrumTool.tsx Advanced settings hunk; AudioImportProvider.tsx NoteSuggestion hunk | PASS; current disclosure/key confirmation path, original behavior retained
 | tests/e2e/dark-settings-contrast.spec.ts | field dark › drum bulk edit: the enabled Apply action reads as enabled | Not yet reproduced | Pending investigation | Pending | Unresolved |
 | tests/e2e/dark-settings-contrast.spec.ts | field light › drum bulk edit: the enabled Apply action reads as enabled | Not yet reproduced | Pending investigation | Pending | Unresolved |
@@ -263,3 +263,14 @@ G-local: `npm run check` exit 0: `Tests 1343 passed (1343)`; production build an
 | narrow dark › drum workbench with the Studio Seed kit | Obsolete expectation (visual baseline; pending CI review) | Approved keyboard-shaped banks and compact focused editor replace the old stacked-bank/editor layout; advanced guides remain collapsed. |
 
 Visual test entry actions only: empty workbench opens Advanced settings, retains the exact Load demo kit visibility assertion, then closes the disclosure before capture. Loaded workbench opens Advanced settings, clicks the exact demo action, retains loaded-count and notification-hidden assertions, then closes it before capture. Screenshot assertions and all images unchanged. Evidence: cab49ea DrumTool.tsx replaces studio-editor-stage with drum-design phase screens and closed Advanced settings; StudioShell launch-source copy hunk.
+
+Batch 6: audio-import.spec.ts production Chromium: `7 passed (4.1s)`, exit 0. Four baseline failures resolved. Organize opens the existing unassigned tray; Advanced settings reveals Table; project Undo is narrowed by region. No behavioral assertion removed.
+
+| Assertion old | Assertion new (side by side equivalent) |
+| --- | --- |
+| heading `Pad 4 · snare.wav` visible | Focused sample editor exact heading `snare.wav` visible AND exact identity `SD2 · key 04` visible |
+| heading `Pad 3 · Empty` visible | Focused sample editor exact heading `No sound assigned` visible AND exact identity `SD1 · key 03` visible |
+| heading `Pad 3 · old-snare.wav` visible | Focused sample editor exact heading `old-snare.wav` visible AND exact identity `SD1 · key 03` visible |
+| heading `Pad 3 · new-snare.wav` visible | Focused sample editor exact heading `new-snare.wav` visible AND exact identity `SD1 · key 03` visible |
+
+Evidence: cab49ea compact DrumFocusWorkspace splits numbered identity paragraph from filename h2; the test keeps both checks rather than accepting a filename on the wrong pad. Source/header/export/atomic undo assertions unchanged. Totals: 50 obsolete expectations classified (46 pass; 4 product overflow), 128 pending. Chromium full diagnostic was interrupted with exit 130 once hidden entry failures were established; it is not a completed gate and does not establish full-suite counts. `npm run format:check` exit 0: `All matched files use Prettier code style!`.
