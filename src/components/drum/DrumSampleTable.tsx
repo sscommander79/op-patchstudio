@@ -408,6 +408,7 @@ export function DrumSampleTable({
                     <div
                       style={{
                         display: 'flex',
+                        flexWrap: 'wrap',
                         gap: '0.25rem',
                       }}
                     >
