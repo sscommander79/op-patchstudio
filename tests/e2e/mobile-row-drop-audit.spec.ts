@@ -1,6 +1,6 @@
 import { test, expect } from './control-audit-test';
 import { gotoWorkspace } from './workspace-actions';
-import { applyAudioImport } from './import-helpers';
+import { applyAudioImport, assignImportKey } from './import-helpers';
 function wav(name: string, value: number) {
   const b = Buffer.alloc(2044);
   b.write('RIFF');
@@ -44,6 +44,7 @@ test('dropping onto an occupied mobile multisample row requires review and Cance
   await row.dispatchEvent('drop', { dataTransfer: transfer });
   await transfer.dispose();
   const review = page.getByRole('dialog', { name: 'Import audio' });
+  await assignImportKey(page, 'replacement.wav', 60);
   await expect(review.getByLabel('Assignment for replacement.wav')).toHaveValue('unassigned');
   await review.getByRole('button', { name: 'Cancel import', exact: true }).click();
   await expect(

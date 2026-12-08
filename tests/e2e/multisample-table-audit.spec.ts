@@ -1,6 +1,6 @@
 import { test, expect } from './control-audit-test';
 import { gotoWorkspace } from './workspace-actions';
-import { applyAudioImport } from './import-helpers';
+import { applyAudioImport, assignImportKey } from './import-helpers';
 function tone(name = 'audit-C4.wav') {
   const n = 4800,
     b = Buffer.alloc(44 + n * 2);
@@ -55,6 +55,7 @@ for (const width of [1440, 390])
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('button', { name: 'Replace sample', exact: true }).click();
     await (await chooser).setFiles(tone('replacement-C4.wav'));
+    await assignImportKey(page, 'replacement-C4.wav', 60);
     await page
       .getByRole('dialog', { name: 'Import audio' })
       .getByLabel('Assignment for replacement-C4.wav')
