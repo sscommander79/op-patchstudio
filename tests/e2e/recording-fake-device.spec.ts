@@ -39,7 +39,11 @@ test('Chromium real getUserMedia reads only the explicit deterministic fake audi
   ).toBe(true);
   expect(probe).toHaveProperty('settings.sampleRate', 48_000);
   expect(probe).toHaveProperty('settings.channelCount', 1);
-  await page.getByRole('button', { name: 'Record takes', exact: true }).first().click();
+  await page
+    .getByRole('navigation', { name: 'Workspace', exact: true })
+    .getByRole('button', { name: 'Overview', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Record a sound', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Record takes' });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Enable input' }).click();
