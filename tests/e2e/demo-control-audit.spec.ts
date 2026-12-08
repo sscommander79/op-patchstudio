@@ -3,6 +3,7 @@ import { gotoWorkspace } from './workspace-actions';
 
 test('demo add replace cancel and Undo preserve the existing instrument', async ({ page }) => {
   await gotoWorkspace(page, 'drum');
+  await page.getByText('Advanced settings +', { exact: true }).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
   const count = page.getByRole('region', {
     name: 'Drum pad instrument, 10 of 24 loaded',
@@ -23,7 +24,10 @@ test('demo add replace cancel and Undo preserve the existing instrument', async 
   await expect(
     page.getByRole('region', { name: 'Drum pad instrument, 20 of 24 loaded', exact: true }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await page
+    .getByRole('region', { name: 'Instrument project controls', exact: true })
+    .getByRole('button', { name: 'Undo', exact: true })
+    .click();
   await expect(count).toBeVisible();
   const name = page.getByLabel('Instrument name', { exact: true });
   await name.fill('Keep this name');
@@ -32,12 +36,16 @@ test('demo add replace cancel and Undo preserve the existing instrument', async 
   await dialog.getByRole('button', { name: 'Replace drum kit', exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(name).not.toHaveValue('Keep this name');
-  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await page
+    .getByRole('region', { name: 'Instrument project controls', exact: true })
+    .getByRole('button', { name: 'Undo', exact: true })
+    .click();
   await expect(name).toHaveValue('Keep this name');
 });
 
 test('first preset guide exports through preflight and remembers dismissal', async ({ page }) => {
   await gotoWorkspace(page, 'drum');
+  await page.getByText('Advanced settings +', { exact: true }).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
   const guide = page.locator('details[aria-label="First preset guide"]');
   await expect(guide).toBeVisible();

@@ -127,6 +127,7 @@ test('the dev server retires a legacy OP-PatchStudio worker without reloading ta
   // 0. Real project data: save the Studio Seed kit to the library through the current app.
   await startDevServer({});
   await page.goto(`${origin}/#/studio/drum`, { waitUntil: 'domcontentloaded' });
+  await page.getByText('Advanced settings +', { exact: true }).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click({ timeout: 30_000 });
   await expect(
     page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded' }),

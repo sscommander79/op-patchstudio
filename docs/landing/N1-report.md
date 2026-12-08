@@ -1,0 +1,228 @@
+# N1 reconciliation report
+
+Status: IN PROGRESS. Start HEAD verified: `1afb426a9bb74f40d884c2929da4cca8448b3045`; branch `harness/studio-landing`. No snapshots updated. Untracked output/ preserved and excluded from staging.
+
+## Baseline failing tests
+
+The supplied inventory contains 178 tests. Pending rows are deliberately unclassified until investigated; they are not claimed resolved. Titles are matched independently of reformatted line numbers.
+
+| Spec file | Full title | Baseline failure | Classification | Evidence | Resolution |
+| --- | --- | --- | --- | --- | --- |
+| tests/e2e/audio-import.spec.ts | actual codec files stay truthful through chooser review, one Apply, and Undo | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/audio-import.spec.ts | desktop row multi-chooser is one reviewed batch with collision-free explicit pads | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/audio-import.spec.ts | one sound added after selecting SD2 loads into SD2 rather than the first matching snare pad | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/audio-import.spec.ts | Replace on a loaded pad proposes that pad and applies the replacement | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/audio-settings-audit.spec.ts | drum audio output controls and normalization retain Undo behavior | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/dark-settings-contrast.spec.ts | field dark › drum bulk edit: the enabled Apply action reads as enabled | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/dark-settings-contrast.spec.ts | field light › drum bulk edit: the enabled Apply action reads as enabled | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/dark-settings-contrast.spec.ts | opxy dark › drum bulk edit: the enabled Apply action reads as enabled | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/dark-settings-contrast.spec.ts | opxy light › drum bulk edit: the enabled Apply action reads as enabled | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/demo-control-audit.spec.ts | first preset guide exports through preflight and remembers dismissal | Demo button hidden in closed disclosure | Obsolete expectation | `cab49ea` DrumTool.tsx @@ -524 +494; DrumFocusWorkspace.tsx compact Undo | PASS; open Advanced settings; scope project Undo |
+| tests/e2e/demo-control-audit.spec.ts | demo add replace cancel and Undo preserve the existing instrument | Demo button hidden in closed disclosure | Obsolete expectation | `cab49ea` DrumTool.tsx @@ -524 +494; DrumFocusWorkspace.tsx compact Undo | PASS; open Advanced settings; scope project Undo |
+| tests/e2e/drum-approved-journey.spec.ts | approved desktop journey preserves edits and exports a real OP-XY kit | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/drum-pad-access.spec.ts | loaded labels remain legible on the narrow drum keys | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/drum-pad-access.spec.ts | all desktop drum pads remain reachable at 1280px | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/drum-pad-access.spec.ts | all desktop drum pads remain reachable at 770px | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/drum-pad-access.spec.ts | all desktop drum pads remain reachable at 900px | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/drum-pad-access.spec.ts | desktop drum workbench keeps both banks beside the editor at 1024px | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/drum-pad-access.spec.ts | desktop drum workbench keeps both banks beside the editor at 1440px | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/drum-pad-access.spec.ts | phone bank controls still expose all 24 drum slots | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/drum-row-actions-audit.spec.ts | drum 1440px row Play Record Slice and settings preview retain the instrument | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/drum-row-actions-audit.spec.ts | drum 390px row Play Record Slice and settings preview retain the instrument | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | 1440px field dark › drum kit from empty to demo, with every cancelled dialog leaving the kit intact | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | 1440px field light › drum kit from empty to demo, with every cancelled dialog leaving the kit intact | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | 1440px opxy dark › drum kit from empty to demo, with every cancelled dialog leaving the kit intact | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | 1440px opxy light › drum kit from empty to demo, with every cancelled dialog leaving the kit intact | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | 390px field dark › drum kit from empty to demo, with every cancelled dialog leaving the kit intact | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | 390px field light › drum kit from empty to demo, with every cancelled dialog leaving the kit intact | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | 390px opxy dark › drum kit from empty to demo, with every cancelled dialog leaving the kit intact | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | 390px opxy light › drum kit from empty to demo, with every cancelled dialog leaving the kit intact | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | 1440px field dark › multisample from empty to loaded, loop review, zoom, settings and export | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | 1440px field light › multisample from empty to loaded, loop review, zoom, settings and export | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | 1440px opxy dark › multisample from empty to loaded, loop review, zoom, settings and export | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | 1440px opxy light › multisample from empty to loaded, loop review, zoom, settings and export | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | 390px field dark › multisample from empty to loaded, loop review, zoom, settings and export | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | 390px field light › multisample from empty to loaded, loop review, zoom, settings and export | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | 390px opxy dark › multisample from empty to loaded, loop review, zoom, settings and export | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | 390px opxy light › multisample from empty to loaded, loop review, zoom, settings and export | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | 1440px field dark › library, opted-in feedback and support content, and restoring saved work | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | 1440px field light › library, opted-in feedback and support content, and restoring saved work | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | 1440px opxy dark › library, opted-in feedback and support content, and restoring saved work | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | 1440px opxy light › library, opted-in feedback and support content, and restoring saved work | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | 390px field dark › library, opted-in feedback and support content, and restoring saved work | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | 390px field light › library, opted-in feedback and support content, and restoring saved work | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | 390px opxy dark › library, opted-in feedback and support content, and restoring saved work | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | 390px opxy light › library, opted-in feedback and support content, and restoring saved work | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | simulated 200% text size (root font-size CSS, not browser zoom) at 1440px keeps actions reachable | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | simulated 200% text size (root font-size CSS, not browser zoom) at 390px keeps actions reachable | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | keyboard › 1440px: export, demo and confirmation dialogs trap focus, default to the safe action and return focus | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/exhaustive-surfaces.spec.ts | keyboard › 390px: preset details return focus, and the restore decision cannot be dismissed with Escape | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/export-workflow.spec.ts | a failed autosave offers a retry that saves the current work | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/export-workflow.spec.ts | library reload restores saved multisample settings and keeps the drum kit | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/export-workflow.spec.ts | portable project restores sparse audio and its import can be undone | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/export-workflow.spec.ts | keyboard undo and redo restore whole audio loads without changing pad banks | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/export-workflow.spec.ts | preset import undoes atomically and confirmation keeps project shortcuts blocked | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/export-workflow.spec.ts | malformed project backup leaves the current sparse project untouched | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/export-workflow.spec.ts | a kit with empty pads exports the same pad assignments | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/export-workflow.spec.ts | same-name samples remain distinct audio files in the downloaded kit | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/export-workflow.spec.ts | imported multisample settings survive the real upload and export flow | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/export-workflow.spec.ts | an older saved session can be restored after reload with its pad assignments | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/file-entry-audit.spec.ts | drum import rejects malformed OP-1 files, auditions unassigned audio, and opens setup help | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/file-entry-audit.spec.ts | mobile empty drum table browse loads the chosen pad | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/file-entry-audit.spec.ts | multisample import inclusion and root edits commit together and Undo | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/file-entry-audit.spec.ts | export preflight edits name and includes unassigned sound only when requested | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/file-entry-audit.spec.ts | multisample zone selection and note naming do not change roots | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/file-entry-audit.spec.ts | multisample empty table 1440px browse and waveform draft cancellation | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/file-entry-audit.spec.ts | multisample empty table 390px browse and waveform draft cancellation | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/file-entry-audit.spec.ts | an empty multisample key selects the root for the nearby Add sounds chooser | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/file-entry-audit.spec.ts | sample settings waveform drag is saved once and Undo restores markers | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/file-entry-audit.spec.ts | drum Add a folder reviews files and Cancel keeps the empty instrument | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/final-coverage-gaps.spec.ts | drum focus: Zoom and edit waveform saves a shorter playback end, and Replace opens a chooser that swaps the pad sound | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/final-coverage-gaps.spec.ts | multisample focus: Zoom and edit waveform opens the loop editor, and Cancel discards a changed marker | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/final-coverage-gaps.spec.ts | an empty keyboard note targets the adjacent Add sounds chooser and imports at that original note | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/final-coverage-gaps.spec.ts | a search miss in Favorites can switch to all presets and clear the query without losing the saved favorite | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/final-coverage-gaps.spec.ts | focused drum audition starts audio and direction changes are undoable | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/final-coverage-gaps.spec.ts | transfer instrument choice retargets the file actions without losing either project, and Save to library saves the chosen one | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/final-coverage-gaps.spec.ts | transfer Back up project downloads an archive that Open project restores over a later edit | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/focus-control-audit.spec.ts | focused drum moves a sound to an empty pad then Undo restores its position | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/focus-control-audit.spec.ts | focused drum clear cancellation preserves sound and confirmation is undoable | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/focus-control-audit.spec.ts | focused drum controls persist modes trim and slider gestures with Undo | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/focus-entry-audit.spec.ts | drum focus import record and clear entry points preserve reviewed audio | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/focus-entry-audit.spec.ts | multisample focus import record and clear entry points preserve reviewed audio | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/instrument-utility-audit.spec.ts | drum clear reset defaults and pin controls preserve Undo and persistence | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/instrument-utility-audit.spec.ts | multisample clear reset defaults and pin controls preserve Undo and persistence | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 1440px 150% field dark | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 1440px 150% field light | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 1440px 150% opxy dark | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 1440px 150% opxy light | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 1440px 200% field dark | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 1440px 200% field light | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 1440px 200% opxy dark | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 1440px 200% opxy light | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 390px 150% field dark | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 390px 150% field light | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 390px 150% opxy dark | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 390px 150% opxy light | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 390px 200% field dark | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 390px 200% field light | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 390px 200% opxy dark | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/large-text-controls.spec.ts | readable toolbar 390px 200% opxy light | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/library-collections.spec.ts | collections retain mixed presets and export every member despite a search filter | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/library-control-audit.spec.ts | library 1440px cancel details collections download and confirmed deletion | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/library-control-audit.spec.ts | library 390px cancel details collections download and confirmed deletion | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/library-order-audit.spec.ts | library 1440px favorites and collection down/remove retain saved presets | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/library-order-audit.spec.ts | library 390px favorites and collection down/remove retain saved presets | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/library-workflow.spec.ts | library details persist and sample previews leave the working instrument unchanged | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/loop-editor.spec.ts | portrait touch opens the responsive editor without a rotation gate | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/loop-editor.spec.ts | drum table opens the same frame editor and Cancel preserves its markers | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/loop-editor.spec.ts | waveform surface opens zoom and Escape preserves existing markers | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/loop-editor.spec.ts | explicit 48 kHz source-to-44.1 kHz export contract › zoom editor saves one atomic half-open edit and exports real converted loop bytes | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/marker-actions-audit.spec.ts | drum zero-crossing action changes markers atomically and Undo restores them | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/marker-actions-audit.spec.ts | multisample zero-crossing action changes markers atomically and Undo restores them | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/mobile-row-drop-audit.spec.ts | dropping onto an occupied mobile multisample row requires review and Cancel preserves it | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/modal-cancellation-audit.spec.ts | Escape discards demo and library dialog drafts without changing saved content | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/multisample-table-audit.spec.ts | multisample table 1440px supports keyboard audition | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/multisample-table-audit.spec.ts | multisample table 1440px supports keyboard audition while the audio clock advances | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/multisample-table-audit.spec.ts | multisample table 390px supports keyboard audition | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/multisample-table-audit.spec.ts | multisample table 1440px root editing replace clear and Undo | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/multisample-table-audit.spec.ts | multisample table 390px root editing replace clear and Undo | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/navigation-recovery-regressions.spec.ts | footer Feedback and Support pages are reachable and returning preserves both instruments and edits | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/navigation-recovery-regressions.spec.ts | a support hash cannot bypass a pending audio import review | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/navigation-recovery-regressions.spec.ts | a blanked drum Focus playback end restores the last valid trim on blur and a real edit stays undoable | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/recording.spec.ts | manual Start and Stop can repeat, and Cancel releases every input without changing the project | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/recording.spec.ts | recorder keeps actions visible and owns discard focus at 1280px | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/recording.spec.ts | recorder keeps actions visible and owns discard focus at 390px | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/recording.spec.ts | records two sound-triggered PCM takes, applies one, preserves one, and archives exact recording metadata | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/remaining-surfaces.spec.ts | remaining surfaces 1440px field light › each of the five multisampling guide disclosures opens, explains and closes | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/remaining-surfaces.spec.ts | remaining surfaces 390px opxy dark › each of the five multisampling guide disclosures opens, explains and closes | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/remaining-surfaces.spec.ts | remaining surfaces 1440px field light › import review asks for an unknown pitch, shows file details, honours include, and Cancel keeps the project | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/remaining-surfaces.spec.ts | remaining surfaces 390px opxy dark › import review asks for an unknown pitch, shows file details, honours include, and Cancel keeps the project | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/remaining-surfaces.spec.ts | remaining surfaces 1440px field light › library favorites, search miss and empty collection each explain themselves and lead back to all presets | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/remaining-surfaces.spec.ts | remaining surfaces 390px opxy dark › library favorites, search miss and empty collection each explain themselves and lead back to all presets | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/settings-control-audit.spec.ts | drum: every visible preset slider supports keyboard change and undo | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/settings-control-audit.spec.ts | drum: every persisted preset select option is editable and undoable | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/shell-utility-audit.spec.ts | start new discards the offered session while retaining library presets | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/slicing.spec.ts | slice source, live clock mark, apply, export, undo, and portable provenance round trip | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/slicing.spec.ts | edited slicing session survives browser Back until explicitly discarded | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/slicing.spec.ts | slicer groups, disclosure keyboard access and fixed footer at 1280x720 | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/slicing.spec.ts | slicer groups, disclosure keyboard access and fixed footer at 390x640 | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/slicing.spec.ts | direct slice replacement and existing-pad unassignment preserve originals, cancel, and atomic Undo/Redo | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/studio-appearance.spec.ts | studio appearance › switching with an edited demo kit keeps route, samples, edits, undo and focus | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/studio-appearance.spec.ts | studio appearance › waveform canvases repaint with the new appearance tokens | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/studio-appearance.spec.ts | studio appearance › multisample: switching keeps the imported zone, a root-note edit and its undo | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/studio-design-contract.spec.ts | unified launch surface › task calls to action open their tools directly; setup guidance stays optional | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/studio-design-contract.spec.ts | unified launch surface › semantic colour: neutral actions, cyan loaded, orange selected, red destructive | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/studio-design-contract.spec.ts | narrow launch and drum workbench › desktop drum workbench at 1024px: compact header zone, stacked banks left, editor right, quiet EMPTY labels | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/studio-design-contract.spec.ts | narrow launch and drum workbench › desktop drum workbench at 1440px: compact header zone, stacked banks left, editor right, quiet EMPTY labels | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/studio-design-contract.spec.ts | narrow launch and drum workbench › drum workbench collapses to one column without overflow at 390px | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/studio-design-contract.spec.ts | narrow launch and drum workbench › drum workbench collapses to one column without overflow at 900px | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/studio-light-appearance.spec.ts | OP-XY light appearance › 1440px › drum editor: empty, demo loaded, selection, settings, dialogs | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/studio-light-appearance.spec.ts | OP-XY light appearance › 390px › drum editor: empty, demo loaded, selection, settings, dialogs | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/studio-light-appearance.spec.ts | OP-XY light appearance › 1440px › multisample editor: empty, loaded zone, MIDI panel, settings, recorder | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/studio-light-appearance.spec.ts | OP-XY light appearance › 390px › multisample editor: empty, loaded zone, MIDI panel, settings, recorder | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/studio-light-appearance.spec.ts | OP-XY light appearance › 1440px › library: empty and saved entry with selection | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/studio-light-appearance.spec.ts | OP-XY light appearance › 390px › library: empty and saved entry with selection | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/studio-light-appearance.spec.ts | OP-XY light appearance › 1056px: loaded focus editors fit their column; bulk edit keeps heading and actions in view | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/studio-workspace.spec.ts | Studio Seed plays, edits atomically, restores, and exports its sparse ten-voice map | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/table-control-audit.spec.ts | drum table 1440px clear and undo restore a loaded pad | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/table-control-audit.spec.ts | drum table 390px clear and undo restore a loaded pad | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/table-control-audit.spec.ts | bulk editing all ten demo sounds is one undoable operation | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/table-control-audit.spec.ts | drum table 1440px settings Save Cancel and Undo preserve edits | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/table-control-audit.spec.ts | drum table 390px settings Save Cancel and Undo preserve edits | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/ux-journeys.spec.ts | one recording uses musical import review and finishes in the editable instrument | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/ux-journeys.spec.ts | populated instrument fits 1024px field dark | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/ux-journeys.spec.ts | populated instrument fits 1024px field light | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/ux-journeys.spec.ts | populated instrument fits 1024px opxy dark | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/ux-journeys.spec.ts | populated instrument fits 1024px opxy light | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/ux-journeys.spec.ts | populated instrument fits 1440px field dark | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/ux-journeys.spec.ts | populated instrument fits 1440px field light | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/ux-journeys.spec.ts | populated instrument fits 1440px opxy dark | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/ux-journeys.spec.ts | populated instrument fits 1440px opxy light | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/ux-journeys.spec.ts | populated instrument fits 390px field dark | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/ux-journeys.spec.ts | populated instrument fits 390px field light | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/ux-journeys.spec.ts | populated instrument fits 390px opxy dark | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/ux-journeys.spec.ts | populated instrument fits 390px opxy light | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/ux-journeys.spec.ts | populated instrument fits 768px field dark | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/ux-journeys.spec.ts | populated instrument fits 768px field light | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/ux-journeys.spec.ts | populated instrument fits 768px opxy dark | Not yet reproduced | Pending investigation | Pending | Unresolved |
+| tests/e2e/ux-journeys.spec.ts | populated instrument fits 768px opxy light | Not yet reproduced | Pending investigation | Pending | Unresolved |
+
+## Changed assertions: old versus new
+
+No behavioral assertions changed in batch 1. Entry actions only:
+
+| File | Old | New | Reason |
+| --- | --- | --- | --- |
+| demo-control-audit.spec.ts (both tests) | Click exact Load demo kit | Click exact text Advanced settings +, then same exact Load demo kit | cab49ea moves StudioDemoLoader under closed details; native summary has no button role in Chromium accessibility tree |
+| demo-control-audit.spec.ts (two Undo clicks) | page exact Undo button | exact Instrument project controls region → exact Undo button | cab49ea adds compact editor Undo; narrowed locator preserves original project action |
+| dev-origin/stale-worker.spec.ts | Click exact Load demo kit | Click exact text Advanced settings +, then same exact Load demo kit | Same disclosure move; all worker, data and cache assertions retained |
+
+## Deleted tests or assertions
+
+None.
+
+## Lost-functionality restorations
+
+None so far. Demo loader remains reachable; no src changes needed.
+
+## Visual failures
+
+Not yet run. No snapshot updates authorized on this machine.
+
+## Product regressions needing a decision
+
+None established in batch 1. Other tests remain uninvestigated.
+
+## Final gate results
+
+Final gates not yet run; N1 is not complete.
+
+Batch 1 verification:
+
+- Production Chromium demo-control-audit.spec.ts: `2 passed (3.0s)`; exit 0, no retries.
+- `npm run test:e2e:dev-origin`: `1 passed (9.1s)`; exit 0, no retries.
+- Initial exploratory button-role locator was invalid for native summary; corrected to exact visible text. A follow-up demo run exposed duplicate Undo and narrowed its region. No timeouts changed.
+
+## Progress and next batch
+
+Batch 1: 2 obsolete expectations resolved from the 178-test Chromium baseline, plus the separate dev-origin CI baseline. 176 baseline tests pending. Next: shared drum setup/entry paths and layout specifications; then remaining CI profiles and visual evidence. No push or integration performed.
