@@ -6,7 +6,7 @@ Plan: `GRAPH.md`. Updated by the lead as nodes complete.
 |---|---|---|---|---|
 | N0 | done | 428eefe | — | worktree `harness/studio-landing`; archive tags created |
 | N0b | done | tags on origin | n/a — no artifact; verified mechanically | `git ls-remote` + fresh-clone checkout: serum-reviewed→93efd54, drum-foundation→428eefe, studio-upgrade→2fd3129, main-pre-landing→b669b7c |
-| N2 | building | — | — | Codex X-SOL-BUILD |
+| N2 | **done** | a7d157a, 9f9dea1 + repairs 543a88c, 4641f06, 50e477d | format: STANDARDS r1 0B/4S (manifest f4fb2e3e…); repairs: SPEC+STD r1–r3, all 0B (final manifest 0ef0c3ad…), rung 1 claude-opus-5-5 | gate (b) amended by owner (below); stale-worker dev-origin e2e is pre-existing → N1 |
 | plan | **approved** | GRAPH v6 sha256 6b547867… | cycle 1: v1 r1 SPEC 1B/4S, STD 6B/1S; v2 r2 SPEC 2B/2S, STD 3B/4S → owner started cycle 2. Cycle 2: v3 r1 SPEC 1B/1S, STD 1B/4S; v4 r2 0B (2S+2S); v5 r3 0B (1S+3S); **v6 r4 SPEC 0/0/0, STD 0B/1S** (rung 1, codex gpt-6-astra) | final manifest 16f09b29… |
 
 ## Baseline chromium e2e at 428eefe (2026-12-07, local, PLAYWRIGHT_PRODUCTION=1, line reporter)
@@ -17,3 +17,63 @@ Largest failing specs: exhaustive-surfaces 28, ux-journeys 17, large-text-contro
 
 - **Spanning CI failures (STANDARDS c2r4 SHOULD-FIX, accepted):** blame follows the change that caused the failure, excluding N2's mechanical formatting. "Earliest" means execution order and is used for counting. A repair may touch the combined files of all contributing nodes and is reviewed at the strictest of their tiers. A failure that can't be attributed goes to the owner.
 - **N2 comparison key:** e2e outcomes are compared by spec file + full test title (line numbers change when files are formatted).
+
+## Owner-approved amendment: N2 acceptance (b) (2026-12-07)
+
+Byte-identical bundles are impossible because Prettier rewraps JSX text. The owner accepted an **explained-diff** proof instead. The minified production builds of `a7d157a` (reference) and `9f9dea1`, both built with `OPSTUDIO_BUILD_ID_EXACT=n2-proof-00000000-0000-4000-8000-000000000000`, have the same 101 non-map paths once content hashes are stripped. Every byte difference falls into one of these documented classes:
+1. content-hash filenames and the references to them, Workbox revisions, and the `workbox-<hash>` chunk name;
+2. JSX text children split into adjacent string literals (`"a b"` → `"a","b"`), which renders the same text;
+3. in `sw.js`, minifier local-variable renames and precache entries reordered by hashed filename;
+4. two whitespace-only JSX text changes: in `src/components/common/Footer.tsx`, `{' '} by zeitgeese` collapses two spaces to one; in `src/components/common/AudioImportProvider.tsx`, an 8-space whitespace-only text run between `</summary>` and `<div>` inside `<details>` collapses to one space. Accepted; visually identical under default white-space handling. *(Correction 2026-12-07: the approved text attributed both changes to Footer.tsx. The STANDARDS r1 review found the second is in AudioImportProvider.tsx. Same class and same effect; the location is now stated correctly.)*
+
+Evidence: comparison scripts `/tmp/opps-landing/cmpmin.py` and `show.py` (lead-run). Gates (c) debug-check, (d) check and (e) e2e equivalence still apply.
+
+**Proof evidence, re-run after the STANDARDS r1 review (lead-run, 2026-12-07):**
+- (a) Determinism: `a7d157a` built twice with the pinned ID → `diff -rq` **identical**. So the class-3 `sw.js` differences come from the input change, not run-to-run noise.
+- Comparison with collision handling: same-named chunks are paired as multisets, and the script asserts no file is dropped. 101 raw files on each side; **0 base-name collision groups**. 87 identical, 4 refs-only, 8 JSX string-split, 2 residual (`index-*.js`, `sw.js`). The residual tokens are exactly the class 3 and class 4 items above.
+- AST equivalence from the **pre-format** tree: `prettier --debug-check` on all 334 changed files at `a7d157a` reports **no AST change**. Six test files (two in `src/test/components`, four in `tests/e2e`) are not idempotent in one pass. For each, pass 1 to pass 2 is AST-checked clean, and pass 2 equals the committed file.
+- Running `prettier --write` on the `a7d157a` tree reproduces `9f9dea1` byte for byte on all 334 files: the commit is pure Prettier output.
+- Ancestry: `a7d157a`'s parent is `81cce81`. `428eefe..81cce81` touches only `docs/landing/**`, so the e2e baseline at `428eefe` applies.
+- Known limit: Prettier's AST comparison normalises JSX text whitespace. That area is covered by the bundle comparison (classes 2 and 4) instead.
+
+## N2 STANDARDS r1 dispositions (rung 1, claude-opus-5-5; 0 blockers, 4 should-fix, 5 nice-to-have)
+
+- SF1, an empty build-ID override freezes the PWA cache identity: **fixing** in repair R-N2 (Codex). Gated re-review follows.
+- SF2, the comparison script could drop chunks with the same name: **closed**. Re-ran with multiset pairing and a no-drop assertion; there were 0 collisions.
+- SF3, the normalisations could hide changes, and it was unclear whether debug-check ran pre-format: **closed**. Pre-format debug-check is clean, and the commit is reproduced byte for byte from Prettier (see evidence).
+- SF4, evidence gaps: **closed**. (i) evidence recorded above; (ii) class 4 location corrected; (iii) determinism shown; (iv) ancestry confirmed.
+- NICE-TO-HAVE:
+  - legacy-shell fixture reformatted: **fixing** in R-N2, since the spec calls the fixture immutable.
+  - document `OPSTUDIO_BUILD_ID_EXACT`: comment added in R-N2.
+  - acceptance (1) wording versus the `vite.config.ts` edit: covered by acceptance (a), "pin via env or config".
+  - title-only e2e matching is weak evidence: acknowledged; the unit-suite equality is the strong signal.
+  - **left for owner/later:** `eslint-config-prettier`; adding `format:check` to `npm run check`; widening `.prettierignore` in case `prettier .` is ever run.
+
+## R-N2 review round 1 (543a88c; rung 1, claude-opus-5-5)
+
+- **SPEC** (0 blockers, 1 should-fix, 3 nice-to-have): all 6 criteria pass.
+  - The should-fix asked for evidence, now supplied and **closed**:
+    - the fixture tree hash `8dde566e…` is identical at 428eefe, 81cce81 and 543a88c;
+    - 428eefe is an ancestor of 81cce81;
+    - stale-worker fails identically at 543a88c and 428eefe (step 0, "Load demo kit" never appears; page snapshot empty), so the failure is pre-existing and **owned by N1**.
+- **STANDARDS** (0 blockers, 2 should-fix, 5 nice-to-have):
+  - SF1, a non-empty pin left in CI freezes deploys: **fixing** in R-N2-2 (refuse in CI without an explicit opt-in).
+  - SF2, "deploy doesn't gate on verify:pwa": **refuted**. `npm run build` already runs `verify:pwa`, and every Quality job calls `npm run build`. The freeze was a scenario raised in review, not an observed incident.
+  - Nice-to-haves: trimming and the unit test are being done in R-N2-2; the UUID requirement will be documented in R-N2-2. Logger plumbing (`config.logger`) is left for later.
+
+## R-N2-2 review round 2 (4641f06; rung 1, claude-opus-5-5)
+
+- **SPEC** (0 blockers, 1 should-fix, 4 nice-to-have): all 7 criteria pass. The should-fix, "could CI break?", is **closed**: `git grep` finds `OPSTUDIO_BUILD_ID_EXACT` nowhere outside the function, its test and `vite.config.ts`. No workflow, Playwright config or npm script sets it.
+- **STANDARDS** (0 blockers, 2 should-fix, 6 nice-to-have):
+  - SF1, detecting CI can be bypassed (`CI=false` on deploy platforms, or a laptop build): **fixing** in R-N2-3. The opt-in is now required everywhere and CI detection is removed.
+  - SF2 (same as SPEC's should-fix): **closed** by the grep.
+  - Nice-to-haves going into R-N2-3: fail-fast UUID check, a contract test against the verify:pwa regex, sturdier error matching, a test for a blank pin with CI set, and a "keep pure" comment.
+  - Left as is: pins with invalid characters are sanitised rather than rejected (both sides of a comparison are sanitised identically), and the `vite.config.ts` warning wiring is covered by manual builds only.
+
+## R-N2-3 review round 3 (50e477d; rung 1, claude-opus-5-5): final
+
+- **SPEC** (0 blockers, 1 should-fix, 4 nice-to-have): criteria A–F pass. The should-fix was a docs grep: the only doc mentioning the variable is this file, a historical record. **To reproduce the N2 proof now, also set `OPSTUDIO_ALLOW_PINNED_BUILD_ID=1`.**
+- **STANDARDS** (0 blockers, 2 should-fix, 6 nice-to-have):
+  - SF1: the error message doesn't state the cache-rotation consequence. **Not fixed, logged.** The opt-in's name, the doc comment and the build-time warning ("must not be used for deploy builds") already say it. A wording-only change didn't justify a fourth review round. Fold it into the next change to this file.
+  - SF2: a pin left in a shell now also stops Vitest, the dev server and preview. **Accepted** as fail-closed behaviour; the error names the variable.
+  - Nice-to-haves, **listed for owner**: share one UUID regex constant across verifier, function and test (drift fails closed today); drop the `node:crypto` import, or reword the "keep pure" comment's reason; a single throw assertion; extra matrix cases (opt-in without a pin, check order, variant nibble, full ID shape); show the rejected value in the UUID error; consider removing the pin feature once no reproducibility check needs it.
