@@ -97,10 +97,12 @@ export async function importKeyPicker(page: Page, fileName: string) {
   const row = dialog.getByRole('listitem').filter({
     has: page.getByRole('checkbox', { name: `Include ${fileName}`, exact: true }),
   });
-  await expect(row.getByText('Listening for the note played…', { exact: true })).toBeHidden();
   const choose = row.getByRole('button', { name: 'No, choose another key', exact: true });
+  const picker = row.getByRole('combobox', { name: `Assign key for ${fileName}`, exact: true });
+  await choose.or(picker).waitFor({ state: 'visible' });
+  await expect(row.getByText('Listening for the note played…', { exact: true })).toBeHidden();
   if (await choose.isVisible()) await choose.click();
-  return row.getByRole('combobox', { name: `Assign key for ${fileName}`, exact: true });
+  return picker;
 }
 
 export async function assignImportKey(page: Page, fileName: string, note: number) {

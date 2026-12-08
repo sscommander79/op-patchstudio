@@ -24,11 +24,17 @@ for (const workspace of ['drum', 'multisample'] as const) {
         await test.step(`${workspace} ${await select.getAttribute('id')} = ${value}`, async () => {
           await select.selectOption(value);
           await expect(select).toHaveValue(value);
-          await page.getByRole('button', { name: 'Undo', exact: true }).click();
+          await page
+            .getByRole('region', { name: 'Instrument project controls', exact: true })
+            .getByRole('button', { name: 'Undo', exact: true })
+            .click();
           await expect(select).toHaveValue(original);
           await page.getByRole('button', { name: 'Redo', exact: true }).click();
           await expect(select).toHaveValue(value);
-          await page.getByRole('button', { name: 'Undo', exact: true }).click();
+          await page
+            .getByRole('region', { name: 'Instrument project controls', exact: true })
+            .getByRole('button', { name: 'Undo', exact: true })
+            .click();
           await expect(select).toHaveValue(original);
         });
       }
@@ -53,7 +59,10 @@ for (const workspace of ['drum', 'multisample'] as const) {
         await slider.press(original === max ? 'ArrowLeft' : 'ArrowRight');
         await slider.press('Tab');
         await expect(slider).not.toHaveAttribute('aria-valuenow', original!);
-        await page.getByRole('button', { name: 'Undo', exact: true }).click();
+        await page
+          .getByRole('region', { name: 'Instrument project controls', exact: true })
+          .getByRole('button', { name: 'Undo', exact: true })
+          .click();
         await expect(slider).toHaveAttribute('aria-valuenow', original!);
       });
     }

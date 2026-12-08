@@ -18,14 +18,20 @@ for (const workspace of ['drum', 'multisample'] as const)
       for (const value of values.filter((value) => value !== original)) {
         await select.selectOption(value);
         await expect(select).toHaveValue(value);
-        await page.getByRole('button', { name: 'Undo', exact: true }).click();
+        await page
+          .getByRole('region', { name: 'Instrument project controls', exact: true })
+          .getByRole('button', { name: 'Undo', exact: true })
+          .click();
         await expect(select).toHaveValue(original);
       }
     }
     const normalize = settings.locator('#normalize-toggle');
     await settings.locator('#normalize-toggle_label').click();
     await expect(normalize).toHaveAttribute('aria-checked', 'true');
-    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await page
+      .getByRole('region', { name: 'Instrument project controls', exact: true })
+      .getByRole('button', { name: 'Undo', exact: true })
+      .click();
     await expect(normalize).toHaveAttribute('aria-checked', 'false');
     const sliders = settings.getByRole('slider');
     for (let i = 0; i < (await sliders.count()); i++) {
@@ -43,7 +49,10 @@ for (const workspace of ['drum', 'multisample'] as const)
         ).toBeVisible();
         await expect(slider).toHaveAttribute('aria-valuetext', '-0.1 dB');
       }
-      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await page
+        .getByRole('region', { name: 'Instrument project controls', exact: true })
+        .getByRole('button', { name: 'Undo', exact: true })
+        .click();
       await expect(slider).toHaveAttribute('aria-valuenow', original!);
     }
     await settings.locator('#normalize-toggle_label').click();
@@ -53,6 +62,9 @@ for (const workspace of ['drum', 'multisample'] as const)
     await settings.getByRole('button', { name: 'reset audio settings', exact: true }).click();
     await page.getByRole('button', { name: 'ok', exact: true }).click();
     await expect(normalize).toHaveAttribute('aria-checked', 'false');
-    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await page
+      .getByRole('region', { name: 'Instrument project controls', exact: true })
+      .getByRole('button', { name: 'Undo', exact: true })
+      .click();
     await expect(normalize).toHaveAttribute('aria-checked', 'true');
   });

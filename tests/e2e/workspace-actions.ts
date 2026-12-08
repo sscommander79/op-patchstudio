@@ -102,6 +102,8 @@ export async function openAdvanced(page: Page, name: RegExp) {
     .locator('details.studio-advanced-disclosure')
     .filter({ hasText: name })
     .first();
+  const drumAdvanced = page.getByText('Advanced settings +', { exact: true });
+  if ((await drumAdvanced.isVisible()) && !(await details.isVisible())) await drumAdvanced.click();
   if ((await details.getAttribute('open')) === null) await details.locator('summary').click();
   return details;
 }

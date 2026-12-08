@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import path from 'node:path';
+import { assignImportKey, importKeyPicker } from './import-helpers';
 const fixture = path.resolve('tests/fixtures/task7-audio/original-44100.wav');
 
 test('one recording uses musical import review and finishes in the editable instrument', async ({
@@ -11,9 +12,9 @@ test('one recording uses musical import review and finishes in the editable inst
   await page.getByLabel('Instrument audio files').setInputFiles(fixture);
   const review = page.getByRole('dialog', { name: 'Import audio' });
   await expect(review).toBeVisible();
-  await expect(review.getByLabel('Recorded note for original-44100.wav')).toHaveValue('');
+  await expect(await importKeyPicker(page, 'original-44100.wav')).toHaveValue('');
   await expect(review.getByLabel('Include original-44100.wav')).toBeDisabled();
-  await review.getByLabel('Recorded note for original-44100.wav').selectOption('60');
+  await assignImportKey(page, 'original-44100.wav', 60);
   await expect(review.getByLabel('Include original-44100.wav')).toBeChecked();
   await review.getByRole('button', { name: 'Add selected sounds' }).click();
   await expect(review).toBeHidden();
@@ -108,7 +109,7 @@ for (const width of [390, 768, 1024, 1440])
           true,
         );
         await page.getByLabel('Instrument audio files').setInputFiles(fixture);
-        await page.getByLabel('Recorded note for original-44100.wav').selectOption('60');
+        await assignImportKey(page, 'original-44100.wav', 60);
         await page.getByRole('button', { name: 'Add selected sounds' }).click();
         const editor = page.getByRole('region', { name: 'Focused multisample editor' });
         await expect(editor).toContainText('original-44100.wav');
