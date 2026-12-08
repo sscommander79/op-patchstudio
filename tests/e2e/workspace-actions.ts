@@ -57,6 +57,8 @@ export async function downloadDevicePreset(page: Page): Promise<Download> {
     'browser created',
   );
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  const backToKeys = page.getByRole('button', { name: 'Back to keys', exact: true });
+  if (await backToKeys.isVisible()) await backToKeys.click();
   return download;
 }
 
@@ -93,7 +95,11 @@ export async function chooseDrumPadFile(page: Page, padName: string) {
   if (await desktop.count()) await desktop.click();
   else await mobile.click();
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Add sample', exact: true }).click();
+  await page
+    .getByRole('region', { name: 'Focused sample editor', exact: true })
+    .getByRole('button', { name: 'Add sounds', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Choose files', exact: true }).click();
   return chooser;
 }
 

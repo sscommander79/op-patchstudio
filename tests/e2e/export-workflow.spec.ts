@@ -287,7 +287,10 @@ test('portable project restores sparse audio and its import can be undone', asyn
   await expectDrumLoaded(page, 1);
   let exported = await downloadPatch(page, false);
   expect(exported.patch.regions.map((region) => region.lokey)).toEqual([58]);
-  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await page
+    .getByRole('region', { name: 'Instrument project controls', exact: true })
+    .getByRole('button', { name: 'Undo', exact: true })
+    .click();
   await expectDrumLoaded(page, 2);
   exported = await downloadPatch(page, false);
   expect(exported.patch.regions.map((region) => region.lokey)).toEqual([53, 58]);
@@ -383,7 +386,10 @@ test('preset import undoes atomically and confirmation keeps project shortcuts b
   await expect(page.getByText('transpose: 9', { exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: 'cancel', exact: true }).click();
 
-  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await page
+    .getByRole('region', { name: 'Instrument project controls', exact: true })
+    .getByRole('button', { name: 'Undo', exact: true })
+    .click();
   await expect(page.getByText('transpose: 0', { exact: true })).toBeVisible();
   await expect(page.getByText('velocity: 20%', { exact: true })).toBeVisible();
   await expect(page.getByText('volume: 69%', { exact: true })).toBeVisible();
