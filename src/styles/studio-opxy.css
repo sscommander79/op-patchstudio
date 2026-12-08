@@ -274,3 +274,14 @@
 /* The two white edge-fade overlays are the only absolutely positioned direct children with a pointer-events:none style. */
 :root[data-studio-appearance="opxy"] .studio-multisample-surface > div[style*="pointer-events: none"][style*="position: absolute"] { background: linear-gradient(to right, #0b0b0b, transparent) !important; }
 :root[data-studio-appearance="opxy"] .studio-multisample-surface > div[style*="pointer-events: none"][style*="right: 0"] { background: linear-gradient(to left, #0b0b0b, transparent) !important; }
+
+/* N1: meaningful control edges on the approved dark drum surfaces in OP-XY light. */
+:root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design :is(.studio-focus, .studio-performance-header, .studio-mobile-bank-tabs, .studio-demo) { --studio-border: #7a7a7a; }
+:root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design .drum-journey-progress button:not([aria-current]):not([data-complete="true"]) { border-color: #7a7a7a; }
+:root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design .drum-function-button { border: 1px solid #7a7a7a; }
+:root[data-studio-appearance="opxy"][data-studio-theme="light"] .studio-multisample-editor [aria-label="Zoom and edit waveform"] { color: var(--studio-system-muted) !important; }
+:root[data-studio-appearance="opxy"][data-studio-theme="light"] .studio-bulk-edit-apply:not(:disabled) { background-color: var(--studio-system-graphite) !important; color: var(--studio-system-panel) !important; }
+
+/* Header controls use inline legacy borders, so set their painted edge directly. */
+:root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design .studio-performance-header button { border-color: #7a7a7a !important; }
+:root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design .studio-utility-action { color: var(--studio-system-graphite); }

@@ -454,6 +454,7 @@ export function DrumBulkEditModal({ isOpen, onClose }: DrumBulkEditModalProps) {
           </button>
           <button
             type="button"
+            className="studio-bulk-edit-apply"
             style={{
               padding: '0.625rem 1.25rem',
               border: 'none',
