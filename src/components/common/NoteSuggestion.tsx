@@ -10,6 +10,7 @@ interface Props {
   confirmedNote?: number;
   section?: SampleSection;
   suggestedNote?: number;
+  targetNote?: number;
   pickerLabel?: string;
   pickerId?: string;
 }
@@ -22,6 +23,7 @@ export function NoteSuggestion({
   confirmedNote,
   section,
   suggestedNote,
+  targetNote,
   pickerLabel = 'Assign to key',
   pickerId,
 }: Props) {
@@ -48,7 +50,10 @@ export function NoteSuggestion({
   }, [input, disabled]);
   const ready = analysis?.buffer === input,
     result = ready ? analysis.result : null;
+  const explicitTarget =
+    Number.isInteger(targetNote) && targetNote! >= 0 && targetNote! <= 127 ? targetNote : undefined;
   const suggestion =
+    explicitTarget ??
     result?.midiNote ??
     (Number.isInteger(suggestedNote) && suggestedNote! >= 0 && suggestedNote! <= 127
       ? suggestedNote
@@ -113,7 +118,7 @@ export function NoteSuggestion({
       ) : (
         <>
           <p role="status" style={{ margin: '0 0 12px' }}>
-            {result
+            {result && explicitTarget === undefined
               ? `This recording sounds like ${noteLabel(suggestion!)}. Assign it to the ${noteLabel(suggestion!)} key?`
               : `Your file or chosen destination suggests ${noteLabel(suggestion!)}. Assign it to the ${noteLabel(suggestion!)} key?`}
           </p>

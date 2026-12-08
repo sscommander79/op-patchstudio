@@ -28,6 +28,7 @@ type ReviewRow = {
   include: boolean;
   noteConfirmed?: boolean;
   suggestedNote?: number;
+  targetNote?: number;
   expected?: ExpectedAssetIdentity;
   replacementTarget?: ExpectedAssetIdentity;
 };
@@ -275,6 +276,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
               destination: 'unassigned',
               rootNote: known ? suggested : 60,
               suggestedNote: known ? suggested : undefined,
+              targetNote: index === 0 ? intent.multisampleRoot : undefined,
               include: false,
               noteConfirmed: false,
             };
@@ -640,6 +642,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                           <NoteSuggestion
                             key={`${row.asset.id}:${row.asset.section?.inPoint}:${row.asset.section?.outPoint}`}
                             suggestedNote={row.asset.section ? undefined : row.suggestedNote}
+                            targetNote={row.targetNote}
                             pickerId={`import-note-${row.asset.id}`}
                             pickerLabel={`Assign key for ${row.asset.file.name}`}
                             section={row.asset.section}

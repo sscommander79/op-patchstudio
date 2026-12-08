@@ -1,6 +1,6 @@
 # N1 reconciliation report
 
-Status: STOPPED at the user-specified shared-ambiguous-cause condition; N1 is NOT COMPLETE. Continuation verification from pinned `43b07a824c9ef4668363260b99446e94a7d265a8`, branch `harness/studio-landing`. All 35 unresolved rows investigated; 33 reached passing focused checks, two expose additional product cases. Classification totals: 170 obsolete expectations, 1 lost-functionality restoration, 0 intentional removals, 7 direct product cases (the original seven obsolete-entry rows that expose known product cases retain their original classification). No snapshots updated. Fresh completed gates below supersede historical counts; other gates were stopped or not run.
+Status: Product-fix step STOPPED on a newly reached forbidden-test-change boundary (see Product fixes below); prior continuation STOP remains historical; N1 is NOT COMPLETE. Continuation verification from pinned `43b07a824c9ef4668363260b99446e94a7d265a8`, branch `harness/studio-landing`. All 35 unresolved rows investigated; 33 reached passing focused checks, two expose additional product cases. Classification totals: 170 obsolete expectations, 1 lost-functionality restoration, 0 intentional removals, 7 direct product cases (the original seven obsolete-entry rows that expose known product cases retain their original classification). No snapshots updated. Fresh completed gates below supersede historical counts; other gates were stopped or not run.
 
 ## Baseline failing tests
 
@@ -224,6 +224,20 @@ The last five cases above (phone containment and four contrast tests) fail direc
 Additional observation outside the supplied baseline inventory: the unchanged appearance-radio keyboard-focus test failed in the first completed run (OP-1 Field radio inactive after tabbing) and passed in the second without edits. This is recorded as nondeterministic, not diagnosed as environment-only. Unreached assertions in all other failing tests remain unresolved.
 
 ## Final gate results
+
+Product-fix checkpoint, 2026-12-08: **NOT COMPLETE**. Only explicit-target precedence is implemented; the unchanged case 13 reaches an unavailable Root note spinbutton after successfully confirming and importing C#4. No end-to-end assertions changed. See Product fixes below for the binding stop.
+
+| Gate | Current product-fix result |
+| --- | --- |
+| `npm run check` | PASS, exit 0; `Test Files 126 passed (126)`; `Tests 1345 passed (1345)`; `Verified 91 unique precache URLs` |
+| `npm run format:check` | PASS, exit 0; `All matched files use Prettier code style!` |
+| Focused Vitest | PASS, exit 0; `Test Files 1 passed (1)`; `Tests 8 passed (8)` |
+| `PLAYWRIGHT_PRODUCTION=1 npx playwright test tests/e2e/final-coverage-gaps.spec.ts --project=chromium` | FAIL, exit 1; `1 failed`; `10 passed (8.9s)`; 0 flaky reported. C#4 confirmation passes; later `Root note` locator fails at line 489 |
+| Full production Chromium | NOT RUN after binding stop; no current 0-failed claim |
+| Storage, dev-origin, recording, stem-recording | NOT RUN after binding stop |
+| `npm run test:visual` | NOT RUN after binding stop; no current failure list; no CSS fixes retained and no snapshots updated |
+
+### Historical continuation gate results (superseded checkpoint)
 
 Continuation evidence (fresh local commands; these supersede the historical runs). Product source is `dc52d01`; test source is `16f530e`. Report-only commits do not change those trees. No snapshot images updated.
 
@@ -567,3 +581,31 @@ Continuation implementation commits:
 - `dc52d01` — fix(ui): restore detailed sample editor entry point
 - `ef0c1b4` — test(e2e): focus and import — reconcile with drum redesign
 - `16f530e` — test(e2e): keyboard and appearance — reconcile with drum redesign
+
+
+## Product fixes (owner-approved 2026-12-08)
+
+Start: `f612e073930be0e1caf1f6ba70a3603ad9ee6067`, branch `harness/studio-landing`, verified before edits. Only a pre-existing untracked `output/playwright/opxy-light-20260930/` was present. No e2e tests, snapshots, configuration or other forbidden files changed.
+
+### Case → cause → fix → source → device check
+
+| Cases | Status | Cause / fix / source | Device check |
+| --- | --- | --- | --- |
+| 1–4 | Unresolved; no retained change | Four 390px/200% large-text variants; implementation stopped before this group | No visible change |
+| 5 | Unresolved; no retained change | Exhaustive 390px/200% overflow; implementation stopped before this group | No visible change |
+| 6 | Unresolved; no retained change | Recovery focus; candidate route-focus guard was removed untested at stop | No visible change |
+| 7 | Unresolved; no retained change | OP-XY light Apply contrast; implementation stopped before this group | No visible change |
+| 8 | Unresolved; no retained change | Phone pad containment; candidate removal of row minimum width was removed untested at stop | No visible change |
+| 9–12 | Unresolved; no retained change | OP-XY light drum/multisample contrast; implementation stopped before this group | No visible change |
+| 13 | Precedence fixed; overall case NOT resolved | Detection preceded the explicit target. Preserve target separately from metadata and prefer valid explicit target, then detection, then metadata. `src/components/common/AudioImportProvider.tsx:279`, `:645`; `src/components/common/NoteSuggestion.tsx:53`. Unit regression: `src/test/components/NoteSuggestion.test.tsx:108` | Multisample: click Add sounds to MIDI 73 with a C3 recording. Before: “Yes, assign to C3”. After: “Yes, assign to C#4”; after Apply the zone and assignment display C#4. Without an explicit target, detection still supplies the confirmation. All appearances/themes share this behavior. |
+| 14 | Unresolved; no retained change | 1056px focus/bulk/restore checks; implementation stopped before this group | No visible change |
+
+### Test-first evidence and binding stop
+
+- Wrote the explicit-target/no-target unit cases first. RED: `1 failed | 7 passed (8)` because explicit 73 incorrectly offered detected 60. GREEN after fix: `Test Files 1 passed (1)`; `Tests 8 passed (8)`, exit 0 (`/tmp/n1-pitch-red.log`, `/tmp/n1-pitch-green.log`).
+- First production launch was blocked by port 5187, held by an orphaned preview from this exact checkout started Dec 7 (parent PID 1). Stopped that orphan. The next build found a TypeScript-only unit-test option error; removed unsupported Testing Library `exact`. That unsuccessful build's subsequent test used old dist and is NOT evidence for the new source. The final successful build preceded the current focused run.
+- Current production focused run: `1 failed`, `10 passed (8.9s)`, exit 1 (`/tmp/n1-pitch-e2e.log`). The exact `Yes, assign to C#4` assertion at lines 478–480 now passes; clicking it and Apply succeeds. The retained final assertion at `tests/e2e/final-coverage-gaps.spec.ts:489` expects a `spinbutton` named `Root note` with value `73`. That control does not exist in the current focused editor. The saved error context shows selected option `no-pitch-in-name.wav · assigned to C#4`, paragraph `Assigned to C#4`, and button `Change assignment`. Source `src/components/multisample/MultisampleFocusWorkspace.tsx:314` renders that assignment UI; no Root note spinbutton exists there.
+- **STOP:** satisfying this newly reached assertion requires either an additional e2e assertion change absent from the allowed changed-assertions table, or an additional visible root-note control beyond the authorized precedence fix. Neither was improvised. Owner/integration lead must disposition this assertion/UI contract before continuation. No rows are falsely marked resolved; cases 1–12 and 14 remain pending and case 13 remains partially repaired.
+- No Firefox, WebKit, mobile profiles, other model CLIs, branch changes, pushes, snapshot updates or generated-output staging. Pre-existing untracked evidence directory preserved. No CSS changes retained, so there are no new CSS-driven expected visual failures from this partial step.
+
+Final retained-source verification: `npm run check` exit 0 (`/tmp/n1-product-check.log`): `Test Files 126 passed (126)`; `Tests 1345 passed (1345)`; `Verified 91 unique precache URLs`. `npm run format:check` exit 0 (`/tmp/n1-product-format.log`): `All matched files use Prettier code style!`. `git diff --check` exit 0. No tracked generated artifacts changed before commit.

@@ -104,3 +104,22 @@ it('analyzes only the selected section and rechecks changed bounds', async () =>
   await waitFor(() => expect(mocks.suggest).toHaveBeenCalledTimes(2));
   expect(Array.from(mocks.suggest.mock.calls[1][0].getChannelData(0))).toEqual([1, 2]);
 });
+
+it.each([73, undefined])(
+  'prefers explicit target %s and otherwise uses detected pitch',
+  async (targetNote) => {
+    mocks.suggest.mockResolvedValue({ midiNote: 60 });
+    const confirm = vi.fn();
+    render(
+      <NoteSuggestion
+        audioBuffer={buffer}
+        noteLabel={label}
+        targetNote={targetNote}
+        onConfirm={confirm}
+      />,
+    );
+    const expected = targetNote ?? 60;
+    fireEvent.click(await screen.findByRole('button', { name: `Yes, assign to Note ${expected}` }));
+    expect(confirm).toHaveBeenCalledWith(expected);
+  },
+);
