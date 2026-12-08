@@ -313,6 +313,9 @@ async function openLibrarySection(page: Page, name: string | RegExp) {
 }
 
 async function loadDemoKit(page: Page, name: string) {
+  const demo = page.getByRole('button', { name: 'Load demo kit', exact: true });
+  if (!(await demo.isVisible()))
+    await page.getByText('Advanced settings +', { exact: true }).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
   await expectDrumLoaded(page, 10);
   await instrumentName(page).fill(name);
@@ -464,13 +467,15 @@ async function drumJourney(page: Page, s: Surface) {
   await expect(editor).toBeVisible();
   await s.capture('drum-empty-focus');
   const view = (name: 'Focus' | 'Table') => page.getByRole('button', { name, exact: true });
+  if (!(await view('Table').isVisible()))
+    await page.getByText('Advanced settings +', { exact: true }).click();
   await view('Table').click();
   await expect(view('Table')).toHaveAttribute('aria-pressed', 'true');
   await s.capture('drum-empty-table');
   await view('Focus').click();
 
   await loadDemoKit(page, 'Gallery kit');
-  await expect(editor.getByRole('button', { name: 'Play selected', exact: true })).toBeVisible();
+  await expect(editor.getByRole('button', { name: 'Listen', exact: true })).toBeVisible();
   await s.capture('drum-demo-focus');
   await view('Table').click();
   await expect(page.getByTitle('settings', { exact: true }).first()).toBeVisible();
@@ -495,11 +500,19 @@ async function drumJourney(page: Page, s: Surface) {
   await bulk.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(bulk).toBeHidden();
 
-  await page.getByRole('button', { name: 'Record takes', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Drum workflow', exact: true })
+    .getByRole('button', { name: /Add sounds$/ })
+    .click();
+  await page.getByRole('button', { name: 'Record', exact: true }).click();
   const recorder = page.getByRole('dialog', { name: 'Record takes', exact: true });
   await s.captureDialog('drum-record-takes-no-device', recorder, ['Close']);
   await recorder.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(recorder).toBeHidden();
+  await page
+    .getByRole('navigation', { name: 'Drum workflow', exact: true })
+    .getByRole('button', { name: /Prepare$/ })
+    .click();
 
   await page
     .getByRole('region', { name: 'Instrument project controls' })
@@ -1008,10 +1021,11 @@ test.describe('keyboard', () => {
 
     // A destructive confirmation opens on its safe choice, so Enter keeps the sound.
     const editor = page.getByRole('region', { name: 'Focused sample editor' }),
-      title = editor.getByRole('heading', { level: 3 });
-    await expect(editor.getByRole('button', { name: 'Play selected', exact: true })).toBeVisible();
+      title = editor.getByRole('heading', { level: 2 });
+    await expect(editor.getByRole('button', { name: 'Listen', exact: true })).toBeVisible();
     const sound = await title.textContent();
-    const clear = editor.getByRole('button', { name: 'Clear', exact: true });
+    await editor.getByRole('button', { name: 'Organize →', exact: true }).click();
+    const clear = editor.getByRole('button', { name: 'Remove', exact: true });
     await clear.focus();
     await page.keyboard.press('Enter');
     const cancel = page.getByRole('button', { name: 'cancel', exact: true });
