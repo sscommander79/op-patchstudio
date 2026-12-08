@@ -295,8 +295,9 @@
 :root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design .studio-bulk-edit-header h3 { color: var(--studio-system-graphite) !important; }
 :root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design .studio-bulk-edit-label { color: var(--studio-text) !important; }
 
-/* N1: expanded drum settings are document panels, including their legacy controls. */
-:root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design-advanced .studio-settings-panel {
+/* N1: expanded drum settings and the table each use one document colour context. */
+:root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design-advanced .studio-settings-panel,
+:root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-sample-table {
   --color-bg-primary: var(--studio-system-panel);
   --color-bg-secondary: var(--studio-system-recess);
   --color-text-primary: var(--studio-system-graphite);
@@ -309,3 +310,6 @@
   --color-interactive-dark: var(--studio-system-muted);
 }
 :root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design-advanced .studio-settings-panel .studio-settings-import { color: var(--studio-system-panel) !important; }
+
+/* Keep the table reorder affordance legible on the light recess. */
+:root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-sample-table .fa-grip-lines { opacity: 1 !important; }

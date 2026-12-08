@@ -118,13 +118,13 @@ export function DrumSampleTable({
 
   // Detect mobile screen size
   useEffect(() => {
-    const checkMobile = () => {
-      setIsMobile(window.innerWidth < 768);
-    };
+    // Use the CSS viewport: mobile innerWidth can grow to fit an overflowing desktop table.
+    const viewport = window.matchMedia('(max-width: 767px)');
+    const checkMobile = () => setIsMobile(viewport.matches);
 
     checkMobile();
-    window.addEventListener('resize', checkMobile);
-    return () => window.removeEventListener('resize', checkMobile);
+    viewport.addEventListener('change', checkMobile);
+    return () => viewport.removeEventListener('change', checkMobile);
   }, []);
 
   const handleFileSelect = (index: number, file: File) => {
@@ -317,6 +317,7 @@ export function DrumSampleTable({
     // Mobile Card Layout
     return (
       <div
+        className="drum-sample-table"
         style={{
           fontFamily: '"Montserrat", "Arial", sans-serif',
         }}
@@ -595,6 +596,7 @@ export function DrumSampleTable({
   // Desktop Table Layout
   return (
     <div
+      className="drum-sample-table"
       style={{
         fontFamily: '"Montserrat", "Arial", sans-serif',
         // Remove or reduce padding/margin so table stretches to section edges
