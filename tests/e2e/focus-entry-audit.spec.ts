@@ -48,12 +48,8 @@ for (const workspace of ['drum', 'multisample'] as const)
       await expect(
         page.getByRole('region', { name: 'Drum pad instrument, 1 of 24 loaded', exact: true }),
       ).toBeVisible();
-    const record = page.getByRole('button', {
-      name: workspace === 'drum' ? 'Record here' : 'Record at assigned key',
-      exact: true,
-    });
     if (workspace === 'multisample') {
-      await record.click();
+      await page.getByRole('button', { name: 'Record at assigned key', exact: true }).click();
       const recorder = page.getByRole('dialog', { name: 'Record takes', exact: true });
       await expect(recorder).toBeVisible();
       await recorder.getByRole('button', { name: 'Close', exact: true }).click();

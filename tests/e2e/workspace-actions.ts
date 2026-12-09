@@ -114,12 +114,7 @@ export async function openAdvanced(page: Page, name: RegExp) {
     .locator('details.studio-advanced-disclosure')
     .filter({ hasText: name })
     .first();
-  const drumAdvanced = page.getByText('Advanced settings +', { exact: true });
-  if (
-    (await drumAdvanced.isVisible()) &&
-    !(await drumAdvanced.evaluate((summary) => summary.closest('details')?.open))
-  )
-    await drumAdvanced.click();
+  if (await page.locator('.drum-design').count()) await openDrumAdvanced(page);
   if ((await details.getAttribute('open')) === null) await details.locator('summary').click();
   return details;
 }
@@ -148,5 +143,7 @@ export async function openDrumAdvanced(page: Page) {
   await expect(summary).toBeVisible();
   if (!(await summary.evaluate((element) => element.closest('details')!.open)))
     await summary.click();
-  await expect(summary.locator('..')).toHaveJSProperty('open', true);
+  await expect
+    .poll(() => summary.evaluate((element) => element.closest('details')!.open))
+    .toBe(true);
 }

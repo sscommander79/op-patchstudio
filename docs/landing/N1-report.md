@@ -1280,3 +1280,15 @@ Received: 0.4
 The mutation was reverted byte-for-byte in a `finally` block. The unmutated strengthened test passed in `/tmp/n1-round2-focused-fixed.log`. A diagnostic attempt to sample natural SVG pixels failed with alpha 0 under the full label box (`/tmp/n1-round2-focused.log`); that exposed the need to measure the actual composited rendered backdrop rather than assume every face pixel is opaque. The final screenshot approach resolves that cause without dropping the opacity or contrast assertions.
 
 Assertion inventory: the prior centre-pixel opacity assertion is replaced by opacity checks on **all** rendered backdrop pixels; the old single-point ≥4.5 ratio becomes worst-case ≥4.5 over the whole label box. No user-visible outcome or threshold is removed, and no product change is part of this finding.
+
+
+### Requested small cleanup dispositions
+
+| Finding / file | Final disposition and exact assertion change |
+| --- | --- |
+| N4 remainder / `workspace-actions.ts` | `openAdvanced` now reuses `openDrumAdvanced` when the drum root exists. The root-presence branch is structural, not an instantaneous visibility read; multisample has no drum disclosure and retains its existing direct disclosure route. `openDrumAdvanced` asserts the native open property through `summary.closest('details')`, rather than assuming its immediate parent is the details element. Existing exact summary locator retained. The roughly 50 direct call sites are untouched. |
+| Stale desktop title / `studio-design-contract.spec.ts` | Renamed “stacked banks left, editor right” to “keyboard above editor, bounded keys,” matching the existing geometry assertions. No assertion changed. |
+| Drum record entry / `focus-entry-audit.spec.ts` | Historical N1 route is explicitly recorded: Focus “Record here” → Advanced settings → Table → first pad's `record` button → assert Record takes dialog visible → Close → Focus. The selected KD1 import and audio-preservation journey remains. The later conditional `Record here` locator was dead: its only click was guarded by `workspace === 'multisample'`. Removed that unreachable drum locator branch and kept the exact multisample “Record at assigned key” action, dialog visibility/hidden assertions and all existing sound/import assertions. No executed assertion was deleted by this cleanup. |
+| N3 report accuracy / earlier repair inventory | Corrected the claim in place: exhaustive/remaining use `evidence-helpers.ts`; `ux-journeys.spec.ts` retains its own evidence directory and `mkdir` and only received `||` instead of `??`. No UX helper migration is claimed or implemented. |
+
+No product changes accompany these test/helper/report cleanups, so there are no new device checks beyond the round-2 focus/reset line. The applyAudioImport expect-mode option, targetNote-versus-filename unit case, and S5 mobile-card coverage remain **owner-list / not implemented**, as directed.

@@ -411,7 +411,7 @@ test.describe('narrow launch and drum workbench', () => {
   });
 
   for (const width of [1440, 1024]) {
-    test(`desktop drum workbench at ${width}px: compact header zone, stacked banks left, editor right, quiet EMPTY labels`, async ({
+    test(`desktop drum workbench at ${width}px: compact header zone, keyboard above editor, bounded keys, quiet EMPTY labels`, async ({
       page,
       isMobile,
     }, testInfo) => {
