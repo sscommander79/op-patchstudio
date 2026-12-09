@@ -116,7 +116,14 @@ export async function decodeStoredAudio(
     data.channelData.forEach((c: number[], i: number) => audio.getChannelData(i).set(c));
     return audio;
   }
-  const native = await decodeSourceContainer(bytes);
+  // Already-saved source containers retain the legacy restore path. Import consent
+  // applies to new files; restored rate differences are derived from saved metadata.
+  let native: AudioBuffer | undefined;
+  try {
+    native = await decodeSourceContainer(bytes);
+  } catch {
+    // No stored bytes or metadata are rewritten when native restoration is unavailable.
+  }
   if (native) return native;
   const context = legacyContext ?? audioContextManager.createContext();
   try {
