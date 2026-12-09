@@ -267,7 +267,7 @@ export async function audioBufferToAiff(
   // Write COMM chunk
   writeID(dataView, offset, 'COMM');
   offset += 4;
-  const commDataSize = isAIFC ? 18 + compressionNameLength : 18;
+  const commDataSize = isAIFC ? 22 + compressionNameLength : 18;
   dataView.setUint32(offset, commDataSize, false);
   offset += 4;
 

@@ -1,3 +1,4 @@
+import { isFloatSource } from './floatSource';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import { normalizeSecondRanges } from './loopEditing';
 import { quantisePcm24 } from './pcmQuantisation';
@@ -41,7 +42,8 @@ function effectiveFormat(
     sourceBuffer: sample.audioBuffer,
     originalSampleRate: sample.originalSampleRate,
     originalBitDepth: sample.originalBitDepth,
-    isFloat: sample.isFloat,
+    isFloat: isFloatSource(sample),
+    audioFormat: settings.audioFormat,
     targetSampleRate: targetRate,
     targetBitDepth: targetDepth,
     targetChannels: targetChannels === 1 ? 'mono' : 'keep',
@@ -128,7 +130,7 @@ export function buildDeviceExportPreflight(
     if (!validSample(sample)) continue;
     const format = effectiveFormat(sample, state, instrument);
     const exportsFloat = settings.audioFormat === 'aiff' && settings.bitDepth === 32;
-    if (sample.isFloat && !exportsFloat) {
+    if (isFloatSource(sample) && !exportsFloat) {
       let sanitised = 0;
       let clipped = 0;
       for (let ch = 0; ch < sample.audioBuffer.numberOfChannels; ch++) {
@@ -139,6 +141,10 @@ export function buildDeviceExportPreflight(
       warnings.push(
         `${sample.name || sample.file.name}: float audio will be converted to ${format.depth}-bit PCM. Source samples before export processing: ${sanitised} sanitised, ${clipped} clipped.`,
       );
+    }
+    if (!isFloatSource(sample) && sample.originalBitDepth === 32 &&
+        !settings.bitDepth && settings.audioFormat === 'wav') {
+      warnings.push(`${sample.name || sample.file.name}: 32-bit integer audio is reduced to 24-bit`);
     }
     const ranges = normalizeSecondRanges(
       sample.audioBuffer.length,
@@ -204,15 +210,7 @@ export function buildDeviceExportPreflight(
       rateLabel(targetRate),
       rateLabel,
     )} · ${
-      targetDepth
-        ? `${targetDepth}-bit`
-        : included.some((sample) => sample.isFloat)
-          ? describeValues(
-              formats.map((format) => format.depth),
-              '16-bit fallback',
-              (depth) => `${depth}-bit`,
-            )
-          : 'source depth where known; 16-bit fallback'
+      describeValues(formats.map((format) => format.depth), '16-bit fallback', (depth) => `${depth}-bit`)
     } · ${describeValues(
       formats.map((format) => format.channels),
       channelLabel(targetChannels),

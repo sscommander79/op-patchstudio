@@ -1,3 +1,4 @@
+import { isFloatSource } from './floatSource';
 // Patch generation utilities for OP-XY drum and multisample presets
 import JSZip from 'jszip';
 import { convertAudioFormat, sanitizeName, generateFilename } from './audio';
@@ -282,7 +283,8 @@ async function exportDrumAudio(
     sourceBuffer,
     originalSampleRate: sample.originalSampleRate,
     originalBitDepth: sample.originalBitDepth,
-    isFloat: sample.isFloat,
+    isFloat: isFloatSource(sample),
+    audioFormat,
     targetSampleRate,
     targetBitDepth,
     targetChannels,
@@ -335,7 +337,8 @@ async function exportMultisampleAudio(
     sourceBuffer,
     originalSampleRate: sample.originalSampleRate,
     originalBitDepth: sample.originalBitDepth,
-    isFloat: sample.isFloat,
+    isFloat: isFloatSource(sample),
+    audioFormat,
     targetSampleRate,
     targetBitDepth,
     targetChannels,

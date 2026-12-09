@@ -140,6 +140,7 @@ export interface SampleData {
   data: Blob; // Raw audio data as Blob to avoid detached ArrayBuffer issues
   metadata: {
     isFloat?: boolean;
+    format?: string;
     sampleRate?: number;
     bitDepth?: number;
     channels?: number;

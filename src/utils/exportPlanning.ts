@@ -1,3 +1,4 @@
+import { isFloatSource, type SourceEncoding } from './floatSource';
 import { AUDIO_CONSTANTS } from './constants';
 
 export interface SampleReference {
@@ -23,11 +24,19 @@ export function convertedFrameCount(
     : Math.ceil((sourceFrames * targetSampleRate) / sourceSampleRate);
 }
 
+/** Shared depth policy for preflight and encoders, including direct WAV32 callers. */
+export function exportBitDepth(source: SourceEncoding & { originalBitDepth?: number }, targetBitDepth?: number, audioFormat = 'wav'): number {
+  const depth = targetBitDepth || (isFloatSource(source) ? 24 : source.originalBitDepth) || 16;
+  return audioFormat === 'wav' ? Math.min(depth, 24) : depth;
+}
+
 export function planAudioConversion(options: {
   sourceBuffer: AudioBuffer;
   originalSampleRate?: number;
   originalBitDepth?: number;
   isFloat?: boolean;
+  format?: string;
+  audioFormat?: string;
   targetSampleRate?: number;
   targetBitDepth?: number;
   targetChannels?: string;
@@ -39,7 +48,7 @@ export function planAudioConversion(options: {
     sourceBuffer,
     originalSampleRate,
     originalBitDepth,
-    isFloat = false,
+    audioFormat = 'wav',
     targetSampleRate,
     targetBitDepth,
     targetChannels,
@@ -57,7 +66,7 @@ export function planAudioConversion(options: {
     targetSampleRate ||
     (needsConversion ? originalSampleRate || sourceBuffer.sampleRate : sourceBuffer.sampleRate);
   const channels = targetChannels === 'mono' ? 1 : sourceBuffer.numberOfChannels;
-  const bitDepth = targetBitDepth || (isFloat ? 24 : originalBitDepth) || 16;
+  const bitDepth = exportBitDepth(options, targetBitDepth, audioFormat);
   const sourceFrames =
     cutAtLoopEnd &&
     loopEndFrame &&
