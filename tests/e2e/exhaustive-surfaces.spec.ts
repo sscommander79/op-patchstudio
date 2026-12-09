@@ -1,5 +1,4 @@
-import { mkdir } from 'node:fs/promises';
-import path from 'node:path';
+import { evidenceFile as galleryEvidenceFile } from './evidence-helpers';
 import { test as base, expect, type Locator, type Page } from './control-audit-test';
 import { applyAudioImport } from './import-helpers';
 import {
@@ -7,6 +6,7 @@ import {
   expectMultisampleLoaded,
   gotoWorkspace,
   openAdvanced,
+  openDrumAdvanced,
   openWorkspace,
   projectAction,
 } from './workspace-actions';
@@ -20,15 +20,7 @@ import {
 // response), microphone and MIDI permission requests are replaced with a counting rejection, and each
 // test runs in a disposable browser context.
 
-const GALLERY = path.resolve(
-  process.env.OPSTUDIO_EVIDENCE_DIR ?? 'test-results/evidence',
-  'gallery',
-);
-async function evidenceFile(relative: string) {
-  const file = path.join(GALLERY, relative);
-  await mkdir(path.dirname(file), { recursive: true });
-  return file;
-}
+const evidenceFile = galleryEvidenceFile.bind(null, 'gallery');
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const VIEWPORTS = {
   390: { width: 390, height: 844 },
@@ -321,9 +313,7 @@ async function openLibrarySection(page: Page, name: string | RegExp) {
 }
 
 async function loadDemoKit(page: Page, name: string) {
-  const demo = page.getByRole('button', { name: 'Load demo kit', exact: true });
-  if (!(await demo.isVisible()))
-    await page.getByText('Advanced settings +', { exact: true }).click();
+  await openDrumAdvanced(page);
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
   await expectDrumLoaded(page, 10);
   await instrumentName(page).fill(name);
@@ -475,8 +465,7 @@ async function drumJourney(page: Page, s: Surface) {
   await expect(editor).toBeVisible();
   await s.capture('drum-empty-focus');
   const view = (name: 'Focus' | 'Table') => page.getByRole('button', { name, exact: true });
-  if (!(await view('Table').isVisible()))
-    await page.getByText('Advanced settings +', { exact: true }).click();
+  await openDrumAdvanced(page);
   await view('Table').click();
   await expect(view('Table')).toHaveAttribute('aria-pressed', 'true');
   await s.capture('drum-empty-table');

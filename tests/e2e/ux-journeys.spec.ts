@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import path from 'node:path';
 import { mkdir } from 'node:fs/promises';
-const EVIDENCE = path.resolve(process.env.OPSTUDIO_EVIDENCE_DIR ?? 'test-results/evidence');
+const EVIDENCE = path.resolve(process.env.OPSTUDIO_EVIDENCE_DIR || 'test-results/evidence');
 import { assignImportKey, importKeyPicker } from './import-helpers';
 const fixture = path.resolve('tests/fixtures/task7-audio/original-44100.wav');
 

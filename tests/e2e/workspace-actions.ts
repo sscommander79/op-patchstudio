@@ -58,7 +58,13 @@ export async function downloadDevicePreset(page: Page): Promise<Download> {
   );
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   const backToKeys = page.getByRole('button', { name: 'Back to keys', exact: true });
-  if (await backToKeys.isVisible()) await backToKeys.click();
+  await expect(dialog).toBeHidden();
+  const drum = page.locator('.drum-design');
+  if (await drum.count()) {
+    await expect(drum).toHaveAttribute('data-phase', 'export');
+    await backToKeys.click();
+    await expect(drum).toHaveAttribute('data-phase', 'prepare');
+  }
   return download;
 }
 
@@ -134,4 +140,13 @@ export async function multisampleAssignmentPicker(page: Page) {
   const editor = page.getByRole('region', { name: 'Focused multisample editor', exact: true });
   await editor.getByRole('button', { name: 'Change assignment', exact: true }).click();
   return editor.getByRole('combobox', { name: 'Assign to key', exact: true });
+}
+
+/** Open the drum disclosure from its settled native open state, never transient visibility. */
+export async function openDrumAdvanced(page: Page) {
+  const summary = page.getByText('Advanced settings +', { exact: true });
+  await expect(summary).toBeVisible();
+  if (!(await summary.evaluate((element) => element.closest('details')!.open)))
+    await summary.click();
+  await expect(summary.locator('..')).toHaveJSProperty('open', true);
 }

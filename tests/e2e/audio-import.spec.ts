@@ -164,7 +164,11 @@ test('one sound added after selecting SD2 loads into SD2 rather than the first m
       .getByRole('region', { name: 'Focused sample editor', exact: true })
       .getByRole('heading', { name: 'snare.wav', exact: true }),
   ).toBeVisible();
-  await expect(page.getByText('SD2 · key 04', { exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole('region', { name: 'Focused sample editor', exact: true })
+      .getByText('SD2 · key 04', { exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Import audio' })).not.toBeVisible();
   await page.getByRole('button', { name: /^(SD1 drum key|Pad 3, SD1,)/ }).click();
   await expect(
@@ -172,7 +176,11 @@ test('one sound added after selecting SD2 loads into SD2 rather than the first m
       .getByRole('region', { name: 'Focused sample editor', exact: true })
       .getByRole('heading', { name: 'No sound assigned', exact: true }),
   ).toBeVisible();
-  await expect(page.getByText('SD1 · key 03', { exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole('region', { name: 'Focused sample editor', exact: true })
+      .getByText('SD1 · key 03', { exact: true }),
+  ).toBeVisible();
 });
 
 test('Replace on a loaded pad proposes that pad and applies the replacement', async ({ page }) => {
@@ -188,7 +196,11 @@ test('Replace on a loaded pad proposes that pad and applies the replacement', as
       .getByRole('region', { name: 'Focused sample editor', exact: true })
       .getByRole('heading', { name: 'old-snare.wav', exact: true }),
   ).toBeVisible();
-  await expect(page.getByText('SD1 · key 03', { exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole('region', { name: 'Focused sample editor', exact: true })
+      .getByText('SD1 · key 03', { exact: true }),
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Organize →', exact: true }).click();
   await page.getByRole('button', { name: 'Replace', exact: true }).click();
   await page.getByLabel('Choose audio for pad 3').setInputFiles({
@@ -205,7 +217,11 @@ test('Replace on a loaded pad proposes that pad and applies the replacement', as
       .getByRole('region', { name: 'Focused sample editor', exact: true })
       .getByRole('heading', { name: 'new-snare.wav', exact: true }),
   ).toBeVisible();
-  await expect(page.getByText('SD1 · key 03', { exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole('region', { name: 'Focused sample editor', exact: true })
+      .getByText('SD1 · key 03', { exact: true }),
+  ).toBeVisible();
 });
 
 test('actual chooser sends unknown-extension, empty, and unsupported files to shared review classification', async ({

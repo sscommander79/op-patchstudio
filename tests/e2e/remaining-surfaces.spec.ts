@@ -1,5 +1,4 @@
-import { mkdir } from 'node:fs/promises';
-import path from 'node:path';
+import { evidenceFile as galleryEvidenceFile } from './evidence-helpers';
 import { test as base, expect, type Locator, type Page } from './control-audit-test';
 import { applyAudioImport, importKeyPicker } from './import-helpers';
 import {
@@ -22,15 +21,7 @@ import {
 // and whose userChoice is decided by the test. It exercises the app's own promotion only. It is not a
 // test of the browser's native install dialog and installs nothing.
 
-const GALLERY = path.resolve(
-  process.env.OPSTUDIO_EVIDENCE_DIR ?? 'test-results/evidence',
-  'remaining-gallery',
-);
-async function evidenceFile(relative: string) {
-  const file = path.join(GALLERY, relative);
-  await mkdir(path.dirname(file), { recursive: true });
-  return file;
-}
+const evidenceFile = galleryEvidenceFile.bind(null, 'remaining-gallery');
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const VIEWPORTS = {
   390: { width: 390, height: 844 },
@@ -317,7 +308,7 @@ async function guideJourney(page: Page, s: Surface) {
   await expect(
     guide.getByRole('heading', { level: 3, name: 'Start with one recording' }),
   ).toBeVisible();
-  await guide.getByText('Learn more', { exact: false }).click();
+  await guide.getByText('Learn more', { exact: true }).click();
   const topics = guide.locator('.studio-listening-help');
   await expect(topics.locator('details')).toHaveCount(guideDisclosures.length);
   const disclosure = (summary: string) =>
@@ -405,7 +396,6 @@ async function importReviewJourney(page: Page, s: Surface) {
   await expect(include).toBeEnabled();
   await expect(include).toBeChecked();
   await expect(dialog.getByRole('status').filter({ hasText: /^Assigned to E1$/ })).toBeVisible();
-  await expect(include).toBeChecked();
   await expect(add).toBeEnabled();
   await include.uncheck();
   await expect(add, 'nothing is selected, so nothing can be added').toBeDisabled();
