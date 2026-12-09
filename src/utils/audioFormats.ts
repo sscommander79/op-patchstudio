@@ -193,7 +193,7 @@ async function parseAifMetadata(
       throw new Error('AIFF bit depth is invalid');
     const decodedBytes = 24 + 4 * channels * numSampleFrames;
     if (!Number.isSafeInteger(decodedBytes) || decodedBytes > 128 * 1024 * 1024)
-      throw new Error('128 MiB decoded-audio project limit reached');
+      throw new Error('AIFF decoded dimensions exceed the 128 MiB decoded-audio project limit');
     if (ssndOffset > 0) {
       if (ssndSize < 8) throw new Error('AIFF SSND extent is invalid');
       const soundOffset = dataView.getUint32(ssndOffset, false);
