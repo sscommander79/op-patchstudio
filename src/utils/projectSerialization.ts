@@ -1,3 +1,4 @@
+import { validateMultisampleZones } from './multisampleZones';
 import { restoreFloatSource } from './floatSource';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import type { SessionData, SampleData } from './indexedDB';
@@ -114,6 +115,7 @@ export function serializeProject(
         fileName: s.file?.name ?? s.name,
         sourceIdentity: s.sourceIdentity,
         rootNote: s.rootNote,
+        ...(s.included === undefined ? {} : { included: s.included }),
         note: s.note,
         inPoint: bounds.sample.start,
         outPoint: bounds.sample.end,
@@ -263,6 +265,7 @@ export async function deserializeProject(
         name: s.name ?? s.fileName,
         sourceIdentity: s.sourceIdentity,
         rootNote: s.rootNote,
+        ...(s.included === undefined ? {} : { included: s.included }),
         note: s.note,
         inPoint: framesToSeconds(bounds.sample.start, decoded.audioBuffer.sampleRate),
         outPoint: framesToSeconds(bounds.sample.end, decoded.audioBuffer.sampleRate),
@@ -272,5 +275,6 @@ export async function deserializeProject(
       };
     }),
   );
+  validateMultisampleZones(multisampleFiles);
   return { ...restoreProjectSettings(session), drumSamples, multisampleFiles };
 }

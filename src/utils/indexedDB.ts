@@ -105,6 +105,7 @@ export interface SessionData {
     fileName: string; // File name for matching during restoration
     sourceIdentity?: string;
     rootNote: number;
+    included?: boolean;
     note?: string;
     inPoint: number;
     outPoint: number;

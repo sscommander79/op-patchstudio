@@ -389,6 +389,8 @@ function validateMultiReference(
   const id = requireString(value.sampleId, 'multisample ID');
   if (!sampleIds.has(id)) throw new Error(`Missing sample reference: ${id}`);
   requireSafeInteger(value.rootNote, 0, 127, 'root note');
+  if (value.included !== undefined && typeof value.included !== 'boolean')
+    throw new Error('Invalid multisample inclusion');
   if (value.sourceIdentity !== undefined)
     requireString(value.sourceIdentity, 'multisample source identity', 256);
   for (const key of ['inPoint', 'outPoint', 'loopStart', 'loopEnd'])
