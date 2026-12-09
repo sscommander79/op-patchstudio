@@ -332,7 +332,10 @@ Every browser run followed that fresh build. Chromium used `PLAYWRIGHT_PRODUCTIO
 | Functional WebKit | 91 / 0 | 91 / 0 | 0 | 0 | 0 |
 | Functional Mobile Chrome | 84 / 7 | 84 / 7 | 0 | 0 | 0 |
 | Functional Mobile Safari | 84 / 7 | 84 / 7 | 0 | 0 | 0 |
+| Synthetic recording (runs auto-sampling) | 5 / 0 (N3 gate) | 5 / 0 at `d38f99d`; not rerun in N4-2 (see note) | 0 | 0 | 0 |
 | CI=1 visual | 12 / 0 | 12 / 0 | 0 | 0 | 0 |
+
+The synthetic-recording row is historical gate evidence, not a fresh N4-2 run. N3 records **5 passed / 0 skipped / 0 failed / 0 flaky**, exit 0, in `N3-report.md` under its protected-gate results. The original N4 recording gate at `d38f99d` also passed **5 / 0 skipped / 0 failed / 0 flaky**, exit 0, including auto-sampling (4.3 seconds); its four redirected outputs were observed as recorded in the original verification section above. CI's recording job was green at `96086ec` in [run 48257464704](https://github.com/sscommander79/op-patchstudio/actions/runs/48257464704), as verified by the lead's N4 CI triage in `STATUS.md`. Round 2/3 changed only docs; no recording source, tests or configuration changed, and this docs-only repair does not claim a new recording run.
 
 The Chromium and functional comparisons cover **649 test identities**, not only aggregate counts. **No passed test became skipped, no outcome changed, and no case was added or removed** relative to the retained N3 JSON. The exact HEAD skip titles and their unchanged source guards are listed above. N3's JSON files are at `/tmp/n3-round2-gates/chromium.json` (ephemeral local receipt, not retained) and `/tmp/n3-round2-gates/functional.json` (ephemeral local receipt, not retained); the N3 report's inline counts remain the durable baseline.
 
@@ -428,3 +431,27 @@ exit 0
 $ git cat-file -e archive/drum-foundation-2026-12-07:docs/verification/task-9-report.md
 exit 0
 ```
+
+### Recording parity and browser-gate scope
+
+SPEC 1, 4, 6: added “Synthetic recording (runs auto-sampling)” to the parity table with the N3 and `d38f99d` counts, the original auto-sampling output evidence, and the lead-verified green CI recording result at `96086ec` (run 48257464704). The three earlier sweep receipts now each have their `/tmp/n4-gates/` path and the label “ephemeral local receipt, not retained”.
+
+Browser gates are **not required or rerun** for this repair: round 2/3 changed only docs, with no test, source or configuration changes. The N4-2 gate run recorded under “Fresh final gates and output restoration” remains the last local browser evidence (Chromium 279/6, Firefox 90/1, WebKit 91/0, Mobile Chrome and Safari 84/7 each, visual 12/0; passed/skipped). Synthetic recording has the separate earlier/CI evidence described above. This is an implementation handoff for the lead's final round-3 cold review, not final N4 acceptance.
+
+### Docs-only repair gates and handoff
+
+Recovery fix commit: `1a3e1be` — out-of-tree extraction, dated inventory without branch SHA, explicit control-audit retention, and verified recovery output. Link fix commit: `4c3c1c0` — direct tag-pinned BUGS/CHANGELOG links, restored README description, corrected dispositions and stale target rows. This report-only commit completes recording parity, gate scope and the final local results.
+
+| Required gate | Result |
+| --- | --- |
+| `npm run check` | Exit **0**: typecheck, lint, **123 unit files / 1,283 passed tests**, production build and PWA verification (**89 unique precache URLs**, ten revisioned stable public assets). |
+| `npm run format:check` | Exit **0**: all matched files use Prettier code style. |
+| Recovery commands in throwaway clone | All exits **0**; **549/549** archive paths match their tag blobs; clone clean before/after; tracked archive README unchanged; extraction cleaned up. Full output above. |
+| All eight unique tag-pinned blob targets | Each `git cat-file -e archive/drum-foundation-2026-12-07:<path>` exits **0**. Full output above. |
+| `git diff --check` | Exit **0**. |
+| `git diff --stat b10df04..HEAD` | Only `docs/verification/README.md`, `README.md`, `BUGS.md`, `CHANGELOG.md` and `docs/landing/N4-report.md`. |
+| Output preservation | **62/62** existing file paths and SHA-256 hashes unchanged under `output/`; zero missing, extra or differing files. No browser gate ran. |
+
+The check/format gates ran on `4c3c1c0` plus the report-only parity/scope edits; only this report's result text was completed afterwards. Logs `/tmp/n4-r2-check.log`, `/tmp/n4-r2-format.log`, `/tmp/n4-r2-blob-paths.txt` and output manifest `/tmp/n4-r2-output-before.json` are ephemeral local receipts, not retained; durable results are inline here.
+
+All assigned round-2 findings are addressed within the five-file scope. STATUS, GRAPH, source, tests, scripts, workflows and snapshots are unchanged from `b10df04`; no output is staged or committed, and no push or other-model CLI occurred. Lead next action: declared final AI cold review round 3 on this candidate, then disposition and integration. This handoff does not claim that review or final N4 acceptance has passed.
