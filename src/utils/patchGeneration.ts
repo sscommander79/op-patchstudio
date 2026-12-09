@@ -292,6 +292,7 @@ async function exportDrumAudio(
   const conversion = planAudioConversion({
     sourceBuffer,
     originalSampleRate: sample.originalSampleRate,
+    resampled: sample.resampled,
     originalBitDepth: sample.originalBitDepth,
     isFloat: isFloatSource(sample),
     audioFormat,
@@ -346,6 +347,7 @@ async function exportMultisampleAudio(
   const conversion = planAudioConversion({
     sourceBuffer,
     originalSampleRate: sample.originalSampleRate,
+    resampled: sample.resampled,
     originalBitDepth: sample.originalBitDepth,
     isFloat: isFloatSource(sample),
     audioFormat,

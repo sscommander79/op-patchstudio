@@ -143,6 +143,8 @@ export interface SampleData {
     isFloat?: boolean;
     format?: string;
     sampleRate?: number;
+    decodedSampleRate?: number;
+    resampled?: boolean;
     bitDepth?: number;
     channels?: number;
     duration: number;

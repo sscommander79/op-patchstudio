@@ -152,8 +152,9 @@ async function decodePcm(
 /** Unit tests replace only this bytes + parsed-header -> channel-data boundary. */
 export const nativeAudioDecoder = { decode: decodePcm };
 export class NativeRateDecodeError extends Error {
+  readonly sourceRate: number;
   constructor(
-    public readonly sourceRate: number,
+    sourceRate: number,
     cause: unknown,
   ) {
     super(
@@ -172,6 +173,9 @@ export function nativeRateFailure(error: unknown): NativeRateDecodeError | undef
     error = error.cause;
   }
 }
+const resampledBuffers = new WeakSet<AudioBuffer>();
+export const wasResampledImport = (audio: AudioBuffer) => resampledBuffers.has(audio);
+
 export async function decodeAudioAtSourceRate(
   bytes: ArrayBuffer,
   header: NativeAudioHeader,
@@ -203,6 +207,7 @@ export async function decodeAudioAtSourceRate(
     const audio = await context.decodeAudioData(bytes.slice(0));
     if (audio.sampleRate !== context.sampleRate || audio.length < 1)
       throw new Error('Resampled decoder returned an invalid buffer', { cause });
+    resampledBuffers.add(audio);
     return audio;
   }
 }

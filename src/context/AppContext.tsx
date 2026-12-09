@@ -50,6 +50,8 @@ export interface DrumSample {
   // WAV metadata from header parsing
   originalBitDepth?: number;
   originalSampleRate?: number;
+  decodedSampleRate?: number;
+  resampled?: boolean;
   originalChannels?: number;
   fileSize?: number;
   duration?: number;
@@ -97,6 +99,8 @@ export interface MultisampleFile {
   // WAV metadata from header parsing
   originalBitDepth?: number;
   originalSampleRate?: number;
+  decodedSampleRate?: number;
+  resampled?: boolean;
   originalChannels?: number;
   fileSize?: number;
   duration?: number;
@@ -1005,7 +1009,10 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         inPoint: finalInPoint,
         outPoint: finalOutPoint,
         originalBitDepth: action.payload.metadata.bitDepth,
-        originalSampleRate: action.payload.metadata.sampleRate,
+        originalSampleRate:
+          action.payload.metadata.sourceSampleRate ?? action.payload.metadata.sampleRate,
+        decodedSampleRate: action.payload.audioBuffer?.sampleRate,
+        resampled: action.payload.metadata.resampled,
         originalChannels: action.payload.metadata.channels,
         fileSize: action.payload.file.size,
         duration: action.payload.audioBuffer.duration,
@@ -1105,7 +1112,10 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         inPoint: finalInPoint,
         outPoint: finalOutPoint,
         originalBitDepth: action.payload.metadata.bitDepth,
-        originalSampleRate: action.payload.metadata.sampleRate,
+        originalSampleRate:
+          action.payload.metadata.sourceSampleRate ?? action.payload.metadata.sampleRate,
+        decodedSampleRate: action.payload.audioBuffer?.sampleRate,
+        resampled: action.payload.metadata.resampled,
         originalChannels: action.payload.metadata.channels,
         fileSize: action.payload.file.size,
         duration: action.payload.audioBuffer.duration,
@@ -1517,7 +1527,9 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
             inPoint: finalInPoint,
             outPoint: finalOutPoint,
             originalBitDepth: sample.metadata.bitDepth,
-            originalSampleRate: sample.metadata.sampleRate,
+            originalSampleRate: sample.metadata.sourceSampleRate ?? sample.metadata.sampleRate,
+            decodedSampleRate: sample.audioBuffer?.sampleRate,
+            resampled: sample.metadata.resampled,
             originalChannels: sample.metadata.channels,
             fileSize: sample.file.size,
             duration: sample.audioBuffer.duration,
@@ -1535,7 +1547,9 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
             inPoint: finalInPoint,
             outPoint: finalOutPoint,
             originalBitDepth: sample.metadata.bitDepth,
-            originalSampleRate: sample.metadata.sampleRate,
+            originalSampleRate: sample.metadata.sourceSampleRate ?? sample.metadata.sampleRate,
+            decodedSampleRate: sample.audioBuffer?.sampleRate,
+            resampled: sample.metadata.resampled,
             originalChannels: sample.metadata.channels,
             fileSize: sample.file.size,
             duration: sample.audioBuffer.duration,
@@ -1640,7 +1654,10 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         loopEnd: finalLoopEnd,
         // Store metadata
         originalBitDepth: action.payload.metadata.bitDepth,
-        originalSampleRate: action.payload.metadata.sampleRate,
+        originalSampleRate:
+          action.payload.metadata.sourceSampleRate ?? action.payload.metadata.sampleRate,
+        decodedSampleRate: action.payload.audioBuffer?.sampleRate,
+        resampled: action.payload.metadata.resampled,
         originalChannels: action.payload.metadata.channels,
         fileSize: action.payload.metadata.fileSize,
         duration: action.payload.metadata.duration, // Use calculated duration from metadata
@@ -1970,6 +1987,8 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
             hasBeenEdited: restoredSample.hasBeenEdited,
             originalBitDepth: restoredSample.originalBitDepth,
             originalSampleRate: restoredSample.originalSampleRate,
+            decodedSampleRate: restoredSample.decodedSampleRate,
+            resampled: restoredSample.resampled,
             originalChannels: restoredSample.originalChannels,
             fileSize: restoredSample.fileSize,
             duration: restoredSample.duration,

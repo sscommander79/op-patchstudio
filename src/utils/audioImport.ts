@@ -1,3 +1,4 @@
+import { nativeRateFailure } from './nativeAudioDecoder';
 import { occupiedRootIndices, assertMultisampleOccupants } from './multisampleZones';
 import { normalizeSection, type SampleSection } from './sampleSection';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
@@ -59,6 +60,7 @@ export interface ImportPreparationProgress {
   capacityExcess: number;
 }
 export interface ImportPreparationOptions {
+  allowResampled?: boolean;
   maxDecodedBytes?: number;
   existingDecodedBytes?: number;
   preflight?: typeof preflightAudioImport;
@@ -73,6 +75,7 @@ export async function prepareAudioImportFiles(
   decode = readAudioMetadata,
   options: ImportPreparationOptions = {},
 ) {
+  const resampleOffers: IntakeFileRecord[] = [];
   const assets: PreparedImportAsset[] = [],
     rejected: Array<{ id: string; path: string; reason: string }> = [],
     excess: Array<{ id: string; path: string; reason: string }> = [];
@@ -115,7 +118,7 @@ export async function prepareAudioImportFiles(
         await inspect(record.file, maximum - decodedBytes, context.sampleRate, signal);
         check();
       }
-      const metadata = await decode(record.file, mapping);
+      const metadata = await decode(record.file, mapping, options.allowResampled);
       check();
       if (!metadata.audioBuffer || metadata.audioBuffer.length < 1)
         throw new Error('decoder returned no audio frames');
@@ -138,6 +141,7 @@ export async function prepareAudioImportFiles(
       }
     } catch (error) {
       check();
+      if (nativeRateFailure(error)) resampleOffers.push(record);
       const reason = error instanceof Error ? error.message : 'Audio decode failed';
       if (/decoded-audio project limit/.test(reason)) {
         budgetExhausted = true;
@@ -151,7 +155,7 @@ export async function prepareAudioImportFiles(
   check();
   if (finished !== records.length)
     throw new Error('Audio preparation stopped before every file was classified');
-  return { instrument, expectedProjectGeneration, assets, rejected, excess };
+  return { instrument, expectedProjectGeneration, assets, rejected, excess, resampleOffers };
 }
 const categorySlots = {
   kick: [0, 1],
@@ -254,6 +258,8 @@ function drumSample(
     outPoint: audioBuffer.duration,
     originalBitDepth: metadata.bitDepth,
     originalSampleRate: metadata.sourceSampleRate,
+    decodedSampleRate: audioBuffer.sampleRate,
+    resampled: metadata.resampled,
     originalChannels: metadata.sourceChannels,
     fileSize: file.size,
     duration: audioBuffer.duration,
@@ -288,6 +294,8 @@ function multisample(
     loopEnd: metadata.hasLoopData ? metadata.loopEnd : audioBuffer.duration * 0.8,
     originalBitDepth: metadata.bitDepth,
     originalSampleRate: metadata.sourceSampleRate,
+    decodedSampleRate: audioBuffer.sampleRate,
+    resampled: metadata.resampled,
     originalChannels: metadata.sourceChannels,
     fileSize: file.size,
     duration: audioBuffer.duration,

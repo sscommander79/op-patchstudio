@@ -174,7 +174,7 @@ it('requires an explicit fallback export rate and exports frames, duration and p
   const preflight = buildDeviceExportPreflight(state, 'drum');
   expect(preflight.errors).toEqual([]);
   expect(preflight.warnings.join(' ')).toMatch(/Resampled import/);
-  const zip = await JSZip.loadAsync(await generateDrumPatch(state, 'Fallback'));
+  const zip = await JSZip.loadAsync(await generateDrumPatch(state, 'Fallback', 48000));
   const bytes = await Object.values(zip.files)
       .find((f) => f.name.endsWith('.wav'))!
       .async('arraybuffer'),

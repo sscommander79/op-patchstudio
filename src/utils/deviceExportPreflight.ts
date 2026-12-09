@@ -1,3 +1,4 @@
+import { isResampledSource, resampledImportNotice } from './sampleRateStatus';
 import { exportableMultisampleZones, zoneConflictMessages } from './multisampleZones';
 import { midiNoteToString } from './audio';
 import { isFloatSource } from './floatSource';
@@ -46,7 +47,7 @@ function effectiveFormat(
     originalBitDepth: sample.originalBitDepth,
     isFloat: isFloatSource(sample),
     audioFormat: settings.audioFormat,
-    targetSampleRate: targetRate,
+    targetSampleRate: targetRate || (isResampledSource(sample) ? sample.audioBuffer.sampleRate : 0),
     targetBitDepth: targetDepth,
     targetChannels: targetChannels === 1 ? 'mono' : 'keep',
     normalize: settings.normalize,
@@ -136,6 +137,14 @@ export function buildDeviceExportPreflight(
       errors.push(`${sample.name || 'Unnamed sample'} has missing or invalid audio data.`);
   for (const sample of included) {
     if (!validSample(sample)) continue;
+    const notice = resampledImportNotice(sample);
+    if (notice) {
+      warnings.push(`${sample.name || sample.file.name}: ${notice}`);
+      if (!settings.sampleRate)
+        errors.push(
+          `${sample.name || sample.file.name}: Choose an explicit sample rate before exporting a resampled import.`,
+        );
+    }
     const format = effectiveFormat(sample, state, instrument);
     const exportsFloat = settings.audioFormat === 'aiff' && settings.bitDepth === 32;
     if (isFloatSource(sample) && !exportsFloat) {

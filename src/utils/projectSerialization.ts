@@ -70,6 +70,8 @@ export function serializeProject(
         ...(sample.originalChannels === undefined ? {} : { channels: sample.originalChannels }),
         ...(sample.originalBitDepth === undefined ? {} : { bitDepth: sample.originalBitDepth }),
         isFloat: sample.isFloat,
+        decodedSampleRate: audio.sampleRate,
+        resampled: sample.resampled,
         duration: sample.duration ?? audio.duration,
       },
     });
@@ -212,6 +214,8 @@ export async function deserializeProject(
       audioBuffer: decoded.audioBuffer,
       isLoaded: true,
       originalSampleRate: decoded.metadata.sampleRate,
+      decodedSampleRate: decoded.audioBuffer.sampleRate,
+      resampled: decoded.metadata.resampled,
       originalChannels: decoded.metadata.channels,
       originalBitDepth: decoded.metadata.bitDepth,
       isFloat: decoded.metadata.isFloat,

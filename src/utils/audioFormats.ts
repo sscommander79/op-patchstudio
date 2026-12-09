@@ -4,7 +4,11 @@
 // Implementation based on public AIF/AIFF format documentation and general best practices.
 // No code was copied from proprietary or third-party sources.
 
-import { decodeAudioAtSourceRate, parseNativeAudioHeader } from './nativeAudioDecoder';
+import {
+  decodeAudioAtSourceRate,
+  parseNativeAudioHeader,
+  wasResampledImport,
+} from './nativeAudioDecoder';
 import { audioContextManager } from './audioContext';
 import { readWavMetadataFromArrayBuffer } from './audio';
 import { parseCommChunk, parseMarkChunk, parseInstChunk } from './aifParser';
@@ -32,6 +36,8 @@ export interface AudioMetadata {
   isFloat?: boolean; // Whether audio data is floating point (32-bit float, etc.)
   /** Verified source-container dimensions, when a dedicated parser provides them. */
   sourceSampleRate?: number;
+  decodedSampleRate?: number;
+  resampled?: boolean;
   sourceChannels?: number;
   rootNote?: number;
   loopPoints?: {
@@ -274,6 +280,8 @@ async function parseAifMetadata(
       channels: audioBuffer.numberOfChannels,
       duration: audioBuffer.duration,
       audioBuffer,
+      decodedSampleRate: audioBuffer.sampleRate,
+      resampled: wasResampledImport(audioBuffer),
       fileSize: bufferCopy.byteLength,
       midiNote,
       loopStart: loopStartSeconds,
@@ -383,6 +391,8 @@ export async function readAudioMetadataFromArrayBuffer(
           channels: wavMetadata.audioBuffer.numberOfChannels,
           duration: wavMetadata.audioBuffer.duration,
           audioBuffer: wavMetadata.audioBuffer,
+          decodedSampleRate: wavMetadata.audioBuffer.sampleRate,
+          resampled: wasResampledImport(wavMetadata.audioBuffer),
           fileSize: wavMetadata.fileSize,
           midiNote: wavMetadata.midiNote,
           loopStart: wavMetadata.loopStart,

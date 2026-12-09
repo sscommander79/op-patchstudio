@@ -44,6 +44,7 @@ export function exportBitDepth(
 export function planAudioConversion(options: {
   sourceBuffer: AudioBuffer;
   originalSampleRate?: number;
+  resampled?: boolean;
   originalBitDepth?: number;
   isFloat?: boolean;
   format?: string;
@@ -67,6 +68,13 @@ export function planAudioConversion(options: {
     cutAtLoopEnd = false,
     loopEndFrame,
   } = options;
+  const resampled =
+    options.resampled ||
+    Boolean(originalSampleRate && originalSampleRate !== sourceBuffer.sampleRate);
+  if (resampled && !targetSampleRate)
+    throw new Error(
+      'Resampled import requires an explicit sample rate for export. Re-import the source to restore native-rate audio.',
+    );
   const needsConversion =
     Boolean(targetSampleRate && sourceBuffer.sampleRate !== targetSampleRate) ||
     Boolean(targetBitDepth && targetBitDepth !== originalBitDepth) ||

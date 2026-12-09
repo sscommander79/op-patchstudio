@@ -327,6 +327,8 @@ export async function restoreLibrarySamples(
         ),
         originalBitDepth: sample.originalBitDepth ?? sample.metadata?.bitDepth,
         originalSampleRate: sample.originalSampleRate ?? sample.metadata?.sampleRate,
+        decodedSampleRate: audioBuffer.sampleRate,
+        resampled: sample.resampled,
         originalChannels: sample.originalChannels ?? sample.metadata?.channels,
         fileSize: sample.fileSize ?? sample.metadata?.fileSize ?? file.size,
         duration: sample.duration ?? audioBuffer.duration,
