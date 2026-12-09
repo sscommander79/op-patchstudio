@@ -1,7 +1,7 @@
 import { isFloatSource } from './floatSource';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import { normalizeSecondRanges } from './loopEditing';
-import { quantisePcm24 } from './pcmQuantisation';
+import { countPcm24Hazards } from './pcmQuantisation';
 import { planAudioConversion } from './exportPlanning';
 
 export interface DeviceExportPreflight {
@@ -134,7 +134,7 @@ export function buildDeviceExportPreflight(
       let sanitised = 0;
       let clipped = 0;
       for (let ch = 0; ch < sample.audioBuffer.numberOfChannels; ch++) {
-        const counts = quantisePcm24(sample.audioBuffer.getChannelData(ch));
+        const counts = countPcm24Hazards(sample.audioBuffer.getChannelData(ch));
         sanitised += counts.sanitisedSamples;
         clipped += counts.clippedSamples;
       }

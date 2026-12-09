@@ -2,7 +2,7 @@ import { exportBitDepth } from './exportPlanning';
 // WAV export utilities
 // Handles WAV file generation with SMPL chunk support for loop points and root notes
 
-import { quantisePcm24 } from './pcmQuantisation';
+import { quantisePcm24Sample, sanitisePcmSample } from './pcmQuantisation';
 import { normalizeFrameRange } from './loopEditing';
 import { convertAudioBufferChannels, resampleAudioBuffer } from './audioBufferConversion';
 
@@ -217,8 +217,7 @@ function writeAudioData16(uint8: Uint8Array, audioBuffer: AudioBuffer, offset: n
 
   for (let i = 0, index = 0; i < length; i++) {
     for (let ch = 0; ch < channels; ch++) {
-      let sample = buffers[ch][i];
-      sample = Math.min(1, Math.max(-1, sample));
+      const sample = sanitisePcmSample(buffers[ch][i]);
       int16[index++] = Math.round(sample * MAX_AMPLITUDE);
     }
   }
@@ -240,8 +239,7 @@ function writeAudioData8(uint8: Uint8Array, audioBuffer: AudioBuffer, offset: nu
   let byteIndex = offset;
   for (let i = 0; i < length; i++) {
     for (let ch = 0; ch < channels; ch++) {
-      let sample = buffers[ch][i];
-      sample = Math.min(1, Math.max(-1, sample));
+      const sample = sanitisePcmSample(buffers[ch][i]);
       const intSample = Math.round(sample * maxAmplitude);
 
       // Convert to unsigned 8-bit (0-255) for WAV format
@@ -268,8 +266,7 @@ function writeAudioData12(uint8: Uint8Array, audioBuffer: AudioBuffer, offset: n
 
   for (let i = 0, index = 0; i < length; i++) {
     for (let ch = 0; ch < channels; ch++) {
-      let sample = buffers[ch][i];
-      sample = Math.min(1, Math.max(-1, sample));
+      const sample = sanitisePcmSample(buffers[ch][i]);
       const intSample = Math.round(sample * maxAmplitude);
 
       // Store as 16-bit with 4 LSBs set to 0 (effectively 12-bit)
@@ -284,12 +281,12 @@ function writeAudioData12(uint8: Uint8Array, audioBuffer: AudioBuffer, offset: n
 function writeAudioData24(uint8: Uint8Array, audioBuffer: AudioBuffer, offset: number): void {
   const channels = Array.from(
     { length: audioBuffer.numberOfChannels },
-    (_, ch) => quantisePcm24(audioBuffer.getChannelData(ch)).values,
+    (_, ch) => audioBuffer.getChannelData(ch),
   );
   let byteIndex = offset;
   for (let i = 0; i < audioBuffer.length; i++) {
     for (const channel of channels) {
-      const value = channel[i];
+      const value = quantisePcm24Sample(channel[i]);
       uint8[byteIndex++] = value & 0xff;
       uint8[byteIndex++] = (value >> 8) & 0xff;
       uint8[byteIndex++] = (value >> 16) & 0xff;

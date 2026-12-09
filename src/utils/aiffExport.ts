@@ -2,7 +2,7 @@
 // Handles AIFF file generation with proper chunk structure for loop points, root notes, and 32-bit float support
 // Based on Apple AIFF-C specification and ConvertWithMoss compatibility
 
-import { quantisePcm24 } from './pcmQuantisation';
+import { quantisePcm24Sample, sanitisePcmSample } from './pcmQuantisation';
 import { normalizeFrameRange } from './loopEditing';
 import { convertAudioBufferChannels, resampleAudioBuffer } from './audioBufferConversion';
 
@@ -391,11 +391,6 @@ function writeAudioData(
     buffers.push(audioBuffer.getChannelData(ch));
   }
 
-  const pcm24 =
-    bitDepth === 24 && !compressionInfo.isFloat
-      ? buffers.map((channel) => quantisePcm24(channel).values)
-      : undefined;
-
   // Create DataView and byteIndex once for the entire function
   const dataView = new DataView(uint8.buffer, offset);
   let byteIndex = 0;
@@ -423,13 +418,12 @@ function writeAudioData(
 
     for (let i = 0; i < length; i++) {
       for (let ch = 0; ch < channels; ch++) {
-        let sample = buffers[ch][i];
-        sample = Math.min(1, Math.max(-1, sample));
+        const sample = sanitisePcmSample(buffers[ch][i]);
 
         if (bytesPerSample === 1) {
-          // 8-bit unsigned
-          const intSample = Math.round((sample + 1) * 127.5);
-          dataView.setUint8(byteIndex, intSample);
+          // AIFF PCM8 is signed, unlike WAV PCM8.
+          const intSample = Math.round(sample * 127);
+          dataView.setInt8(byteIndex, intSample);
           byteIndex += 1;
         } else if (bytesPerSample === 2) {
           // 16-bit signed, big-endian (or 12-bit stored as 16-bit)
@@ -445,7 +439,7 @@ function writeAudioData(
           byteIndex += 2;
         } else if (bytesPerSample === 3) {
           // 24-bit signed, big-endian
-          const intSample = pcm24![ch][i];
+          const intSample = quantisePcm24Sample(sample);
           dataView.setUint8(byteIndex, (intSample >> 16) & 0xff);
           dataView.setUint8(byteIndex + 1, (intSample >> 8) & 0xff);
           dataView.setUint8(byteIndex + 2, intSample & 0xff);
