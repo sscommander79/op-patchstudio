@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useFileUpload } from '../../hooks/useFileUpload';
 import { AppContextProvider, useAppContext } from '../../context/AppContext';
 import { MultisampleRootChoiceProvider } from '../../components/multisample/MultisampleRootChoiceProvider';
@@ -72,5 +72,9 @@ it.each(['Import resampled', 'Cancel'])('fallback hook waits for %s', async (dec
   expect(screen.getByRole('status').textContent).toBe('0');
   fireEvent.click(screen.getByRole('button', { name: decision }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await Promise.resolve();
+  });
   expect(screen.getByRole('status').textContent).toBe(decision === 'Cancel' ? '0' : '1');
 });
