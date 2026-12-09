@@ -114,3 +114,14 @@ N1 still fixes, under the owner-approved product-regression decision:
 - OP-XY light table-control contrast in Chromium, which is an approved scope extension;
 - the WebKit (1) and Mobile Chrome (6) failures in the functional list;
 - the visual baselines, refreshed one by one from CI artifacts.
+
+## Lead decision: CI-only N1 blockers (2026-12-09)
+
+The first fork CI run on `f9f2ede` (Quality run 48208333006) exposed two problems that local runs hid.
+
+- **Hardcoded evidence paths** in three e2e specs, introduced at `cab49ea`, caused all 63 `quality-and-chromium` failures. `9bb7ab5` resolves them from the optional `OPSTUDIO_EVIDENCE_DIR`, defaulting to the ignored `test-results/evidence/`.
+- **Four historical configs** in `docs/verification/task-9-final-evidence/build-{a,b,c,d}.config.mjs` import `vite.config.ts` from an absolute path on a developer machine. Disposition: **owner follow-up, not an N1 blocker.**
+  - Nothing runs them: no script or workflow references them, and their target folder no longer exists.
+  - They predate the landing (`dc1e1f3`) and are archived evidence.
+  - Recommended follow-up: delete them, or make the import relative, in a docs-cleanup pass before the PR is opened for merge.
+- **WebKit/Mobile Safari, Linux CI only:** at 390px, `multisample-table-audit` never receives a file-chooser event after "Replace sample". It fails consistently in every CI run since at least `4047e27`, passes at 1440px and passes in local macOS WebKit. It is a functional-list case, so it is push-gated. Diagnosis is routed to X-ASTRA-DIAG (attempt `opps-landing-N1-11`) before any fix.
