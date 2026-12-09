@@ -836,6 +836,9 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 
 /* Keep the long keyboard above the work; contextual help sits beside it. */
 .studio-editor-stage.studio-editor-stage--multisample { grid-template-columns: minmax(0, 1fr) minmax(280px, 350px); align-items: start; }
+/* Percentage minimums feed back into auto grid rows in WebKit when focus invalidates layout.
+   Stretch the columns to their row without sizing the row from its own percentage height. */
+.studio-editor-stage--multisample > .studio-performance-column, .studio-editor-stage--multisample > .studio-editor-column { min-height: 0; align-self: stretch; }
 .studio-editor-stage--multisample > .studio-performance-column { grid-column: 1 / -1; }
 .studio-editor-stage--multisample > .studio-multisample-guide { margin: 0; border: 0; padding: 1.2rem; min-height: 100%; background: var(--studio-system-panel); }
 .studio-multisample-guide h3 { font-size: 1.25rem; line-height: 1.25; }

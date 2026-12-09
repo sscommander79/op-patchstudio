@@ -1,5 +1,6 @@
 import { test, expect } from './control-audit-test';
 import { gotoWorkspace } from './workspace-actions';
+import { applyAudioImport } from './import-helpers';
 
 test('focused drum controls persist modes trim and slider gestures with Undo', async ({ page }) => {
   await gotoWorkspace(page, 'drum');
@@ -118,4 +119,82 @@ test('focused drum clear cancellation preserves sound and confirmation is undoab
     .click();
   await expect(title).toHaveText(original || '');
   await expect(editor.getByText('KD1 · key 01', { exact: true })).toBeVisible();
+});
+
+test('multisample focus changes keep Replace sample stationary at 390px', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 1000 });
+  await gotoWorkspace(page, 'multisample');
+  const frames = 4800;
+  const buffer = Buffer.alloc(44 + frames * 2);
+  buffer.write('RIFF');
+  buffer.writeUInt32LE(buffer.length - 8, 4);
+  buffer.write('WAVEfmt ', 8);
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20);
+  buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(48000, 24);
+  buffer.writeUInt32LE(96000, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write('data', 36);
+  buffer.writeUInt32LE(frames * 2, 40);
+  for (let i = 0; i < frames; i++)
+    buffer.writeInt16LE(Math.round(10000 * Math.sin(i / 20)), 44 + i * 2);
+  await page.getByLabel('choose multisample audio files').setInputFiles({
+    name: 'audit-C4.wav',
+    mimeType: 'audio/wav',
+    buffer,
+  });
+  await applyAudioImport(page);
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  const root = page.getByPlaceholder('C4 or 60').first();
+  const original = await root.inputValue();
+  for (const value of ['64', '0', 'Bb4']) {
+    await root.fill(value);
+    await root.press('Enter');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(root).toHaveValue(original);
+  }
+  await root.fill('invalid');
+  await root.blur();
+  await expect(root).toHaveValue(original);
+  const focus = page.getByRole('button', { name: 'Focus', exact: true });
+  await focus.click();
+  const replace = page.getByRole('button', { name: 'Replace sample', exact: true });
+  await expect(replace).toBeVisible();
+  await focus.evaluate((button) => button.focus());
+  await expect(focus).toBeFocused();
+  await replace.scrollIntoViewIfNeeded();
+  // Capture each rendered focus state: immediate rectangle reads can precede WebKit's grid relayout.
+  await testInfo.attach('focused-view-switch', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  });
+  const measure = async () => ({
+    replace: await replace.boundingBox(),
+    columns: await page.locator('.studio-editor-stage--multisample > div').evaluateAll((columns) =>
+      columns.map((column) => ({
+        className: column.className,
+        height: column.getBoundingClientRect().height,
+      })),
+    ),
+    scrollY: await page.evaluate(() => scrollY),
+  });
+  const before = await measure();
+  await replace.evaluate((button) => button.focus());
+  await expect(replace).toBeFocused();
+  await testInfo.attach('focused-replace', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  });
+  const after = await measure();
+  await testInfo.attach('focus-layout', {
+    body: JSON.stringify({ before, after }, null, 2),
+    contentType: 'application/json',
+  });
+  expect(before.replace).not.toBeNull();
+  expect(after.replace).not.toBeNull();
+  expect(Math.abs(after.replace!.y - before.replace!.y)).toBeLessThanOrEqual(0.5);
 });
