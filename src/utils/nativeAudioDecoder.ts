@@ -95,10 +95,11 @@ export function parseNativeAudioHeader(bytes: ArrayBuffer): NativeAudioHeader {
     !Number.isInteger(frames) ||
     frames < 1 ||
     !Number.isFinite(sampleRate) ||
-    sampleRate <= 0 ||
-    frames * channels * 4 + 24 > 128 * 1024 * 1024
+    sampleRate <= 0
   )
-    throw new Error('Invalid or oversized source audio dimensions');
+    throw new Error('Invalid source audio dimensions');
+  if (frames * channels * 4 + 24 > 128 * 1024 * 1024)
+    throw new Error('128 MiB decoded-audio project limit reached');
   if (encoding !== 'browser' && frames * channels * Math.ceil(bitDepth / 8) > soundSize)
     throw new Error('Source PCM extent is shorter than declared dimensions');
   return header;
