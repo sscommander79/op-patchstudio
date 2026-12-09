@@ -1,4 +1,4 @@
-import { occupiedRootIndices, validateMultisampleZones } from './multisampleZones';
+import { occupiedRootIndices } from './multisampleZones';
 import { normalizeSection, type SampleSection } from './sampleSection';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import { readAudioMetadata, type AudioMetadata } from './audioFormats';
@@ -423,7 +423,6 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
   }
   if (prepared.instrument === 'multisample')
     multis = associateImportedCrossfades(multis, state.importedMultisamplePreset).files;
-  validateMultisampleZones(multis);
   validateProjectArchiveMetadata({ ...state, drumSamples: drums, multisampleFiles: multis });
   return {
     drumSamples: drums,

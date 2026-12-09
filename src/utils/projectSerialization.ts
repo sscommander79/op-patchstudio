@@ -1,4 +1,3 @@
-import { validateMultisampleZones } from './multisampleZones';
 import { restoreFloatSource } from './floatSource';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import type { SessionData, SampleData } from './indexedDB';
@@ -275,6 +274,5 @@ export async function deserializeProject(
       };
     }),
   );
-  validateMultisampleZones(multisampleFiles);
   return { ...restoreProjectSettings(session), drumSamples, multisampleFiles };
 }

@@ -1,4 +1,3 @@
-import { validateMultisampleZones } from './multisampleZones';
 import type { AppAction, AppState } from '../context/AppContext';
 
 export const HISTORY_ENTRY_LIMIT = 100;
@@ -110,7 +109,6 @@ function bound(h: ProjectHistory): ProjectHistory {
   return { ...h, past, future, group, limited };
 }
 function applySnapshot(state: AppState, snapshot: EditableProjectSnapshot): AppState {
-  validateMultisampleZones(snapshot.multisampleFiles);
   return {
     ...state,
     ...snapshot,

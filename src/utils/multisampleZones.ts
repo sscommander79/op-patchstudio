@@ -1,3 +1,8 @@
+/** Enforcement points: table/focus flags and keyboard warnings derive this report on read;
+ * device preflight and the generator block conflicts. Explicit mutation choices validate
+ * before committing; load actions derive a non-destructive notification. Undo/redo and
+ * deserializers preserve source state, leaving those same read-time gates authoritative.
+ */
 /** The sole root/range policy. Missing `included` means included, including legacy data. */
 export interface MultisampleZone {
   rootNote: number;

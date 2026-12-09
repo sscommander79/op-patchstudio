@@ -1,4 +1,3 @@
-import { validateMultisampleZones } from './multisampleZones';
 import { restoreFloatSource } from './floatSource';
 import { indexedDB } from './indexedDB';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
@@ -348,7 +347,6 @@ export async function restoreLibrarySamples(
       };
     }),
   );
-  if (mode === 'multisample') validateMultisampleZones(restored as MultisampleFile[]);
   return restored as Array<(DrumSample & { originalIndex: number }) | MultisampleFile>;
 }
 

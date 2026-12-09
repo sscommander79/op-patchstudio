@@ -328,7 +328,6 @@ export function finalizeRecordingApplication(
     ...multis,
     ...applying.map((asset) => toMultisample(asset, state.midiNoteMapping)),
   ].sort((a, b) => b.rootNote - a.rootNote);
-  validateMultisampleZones(multis);
   planProjectAudioCapacity([...state.drumSamples, ...multis], []);
   return {
     drumSamples: state.drumSamples,

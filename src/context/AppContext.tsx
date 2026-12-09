@@ -1,6 +1,6 @@
 import {
   assignMultisampleZone,
-  validateMultisampleZones,
+  zoneConflictMessages,
   type RootResolution,
 } from '../utils/multisampleZones';
 import { createContext, useContext, useReducer, useCallback } from 'react';
@@ -526,10 +526,7 @@ const initialState: AppState = {
 
 // Enhanced reducer function
 function appReducer(state: AppState, action: AppAction): AppState {
-  const next = reduceAppState(state, action);
-  // Report only: legacy/unresolved conflicts stay intact. UI and export derive this same report.
-  validateMultisampleZones(next.multisampleFiles);
-  return next;
+  return reduceAppState(state, action);
 }
 function reduceAppState(state: AppState, action: AppAction): AppState {
   switch (action.type) {
@@ -1898,6 +1895,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
             pendingPresetImport: undefined,
             projectGeneration: restored.projectGeneration,
             currentTab: 'multisample',
+            notifications: restored.notifications,
             multisampleSettings: restored.multisampleSettings,
             multisampleFiles: restored.multisampleFiles,
             selectedMultisample: restored.selectedMultisample,
@@ -1967,6 +1965,19 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         sessionInfo: null,
       };
 
+      const conflicts = zoneConflictMessages(newState.multisampleFiles, (root) =>
+        midiNoteToString(root, newState.midiNoteMapping),
+      );
+      if (conflicts.length)
+        newState.notifications = [
+          ...state.notifications,
+          {
+            id: `loaded-root-conflicts-${newState.projectGeneration}`,
+            type: 'warning',
+            title: 'Loaded project has root-note conflicts',
+            message: `${conflicts.join(' ')} Export is blocked until these are resolved. Your loaded zones and audio have been kept.`,
+          },
+        ];
       return newState;
     }
 
