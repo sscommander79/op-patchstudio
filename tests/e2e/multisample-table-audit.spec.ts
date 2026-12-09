@@ -343,8 +343,9 @@ test('table edit collision cancels back to its root and re-inclusion asks before
   await expect(dialog).toBeHidden();
   const include = page.getByRole('checkbox', { name: 'Include this zone in device export' });
   await expect(include).not.toBeChecked();
-  await include.check();
+  await include.click();
   await expect(dialog).toBeVisible();
+  await expect(include).not.toBeChecked();
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(include).not.toBeChecked();
 });
