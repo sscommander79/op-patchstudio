@@ -35,6 +35,7 @@ type ReviewRow = {
   suggestedNote?: number;
   targetNote?: number;
   expected?: ExpectedAssetIdentity;
+  expectedOccupants?: ExpectedAssetIdentity[];
   replacementTarget?: ExpectedAssetIdentity;
 };
 type Review = {
@@ -277,7 +278,12 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
             const known = Number.isInteger(suggested) && suggested >= 0 && suggested <= 127;
             return {
               asset,
-              reason: '',
+              reason:
+                !known &&
+                (intent.multisampleRoot !== undefined ||
+                  (suggested !== undefined && suggested !== -1))
+                  ? 'Invalid root note. Edit the root to a whole MIDI value from 0 to 127.'
+                  : '',
               destination: 'unassigned',
               rootNote: known ? suggested : 60,
               suggestedNote: known ? suggested : undefined,
@@ -439,6 +445,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                   rootNote: row.rootNote,
                   decision: 'replace',
                   expected: row.expected,
+                  expectedOccupants: row.expectedOccupants,
                 }
               : { kind: 'multisample-root', rootNote: row.rootNote, decision: 'choose-free' };
         }
@@ -449,9 +456,13 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
       const roots = selections.map((item) =>
         item.destination.kind === 'multisample-root' ? item.destination.rootNote : -1,
       );
-      if (!validateMultisampleZones(roots.map((rootNote) => ({ rootNote }))).valid) {
+      const conflict = validateMultisampleZones(roots.map((rootNote) => ({ rootNote })))
+        .conflicts[0];
+      if (conflict) {
         setError(
-          'Two selected recordings use the same note. Choose different original notes, or leave one for review.',
+          conflict.reason === 'invalid-root'
+            ? 'Invalid root note. Edit the root to a whole MIDI value from 0 to 127.'
+            : 'Two selected recordings use the same note. Choose different original notes, or leave one for review.',
         );
         return;
       }
@@ -486,7 +497,15 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
         : current,
     );
   const confirmNote = (id: string, rootNote: number) => {
-    if (!review || !Number.isInteger(rootNote) || rootNote < 0 || rootNote > 127) return;
+    if (!review) return;
+    if (!Number.isInteger(rootNote) || rootNote < 0 || rootNote > 127) {
+      update(id, {
+        include: false,
+        noteConfirmed: false,
+        reason: 'Invalid root note. Edit the root to a whole MIDI value from 0 to 127.',
+      });
+      return;
+    }
     const inProject = occupiedRootIndices(stateRef.current.multisampleFiles, rootNote).length > 0;
     const occupied =
       inProject ||
@@ -775,13 +794,17 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                                         reason: '',
                                       });
                                     } else if (destination === 'replace') {
-                                      const current = stateRef.current.multisampleFiles.find(
-                                        (file) =>
-                                          file.included !== false && file.rootNote === row.rootNote,
-                                      );
+                                      const occupants = occupiedRootIndices(
+                                        stateRef.current.multisampleFiles,
+                                        row.rootNote,
+                                      ).map((index) => stateRef.current.multisampleFiles[index]);
+                                      const current = occupants[0];
                                       update(row.asset.id, {
                                         destination,
                                         include: true,
+                                        expectedOccupants: occupants.map(
+                                          ({ file, audioBuffer }) => ({ file, audioBuffer }),
+                                        ),
                                         expected: {
                                           file: current?.file ?? null,
                                           audioBuffer: current?.audioBuffer ?? null,
@@ -796,7 +819,12 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                                   }}
                                 >
                                   <option value="unassigned">Don't add yet</option>
-                                  <option value="nearest">Nearest free key</option>
+                                  <option
+                                    value="nearest"
+                                    disabled={state.multisampleFiles.length >= 24}
+                                  >
+                                    Nearest free key
+                                  </option>
                                   {!state.multisampleFiles.some(
                                     (file) =>
                                       file.included !== false && file.rootNote === row.rootNote,
@@ -805,7 +833,12 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                                     (file) =>
                                       file.included !== false && file.rootNote === row.rootNote,
                                   ) && (
-                                    <option value="replace">Replace recording at this note</option>
+                                    <option value="replace">
+                                      {occupiedRootIndices(state.multisampleFiles, row.rootNote)
+                                        .length === 1
+                                        ? 'Replace recording at this note'
+                                        : `Replace ${occupiedRootIndices(state.multisampleFiles, row.rootNote).length} recordings at this note`}
+                                    </option>
                                   )}
                                 </select>
                               )}

@@ -1,4 +1,8 @@
-import { occupiedRootIndices, validateMultisampleZones } from './multisampleZones';
+import {
+  occupiedRootIndices,
+  validateMultisampleZones,
+  assertMultisampleOccupants,
+} from './multisampleZones';
 import { normalizeSection, type SampleSection } from './sampleSection';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import { SLICE_LIMITS, planProjectAudioCapacity } from './audioSlicing';
@@ -25,6 +29,7 @@ export type RecordingTarget =
     }
   | {
       kind: 'multisample';
+      expectedOccupants?: ExpectedAssetIdentity[];
       rootNote?: number;
       decision?: 'replace' | 'choose-free';
       expected?: ExpectedAssetIdentity;
@@ -140,7 +145,7 @@ function validateDrafts(takes: readonly RecordingTakeDraft[]) {
     )
       throw new Error('A selected take has unsupported audio dimensions');
     if (!Number.isInteger(take.rootNote) || take.rootNote < 0 || take.rootNote > 127)
-      throw new Error('Root notes must be whole MIDI values from 0 to 127');
+      throw new Error('Invalid root note. Edit the root to a whole MIDI value from 0 to 127');
     owned += pcm + 2 * (24 + pcm);
   }
   if (owned > 256 * 1024 * 1024)
@@ -173,11 +178,19 @@ export async function prepareRecordingApplication(options: {
         (file) => file.included !== false && file.rootNote === target.rootNote,
       );
       assertIdentity(existing, target.expected, 'The multisample replacement target');
+      assertMultisampleOccupants(
+        options.state.multisampleFiles.filter(
+          (zone) => zone.included !== false && zone.rootNote === target.rootNote,
+        ),
+        target.expectedOccupants ?? (target.expected ? [target.expected] : undefined),
+      );
     }
     const duplicates = validateMultisampleZones(candidates).conflicts;
     if (duplicates.length)
       throw new Error(
-        `Root note ${duplicates[0].rootNote} is assigned to more than one selected take`,
+        duplicates[0].reason === 'invalid-root'
+          ? 'Invalid root note. Edit the root before adding this take.'
+          : `Root note ${duplicates[0].rootNote} is assigned to more than one selected take`,
       );
     for (const take of candidates) {
       const occupied = occupiedByNote.get(take.rootNote);
@@ -206,12 +219,11 @@ export async function prepareRecordingApplication(options: {
     options.target.decision === 'replace'
   ) {
     const replacementRoot = options.target.rootNote;
-    const replacementIndex = options.state.multisampleFiles.findIndex(
-      (file) => file.rootNote === replacementRoot,
-    );
     existing = [
       ...options.state.drumSamples,
-      ...options.state.multisampleFiles.filter((_, index) => index !== replacementIndex),
+      ...options.state.multisampleFiles.filter(
+        (zone) => zone.included === false || zone.rootNote !== replacementRoot,
+      ),
     ];
   }
   planProjectAudioCapacity(existing, estimates);
@@ -306,13 +318,19 @@ export function finalizeRecordingApplication(
     const occupants = occupiedRootIndices(multis, target.rootNote ?? -1);
     const index = occupants[0] ?? -1;
     assertIdentity(multis[index], target.expected, 'The multisample replacement target');
+    assertMultisampleOccupants(
+      occupants.map((index) => multis[index]),
+      target.expectedOccupants ?? (target.expected ? [target.expected] : undefined),
+    );
     for (const occupied of [...occupants].reverse()) multis.splice(occupied, 1);
   }
   const checkedZones = [...multis];
-  const capacity = Math.max(target.decision === 'replace' ? 1 : 0, 24 - multis.length);
+  const capacity = Math.max(0, Math.max(24, state.multisampleFiles.length) - multis.length);
   const applying: PreparedRecordingAsset[] = [];
   const retained = [...prepared.retainedIds];
   for (const asset of prepared.assets) {
+    if (!validateMultisampleZones([{ rootNote: asset.rootNote }]).valid)
+      throw new Error('Invalid root note. Edit the root before adding this take.');
     if (occupiedRootIndices(checkedZones, asset.rootNote).length)
       throw new Error(
         `Root note ${asset.rootNote} became occupied while recordings were preparing.`,

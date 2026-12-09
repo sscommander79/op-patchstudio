@@ -1,5 +1,5 @@
 import { useMultisampleRootChoice } from './useMultisampleRootChoice';
-import { validateMultisampleZones } from '../../utils/multisampleZones';
+import { validateMultisampleZones, zoneConflictLabel } from '../../utils/multisampleZones';
 import {
   LOOPING_EXPLANATION,
   recordedNoteName,
@@ -46,7 +46,8 @@ export function MultisampleFocusWorkspace({
   const { state, dispatch } = useAppContext();
   const rootChoice = useMultisampleRootChoice();
   const conflicts = validateMultisampleZones(state.multisampleFiles).conflicts;
-  const conflicting = conflicts.some((conflict) => conflict.indices.includes(selectedIndex));
+  const selectedConflict = conflicts.find((conflict) => conflict.indices.includes(selectedIndex));
+  const conflicting = Boolean(selectedConflict);
   const { playWithADSR, releaseNote } = useAudioPlayer();
   const input = useRef<HTMLInputElement>(null);
   const playingNote = useRef<string | null>(null);
@@ -293,9 +294,9 @@ export function MultisampleFocusWorkspace({
           >
             {state.multisampleFiles.map((item, index) => (
               <option key={`${item.name}-${index}`} value={index}>
-                {conflicts.some((conflict) => conflict.indices.includes(index))
-                  ? '⚠ Root-note conflict · '
-                  : ''}
+                {conflicts
+                  .filter((conflict) => conflict.indices.includes(index))
+                  .map((conflict) => `⚠ ${zoneConflictLabel(conflict)} · `)}
                 {item.included === false ? 'Excluded · ' : ''}
                 {item.name} · assigned to {recordedNoteName(item.rootNote, state.midiNoteMapping)}
               </option>
@@ -322,8 +323,14 @@ export function MultisampleFocusWorkspace({
             <div className="studio-assignment-line">
               <p>Assigned to {recordedNoteName(sample.rootNote, state.midiNoteMapping)}</p>
               {conflicting && (
-                <p aria-label={`Root-note conflict for ${sample.name}`}>
-                  ⚠ Root-note conflict. Resolve before exporting.
+                <p
+                  role="img"
+                  aria-label={`${zoneConflictLabel(selectedConflict!)} for ${sample.name}`}
+                >
+                  ⚠ {zoneConflictLabel(selectedConflict!)}.{' '}
+                  {selectedConflict!.reason === 'invalid-root'
+                    ? 'Edit the root before exporting.'
+                    : 'Resolve before exporting.'}
                 </p>
               )}
               <label>

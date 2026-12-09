@@ -64,7 +64,13 @@ describe('reviewed multisample intake uses included-zone policy', () => {
         selections: [
           {
             id: 'new',
-            destination: { kind: 'multisample-root', rootNote: 60, decision: 'replace', expected },
+            destination: {
+              kind: 'multisample-root',
+              rootNote: 60,
+              decision: 'replace',
+              expected,
+              expectedOccupants: state.multisampleFiles.filter((zone) => zone.included !== false),
+            },
           },
         ],
       },

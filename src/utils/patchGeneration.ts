@@ -2,6 +2,7 @@ import { midiNoteToString } from './audio';
 import {
   validateMultisampleZones,
   multisampleExportRanges,
+  exportableMultisampleZones,
   zoneConflictMessages,
 } from './multisampleZones';
 // Patch generation utilities for OP-XY drum and multisample presets
@@ -193,11 +194,13 @@ function planMultisampleSamples(
       ).join(' '),
     );
   const ranges = multisampleExportRanges(state.multisampleFiles);
-  const samples = ranges
-    .map((range) => ({ ...state.multisampleFiles[range.index], originalIndex: range.index }))
-    .filter((sample): sample is IndexedMultisampleFile & { file: File; audioBuffer: AudioBuffer } =>
-      Boolean(sample.file && sample.audioBuffer),
-    );
+  const sources = new Map(
+    exportableMultisampleZones(state.multisampleFiles).map(({ zone, index }) => [index, zone]),
+  );
+  const samples = ranges.map((range) => ({
+    ...sources.get(range.index)!,
+    originalIndex: range.index,
+  }));
   const desiredNames = samples.map((sample) =>
     desiredOutputName(
       sample.file.name,

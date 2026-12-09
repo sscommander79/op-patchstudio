@@ -299,6 +299,9 @@ export function MultisampleTool({
             ? {
                 rootNote: current.rootNote,
                 expected: { audioBuffer: current.audioBuffer, file: current.file },
+                expectedOccupants: state.multisampleFiles
+                  .filter((zone) => zone.included !== false && zone.rootNote === current.rootNote)
+                  .map(({ file, audioBuffer }) => ({ file, audioBuffer })),
               }
             : {}),
         },

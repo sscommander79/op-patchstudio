@@ -1,5 +1,5 @@
 import { useMultisampleRootChoice } from './useMultisampleRootChoice';
-import { validateMultisampleZones } from '../../utils/multisampleZones';
+import { validateMultisampleZones, zoneConflictLabel } from '../../utils/multisampleZones';
 import React, { useState, useRef } from 'react';
 import { useAppContext, type MultisampleFile } from '../../context/AppContext';
 import { FileDetailsBadges } from '../common/FileDetailsBadges';
@@ -68,11 +68,12 @@ export function MultisampleSampleTable({
 }: MultisampleSampleTableProps) {
   const { state, dispatch } = useAppContext();
   const rootChoice = useMultisampleRootChoice();
-  const conflictIndices = new Set(
-    validateMultisampleZones(state.multisampleFiles).conflicts.flatMap(
-      (conflict) => conflict.indices,
-    ),
-  );
+  const conflicts = validateMultisampleZones(state.multisampleFiles).conflicts;
+  const conflictLabel = (index: number) =>
+    conflicts
+      .filter((conflict) => conflict.indices.includes(index))
+      .map(zoneConflictLabel)
+      .join(', ');
   const { playWithADSR, releaseNote } = useAudioPlayer();
   const [draggedItem, setDraggedItem] = useState<number | null>(null);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
@@ -534,10 +535,13 @@ export function MultisampleSampleTable({
                             }}
                           >
                             midi {sample.rootNote ?? 60}
-                            {conflictIndices.has(index) && (
-                              <span aria-label={`Root-note conflict for ${sample.name}`}>
+                            {Boolean(conflictLabel(index)) && (
+                              <span
+                                role="img"
+                                aria-label={`${conflictLabel(index)} for ${sample.name}`}
+                              >
                                 {' '}
-                                · ⚠ Root-note conflict
+                                · ⚠ {conflictLabel(index)}
                               </span>
                             )}
                             {sample.included === false && (
@@ -1012,10 +1016,13 @@ export function MultisampleSampleTable({
                         />
                         <div style={{ fontSize: '0.7rem', color: c.textSecondary }}>
                           midi {sample.rootNote ?? 60}
-                          {conflictIndices.has(index) && (
-                            <span aria-label={`Root-note conflict for ${sample.name}`}>
+                          {Boolean(conflictLabel(index)) && (
+                            <span
+                              role="img"
+                              aria-label={`${conflictLabel(index)} for ${sample.name}`}
+                            >
                               {' '}
-                              · ⚠ Root-note conflict
+                              · ⚠ {conflictLabel(index)}
                             </span>
                           )}
                           {sample.included === false && <span> · Excluded from device export</span>}

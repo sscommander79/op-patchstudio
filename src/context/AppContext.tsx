@@ -1,6 +1,7 @@
 import { MultisampleRootChoiceProvider } from '../components/multisample/MultisampleRootChoiceProvider';
 import {
   assignMultisampleZone,
+  validateMultisampleZones,
   zoneConflictMessages,
   type RootResolution,
 } from '../utils/multisampleZones';
@@ -1568,14 +1569,6 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         return state; // Return current state without changes
       }
 
-      // Check max limit of 24 samples
-      if (state.multisampleFiles.length >= 24 && action.payload.resolution !== 'replace') {
-        return {
-          ...state,
-          error: 'The 24-zone limit is reached. Choose replace or cancel; this file was not added.',
-        };
-      }
-
       // Auto-detect MIDI note from metadata or filename
       let detectedMidiNote = 60; // Default to middle C
       let detectedNote = 'C4'; // Default note name
@@ -1679,16 +1672,38 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         );
       }
 
+      const assigned = assignMultisampleZone(
+        state.multisampleFiles,
+        newMultisampleFile,
+        undefined,
+        action.payload.resolution,
+      );
+      if (assigned === state.multisampleFiles)
+        return {
+          ...state,
+          error: validateMultisampleZones([newMultisampleFile]).valid
+            ? 'No free MIDI key is available. Replace a zone or cancel.'
+            : 'Invalid root note. Edit the root to a whole MIDI value from 0 to 127.',
+        };
+      if (
+        assigned.length > Math.max(24, state.multisampleFiles.length) ||
+        (state.multisampleFiles.length >= 24 && assigned.length > state.multisampleFiles.length)
+      )
+        return {
+          ...state,
+          error:
+            action.payload.rootNoteOverride === undefined
+              ? 'The 24-zone limit is reached. Remove a zone before adding this file.'
+              : 'The 24-zone limit is reached. Choose replace at an occupied key or cancel; this file was not added.',
+        };
+      const last = assigned.length - 1;
+      assigned[last] = {
+        ...assigned[last],
+        note: midiNoteToString(assigned[last].rootNote, state.midiNoteMapping),
+      };
+      const assignedZone = assigned[last];
       const updatedFiles = associateImportedCrossfades(
-        assignMultisampleZone(
-          state.multisampleFiles,
-          newMultisampleFile,
-          undefined,
-          action.payload.resolution,
-        ).map((zone) => ({
-          ...zone,
-          note: midiNoteToString(zone.rootNote, state.midiNoteMapping),
-        })),
+        assigned,
         state.importedMultisamplePreset,
       ).files;
 
@@ -1698,6 +1713,10 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
       return {
         ...state,
         multisampleFiles: updatedFiles,
+        selectedMultisample: updatedFiles.findIndex(
+          (zone) =>
+            zone.file === assignedZone.file && zone.audioBuffer === assignedZone.audioBuffer,
+        ),
       };
     }
 
@@ -1705,7 +1724,19 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
       const filteredMultisampleFiles = state.multisampleFiles.filter(
         (_, index) => index !== action.payload,
       );
-      return { ...state, multisampleFiles: filteredMultisampleFiles };
+      const selected = state.selectedMultisample;
+      return {
+        ...state,
+        multisampleFiles: filteredMultisampleFiles,
+        selectedMultisample: !filteredMultisampleFiles.length
+          ? null
+          : selected == null
+            ? null
+            : Math.min(
+                Math.max(0, selected - (action.payload < selected ? 1 : 0)),
+                filteredMultisampleFiles.length - 1,
+              ),
+      };
     }
 
     case 'UPDATE_MULTISAMPLE_FILE': {
@@ -1724,15 +1755,25 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
           : state.multisampleFiles.map((zone, index) =>
               index === action.payload.index ? updated : zone,
             );
+      if (updatedMultisampleFiles === state.multisampleFiles)
+        return {
+          ...state,
+          error: validateMultisampleZones([updated]).valid
+            ? 'No free MIDI key is available. Replace a zone or cancel.'
+            : 'Invalid root note. Edit the root to a whole MIDI value from 0 to 127.',
+        };
+      let selectedMultisample = state.selectedMultisample;
       if ('rootNote' in action.payload.updates || action.payload.updates.included === true) {
         const last = updatedMultisampleFiles.length - 1;
         updatedMultisampleFiles[last] = {
           ...updatedMultisampleFiles[last],
           note: midiNoteToString(updatedMultisampleFiles[last].rootNote, state.midiNoteMapping),
         };
+        const assignedZone = updatedMultisampleFiles[last];
         updatedMultisampleFiles.sort((a, b) => b.rootNote - a.rootNote);
+        selectedMultisample = updatedMultisampleFiles.indexOf(assignedZone);
       }
-      return { ...state, multisampleFiles: updatedMultisampleFiles };
+      return { ...state, multisampleFiles: updatedMultisampleFiles, selectedMultisample };
     }
 
     case 'REORDER_MULTISAMPLE_FILES': {

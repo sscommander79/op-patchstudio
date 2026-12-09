@@ -150,7 +150,9 @@ export function RecordingModal({
       target.kind === 'drum' && target.padIndex !== undefined
         ? state.drumSamples[target.padIndex]?.isLoaded
         : target.kind === 'multisample' && target.rootNote !== undefined
-          ? state.multisampleFiles.some((file) => file.rootNote === target.rootNote)
+          ? state.multisampleFiles.some(
+              (file) => file.included !== false && file.rootNote === target.rootNote,
+            )
           : false,
     [state.drumSamples, state.multisampleFiles, target],
   );
@@ -1195,8 +1197,9 @@ export function RecordingModal({
                       : 'This note already has a sound'}
                   </legend>
                   <p>
-                    Replace applies only to the sound that is there now. If the project changes
-                    first, nothing is replaced.
+                    {target.kind === 'multisample'
+                      ? `Replace ${state.multisampleFiles.filter((zone) => zone.included !== false && zone.rootNote === target.rootNote).length} recordings at this note. Every occupying recording must still match this review.`
+                      : 'Replace applies only to the sound that is there now. If the project changes first, nothing is replaced.'}
                   </p>
                   <label>
                     <input

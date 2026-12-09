@@ -1,4 +1,4 @@
-import { occupiedRootIndices } from './multisampleZones';
+import { occupiedRootIndices, assertMultisampleOccupants } from './multisampleZones';
 import { normalizeSection, type SampleSection } from './sampleSection';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import { readAudioMetadata, type AudioMetadata } from './audioFormats';
@@ -32,6 +32,7 @@ export type ImportDestination =
   | { kind: 'drum-unassigned' }
   | {
       kind: 'multisample-root';
+      expectedOccupants?: ExpectedAssetIdentity[];
       rootNote: number;
       decision: 'choose-free' | 'replace';
       expected?: ExpectedAssetIdentity;
@@ -372,21 +373,23 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
         destination.rootNote < 0 ||
         destination.rootNote > 127
       )
-        throw new Error('Root note must be a whole MIDI value from 0 to 127');
+        throw new Error('Invalid root note. Edit the root to a whole MIDI value from 0 to 127');
       const trial = [...multis];
       const occupants = occupiedRootIndices(trial, destination.rootNote);
       const index = occupants[0] ?? -1;
       if (destination.decision === 'replace') {
         identity(trial[index], destination.expected, 'The multisample replacement target');
+        assertMultisampleOccupants(
+          occupants.map((index) => trial[index]),
+          destination.expectedOccupants ??
+            (destination.expected ? [destination.expected] : undefined),
+        );
         for (const occupied of [...occupants].reverse()) trial.splice(occupied, 1);
       } else if (index >= 0) {
         retainedIds.push(asset.id);
         continue;
       }
-      const capacity =
-        destination.decision === 'replace'
-          ? Math.max(1, 24 - multis.length)
-          : Math.max(0, 24 - multis.length);
+      const capacity = Math.max(0, Math.max(24, multis.length) - trial.length);
       if (capacity < 1) {
         retainedIds.push(asset.id);
         continue;

@@ -766,11 +766,6 @@ export function VirtualMidiKeyboard({
         octaveKeys.push(
           <div
             key={`white-${midiNote}`}
-            aria-description={
-              conflictNotes.includes(midiNote)
-                ? 'Root-note conflict; resolve before exporting'
-                : undefined
-            }
             className={`midi-key white-key ${rootNotes.includes(midiNote) ? 'studio-original-note' : ''}`}
             style={{
               position: 'relative',
@@ -804,7 +799,9 @@ export function VirtualMidiKeyboard({
             {...keyEventHandlers}
           >
             {conflictNotes.includes(midiNote) && (
-              <span aria-label={`Root-note conflict at MIDI ${midiNote}`}>⚠</span>
+              <span role="img" aria-label={`Root-note conflict at MIDI ${midiNote}`}>
+                ⚠
+              </span>
             )}
             {/* Octave marker for C notes - always visible, color changes */}
             {noteInOctave === 0 && (
@@ -861,11 +858,6 @@ export function VirtualMidiKeyboard({
         octaveKeys.push(
           <div
             key={`black-${midiNote}`}
-            aria-description={
-              conflictNotes.includes(midiNote)
-                ? 'Root-note conflict; resolve before exporting'
-                : undefined
-            }
             className={`midi-key black-key ${rootNotes.includes(midiNote) ? 'studio-original-note' : ''}`}
             style={{
               position: 'absolute',
@@ -894,7 +886,9 @@ export function VirtualMidiKeyboard({
             {...keyEventHandlers}
           >
             {conflictNotes.includes(midiNote) && (
-              <span aria-label={`Root-note conflict at MIDI ${midiNote}`}>⚠</span>
+              <span role="img" aria-label={`Root-note conflict at MIDI ${midiNote}`}>
+                ⚠
+              </span>
             )}
           </div>,
         );

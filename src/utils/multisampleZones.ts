@@ -73,9 +73,10 @@ export function zoneConflictMessages(
   zones: readonly MultisampleZone[],
   noteLabel: (root: number) => string = (root) => `MIDI ${root}`,
 ): string[] {
-  return validateMultisampleZones(zones).conflicts.map(
-    (conflict) =>
-      `${conflict.reason === 'duplicate-root' ? 'Root-note conflict' : 'Invalid root note'} at ${noteLabel(conflict.rootNote)} (MIDI ${conflict.rootNote}): ${conflict.names.join(', ')}. Change a root, exclude a zone, or remove it before exporting.`,
+  return validateMultisampleZones(zones).conflicts.map((conflict) =>
+    conflict.reason === 'invalid-root'
+      ? `Invalid root note for ${conflict.names.join(', ')}: ${String(conflict.rootNote)}. Edit the root to a whole MIDI value from 0 to 127 before exporting.`
+      : `Root-note conflict at ${noteLabel(conflict.rootNote)} (MIDI ${conflict.rootNote}): ${conflict.names.join(', ')}. Change a root, exclude a zone, or remove it before exporting.`,
   );
 }
 export type RootResolution = 'replace' | 'nearest' | 'cancel';
@@ -92,10 +93,10 @@ export function assignMultisampleZone<T extends MultisampleZone>(
   const conflict = validateMultisampleZones(trial).conflicts.find((item) =>
     item.indices.includes(trial.length - 1),
   );
+  if (conflict?.reason === 'invalid-root' && resolution) return zones as T[];
   if (conflict && resolution === 'nearest') {
     const rootNote = nearestFreeRoot(others, zone.rootNote);
-    if (rootNote === null)
-      throw new Error('No free MIDI key is available. Replace a zone or cancel.');
+    if (rootNote === null) return zones as T[];
     zone = { ...zone, rootNote };
   }
   const retained =
@@ -155,4 +156,27 @@ export function multisampleAuditionRanges(
       return true;
     }),
   );
+}
+
+export function zoneConflictLabel(conflict: ZoneConflict): string {
+  return conflict.reason === 'invalid-root' ? 'Invalid root note' : 'Root-note conflict';
+}
+/** Every occupant removed by reviewed replacement must still be the reviewed audio. */
+export function assertMultisampleOccupants<
+  T extends { file: File | null; audioBuffer: AudioBuffer | null },
+>(
+  occupants: readonly T[],
+  expected: readonly { file: File | null; audioBuffer: AudioBuffer | null }[] | undefined,
+) {
+  if (
+    !expected ||
+    expected.length !== occupants.length ||
+    occupants.some(
+      (zone, index) =>
+        zone.file !== expected[index].file || zone.audioBuffer !== expected[index].audioBuffer,
+    )
+  )
+    throw new Error(
+      'The multisample replacement target changed. Review every occupying recording again.',
+    );
 }
