@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import JSZip from 'jszip';
 import {
   buildLibraryBatchArchive,
@@ -6,6 +6,8 @@ import {
   renderSavedPreset,
 } from '../../utils/libraryBatchExport';
 import type { LibraryPreset } from '../../utils/libraryUtils';
+import * as libraryUtils from '../../utils/libraryUtils';
+import * as batchExports from '../../utils/libraryBatchExport';
 import { defaultDrumSettings, defaultMultisampleSettings } from '../../utils/defaultSettings';
 import { encodeStoredAudio } from '../../utils/storedAudio';
 import { percentToInternal } from '../../utils/valueConversions';
@@ -25,6 +27,8 @@ const rendered = async (name: string): Promise<Blob> => {
   zip.file('pad..take.wav', new Uint8Array([1, 2, 3]));
   return zip.generateAsync({ type: 'blob' });
 };
+
+afterEach(() => vi.restoreAllMocks());
 
 describe('library batch export', () => {
   it('allocates safe, case-insensitive unique preset folders', () => {
@@ -190,5 +194,78 @@ describe('library batch export', () => {
       const member = Object.values(zip.files).find((file) => file.name.endsWith('.wav'))!;
       expect(new DataView(await member.async('arraybuffer')).getUint16(34, true)).toBe(24);
     }
+  });
+});
+
+function savedFloat(id: string): LibraryPreset {
+  const audio = new AudioBuffer({ numberOfChannels: 1, length: 4, sampleRate: 44100 });
+  audio.copyToChannel(Float32Array.from([1, -1, 0.5, -0.5]), 0);
+  return {
+    ...preset(id, id),
+    data: {
+      drumSettings: { ...defaultDrumSettings, normalize: false, bitDepth: 0, sampleRate: 0 },
+      multisampleSettings: defaultMultisampleSettings,
+      multisampleFiles: [],
+      drumSamples: [
+        {
+          originalIndex: 0,
+          name: 'float.wav',
+          file: new File(['source'], 'float.wav'),
+          audioBlob: encodeStoredAudio(audio),
+          isFloat: true,
+          originalBitDepth: 32,
+          originalSampleRate: 44100,
+          originalChannels: 1,
+          isAssigned: true,
+          assignedKey: 0,
+          inPoint: 0,
+          outPoint: audio.duration,
+        },
+      ],
+    },
+  };
+}
+
+describe('bounded batch preparation', () => {
+  it('restores each preset again for rendering instead of retaining decoded preflight buffers', async () => {
+    const restore = vi.spyOn(libraryUtils, 'deserializeLibraryPreset');
+    const archive = await buildLibraryBatchArchive([savedFloat('A'), savedFloat('B')], {
+      onPreflight: async () => {
+        expect(restore.mock.calls.map(([p]) => p.id)).toEqual(['A', 'B']);
+      },
+    });
+    expect(restore.mock.calls.map(([p]) => p.id)).toEqual(['A', 'B', 'A', 'B']);
+    const zip = await JSZip.loadAsync(archive);
+    expect(zip.file('A.preset/patch.json')).not.toBeNull();
+    expect(zip.file('B.preset/patch.json')).not.toBeNull();
+  });
+  it('returns only lightweight preflight messages without retaining state or decoded samples', async () => {
+    const preflight = await batchExports.preflightSavedPreset(savedFloat('A'));
+    expect(Object.keys(preflight).sort()).toEqual(['errors', 'warnings']);
+    expect(preflight.errors).toEqual([]);
+    expect(preflight.warnings.join(' ')).toContain('24-bit PCM');
+  });
+  it('checks cancellation immediately after async restore before publishing warnings', async () => {
+    const controller = new AbortController();
+    const restore = libraryUtils.deserializeLibraryPreset;
+    vi.spyOn(libraryUtils, 'deserializeLibraryPreset').mockImplementationOnce(async (saved) => {
+      const result = await restore(saved);
+      controller.abort();
+      return result;
+    });
+    const onWarnings = vi.fn(),
+      onPreflight = vi.fn(),
+      onProgress = vi.fn();
+    await expect(
+      buildLibraryBatchArchive([savedFloat('A')], {
+        signal: controller.signal,
+        onWarnings,
+        onPreflight,
+        onProgress,
+      }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(onWarnings).not.toHaveBeenCalled();
+    expect(onPreflight).not.toHaveBeenCalled();
+    expect(onProgress).not.toHaveBeenCalled();
   });
 });

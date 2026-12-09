@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import JSZip from 'jszip';
 import { initialState, type AppState } from '../../context/AppContext';
 import { serializeProject, deserializeProject } from '../../utils/projectSerialization';
@@ -6,6 +6,11 @@ import { restoreLibrarySamples } from '../../utils/libraryUtils';
 import { encodeStoredAudio } from '../../utils/storedAudio';
 import { generateDrumPatch, generateMultisamplePatch } from '../../utils/patchGeneration';
 import { buildDeviceExportPreflight } from '../../utils/deviceExportPreflight';
+import { restoreFloatSource } from '../../utils/floatSource';
+import { audioBufferToWavWithMetadata } from '../../utils/audioFormats';
+import { convertAudioFormat, normalizeAudioBuffer, parseWavHeader } from '../../utils/audio';
+import { downmixStereoToMono, resampleAudioBuffer } from '../../utils/audioBufferConversion';
+import { audioContextManager } from '../../utils/audioContext';
 import { audioBufferToWav } from '../../utils/wavExport';
 import { audioBufferToAiff } from '../../utils/aiffExport';
 import { countPcm24Hazards, quantisePcm24, quantisePcm24Sample } from '../../utils/pcmQuantisation';
@@ -88,10 +93,15 @@ function chunk(bytes: ArrayBuffer, wanted: string, little: boolean) {
 }
 
 describe('reviewed source classification and output planning', () => {
-  it.each(['session/archive', 'library'] as const)(
-    'repairs legacy float classification in memory on %s restore',
-    async (route) => {
+  it.each(
+    ['session/archive', 'library'].flatMap((route) =>
+      [32, undefined, 64, 48].map((depth) => ({ route, depth })),
+    ),
+  )(
+    'repairs legacy float classification in memory on $route restore at depth $depth',
+    async ({ route, depth }) => {
       const state = fixture();
+      state.drumSamples[0].originalBitDepth = depth;
       const { session, samples } = serializeProject(state);
       const original = samples[0].metadata.isFloat;
       const restored =
@@ -348,4 +358,210 @@ describe('PCM sanitisation and allocation contract', () => {
       expect(integers[1] / 8388608).toBe(-1);
     },
   );
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe('round-2 source recovery and strict encoders', () => {
+  it('keeps missing integer sources non-float', async () => {
+    expect(await restoreFloatSource({ originalBitDepth: 32, isFloat: false, format: 'PCM' })).toBe(
+      false,
+    );
+  });
+  it('does not read bytes already classified float', async () => {
+    const bytes = fixture().drumSamples[0].file!;
+    const slice = vi.spyOn(bytes, 'slice');
+    const read = vi.spyOn(bytes, 'arrayBuffer');
+    expect(await restoreFloatSource({ originalBitDepth: 32, isFloat: true }, bytes)).toBe(true);
+    expect(slice).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+  });
+  it('uses only the bounded header slice for ordinary sources', async () => {
+    const bytes = new Blob([
+      await fixture().drumSamples[0].file!.arrayBuffer(),
+      new Uint8Array(100000),
+    ]);
+    const slice = vi.spyOn(bytes, 'slice');
+    const read = vi.spyOn(bytes, 'arrayBuffer');
+    expect(await restoreFloatSource({ originalBitDepth: 32 }, bytes)).toBe(true);
+    expect(slice).toHaveBeenCalledWith(0, 65536);
+    expect(read).not.toHaveBeenCalled();
+  });
+  it.each(['truncated fmt', 'fmt after data', 'fmt beyond window'])(
+    'restores loaded audio with %s',
+    async (kind) => {
+      const state = fixture();
+      const original = new Uint8Array(await state.drumSamples[0].file!.arrayBuffer());
+      let bytes: Uint8Array;
+      if (kind === 'truncated fmt') bytes = original.slice(0, 22);
+      else {
+        const padding = kind === 'fmt beyond window' ? 70000 : 16;
+        bytes = new Uint8Array(12 + 8 + padding + 24);
+        bytes.set(original.subarray(0, 12));
+        bytes.set(new TextEncoder().encode('data'), 12);
+        new DataView(bytes.buffer).setUint32(16, padding, true);
+        bytes.set(original.subarray(12, 36), 20 + padding);
+      }
+      state.drumSamples[0].file = new File([bytes as Uint8Array<ArrayBuffer>], 'legacy.wav');
+      const { session, samples } = serializeProject(state);
+      const loaded = await deserializeProject(
+        { ...session, multisampleFiles: [] },
+        async () => samples[0],
+      );
+      expect(loaded.drumSamples[0].audioBuffer!.length).toBe(4);
+      expect(loaded.drumSamples[0].isFloat).toBe(kind !== 'truncated fmt');
+      const library = await restoreLibrarySamples(
+        [
+          {
+            ...state.drumSamples[0],
+            originalIndex: 0,
+            audioBlob: encodeStoredAudio(state.drumSamples[0].audioBuffer!),
+          },
+        ],
+        'drum',
+      );
+      expect(library[0].audioBuffer!.length).toBe(4);
+      expect(library[0].isFloat).toBe(kind !== 'truncated fmt');
+    },
+  );
+  it('uses metadata fallback on malformed bytes', async () => {
+    const bytes = (await fixture().drumSamples[0].file!.arrayBuffer()).slice(0, 22);
+    expect(
+      await restoreFloatSource({ originalBitDepth: 64, format: 'fl64' }, new Blob([bytes])),
+    ).toBe(true);
+  });
+  it.each([20, 32, 64])('rejects WAV encoder depth %s instead of replacing it', async (depth) => {
+    await expect(audioBufferToWav(fixture().drumSamples[0].audioBuffer!, depth)).rejects.toThrow(
+      'Unsupported bit depth',
+    );
+  });
+  it.each([20, 64])('rejects integer AIFF depth %s', async (depth) => {
+    await expect(
+      audioBufferToAiff(fixture().drumSamples[0].audioBuffer!, { bitDepth: depth }),
+    ).rejects.toThrow('Unsupported bit depth');
+  });
+  it.each([20, 32, 64])('metadata WAV helper rejects unsupported depth %s', async (depth) => {
+    await expect(
+      audioBufferToWavWithMetadata(
+        fixture().drumSamples[0].audioBuffer!,
+        {} as Parameters<typeof audioBufferToWavWithMetadata>[1],
+        depth,
+      ),
+    ).rejects.toThrow('Unsupported bit depth');
+  });
+  it('does not advertise a 16-bit fallback for float audio of unknown depth', () => {
+    const state = fixture();
+    state.drumSamples[0].isFloat = true;
+    state.drumSamples[0].originalBitDepth = undefined;
+    const preflight = buildDeviceExportPreflight(state, 'drum');
+    expect(preflight.warnings.join(' ')).toContain('24-bit PCM');
+    expect(preflight.warnings.join(' ')).not.toContain('16-bit export fallback');
+  });
+  it.each([0, 16, 24, 32])('notes integer32 WAV depth reduction on request %s', (depth) => {
+    const state = fixture(false);
+    state.drumSettings.bitDepth = depth;
+    const preflight = buildDeviceExportPreflight(state, 'drum');
+    expect(preflight.warnings.join(' ')).toContain(
+      `32-bit integer audio is reduced to ${depth && depth < 24 ? depth : 24}-bit`,
+    );
+  });
+  it.each([0, 24, 33])(
+    'ignores invalid or uses valid extensible PCM effective depth %s',
+    async (valid) => {
+      const original = new Uint8Array(await fixture(false).drumSamples[0].file!.arrayBuffer());
+      const bytes = new Uint8Array(original.length + 24);
+      bytes.set(original.subarray(0, 36));
+      bytes.set(original.subarray(36), 60);
+      const view = new DataView(bytes.buffer);
+      view.setUint32(16, 40, true);
+      view.setUint16(20, 65534, true);
+      view.setUint16(36, 22, true);
+      view.setUint16(38, valid, true);
+      bytes.set([1, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113], 44);
+      expect(parseWavHeader(view)).toMatchObject({
+        format: 'PCM',
+        isFloat: false,
+        bitDepth: valid === 24 ? 24 : 32,
+      });
+    },
+  );
+  it.each([32, 64])(
+    'sanitises float AIFF%s while preserving finite over-range samples',
+    async (depth) => {
+      const buffer = fixture().drumSamples[0].audioBuffer!;
+      buffer.copyToChannel(Float32Array.from([Infinity, -Infinity, NaN, 1.5]), 0);
+      const bytes = await (
+        await audioBufferToAiff(buffer, { bitDepth: depth, isFloat: true })
+      ).arrayBuffer();
+      const p = chunk(bytes, 'SSND', false) + 8,
+        view = new DataView(bytes);
+      expect(
+        Array.from({ length: 4 }, (_, i) =>
+          depth === 32 ? view.getFloat32(p + i * 4) : view.getFloat64(p + i * 8),
+        ),
+      ).toEqual([0, 0, 0, 1.5]);
+    },
+  );
+});
+
+describe('sanitisation before signal processing', () => {
+  it('normalises Inf plus finite audio audibly without pre-clamping or mutating source', async () => {
+    const buffer = fixture().drumSamples[0].audioBuffer!;
+    buffer.copyToChannel(Float32Array.from([Infinity, 2, 1, -1]), 0);
+    const result = await normalizeAudioBuffer(buffer, 0);
+    expect(Array.from(result.getChannelData(0))).toEqual([0, 1, 0.5, -0.5]);
+    expect(Array.from(buffer.getChannelData(0))).toEqual([Infinity, 2, 1, -1]);
+  });
+  it.each([false, true])(
+    'passes clean unclamped data to resampling (hazard=%s)',
+    async (hazard) => {
+      const buffer = fixture().drumSamples[0].audioBuffer!;
+      buffer.copyToChannel(Float32Array.from([hazard ? NaN : 0, 2, 1, -1]), 0);
+      const source = { buffer: null as AudioBuffer | null, connect: vi.fn(), start: vi.fn() };
+      const gain = { gain: { value: 1 }, connect: vi.fn() };
+      vi.spyOn(audioContextManager, 'createOfflineContext').mockReturnValue({
+        createBufferSource: () => source,
+        createGain: () => gain,
+        destination: {},
+        startRendering: async () => {
+          expect(Array.from(source.buffer!.getChannelData(0))).toEqual([0, 2, 1, -1]);
+          expect(source.buffer === buffer).toBe(!hazard);
+          return source.buffer!;
+        },
+      } as unknown as OfflineAudioContext);
+      await convertAudioFormat(buffer, { sampleRate: 22050 });
+      expect(Number.isNaN(buffer.getChannelData(0)[0])).toBe(hazard);
+    },
+  );
+});
+
+it('zeroes non-finite samples before downmix without clamping finite over-range samples', () => {
+  const buffer = new AudioBuffer({ numberOfChannels: 2, length: 4, sampleRate: 44100 });
+  buffer.copyToChannel(Float32Array.from([NaN, Infinity, -Infinity, 2]), 0);
+  buffer.copyToChannel(Float32Array.from([1, 1, -1, 2]), 1);
+  expect(Array.from(downmixStereoToMono(buffer).getChannelData(0))).toEqual([0.5, 0.5, -0.5, 2]);
+  expect(Number.isNaN(buffer.getChannelData(0)[0])).toBe(true);
+});
+it('zeroes non-finite samples before direct encoder resampling without altering the original buffer', async () => {
+  const buffer = fixture().drumSamples[0].audioBuffer!;
+  buffer.copyToChannel(Float32Array.from([NaN, 2, 1, -1]), 0);
+  const source = { buffer: null as AudioBuffer | null, connect: vi.fn(), start: vi.fn() };
+  vi.stubGlobal(
+    'OfflineAudioContext',
+    class {
+      destination = {};
+      createBufferSource() {
+        return source;
+      }
+      async startRendering() {
+        expect(Array.from(source.buffer!.getChannelData(0))).toEqual([0, 2, 1, -1]);
+        return source.buffer!;
+      }
+    },
+  );
+  await resampleAudioBuffer(buffer, 22050);
+  expect(Number.isNaN(buffer.getChannelData(0)[0])).toBe(true);
 });

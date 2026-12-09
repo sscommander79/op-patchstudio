@@ -482,3 +482,58 @@ test('float32 Original export produces PCM24 and keeps its preflight warning on 
     await page.getByRole('button', { name: 'Back to keys', exact: true }).click();
   }
 });
+
+for (const processing of ['normalise Infinity', 'resample NaN'] as const) {
+  test(`decoded non-finite audio stays audible through real browser processing: ${processing}`, async ({
+    page,
+  }) => {
+    // Inject at the decoder boundary because browsers differ in whether the decoder
+    // preserves non-finite file samples. The exporter and OfflineAudioContext are real.
+    await page.addInitScript((mode) => {
+      const original = BaseAudioContext.prototype.decodeAudioData;
+      BaseAudioContext.prototype.decodeAudioData = async function (bytes: ArrayBuffer) {
+        const decoded = await original.call(this, bytes);
+        if (decoded.length === 4410) {
+          const samples = decoded.getChannelData(0);
+          for (let i = 0; i < samples.length; i++)
+            samples[i] = mode === 'normalise Infinity' ? (i < 2205 ? 2 : 1) : 0.5;
+          samples[64] = mode === 'normalise Infinity' ? Infinity : NaN;
+        }
+        return decoded;
+      };
+    }, processing);
+    await gotoWorkspace(page, 'drum');
+    await loadPad(page, 'KD1 drum key A', wavFixture('hazard.wav'));
+    const settings = await openAdvanced(page, /Audio output and processing/);
+    await settings.locator('#bit-depth').selectOption('24');
+    await settings
+      .locator('#sample-rate')
+      .selectOption(processing === 'resample NaN' ? '22050' : '44100');
+    if (processing === 'normalise Infinity')
+      await settings.locator('#normalize-toggle_label').click();
+    const { zip, patch } = await downloadPatch(page);
+    const wav = Buffer.from(await zip.file(patch.regions[0].sample)!.async('uint8array'));
+    expect(wav.readUInt16LE(34)).toBe(24);
+    expect(wav.readUInt32LE(24)).toBe(processing === 'resample NaN' ? 22050 : 44100);
+    let offset = 12;
+    while (wav.toString('ascii', offset, offset + 4) !== 'data') {
+      const size = wav.readUInt32LE(offset + 4);
+      offset += 8 + size + (size & 1);
+    }
+    const value = (frame: number) => wav.readIntLE(offset + 8 + frame * 3, 3) / 8388607;
+    if (processing === 'normalise Infinity') {
+      expect(value(64)).toBe(0);
+      expect(value(1024)).toBeCloseTo(1, 5);
+      expect(value(3300)).toBeCloseTo(0.5, 5);
+    } else {
+      // Every early window retains audio, including the resampler's first render
+      // quantum containing the NaN; a NaN burst cannot become silent PCM here.
+      for (let start = 0; start < 1024; start += 64) {
+        const window = Array.from({ length: 64 }, (_, i) => Math.abs(value(start + i)));
+        expect(Math.max(...window)).toBeGreaterThan(0.45);
+        expect(window.reduce((sum, v) => sum + v, 0) / 64).toBeGreaterThan(0.4);
+      }
+      expect(value(1500)).toBeCloseTo(0.5, 4);
+    }
+  });
+}

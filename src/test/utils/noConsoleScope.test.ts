@@ -13,6 +13,12 @@ describe('no-console policy', () => {
     const [result] = await eslint.lintText('console.log("unexpected");', { filePath });
     expect(result.messages.some((message) => message.ruleId === 'no-console')).toBe(true);
   });
+  it('rejects unrelated info logging in the storage stress test', async () => {
+    const [result] = await eslint.lintText('console.info("unexpected");', {
+      filePath: 'src/test/utils/libraryStorageHardening.test.ts',
+    });
+    expect(result.messages.some((message) => message.ruleId === 'no-console')).toBe(true);
+  });
   it('allows CLI output under scripts and warnings/errors elsewhere', async () => {
     for (const [filePath, code] of [
       ['scripts/example.mjs', 'console.log("CLI output");'],

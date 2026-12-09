@@ -40,7 +40,7 @@ function floatWav(): ArrayBuffer {
   return bytes;
 }
 
-async function imported() {
+async function imported(input = floatWav()) {
   // Adapter at the browser decoder boundary: decode the file's actual float32 bytes.
   vi.spyOn(audioContextManager, 'getAudioContext').mockResolvedValue({
     decodeAudioData: async (bytes: ArrayBuffer) => {
@@ -52,11 +52,14 @@ async function imported() {
       });
       for (let i = 0; i < buffer.length; i++)
         for (let ch = 0; ch < 2; ch++)
-          buffer.getChannelData(ch)[i] = view.getFloat32(44 + (i * 2 + ch) * 4, true);
+          buffer.getChannelData(ch)[i] = view.getFloat32(
+            (view.getUint32(16, true) === 40 ? 68 : 44) + (i * 2 + ch) * 4,
+            true,
+          );
       return buffer;
     },
   } as AudioContext);
-  const bytes = floatWav();
+  const bytes = input;
   return readAudioMetadataFromArrayBuffer(bytes, 'float.wav', bytes.byteLength);
 }
 
@@ -220,4 +223,58 @@ describe('float PCM conversion contract', () => {
       );
     },
   );
+});
+
+it('imports extensible float32 through the public metadata reader and exports warned PCM24', async () => {
+  const basic = new Uint8Array(floatWav());
+  const bytes = new ArrayBuffer(basic.length + 24),
+    raw = new Uint8Array(bytes),
+    view = new DataView(bytes);
+  raw.set(basic.subarray(0, 36));
+  raw.set(basic.subarray(36), 60);
+  view.setUint32(4, bytes.byteLength - 8, true);
+  view.setUint32(16, 40, true);
+  view.setUint16(20, 65534, true);
+  view.setUint16(36, 22, true);
+  view.setUint16(38, 32, true);
+  raw.set([3, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113], 44);
+  const metadata = await imported(bytes);
+  expect(metadata).toMatchObject({ isFloat: true, bitDepth: 32, sampleRate: 44100 });
+  const sample = {
+    ...initialState.drumSamples[0],
+    name: 'Extensible',
+    file: new File([bytes], 'ext.wav'),
+    audioBuffer: metadata.audioBuffer,
+    isLoaded: true,
+    isAssigned: true,
+    assignedKey: 0,
+    originalBitDepth: metadata.bitDepth,
+    originalSampleRate: metadata.sampleRate,
+    isFloat: metadata.isFloat,
+    inPoint: 0,
+    outPoint: metadata.duration,
+  };
+  const state = {
+    ...initialState,
+    drumSamples: [sample],
+    drumSettings: {
+      ...initialState.drumSettings,
+      presetName: 'Extensible',
+      bitDepth: 0,
+      sampleRate: 0,
+      channels: 0,
+      normalize: false,
+    },
+  } as AppState;
+  expect(buildDeviceExportPreflight(state, 'drum').warnings.join(' ')).toContain(
+    'float audio will be converted to 24-bit PCM',
+  );
+  const zip = await JSZip.loadAsync(await generateDrumPatch(state, 'Extensible'));
+  const member = Object.values(zip.files).find((file) => file.name.endsWith('.wav'))!;
+  const result = await member.async('arraybuffer');
+  expect(new DataView(result).getUint16(20, true)).toBe(1);
+  expect(new DataView(result).getUint16(34, true)).toBe(24);
+  expect(integerData(result).slice(0, 6)).toEqual([
+    8388607, 0, -8388608, 4194304, 8388607, -4194304,
+  ]);
 });

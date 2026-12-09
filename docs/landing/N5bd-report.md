@@ -1,5 +1,19 @@
 # N5(b)/(d) implementation report
 
+## Round-2 cold-review fixes — implementation in progress
+
+Assigned base `a3eef2d`; branch `harness/studio-landing`. Recovered the three interrupted test edits, retained and completed their cases. Source changes have not started at this checkpoint. Lead owns STATUS, final round-3 cold SPEC/STANDARDS review and acceptance.
+
+Test-first red evidence: `npm test -- src/test/utils/audio.test.ts src/test/utils/noConsoleScope.test.ts src/test/utils/sourceExportReview.test.ts src/test/utils/floatPcmExport.test.ts src/test/utils/libraryBatchExport.test.ts src/test/components/LibraryPage.test.tsx` — **32 failed, 159 passed**, six files, exit 1 (2026-12-09). Failures reproduce missing single warnings, retained batch restore state, canceled warning callbacks, unclassified legacy depths, malformed/late fmt, full Blob reads, permissive WAV32/AIFF64 integer encoding, contradictory warnings, missing int32 notes, extensible valid bits, non-finite float AIFF, normalization, downmix and resampling. The new lightweight-preflight API is absent at this red checkpoint. Two browser processing tests are also added for the final production matrix; these use a decoder-boundary adapter with the real browser OfflineAudioContext.
+
+Existing assertions are preserved except the expressly sanctioned move: `audio.test.ts` previously passed literal `32` directly to `audioBufferToWav`; it now plans `{isFloat: true, originalBitDepth: 32, targetBitDepth: 32}`, asserts planned depth `24`, and passes that depth to the strict encoder. All exact PCM bytes assertions remain. The existing legacy restore test is expanded from depth32 to undefined/32/48/64 on both routes, retaining its old assertions. The LibraryPage AppContext test double now preserves the real module exports so the real preflight can use initialState. Decoder test adapter accepts an optional extensible fixture and reads its actual data offset. No assertion was deleted or weakened.
+
+Owner decisions: signed AIFF PCM8 and corrected AIFC COMM length (22 + pstring) are **approved bug-fix extensions**. Deferred as instructed: cached hazard counts and counts restricted to exported ranges. Max/MSP RAG was called before DSP work and withheld its answer; no usable guidance was provided. This is application logic, not a library/API usage question, so find-docs is excluded. Vault Home/guide were read; no OP-PatchStudio page exists, and creating/updating vault navigation is outside this worker's allowed source/test/report scope.
+
+This checkpoint is deliberately red. Gate totals, all finding dispositions and final source identity will be added after implementation and verification.
+
+---
+
 ## Round-1 cold-review fixes — implementation handoff
 
 This section supersedes the implementation state, logging scope, final-source identity and gate totals in the historical report below. Assigned base `c56b3849f5bf5d00a55d52daacfe89200e38f9c0`; source frozen at `8fe30bd7a56fe30c4b371937d98e29a82f68f9cb`. Lead still owns cold SPEC/STANDARDS re-review and node acceptance. No push or integration performed.

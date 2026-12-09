@@ -18,6 +18,7 @@ import {
   generateFilename,
   applyZeroCrossingToMarkers,
 } from '../../utils/audio';
+import { planAudioConversion } from '../../utils/exportPlanning';
 import { audioBufferToWav } from '../../utils/wavExport';
 
 // Mock AudioParam with required properties
@@ -730,7 +731,17 @@ describe('audio utilities', () => {
         ...createMockAudioBuffer(values.length, 44100),
         getChannelData: () => values,
       };
-      const bytes = new DataView(await (await audioBufferToWav(mockBuffer, 32)).arrayBuffer());
+      const plan = planAudioConversion({
+        sourceBuffer: mockBuffer,
+        originalBitDepth: 32,
+        isFloat: true,
+        targetBitDepth: 32,
+        normalize: false,
+      });
+      expect(plan.bitDepth).toBe(24);
+      const bytes = new DataView(
+        await (await audioBufferToWav(mockBuffer, plan.bitDepth)).arrayBuffer(),
+      );
       expect(bytes.getUint16(20, true)).toBe(1);
       expect(bytes.getUint16(34, true)).toBe(24);
       const integers = Array.from(values, (_, index) => {

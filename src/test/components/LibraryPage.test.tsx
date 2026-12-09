@@ -62,7 +62,8 @@ vi.mock('../../utils/patchGeneration', () => ({
   downloadBlob: vi.fn(),
 }));
 
-vi.mock('../../context/AppContext', () => ({
+vi.mock('../../context/AppContext', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../context/AppContext')>()),
   useAppContext: () => ({
     state: {
       currentTab: 'library',
@@ -1059,6 +1060,117 @@ describe('LibraryPage', () => {
       }
     });
   });
+  it.each([false, true])(
+    'paints single float warnings before rendering and keeps them after download (hidden=%s)',
+    async (hidden) => {
+      const audio = new AudioBuffer({ numberOfChannels: 1, length: 4, sampleRate: 44100 });
+      audio.copyToChannel(Float32Array.from([1, -1, 1.5, 0]), 0);
+      const saved = {
+        ...mockPresets[0],
+        data: {
+          ...mockPresets[0].data,
+          drumSettings: { bitDepth: 0, sampleRate: 0, normalize: false },
+          drumSamples: [
+            {
+              originalIndex: 0,
+              name: 'float.wav',
+              file: new File(['source'], 'float.wav'),
+              audioBlob: encodeStoredAudio(audio),
+              isFloat: true,
+              originalBitDepth: 32,
+              originalSampleRate: 44100,
+              originalChannels: 1,
+              isAssigned: true,
+              assignedKey: 0,
+              inPoint: 0,
+              outPoint: audio.duration,
+            },
+          ],
+        },
+      };
+      mockIndexedDB.getPreset.mockResolvedValue(saved);
+      const frames: FrameRequestCallback[] = [];
+      vi.stubGlobal(
+        'requestAnimationFrame',
+        vi.fn((callback: FrameRequestCallback) => {
+          frames.push(callback);
+          return frames.length;
+        }),
+      );
+      let resolveRender!: (blob: Blob) => void;
+      mockGenerateDrumPatch.mockImplementationOnce(() => {
+        expect(screen.getByLabelText('Library export preflight')).toBeVisible();
+        expect(screen.getByLabelText('Library export preflight')).toHaveTextContent(
+          'float audio will be converted to 24-bit PCM',
+        );
+        return new Promise((resolve) => {
+          resolveRender = resolve;
+        });
+      });
+      render(<LibraryPage />);
+      await screen.findByText('Drum Kit 1');
+      fireEvent.click(screen.getByRole('button', { name: 'Download Drum Kit 1' }));
+      await waitFor(() =>
+        expect(screen.getByLabelText('Library export preflight')).toHaveTextContent('24-bit PCM'),
+      );
+      expect(mockGenerateDrumPatch).not.toHaveBeenCalled();
+      expect(mockDownloadBlob).not.toHaveBeenCalled();
+      if (!hidden) {
+        await act(async () => {
+          frames.shift()!(0);
+        });
+        expect(mockGenerateDrumPatch).not.toHaveBeenCalled();
+        await act(async () => {
+          frames.shift()!(16);
+        });
+      }
+      // The hidden-tab case never fires rAF; the bounded timer must release export.
+      await waitFor(() => expect(mockGenerateDrumPatch).toHaveBeenCalledOnce());
+      await act(async () => {
+        resolveRender(new Blob(['archive']));
+      });
+      await waitFor(() => expect(mockDownloadBlob).toHaveBeenCalledOnce());
+      expect(screen.getByLabelText('Library export preflight')).toBeVisible();
+      expect(screen.getByLabelText('Library export preflight')).toHaveTextContent('24-bit PCM');
+    },
+  );
+
+  it('ignores late warnings from a canceled export after another export starts', async () => {
+    const pending: Array<{
+      options: batchExports.BatchExportOptions;
+      resolve: (blob: Blob) => void;
+    }> = [];
+    vi.spyOn(batchExports, 'buildLibraryBatchArchive').mockImplementation(
+      (_presets, options) =>
+        new Promise((resolve) => {
+          pending.push({ options: options!, resolve });
+        }),
+    );
+    render(<LibraryPage />);
+    await screen.findByText('Drum Kit 1');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Drum Kit 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export selected' }));
+    await waitFor(() => expect(pending).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel export' }));
+    await act(async () => {
+      pending[0].resolve(new Blob());
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Export selected' }));
+    await waitFor(() => expect(pending).toHaveLength(2));
+    act(() => {
+      pending[1].options.onWarnings?.('New', ['current warning']);
+      pending[0].options.onWarnings?.('Old', ['stale warning']);
+    });
+    expect(screen.getByLabelText('Library export preflight')).toHaveTextContent('current warning');
+    expect(screen.getByLabelText('Library export preflight')).not.toHaveTextContent(
+      'stale warning',
+    );
+    await act(async () => {
+      pending[1].resolve(new Blob());
+    });
+    expect(mockDownloadBlob).toHaveBeenCalledOnce();
+  });
+
   it('Cancel export aborts the pending batch and never downloads its late result', async () => {
     let resolveArchive!: (value: Blob) => void;
     const build = vi.spyOn(batchExports, 'buildLibraryBatchArchive').mockImplementationOnce(
