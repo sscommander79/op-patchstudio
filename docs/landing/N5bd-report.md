@@ -1,5 +1,132 @@
 # N5(b)/(d) implementation report
 
+## Round-1 cold-review fixes — implementation handoff
+
+This section supersedes the implementation state, logging scope, final-source identity and gate totals in the historical report below. Assigned base `c56b3849f5bf5d00a55d52daacfe89200e38f9c0`; source frozen at `8fe30bd7a56fe30c4b371937d98e29a82f68f9cb`. Lead still owns cold SPEC/STANDARDS re-review and node acceptance. No push or integration performed.
+
+### Test-first commits and red → green evidence
+
+Commands use `npm test -- <paths>`. The deliberate red runs were observed before committing implementation. Commits explicitly set `core.hooksPath=/dev/null` so red commits remain possible; full repository checks were run separately, as recorded below. This corrects any inference from the earlier report's hook statement: that statement describes the initial build only.
+
+| Fix | Red commit | Green commit | Observed red → green |
+|---|---|---|---|
+| Extensible PCM/IEEE float GUIDs (#1) | `09d4464` | `fb8e0fb` | `floatPcmExport.test.ts`: 2 failed / 14 passed → 16 passed |
+| Legacy restore, single float classification, integer32 and planned WAV depth, AIFF file coverage (#2–6) | `0877049` | `ca44271` | `sourceExportReview.test.ts`: 7 failed / 1 passed → combined source/float/audio suites 93 passed |
+| Sanitisation, inline quantisation, count-only preflight, non-float24 pin (#7–8, #11) | `1c766c4` | `53faf1c` | `sourceExportReview.test.ts`: 3 failed / 10 passed → combined source/float/audio suites 98 passed |
+| Preflight before archive progress (#10) | `1725be6` | `2006d61` | `libraryBatchExport.test.ts`: 1 failed / 5 passed → batch + LibraryPage suites 40 passed |
+| Global no-console, CLI and line exceptions (#9) | `d84ca24` | `cb8da2b` | `noConsoleScope.test.ts`: 4 failed / 2 passed → 6 passed; repository lint green |
+| Preserve the existing unknown-depth summary assertion | existing assertion, failing on `ca44271` | `8fe30bd` | First full check: 1 failed / 1,320 passed. Restored the original wording for ordinary unknown/source-depth mode. Source/preflight focused run: 22 passed; final full check green |
+
+`8fe30bd` also adds actual archive import coverage, library metadata fallback/header priority tests, the requested adjacent float32 midpoint, and formats changed TypeScript files. No pre-existing assertion was weakened or deleted.
+
+Red excerpts (the corresponding failures above are independent, intentional failing runs):
+
+```text
+Extensible:
+  expected { format: 'IEEE Float', isFloat: true, bitDepth: 32 }
+  received { format: 'Extensible', isFloat: false, bitDepth: 32 }
+  expected { format: 'PCM', isFloat: false, bitDepth: 32 }
+  received { format: 'Extensible', isFloat: false, bitDepth: 32 }
+Legacy/planning:
+  repairs legacy float classification ... expected false to be true
+  falls back to stored format metadata ... expected false to be true
+  plans Original integer32 correctly for wav ... expected false to be true
+  clamps explicit WAV32 ... expected 32 to be 24
+  writes AIFF ... explicit32 fl32 ... Error: Missing SSND
+PCM:
+  sanitises every PCM depth for wav/aiff ... non-zero samples instead of silence
+  countPcm24Hazards is not a function
+Batch:
+  onProgress ... expected onWarnings to be called once, but got 0 times
+Logging:
+  rejects ordinary logging ... expected false to be true
+```
+
+### Dispositions and assertion record
+
+1. **Extensible headers — fixed.** `parseWavHeader` checks the complete standard subformat GUID tail and resolves PCM or IEEE float only for their exact GUIDs, with bounds and extension-size checks. Extensible float32 now reports IEEE Float/true/32; extensible PCM reports PCM/false/32. Unknown subformats remain Extensible.
+2. **One float predicate — fixed.** `isFloatSource` in `floatSource.ts` supplies classification to conversion planning, device preflight and both drum/multisample archive writers. Library batch preflight uses that same device preflight. The dead metadata `?? format === 'IEEE Float'` expression is removed. Low-level encoders receive the resulting planned depth/output encoding, rather than independently inferring source encoding.
+3. **Legacy restore — fixed without stored-data rewrites.** Sessions (`sessionStorageIndexedDB.restoreSession`) and archives (`importProjectArchive`) both enter `deserializeProject` → `decodeSampleData`. Library presets enter `deserializeLibraryPreset` → `restoreLibrarySamples`. These load paths resolve 32-bit source classification from retained RIFF/WAVE bytes before returning samples. Original source bytes take priority over stale false flags or stale format strings. If the original WAV header is absent (for example an OPAS-only asset), stored IEEE Float/fl32/fl64 metadata supplies the fallback. OPAS is a decoded transport format and is deliberately not treated as proof that the original source was float. Neither storage nor the input record is mutated. If both original header bytes and informative format metadata are absent, source encoding cannot be recovered; the existing flag remains authoritative. No invented encoding or persistent migration is introduced.
+   - Tests restore a false-flag/depth32/float-header record through the session/archive shared loader and library loader, then export WAV and AIFF Original, asserting PCM24 plus the float warning.
+   - A separate real exportProjectArchive → importProjectArchive test confirms both drum and multisample classification; the old false-flag source state remains false.
+   - Metadata-only fallback and header-over-metadata priority are pinned.
+4. **Integer32 owner decision — fixed.** WAV Original plans and writes PCM24 with the distinct persistent note `32-bit integer audio is reduced to 24-bit`. It never displays a float warning. AIFF Original retains integer32, no reduction note and no float warning. File-level assertions pin both depths and AIFF integer output.
+5. **Planning matches bytes — fixed.** `exportBitDepth` owns the WAV depth cap. Plans, format summaries, warnings and size estimates use it. The direct `audioBufferToWav(buffer, 32)` compatibility entry point delegates to that same policy; the encoder no longer contains an independent depth decision. Unsupported direct depths still reject. The sanctioned `audio.test.ts` positive replacement still passes unchanged. A WAV32 test pins the plan at 24 and an integer Original test pins `estimatedBytes = 44 + frames * channels * 3`.
+6. **AIFF coverage — fixed.** Drum and multisample file tests assert Original float → AIFF COMM size24, FORM AIFF (not AIFC), exact big-endian integers `[8388607, -8388608, 4194304, -4194304]`, and a float warning; explicit AIFF32 asserts AIFC/fl32, size32, original float values and no float warning. Those tests exposed a pre-existing COMM length bug for AIFC: the length omitted the four-byte compression identifier. It is corrected so SSND can be found through valid chunk traversal.
+7. **Every PCM path — fixed.** `sanitisePcmSample` performs non-finite → zero then clamp and is used by all PCM widths. File tests cover 8/12/16/24 WAV and 8/12/16/24/32 AIFF, including Inf, -Inf and NaN. WAV PCM8 silence is byte128; AIFF PCM8 silence is signed zero. The existing AIFF8 code wrote unsigned samples; correcting it to signed PCM is necessary for the required silence result, and a -1/0/+1 assertion pins signed output.
+8. **Memory — fixed.** `countPcm24Hazards` returns just two counts and never allocates sample-sized arrays. `quantisePcm24Sample` writes each integer inline in WAV/AIFF PCM24. Existing exact-double quantiser assertions remain; `quantisePcm24` remains an allocating adapter for tests. An added test cross-checks counts/values and exercises a million-entry ArrayLike with no copied channel or iterator.
+9. **no-console — fixed.** The rule now applies globally to everything ESLint selects. Exactly one scripts/** override explains that CLI scripts print by design. A real ESLint-policy test checks app code, tests/e2e, Vite config, eslint.config.js and ordinary code in PWAInstallPrompt.test.tsx. warn/error remain allowed. Expanded lint found no new e2e/config logging hits, so no relabelling or extra override was needed. The PWA test's three console.log references have line-level `eslint-disable-next-line no-console -- asserts absence of logging` comments. Storage stress retains its existing info-only exception because the 64-preset benchmark intentionally prints the measured elapsed time and hydrated-byte count for the operator; assertions still independently verify 64 summaries and no hydrated audio.
+10. **Batch timing — fixed.** Every saved preset is restored and preflighted before the outer ZIP is created or the first progress callback runs. Prepared state is reused for rendering. LibraryPage commits warnings with flushSync and awaits two animation frames before archive work, giving the browser a paint opportunity even for a one-preset batch. Warnings remain after download and reset/repopulate on each export. The strengthened callback-order test fails if progress begins before warnings and the awaited preflight boundary. Existing UI coverage still asserts persistent warnings before/after two downloads. **Intended extension:** the batch list also exposes device preflight's 20-second and omitted-sample notes.
+11. **Asymmetric PCM24 consolidation — intended and pinned.** Every PCM24 output uses the same asymmetric quantiser, including non-float source audio. New WAV and AIFF tests pin +1, -1 and ±0.5 integers and assert `-8388608 / 8388608 === -1`.
+12. **Positive midpoint neighbour — included.** Unit and e2e lower fixtures now use `2 ** -24 + 2 ** -47`, the adjacent float32 below the midpoint; expected output stays zero. The upper fixture remains `2 ** -24 + 2 ** -46`, expected one. The file assertions are unchanged; an exact-input unit case for the lower neighbour is added.
+13. **Replacement throw assertion cross-check — included.** The original throw/positive replacement text remains in the historical assertion record below. The named test **`counts each channel sample once and does not count sanitised infinity as clipping`** in `floatPcmExport.test.ts` asserts the 1.5 and -1.5 results plus `clippedSamples === 2`; its exact-value parameter case also asserts 1.5 has one clipped sample. This supplies the required >1 clipped-and-counted evidence without weakening the replacement test.
+
+Only existing test edits with changed inputs/assertions: batch test strengthens ordering with the same warning/bytes checks; unit/e2e lower midpoint fixture moves closer to the midpoint with the same expected zero; PWA references gain lint comments. All other existing assertions remain. The unknown-depth wording assertion was restored rather than changed. New tests cover the other behaviours.
+
+Exact old/new changes to existing test inputs and assertions in this round:
+
+```ts
+// libraryBatchExport.test.ts — old:
+const archive = await buildLibraryBatchArchive([saved], { onWarnings });
+// new (all following warning/archive assertions are retained):
+let preflightFinished = false;
+const archive = await buildLibraryBatchArchive([saved], {
+  onWarnings,
+  onPreflight: async () => {
+    expect(onWarnings).toHaveBeenCalledOnce();
+    preflightFinished = true;
+  },
+  onProgress: () => {
+    expect(onWarnings).toHaveBeenCalledOnce();
+    expect(preflightFinished).toBe(true);
+  },
+});
+
+// floatPcmExport.test.ts — old lower input:
+const below = 2 ** -24;
+// new lower input; expected integer remains 0:
+const below = 2 ** -24 + 2 ** -47;
+// The old `above = below + 2 ** -46` becomes an absolute expression
+// so the upper float32 input and its expected integer 1 remain unchanged:
+const above = 2 ** -24 + 2 ** -46;
+
+// export-workflow.spec.ts — old:
+const source = [1, -1, 1.5, 2 ** -24, 2 ** -24 + 2 ** -46];
+// new; identical existing output assertion [8388607, -8388608, 8388607, 0, 1]:
+const source = [1, -1, 1.5, 2 ** -24 + 2 ** -47, 2 ** -24 + 2 ** -46];
+```
+
+**Deferred exactly as requested:** warning counts still describe complete source channels before export processing, rather than only the exported in/out range. Lead should carry that item to the owner list.
+
+### Final gates
+
+| Gate | Passed | Skipped | Failed | Flaky | Exit |
+|---|---:|---:|---:|---:|---:|
+| `npm run check`: typecheck, lint, 126 unit suites, build + PWA | 1,323 unit tests | 0 | 0 | — | 0 |
+| `npm run format:check` | all matched files | 0 | 0 | — | 0 |
+| Full production Chromium | 280 | 6 | 0 | 0 | 0 |
+| Firefox functional + export | 102 | 1 | 0 | 0 | 0 |
+| WebKit functional + export | 103 | 0 | 0 | 0 | 0 |
+| Mobile Chrome functional + export | 96 | 7 | 0 | 0 | 0 |
+| Mobile Safari functional + export | 96 | 7 | 0 | 0 | 0 |
+| Visual CI=1 | 12 | 0 | 0 | 0 | 0 |
+
+All production browser commands use the fresh build from the final `npm run check`. Functional profiles use exactly the 22 Quality specs plus export-workflow listed in the historical command record below; all production browser runs use `CI=1 PLAYWRIGHT_PRODUCTION=1`, `--workers=2 --retries=0 --global-timeout=900000`. The full Chromium run has no spec filter. Visual uses `CI=1 PLAYWRIGHT_PRODUCTION=1 npx playwright test --config=playwright.visual.config.ts` with its existing dev-server configuration and snapshots disabled. No builds or source edits overlap the browser sequence.
+
+Playwright output was backed up before any browser gate: complete tree copied with symlinks preserved, then per-path entry type/link-target/file-SHA256 manifest compared. After the whole sequence the original tree was restored and compared again; an independent final verification also matched. **63 entries; identical before/after manifest digest `ab2444bfb72bb76ce27724d8c7e603d25183eef2051461d481276929832c9c32`.** The five generated tracked screenshots were restored along with the pre-existing untracked opxy-light-20260930 directory. No output artifact was staged or committed. All 12 visual baselines passed without changes. All browser retries were zero; no flaky retries were used to obtain these totals.
+
+Source/config/test manifest: 21 paths relative to `c56b384`, sorted `path<TAB>sha256` lines, excluding this report, digest `4c1edf06c68c72a2d7d1e0192b7e95afd6ea7de5aa0d4454ef93a07cd27f81c9`.
+
+### Handoff limits
+
+All thirteen findings have the dispositions above; cold re-review belongs to the lead and has not been performed by this worker. No subagents or other model CLIs were started. Max/MSP RAG was queried before the PCM changes and withheld its generated answer because names could not be confirmed; it supplied no usable guidance. GRAPH's numerical contract and the explicit lead decisions govern this work; no Max object is used. This is application arithmetic/business logic, so the find-docs API-usage workflow was not applicable. Vault Home and Agent guide were read; no matching OP-PatchStudio project page exists. Vault creation/coordination is outside the assigned source/test/config/report scope and remains with the lead.
+
+No STATUS, GRAPH, .github, snapshots or output files were committed. No push, merge or device acceptance. Detailed initial-build evidence below is historical and retained for provenance.
+
+---
+
+## Historical initial-build report
+
 Scope: only N5(b) and (d), built in the assigned `op-patchstudio-landing` worktree on `harness/studio-landing`, starting at `88fb5e7`. No push, merge, snapshot, GRAPH, STATUS, or CI workflow changes. Lead owns integration and cold SPEC/STANDARDS review; this is an implementation handoff, not node acceptance.
 
 ## Commits (red before green)
