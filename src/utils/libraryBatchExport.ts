@@ -15,6 +15,7 @@ export interface BatchExportProgress {
 export interface BatchExportOptions {
   signal?: AbortSignal;
   onProgress?: (progress: BatchExportProgress) => void;
+  onPreflight?: () => Promise<void>;
   onWarnings?: (name: string, warnings: string[]) => void;
   // The production path always uses the device exporter; injection makes archive failure testable.
   renderPreset?: (preset: LibraryPreset) => Promise<Blob>;
@@ -40,10 +41,7 @@ export function libraryPresetFolderNames(
   );
 }
 
-export async function renderSavedPreset(
-  preset: LibraryPreset,
-  onWarnings?: BatchExportOptions['onWarnings'],
-): Promise<Blob> {
+async function prepareSavedPreset(preset: LibraryPreset) {
   const project = await deserializeLibraryPreset(preset);
   const drumSamples: AppState['drumSamples'] = [...initialState.drumSamples];
   for (const sample of project.drumSamples) {
@@ -64,7 +62,19 @@ export async function renderSavedPreset(
   };
   const instrument = preset.type;
   const preflight = buildDeviceExportPreflight(state, instrument);
-  onWarnings?.(preset.name, preflight.warnings);
+  return { state, instrument, preflight };
+}
+
+export async function renderSavedPreset(
+  preset: LibraryPreset,
+  onWarnings?: BatchExportOptions['onWarnings'],
+): Promise<Blob> {
+  const prepared = await prepareSavedPreset(preset);
+  onWarnings?.(preset.name, prepared.preflight.warnings);
+  return renderPreparedPreset(preset, prepared);
+}
+
+async function renderPreparedPreset(preset: LibraryPreset, {state, instrument, preflight}: Awaited<ReturnType<typeof prepareSavedPreset>>): Promise<Blob> {
   if (preflight.errors.length) throw new Error(`${preset.name}: ${preflight.errors.join(' ')}`);
   if (instrument === 'drum') {
     const exportState = {
@@ -105,6 +115,19 @@ export async function buildLibraryBatchArchive(
   if (!presets.length) throw new Error('Choose at least one preset to export');
   if (new Set(presets.map((preset) => preset.id)).size !== presets.length)
     throw new Error('Duplicate preset in export');
+  // Resolve every source and publish all warnings before building any archive.
+  const prepared = [];
+  if (!options.renderPreset) {
+    for (const preset of presets) {
+      checked(options.signal);
+      const item = await prepareSavedPreset(preset);
+      prepared.push(item);
+      options.onWarnings?.(preset.name, item.preflight.warnings);
+      if (item.preflight.errors.length) throw new Error(`${preset.name}: ${item.preflight.errors.join(' ')}`);
+    }
+  }
+  await options.onPreflight?.();
+  checked(options.signal);
   const outer = new JSZip();
   const folders = libraryPresetFolderNames(presets);
   const order: string[] = [
@@ -116,7 +139,7 @@ export async function buildLibraryBatchArchive(
     options.onProgress?.({ completed: index, total: presets.length, name: preset.name });
     const rendered = await (options.renderPreset
       ? options.renderPreset(preset)
-      : renderSavedPreset(preset, options.onWarnings));
+      : renderPreparedPreset(preset, prepared[index]));
     checked(options.signal);
     const inner = await JSZip.loadAsync(rendered);
     const entries = Object.values(inner.files).filter((entry) => !entry.dir);

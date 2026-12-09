@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom';
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { ConfirmationModal } from '../common/ConfirmationModal';
 import { AccessibleDialog } from '../common/AccessibleDialog';
@@ -693,11 +694,13 @@ export function LibraryPage() {
       }
       const archive = await buildLibraryBatchArchive(snapshot, {
         signal: controller.signal,
-        onWarnings: (name, warnings) =>
+        // Commit warnings synchronously, then let the browser paint before archive work.
+        onPreflight: () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+        onWarnings: (name, warnings) => flushSync(() =>
           setExportWarnings((current) => [
             ...current,
             ...warnings.map((warning) => `${name}: ${warning}`),
-          ]),
+          ])),
         onProgress: ({ completed, total, name }) =>
           setExportStatus(`Exporting ${completed} of ${total}: ${name}`),
       });
