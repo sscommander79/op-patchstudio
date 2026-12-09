@@ -32,6 +32,8 @@ for (const width of [1440, 390])
     await page.getByRole('button', { name: 'Table', exact: true }).click();
     const root = page.getByPlaceholder('C4 or 60').first();
     await expect(root).toBeVisible();
+    await expect(root).toHaveValue('C4');
+    await expect(page.getByText('midi 72', { exact: true })).toBeVisible();
     const original = await root.inputValue();
     await root.fill('64');
     await root.press('Enter');
@@ -55,7 +57,7 @@ for (const width of [1440, 390])
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('button', { name: 'Replace sample', exact: true }).click();
     await (await chooser).setFiles(tone('replacement-C4.wav'));
-    await assignImportKey(page, 'replacement-C4.wav', 60);
+    await assignImportKey(page, 'replacement-C4.wav', 72);
     await page
       .getByRole('dialog', { name: 'Import audio' })
       .getByLabel('Assignment for replacement-C4.wav')

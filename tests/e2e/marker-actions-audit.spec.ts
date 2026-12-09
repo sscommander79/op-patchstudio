@@ -80,6 +80,8 @@ for (const workspace of ['drum', 'multisample'] as const)
       await dialog.getByRole('combobox', { name: 'Play mode', exact: true }).selectOption('gate');
       await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
       await expect(dialog).toBeHidden();
+      // Adding the demo selects a different pad, which intentionally returns to compact view.
+      await editor.getByRole('button', { name: 'Detailed sample editor', exact: true }).click();
       await expect(editor.getByRole('combobox', { name: 'Play mode', exact: true })).toHaveValue(
         'oneshot',
       );

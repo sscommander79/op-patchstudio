@@ -308,7 +308,7 @@ async function guideJourney(page: Page, s: Surface) {
   await expect(
     guide.getByRole('heading', { level: 3, name: 'Start with one recording' }),
   ).toBeVisible();
-  await guide.getByText('Learn more', { exact: true }).click();
+  await guide.getByText('Learn more Playing, looping & finishing', { exact: true }).click();
   const topics = guide.locator('.studio-listening-help');
   await expect(topics.locator('details')).toHaveCount(guideDisclosures.length);
   const disclosure = (summary: string) =>

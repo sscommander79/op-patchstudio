@@ -28,6 +28,8 @@ test('dropping onto an occupied mobile multisample row requires review and Cance
     .setInputFiles(wav('original-C4.wav', 1000));
   await applyAudioImport(page);
   await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await expect(page.getByPlaceholder('C4 or 60')).toHaveValue('C4');
+  await expect(page.getByText('midi 72', { exact: true })).toBeVisible();
   const row = page
     .getByPlaceholder('C4 or 60')
     .locator('xpath=ancestor::div[@data-audio-import][1]');
@@ -44,7 +46,7 @@ test('dropping onto an occupied mobile multisample row requires review and Cance
   await row.dispatchEvent('drop', { dataTransfer: transfer });
   await transfer.dispose();
   const review = page.getByRole('dialog', { name: 'Import audio' });
-  await assignImportKey(page, 'replacement.wav', 60);
+  await assignImportKey(page, 'replacement.wav', 72);
   await expect(review.getByLabel('Assignment for replacement.wav')).toHaveValue('unassigned');
   await review.getByRole('button', { name: 'Cancel import', exact: true }).click();
   await expect(

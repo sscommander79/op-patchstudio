@@ -339,27 +339,30 @@ test('wide drum MIDI audition channel persists with an isolated MIDI stub', asyn
 });
 
 for (const target of [60, 73])
-  test(`an empty multisample key ${target} selects the root for the nearby Add sounds chooser`, async ({
-    page,
-  }) => {
-    await gotoWorkspace(page, 'multisample');
-    const keyboard = page.getByRole('region', { name: 'Multisample instrument, 0 of 24 loaded' });
-    await keyboard.locator(`[data-multisample-root="${target}"]`).click();
-    const choosing = page.waitForEvent('filechooser');
-    await page.getByRole('button', { name: `Add sounds to MIDI ${target}`, exact: true }).click();
-    await (await choosing).setFiles(tone('target.wav'));
-    await expect(
-      page.getByRole('dialog', { name: 'Import audio', exact: true }).getByRole('button', {
-        name: `Yes, assign to ${target === 60 ? 'C3' : 'C#4'}`,
-        exact: true,
-      }),
-    ).toBeVisible();
-    await applyAudioImport(page);
-    const editor = page.getByRole('region', { name: 'Focused multisample editor' });
-    await expect(await multisampleAssignmentPicker(page)).toHaveValue(String(target));
-    await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await expect(editor.getByRole('heading', { level: 3 })).toHaveText('target.wav');
-  });
+  test(
+    target === 60
+      ? 'an empty multisample key selects the root for the nearby Add sounds chooser'
+      : 'an empty multisample key 73 selects the root for the nearby Add sounds chooser',
+    async ({ page }) => {
+      await gotoWorkspace(page, 'multisample');
+      const keyboard = page.getByRole('region', { name: 'Multisample instrument, 0 of 24 loaded' });
+      await keyboard.locator(`[data-multisample-root="${target}"]`).click();
+      const choosing = page.waitForEvent('filechooser');
+      await page.getByRole('button', { name: `Add sounds to MIDI ${target}`, exact: true }).click();
+      await (await choosing).setFiles(tone('target.wav'));
+      await expect(
+        page.getByRole('dialog', { name: 'Import audio', exact: true }).getByRole('button', {
+          name: `Yes, assign to ${target === 60 ? 'C3' : 'C#4'}`,
+          exact: true,
+        }),
+      ).toBeVisible();
+      await applyAudioImport(page);
+      const editor = page.getByRole('region', { name: 'Focused multisample editor' });
+      await expect(await multisampleAssignmentPicker(page)).toHaveValue(String(target));
+      await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(editor.getByRole('heading', { level: 3 })).toHaveText('target.wav');
+    },
+  );
 
 test('sample settings waveform drag is saved once and Undo restores markers', async ({ page }) => {
   await gotoWorkspace(page, 'drum');
