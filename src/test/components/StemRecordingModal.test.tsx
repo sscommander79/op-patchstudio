@@ -204,7 +204,7 @@ describe('StemRecordingModal', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Record test' }));
 
       expect(
-        await screen.findByText(/MIDI output is busy with Devices or automatic sampling/i),
+        await screen.findByText(/MIDI output is busy with automatic sampling/i),
       ).toBeInTheDocument();
       expect(run).not.toHaveBeenCalled();
       expect(output.send).not.toHaveBeenCalled();

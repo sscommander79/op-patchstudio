@@ -171,7 +171,7 @@ describe('AutoSamplingPanel', () => {
       await user.click(screen.getByRole('button', { name: 'Play a test note' }));
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        /MIDI output is busy with Devices or track capture/i,
+        /MIDI output is busy with track capture/i,
       );
       expect(createCapture).not.toHaveBeenCalled();
       expect(midi.outputs[0].send).not.toHaveBeenCalled();
