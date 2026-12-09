@@ -1,5 +1,7 @@
+import type { ReactNode } from 'react';
+import { MultisampleRootChoiceProvider } from '../../components/multisample/MultisampleRootChoiceProvider';
 import { useFileUpload } from '../../hooks/useFileUpload';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render as rtlRender, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAppContext } from '../../context/AppContext';
 import { MultisampleFocusWorkspace } from '../../components/multisample/MultisampleFocusWorkspace';
@@ -30,6 +32,8 @@ vi.mock('../../hooks/usePatchGeneration', () => ({
   usePatchGeneration: () => ({ generateMultisamplePatchFile: vi.fn() }),
 }));
 const dispatch = vi.fn();
+const render = (ui: ReactNode) =>
+  rtlRender(<MultisampleRootChoiceProvider>{ui}</MultisampleRootChoiceProvider>);
 function focus() {
   return (
     <MultisampleFocusWorkspace
@@ -106,7 +110,6 @@ it('fallback explicit-drop upload offers a choice and cancel leaves project stat
         >
           Drop onto 60
         </button>
-        {upload.multisampleConflictDialog}
       </>
     );
   }

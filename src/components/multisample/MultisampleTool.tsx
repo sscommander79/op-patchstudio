@@ -42,8 +42,7 @@ export function MultisampleTool({
   const audioImport = useAudioImport();
   const zoneValidation = validateMultisampleZones(state.multisampleFiles);
   const consumedRecorderRequest = useRef<number | null>(null);
-  const { handleMultisampleUpload, clearMultisampleFile, multisampleConflictDialog } =
-    useFileUpload();
+  const { handleMultisampleUpload, clearMultisampleFile } = useFileUpload();
   const { playWithADSR, releaseNote, stopAllNotes } = useAudioPlayer();
   const pendingNoteStarts = useRef(new Map<number, Set<AbortController>>());
   useEffect(() => {
@@ -504,7 +503,6 @@ export function MultisampleTool({
         <div className="studio-performance-column studio-performance-column--multisample">
           <div className="studio-performance-body">
             <ErrorDisplay message={state.error || ''} />
-            {multisampleConflictDialog}
 
             <div className="studio-keyboard-positioner">
               {zoneConflictMessages(state.multisampleFiles, (root) =>

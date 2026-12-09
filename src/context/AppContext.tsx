@@ -1,3 +1,4 @@
+import { MultisampleRootChoiceProvider } from '../components/multisample/MultisampleRootChoiceProvider';
 import {
   assignMultisampleZone,
   zoneConflictMessages,
@@ -2139,7 +2140,7 @@ export function AppContextProvider({ children }: { children: ReactNode }) {
         importPresetFile,
       }}
     >
-      {children}
+      <MultisampleRootChoiceProvider>{children}</MultisampleRootChoiceProvider>
     </AppContext.Provider>
   );
 }

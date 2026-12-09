@@ -586,7 +586,6 @@ export function MultisampleFocusWorkspace({
         )}
       </section>
 
-      {rootChoice.dialog}
       <input
         ref={input}
         type="file"

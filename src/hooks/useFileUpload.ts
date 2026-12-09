@@ -44,15 +44,14 @@ export function useFileUpload() {
         dispatch({ type: 'SET_LOADING', payload: true });
         dispatch({ type: 'SET_ERROR', payload: null });
 
-        // Enhanced audio processing with metadata extraction
-        const metadata = await readAudioMetadata(file, state.midiNoteMapping);
-
-        rootChoice.requestLoad({
-          file,
-          audioBuffer: metadata.audioBuffer,
-          metadata,
-          rootNoteOverride,
-        });
+        await rootChoice.requestLoad(
+          readAudioMetadata(file, state.midiNoteMapping).then((metadata) => ({
+            file,
+            audioBuffer: metadata.audioBuffer,
+            metadata,
+            rootNoteOverride,
+          })),
+        );
       } catch (error) {
         console.error('Error loading multisample file:', error);
         dispatch({
@@ -83,7 +82,6 @@ export function useFileUpload() {
   return {
     handleDrumSampleUpload,
     handleMultisampleUpload,
-    multisampleConflictDialog: rootChoice.dialog,
     clearDrumSample,
     clearMultisampleFile,
   };

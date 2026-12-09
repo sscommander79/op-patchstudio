@@ -1,4 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { MultisampleRootChoiceProvider } from '../../components/multisample/MultisampleRootChoiceProvider';
+import { fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MultisampleFocusWorkspace } from '../../components/multisample/MultisampleFocusWorkspace';
 import {
@@ -19,6 +21,7 @@ vi.mock('../../components/common/SmallWaveform', () => ({
 }));
 vi.mock('../../components/common/WaveformZoomModal', () => ({ WaveformZoomModal: () => null }));
 
+const render = (ui: ReactNode) => rtlRender(ui, { wrapper: MultisampleRootChoiceProvider });
 const dispatch = vi.fn(),
   playWithADSR = vi.fn().mockResolvedValue(undefined),
   releaseNote = vi.fn();

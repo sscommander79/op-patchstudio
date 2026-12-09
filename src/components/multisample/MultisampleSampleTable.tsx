@@ -410,7 +410,6 @@ export function MultisampleSampleTable({
           fontFamily: '"Montserrat", "Arial", sans-serif',
         }}
       >
-        {rootChoice.dialog}
         <input
           ref={browseFileInputRef}
           type="file"
@@ -787,7 +786,6 @@ export function MultisampleSampleTable({
         margin: 0,
       }}
     >
-      {rootChoice.dialog}
       <input
         ref={browseFileInputRef}
         type="file"
