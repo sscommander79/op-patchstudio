@@ -1,3 +1,4 @@
+import { validateMultisampleZones, zoneConflictMessages } from '../../utils/multisampleZones';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { ConfirmationModal } from '../common/ConfirmationModal';
@@ -34,6 +35,7 @@ export function MultisampleTool({
 } = {}) {
   const { state, dispatch } = useAppContext();
   const audioImport = useAudioImport();
+  const zoneValidation = validateMultisampleZones(state.multisampleFiles);
   const consumedRecorderRequest = useRef<number | null>(null);
   const { handleMultisampleUpload, clearMultisampleFile } = useFileUpload();
   const { playWithADSR, releaseNote, stopAllNotes } = useAudioPlayer();
@@ -136,51 +138,9 @@ export function MultisampleTool({
       return map;
     }
 
-    // Sort samples by rootNote ascending for proper zone calculation
-    const sortedSamples = [...state.multisampleFiles].sort((a, b) => a.rootNote - b.rootNote);
-
-    // Iterate through all MIDI notes
-    for (let midiNote = 0; midiNote <= 127; midiNote++) {
-      let rootSample = null;
-
-      // Find the sample that should handle this MIDI note
-      // Rule: Each sample covers from its root note DOWN to just above the next lower sample
-      // The topmost sample also covers notes UP from its root note
-
-      for (let i = sortedSamples.length - 1; i >= 0; i--) {
-        const sample = sortedSamples[i];
-        const prevSample = i > 0 ? sortedSamples[i - 1] : null;
-
-        if (i === sortedSamples.length - 1) {
-          // Topmost sample - covers from its root note UP to 127
-          if (midiNote >= sample.rootNote) {
-            rootSample = sample;
-            break;
-          }
-        }
-
-        // All samples (including topmost) cover DOWN from their root note
-        if (prevSample) {
-          // Has a lower sample - covers from just above prev sample down to its own root
-          if (midiNote > prevSample.rootNote && midiNote <= sample.rootNote) {
-            rootSample = sample;
-            break;
-          }
-        } else {
-          // Lowest sample - covers from its root note down to MIDI note 0
-          if (midiNote <= sample.rootNote) {
-            rootSample = sample;
-            break;
-          }
-        }
-      }
-
-      if (rootSample) {
-        map.set(midiNote, {
-          rootNote: rootSample.rootNote,
-          pitchOffset: midiNote - rootSample.rootNote,
-        });
-      }
+    for (const range of validateMultisampleZones(state.multisampleFiles).ranges) {
+      for (let midiNote = range.lokey; midiNote <= range.hikey; midiNote++)
+        map.set(midiNote, { rootNote: range.rootNote, pitchOffset: midiNote - range.rootNote });
     }
     return map;
   }, [state.multisampleFiles]);
@@ -393,7 +353,9 @@ export function MultisampleTool({
       const { rootNote, pitchOffset } = zoneInfo;
 
       // Find the sample that is the root for this zone
-      const rootSample = state.multisampleFiles.find((f) => f.rootNote === rootNote);
+      const rootSample = state.multisampleFiles.find(
+        (f) => f.included !== false && f.rootNote === rootNote,
+      );
 
       if (rootSample && rootSample.audioBuffer) {
         const controller = new AbortController();
@@ -538,7 +500,13 @@ export function MultisampleTool({
             <ErrorDisplay message={state.error || ''} />
 
             <div className="studio-keyboard-positioner">
+              {zoneConflictMessages(state.multisampleFiles).map((message) => (
+                <p role="alert" key={message}>
+                  {message}
+                </p>
+              ))}
               <VirtualMidiKeyboard
+                conflictNotes={zoneValidation.conflicts.map((conflict) => conflict.rootNote)}
                 assignedNotes={Array.from(zoneMap.keys())}
                 rootNotes={state.multisampleFiles.map((file) => file.rootNote)}
                 selectedRoot={state.multisampleFiles[selectedIndex]?.rootNote}

@@ -9,6 +9,7 @@ import { shouldIgnoreKeyboardKeyDown } from '../../utils/keyboardOwnership';
 
 interface VirtualMidiKeyboardProps {
   rootNotes?: number[];
+  conflictNotes?: number[];
   selectedRoot?: number;
   assignedNotes?: number[]; // MIDI note numbers that have samples assigned
   onKeyClick?: (midiNote: number) => void | Promise<void>;
@@ -41,6 +42,7 @@ const keyboardMapping = {
 
 export function VirtualMidiKeyboard({
   rootNotes = [],
+  conflictNotes = [],
   selectedRoot,
   assignedNotes = [],
   onKeyClick,
@@ -764,6 +766,11 @@ export function VirtualMidiKeyboard({
         octaveKeys.push(
           <div
             key={`white-${midiNote}`}
+            aria-description={
+              conflictNotes.includes(midiNote)
+                ? 'Root-note conflict; resolve before exporting'
+                : undefined
+            }
             className={`midi-key white-key ${rootNotes.includes(midiNote) ? 'studio-original-note' : ''}`}
             style={{
               position: 'relative',
@@ -796,6 +803,9 @@ export function VirtualMidiKeyboard({
             }}
             {...keyEventHandlers}
           >
+            {conflictNotes.includes(midiNote) && (
+              <span aria-label={`Root-note conflict at MIDI ${midiNote}`}>⚠</span>
+            )}
             {/* Octave marker for C notes - always visible, color changes */}
             {noteInOctave === 0 && (
               <span
@@ -851,6 +861,11 @@ export function VirtualMidiKeyboard({
         octaveKeys.push(
           <div
             key={`black-${midiNote}`}
+            aria-description={
+              conflictNotes.includes(midiNote)
+                ? 'Root-note conflict; resolve before exporting'
+                : undefined
+            }
             className={`midi-key black-key ${rootNotes.includes(midiNote) ? 'studio-original-note' : ''}`}
             style={{
               position: 'absolute',
@@ -877,7 +892,11 @@ export function VirtualMidiKeyboard({
               boxShadow: isHovered ? '0 3px 8px rgba(0,0,0,0.5)' : '0 2px 4px rgba(0,0,0,0.3)',
             }}
             {...keyEventHandlers}
-          />,
+          >
+            {conflictNotes.includes(midiNote) && (
+              <span aria-label={`Root-note conflict at MIDI ${midiNote}`}>⚠</span>
+            )}
+          </div>,
         );
       }
 

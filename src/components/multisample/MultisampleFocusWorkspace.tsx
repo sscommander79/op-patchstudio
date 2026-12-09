@@ -1,3 +1,5 @@
+import { useMultisampleRootChoice } from './useMultisampleRootChoice';
+import { validateMultisampleZones } from '../../utils/multisampleZones';
 import {
   LOOPING_EXPLANATION,
   recordedNoteName,
@@ -42,6 +44,9 @@ export function MultisampleFocusWorkspace({
   onApplyLoopAndEnableLooping,
 }: Props) {
   const { state, dispatch } = useAppContext();
+  const rootChoice = useMultisampleRootChoice();
+  const conflicts = validateMultisampleZones(state.multisampleFiles).conflicts;
+  const conflicting = conflicts.some((conflict) => conflict.indices.includes(selectedIndex));
   const { playWithADSR, releaseNote } = useAudioPlayer();
   const input = useRef<HTMLInputElement>(null);
   const playingNote = useRef<string | null>(null);
@@ -288,6 +293,10 @@ export function MultisampleFocusWorkspace({
           >
             {state.multisampleFiles.map((item, index) => (
               <option key={`${item.name}-${index}`} value={index}>
+                {conflicts.some((conflict) => conflict.indices.includes(index))
+                  ? '⚠ Root-note conflict · '
+                  : ''}
+                {item.included === false ? 'Excluded · ' : ''}
                 {item.name} · assigned to {recordedNoteName(item.rootNote, state.midiNoteMapping)}
               </option>
             ))}
@@ -312,6 +321,23 @@ export function MultisampleFocusWorkspace({
             <legend>Key assignment</legend>
             <div className="studio-assignment-line">
               <p>Assigned to {recordedNoteName(sample.rootNote, state.midiNoteMapping)}</p>
+              {conflicting && (
+                <p aria-label={`Root-note conflict for ${sample.name}`}>
+                  ⚠ Root-note conflict. Resolve before exporting.
+                </p>
+              )}
+              <label>
+                <input
+                  type="checkbox"
+                  checked={sample.included !== false}
+                  onChange={(event) =>
+                    event.target.checked
+                      ? rootChoice.request(selectedIndex, { included: true })
+                      : update({ included: false })
+                  }
+                />
+                Include this zone in device export
+              </label>
               {changingAssignment ? (
                 <>
                   <label>
@@ -323,19 +349,9 @@ export function MultisampleFocusWorkspace({
                       onChange={(event) => {
                         const rootNote = Number(event.target.value);
                         if (!Number.isInteger(rootNote) || rootNote < 0 || rootNote > 127) return;
-                        if (
-                          state.multisampleFiles.some(
-                            (item, index) => index !== selectedIndex && item.rootNote === rootNote,
-                          )
-                        ) {
-                          setValidationError(
-                            'This key is already assigned to another sample. Choose a different key.',
-                          );
-                          return;
-                        }
                         stopPreview();
                         setValidationError(null);
-                        update({
+                        rootChoice.request(selectedIndex, {
                           rootNote,
                           note: recordedNoteName(rootNote, state.midiNoteMapping),
                         });
@@ -570,6 +586,7 @@ export function MultisampleFocusWorkspace({
         )}
       </section>
 
+      {rootChoice.dialog}
       <input
         ref={input}
         type="file"

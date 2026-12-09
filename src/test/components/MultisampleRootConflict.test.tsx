@@ -71,6 +71,7 @@ describe('visible multisample root conflicts', () => {
     expect(screen.getByRole('button', { name: 'Nearest free key' })).toBeVisible();
     fireEvent.click(screen.getByRole('dialog').querySelector('button[data-initial-focus]')!);
     expect(dispatch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Change assignment' }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Assign to key' }), {
       target: { value: '60' },
     });
