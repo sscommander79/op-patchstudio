@@ -45,6 +45,8 @@ export function DrumFocusWorkspace({
     restoreFocus: false,
   });
   const [focusWithinDetail, setFocusWithinDetail] = useState(false);
+  const selectionIntent = useRef(false);
+  const editorSection = useRef<HTMLElement>(null);
   const detailedOpen = detail.open;
   const setDetailedOpen = (open: boolean) => setDetail((previous) => ({ ...previous, open }));
   const detailedButton = useRef<HTMLButtonElement>(null);
@@ -57,19 +59,31 @@ export function DrumFocusWorkspace({
       selectedIndex,
       compact,
       open: false,
-      restoreFocus: focusWithinDetail && (detail.open || detail.compact !== compact),
+      restoreFocus:
+        (focusWithinDetail || selectionIntent.current) &&
+        (detail.open || detail.compact !== compact),
     });
+    selectionIntent.current = false;
   }
   useLayoutEffect(() => {
+    // Consume even an unchanged/rejected selection in its next commit.
+    selectionIntent.current = false;
+    const active = document.activeElement;
+    const inside = !!active && !!editorSection.current?.contains(active);
+    const canRestore = !active || active === document.body || !active.isConnected || inside;
+    // A still-mounted focused control already provides a useful focus destination.
+    const restore = (target: HTMLElement | null) => {
+      if (canRestore && !inside) target?.focus();
+    };
     if (detail.restoreFocus) {
-      (detailedButton.current ?? editorHeading.current)?.focus();
+      restore(detailedButton.current ?? editorHeading.current);
       setDetail((previous) => ({ ...previous, restoreFocus: false }));
       pendingEditorFocus.current = null;
     } else if (pendingEditorFocus.current === 'detailed' && detail.open) {
-      compactButton.current?.focus();
+      restore(compactButton.current);
       pendingEditorFocus.current = null;
     } else if (pendingEditorFocus.current === 'compact' && !detail.open) {
-      (detailedButton.current ?? editorHeading.current)?.focus();
+      restore(detailedButton.current ?? editorHeading.current);
       pendingEditorFocus.current = null;
     }
   }, [detail]);
@@ -129,7 +143,9 @@ export function DrumFocusWorkspace({
   const selectFromEditor = (index: number, expectedAsset?: DrumSample) => {
     // WebKit can blur a focused editor control to body before clicking another button.
     // An explicit selection action inside this view still owns its collapse/recovery.
-    if (!compact || detailedOpen) setFocusWithinDetail(true);
+    selectionIntent.current = !compact || detailedOpen;
+    // Ensure a commit also clears intent when the parent leaves selection unchanged.
+    setDetail((previous) => ({ ...previous }));
     onSelect(index, expectedAsset);
   };
 
@@ -179,6 +195,7 @@ export function DrumFocusWorkspace({
       : 'Unassigned';
     return (
       <section
+        ref={editorSection}
         className="drum-compact-focus"
         aria-label="Focused sample editor"
         onFocusCapture={() => setFocusWithinDetail(false)}
@@ -414,6 +431,7 @@ export function DrumFocusWorkspace({
 
   return (
     <section
+      ref={editorSection}
       className="studio-focus"
       aria-label="Focused sample editor"
       onFocusCapture={() => setFocusWithinDetail(true)}

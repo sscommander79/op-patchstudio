@@ -4,7 +4,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { DrumFocusWorkspace } from '../../components/drum/DrumFocusWorkspace';
 import { AppContextProvider, useAppContext } from '../../context/AppContext';
 
-function Harness({ onSelect = vi.fn() }: { onSelect?: (index: number) => void }) {
+function Harness({
+  onSelect = vi.fn(),
+  compact = false,
+  acceptSelection = true,
+}: {
+  onSelect?: (index: number) => void;
+  compact?: boolean;
+  acceptSelection?: boolean;
+}) {
   const { state, dispatch } = useAppContext();
   const [selected, setSelected] = useState(0);
   const sample = (name: string, isAssigned: boolean) => {
@@ -43,11 +51,13 @@ function Harness({ onSelect = vi.fn() }: { onSelect?: (index: number) => void })
         seed pad
       </button>
       <button onClick={() => dispatch({ type: 'UNDO' })}>undo</button>
+      <button onClick={() => setSelected(1)}>outside pad</button>
       <output aria-label="current pad mode">{state.drumSamples[0].playmode}</output>
       <DrumFocusWorkspace
+        compact={compact}
         selectedIndex={selected}
         onSelect={(index) => {
-          setSelected(index);
+          if (acceptSelection) setSelected(index);
           onSelect(index);
         }}
         onFileUpload={vi.fn()}
@@ -132,37 +142,86 @@ const typeAndLeave = (label: string, text: string) => {
 };
 
 describe('DrumFocusWorkspace', () => {
-  it.each([true, false])('restores editor focus when compact changes from %s', (compact) => {
-    const editor = (value: boolean) => (
-      <AppContextProvider>
-        <DrumFocusWorkspace
-          compact={value}
-          selectedIndex={0}
-          onSelect={vi.fn()}
-          onFileUpload={vi.fn()}
-          onClear={vi.fn()}
-          onRecord={vi.fn()}
-          onSlice={vi.fn()}
-        />
-      </AppContextProvider>
-    );
-    const view = render(editor(compact));
-    if (compact) {
+  it.each([true, false])(
+    'preserves mounted focus or recovers lost focus when compact changes from %s',
+    (compact) => {
+      const editor = (value: boolean) => (
+        <AppContextProvider>
+          <DrumFocusWorkspace
+            compact={value}
+            selectedIndex={0}
+            onSelect={vi.fn()}
+            onFileUpload={vi.fn()}
+            onClear={vi.fn()}
+            onRecord={vi.fn()}
+            onSlice={vi.fn()}
+          />
+        </AppContextProvider>
+      );
+      const view = render(editor(compact));
+      if (compact) {
+        fireEvent.click(screen.getByRole('button', { name: 'Organize →' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Detailed sample editor' }));
+      }
+      const next = screen.getByRole('button', { name: 'Next pad →' });
+      act(() => next.focus());
+      expect(next).toHaveFocus();
+      view.rerender(editor(!compact));
+      if (compact) {
+        expect(next).toHaveFocus();
+      } else {
+        expect(screen.getByRole('heading', { name: 'No sound assigned' })).toHaveFocus();
+      }
+      expect(
+        screen.queryByRole('button', { name: 'Back to compact editor' }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it.each([true, false])(
+    'does not steal outside focus after an unchanged or rejected editor selection (accept=%s)',
+    (acceptSelection) => {
+      render(
+        <AppContextProvider>
+          <Harness compact acceptSelection={acceptSelection} />
+        </AppContextProvider>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'seed tray' }));
       fireEvent.click(screen.getByRole('button', { name: 'Organize →' }));
+      fireEvent.click(screen.getByRole('button', { name: 'tray sound' }));
       fireEvent.click(screen.getByRole('button', { name: 'Detailed sample editor' }));
-    }
-    const next = screen.getByRole('button', { name: 'Next pad →' });
-    act(() => next.focus());
-    expect(next).toHaveFocus();
-    view.rerender(editor(!compact));
-    if (compact) {
-      expect(screen.getByRole('heading', { name: 'Pad 1 · Empty' })).toHaveFocus();
-    } else {
-      expect(screen.getByRole('heading', { name: 'No sound assigned' })).toHaveFocus();
-    }
-    expect(
-      screen.queryByRole('button', { name: 'Back to compact editor' }),
-    ).not.toBeInTheDocument();
+      const back = screen.getByRole('button', { name: 'Back to compact editor' });
+      act(() => back.focus());
+      act(() => back.blur());
+      const tray = screen.getByRole('button', { name: 'tray sound' });
+      if (acceptSelection) expect(tray).toHaveAttribute('aria-current', 'true');
+      fireEvent.click(tray);
+      const outside = screen.getByRole('button', { name: 'outside pad' });
+      act(() => outside.focus());
+      fireEvent.click(outside);
+      expect(outside).toHaveFocus();
+    },
+  );
+
+  it('expires unchanged editor selection intent before a later pad reset with body focused', () => {
+    render(
+      <AppContextProvider>
+        <Harness compact />
+      </AppContextProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'seed tray' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Organize →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'tray sound' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Detailed sample editor' }));
+    const back = screen.getByRole('button', { name: 'Back to compact editor' });
+    act(() => back.focus());
+    act(() => back.blur());
+    const tray = screen.getByRole('button', { name: 'tray sound' });
+    expect(tray).toHaveAttribute('aria-current', 'true');
+    fireEvent.click(tray);
+    expect(document.body).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'outside pad' }));
+    expect(document.body).toHaveFocus();
   });
 
   it('keeps displayed and stored endpoints equal when a zero-length range rejects crossing edits', () => {
