@@ -49,7 +49,7 @@ The hierarchy runs top to bottom:
   - **Open sampler** opens the multisample editor with manual Record takes (capture mode is focused).
   - **Setup guide: …** links (subordinate, optional) open the existing guided setup at the matching step.
   - Inside the drum editor, the optional **Kit setup guide** disclosure carries the same drum steps.
-- **Secondary shortcuts:** "Open library …" and "Back up or transfer …" sit side by side below the module row and are shorter than a module.
+- **Secondary shortcuts:** "Open library …" and "Back up or transfer …" sit side by side below the module row and stay below the former 96px strip height at desktop.
 - **Compactness:** the whole launch surface fits in a 1440×1000 viewport.
 - **Keyboard:** from the focused h1, Tab visits the controls in this order:
   1. Setup guide (multisample), then Open capture

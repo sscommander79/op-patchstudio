@@ -159,7 +159,8 @@ test.describe('unified launch surface', () => {
     const [libraryBox, transferBox] = [await box(library), await box(transfer)];
     expect(libraryBox.y).toBeGreaterThan(row.bottom);
     expect(Math.abs(libraryBox.y - transferBox.y)).toBeLessThanOrEqual(2);
-    expect(libraryBox.height).toBeLessThan(moduleBoxes[0].height);
+    // Preserve the old 96px gear-strip compactness bound after that strip's removal.
+    expect(libraryBox.height).toBeLessThan(96);
 
     // Compact: the whole launch surface fits in one 1440×1000 desktop viewport.
     const launchBox = await box(launch);
