@@ -8,6 +8,7 @@ Plan: `GRAPH.md`. Updated by the lead as nodes complete.
 | N0b | done | tags on origin | n/a — no artifact; verified mechanically | `git ls-remote` + fresh-clone checkout: serum-reviewed→93efd54, drum-foundation→428eefe, studio-upgrade→2fd3129, main-pre-landing→b669b7c |
 | N1 | **done, awaiting owner** | 1afb426..8016654 (final code 8016654; baselines 6408790, ad5e8d4) | STANDARDS r1 1B/5S → r2 0B/2S → r3 0B/3S → r4 0B/1S (final manifest 2875b610…), rung 1 claude-opus-5-5 | push/PR Quality green; owner device check + sign-off on 10 recorded assertion deletions pending; follow-ups below |
 | N2 | **done** | a7d157a, 9f9dea1 + repairs 543a88c, 4641f06, 50e477d | format: STANDARDS r1 0B/4S (manifest f4fb2e3e…); repairs: SPEC+STD r1–r3, all 0B (final manifest 0ef0c3ad…), rung 1 claude-opus-5-5 | gate (b) amended by owner (below); stale-worker dev-origin e2e is pre-existing → N1 |
+| N3 | **in review (final round)** | aa8e348..5d16e19, e98e4c4 (baselines); repairs e8e10ac..e6ad3a3, 019f9b2..b742b53 | SPEC r1 1B/3S, STD r1 0B/3S → r2 SPEC 0B/5S, STD 0B/2S → r3 pending (declared final AI round), rung 1 claude-opus-5-5 | CI green at e98e4c4 and e6ad3a3 |
 | plan | **approved** | GRAPH v6 sha256 6b547867… | cycle 1: v1 r1 SPEC 1B/4S, STD 6B/1S; v2 r2 SPEC 2B/2S, STD 3B/4S → owner started cycle 2. Cycle 2: v3 r1 SPEC 1B/1S, STD 1B/4S; v4 r2 0B (2S+2S); v5 r3 0B (1S+3S); **v6 r4 SPEC 0/0/0, STD 0B/1S** (rung 1, codex gpt-6-astra) | final manifest 16f09b29… |
 
 ## Baseline chromium e2e at 428eefe (2026-12-07, local, PLAYWRIGHT_PRODUCTION=1, line reporter)
@@ -180,3 +181,14 @@ Round 4 was declared beforehand as the last AI round. Anything below a blocker a
   - four historical `docs/verification/task-9-final-evidence/*.config.mjs` absolute imports;
   - the WebKit `modal-cancellation-audit` intermittent, which passed in every later run but was never root-caused.
 - **Housekeeping:** delete the diagnostic branch `harness/n1-webkit-probe` from the fork once N1 is accepted.
+
+## Lead decision: N3 review scope (2026-12-09)
+- **NINA verification docs:**
+  - `docs/verification/nina-devices-hardware-acceptance.md` and `docs/verification/nina-devices-release-evidence.md` are deleted in N3. They are the "NINA plans/docs" that N3's acceptance removes.
+  - Every other `docs/verification/**` file is untouched in N3 and is removed wholesale by N4.
+  - The round-2 packet wrongly stated that `docs/verification/**` was byte-unchanged. That was a lead packet error, now corrected.
+- **Final AI round:** round 2 closed with no blocker, so round 3 is declared the final AI review round for N3. Any finding below a blocker after round 3 goes to the owner follow-up list.
+- **Retained items, unused or inert, for the owner list:**
+  - `src/midi/browserSession.ts` (`BrowserMidiSession`) has no production consumer after N3. GRAPH's settled decision retains it.
+  - The `'devices'` member of the route-lease owner type is unused.
+  - Saved setups under the `op-patchstudio.devices.setups.v1` localStorage key are left inert.
