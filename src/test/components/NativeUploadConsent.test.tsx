@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useFileUpload } from '../../hooks/useFileUpload';
 import { AppContextProvider, useAppContext } from '../../context/AppContext';
 import { MultisampleRootChoiceProvider } from '../../components/multisample/MultisampleRootChoiceProvider';
-import { nativeAudioDecoder } from '../../utils/nativeAudioDecoder';
+import { nativeAudioDecoder, NativeRateDecodeError } from '../../utils/nativeAudioDecoder';
 import { audioContextManager } from '../../utils/audioContext';
 import { sineWav } from '../fixtures/nativeRateAudio';
 import { File as NodeFile, Blob as NodeBlob } from 'node:buffer';
@@ -49,7 +49,9 @@ beforeEach(async () => {
           new AudioBuffer({ numberOfChannels: 1, length: 48000, sampleRate: 48000 }),
       }) as unknown as AudioContext,
   });
-  vi.spyOn(nativeAudioDecoder, 'decode').mockRejectedValue(new Error('Injected failure'));
+  vi.spyOn(nativeAudioDecoder, 'decode').mockRejectedValue(
+    new NativeRateDecodeError(44100, new Error('Injected failure')),
+  );
 });
 afterEach(async () => {
   vi.restoreAllMocks();

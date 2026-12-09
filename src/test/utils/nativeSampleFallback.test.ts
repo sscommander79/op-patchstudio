@@ -36,17 +36,31 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   await audioContextManager.closeAudioContext();
   audioContextManager.setFactory();
 });
-it.each(['context failure', 'decoder failure', 'rate mismatch'] as const)(
+it.each(['context failure', 'AudioBuffer creation failure', 'rate mismatch'] as const)(
   'offers fallback explicitly for %s and records both accepted rates',
   async (failure) => {
     expect((await audioContextManager.getAudioContext()).sampleRate).toBe(48000);
     const original = nativeAudioDecoder.decode;
     vi.spyOn(nativeAudioDecoder, 'decode').mockImplementation(async (bytes, header) => {
       if (failure === 'context failure') return original(bytes, { ...header, encoding: 'browser' });
-      if (failure === 'decoder failure') throw new Error('injected decoder failure');
+      if (failure === 'AudioBuffer creation failure') {
+        const Original = AudioBuffer;
+        vi.stubGlobal(
+          'AudioBuffer',
+          class extends Original {
+            constructor(options: AudioBufferOptions) {
+              if (options.sampleRate === 44100)
+                throw new DOMException('injected native buffer failure', 'NotSupportedError');
+              super(options);
+            }
+          },
+        );
+        return original(bytes, header);
+      }
       return { sampleRate: 48000, channelData: [decoded().getChannelData(0)] };
     });
     const bytes = sineWav();
@@ -70,7 +84,10 @@ it.each(['context failure', 'decoder failure', 'rate mismatch'] as const)(
   },
 );
 it('retains a resample offer without committing any audio before consent', async () => {
-  vi.spyOn(nativeAudioDecoder, 'decode').mockRejectedValue(new Error('injected failure'));
+  vi.spyOn(nativeAudioDecoder, 'decode').mockResolvedValue({
+    sampleRate: 48000,
+    channelData: [decoded().getChannelData(0)],
+  });
   const file = new File([sineWav()], 'sine.wav', { type: 'audio/wav' });
   const result = await prepareAudioImportFiles(
     [{ id: 'sine', path: 'sine.wav', file }],

@@ -13,6 +13,7 @@ export interface NativeAudioHeader {
   littleEndian: boolean;
   unsigned8: boolean;
   encoding: 'pcm' | 'float' | 'browser';
+  estimatedFrames?: boolean;
 }
 export interface NativeDecodedAudio {
   sampleRate: number;
@@ -81,6 +82,7 @@ export function parseNativeAudioHeader(bytes: ArrayBuffer): NativeAudioHeader {
       littleEndian: true,
       unsigned8: true,
       encoding: wavHeader.isFloat ? 'float' : wavHeader.format === 'PCM' ? 'pcm' : 'browser',
+      estimatedFrames: !wavHeader.isFloat && wavHeader.format !== 'PCM',
       dataOffset: 0,
       dataLength: 0,
     };
@@ -115,9 +117,17 @@ async function decodePcm(
     encoding === 'browser' ||
     !(encoding === 'float' ? [32, 64] : [8, 16, 24, 32]).includes(bitDepth)
   ) {
-    const context = audioContextManager.createOfflineContext(channels, frames, sampleRate);
+    let context: OfflineAudioContext;
+    try {
+      context = audioContextManager.createOfflineContext(channels, frames, sampleRate);
+    } catch (cause) {
+      throw new NativeRateDecodeError(sampleRate, cause);
+    }
     if (!sampleRatesEqual(context.sampleRate, sampleRate))
-      throw new Error(`Requested ${sampleRate} Hz; context created ${context.sampleRate} Hz`);
+      throw new NativeRateDecodeError(
+        sampleRate,
+        new Error(`Requested ${sampleRate} Hz; context created ${context.sampleRate} Hz`),
+      );
     const audio = await context.decodeAudioData(bytes.slice(0));
     return {
       sampleRate: audio.sampleRate,
@@ -188,25 +198,49 @@ export async function decodeAudioAtSourceRate(
   try {
     const decoded = await nativeAudioDecoder.decode(bytes, header);
     if (!sampleRatesEqual(decoded.sampleRate, header.sampleRate))
-      throw new Error(
-        `Decoder returned ${decoded.sampleRate} Hz instead of ${header.sampleRate} Hz`,
+      throw new NativeRateDecodeError(
+        header.sampleRate,
+        new Error(`Decoder returned ${decoded.sampleRate} Hz instead of ${header.sampleRate} Hz`),
       );
     if (
-      decoded.channelData.length !== header.channels ||
-      decoded.channelData.some((c) => c.length !== header.frames)
+      !header.estimatedFrames &&
+      (decoded.channelData.length !== header.channels ||
+        decoded.channelData.some((c) => c.length !== header.frames))
     )
-      throw new Error('Decoder returned unexpected audio dimensions');
-    const audio = new AudioBuffer({
-      numberOfChannels: header.channels,
-      length: header.frames,
-      sampleRate: header.sampleRate,
-    });
+      throw new NativeRateDecodeError(
+        header.sampleRate,
+        new Error('Decoder returned unexpected audio dimensions'),
+      );
+    const channels = decoded.channelData.length;
+    const frames = decoded.channelData[0]?.length ?? 0;
+    if (
+      channels < 1 ||
+      channels > 32 ||
+      frames < 1 ||
+      decoded.channelData.some((c) => c.length !== frames)
+    )
+      throw new Error('Invalid decoded audio dimensions');
+    if (24 + frames * channels * 4 > 128 * 1024 * 1024)
+      throw new Error('128 MiB decoded-audio project limit reached');
+    let audio: AudioBuffer;
+    try {
+      audio = new AudioBuffer({
+        numberOfChannels: channels,
+        length: frames,
+        sampleRate: header.sampleRate,
+      });
+    } catch (cause) {
+      throw new NativeRateDecodeError(header.sampleRate, cause);
+    }
     if (!sampleRatesEqual(audio.sampleRate, header.sampleRate))
-      throw new Error('AudioBuffer cannot preserve the header sample rate');
+      throw new NativeRateDecodeError(
+        header.sampleRate,
+        new Error('AudioBuffer cannot preserve the header sample rate'),
+      );
     decoded.channelData.forEach((data, ch) => audio.copyToChannel(data, ch));
     return audio;
   } catch (cause) {
-    if (!allowResampled) throw new NativeRateDecodeError(header.sampleRate, cause);
+    if (!nativeRateFailure(cause) || !allowResampled) throw cause;
     const context = await audioContextManager.getAudioContext();
     const audio = await context.decodeAudioData(bytes.slice(0));
     if (!sampleRatesEqual(audio.sampleRate, context.sampleRate) || audio.length < 1)
