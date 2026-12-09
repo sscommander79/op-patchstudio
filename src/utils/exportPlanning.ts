@@ -30,7 +30,14 @@ export function exportBitDepth(
   targetBitDepth?: number,
   audioFormat = 'wav',
 ): number {
-  const depth = targetBitDepth || (isFloatSource(source) ? 24 : source.originalBitDepth) || 16;
+  const sourceDepth = source.originalBitDepth;
+  const supportedDepths = audioFormat === 'wav' ? [8, 12, 16, 24] : [8, 12, 16, 24, 32];
+  const originalDepth = isFloatSource(source)
+    ? 24
+    : sourceDepth
+      ? supportedDepths.find((depth) => sourceDepth <= depth) || supportedDepths.at(-1)!
+      : 16;
+  const depth = targetBitDepth || originalDepth;
   return audioFormat === 'wav' ? Math.min(depth, 24) : depth;
 }
 

@@ -221,7 +221,9 @@ export function buildDeviceExportPreflight(
       included.some(
         (sample) =>
           isFloatSource(sample) ||
-          (settings.audioFormat === 'wav' && (sample.originalBitDepth ?? 0) > 24),
+          (validSample(sample) &&
+            sample.originalBitDepth !== undefined &&
+            effectiveFormat(sample, state, instrument).depth !== sample.originalBitDepth),
       )
         ? describeValues(
             formats.map((format) => format.depth),

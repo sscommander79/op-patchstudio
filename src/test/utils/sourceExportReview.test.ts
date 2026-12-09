@@ -592,8 +592,8 @@ describe('round-3 depth routing and retained-source regressions', () => {
   });
 
   it.each(
-    ['drum', 'multisample'].flatMap((instrument) =>
-      ['wav', 'aiff'].map((format) => ({ instrument, format })),
+    (['drum', 'multisample'] as const).flatMap((instrument) =>
+      (['wav', 'aiff'] as const).map((format) => ({ instrument, format })),
     ),
   )(
     'imports 20-in-24 and exports Original PCM24 for $instrument / $format',
@@ -656,6 +656,8 @@ describe('round-3 depth routing and retained-source regressions', () => {
       const sample = {
         ...state.drumSamples[0],
         file: new File([bytes], 'valid20.wav'),
+        rootNote: 60,
+        loopStart: 0,
         audioBuffer: metadata.audioBuffer,
         originalBitDepth: metadata.bitDepth,
         originalSampleRate: metadata.sampleRate,
@@ -667,7 +669,7 @@ describe('round-3 depth routing and retained-source regressions', () => {
       state.drumSamples = [sample];
       state.multisampleFiles = [sample];
       state.drumSettings.audioFormat = state.multisampleSettings.audioFormat = format;
-      const kind = instrument as 'drum' | 'multisample';
+      const kind = instrument;
       const preflight = buildDeviceExportPreflight(state, kind);
       expect(preflight.errors).toEqual([]);
       expect(preflight.formatSummary).toContain('24-bit');
@@ -735,20 +737,19 @@ describe('round-3 depth routing and retained-source regressions', () => {
     'keeps missing library original bytes non-float for $mode at depth $depth',
     async ({ mode, depth }) => {
       const state = fixture(false);
-      const [restored] = await restoreLibrarySamples(
-        [
-          {
-            ...state.drumSamples[0],
-            originalIndex: 0,
-            file: null,
-            originalBitDepth: depth,
-            isFloat: false,
-            metadata: { format: 'PCM', isFloat: false, bitDepth: depth },
-            audioBlob: encodeStoredAudio(state.drumSamples[0].audioBuffer!),
-          },
-        ],
-        mode as 'drum',
-      );
+      const stored = {
+        ...state.drumSamples[0],
+        originalIndex: 0,
+        file: null,
+        originalBitDepth: depth,
+        isFloat: false,
+        metadata: { format: 'PCM', isFloat: false, bitDepth: depth },
+        audioBlob: encodeStoredAudio(state.drumSamples[0].audioBuffer!),
+      };
+      const [restored] =
+        mode === 'drum'
+          ? await restoreLibrarySamples([stored], 'drum')
+          : await restoreLibrarySamples([stored], 'multisample');
       expect(restored.isFloat).toBe(false);
       expect(String.fromCharCode(...new Uint8Array(await restored.file!.arrayBuffer(), 0, 4))).toBe(
         'OPAS',
