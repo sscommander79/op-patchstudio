@@ -1,3 +1,4 @@
+import { useMultisampleRootChoice } from '../../components/multisample/useMultisampleRootChoice';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { AppContextProvider, useAppContext } from '../../context/AppContext';
@@ -20,6 +21,7 @@ function metadata() {
 function Harness() {
   const { state, dispatch } = useAppContext();
   const upload = useFileUpload();
+  const choice = useMultisampleRootChoice();
   return (
     <>
       <button
@@ -98,6 +100,25 @@ function Harness() {
       >
         Invalid drop
       </button>
+      <button
+        onClick={() => {
+          const shared = duplicateZone('shared.wav');
+          dispatch({
+            type: 'RESTORE_SESSION',
+            payload: {
+              ...state,
+              drumSamples: [],
+              multisampleFiles: [
+                { ...shared, name: 'first.wav', rootNote: 72 },
+                { ...shared, name: 'second.wav', rootNote: 48 },
+              ],
+            },
+          });
+        }}
+      >
+        Seed shared audio
+      </button>
+      <button onClick={() => choice.request(1, { rootNote: 60 })}>Move second shared zone</button>
       <output aria-label="Zone state">
         {JSON.stringify(state.multisampleFiles.map((zone) => [zone.name, zone.rootNote]))}
       </output>
@@ -216,4 +237,14 @@ it('invalid explicit drops offer edit-root and never Replace', async () => {
   await waitFor(() =>
     expect(screen.getByLabelText('Zone state')).toHaveTextContent('["invalid.wav",61]'),
   );
+});
+
+it('assigns the exact requested row when multiple zones reference the same file and buffer', async () => {
+  setup();
+  fireEvent.click(screen.getByText('Seed shared audio'));
+  fireEvent.click(screen.getByText('Move second shared zone'));
+  await waitFor(() =>
+    expect(screen.getByLabelText('Zone state')).toHaveTextContent('["second.wav",60]'),
+  );
+  expect(screen.getByLabelText('Zone state')).toHaveTextContent('["first.wav",72]');
 });

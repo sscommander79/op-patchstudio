@@ -195,6 +195,31 @@ test('legacy duplicate session loads flagged and blocks export until a zone is e
   const fixture = JSON.parse(
     readFileSync(new URL('../fixtures/n5a/legacy-session.json', import.meta.url), 'utf8'),
   );
+  const validId = 'legacy-valid-zone';
+  const validAudio = Buffer.from(fixture.samples[0].data, 'base64');
+  for (let frame = 0; frame < 8; frame++) validAudio.writeFloatLE(0.75, 24 + frame * 4);
+  fixture.samples.push({
+    ...fixture.samples[0],
+    id: validId,
+    name: 'valid.wav',
+    data: validAudio.toString('base64'),
+  });
+  fixture.session.multisampleFiles.push({
+    ...fixture.session.multisampleFiles[0],
+    sampleId: validId,
+    name: 'valid.wav',
+    fileName: 'valid.wav',
+    rootNote: 72,
+  });
+  await page.addInitScript(() => {
+    const probe = window as Window & { __n5Audition: number[] };
+    probe.__n5Audition = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.buffer) probe.__n5Audition.push(this.buffer.getChannelData(0)[0]);
+      return start.apply(this, args);
+    };
+  });
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   await expect(page.getByText('Checking saved work…', { exact: true })).toHaveCount(0);
@@ -230,6 +255,12 @@ test('legacy duplicate session loads flagged and blocks export until a zone is e
   await expect(
     page.getByRole('img', { name: 'Root-note conflict at MIDI 60', exact: true }),
   ).toBeVisible();
+  await page.getByRole('button', { name: 'MIDI note 72, loaded', exact: true }).click();
+  await page.getByRole('button', { name: 'MIDI note 60, loaded', exact: true }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as Window & { __n5Audition: number[] }).__n5Audition))
+    .toEqual([0.75, 0.25]);
+  await expect(page.getByRole('button', { name: /Add sounds to MIDI/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Table', exact: true }).click();
   await expect(
     page.getByRole('img', { name: 'Root-note conflict for legacy-a.wav', exact: true }),
@@ -294,7 +325,9 @@ test('table edit collision cancels back to its root and re-inclusion asks before
   await assignImportKey(page, 'high.wav', 72);
   await applyAudioImport(page);
   await page.getByRole('button', { name: 'Table', exact: true }).click();
-  const root = page.getByPlaceholder('C4 or 60').first();
+  const root = page
+    .locator('[data-audio-import="multisample"][data-multisample-root="72"]')
+    .getByPlaceholder('C4 or 60');
   await expect(root).toHaveValue('C4');
   await root.fill('60');
   await root.press('Enter');
