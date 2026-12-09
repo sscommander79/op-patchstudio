@@ -8,10 +8,12 @@ function Harness({
   onSelect = vi.fn(),
   compact = false,
   acceptSelection = true,
+  fallback = false,
 }: {
   onSelect?: (index: number) => void;
   compact?: boolean;
   acceptSelection?: boolean;
+  fallback?: boolean;
 }) {
   const { state, dispatch } = useAppContext();
   const [selected, setSelected] = useState(0);
@@ -21,6 +23,7 @@ function Harness({
       ...state.drumSamples[0],
       name,
       isLoaded: true,
+      ...(fallback ? { originalSampleRate: 48000, decodedSampleRate: 44100, resampled: true } : {}),
       file: new File(['x'], `${name}.wav`),
       audioBuffer,
       outPoint: audioBuffer.duration,
@@ -363,4 +366,16 @@ describe('DrumFocusWorkspace', () => {
     fireEvent.click(within(reopened).getByRole('button', { name: 'Cancel' }));
     expect(screen.getByLabelText('current pad mode')).toHaveTextContent('oneshot');
   });
+});
+
+it.each([true, false])('shows persistent fallback notice in compact=%s focus', async (compact) => {
+  render(
+    <AppContextProvider>
+      <Harness compact={compact} fallback />
+    </AppContextProvider>,
+  );
+  fireEvent.click(screen.getByText('seed pad'));
+  expect(
+    await screen.findByText(/Resampled import: original 48000 Hz; decoded 44100 Hz/),
+  ).toBeVisible();
 });

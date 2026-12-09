@@ -290,3 +290,8 @@ describe('MultisampleFocusWorkspace', () => {
     expect(dispatch.mock.calls[0][0].payload.updates).not.toHaveProperty('inPoint');
   });
 });
+
+it('keeps the legacy resampled-rate notice in the focused sample', () => {
+  renderFocus([{ ...makeSample(), originalSampleRate: 44100, decodedSampleRate: 8000 }]);
+  expect(screen.getByText(/Resampled import: original 44100 Hz; decoded 8000 Hz/)).toBeVisible();
+});

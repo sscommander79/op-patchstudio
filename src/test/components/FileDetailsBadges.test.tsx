@@ -9,3 +9,16 @@ describe('FileDetailsBadges', () => {
     expect(screen.getByText('44.1khz')).toBeInTheDocument();
   });
 });
+
+it('shows fallback provenance in the table badges', () => {
+  render(
+    <FileDetailsBadges
+      duration={1}
+      fileSize={32}
+      channels={1}
+      sampleRate={44100}
+      rateSource={{ originalSampleRate: 44100, decodedSampleRate: 48000, resampled: true }}
+    />,
+  );
+  expect(screen.getByText(/Resampled import: original 44100 Hz; decoded 48000 Hz/)).toBeVisible();
+});
