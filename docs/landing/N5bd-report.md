@@ -1,16 +1,112 @@
 # N5(b)/(d) implementation report
 
-## Round-2 cold-review fixes — implementation gate checkpoint
+## Round-2 cold-review fixes — implementation committed; gate closeout STOPPED
 
-Assigned base `a3eef2d`; branch `harness/studio-landing`. Recovered the three interrupted test edits, retained and completed their cases. Failing-test commit: `13fce2e`. Focused green run: the same six suites, **191 passed, 0 failed**, exit 0; typecheck also passes. Lead owns STATUS, final round-3 cold SPEC/STANDARDS review and acceptance.
+This section supersedes the implementation identity, depth-policy wording, preflight memory/timing descriptions, lint exception, and gate totals in the historical sections below. Assigned base `a3eef2d`; final source/test/config candidate `d241b4b` on `harness/studio-landing`. Lead owns STATUS, declared final round-3 cold SPEC/STANDARDS review and N5(b)/(d) acceptance. **Gate closeout is STOPPED under the brief after repeated Chromium timeout failure following a root-cause intervention. The required full browser/visual gates have not passed.** This is an implementation handoff, not review or node acceptance. No push or integration.
 
-Test-first red evidence: `npm test -- src/test/utils/audio.test.ts src/test/utils/noConsoleScope.test.ts src/test/utils/sourceExportReview.test.ts src/test/utils/floatPcmExport.test.ts src/test/utils/libraryBatchExport.test.ts src/test/components/LibraryPage.test.tsx` — **32 failed, 159 passed**, six files, exit 1 (2026-12-09). Failures reproduce missing single warnings, retained batch restore state, canceled warning callbacks, unclassified legacy depths, malformed/late fmt, full Blob reads, permissive WAV32/AIFF64 integer encoding, contradictory warnings, missing int32 notes, extensible valid bits, non-finite float AIFF, normalization, downmix and resampling. The new lightweight-preflight API is absent at this red checkpoint. Two browser processing tests are also added for the final production matrix; these use a decoder-boundary adapter with the real browser OfflineAudioContext.
+### Commits and test-first evidence
 
-Existing assertions are preserved except the expressly sanctioned move: `audio.test.ts` previously passed literal `32` directly to `audioBufferToWav`; it now plans `{isFloat: true, originalBitDepth: 32, targetBitDepth: 32}`, asserts planned depth `24`, and passes that depth to the strict encoder. All exact PCM bytes assertions remain. The existing legacy restore test is expanded from depth32 to undefined/32/48/64 on both routes, retaining its old assertions. The LibraryPage AppContext test double now preserves the real module exports so the real preflight can use initialState. Decoder test adapter accepts an optional extensible fixture and reads its actual data offset. No assertion was deleted or weakened.
+| Purpose | Red test commit | Fix commit | Evidence |
+|---|---|---|---|
+| Round-2 findings | `13fce2e` | `b1f5a63` | Same six focused suites: **32 failed / 159 passed → 191 passed / 0 failed**. The three interrupted test files were inspected, retained and completed before source edits. |
+| Effective valid bits must preserve physical container timing (item 10 interaction) | `e5fd704` | `a4a7227` | `floatPcmExport.test.ts`: **1 failed / 18 passed**; float + audio suites after fix: **88 passed / 0 failed**. Received default loop start `0.000027210884353741498`, expected `0.000020408163265306126`. |
+| Browser decoder-boundary fixture independent of host rate | — | `d06d17c` (test setup only) | Keeps the two new browser assertions unchanged; fixes the adapter's controlled source at the file's 44.1 kHz rate. Native import-rate behavior remains N5(c). |
+| Float32 browser fixture | observed production fixture failure | `d241b4b` (test setup only) | Two new browser cases timed out because PCM16 source metadata correctly disabled PCM24 selection. Corrected the input to hand-built float32; both pass in a focused production Chromium run (2 passed / 0 failed). All output assertions retained. |
 
-Owner decisions: signed AIFF PCM8 and corrected AIFC COMM length (22 + pstring) are **approved bug-fix extensions**. Deferred as instructed: cached hazard counts and counts restricted to exported ranges. Max/MSP RAG was called before DSP work and withheld its answer; no usable guidance was provided. This is application logic, not a library/API usage question, so find-docs is excluded. Vault Home/guide were read; no OP-PatchStudio page exists, and creating/updating vault navigation is outside this worker's allowed source/test/report scope.
+Commits used `git -c core.hooksPath=/dev/null commit` so deliberately red tests could be committed. Actual verification is recorded here; no hook result is claimed. The final full check is **126 suites / 1,368 tests passed**, zero failed. Focused commands and raw evidence are preserved in the private gate directory listed below.
 
-Implementation is green at the focused-test boundary. All 17 findings are addressed in source/tests; full gate totals and final source identity follow after the production matrix. WAV32 is planned at PCM24, while direct WAV32/20/64 and integer AIFF64 reject. `audioBufferToWavWithMetadata` has no production callers (only unit tests); it now inherits strict depth rejection, with an explanatory contract comment. The UI offers Original/24/16/12/8, so an explicit WAV32 request cannot be selected there; legacy/programmatic 32 requests are nevertheless covered. The dependency cycle is removed through `wavHeader.ts`; header comments precede imports. Batch preflight returns only `{warnings, errors}` and retains no prepared array. Both single and batch paths share a double-rAF / 100ms race and ignore stale warning callbacks. Full gates remain pending at this checkpoint.
+### Disposition of every round-2 finding
+
+| # | Finding | Disposition and red → green / verification evidence |
+|---|---|---|
+| 1 | Single download lacks warning | **Fixed.** Single download resolves lightweight preflight, flushes the persistent Library preflight list, awaits paint, then restores/renders/downloads. Visible and suspended-rAF UI cases were both red (no preflight) and are green, asserting warning visibility before renderer invocation and after download. Shared controller also permits cancellation. Removed the unused `renderSavedPreset` warning parameter after checking every caller. |
+| 2 | Legacy classification beyond depth32; integer AIFF64 | **Fixed.** Retained headers are checked for undefined or any depth ≥32. Session/archive shared loader and library loader cover undefined/32/48/64; six added restore cases were red, now green. Integer AIFF64 was red (resolved with invalid COMM/zero data), now rejects; integer20 rejection remains pinned. |
+| 3 | Batch retains every decoded AppState | **Fixed.** No prepared-state array remains. `preflightSavedPreset` returns only `{warnings, errors}`. Its decoded state goes out of scope before the next preset; render restores again. Red restore-call order `[A,B]` becomes `[A,B,A,B]`, with real archive members verified. Lightweight return-shape test also passes. This bounds decoded preflight retention, not the memory of the final ZIP or stored input Blobs. |
+| 4 | Malformed header throws | **Fixed.** Classification repair catches header/read failures and falls back to `isFloatSource(source)`. Truncated fmt and fmt-after-data restore tests were red, now load decoded audio successfully through both loaders. Metadata fallback (fl64) remains pinned. |
+| 5 | Whole Blob read | **Fixed.** Read `slice(0,65536)` first; full source read only when a valid WAV has no fmt in that window. Missing-fmt-beyond-70KB fixture now restores. Ordinary-prefix and already-float read spies were red, now show bounded slice/no full read and zero reads respectively. |
+| 6 | Encoder silently clamps32; metadata helper | **Fixed.** WAV encoder accepts exactly 8/12/16/24 and rejects32/20/64. WAV32 and metadata-helper32 rejection were red, now green; unsupported20/64 checks pass with `rejects.toThrow`. Sanctioned positive float32 replacement is now at `planAudioConversion` → encoder, with all exact byte assertions retained. `audioBufferToWavWithMetadata` has no production callers (only its tests); it passes through strict encoder rejection, and its contract comment directs policy callers to planning/preflight. |
+| 7 | Non-finite values reach processing | **Fixed.** `sanitiseAudioBuffer` uses count-only hazard scans and returns the original buffer when clean. It copies only hazardous buffers and zeroes non-finite values before normalize, resample or downmix. Finite over-range values remain intact for gain staging. Four unit cases were red (Inf normalized to silence/NaN, NaN sent to rendering, contaminated downmix/direct resample), now green. Original buffers remain unchanged. The two new production-browser cases check Inf + Normalize yields 1/0.5 audio and NaN +22.05 kHz retains audible early windows, through the real OfflineAudioContext. Writer clamping is retained. |
+| 8 | Contradictory unknown-depth fallback | **Fixed.** Unknown-depth integer count excludes float sources. Red float/unknown preflight showed both24-bit and16-bit messages; now only24-bit applies. Existing ordinary unknown-depth assertions remain unchanged. |
+| 9 | int32 note on explicit32 | **Fixed.** Whenever planned WAV depth is below the int32 source, the note reports the actual depth. Explicit16/24/32 cases were red, now pass; Original case stays green. AudioFormatControls offers Original/24/16/12/8, so WAV32 cannot be selected in the UI; legacy/programmatic requests32 still plan24 and display the reduction note. AIFF integer32 stays32. |
+| 10 | Extensible valid bits | **Fixed.** PCM subformat uses `wValidBitsPerSample` only for 1≤valid≤container. 24-in-32 was red, now reports24; invalid0/33 retain32. Container width remains separate inside the header parser for physical duration/default-loop calculations; the additional red timing regression is green. Public decoded metadata keeps its existing field contract. |
+| 11 | Extensible import → export | **Included.** New integration fixture runs the public `readAudioMetadataFromArrayBuffer` path, then device preflight and real archive generation. IEEE float32 is recognized, warning is present and output is PCM24 with exact integers. This coverage addition was already green on the previous implementation and stayed green. |
+| 12 | Batch cancel / stale warnings | **Fixed.** Cancellation is checked immediately after awaited preflight restore, before warnings/errors/paint. Red callback-after-abort test is green. Library warning/progress callbacks check controller identity and abort state; red stale-warning test is green and current warnings survive a late callback from a prior canceled export. |
+| 13 | Hidden-tab paint wait | **Fixed.** Single and batch share a double-rAF /100ms Promise race. Single suspended-rAF test was red and now reaches render/download while warning stays visible; visible case verifies both frames precede rendering. |
+| 14 | Float AIFF non-finite writer | **Fixed.** fl32/fl64 write zero for NaN/±Inf while preserving finite1.5. Both file-level cases were red and are green. |
+| 15 | Missing integer source | **Included.** Missing bytes plus integer metadata stays non-float. New negative test was already green and remains green. |
+| 16 | Broad storage-test lint exception | **Fixed.** Removed the file override. Only the measured benchmark print has `eslint-disable-next-line no-console -- reports storage stress timing and hydrated-byte measurements to the operator`. Red real-ESLint injection of unrelated console.info is green (rejected); global warn/error policy and scripts exception remain. |
+| 17 | Import cycle / header comments | **Fixed by static inspection.** Existing cycle `audio → exportPlanning → floatSource → audio` is broken: `floatSource` now imports dependency-free `wavHeader.ts`. Audio re-exports the parser for existing callers. The new header module has no imports. File-header comments precede imports in wavExport and patchGeneration. Parser/import/export suites verify behavior after extraction; no artificial static-text assertion was added. |
+
+**Approved bug-fix extensions (lead decision, no new code change here):** signed AIFF PCM8; corrected AIFC COMM length of22+pstring. These supersede any inference that the historical report's changes lack approval.
+
+**Owner list, not implemented:** caching hazard counts per AudioBuffer; counting only exported in/out ranges. Persistent warnings still explicitly describe complete source samples before processing.
+
+### Exact old/new assertion and fixture record
+
+No existing assertion was deleted, weakened, skipped, or given a broader tolerance/timeout. Only the expressly sanctioned float routing move changes the input to an existing positive encoder assertion:
+
+```ts
+// audio.test.ts, old:
+const bytes = new DataView(await (await audioBufferToWav(mockBuffer, 32)).arrayBuffer());
+// new (all existing PCM format/depth/exact-integer assertions remain):
+const plan = planAudioConversion({
+  sourceBuffer: mockBuffer, originalBitDepth: 32, isFloat: true,
+  targetBitDepth: 32, normalize: false,
+});
+expect(plan.bitDepth).toBe(24);
+const bytes = new DataView(await (await audioBufferToWav(mockBuffer, plan.bitDepth)).arrayBuffer());
+```
+
+Other existing test setup changes, with assertions retained:
+
+- Legacy restore: old `it.each(['session/archive','library'])` with depth32 → same routes crossed with `[32, undefined, 64, 48]`; assigns that depth before serialization. The old classification, non-mutation, warning and WAV/AIFF output assertions are identical.
+- LibraryPage mock: old factory exported only `useAppContext` → async factory spreads the real AppContext module, then replaces `useAppContext`. This allows real saved-preset preflight to access `initialState`.
+- Float decoder helper: old `imported()` always constructs basic fixture and reads data at44 → `imported(input = floatWav())` accepts the extensible fixture; decoder data begins at68 for fmt-size40,44 otherwise. Existing basic fixtures and expectations are unchanged.
+- Newly added browser test setup: first version injected only when the host decoder produced4410 frames and modified that decoded buffer → final version recognizes0.1s duration and supplies a controlled mono4410-frame/44100Hz buffer with the same2/1 or0.5 samples and hazard at64. All its output assertions are unchanged. This is the decoder adapter boundary; processing/resampling and file writing are real.
+- Newly added browser source fixture: PCM16 WAV → hand-built IEEE float32 WAV at44100Hz,4410frames, so selecting24-bit is legitimate under existing UI rules. Decoder-boundary hazards and all expected PCM24 values/windows are unchanged.
+- Storage-hardening test: one explanatory lint suppression precedes its existing console.info; benchmark and storage assertions are unchanged.
+
+All other new assertions add coverage. The timing follow-up adds assertions for effective24-bit depth and default loop positions based on9 physical frames; it changes no prior expected value.
+
+### Gates and evidence
+
+Final browser matrix was attempted against the fresh build from final `npm run check` on `d241b4b`. No source/test/config edits overlapped it. After the confirmed855-second clamshell sleep consumed the first global timeout, the bounded rerun with a temporary idle-sleep assertion also timed out; no further test runs were started. Exact production flags are `CI=1 PLAYWRIGHT_PRODUCTION=1`, `--workers=2 --retries=0 --global-timeout=900000`. Full Chromium has no spec filter. Each other profile uses the same22 Quality specs plus export-workflow enumerated in the historical command record below. Visual uses unchanged `playwright.visual.config.ts`, CI=1, zero retries and snapshot updates disabled.
+
+| Gate on final candidate | Passed | Skipped | Failed | Flaky | Not run | Exit |
+|---|---:|---:|---:|---:|---:|---:|
+| `npm run check`: typecheck, lint,126 unit suites, build +PWA | 1,368 unit tests | 0 | 0 | — | 0 | 0 |
+| `npm run format:check` | all matched files | 0 | 0 | — | 0 | 0 |
+| Focused production Chromium: new real-processing cases only | 2 | 0 | 0 | 0 | 0 | 0 |
+| Full production Chromium, last attempt | 45 | 1 | 1 +2 suite errors | 0 (retries0) | 241 | 1 |
+| Firefox functional +export | — | — | — | — | entire gate | not run |
+| WebKit functional +export | — | — | — | — | entire gate | not run |
+| Mobile Chrome functional +export | — | — | — | — | entire gate | not run |
+| Mobile Safari functional +export | — | — | — | — | entire gate | not run |
+| Visual CI=1 | — | — | — | — | entire gate | not run |
+
+Last Chromium failure: `tests/e2e/exhaustive-surfaces.spec.ts:809:9`, **390px field dark → library, opted-in feedback and support content, and restoring saved work**. Its `expectNoPageOverflow` predicate atline217 timed out (existing3000ms limit; stack continues through captureDialog line282 /libraryJourney line675). The suite then reported both900-second run/teardown timeouts. Browser driver measured86.4active seconds while Playwright reported17.0wall minutes, another large active/wall gap despite the idle assertion. The layout predicate failure is preserved and unresolved; it is not claimed to be a proven product regression or dismissed as harmless. No retries, tolerance increases, baseline updates or assertion changes were made. **Stop condition honored.**
+
+Next responsible action: lead arranges an awake host, reviews the preserved predicate/timeout evidence, and resumes the unchanged required full browser/visual matrix on `d241b4b` before the declared final round-3 cold reviews and acceptance.
+
+Earlier attempts, excluded from final gate totals:
+
+- Final-candidate Chromium hit the unchanged900-second global timeout after59 passed,1 skipped,228 not run and two suite-level timeout errors (exit1, no test failures). macOS power log confirms **Clamshell Sleep at07:28:34 for855seconds, waking07:42:49**; Python monotonic driver recorded80.4active seconds versus Playwright15.5wall minutes. Preserved timeout report/log and power-log evidence, then reran identical gates with a temporary idle-sleep assertion. No timeout increase or source change.
+
+- The next Chromium attempt stopped after identifying the new PCM16-fixture/disabled24-bit selection error:2 failed (the two new processing cases),151 passed,5 skipped,2 interrupted,128 not run, exit130. Failure traces/report are preserved. Input corrected to float32, no tolerance/timeout/assertion changes; focused production run:2 passed,0 failed.
+
+- Initial full check and formatting at `b1f5a63`:126 suites /1367 tests passed, build/PWA green. Its Chromium attempt was deliberately interrupted for the valid-bits timing fix:52 passed,1 skipped,2 interrupted,233 not run, exit130. It is not a passing gate.
+- The timing follow-up initially exposed a TypeScript compatibility error because an internal container-depth field became required on public decoded metadata mocks. Kept the internal parser field and preserved the public metadata contract with `Omit`; fresh build passed.
+- The next full check found two no-console errors only in Playwright-generated trace-viewer JS (`playwright-report/trace/sw.bundle.js`, `uiMode.CU5KtEkS.js`). Moved that generated report intact to the private gate directory; no lint policy/assertion change. Final full check then passed.
+
+Evidence directory: `/var/folders/n_/kgk37h094z16p5wjwdyv1qpr0000gn/T/n5bd-r2-gates-4e5znzry/`, including raw red/green/check/build/format logs, per-profile browser logs, the interrupted report/log, original Playwright-output backup, output hash manifest and source manifest. Source/test/config manifest:22 paths relative to `a3eef2d`, excluding this report and generated output, sorted `path<TAB>sha256`; digest `696915ce809e594deaac74b1b54330ff5e93a1212312038c024c1189a75a5ddd`.
+
+Output preservation completed after stopping: the complete original `output/playwright/` tree was backed up before all browser work and verified against per-path entry types/link targets/file SHA256s. The post-gate tree and failed reports/traces were preserved separately, then the original tree restored. **63 entries; identical original/backup/restored manifest digest `ecd01a930642357d79c1b98758f8c3edf9f9a6ddbad4fe6ed644ebaef6f2b4f2`.** All five overwritten tracked screenshots were restored; pre-existing untracked `opxy-light-20260930/` remains. Git has no tracked output changes. No output was staged or committed. Visual gate was not reached, so no baseline change is claimed.
+
+Final source-only fingerprint matches the frozen source/test/config entries. An earlier manifest recalculation during a browser attempt inadvertently also included five generated screenshots; that mixed manifest is preserved as `source-manifest-with-generated-output.txt`. The final22-path manifest excludes output, and every source/test/config hash matches its frozen value. This metadata correction required no product/test change.
+
+### Handoff limits
+
+No subagents, external model CLIs, pushes, STATUS/GRAPH/.github/snapshot edits or committed output. Lead retains all final review/acceptance authority. Max/MSP RAG was queried before audio changes but withheld its generated answer, so supplied no usable guidance. This is application logic, not current library/API usage; find-docs is excluded by its contract. Vault Home/Agent guide were read; there is no matching OP-PatchStudio project page. Vault creation/coordination is outside the worker's allowed source/test/report scope and remains with the lead. Historical memory was used only to locate prior worktree/gate context and was checked against the current brief/report/source.
 
 ---
 
