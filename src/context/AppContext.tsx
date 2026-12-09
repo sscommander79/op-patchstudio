@@ -1724,13 +1724,11 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
               index === action.payload.index ? updated : zone,
             );
       if ('rootNote' in action.payload.updates) {
-        const assigned = updatedMultisampleFiles.find(
-          (zone) =>
-            zone.file === updated.file &&
-            zone.audioBuffer === updated.audioBuffer &&
-            zone !== current,
-        );
-        if (assigned) assigned.note = midiNoteToString(assigned.rootNote, state.midiNoteMapping);
+        const last = updatedMultisampleFiles.length - 1;
+        updatedMultisampleFiles[last] = {
+          ...updatedMultisampleFiles[last],
+          note: midiNoteToString(updatedMultisampleFiles[last].rootNote, state.midiNoteMapping),
+        };
         updatedMultisampleFiles.sort((a, b) => b.rootNote - a.rootNote);
       }
       return { ...state, multisampleFiles: updatedMultisampleFiles };

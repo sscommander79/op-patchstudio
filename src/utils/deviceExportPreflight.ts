@@ -1,3 +1,5 @@
+import { zoneConflictMessages } from './multisampleZones';
+import { midiNoteToString } from './audio';
 import { isFloatSource } from './floatSource';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import { normalizeSecondRanges } from './loopEditing';
@@ -106,13 +108,19 @@ export function buildDeviceExportPreflight(
       : state.multisampleFiles
           .map((sample, index) => ({ sample, index }))
           .filter((item) => item.sample?.isLoaded);
+  if (instrument === 'multisample')
+    errors.push(
+      ...zoneConflictMessages(state.multisampleFiles, (root) =>
+        midiNoteToString(root, state.midiNoteMapping),
+      ),
+    );
   const loaded = indexed.map((item) => item.sample);
   const mapped =
     instrument === 'drum'
       ? indexed
           .filter(({ sample, index }) => isMappedDrumSample(sample as DrumSample, index))
           .map((item) => item.sample)
-      : loaded;
+      : loaded.filter((sample) => (sample as MultisampleFile).included !== false);
   const unassigned =
     instrument === 'drum' ? loaded.filter((sample) => !mapped.includes(sample)) : [];
   const included = instrument === 'drum' && includeUnassigned ? [...mapped, ...unassigned] : mapped;

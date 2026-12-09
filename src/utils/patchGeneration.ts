@@ -1,3 +1,5 @@
+import { midiNoteToString } from './audio';
+import { validateMultisampleZones, zoneConflictMessages } from './multisampleZones';
 // Patch generation utilities for OP-XY drum and multisample presets
 
 import { isFloatSource } from './floatSource';
@@ -179,16 +181,18 @@ function planMultisampleSamples(
   state: AppState,
   audioFormat: AudioFormat,
 ): PlannedMultisampleSample[] {
-  const samples = state.multisampleFiles
-    .map((sample, originalIndex) => ({ ...sample, originalIndex }))
+  const validation = validateMultisampleZones(state.multisampleFiles);
+  if (!validation.valid)
+    throw new Error(
+      zoneConflictMessages(state.multisampleFiles, (root) =>
+        midiNoteToString(root, state.midiNoteMapping),
+      ).join(' '),
+    );
+  const samples = validation.ranges
+    .map((range) => ({ ...state.multisampleFiles[range.index], originalIndex: range.index }))
     .filter((sample): sample is IndexedMultisampleFile & { file: File; audioBuffer: AudioBuffer } =>
       Boolean(sample.file && sample.audioBuffer),
-    )
-    .sort((left, right) => {
-      const leftNote = left.rootNote >= 0 ? left.rootNote : 60 + left.originalIndex;
-      const rightNote = right.rootNote >= 0 ? right.rootNote : 60 + right.originalIndex;
-      return leftNote - rightNote;
-    });
+    );
   const desiredNames = samples.map((sample) =>
     desiredOutputName(
       sample.file.name,
@@ -202,18 +206,15 @@ function planMultisampleSamples(
     ),
   );
   const outputNames = allocateUniqueExportNames(desiredNames);
-  let lastKey = 0;
   return samples.map((sample, index) => {
-    const sampleNote = sample.rootNote >= 0 ? sample.rootNote : 60 + sample.originalIndex;
-    const plan = {
+    const range = validation.ranges.find((range) => range.index === sample.originalIndex)!;
+    return {
       sample,
       outputName: outputNames[index],
-      sampleNote,
-      lowKey: lastKey,
-      highKey: sampleNote,
+      sampleNote: range.rootNote,
+      lowKey: range.lokey,
+      highKey: range.hikey,
     };
-    lastKey = sampleNote + 1;
-    return plan;
   });
 }
 
@@ -511,7 +512,7 @@ export async function generateMultisamplePatch(
       tune: 0,
     };
   });
-  if (patchJson.regions.length > 0) patchJson.regions[patchJson.regions.length - 1].hikey = 127;
+
   const archiveNames = exported.map(({ plan }) => plan.outputName);
   validateArchiveReferences(patchJson.regions, archiveNames);
   for (const entry of exported) zip.file(entry.plan.outputName, entry.blob);
