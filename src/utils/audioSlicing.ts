@@ -734,6 +734,8 @@ function baseSample(file: File, audioBuffer: AudioBuffer, metadata: AudioMetadat
     outPoint: audioBuffer.duration,
     originalBitDepth: metadata.bitDepth,
     originalSampleRate: metadata.sourceSampleRate,
+    decodedSampleRate: metadata.decodedSampleRate ?? audioBuffer.sampleRate,
+    resampled: metadata.resampled,
     originalChannels: metadata.sourceChannels,
     fileSize: file.size,
     duration: audioBuffer.duration,

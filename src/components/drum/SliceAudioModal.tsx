@@ -17,6 +17,9 @@ import { previewFrameAtTime, type FrameRange } from '../../utils/loopEditing';
 import { shouldIgnoreKeyboardKeyDown } from '../../utils/keyboardOwnership';
 import { useStudioCanvasColors } from '../../hooks/useStudioCanvasTheme';
 import { useOwnedDialog } from '../../hooks/useOwnedDialog';
+import { useResampleConsent } from '../../hooks/useResampleConsent';
+import { nativeRateFailure } from '../../utils/nativeAudioDecoder';
+import { resampledImportNotice } from '../../utils/sampleRateStatus';
 import { SliceKeyboardMapping, SLICE_DRAG_TYPE, SLICE_PAD_GROUPS } from './SliceKeyboardMapping';
 
 const PLAYBACK_FAILURE = 'Could not play this sound. Check audio output and try again.';
@@ -78,6 +81,7 @@ export function SliceAudioModal({
   analyzeAudio = analyzeSlices,
   prepareApplication = prepareSliceApplication,
 }: Props) {
+  const { requestConsent, cancelConsent, consentDialog, awaitingConsent } = useResampleConsent();
   const modalRef = useRef<HTMLDivElement>(null),
     overviewRef = useRef<HTMLCanvasElement>(null),
     selectedCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -318,24 +322,45 @@ export function SliceAudioModal({
             throw new Error('Slice source must be a nonempty WAV or AIFF no larger than 64 MiB');
           const bytes = await request.file.arrayBuffer();
           if (controller.signal.aborted || generation !== generationRef.current) return;
-          const dimensions = inspectSliceSource(bytes, request.file.name),
-            contextRate = audioContextManager.getSampleRate();
-          if (
-            Math.ceil((dimensions.frames * contextRate) / dimensions.sampleRate) *
-              dimensions.channels *
-              4 >
-            SLICE_LIMITS.decodedSourceBytes
-          )
-            throw new Error(
-              'Decoded source exceeds the 64 MiB slicing limit at the browser audio rate',
-            );
+          const dimensions = inspectSliceSource(bytes, request.file.name);
+          const checkDecodedSize = (rate: number) => {
+            if (
+              Math.ceil((dimensions.frames * rate) / dimensions.sampleRate) *
+                dimensions.channels *
+                4 >
+              SLICE_LIMITS.decodedSourceBytes
+            )
+              throw new Error('Decoded source exceeds the 64 MiB slicing limit at the decode rate');
+          };
+          checkDecodedSize(dimensions.sampleRate);
           setBusyValue('Decoding source...');
-          const metadata = await readAudioMetadataFromArrayBuffer(
-            bytes,
-            request.file.name,
-            request.file.size,
-            midiNoteMapping,
-          );
+          const decode = (allowResampled = false) =>
+            readAudioMetadataFromArrayBuffer(
+              bytes,
+              request.file.name,
+              request.file.size,
+              midiNoteMapping,
+              allowResampled,
+            );
+          let metadata;
+          try {
+            metadata = await decode();
+          } catch (error) {
+            const failure = nativeRateFailure(error);
+            if (!failure) throw error;
+            if (
+              !(await requestConsent(failure.message)) ||
+              controller.signal.aborted ||
+              generation !== generationRef.current
+            ) {
+              if (!controller.signal.aborted && generation === generationRef.current)
+                setBusyValue('');
+              return;
+            }
+            const context = await audioContextManager.getAudioContext();
+            checkDecodedSize(context.sampleRate);
+            metadata = await decode(true);
+          }
           if (controller.signal.aborted || generation !== generationRef.current) return;
           loaded = {
             audioBuffer: metadata.audioBuffer,
@@ -362,7 +387,10 @@ export function SliceAudioModal({
       }
     };
     void load();
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      cancelConsent();
+    };
     // A request identifies the source snapshot. Live project edits do not restart decode/analysis.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, request, midiNoteMapping]);
@@ -1043,7 +1071,7 @@ export function SliceAudioModal({
     });
   };
   useOwnedDialog({
-    active: isOpen,
+    active: isOpen && !awaitingConsent,
     dialogRef: modalRef,
     onClose: () => {
       if (closeConfirm) keepEditing();
@@ -1065,9 +1093,24 @@ export function SliceAudioModal({
         if (event.target === event.currentTarget) requestClose();
       }}
     >
+      {consentDialog}
       <div className="studio-slicer-shell">
         <header className="studio-slicer-header">
           <h3>Turn a loop into drum sounds</h3>
+          {source &&
+            resampledImportNotice({
+              originalSampleRate: source.metadata.sourceSampleRate,
+              audioBuffer: source.audioBuffer,
+              resampled: source.metadata.resampled,
+            }) && (
+              <p role="status">
+                {resampledImportNotice({
+                  originalSampleRate: source.metadata.sourceSampleRate,
+                  audioBuffer: source.audioBuffer,
+                  resampled: source.metadata.resampled,
+                })}
+              </p>
+            )}
           <p>Make slices, edit and listen, then assign keys. Scroll through the controls below.</p>
         </header>
         <main className="studio-slicer-body" aria-label="Slicing controls" tabIndex={0}>

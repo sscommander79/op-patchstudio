@@ -115,7 +115,12 @@ export async function prepareAudioImportFiles(
       if (inspect) {
         const context = await audioContextManager.getAudioContext();
         check();
-        await inspect(record.file, maximum - decodedBytes, context.sampleRate, signal);
+        await inspect(
+          record.file,
+          maximum - decodedBytes,
+          options.allowResampled ? context.sampleRate : undefined,
+          signal,
+        );
         check();
       }
       const metadata = await decode(record.file, mapping, options.allowResampled);

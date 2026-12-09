@@ -13,6 +13,7 @@ import { DrumBulkEditModal } from './DrumBulkEditModal';
 import { useFileUpload } from '../../hooks/useFileUpload';
 import { audioBufferToWav } from '../../utils/wavExport';
 import { AUDIO_FILE_ACCEPT, readAudioMetadata } from '../../utils/audioFormats';
+import { nativeRateFailure } from '../../utils/nativeAudioDecoder';
 import { DrumKeyboardContainer } from './DrumKeyboardContainer';
 import { sessionStorageIndexedDB } from '../../utils/sessionStorageIndexedDB';
 import { parseOP1DrumPreset, isOP1DrumPreset } from '../../utils/op1DrumPresetParser';
@@ -355,7 +356,11 @@ export function DrumTool({
             id: Date.now().toString(),
             type: 'error',
             title: 'upload failed',
-            message: error instanceof Error ? error.message : 'failed to add sample',
+            message: nativeRateFailure(error)
+              ? `Native-rate import at ${nativeRateFailure(error)!.sourceRate} Hz is unavailable. No sample was imported.`
+              : error instanceof Error
+                ? error.message
+                : 'failed to add sample',
           },
         });
       } finally {
@@ -392,6 +397,8 @@ export function DrumTool({
           format,
           sampleRate: sample.audioBuffer.sampleRate,
           sourceSampleRate: sample.originalSampleRate,
+          decodedSampleRate: sample.decodedSampleRate,
+          resampled: sample.resampled,
           bitDepth: sample.originalBitDepth,
           channels: sample.audioBuffer.numberOfChannels,
           sourceChannels: sample.originalChannels,

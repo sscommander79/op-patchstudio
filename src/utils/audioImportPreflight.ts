@@ -34,8 +34,13 @@ async function range(
 
 const fourCC = (value: ArrayBuffer, offset = 0) =>
   String.fromCharCode(...new Uint8Array(value, offset, 4));
-const decodedCost = (frames: number, channels: number, sourceRate: number, decoderRate: number) => {
-  const outputFrames = Math.ceil((frames * decoderRate) / sourceRate);
+const decodedCost = (
+  frames: number,
+  channels: number,
+  sourceRate: number,
+  decoderRate?: number,
+) => {
+  const outputFrames = Math.ceil((frames * (decoderRate ?? sourceRate)) / sourceRate);
   const bytes = 24 + 4 * channels * outputFrames;
   if (!Number.isSafeInteger(bytes) || frames < 1 || channels < 1 || sourceRate <= 0)
     throw new Error('Audio container dimensions are invalid');
@@ -57,7 +62,7 @@ const nextChunkOffset = (file: File, offset: number, size: number, label: string
 
 async function wav(
   file: File,
-  decoderRate: number,
+  decoderRate: number | undefined,
   signal?: AbortSignal,
 ): Promise<number | undefined> {
   let offset = 12,
@@ -100,7 +105,11 @@ function extended80(view: DataView): number {
   return Math.pow(2, (exponent & 0x7fff) - 16383 - 31) * (high + low / 0x1_0000_0000);
 }
 
-async function aiff(file: File, decoderRate: number, signal?: AbortSignal): Promise<number> {
+async function aiff(
+  file: File,
+  decoderRate: number | undefined,
+  signal?: AbortSignal,
+): Promise<number> {
   let offset = 12,
     channels = 0,
     frames = 0,
@@ -150,7 +159,7 @@ async function aiff(file: File, decoderRate: number, signal?: AbortSignal): Prom
 export async function preflightAudioImport(
   file: File,
   remainingDecodedBytes: number,
-  decoderRate: number,
+  decoderRate: number | undefined,
   signal?: AbortSignal,
 ): Promise<AudioImportPreflight> {
   const head = await range(file, 0, Math.min(12, file.size), signal);
