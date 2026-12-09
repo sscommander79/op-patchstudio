@@ -1,3 +1,6 @@
+import JSZip from 'jszip';
+import { generateMultisamplePatch } from '../../utils/patchGeneration';
+import { legacyDuplicateState } from '../fixtures/n5aLegacyDuplicates';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
 import { indexedDB as db } from '../../utils/indexedDB';
@@ -92,4 +95,32 @@ it('loads a legacy library record unchanged and uses the real library save/reloa
   expect(
     buildDeviceExportPreflight({ ...state, ...reloaded }, 'multisample').errors.join(' '),
   ).toMatch(/Root-note conflict.*legacy-a.wav.*legacy-b.wav/);
+});
+
+it('preserves exclusion and distinct audio in the real library save/load route and never exports the excluded zone', async () => {
+  const state = legacyDuplicateState();
+  state.multisampleFiles[1].included = false;
+  state.multisampleFiles[0].audioBuffer!.getChannelData(0).fill(0.25);
+  state.multisampleFiles[1].audioBuffer!.getChannelData(0).fill(-0.5);
+  expect(await savePresetToLibrary(state, 'Excluded saved copy', 'multisample')).toMatchObject({
+    success: true,
+  });
+  const saved = (await db.getAllPresets()).find(
+    (preset) => preset.name === 'Excluded saved copy',
+  ) as LibraryPreset;
+  const project = await deserializeLibraryPreset(saved);
+  expect(project.multisampleFiles.map((zone) => zone.included)).toEqual([undefined, false]);
+  expect(project.multisampleFiles.map((zone) => [...zone.audioBuffer!.getChannelData(0)])).toEqual([
+    Array(8).fill(0.25),
+    Array(8).fill(-0.5),
+  ]);
+  const restored = appReducer(initialState, {
+    type: 'RESTORE_LIBRARY',
+    payload: { mode: 'multisample', project },
+  });
+  const zip = await JSZip.loadAsync(await generateMultisamplePatch(restored, 'Excluded'));
+  const patch = JSON.parse(await zip.file('patch.json')!.async('string'));
+  expect(patch.regions).toHaveLength(1);
+  expect(patch.regions[0].sample).toBe('legacy-a.wav');
+  expect(Object.keys(zip.files)).not.toContain('legacy-b.wav');
 });

@@ -3,7 +3,7 @@ import {
   legacyLibraryFixture,
   legacyArchiveFixture,
 } from '../fixtures/n5aLegacyStored';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { appReducer } from '../../context/AppContext';
 import { serializeProject, deserializeProject } from '../../utils/projectSerialization';
 import { deserializeLibraryPreset } from '../../utils/libraryUtils';
@@ -20,12 +20,22 @@ function expectConflict(project: Awaited<ReturnType<typeof deserializeProject>>)
   for (const type of ['RESTORE_SESSION', 'IMPORT_PROJECT'] as const) {
     const restored = appReducer(legacyDuplicateState(), { type, payload: project });
     expect(restored.multisampleFiles.map((zone) => zone.rootNote)).toEqual([60, 60]);
+    expect(restored.notifications.at(-1)).toMatchObject({
+      type: 'warning',
+      title: 'Loaded project has root-note conflicts',
+      message: expect.stringMatching(
+        /C3.*MIDI 60.*legacy-a.wav.*legacy-b.wav.*Export is blocked until.*resolved/,
+      ),
+    });
   }
   const library = appReducer(legacyDuplicateState(), {
     type: 'RESTORE_LIBRARY',
     payload: { mode: 'multisample', project },
   });
   expect(library.multisampleFiles.map((zone) => zone.rootNote)).toEqual([60, 60]);
+  expect(library.notifications.at(-1)?.message).toMatch(
+    /MIDI 60.*Export is blocked until.*resolved/,
+  );
   const state = appReducer(legacyDuplicateState(), { type: 'RESTORE_SESSION', payload: project });
   expect(buildDeviceExportPreflight(state, 'multisample').errors.join(' ')).toMatch(
     /Root-note conflict.*legacy-a.wav.*legacy-b.wav/,
@@ -41,13 +51,25 @@ describe('non-destructive legacy duplicate persistence', () => {
         Array.from(new Uint8Array(await sample.data.arrayBuffer())),
       ),
     );
-    const spy = vi.spyOn(policy, 'validateMultisampleZones');
     const project = await deserializeProject(
       stored.session,
       async (id) => stored.samples.find((sample) => sample.id === id) ?? null,
     );
-    expect(spy).toHaveBeenCalledWith(project.multisampleFiles);
-    spy.mockRestore();
+    expect(policy.validateMultisampleZones(project.multisampleFiles).conflicts).toMatchObject([
+      { reason: 'duplicate-root', rootNote: 60, names: ['legacy-a.wav', 'legacy-b.wav'] },
+    ]);
+    expect(
+      buildDeviceExportPreflight(
+        { ...legacyDuplicateState(), ...project },
+        'multisample',
+      ).errors.join(' '),
+    ).toMatch(/Root-note conflict/);
+    const resolved = appReducer(
+      { ...legacyDuplicateState(), ...project },
+      { type: 'UPDATE_MULTISAMPLE_FILE', payload: { index: 1, updates: { included: false } } },
+    );
+    expect(policy.validateMultisampleZones(resolved.multisampleFiles).conflicts).toEqual([]);
+    expect(buildDeviceExportPreflight(resolved, 'multisample').errors).toEqual([]);
     const state = expectConflict(project);
     expect(JSON.stringify(stored.session)).toBe(before);
     expect(
@@ -73,10 +95,22 @@ describe('non-destructive legacy duplicate persistence', () => {
         Array.from(new Uint8Array(await zone.audioBlob.arrayBuffer())),
       ),
     );
-    const spy = vi.spyOn(policy, 'validateMultisampleZones');
     const project = await deserializeLibraryPreset(preset);
-    expect(spy).toHaveBeenCalledWith(project.multisampleFiles);
-    spy.mockRestore();
+    expect(policy.validateMultisampleZones(project.multisampleFiles).conflicts).toMatchObject([
+      { reason: 'duplicate-root', rootNote: 60, names: ['legacy-a.wav', 'legacy-b.wav'] },
+    ]);
+    expect(
+      buildDeviceExportPreflight(
+        { ...legacyDuplicateState(), ...project },
+        'multisample',
+      ).errors.join(' '),
+    ).toMatch(/Root-note conflict/);
+    const resolved = appReducer(
+      { ...legacyDuplicateState(), ...project },
+      { type: 'UPDATE_MULTISAMPLE_FILE', payload: { index: 1, updates: { included: false } } },
+    );
+    expect(policy.validateMultisampleZones(resolved.multisampleFiles).conflicts).toEqual([]);
+    expect(buildDeviceExportPreflight(resolved, 'multisample').errors).toEqual([]);
     const state = expectConflict(project);
     expect(JSON.stringify(preset)).toBe(before);
     expect(
@@ -101,10 +135,22 @@ describe('non-destructive legacy duplicate persistence', () => {
   it('imports a legacy duplicate archive, retains its exact bytes and preserves conflicts on save/reload', async () => {
     const archive = legacyArchiveFixture();
     const before = new Uint8Array(await archive.arrayBuffer());
-    const spy = vi.spyOn(policy, 'validateMultisampleZones');
     const project = await importProjectArchive(archive);
-    expect(spy).toHaveBeenCalledWith(project.multisampleFiles);
-    spy.mockRestore();
+    expect(policy.validateMultisampleZones(project.multisampleFiles).conflicts).toMatchObject([
+      { reason: 'duplicate-root', rootNote: 60, names: ['legacy-a.wav', 'legacy-b.wav'] },
+    ]);
+    expect(
+      buildDeviceExportPreflight(
+        { ...legacyDuplicateState(), ...project },
+        'multisample',
+      ).errors.join(' '),
+    ).toMatch(/Root-note conflict/);
+    const resolved = appReducer(
+      { ...legacyDuplicateState(), ...project },
+      { type: 'UPDATE_MULTISAMPLE_FILE', payload: { index: 1, updates: { included: false } } },
+    );
+    expect(policy.validateMultisampleZones(resolved.multisampleFiles).conflicts).toEqual([]);
+    expect(buildDeviceExportPreflight(resolved, 'multisample').errors).toEqual([]);
     const state = expectConflict(project);
     expect(new Uint8Array(await archive.arrayBuffer())).toEqual(before);
     expectConflict(await importProjectArchive(await exportProjectArchive(state)));
