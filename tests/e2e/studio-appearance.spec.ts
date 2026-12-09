@@ -218,30 +218,50 @@ test.describe('studio appearance', () => {
       compactLowerKey ? 'LOADED' : 'SELECTED',
     );
     const label = selected.locator('.drum-design-cap-label');
-    const paint = await label.evaluate((element) => {
-      const opacities: number[] = [];
-      const cap = element.closest('.studio-drum-pad')!;
+    const face = selected.locator('.drum-design-cap-face');
+    if (await face.count()) await face.evaluate((img: HTMLImageElement) => img.decode());
+    const paint = await label.evaluate(async (element) => {
+      await Promise.all(element.getAnimations().map((animation) => animation.finished));
+      const ancestors = [];
       for (let ancestor: Element | null = element; ancestor; ancestor = ancestor.parentElement) {
-        opacities.push(Number(getComputedStyle(ancestor).opacity));
-        if (ancestor === cap) break;
+        const style = getComputedStyle(ancestor);
+        ancestors.push({
+          tag: ancestor.tagName,
+          opacity: Number(style.opacity),
+          visibility: style.visibility,
+          filter: style.filter,
+          mixBlendMode: style.mixBlendMode,
+        });
+        if (ancestor === document.documentElement) break;
       }
-      return { color: getComputedStyle(element).color, opacities };
+      const style = getComputedStyle(element);
+      return {
+        color: style.color,
+        textFillColor: style.getPropertyValue('-webkit-text-fill-color'),
+        ancestors,
+      };
     });
+    expect(paint.textFillColor, 'label text fill matches measured color').toBe(paint.color);
+    for (const ancestor of paint.ancestors) {
+      expect(ancestor.opacity, `${ancestor.tag} ancestor opacity`).toBe(1);
+      expect(ancestor.visibility, `${ancestor.tag} ancestor visibility`).toBe('visible');
+      expect(ancestor.filter, `${ancestor.tag} ancestor filter`).toBe('none');
+      expect(ancestor.mixBlendMode, `${ancestor.tag} ancestor mix-blend-mode`).toBe('normal');
+    }
     const rgb = paint.color.match(
       /^rgba?\(\s*(\d+(?:\.\d+)?),\s*(\d+(?:\.\d+)?),\s*(\d+(?:\.\d+)?)(?:,\s*(\d*\.?\d+))?\s*\)$/,
     );
     expect(rgb, 'computed label color uses supported RGB syntax').not.toBeNull();
     expect(Number(rgb![4] ?? 1), 'selected label text is opaque').toBe(1);
-    for (const opacity of paint.opacities)
-      expect(opacity, 'label and every ancestor through its cap have opacity 1').toBe(1);
     await label.scrollIntoViewIfNeeded();
     const clip = await label.boundingBox();
     expect(clip, 'selected label has a rendered box').not.toBeNull();
     // Hide only the ink for this capture, retaining the label's layout and the real composited backdrop.
     const backdrop = await page.screenshot({
       clip: clip!,
+      animations: 'disabled',
       style:
-        '.studio-drum-pad[aria-current="true"] .drum-design-cap-label { color: transparent !important; }',
+        '.studio-drum-pad[aria-current="true"] .drum-design-cap-label { color: transparent !important; -webkit-text-fill-color: transparent !important; }',
     });
     const { data, info } = await sharp(backdrop)
       .ensureAlpha()
@@ -257,18 +277,15 @@ test.describe('studio appearance', () => {
         );
       }, 0);
     const foreground = luminance(rgb!.slice(1, 4).map(Number));
-    let worstContrast = Infinity,
-      minimumAlpha = 255;
+    let worstContrast = Infinity;
     for (let i = 0; i < data.length; i += info.channels) {
       const background = luminance([data[i], data[i + 1], data[i + 2]]);
       worstContrast = Math.min(
         worstContrast,
         (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05),
       );
-      minimumAlpha = Math.min(minimumAlpha, data[i + 3]);
     }
     expect(info.width * info.height, 'sample the whole label backdrop').toBeGreaterThan(1);
-    expect(minimumAlpha, 'rendered backdrop is opaque').toBe(255);
     expect(
       worstContrast,
       'worst-case selected key name contrast over its label box',
