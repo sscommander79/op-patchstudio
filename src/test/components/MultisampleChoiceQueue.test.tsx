@@ -24,6 +24,10 @@ function Harness() {
   const choice = useMultisampleRootChoice();
   return (
     <>
+      <output aria-label="Upload error">{state.error ?? 'none'}</output>
+      <button onClick={() => void choice.requestLoad(Promise.resolve(null as never))}>
+        Cancel pending upload
+      </button>
       <button
         onClick={() =>
           dispatch({
@@ -258,5 +262,17 @@ it('shows the full legacy replacement count and replaces both reviewed occupants
   fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
   await waitFor(() =>
     expect(screen.getByLabelText('Zone state')).toHaveTextContent('[["first.wav",60]]'),
+  );
+});
+
+it('releases a cancelled decode queue position without importing or reporting an error', async () => {
+  setup();
+  fireEvent.click(screen.getByText('Cancel pending upload'));
+  await act(async () => {});
+  expect(screen.getByLabelText('Upload error')).toHaveTextContent('none');
+  expect(screen.getByLabelText('Zone state')).toHaveTextContent('[]');
+  fireEvent.click(screen.getByText('First drop'));
+  await waitFor(() =>
+    expect(screen.getByLabelText('Zone state')).toHaveTextContent('["first.wav",60]'),
   );
 });
