@@ -140,12 +140,12 @@ export function parseCommChunk(
         // Uncompressed PCM data (standard AIFF)
         break;
       case 'twos':
-        // Signed 16-bit big-endian (standard AIFF)
+        // Signed big-endian PCM; sample size comes from COMM.
+        isLittleEndian = false;
         break;
       case 'sowt':
-        // Signed 16-bit little-endian (reverse of 'twos')
+        // Signed little-endian PCM; sample size comes from COMM.
         isLittleEndian = true;
-        bitDepth = 16;
 
         break;
       case 'fl32':
