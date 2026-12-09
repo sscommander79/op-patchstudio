@@ -453,13 +453,19 @@ test.describe('OP-XY light appearance', () => {
         await page.keyboard.press('Escape');
         await expect(page.getByRole('dialog')).toHaveCount(0);
 
-        await page.getByRole('button', { name: 'Record takes', exact: true }).first().click();
+        const workflow = page.getByRole('navigation', { name: 'Drum workflow', exact: true });
+        await workflow.getByRole('button', { name: '✓ Add sounds', exact: true }).click();
+        await page.getByRole('button', { name: 'Record', exact: true }).click();
         const recorder = page.getByRole('dialog', { name: 'Record takes' });
         await expect(recorder).toBeVisible();
         await check(page, `dialog-drum-record-${width}`, recorder);
         await recorder.getByRole('button', { name: 'Close', exact: true }).click();
 
-        await page.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
+        await workflow.getByRole('button', { name: '4 Export', exact: true }).click();
+        await page
+          .getByRole('region', { name: 'Instrument project controls', exact: true })
+          .getByRole('button', { name: 'Download OP-XY preset', exact: true })
+          .click();
         const exportDialog = page.getByRole('dialog', { name: 'Export OP-XY preset' });
         await expect(exportDialog).toBeVisible();
         for (const summary of await exportDialog.locator('details:not([open]) > summary').all())
