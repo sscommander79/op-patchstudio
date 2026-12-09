@@ -278,3 +278,24 @@ it('imports extensible float32 through the public metadata reader and exports wa
     8388607, 0, -8388608, 4194304, 8388607, -4194304,
   ]);
 });
+
+it('uses container width for default loop times in 24-valid-bits-in-32 PCM', async () => {
+  await imported();
+  const basic = new Uint8Array(floatWav());
+  const bytes = new ArrayBuffer(basic.length + 24),
+    raw = new Uint8Array(bytes),
+    view = new DataView(bytes);
+  raw.set(basic.subarray(0, 36));
+  raw.set(basic.subarray(36), 60);
+  view.setUint32(4, bytes.byteLength - 8, true);
+  view.setUint32(16, 40, true);
+  view.setUint16(20, 65534, true);
+  view.setUint16(36, 22, true);
+  view.setUint16(38, 24, true);
+  raw.set([1, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113], 44);
+  const metadata = await readWavMetadataFromArrayBuffer(bytes, 'valid24.wav', bytes.byteLength);
+  expect(metadata.bitDepth).toBe(24);
+  expect(metadata.hasLoopData).toBe(false);
+  expect(metadata.loopStart).toBeCloseTo((9 / 44100) * 0.1, 12);
+  expect(metadata.loopEnd).toBeCloseTo((9 / 44100) * 0.9, 12);
+});
