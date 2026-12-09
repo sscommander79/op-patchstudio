@@ -12,6 +12,7 @@ Plan: `GRAPH.md`. Updated by the lead as nodes complete.
 | N3b | **void (nothing to port)** | 37d4fc4 (worker stop report only) | n/a: no product change | lead decision below |
 | N4 | **done** | ff37cf8..96086ec; repairs 4e55efd..462c0d8, 1a3e1be..b5d40bd | SPEC r1 0B/3S/1N, STD r1 0B/2S/6N → r2 SPEC 0B/0S/6N, STD 0B/1S/4N → r3 (final) SPEC 0B/0S/2N, STD 0B/1S/3N (final manifest f15e421e…), rung 1 claude-opus-5-5 | Quality CI green on b5d40bd (run 48263033522, attempt 2 after one authorised macos-visual rerun) |
 | N5bd | **done** | 88fb5e7..31a46b1 (final code 31a46b1; build 88fb5e7..c56b384, r1 fixes 09d4464..a3eef2d, r2 fixes 13fce2e..6573190, r3 fixes 955dc47, 31a46b1) | SPEC r1 1B/2S/5N, STD r1 1B/4S/4N → r2 SPEC 0B/1S/6N, STD 0B/5S/10N → r3 SPEC 0B/2S/3N, STD 0B/3S/3N → r4 delta (final) SPEC 0B/1S/3N, STD 0B/1S/6N (final manifest f1eb5d09…), rung 1 claude-opus-5-5 | CI on 31a46b1 (run 48391722348): quality-and-chromium (1,394 units; Chromium 282 passed / 6 skipped) and webkit, Mobile Chrome, Mobile Safari green; firefox 1 flaky (rerun authorised below); macos-visual capacity → owner list |
+| N5a | **done** | 8a775a5..17c2ad3 (build 8a775a5..94b89a8; r1 fixes 94ca4ad..ca25dc5; drum regression 8670189→129c287; WebKit seed 17c2ad3) | SPEC r1 0B/3S/6N, STD r1 0B/6S/8N → r2 (final) SPEC 0B/0S/4N, STD 0B/1S/9N (final manifest 31660840…), rung 1 claude-opus-5-5 | CI on 17c2ad3 (run 48416365648): quality-and-chromium (1,484 units; Chromium 286 passed), firefox, webkit, Mobile Safari green; Mobile Chrome 1 flaky (rerun authorised below); macos-visual capacity |
 | plan | **approved** | GRAPH v6 sha256 6b547867… | cycle 1: v1 r1 SPEC 1B/4S, STD 6B/1S; v2 r2 SPEC 2B/2S, STD 3B/4S → owner started cycle 2. Cycle 2: v3 r1 SPEC 1B/1S, STD 1B/4S; v4 r2 0B (2S+2S); v5 r3 0B (1S+3S); **v6 r4 SPEC 0/0/0, STD 0B/1S** (rung 1, codex gpt-6-astra) | final manifest 16f09b29… |
 
 ## Baseline chromium e2e at 428eefe (2026-12-07, local, PLAYWRIGHT_PRODUCTION=1, line reporter)
@@ -292,4 +293,39 @@ N5 (b) and (d) are done. Float sources (including WAVE_FORMAT_EXTENSIBLE float a
 - **390 px:** long-filename check of the library preflight list once the visual gate can run.
 - **Owner list from earlier rounds:** caching hazard counts per AudioBuffer; counting only the exported in/out range.
 - **Rejected on evidence (recorded so they are not re-raised):** r3 "missing bytes misclassified from the synthesised payload" (the payload is OPAS, not RIFF; covered by load-path tests in 955dc47); r4 "session-loader test bypasses the depth check" (`decodeSampleData` passes `metadata.bitDepth`, which the test sets); r4 "tracked code hidden by the new ignores" (the ignored folders hold no tracked code).
+- **Firefox rerun on 31a46b1** (run 48391722348 attempt 2, job 148637011380): **success**. N5bd CI is green apart from `macos-visual` (capacity; owner list).
+
+## N5a notes and closeout (2026-12-09)
+N5 (a) is done. One pure module (`src/utils/multisampleZones.ts`) defines the root-note invariant (unique roots among *included* zones, valid 0–127 roots) and the export key ranges, computed over the exportable set (included zones with audio, lowest from 0, highest to 127, no holes). Conflicts are derived from state, never stored, and are enforced where state is read: flags in the table, focus view and keyboard; the device-export preflight and generator; and the explicit choice flows. User-initiated conflicting changes (explicit drop, root edit, re-include, file replacement) go through one app-wide FIFO choice dialog: replace (undoable) / nearest free key / cancel. Multi-file import collisions are resolved in the existing per-file import review. Legacy duplicate sessions, library presets and archives load byte-unchanged with a notice, flags and device export blocked until resolved; archive backups stay allowed. Zones gain an optional persisted `included` flag. Drum behaviour is unchanged from pre-N5a.
+
+- **CI regressions found and fixed during the cycle:**
+  - **Drum "Keep unassigned" dropped the file** (CI run 48401629256 on 94b89a8; `file-entry-audit.spec.ts:90` and `:176`, deterministic on every profile). Caused by `cd90824` adding `include: destination !== 'unassigned'` to the drum review destination handlers. The worker first misattributed it by comparing against 94b89a8 instead of 2c818ae; the lead traced it. Fixed test-first in 8670189 → 129c287, with a drum-hunk audit against 2c818ae.
+  - **WebKit/Mobile Safari legacy-session e2e seed failed** (`page.evaluate: null`, run 48411229534). Root cause: native Blob writes to IndexedDB abort in Playwright WebKit with `UnknownError` while `tx.error` is null. The seed now writes the app's own `__opPatchBinary` envelope (the production storage format) and rejects with descriptive errors (17c2ad3).
+  - **Process lesson:** the worker's local runs under host load covered only touched specs, which missed the drum regression. Later briefs required the drum and multisample specs on several engines regardless of load.
+- **CI triage, 17c2ad3 (run 48416365648), Mobile Chrome job 148705431517:** one flaky test, `settings-control-audit.spec.ts:43` "multisample: every visible preset slider supports keyboard change and undo" (`multisample-volume`). After Undo, `aria-valuenow` read 70 where 69 was expected; the test passed on retry #1. `failOnFlakyTests` fails the job. The test file is unchanged since before N5a and passed on chromium, firefox, webkit and Mobile Safari in the same run. N5a did touch the reducer and history code, so this is not ruled out as related. It is triaged as a likely keyboard-slider timing flake, with that caveat.
+- **Rerun authorised (flake policy: one rerun with a written triage note):** the failed Mobile Chrome job of run 48416365648 is rerun once. If it fails again, N5a goes back to "awaiting CI" and the lead investigates the slider-undo path (history entries per keyboard step) before proceeding.
+- **macos-visual:** cancelled again on 17c2ad3 (no hosted runner). It did pass once on ca25dc5 (run 48411229534), an N5a intermediate head with the same visual surface.
+
+**Owner follow-ups (final-round findings below blocker):**
+- **Record or replace on an excluded zone (r2 STD SHOULD-FIX, lead-verified):** `MultisampleTool.handleOpenRecording` sets `expected` to the selected zone even when it is excluded, while `expectedOccupants` lists only included zones.
+  - Recording onto an excluded zone that shares a root with an included one fails closed, with a false "replacement target changed" error.
+  - "Choose replacement multisample" on an excluded zone with no included occupant adds a zone instead of replacing.
+  - No data is lost, but the spec's own resolution path (exclude a duplicate) leads here.
+  - Fix options: treat an excluded target as non-replacing; set `expected` from the occupants; or disable Record/Replace on excluded zones with an explanation. Add tests.
+- **Recording and choice UX (r2 SPEC/STD):**
+  - recording onto an occupied root offers Replace or choose-free but not Nearest (recording is not a "drop"; owner decision);
+  - "Replace 1 recordings" plural, and the dropped "If the project changes first, nothing is replaced" sentence;
+  - every load now selects the new zone (behaviour change beyond replace);
+  - the capacity text is duplicated in the dialog;
+  - focus return after the dialog closes;
+  - the FIFO head (a slow fallback decode) blocks ready edits with no pending indicator.
+- **Keyboard (r2 STD N1):** a conflicting key's click handler re-finds the first *included* occupant (which may have no audio) instead of the mapped range index.
+- **Provider internals (r2 STD N5, N6):**
+  - `inspect()` runs `appReducer` during render;
+  - invalid load metadata shows the wrong message;
+  - `AppContext` and the provider import each other;
+  - the occupant identity check is positional (fails safe on a reorder).
+- **Forward compatibility (r2 STD N7):** older builds ignore `included: false`, and their generator turns an excluded duplicate into an invalid region (`lokey > hikey`). Consider bumping the archive/session version, or a feature flag, when any zone is excluded.
+- **e2e seed (r2 STD N8):** it hand-copies the private binary envelope (export an encoder for tests), and the legacy test unticks whichever zone is selected (select legacy-b explicitly).
+- **Invalid-root backups (r2 STD N9, pre-existing):** archive import rejects roots outside 0–127, so backups of invalid-root legacy projects may not re-import.
 
