@@ -9,6 +9,7 @@ Plan: `GRAPH.md`. Updated by the lead as nodes complete.
 | N1 | **done, awaiting owner** | 1afb426..8016654 (final code 8016654; baselines 6408790, ad5e8d4) | STANDARDS r1 1B/5S → r2 0B/2S → r3 0B/3S → r4 0B/1S (final manifest 2875b610…), rung 1 claude-opus-5-5 | push/PR Quality green; owner device check + sign-off on 10 recorded assertion deletions pending; follow-ups below |
 | N2 | **done** | a7d157a, 9f9dea1 + repairs 543a88c, 4641f06, 50e477d | format: STANDARDS r1 0B/4S (manifest f4fb2e3e…); repairs: SPEC+STD r1–r3, all 0B (final manifest 0ef0c3ad…), rung 1 claude-opus-5-5 | gate (b) amended by owner (below); stale-worker dev-origin e2e is pre-existing → N1 |
 | N3 | **done** | aa8e348..5d16e19, e98e4c4 (baselines); repairs e8e10ac..e6ad3a3, 019f9b2..b742b53 | SPEC r1 1B/3S, STD r1 0B/3S → r2 SPEC 0B/5S, STD 0B/2S → r3 (final) SPEC 0B/0S/5N, STD 0B/0S/4N (final manifest 2cd22509…), rung 1 claude-opus-5-5 | Quality CI green at 7cd2927 (run 48250481572); owner follow-ups below |
+| N3b | **void (nothing to port)** | 37d4fc4 (worker stop report only) | n/a: no product change | lead decision below |
 | plan | **approved** | GRAPH v6 sha256 6b547867… | cycle 1: v1 r1 SPEC 1B/4S, STD 6B/1S; v2 r2 SPEC 2B/2S, STD 3B/4S → owner started cycle 2. Cycle 2: v3 r1 SPEC 1B/1S, STD 1B/4S; v4 r2 0B (2S+2S); v5 r3 0B (1S+3S); **v6 r4 SPEC 0/0/0, STD 0B/1S** (rung 1, codex gpt-6-astra) | final manifest 16f09b29… |
 
 ## Baseline chromium e2e at 428eefe (2026-12-07, local, PLAYWRIGHT_PRODUCTION=1, line reporter)
@@ -209,3 +210,15 @@ The NINA Devices workspace is removed. The shared MIDI route lease and browser s
   - the dated removal notes use two date forms.
 - **`.planning/HANDOFF.json`:** the `resume_file` and `new_chat_handoff` values still name the deleted handoff. The removal note sits in sibling keys, so tools that read only the pointer will not see it. Decide whether to inline the note.
 - **Retained code and data, now unused:** `BrowserMidiSession`, the `'devices'` owner type, and the `op-patchstudio.devices.setups.v1` localStorage key.
+
+## Lead decision: N3b void (2026-12-09)
+The 0566700 disposition was one of the settled decisions the owner deferred to the lead. Its premise was wrong, so the lead revises it here:
+- **No older version to change.** `src/utils/automaticNoteSplit.ts` and its test are new files in 0566700; neither exists in its parent or in 428eefe.
+- **Its only consumer is omitted.** `analyzeNoteRecording` is used only by `InstrumentJourney.tsx`, the native-macOS-host journey that GRAPH omits.
+- **The tests can't come across as written.** They depend on the omitted `proof-fixtures/` WAVs.
+- **Porting it would add dead code.** Retaining it would add an unused module, which is not an accuracy fix to any live code path.
+- **The live detector already handles C6.** The product's note detector is `src/utils/noteSuggestion.ts` (`suggestOriginalNote`). It already has a passing C6 case (1046.5023 Hz, in `src/test/utils/noteSuggestion.test.ts`), plus aliasing and harmonic guards.
+
+N3b is therefore void, and no product files change. The worker stopped correctly under the stop condition; its report is in `docs/landing/N3b-report.md` (37d4fc4).
+
+**Owner follow-up (optional):** `noteSuggestion.ts` decimates to about 12 kHz before analysis. Above C6 it is untested, for example C7 or harmonic-rich tones. 0566700's comment warns that this kind of decimation can select the octave below. A generated-signal probe would settle it.
