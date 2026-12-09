@@ -299,55 +299,6 @@ test('multisample focus: Zoom and edit waveform opens the loop editor, and Cance
   await expectMultisampleLoaded(page, 1);
 });
 
-test('Devices: Edit CC mapping opens the slot editor, edits update the enabled count, and collapsing keeps them', async ({
-  page,
-  guard,
-}) => {
-  await page.goto('/#/studio/devices');
-  await expect(page.getByRole('heading', { level: 1, name: 'Devices' })).toBeVisible();
-  const mapping = page
-    .locator('details.studio-advanced-disclosure')
-    .filter({ has: page.locator('summary', { hasText: 'Edit CC mapping' }) });
-  const summary = mapping.locator('summary'),
-    slotOne = mapping.getByRole('checkbox', { name: 'Enable CC slot 1', exact: true });
-  const enabledCount = async () =>
-    Number((await summary.innerText()).match(/(\d+) of \d+ enabled/)?.[1] ?? NaN);
-  await expect(mapping).toHaveJSProperty('open', false);
-  await expect(slotOne).toBeHidden();
-
-  await summary.click();
-  await expect(mapping).toHaveJSProperty('open', true);
-  await expect(slotOne).toBeVisible();
-  await expect(mapping.getByRole('checkbox', { name: /^Enable CC slot \d+$/ })).toHaveCount(8);
-
-  const started = await enabledCount(),
-    wasEnabled = await slotOne.isChecked();
-  expect(Number.isNaN(started)).toBe(false);
-  await slotOne.click();
-  await expect
-    .poll(enabledCount, { message: 'the summary counts the toggled slot' })
-    .toBe(started + (wasEnabled ? -1 : 1));
-  await slotOne.click();
-  await expect.poll(enabledCount).toBe(started);
-  await mapping.getByLabel('CC slot 1 label', { exact: true }).fill('Gap cutoff');
-  await expect(
-    mapping.getByRole('heading', { level: 3, name: 'Slot 1 / Gap cutoff', exact: true }),
-  ).toBeVisible();
-
-  await summary.click();
-  await expect(mapping).toHaveJSProperty('open', false);
-  await expect(slotOne).toBeHidden();
-  await summary.click();
-  await expect(
-    mapping.getByLabel('CC slot 1 label', { exact: true }),
-    'collapsing the editor keeps the edit',
-  ).toHaveValue('Gap cutoff');
-  expect(await enabledCount()).toBe(started);
-  expect(guard.deviceRequests, 'editing the mapping asks for no device and sends no MIDI').toEqual(
-    [],
-  );
-});
-
 test('Support: failed post loading offers the direct Patreon link, and the back link returns to the overview', async ({
   page,
   context,

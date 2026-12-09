@@ -23,26 +23,25 @@ test('overview does not load the drum editor until it is opened', async ({ page 
   expect(requested.some((url) => /\/DrumTool(?:\.tsx|-[^/]+\.js)/.test(url))).toBe(true);
 });
 
-test('overview defers device and recording workspaces until requested', async ({ page }) => {
+test('overview defers recording workspaces until requested', async ({ page }) => {
   const requested: string[] = [];
   page.on('request', (request) => requested.push(request.url()));
   await page.goto('/', { waitUntil: 'networkidle' });
   expect(
     requested.some((url) =>
-      /\/(?:DevicesWorkspace|StemRecordingModal|SliceAudioModal)(?:\.tsx|-[^/]+\.js)/.test(url),
+      /\/(?:StemRecordingModal|SliceAudioModal)(?:\.tsx|-[^/]+\.js)/.test(url),
     ),
   ).toBe(false);
-  await page.getByRole('button', { name: 'Devices', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Devices', exact: true })).toBeVisible();
-  expect(requested.some((url) => /\/DevicesWorkspace(?:\.tsx|-[^/]+\.js)/.test(url))).toBe(true);
 });
 
 test('top-level workspace navigation survives reload and browser Back', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Devices', exact: true }).click();
-  await expect(page).toHaveURL(/#\/studio\/devices$/);
+  await page.getByRole('button', { name: 'Transfer', exact: true }).click();
+  await expect(page).toHaveURL(/#\/studio\/transfer$/);
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Devices', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Back up and transfer', exact: true }),
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Overview', exact: true }).click();
   await page.getByRole('button', { name: 'Library', exact: true }).click();
   await expect(page).toHaveURL(/#\/studio\/library$/);

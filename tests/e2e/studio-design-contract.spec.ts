@@ -76,7 +76,7 @@ test.describe('unified launch surface', () => {
     'Desktop contract; the narrow contract below covers small screens.',
   );
 
-  test('desktop: one horizontal header, one launch row, gear strip, then secondary shortcuts', async ({
+  test('desktop: one horizontal header, one launch row, then secondary shortcuts', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -86,7 +86,7 @@ test.describe('unified launch surface', () => {
     await expect(page.locator('.studio-shell-sidebar, .studio-app-header')).toHaveCount(0);
     await expect(page.getByRole('navigation', { name: 'Workspace' })).toHaveCount(1);
     const primary = page.getByRole('navigation', { name: 'Workspace' }).getByRole('button');
-    await expect(primary).toHaveText(['Overview', 'Library', 'Transfer', 'Devices']);
+    await expect(primary).toHaveText(['Overview', 'Library', 'Transfer']);
     const primaryTops = await primary.evaluateAll((buttons) =>
       buttons.map((button) => Math.round(button.getBoundingClientRect().top)),
     );
@@ -147,31 +147,19 @@ test.describe('unified launch surface', () => {
     expect(marker.x).toBeGreaterThanOrEqual(tail.x);
     expect(marker.x).toBeLessThanOrEqual(tail.x + tail.width);
 
-    const gear = launch.getByRole('button', { name: 'External gear Open devices' });
-    const gearBox = await box(gear);
     const row = {
       left: moduleBoxes[0].x,
       right: moduleBoxes[3].x + moduleBoxes[3].width,
       bottom: moduleBoxes[0].y + moduleBoxes[0].height,
     };
-    expect(gearBox.y).toBeGreaterThan(row.bottom);
-    expect(Math.abs(gearBox.x - row.left)).toBeLessThanOrEqual(2);
-    expect(Math.abs(gearBox.x + gearBox.width - row.right)).toBeLessThanOrEqual(2);
-    expect(gearBox.height).toBeLessThan(moduleBoxes[0].height);
-    const gearLuminance = await gear.evaluate((element) => {
-      const [r, g, b] = getComputedStyle(element).backgroundColor.match(/\d+/g)!.map(Number);
-      return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-    });
-    expect(gearLuminance, 'External gear is a dark strip').toBeLessThan(0.15);
-
     const library = launch.getByRole('button', { name: 'Open library Browse saved instruments' });
     const transfer = launch.getByRole('button', {
       name: 'Back up or transfer Keep an editable project copy',
     });
     const [libraryBox, transferBox] = [await box(library), await box(transfer)];
-    expect(libraryBox.y).toBeGreaterThan(gearBox.y + gearBox.height);
+    expect(libraryBox.y).toBeGreaterThan(row.bottom);
     expect(Math.abs(libraryBox.y - transferBox.y)).toBeLessThanOrEqual(2);
-    expect(libraryBox.height).toBeLessThan(gearBox.height);
+    expect(libraryBox.height).toBeLessThan(moduleBoxes[0].height);
 
     // Compact: the whole launch surface fits in one 1440×1000 desktop viewport.
     const launchBox = await box(launch);
@@ -197,7 +185,6 @@ test.describe('unified launch surface', () => {
       'Setup guide: build a drum kit',
       'Open kit',
       'Record OP-XY tracks',
-      'External gear Open devices',
       'Open library Browse saved instruments',
       'Back up or transfer Keep an editable project copy',
     ];
@@ -271,9 +258,6 @@ test.describe('unified launch surface', () => {
       .getByRole('navigation', { name: 'Workspace' })
       .getByRole('button', { name: 'Overview' })
       .click();
-    await launch.getByRole('button', { name: 'External gear Open devices' }).click();
-    await expect(page).toHaveURL(/#\/studio\/devices$/);
-    await expect(page.getByRole('heading', { name: 'Devices', exact: true })).toBeVisible();
 
     await page.goto('/#/studio/create', { waitUntil: 'domcontentloaded' });
     await expect(

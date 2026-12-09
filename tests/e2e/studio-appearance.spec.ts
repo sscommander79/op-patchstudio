@@ -163,21 +163,6 @@ test.describe('studio appearance', () => {
         localStorage.getItem('opstudio-appearance'),
       ]),
     ).toEqual(['dark', 'opxy']);
-
-    // The hardware gear strip is a black chassis in both brightness schemes.
-    for (const scheme of ['light', 'dark'] as const) {
-      await theme.selectOption(scheme);
-      const luminance = await page.locator('.studio-launch-gear').evaluate((element) => {
-        const style = getComputedStyle(element);
-        const source =
-          style.backgroundImage !== 'none' ? style.backgroundImage : style.backgroundColor;
-        const [r, g, b] = (source.match(/\d+(\.\d+)?/g) ?? ['255', '255', '255'])
-          .slice(0, 3)
-          .map(Number);
-        return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-      });
-      expect(luminance, `${scheme} gear strip`).toBeLessThan(0.15);
-    }
   });
 
   test('switching with an edited demo kit keeps route, samples, edits, undo and focus', async ({
@@ -376,7 +361,7 @@ test.describe('studio appearance', () => {
     // Entry from the preceding control lands on the checked radio only.
     await page
       .getByRole('navigation', { name: 'Workspace' })
-      .getByRole('button', { name: 'Devices', exact: true })
+      .getByRole('button', { name: 'Transfer', exact: true })
       .focus();
     await page.keyboard.press(forward);
     await expect(radio(page, 'OP-1 Field')).toBeFocused();
@@ -557,7 +542,7 @@ test.describe('studio appearance', () => {
       await expect(appearanceGroup(page).getByText('OP-1 Field')).toBeVisible();
       await expect(appearanceGroup(page).getByText('OP-XY')).toBeVisible();
       await noHorizontalOverflow(page);
-      for (const route of ['library', 'transfer', 'devices', 'drum', 'multisample']) {
+      for (const route of ['library', 'transfer', 'drum', 'multisample']) {
         await page.goto(`/#/studio/${route}`, { waitUntil: 'domcontentloaded' });
         await expect(page.locator('.studio-shell-content h1').first()).toBeAttached();
         await page.waitForLoadState('networkidle');

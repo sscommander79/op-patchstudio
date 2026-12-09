@@ -147,7 +147,7 @@ async function expectPresentation(page: Page, appearance: Appearance, theme: The
 
 /** Wait on observable state rather than a fixed sleep: lazy surfaces loaded, fonts ready, finite animations done. */
 async function settle(page: Page) {
-  await expect(page.getByText(/^Loading (workspace|devices|feedback|support)…$/)).toHaveCount(0);
+  await expect(page.getByText(/^Loading (workspace|feedback|support)…$/)).toHaveCount(0);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await expect
     .poll(

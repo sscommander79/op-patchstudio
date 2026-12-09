@@ -40,7 +40,7 @@ describe('StudioShell presentation landmarks', () => {
     expect(screen.getByText('Unofficial preset studio')).toBeInTheDocument();
     expect(document.querySelectorAll('.studio-shell-brand')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Overview' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Devices' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Devices' })).not.toBeInTheDocument();
     expect(
       screen.getByRole('heading', { level: 1, name: 'What are you working on?' }),
     ).toBeInTheDocument();
@@ -56,7 +56,7 @@ describe('StudioShell presentation landmarks', () => {
     expect(document.querySelectorAll('[data-launch-diagram]').length).toBe(0);
   });
 
-  it('renders one launch surface with four diagrammed modules, External gear and secondary shortcuts', () => {
+  it('renders one launch surface with four diagrammed modules and secondary shortcuts', () => {
     render(<StudioShell />);
 
     const launch = screen.getByRole('region', { name: 'What are you working on?' });
@@ -110,8 +110,8 @@ describe('StudioShell presentation landmarks', () => {
       ['Record OP-XY tracks'],
     ]);
     expect(
-      within(launch).getByRole('button', { name: 'External gear Open devices' }),
-    ).toBeInTheDocument();
+      within(launch).queryByRole('button', { name: 'External gear Open devices' }),
+    ).not.toBeInTheDocument();
     expect(
       within(launch).getByRole('button', { name: 'Open library Browse saved instruments' }),
     ).toBeInTheDocument();
@@ -121,6 +121,40 @@ describe('StudioShell presentation landmarks', () => {
       }),
     ).toBeInTheDocument();
   });
+
+  it('falls back to Overview when reloading a saved Devices route', () => {
+    window.history.replaceState(null, '', '#/studio/devices');
+    const historyLength = window.history.length;
+    render(<StudioShell />);
+
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'What are you working on?' }),
+    ).toBeInTheDocument();
+    expect(window.location.hash).toBe('#/studio/overview');
+    expect(window.history.length).toBe(historyLength);
+    expect(studio.state.currentTab).toBe('drum');
+  });
+
+  it.each(['popstate', 'hashchange'])(
+    'falls back from a stale Devices history entry on %s',
+    (event) => {
+      render(<StudioShell />);
+      fireEvent.click(screen.getByRole('button', { name: 'Transfer' }));
+      window.history.pushState(null, '', '#/studio/devices');
+      const historyLength = window.history.length;
+      fireEvent(window, new Event(event));
+
+      expect(
+        screen.getByRole('heading', { level: 1, name: 'What are you working on?' }),
+      ).toBeInTheDocument();
+      expect(window.location.hash).toBe('#/studio/overview');
+      expect(window.history.length).toBe(historyLength);
+      expect(screen.getByRole('button', { name: 'Overview' })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+    },
+  );
 
   it('opens the drum editor directly from Open kit, without a setup step', async () => {
     const { rerender } = render(<StudioShell />);
@@ -165,12 +199,8 @@ describe('StudioShell presentation landmarks', () => {
     expect(screen.getByRole('button', { name: 'Open editor to import audio' })).toBeInTheDocument();
   });
 
-  it('routes External gear to Devices and the secondary shortcuts to Library and Transfer', () => {
+  it('routes the secondary shortcuts to Library and Transfer', () => {
     render(<StudioShell />);
-    fireEvent.click(screen.getByRole('button', { name: 'External gear Open devices' }));
-    expect(window.location.hash).toBe('#/studio/devices');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Overview' }));
     fireEvent.click(
       screen.getByRole('button', { name: 'Back up or transfer Keep an editable project copy' }),
     );

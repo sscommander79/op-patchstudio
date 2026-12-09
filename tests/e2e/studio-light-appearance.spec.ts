@@ -360,7 +360,7 @@ test.describe('OP-XY light appearance', () => {
         await setLightOpxy(page);
       });
 
-      test('overview, create, transfer, devices and help', async ({ page }) => {
+      test('overview, create, transfer and help', async ({ page }) => {
         await page.goto('/#/studio/overview', { waitUntil: 'domcontentloaded' });
         await expect(page.getByRole('heading', { name: 'What are you working on?' })).toBeVisible();
         await expectLightOpxy(page);
@@ -409,11 +409,6 @@ test.describe('OP-XY light appearance', () => {
         ).toBeVisible();
         await check(page, `transfer-${width}`);
         await noHorizontalOverflow(page, 'transfer');
-
-        await page.goto('/#/studio/devices', { waitUntil: 'domcontentloaded' });
-        await expect(page.getByRole('heading', { name: 'Devices', level: 1 })).toBeVisible();
-        await check(page, `devices-${width}`);
-        await noHorizontalOverflow(page, 'devices');
 
         await page.getByRole('button', { name: 'Help', exact: true }).click();
         const help = page.getByRole('dialog', { name: 'Help' });

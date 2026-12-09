@@ -152,7 +152,7 @@ async function expectPresentation(page: Page, appearance: Appearance, theme: The
 
 /** Wait on observable state rather than a fixed sleep: lazy surfaces loaded, fonts ready, finite animations done. */
 async function settle(page: Page) {
-  await expect(page.getByText(/^Loading (workspace|devices|feedback|support)…$/)).toHaveCount(0);
+  await expect(page.getByText(/^Loading (workspace|feedback|support)…$/)).toHaveCount(0);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await expect
     .poll(
@@ -285,7 +285,7 @@ function surface(page: Page, folder: string, journey: string, softLayout = false
   };
 }
 
-const workspaceNav = (page: Page, name: 'Overview' | 'Library' | 'Transfer' | 'Devices') =>
+const workspaceNav = (page: Page, name: 'Overview' | 'Library' | 'Transfer') =>
   page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name, exact: true });
 const instrumentName = (page: Page) =>
   page
@@ -444,13 +444,7 @@ async function shellJourney(page: Page, s: Surface) {
   ).toBeVisible();
   await s.capture('transfer');
 
-  await workspaceNav(page, 'Devices').click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Devices' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Enable MIDI', exact: true })).toBeEnabled();
-  await expect(page.getByRole('combobox', { name: 'MIDI output', exact: true })).toBeDisabled();
-  await expect(page.getByRole('combobox', { name: 'MIDI channel', exact: true })).toBeDisabled();
-  await expect(page.getByText(/No MIDI events yet/)).toBeVisible();
-  await s.capture('devices-no-device');
+  await workspaceNav(page, 'Overview').click();
 
   // The transfer choice and the typed name survive a trip through another workspace.
   await workspaceNav(page, 'Transfer').click();
@@ -787,7 +781,7 @@ for (const width of [390, 1440] as const)
           await present(page, width, appearance, theme);
         });
 
-        test('overview, source choices, help, transfer and devices keep the chosen task', async ({
+        test('overview, source choices, help, and transfer keep the chosen task', async ({
           page,
         }) => {
           await shellJourney(page, surface(page, folder, 'a-shell'));
@@ -909,9 +903,6 @@ for (const width of [390, 1440] as const) {
       page.getByRole('heading', { level: 1, name: 'Back up and transfer' }),
     ).toBeVisible();
     await s.capture('transfer');
-    await workspaceNav(page, 'Devices').click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Devices' })).toBeVisible();
-    await s.capture('devices-no-device');
   });
 }
 
@@ -949,7 +940,7 @@ test.describe('keyboard', () => {
         }),
       );
     }
-    const positions = ['Help', 'Devices', 'Transfer', 'Library', 'Overview'].map((name) =>
+    const positions = ['Help', 'Transfer', 'Library', 'Overview'].map((name) =>
       order.indexOf(name),
     );
     expect(
