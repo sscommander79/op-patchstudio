@@ -143,7 +143,5 @@ export async function openDrumAdvanced(page: Page) {
   await expect(summary).toBeVisible();
   if (!(await summary.evaluate((element) => element.closest('details')!.open)))
     await summary.click();
-  await expect
-    .poll(() => summary.evaluate((element) => element.closest('details')!.open))
-    .toBe(true);
+  expect(await summary.evaluate((element) => element.closest('details')!.open)).toBe(true);
 }
