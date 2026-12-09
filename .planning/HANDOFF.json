@@ -43,6 +43,7 @@
     "design_spec": "docs/superpowers/specs/2026-09-22-studio-system-visual-design.md",
     "visual_plan": "docs/superpowers/plans/2026-09-22-studio-system-visual-redesign.md",
     "hardware_acceptance": "docs/verification/nina-devices-hardware-acceptance.md",
+    "hardware_acceptance_removal_note": "(removed in landing N3, 2026-12; Devices workspace and NINA docs no longer exist)",
     "when_you_return": "docs/verification/when-you-return.md",
     "docs_caveat": "Check the current app state before relying on older docs."
   },
@@ -111,6 +112,7 @@
     "npm_run_check": "Passed per final Claude report: typecheck, lint, 97 unit test files / 1033 tests, production build",
     "e2e": "Prior affected E2E run was 40/40, BEFORE the final transport timing fix. E2E not re-run after that fix.",
     "independent_review": "Genspark Sol 5.6 read-only review of src/components/devices/useDevicesWorkspace.ts, src/midi/browserSession.ts and tests (src/test/midi/browserSession.test.ts): NO material findings on cancellation timing. Reviewer did NOT execute tests.",
+    "independent_review_removal_note": "(removed in landing N3, 2026-12; Devices workspace and NINA docs no longer exist)",
     "handoff_session_ran_tests": false,
     "tests_do_not_prove_hardware": true
   },
@@ -239,6 +241,7 @@
   },
   "next_action": "Read the latest directory-selection follow-through section in docs/verification/ci-followthrough-2026-10-02/README.md and check Actions for the final branch commit. f4f13c0 correctly failed strict Firefox on a directory-driver wait despite completed app import. Native input/change evidence now gates a bounded driver-timeout workaround, retaining actual app assertions. Preserve user state, HV001/HV004 and separate source-fidelity follow-up. Human/hardware acceptance remains pending; no merge/deploy.",
   "resume_file": ".planning/OPXY-HANDOFF-2026-10-02.md",
+  "resume_file_removal_note": "(removed in landing N3, 2026-12; Devices workspace and NINA docs no longer exist)",
   "latest_pass": {
     "name": "Studio restoration (unified launch, direct Open kit, drum compaction, semantic colour, dev stale-worker guard, regression gates)",
     "report": "docs/verification/studio-restoration-2026-09-27.md",
@@ -559,6 +562,7 @@
     "report_dir": "docs/verification/proactive-review-2026-10-02"
   },
   "new_chat_handoff": ".planning/OPXY-HANDOFF-2026-10-02.md",
+  "new_chat_handoff_removal_note": "(removed in landing N3, 2026-12; Devices workspace and NINA docs no longer exist)",
   "resume_summary": "Move continuation to OPXY chat. User explicitly discarded17-sound draft via Cancel; original11 loaded retained. Six production files repaired provisionally;1159 unit/full standard gate PASS. Production browser matrix intentionally interrupted:200pass,6skip,4interrupted,610notrun. Genspark review intentionally stopped with no final verdict. Broad task unfinished; read OPXY handoff.",
   "project_wide_follow_through": {
     "authorization": "User reaffirmed2026-10-02: proactively fix remainder based on learnings, then conduct all feasible computer tests so remaining acceptance is human/hardware.",

@@ -137,12 +137,21 @@
 
 ## Task 5: Complete whole-product QA
 
-The historical Devices alignment task was removed by landing N3 with the workspace.
-Shared MIDI route leases, browser sessions and recording remain in scope for regression checks.
+**Files:**
+- Modify: `src/styles/studio.css`
+- Do not modify: `src/midi/browserSession.ts`
+- Do not modify: `src/midi/routeLease.ts`
+- Add: `docs/visual-qa/2026-09-22-studio-system-visual-qa.md`
 
-- Run `npm run check`.
-- Run `npx playwright test tests/e2e/studio-shell.spec.ts tests/e2e/studio-workspace.spec.ts tests/e2e/drum-pad-access.spec.ts`.
-- Review Start, source/setup, drum loaded/empty pads, Library, transfer and recording on desktop and mobile.
+- [ ] **Step 1: Run full automated validation.**
+  - Run `npm run check`.
+  - Run `npx playwright test tests/e2e/studio-shell.spec.ts tests/e2e/studio-workspace.spec.ts tests/e2e/drum-pad-access.spec.ts`.
+  - If any command fails due to pre-existing dirty-worktree behavior, isolate and report the failing test/error without modifying unrelated code.
+
+- [ ] **Step 2: Perform independent visual review and document evidence.**
+  - Capture screenshots at desktop (1440px+) and mobile (390px) for Start, source/setup, drum loaded/empty pads, Library, and transfer.
+  - Use Genspark as an independent design-critique pass over screenshots and the approved spec; it must flag dead space, accidental TE copying, semantic color misuse, and responsiveness. It does not edit the repository and does not establish functional MIDI proof.
+  - Record the command/screenshot paths, visual findings, and any remaining manual hardware validation boundary in `docs/visual-qa/2026-09-22-studio-system-visual-qa.md`.
 
 ## Execution Notes
 
