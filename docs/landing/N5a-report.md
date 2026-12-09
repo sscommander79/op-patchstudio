@@ -10,7 +10,64 @@ New component/unit regression evidence before the fix: **4 failed / 25 passed** 
 
 The browser run copied and SHA256-verified all **62** original `output/playwright/` files before execution, then restored and hash-verified the whole tree. Receipt and original tree: `/var/folders/n_/kgk37h094z16p5wjwdyv1qpr0000gn/T/n5a-drum-pw-4mji4ca2/`.
 
-Fix, complete hunk audit and green gate totals follow in this section after verification. Integration, cold reviews, STATUS/GRAPH and vault updates remain lead-owned.
+Failing-test commit: `8670189`. Focused green after the fix: **29/29**, `/tmp/n5a-drum-unit-green2.log`. The first green attempt reached a later, newly written assertion that assumed insertion order (`60,64`, `old-60.wav,b.wav`); the existing app sorts roots descending. It was corrected to exact `64,60`, `b.wav,old-60.wav`, and final `64,60,59`, `b.wav,old-60.wav,a.wav`. Root values, original-file preservation, pending checkbox state, partial receipt, and eventual addition assertions all remain. No pre-existing assertion changed.
+
+The drum destination handler is now byte-for-byte identical to `2c818ae`: it updates destination and replacement consent, never Include. A checked unassigned drum row reaches `drum-unassigned`; an unchecked row stays out regardless of later destination changes. The multisample destination is separately an **explicit pending-assignment state**: its existing `unassigned` / "Don't add yet" guard skips that row in selections and disables Add when no assigned rows remain. It no longer needs to untick Include. A pending included collision survives a partial Apply; the new test checks its original occupant and both files, then explicitly chooses Nearest and proves all three files land at exactly `64,60,59`. Existing replace/nearest/cancel and stale-identity tests also pass. No new reassignment fallback or discard path was introduced.
+
+### Drum-hunk audit against pre-N5a `2c818ae`
+
+Compared each of the four assigned files using `git diff 2c818ae HEAD -- <file>` at the red commit, then `git diff 2c818ae -- <file>` including the fix. Coordinates below are the original baseline hunk starts. Every N5a hunk is listed, including those with no drum effect.
+
+| File / baseline hunk(s) | Drum effect and disposition |
+|---|---|
+| `AudioImportProvider.tsx` 1, 30 | Pure multisample helper imports and optional occupant-identity type. No drum execution/state change; retained. |
+| `AudioImportProvider.tsx` 272 | Invalid-note reason only after the drum row-creation return. Multisample-only; retained. |
+| `AudioImportProvider.tsx` 434 | Occupant identities only for multisample replacement selections. No drum effect; retained. |
+| `AudioImportProvider.tsx` 444 | Shared validator replaces duplicate-root set inside `instrument === 'multisample'`. No drum effect; retained. |
+| `AudioImportProvider.tsx` 481 | `confirmNote` validation, included-zone occupancy and collision reason. Called only by multisample NoteSuggestion. No drum effect; retained. |
+| `AudioImportProvider.tsx` **703** | **Drum regression:** destination handler set `include` on any pad/unassigned choice. Removed the assignment and restored the complete pre-N5a handler byte-for-byte. Only the explicit drum Include checkbox changes inclusion. |
+| `AudioImportProvider.tsx` 724 | All changes are inside the multisample side of the instrument conditional: same-import collision selector, explicit nearest/replace, all-occupant identity/count, included-root policy. Retained. Removed the matching `include: destination !== 'unassigned'` assignment here too; pending is controlled by destination, not by unchecking the row. |
+| `audioImport.ts` 1, 31 | Pure helpers and optional identity field on `multisample-root` destination only. No drum effect; retained. |
+| `audioImport.ts` 371 | Root validation, included occupants, all-occupant replacement and capacity, entirely inside the non-drum branch. Drum finalize branch is byte-identical. Retained. |
+| `recordingApplication.ts` 1, 24 | Pure helpers and optional identity field on multisample target only. No drum effect; retained. |
+| `recordingApplication.ts` **139** | **Shared drum-visible change:** invalid-root error wording changed for all recordings. Restored exact pre-N5a drum wording `Root notes must be whole MIDI values from 0 to 127`; preserved the N5a multisample wording by passing instrument into this validator. Validation conditions and limits are unchanged. Added a drum-specific exact-message regression. |
+| `recordingApplication.ts` 162 | Preparation occupancy/identity/duplicate validation under `instrument === 'multisample'`. No drum effect; retained. |
+| `recordingApplication.ts` 202 | Capacity excludes all replaced included root occupants only under multisample instrument/target/replace guards. Drum estimates, capacity and encoding unchanged; retained. |
+| `recordingApplication.ts` 299, 316 | All-occupant replacement, root checks and capacity occur after the drum return. Complete drum finalize branch is byte-identical; retained. |
+| `useFileUpload.ts` 1 | New hook reads context only; its no-provider fallback does not throw until a multisample mutation is requested. No drum execution change; retained. |
+| `useFileUpload.ts` 42, 64 | Multisample callback and dependencies use the root-choice provider. Drum upload and clear callbacks are byte-identical; retained. |
+
+No other drum-affecting hunk was found. No change was needed in `audioImport.ts` or `useFileUpload.ts`. Local diff evidence: `/tmp/n5a-drum-audit-before.diff`, `/tmp/n5a-drum-audit-after.diff`; byte-comparison receipt: `/tmp/n5a-drum-byte-audit.json`.
+
+### Regression gates
+
+| Gate | Result |
+|---|---|
+| Fresh `npm run build`, then `npm run check` | PASS: typecheck, lint, **135 files / 1,484 tests**, production build and PWA verifier; no unhandled errors. |
+| `npm run format:check` | PASS. |
+| Required production Chromium + Firefox, two named specs, `--workers=1` | **49 passed, 0 failed, 0 flaky, 1 existing skip**, 1.2 min, retries 0. Chromium **25/25**; Firefox **24 passed / 1 skipped**. Both original drum failures pass unchanged in both browsers. Load **17.73**. |
+| Full production Chromium, `--workers=1` | **286 passed, 0 failed, 0 flaky, 6 existing skips**, 8.5 min, retries 0. Load **18.17** at invocation. |
+| `CI=1 npm run test:visual` | **12 passed, 0 failed**, 38.2 s; all **12 baseline image hashes unchanged**. Load **29.77** before invocation. |
+
+The existing Firefox skip is the synchronous audio-clock-advance injection case (`multisample-table-audit.spec.ts:85`); its unchanged condition documents Firefox's task-stable clock. Ordinary keyboard audition still runs. No skip was added in this pass.
+
+Logs: `/tmp/n5a-drum-build.log`, `/tmp/n5a-drum-check.log`, `/tmp/n5a-drum-format.log`, `/tmp/n5a-drum-browser-green.log`, `/tmp/n5a-drum-chromium-full.log`. Required browser output backup/restore: `/var/folders/n_/kgk37h094z16p5wjwdyv1qpr0000gn/T/n5a-drum-pw-3e4u7srh/`, **62/62 file hashes verified**. All nine byte-comparison regions in `/tmp/n5a-drum-byte-audit.json` match pre-N5a source exactly, including shared capacity-estimate/encoding code.
+
+Output custody for **every** Playwright run (red, required green matrix, full Chromium, visual): each invocation first copied and SHA256-verified all **62** original files; each restored the complete tree and checked every relative-path hash. Final independent verification matches the current tree to **all four** manifests: `/tmp/n5a-drum-output-verification.json`. Full Chromium backup: `/var/folders/n_/kgk37h094z16p5wjwdyv1qpr0000gn/T/n5a-drum-pw-2otlbzod/`; visual backup: `/var/folders/n_/kgk37h094z16p5wjwdyv1qpr0000gn/T/n5a-drum-pw-da36v_m8/`. Visual log: `/tmp/n5a-drum-visual.log`; baseline hash manifest: `/tmp/n5a-drum-visual-baseline-hashes.json`.
+
+Commands (after a fresh production build, each browser invocation preceded by `uptime` and wrapped with the verified output backup/restore):
+
+```sh
+npm run check
+npm run format:check
+PLAYWRIGHT_PRODUCTION=1 npx playwright test tests/e2e/file-entry-audit.spec.ts tests/e2e/multisample-table-audit.spec.ts --project=chromium --project=firefox --workers=1
+PLAYWRIGHT_PRODUCTION=1 npx playwright test --project=chromium --workers=1
+CI=1 npm run test:visual
+```
+
+`git diff --check ca25dc5` passes. Both named e2e files and their shared import helper are byte-unchanged from `ca25dc5`; no assertion, timeout, skip or snapshot changed. The only adjusted test expectations are the **newly introduced** multisample ordering assertions documented above; all assertions predating this pass remain unchanged. No check failed twice after a root-cause fix. No push, forbidden-file edit, other model CLI, output commit or additional delegation occurred. The only untracked path remains the pre-existing `output/playwright/opxy-light-20260930/`.
+
+Implementation and local verification are ready for lead review; no N5a acceptance or cold review is claimed. Integration, cold reviews, STATUS/GRAPH and vault updates remain lead-owned.
 
 
 ## Round-1 fixes

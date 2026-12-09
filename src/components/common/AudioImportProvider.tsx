@@ -437,6 +437,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                 : { kind: 'drum-pad', padIndex, decision: 'choose-empty' };
           }
         } else {
+          // Multisample unassigned is an explicit pending assignment, independent of Include.
           if (row.destination === 'unassigned') return null;
           destination =
             row.destination === 'replace'
@@ -726,12 +727,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                                     audioBuffer: current?.audioBuffer ?? null,
                                   },
                                 });
-                              } else
-                                update(row.asset.id, {
-                                  destination,
-                                  include: destination !== 'unassigned',
-                                  expected: undefined,
-                                });
+                              } else update(row.asset.id, { destination, expected: undefined });
                             }}
                           >
                             <option value="unassigned">Keep unassigned</option>
@@ -813,7 +809,6 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                                     } else
                                       update(row.asset.id, {
                                         destination,
-                                        include: destination !== 'unassigned',
                                         expected: undefined,
                                       });
                                   }}

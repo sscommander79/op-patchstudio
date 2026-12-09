@@ -125,7 +125,7 @@ function toMultisample(
   };
 }
 
-function validateDrafts(takes: readonly RecordingTakeDraft[]) {
+function validateDrafts(takes: readonly RecordingTakeDraft[], instrument: 'drum' | 'multisample') {
   if (!takes.length) throw new Error('Select at least one take to add');
   if (takes.length > 32) throw new Error('A recording tray can retain at most 32 takes');
   const ids = new Set<string>();
@@ -145,7 +145,11 @@ function validateDrafts(takes: readonly RecordingTakeDraft[]) {
     )
       throw new Error('A selected take has unsupported audio dimensions');
     if (!Number.isInteger(take.rootNote) || take.rootNote < 0 || take.rootNote > 127)
-      throw new Error('Invalid root note. Edit the root to a whole MIDI value from 0 to 127');
+      throw new Error(
+        instrument === 'drum'
+          ? 'Root notes must be whole MIDI values from 0 to 127'
+          : 'Invalid root note. Edit the root to a whole MIDI value from 0 to 127',
+      );
     owned += pcm + 2 * (24 + pcm);
   }
   if (owned > 256 * 1024 * 1024)
@@ -160,7 +164,7 @@ export async function prepareRecordingApplication(options: {
   target: RecordingTarget;
   signal?: AbortSignal;
 }) {
-  validateDrafts(options.takes);
+  validateDrafts(options.takes, options.instrument);
   if (options.target.kind !== options.instrument)
     throw new Error('Recording target does not match the instrument');
   let candidates = [...options.takes],

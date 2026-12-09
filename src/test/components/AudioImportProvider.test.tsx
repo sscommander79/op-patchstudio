@@ -323,8 +323,8 @@ describe('AudioImportProvider', () => {
       '1 added; 1 not added',
     );
     expect(screen.getByLabelText('Include a.wav')).toBeChecked();
-    expect(screen.getByLabelText('multi roots')).toHaveTextContent(/^60,64$/);
-    expect(screen.getByLabelText('multi names')).toHaveTextContent(/^old-60.wav,b.wav$/);
+    expect(screen.getByLabelText('multi roots')).toHaveTextContent(/^64,60$/);
+    expect(screen.getByLabelText('multi names')).toHaveTextContent(/^b.wav,old-60.wav$/);
     await user.selectOptions(
       screen.getByRole('combobox', { name: 'Assignment for a.wav' }),
       'nearest',
@@ -333,8 +333,8 @@ describe('AudioImportProvider', () => {
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Import audio' })).not.toBeInTheDocument(),
     );
-    expect(screen.getByLabelText('multi roots')).toHaveTextContent(/^60,64,59$/);
-    expect(screen.getByLabelText('multi names')).toHaveTextContent(/^old-60.wav,b.wav,a.wav$/);
+    expect(screen.getByLabelText('multi roots')).toHaveTextContent(/^64,60,59$/);
+    expect(screen.getByLabelText('multi names')).toHaveTextContent(/^b.wav,old-60.wav,a.wav$/);
   });
 
   it('adds one file to its selected empty pad without opening destination review', async () => {
