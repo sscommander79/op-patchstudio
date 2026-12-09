@@ -1,0 +1,83 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useAppContext } from '../../context/AppContext';
+import { MultisampleFocusWorkspace } from '../../components/multisample/MultisampleFocusWorkspace';
+import { ExportPreflight } from '../../components/common/ExportPreflight';
+import { duplicateZone, legacyDuplicateState } from '../fixtures/n5aLegacyDuplicates';
+vi.mock('../../context/AppContext', async (original) => ({
+  ...(await original<typeof import('../../context/AppContext')>()),
+  useAppContext: vi.fn(),
+}));
+vi.mock('../../hooks/useAudioPlayer', () => ({
+  useAudioPlayer: () => ({ playWithADSR: vi.fn(), releaseNote: vi.fn() }),
+}));
+vi.mock('../../components/common/SmallWaveform', () => ({ SmallWaveform: () => null }));
+vi.mock('../../components/common/WaveformZoomModal', () => ({ WaveformZoomModal: () => null }));
+vi.mock('../../hooks/usePatchGeneration', () => ({
+  usePatchGeneration: () => ({ generateMultisamplePatchFile: vi.fn() }),
+}));
+const dispatch = vi.fn();
+function focus() {
+  return (
+    <MultisampleFocusWorkspace
+      selectedIndex={0}
+      onSelect={vi.fn()}
+      onBrowse={vi.fn()}
+      onReplace={vi.fn()}
+      onClear={vi.fn()}
+      onRecord={vi.fn()}
+    />
+  );
+}
+beforeEach(() => {
+  dispatch.mockClear();
+  vi.mocked(useAppContext).mockReturnValue({
+    state: legacyDuplicateState(),
+    dispatch,
+  } as unknown as ReturnType<typeof useAppContext>);
+});
+describe('visible multisample root conflicts', () => {
+  it('flags the focus zone and blocks export with both names', () => {
+    render(
+      <>
+        {focus()}
+        <ExportPreflight instrument="multisample" onClose={vi.fn()} />
+      </>,
+    );
+    expect(screen.getByLabelText('Root-note conflict for legacy-a.wav')).toBeVisible();
+    expect(
+      screen.getByRole('checkbox', { name: 'Include this zone in device export' }),
+    ).toBeChecked();
+    expect(screen.getByRole('button', { name: /Download.*preset/i })).toBeDisabled();
+    expect(
+      screen.getAllByText(/Root-note conflict.*legacy-a.wav.*legacy-b.wav/).length,
+    ).toBeGreaterThan(0);
+  });
+  it('offers replace, nearest free key and cancel; cancel dispatches nothing', () => {
+    const state = {
+      ...legacyDuplicateState(),
+      multisampleFiles: [duplicateZone('a.wav', 48), duplicateZone('b.wav', 60)],
+    };
+    vi.mocked(useAppContext).mockReturnValue({ state, dispatch } as unknown as ReturnType<
+      typeof useAppContext
+    >);
+    render(focus());
+    fireEvent.click(screen.getByRole('button', { name: 'Change assignment' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Assign to key' }), {
+      target: { value: '60' },
+    });
+    expect(screen.getByRole('dialog', { name: 'Root note already assigned' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Replace' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Nearest free key' })).toBeVisible();
+    fireEvent.click(screen.getByRole('dialog').querySelector('button[data-initial-focus]')!);
+    expect(dispatch).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Assign to key' }), {
+      target: { value: '60' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Nearest free key' }));
+    expect(dispatch).toHaveBeenCalledWith({
+      type: 'UPDATE_MULTISAMPLE_FILE',
+      payload: { index: 0, updates: { rootNote: 60, note: 'C3' }, resolution: 'nearest' },
+    });
+  });
+});
