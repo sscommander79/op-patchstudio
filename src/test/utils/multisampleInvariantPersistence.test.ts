@@ -1,3 +1,8 @@
+import {
+  legacySessionFixture,
+  legacyLibraryFixture,
+  legacyArchiveFixture,
+} from '../fixtures/n5aLegacyStored';
 import { describe, expect, it, vi } from 'vitest';
 import { appReducer } from '../../context/AppContext';
 import { serializeProject, deserializeProject } from '../../utils/projectSerialization';
@@ -9,28 +14,18 @@ import * as policy from '../../utils/multisampleZones';
 import { duplicateZone, legacyDuplicateState } from '../fixtures/n5aLegacyDuplicates';
 import type { LibraryPreset } from '../../utils/libraryUtils';
 
-function legacyLibrary(): LibraryPreset {
-  const state = legacyDuplicateState();
-  return {
-    id: 'legacy-library',
-    name: 'Legacy',
-    type: 'multisample',
-    createdAt: 1,
-    updatedAt: 1,
-    isFavorite: false,
-    data: {
-      multisampleSettings: state.multisampleSettings,
-      drumSamples: [],
-      multisampleFiles: state.multisampleFiles.map(({ audioBuffer, ...zone }) => ({
-        ...zone,
-        audioBlob: encodeStoredAudio(audioBuffer!),
-      })),
-    },
-  };
-}
 function expectConflict(project: Awaited<ReturnType<typeof deserializeProject>>) {
   expect(project.multisampleFiles.map((zone) => zone.rootNote)).toEqual([60, 60]);
   expect(policy.validateMultisampleZones(project.multisampleFiles).valid).toBe(false);
+  for (const type of ['RESTORE_SESSION', 'IMPORT_PROJECT'] as const) {
+    const restored = appReducer(legacyDuplicateState(), { type, payload: project });
+    expect(restored.multisampleFiles.map((zone) => zone.rootNote)).toEqual([60, 60]);
+  }
+  const library = appReducer(legacyDuplicateState(), {
+    type: 'RESTORE_LIBRARY',
+    payload: { mode: 'multisample', project },
+  });
+  expect(library.multisampleFiles.map((zone) => zone.rootNote)).toEqual([60, 60]);
   const state = appReducer(legacyDuplicateState(), { type: 'RESTORE_SESSION', payload: project });
   expect(buildDeviceExportPreflight(state, 'multisample').errors.join(' ')).toMatch(
     /Root-note conflict.*legacy-a.wav.*legacy-b.wav/,
@@ -39,8 +34,7 @@ function expectConflict(project: Awaited<ReturnType<typeof deserializeProject>>)
 }
 describe('non-destructive legacy duplicate persistence', () => {
   it('validates session load and save/reload without rewriting the stored session or sample bytes', async () => {
-    const stored = serializeProject(legacyDuplicateState());
-    stored.session.version = 1;
+    const stored = legacySessionFixture();
     const before = JSON.stringify(stored.session);
     const blobs = await Promise.all(
       stored.samples.map(async (sample) =>
@@ -72,7 +66,7 @@ describe('non-destructive legacy duplicate persistence', () => {
     );
   });
   it('validates library load without changing its bytes and preserves both zones on save/reload', async () => {
-    const preset = legacyLibrary();
+    const preset = legacyLibraryFixture();
     const before = JSON.stringify(preset);
     const bytes = await Promise.all(
       preset.data.multisampleFiles.map(async (zone) =>
@@ -105,9 +99,12 @@ describe('non-destructive legacy duplicate persistence', () => {
     expectConflict(await deserializeLibraryPreset(saved));
   });
   it('imports a legacy duplicate archive, retains its exact bytes and preserves conflicts on save/reload', async () => {
-    const archive = await exportProjectArchive(legacyDuplicateState());
+    const archive = legacyArchiveFixture();
     const before = new Uint8Array(await archive.arrayBuffer());
+    const spy = vi.spyOn(policy, 'validateMultisampleZones');
     const project = await importProjectArchive(archive);
+    expect(spy).toHaveBeenCalledWith(project.multisampleFiles);
+    spy.mockRestore();
     const state = expectConflict(project);
     expect(new Uint8Array(await archive.arrayBuffer())).toEqual(before);
     expectConflict(await importProjectArchive(await exportProjectArchive(state)));

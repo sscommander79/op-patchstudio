@@ -1,0 +1,74 @@
+{
+  "id": "legacy-duplicate-library",
+  "name": "Legacy duplicates",
+  "type": "multisample",
+  "createdAt": 1,
+  "updatedAt": 1,
+  "isFavorite": false,
+  "data": {
+    "multisampleSettings": {
+      "sampleRate": 44100,
+      "bitDepth": 16,
+      "channels": 2,
+      "presetName": "Legacy duplicates",
+      "normalize": false,
+      "normalizeLevel": 0,
+      "autoZeroCrossing": false,
+      "cutAtLoopEnd": false,
+      "gain": 0,
+      "loopEnabled": true,
+      "loopOnRelease": true,
+      "renameFiles": false,
+      "filenameSeparator": " ",
+      "audioFormat": "wav",
+      "playmode": "poly",
+      "transpose": 0,
+      "velocitySensitivity": 20,
+      "volume": 69,
+      "width": 0,
+      "highpass": 0,
+      "portamentoType": "linear",
+      "portamentoAmount": 0,
+      "tuningRoot": 0,
+      "ampEnvelope": {
+        "attack": 500,
+        "decay": 6000,
+        "sustain": 22000,
+        "release": 12000
+      },
+      "filterEnvelope": {
+        "attack": 0,
+        "decay": 5000,
+        "sustain": 18000,
+        "release": 10000
+      }
+    },
+    "drumSamples": [],
+    "multisampleFiles": [
+      {
+        "name": "legacy-a.wav",
+        "rootNote": 60,
+        "isLoaded": true,
+        "inPoint": 0,
+        "outPoint": 0.001,
+        "loopStart": 0,
+        "loopEnd": 0.001,
+        "originalBitDepth": 16,
+        "originalSampleRate": 8000,
+        "audioBlob": "T1BBUwEAAAABAAAACAAAAAAAAAAAQL9AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+      },
+      {
+        "name": "legacy-b.wav",
+        "rootNote": 60,
+        "isLoaded": true,
+        "inPoint": 0,
+        "outPoint": 0.001,
+        "loopStart": 0,
+        "loopEnd": 0.001,
+        "originalBitDepth": 16,
+        "originalSampleRate": 8000,
+        "audioBlob": "T1BBUwEAAAABAAAACAAAAAAAAAAAQL9AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+      }
+    ]
+  }
+}
