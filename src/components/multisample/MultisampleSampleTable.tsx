@@ -647,6 +647,7 @@ export function MultisampleSampleTable({
 
                         <div style={{ marginBottom: '0.1rem' }}>
                           <FileDetailsBadges
+                            rateSource={sample}
                             duration={sample.duration}
                             fileSize={sample.fileSize}
                             channels={sample.originalChannels}
@@ -1057,6 +1058,7 @@ export function MultisampleSampleTable({
                           {sample.name}
                         </div>
                         <FileDetailsBadges
+                          rateSource={sample}
                           duration={sample.duration}
                           fileSize={sample.fileSize}
                           channels={sample.originalChannels}

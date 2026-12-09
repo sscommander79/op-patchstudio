@@ -1,3 +1,4 @@
+import { audioContextManager } from '../../utils/audioContext';
 import { SampleSectionPicker } from './SampleSectionPicker';
 import { normalizeSection, type SampleSection } from '../../utils/sampleSection';
 import { NoteSuggestion } from './NoteSuggestion';
@@ -321,7 +322,8 @@ export function RecordingModal({
     new CaptureSession({
       mediaDevices: navigator.mediaDevices,
       workletUrl: captureWorkletUrl,
-      createContext: (rate) => new AudioContext(rate ? { sampleRate: rate } : undefined),
+      createContext: (rate) =>
+        audioContextManager.createContext(rate ? { sampleRate: rate } : undefined),
       createWorkletNode: (context, options) =>
         new AudioWorkletNode(context, 'op-patchstudio-capture', options),
       capture: {
@@ -392,7 +394,8 @@ export function RecordingModal({
       return new CaptureSession({
         mediaDevices: navigator.mediaDevices,
         workletUrl: captureWorkletUrl,
-        createContext: (rate) => new AudioContext(rate ? { sampleRate: rate } : undefined),
+        createContext: (rate) =>
+          audioContextManager.createContext(rate ? { sampleRate: rate } : undefined),
         createWorkletNode: (context, options) =>
           new AudioWorkletNode(context, 'op-patchstudio-capture', options),
         capture: { mode: 'manual', preRollSeconds: 0, maxSeconds: 20 },
@@ -493,7 +496,7 @@ export function RecordingModal({
       await stop();
     if (generation !== generationRef.current || previewGeneration !== previewGenerationRef.current)
       return;
-    const context = new AudioContext();
+    const context = audioContextManager.createContext();
     pendingPreviewContextsRef.current.add(context);
     try {
       await context.resume();

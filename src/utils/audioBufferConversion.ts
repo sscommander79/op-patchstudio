@@ -1,3 +1,4 @@
+import { audioContextManager } from './audioContext';
 import { sanitiseAudioBuffer } from './audioBufferSanitisation';
 import { convertedFrameCount } from './exportPlanning';
 
@@ -7,7 +8,7 @@ export async function resampleAudioBuffer(
 ): Promise<AudioBuffer> {
   if (targetSampleRate === audioBuffer.sampleRate) return audioBuffer;
   audioBuffer = sanitiseAudioBuffer(audioBuffer);
-  const context = new OfflineAudioContext(
+  const context = audioContextManager.createOfflineContext(
     audioBuffer.numberOfChannels,
     convertedFrameCount(audioBuffer.length, audioBuffer.sampleRate, targetSampleRate),
     targetSampleRate,

@@ -1,3 +1,4 @@
+import { audioContextManager } from '../../utils/audioContext';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   LibraryPreset,
@@ -88,15 +89,10 @@ export function useLibraryPreview(active: boolean) {
         setMessage(`No saved audio is available in ${preset.name}.`);
         return;
       }
-      const AudioContextClass = window.AudioContext ?? window.webkitAudioContext;
-      if (!AudioContextClass) {
-        setMessage('Web Audio is unavailable in this browser.');
-        return;
-      }
       const token = generationRef.current;
       let voice: Voice;
       try {
-        voice = { context: new AudioContextClass() };
+        voice = { context: audioContextManager.createContext() };
       } catch {
         setMessage('Could not open audio preview.');
         return;

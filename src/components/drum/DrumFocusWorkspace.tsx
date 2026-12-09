@@ -1,3 +1,4 @@
+import { SampleRateNotice } from '../common/SampleRateNotice';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAppContext, useProjectHistory, type DrumSample } from '../../context/AppContext';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
@@ -225,6 +226,7 @@ export function DrumFocusWorkspace({
                 ? `${sample.inPoint.toFixed(3)}–${sample.outPoint.toFixed(3)} s`
                 : 'Empty key'}
             </p>
+            <SampleRateNotice sample={sample} />
             <small>
               {sample?.isLoaded
                 ? 'Kept range above. Full recording retained.'
@@ -454,6 +456,7 @@ export function DrumFocusWorkspace({
       )}
       <div className="studio-focus-heading">
         <div>
+          <SampleRateNotice sample={sample} />
           <p className="studio-eyebrow">SELECTED SOUND</p>
           <h3 ref={editorHeading} tabIndex={-1}>
             Pad {mapped ? selectedIndex + 1 : 'unassigned'} ·{' '}

@@ -1,3 +1,4 @@
+import { decodeStoredAudio } from './storedAudio';
 import type { AppState } from '../context/AppContext';
 import { indexedDB, SessionRevisionConflictError, type SessionData } from './indexedDB';
 import {
@@ -206,14 +207,7 @@ export class SessionStorageManagerIndexedDB {
     return new File([bytes], name, { type });
   }
   async arrayBufferToAudioBuffer(bytes: ArrayBuffer) {
-    const AudioContextClass = window.AudioContext ?? window.webkitAudioContext;
-    if (!AudioContextClass) throw new Error('Web Audio is not available');
-    const context = new AudioContextClass();
-    try {
-      return await context.decodeAudioData(bytes);
-    } finally {
-      await context.close();
-    }
+    return decodeStoredAudio(new Blob([bytes]));
   }
   async loadSampleFromSession(id: string) {
     const data = await indexedDB.getSample(id);

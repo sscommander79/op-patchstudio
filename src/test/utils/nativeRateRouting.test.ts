@@ -66,9 +66,10 @@ it.each([
     audio = await decodeStoredAudio(blob);
   }
   expect(decoder).toHaveBeenCalledWith(
-    expect.any(ArrayBuffer),
+    decoder.mock.calls[0][0],
     expect.objectContaining({ sampleRate: 44100, frames: 44100 }),
   );
+  expect(new Uint8Array(decoder.mock.calls[0][0])).toEqual(new Uint8Array(bytes));
   expect(audio.sampleRate).toBe(44100);
   expect(audio.length).toBe(44100);
 });

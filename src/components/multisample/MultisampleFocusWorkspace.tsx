@@ -1,3 +1,4 @@
+import { SampleRateNotice } from '../common/SampleRateNotice';
 import { useMultisampleRootChoice } from './useMultisampleRootChoice';
 import { validateMultisampleZones, zoneConflictLabel } from '../../utils/multisampleZones';
 import {
@@ -284,6 +285,7 @@ export function MultisampleFocusWorkspace({
         <div>
           <p className="studio-eyebrow">SELECTED SAMPLE</p>
           <h3>{sample.name}</h3>
+          <SampleRateNotice sample={sample} />
         </div>
         <label>
           Sample

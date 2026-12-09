@@ -1,7 +1,10 @@
+import { SampleRateNotice } from './SampleRateNotice';
+import type { SampleRateSource } from '../../utils/sampleRateStatus';
 import React from 'react';
 import { formatFileSize } from '../../utils/audio';
 
 interface FileDetailsBadgesProps {
+  rateSource?: SampleRateSource;
   duration?: number;
   fileSize?: number;
   channels?: number;
@@ -11,6 +14,7 @@ interface FileDetailsBadgesProps {
 }
 
 export function FileDetailsBadges({
+  rateSource,
   duration,
   fileSize,
   channels,
@@ -73,6 +77,7 @@ export function FileDetailsBadges({
         {formatFileSize(fileSize)}
       </span>
 
+      <SampleRateNotice sample={rateSource} />
       {/* Duration */}
       <span style={badgeStyle}>
         <i className="fa fa-clock" style={iconStyle}></i>

@@ -208,3 +208,15 @@ export async function decodeAudioAtSourceRate(
     return audio;
   }
 }
+
+/** Recognized source containers must preserve their header rate, including legacy restores. */
+export async function decodeSourceContainer(bytes: ArrayBuffer): Promise<AudioBuffer | undefined> {
+  if (bytes.byteLength < 12) return;
+  const view = new DataView(bytes);
+  if (
+    (id(view, 0) === 'RIFF' && id(view, 8) === 'WAVE') ||
+    (id(view, 0) === 'FORM' && ['AIFF', 'AIFC'].includes(id(view, 8)))
+  ) {
+    return decodeAudioAtSourceRate(bytes, parseNativeAudioHeader(bytes));
+  }
+}

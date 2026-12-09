@@ -656,17 +656,10 @@ export function applyZeroCrossingToMarkers(
 
 // Enhanced resample audio with better quality
 export async function resampleAudio(file: File, targetSampleRate: number): Promise<Blob> {
-  const audioContext = await audioContextManager.getAudioContext();
-
   try {
-    const arrayBuffer = await file.arrayBuffer();
-    const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
-
-    // Skip resampling if already at target rate
-    if (audioBuffer.sampleRate === targetSampleRate) {
-      return new Blob([arrayBuffer], { type: 'audio/wav' });
-    }
-
+    const { readAudioMetadata } = await import('./audioFormats');
+    const { audioBuffer } = await readAudioMetadata(file);
+    if (audioBuffer.sampleRate === targetSampleRate) return audioBufferToWav(audioBuffer);
     const converted = await convertAudioFormat(audioBuffer, { sampleRate: targetSampleRate });
     return await audioBufferToWav(converted);
   } catch (error) {

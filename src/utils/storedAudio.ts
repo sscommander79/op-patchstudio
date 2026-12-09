@@ -1,3 +1,5 @@
+import { audioContextManager } from './audioContext';
+import { decodeSourceContainer } from './nativeAudioDecoder';
 /** Lossless planar Float32 audio. Header: OPAS, u32 version/channels/frames, f64 rate (LE). */
 export const STORED_AUDIO_TYPE = 'application/vnd.op-patchstudio.float32';
 const HEADER = 24;
@@ -114,9 +116,9 @@ export async function decodeStoredAudio(
     data.channelData.forEach((c: number[], i: number) => audio.getChannelData(i).set(c));
     return audio;
   }
-  const AudioContextClass = window.AudioContext ?? window.webkitAudioContext;
-  if (!legacyContext && !AudioContextClass) throw new Error('Web Audio is not available');
-  const context = legacyContext ?? new (AudioContextClass as typeof AudioContext)();
+  const native = await decodeSourceContainer(bytes);
+  if (native) return native;
+  const context = legacyContext ?? audioContextManager.createContext();
   try {
     const audio = await context.decodeAudioData(bytes);
     validateDimensions(audio.numberOfChannels, audio.length, audio.sampleRate);

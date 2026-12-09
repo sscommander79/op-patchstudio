@@ -1,3 +1,4 @@
+import { decodeStoredAudio } from './storedAudio';
 import { v4 as uuidv4 } from 'uuid';
 import type { AppState } from '../context/AppContext';
 
@@ -293,10 +294,7 @@ export class SessionStorageManager {
     const byteArray = new Uint8Array(byteNumbers);
     const arrayBuffer = byteArray.buffer;
 
-    const AudioContextClass = window.AudioContext ?? window.webkitAudioContext;
-    if (!AudioContextClass) throw new Error('Web Audio is not available');
-    const audioContext = new AudioContextClass();
-    return await audioContext.decodeAudioData(arrayBuffer);
+    return decodeStoredAudio(new Blob([arrayBuffer]));
   }
 
   // Update sessions list

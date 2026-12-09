@@ -1,3 +1,4 @@
+import { audioContextManager } from '../../utils/audioContext';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import JSZip from 'jszip';
 import captureWorkletUrl from '../../audio/recording/captureProcessor.ts?worker&url';
@@ -416,7 +417,8 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
             new CaptureSession({
               mediaDevices: navigator.mediaDevices,
               workletUrl: captureWorkletUrl,
-              createContext: (rate) => new AudioContext(rate ? { sampleRate: rate } : undefined),
+              createContext: (rate) =>
+                audioContextManager.createContext(rate ? { sampleRate: rate } : undefined),
               createWorkletNode: (context, options) =>
                 new AudioWorkletNode(context, 'op-patchstudio-capture', options),
               capture: { mode: 'manual', preRollSeconds: 0, maxSeconds: 20 },
@@ -483,7 +485,7 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
   const play = async (take: ReviewedStem) => {
     await stopPreview();
     const ownedToken = ++previewTokenRef.current;
-    const context = new AudioContext({ sampleRate: take.take.sampleRate });
+    const context = audioContextManager.createContext({ sampleRate: take.take.sampleRate });
     try {
       await context.resume();
       if (ownedToken !== previewTokenRef.current || !isOpen) {

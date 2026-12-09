@@ -473,6 +473,7 @@ export function DrumSampleTable({
                       {/* File Details */}
                       <div style={{ marginBottom: '0.75rem' }}>
                         <FileDetailsBadges
+                          rateSource={sample}
                           duration={sample.duration}
                           fileSize={sample.fileSize}
                           channels={sample.originalChannels}
@@ -765,6 +766,7 @@ export function DrumSampleTable({
                         {sample.name}
                       </div>
                       <FileDetailsBadges
+                        rateSource={sample}
                         duration={sample.duration}
                         fileSize={sample.fileSize}
                         channels={sample.originalChannels}
