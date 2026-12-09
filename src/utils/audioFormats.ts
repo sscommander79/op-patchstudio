@@ -119,11 +119,6 @@ async function parseAifMetadata(
         isFloat = commChunk.isFloat;
         compressionType = commChunk.compressionType;
         foundComm = true;
-
-        // Log format detection for debugging
-        if (isFloat) {
-          console.log(`[AIF PARSER] Detected ${bitDepth}-bit float format`);
-        }
       }
 
       // Parse MARK chunk for marker positions (used for loop points)

@@ -401,10 +401,6 @@ export function VirtualMidiKeyboard({
       return () => {
         cleanup();
       };
-    } else if (!isMidiConnected) {
-      // console.log(`[MIDI] Virtual keyboard: No MIDI devices connected`);
-    } else if (!localSelectedMidiChannel) {
-      // console.log(`[MIDI] Virtual keyboard: No MIDI channel selected`);
     }
   }, [
     handleMidiEvent,

@@ -590,7 +590,6 @@ describe('Drum Sample Index Preservation', () => {
 
     // Get the saved preset
     const presets = (await indexedDB.getAll<LibraryPreset>(STORES.PRESETS)) || [];
-    console.log('Retrieved presets:', presets);
     expect(presets.length).toBe(1);
 
     const savedPreset = presets[0];
@@ -840,7 +839,6 @@ describe('Multisample Loop Points Preservation', () => {
 
     // Get the saved preset
     const presets = (await indexedDB.getAll<LibraryPreset>(STORES.PRESETS)) || [];
-    console.log('Retrieved multisample presets:', presets);
     expect(presets.length).toBe(1);
 
     const savedPreset = presets[0];
@@ -876,7 +874,5 @@ describe('Multisample Loop Points Preservation', () => {
     // Verify that audioBlob is created for each file (for restoration)
     expect(firstFile.audioBlob).toBeDefined();
     expect(secondFile.audioBlob).toBeDefined();
-
-    console.log('✅ Multisample loop points preservation test passed');
   });
 });

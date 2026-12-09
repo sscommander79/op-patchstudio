@@ -241,18 +241,7 @@ export function useWebMidi(): WebMidiHookReturn {
 
   // MIDI event handlers
   const onMidiEvent = useCallback((callback: (event: MidiEvent) => void, channel?: number) => {
-    // console.log(`[MIDI] Setting up event listener for channel: ${channel || 'all'}`);
-
     const handler = (event: NoteMessageEvent) => {
-      // console.log(`[MIDI] Raw event received:`, {
-      //   type: event.type,
-      //   note: event.note?.number,
-      //   velocity: event.rawValue,
-      //   channel: event.message?.channel,
-      //   target: event.target?.number,
-      //   message: event.message?.channel
-      // });
-
       // Derive the MIDI channel as reliably as possible.
       // Priority:
       // 1. Explicit channel passed to onMidiEvent()
@@ -271,12 +260,10 @@ export function useWebMidi(): WebMidiHookReturn {
         timestamp: event.timestamp,
       };
 
-      // console.log(`[MIDI] Processed event:`, midiEvent);
       callback(midiEvent);
     };
 
     WebMidi.inputs.forEach((input: Input) => {
-      // console.log(`[MIDI] Adding listeners to input: ${input.name}`);
       // If a specific channel (1-16) is provided, listen on that channel.
       // Otherwise, listen on the entire input (all channels).
       if (channel && channel >= 1 && channel <= 16) {
@@ -291,7 +278,6 @@ export function useWebMidi(): WebMidiHookReturn {
 
     // Return a cleanup function
     return () => {
-      // console.log(`[MIDI] Removing event listener for channel: ${channel || 'all'}`);
       WebMidi.inputs.forEach((input: Input) => {
         if (channel && channel >= 1 && channel <= 16) {
           const inputChannel = input.channels[channel];
