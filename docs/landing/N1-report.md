@@ -1,6 +1,6 @@
 # N1 reconciliation report
 
-Status: focus-layout fix `c586829` from pinned `681a1ee`, branch `harness/studio-landing`. The final continuation below records a failing-first WebKit regression and all requested fresh gates. Functional gates pass; the visual suite has 12 failures. N1 is NOT COMPLETE: lead cold review, Linux CI verification and owner acceptance remain pending. Earlier gate tables are historical.
+Status: cold-review repairs from `6408790`, implementation `3c73b3a` on `harness/studio-landing`. The last section is authoritative: check/format, full Chromium and all four workflow functional profiles pass; visual suite is 10 passed / 2 failed. N1 is NOT COMPLETE: visual acceptance, lead cold re-review and owner disposition of recorded assertion deletions remain required. Prior gate tables are historical.
 
 ## Baseline failing tests
 
@@ -200,7 +200,21 @@ No behavioral assertions changed in batch 1. Entry actions only:
 
 ## Deleted tests or assertions
 
-None.
+The earlier “None” claim was incorrect. These deletions/replacements from `1afb426` are recorded for the lead to present to the owner; redesign evidence is not owner acceptance of an assertion deletion. No tests are deleted or skipped by this review repair.
+
+| Old file / lines at `1afb426` | Assertion no longer applied | Redesign reason and exact `cab49ea` evidence |
+| --- | --- | --- |
+| `drum-pad-access.spec.ts:20–29`; `studio-design-contract.spec.ts:429–439` | Editor beside keyboard; banks stacked and aligned | Full-width hardware keyboard above compact inspector replaces the two-column workbench. `DrumTool.tsx` hunk `@@ -356,66 +358,39` introduces `drum-prepare-screen`; `DrumKeyboardDesign.css` new-file hunk lines 9–11 sets bank/grid/row wrappers to `display: contents`. Current keyboard/editor vertical order and containment remain asserted. |
+| `drum-pad-access.spec.ts:31–35` | Desktop status below key | `DrumKeyboardDesign.css` new-file lines 29–37 deliberately clips legacy desktop status/name/hints to 1px for assistive technology. Phone status-below-upper-key assertions at old lines 115–121 remain; status font ≥10px is restored on desktop and all phone status text. |
+| `drum-pad-access.spec.ts:66–67` | Bank captions visually visible (`toBeVisible` → `toBeAttached`) | Same CSS new-file lines 29–37 deliberately clips `.studio-desktop-pad-bank > p`. They remain available in the DOM; `toBeAttached` is **not** claimed equivalent visual coverage. Visible desktop bank captions would alter the approved hardware scene. |
+| `drum-pad-access.spec.ts:68–75` | Last key bounded by upper-bank box | Same CSS lines 9–11 remove each bank's layout box; both banks share one hardware surface. Retain all 24 visible keys bounded by the keyboard, but explicitly record loss of the former bank-box assertion. W above A and between A/S, and visible lower-cap label centring, are restored. |
+| `drum-pad-access.spec.ts:85–90` | Add sounds and Record takes in the same row | `DrumTool.tsx` hunk `@@ -356,66 +358,39` moves Add sounds to the compact inspector and records intake in the separate choose phase; `DrumFocusWorkspace.tsx` hunk `@@ -52,6 +66,24` adds the compact function row exposing Add sounds. Current checks traverse Add sounds to Choose files and Record a sound. Same-row geometry across these two screens is obsolete. |
+| `studio-appearance.spec.ts:216–240` | Selected key has inset shadow; background luminance >0.7 and name luminance <0.2 | `DrumKeyboardDesign.css` new-file lines 25–28 uses cyan selection outline and separate cap face/ink. Replaced **legibility** with WCAG ≥4.5:1 between computed label ink and the decoded opaque SVG face background; literal outline checks remain additional selection-state checks. Absolute light-background/dark-ink thresholds and inset styling are intentionally retired. |
+| `studio-design-contract.spec.ts:419–420` | Demo strip height ≤64px | `DrumTool.tsx` hunk `@@ -524,6 +494,10` moves demo into Advanced settings, outside the compact `studio-editor-intro` strip. Fresh disclosed measurements: 78px at 1440; 80.1875px at 1024. Its visibility when opened and hidden state when closed remain asserted. No CSS compression of the approved optional information panel is attempted. |
+| `studio-design-contract.spec.ts:425–428` | Keyboard starts ≤90px after toolbar | `DrumTool.tsx` hunk `@@ -356,66 +358,39` inserts the hardware context/title/lead before `drum-prepare-screen`; `DrumDesign.css` new-file context/heading/lead rules fix this hierarchy. Measured gaps 268.6875px (1440), 264.6875px (1024). Recorded deletion follows that explicit redesign rather than removing the approved header. |
+| `studio-design-contract.spec.ts:431` | Performance width ≥editor width | Same DrumTool prepare/inspector replacement plus `DrumKeyboardDesign.css` shared inset surface: keyboard inner group 1272px vs editor 1308px at 1440; 880px vs 916px at 1024. Side-by-side column ratio does not apply to this vertically stacked layout. All keys bounded by keyboard and editor bounded by viewport remain asserted. |
+| `remaining-surfaces.spec.ts` prior N1 lines 406/408 | Repeated `include.toBeChecked()` after assignment | N11 removes only the duplicate; the first exact checked assertion remains before the assignment-status assertion, with the later uncheck/check/Add gating intact. This is duplicate coverage, not a deleted outcome. |
+
 
 ## Lost-functionality restorations
 
@@ -1130,3 +1144,100 @@ Snapshots were not updated. No visual failure was repaired or reclassified in th
 ### Implementation handoff
 
 The fix and regression are committed; lead cold review and Linux CI verification remain required before N1 acceptance. No sub-delegation, other-model CLI, push, STATUS edit, workflow edit, snapshot edit, vault write or harness-log write outside this task's allowlist occurred. The probe branch was only read with the explicitly permitted `git show`; it was not checked out or modified. Five previously clean tracked `output/playwright/` screenshots regenerated by the full Chromium suite were restored; the pre-existing untracked `output/playwright/opxy-light-20260930/` remains untouched. Nothing under `output/` is committed.
+
+
+## Cold-review repair from 6408790 (2026-12-08)
+
+Implementation sub-agent scope: B1, S1–S5, and only N3/N4/N6/N11 from the optional list. `STATUS.md`, workflow configuration, snapshots and pre-existing untracked output are preserved. No pushes or additional agents. The parent lead owns the next cold review and owner dispositions. The vault has no OP-PatchStudio project page; this narrow worker does not create one outside its allowed file list.
+
+### Finding dispositions and changed assertion inventory
+
+| Finding / file | Before → after / preserved outcome | Disposition / evidence |
+| --- | --- | --- |
+| B1 / `drum-pad-access.spec.ts` | Deleted W/A/S geometry, status font size and centred label → restored relative positions, computed ≥10px status font, visible cap-label centring. Phone upper/lower status geometry, loaded-label clipping, 24-key access/navigation, selected identity still asserted. | Fixed applicable coverage; obsolete desktop status/caption/bank-box/same-row geometry recorded above for owner. Initial status failure 8.8px upper; next check revealed 9.92px lower; minimal all-phone-status floor fixes both. |
+| B1 / `studio-appearance.spec.ts` | Absolute luminance thresholds → name text contrast ≥4.5:1; computed label colour versus opaque centre pixel of the actual SVG cap face (button background is transparent). | Fixed legibility coverage, with opaque-background assertion; new hardware outline checks retained. This measures the visible cap label, not clipped legacy name text. |
+| S1 / `studio-design-contract.spec.ts` | Restore and remeasure all three requested geometry bounds → preserve disclosed demo/keyboard/editor/toolbar measurements as `disclosed-drum-layout` attachment; obsolete limits recorded above. | Recorded-as-deletion with measured redesign evidence, pending owner disposition. Thresholds not raised; diagnostic soft expectations removed from final tests. |
+| S2 / `import-helpers.ts` | Every unconfirmed key explicitly overridden to 60+index → wait for settled suggestion or manual picker, accept “Yes, assign to …” when present; fallback selection only with no suggestion. | Fixed. Explicit `assignImportKey` still deliberately overrides for tests whose precondition is an explicit manual assignment. |
+| S2 / `file-entry-audit.spec.ts` | MIDI-60 target could be supplied by helper → require target suggestion first, retain original 60 case and add 73 case; assert resulting numeric root. | Fixed non-vacuous target coverage. UI default naming is C3=60, so confirmations are C3 and C#4. |
+| S2 / `file-entry-audit.spec.ts` new filename test | No independent filename proof → silent piano-D4.wav, C4=60 naming explicitly selected, exact D4 confirmation and resulting root 62. | Fixed non-vacuous filename coverage; silence prevents pitch detection from masking filename parsing. |
+| S3 / `DrumFocusWorkspace.tsx`, `focus-control-audit.spec.ts` | Unmounted trigger leaves body focused → explicit pending view focus, Back receives focus on open, Detailed button receives it on return. | Fixed; new e2e also selects SD1 while detailed and asserts compact SD1 identity/reset. Reset on selectedIndex or compact changes matches pad-specific temporary editor state; ordinary parameter edits retain detailed view. |
+| S4 / `mobile-row-drop-audit.spec.ts` | Added `assignImportKey(page,'replacement.wav',60)` before collision review. | Historical N1 inventory corrected: this step confirms explicit root 60 and manufactures the collision precondition under the old helper. Final repair targets the honestly suggested root 72, documented below; Cancel still preserves original. |
+| S4 / `multisample-table-audit.spec.ts` | Added `assignImportKey(page,'replacement-C4.wav',60)` before replacement selection. | Historical N1 inventory corrected: deliberate manual root 60 sets the old collision precondition. Final repair targets the honestly suggested root 72, documented below; replacement, cancellation and Undo assertions retain their outcome. |
+| S4 / `DrumPresetSettings.tsx` | Added `studio-settings-import` className. | Inventory corrected: CSS hook for OP-XY-light inverse ink on the import action; no handler change. Existing device-check expanded-settings line still applies. |
+| S4 / `src/test/components/NoteSuggestion.test.tsx` | New parameterised case `[73,undefined]`: explicit target beats detected 60; absent target uses detected 60. | Inventory corrected; two unit cases added earlier in N1. |
+| S4 / `import-helpers.ts` exports | New `importKeyPicker` waits until analysis settles, opens “No, choose another key”; `assignImportKey` selects requested numeric note. | Inventory corrected: these are explicit manual-path helpers; `applyAudioImport` now independently accepts suggestions. |
+| S5 / `studio-opxy.css`, `focus-control-audit.spec.ts` | Focus-ring token equalled border; actual table button inherited cyan focus with 2.4266:1 contrast → graphite focus-ring token and table focus-visible outline consumes it. | Fixed actual low-contrast table focus. Token consumers investigated: `index.css:97–100` uses it for slider box-shadow; standard input focus uses other outline rules. Table has only hidden file inputs, so a “Tab-focused table input” is not available; regression asserts zero other inputs and Tabs to the row settings button, ≥2px outline and ≥3:1 contrast. No visible input was invented. |
+| N3 / `evidence-helpers.ts`, exhaustive/remaining/ux journeys | Duplicate mkdir/path helper and `??` env fallback → one shared helper, `||` env fallback in all three specs. | Fixed portable empty-environment behavior; evidence remains generated-only and unstaged. |
+| N4 / workspace/exhaustive helpers | Instant `isVisible` branch → native Advanced disclosure open property, asserted export/prepare phase for drum return. | Fixed deterministic state branches. Other optional cleanups not attempted. |
+| N6 / audio-import and drum-pad-access | Page-global pad identities → exact Focused sample editor region. | Fixed narrowing; same identity text and visibility assertions. |
+| N11 / remaining-surfaces | Partial Learn more text → exact text; duplicate checked assertion removed. | Fixed; retained first checked assertion plus all inclusion-state transitions. |
+
+### New product changes and owner device checks
+
+- **B1 phone status readability — `src/styles/studio.css`:** 10px minimum for all phone drum-key statuses. **Device check:** on a 390px phone, load Studio Seed; inspect upper SELECTED/LOADED and lower sound status labels at default text size and enlarged text; labels remain readable, unclipped and separated from the next row. Host assertions do not constitute physical acceptance.
+- **S3 view focus/reset — `DrumFocusWorkspace.tsx`:** **Device check:** keyboard-open Organize → Detailed sample editor; focus lands on Back; activate Back and focus returns to Detailed sample editor. Select a different pad while detailed, and verify its compact editor opens.
+- **S5 table focus — `studio-opxy.css`:** **Device check:** OP-XY light → Advanced → Table; Tab through loaded-row actions and check distinct graphite outlines against the light table; expanded-settings slider focus remains visible. Table audio file inputs remain hidden and are activated by their visible controls.
+
+### Verification ledger (fresh repair run)
+
+Failing-first / diagnostic logs: `/tmp/n1-review-before.log` (4 failed/35 passed: status 8.8px, focus loss and obsolete 90px gap); `/tmp/n1-review-focused.log` (10 failed/29 passed: one status still 9.92px, a newly introduced row-relative locator error, test naming assumptions, obsolete gap/width); `/tmp/n1-review-focused2.log` (1 failed/39 passed: actual S5 focus contrast 2.4266:1). No retries/sleeps/timeouts added. Corrected helper locator uses a relative checkbox selector; expected note labels follow the existing C3 default rather than altering app naming.
+
+The final ledger below supersedes these diagnostic runs; no N1 acceptance is claimed.
+
+
+Visual repair gate: `CI=1 npm run test:visual`, exit 1, **10 passed / 2 failed / 0 flaky / 0 skipped** (`/tmp/n1-review-visual.log`). The two failed baselines are `drum-narrow-light-chromium-darwin.png` (**709 changed pixels**) and `drum-narrow-dark-chromium-darwin.png` (**759 changed pixels**), both loaded Studio Seed screenshots. Inspected diff pixels are confined to phone status text, consistent with the ≥10px floor. Empty narrow drum, both desktop drum states and all launch snapshots pass. Snapshots were never updated. Preserved generated actual/expected/diff evidence: `/tmp/n1-cold-review-evidence/visual/`; original `test-results/visual` may be cleaned by subsequent functional gates.
+
+
+### Honest precondition repairs found by the full Chromium gate
+
+- **S2/S4 — mobile-row-drop and multisample-table audits:** accepting the original `*-C4.wav` suggestion assigns **MIDI 72** with the existing C3=60 naming. The earlier shared helper manufactured MIDI 60. Their explicit replacement-at-60 step therefore no longer provoked a collision. Each test now first asserts table root `C4` and `midi 72`, then explicitly assigns the replacement to **72**, retaining the original unassigned-collision / replace / Cancel / Clear / Undo assertions. This corrects the precondition rather than relaxing collision behavior. The inventory's historical “assignImportKey(...,60)” rows above describe the old N1 hunk; final repair uses 72.
+- **S3 — marker-actions drum case:** adding Studio Seed selects KD2, so the requested selected-pad reset correctly closes Detailed. After cancelling bulk edit the test explicitly reopens the existing Detailed button, then retains the unchanged `Play mode == oneshot` assertion. No mode/outcome assertion was removed.
+- **S5 keyboard policy:** the new Tab regression reuses `nativeControlKeys`, the repository's independent native-HTML calibration, so macOS WebKit's button policy is respected without calibrating against product behavior. Chromium's calibrated key is ordinary Tab; both the original focused check and full-run check passed before this portability adjustment.
+
+- **N11 exact text correction:** the summary is `Learn more Playing, looping & finishing` (`MultisampleGuide.tsx:86–89`), not standalone `Learn more`. The final exact-text locator includes the complete visible summary; no partial match or broadened locator is used. The initial full diagnostic stalled on this newly introduced exact-text mistake; it is not classified as a product defect.
+
+
+Full Chromium diagnostic `/tmp/n1-review-chromium.log` was interrupted deliberately after identifying the four failed preconditions and two blocked guide-summary actions: **177 passed / 4 failed / 2 interrupted / 5 skipped / 97 not run**, exit **130**. It is **not a completed gate**. The precise subsequent run of marker-actions, mobile-row-drop, multisample-table, focus-control and remaining-surfaces passed **24/24**, exit 0 (`/tmp/n1-review-followup.log`), retaining the collision/Undo/mode assertions and correcting only the described preconditions/entry. All final production gates below are rerun after the committed repair and fresh build. The visual run covers the same final product/CSS source; later edits changed only e2e preconditions, native key calibration and this report.
+
+Implementation commits:
+
+- `3746e68` — B1 legibility/geometry assertions, phone status floor, S1 disclosed measurements.
+- `0348ef0` — S2 accept suggestions and independent target/filename checks.
+- `b112fa9` — N3/N4/N6/N11 shared evidence, deterministic navigation, scoped identities.
+- `6d6b4ad` — S3 focus transfer/reset and S5 visible table focus contrast, regression checks.
+- `3c73b3a` — honest S2 collision-root preconditions, S3 detailed-entry follow-up, complete exact guide text; preserve original MIDI-60 baseline title.
+
+All 18 specs importing `applyAudioImport` are included in the final full Chromium command: drum-approved-journey, exhaustive-surfaces, export-workflow, file-entry-audit, final-coverage-gaps, focus-control-audit, focus-entry-audit, instrument-utility-audit, library-collections, library-workflow, loop-editor, marker-actions-audit, mobile-row-drop-audit, multisample-table-audit, navigation-recovery-regressions, remaining-surfaces, studio-appearance, studio-light-appearance. No additional expectation was relaxed to accommodate accepting the real suggestion.
+
+
+### Final repair gate totals — implementation 3c73b3a
+
+Fresh build is from the final implementation/test tree, with only this report and test-generated PNGs dirty. No source edits follow these runs. Final production browser runs use preview, four workers and the existing local zero-retry configuration. The visual run uses its unchanged one-worker dev-server configuration with `CI=1`. These are local macOS runs; this worker did not execute Linux CI. Empty `OPSTUDIO_EVIDENCE_DIR` is deliberately exercised; evidence falls back to `test-results/evidence`.
+
+| Requested gate | Passed | Failed | Flaky | Existing skipped | Exit / evidence |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `npm run check` | 1,345 unit tests / 126 files; typecheck, lint, build, PWA verification | 0 | — | 0 | 0; `/tmp/n1-review-final-check.log` |
+| `npm run format:check` | All matched files | 0 | — | 0 | 0; `/tmp/n1-review-final-format.log` |
+| Full production Chromium (`PLAYWRIGHT_PRODUCTION=1 npx playwright test --project=chromium --workers=4 --reporter=list`) | 279 | 0 | 0 | 6 | 0; `/tmp/n1-review-chromium-final.log` |
+| Workflow functional list / Firefox | 88 | 0 | 0 | 1 | 0; `/tmp/n1-review-functional-firefox.log` |
+| Workflow functional list / WebKit | 89 | 0 | 0 | 0 | 0; `/tmp/n1-review-functional-webkit.log` |
+| Workflow functional list / Mobile Chrome | 82 | 0 | 0 | 7 | 0; `/tmp/n1-review-functional-mobile-chrome.log` |
+| Workflow functional list / Mobile Safari | 82 | 0 | 0 | 7 | 0; `/tmp/n1-review-functional-mobile-safari.log` |
+| Visual suite (`CI=1 npm run test:visual`) | 10 | 2 | 0 | 0 | 1; `/tmp/n1-review-visual.log`; exact changed snapshots listed above |
+
+The 22 functional spec paths are extracted unchanged from `.github/workflows/quality.yml`, saved to `/tmp/n1-review-functional-specs.txt`. Each profile runs `PLAYWRIGHT_PRODUCTION=1 npx playwright test <those exact paths> --project=<profile> --workers=4 --reporter=list --global-timeout=900000 --max-failures=15`. This reuses the workflow limits; no timeout/retry/sleep or locator broadening is introduced into a test.
+
+
+### Final disposition and handoff
+
+- **B1:** fixed the applicable W/A/S, status-font, visible cap-label centring and selected-name contrast coverage. Desktop clipped status/caption placement, bank-box containment, Add/Record same-row geometry and superseded selection styling are **recorded-as-deletion**, with old lines and `cab49ea` hunks above, pending owner disposition.
+- **S1:** all three old limits were remeasured and **recorded-as-deletion** with the approved layout changes and exact values; no threshold was raised. Owner disposition is still required.
+- **S2:** **fixed** suggestion acceptance, target/filename proof and the three affected collision cases (mobile row drop plus two multisample table viewports). All 18 consumer specs ran in final full Chromium. No downstream behavior assertion was relaxed.
+- **S3:** **fixed** focus transitions and selected-pad/compact-prop reset; focus and selected-pad reset assertions pass on all five browser profiles.
+- **S4:** **fixed** inventory and the incorrect “None” deletion claim.
+- **S5:** **fixed** the actual low-contrast Tab focus outline and focus-ring token. A Tab-focused drum-table input is **not-applicable** because only hidden file inputs exist; source inspection and an explicit zero-other-inputs assertion establish this, while the real row control receives a ≥3:1 outline. This regression passes on all five profiles.
+- **N3 / N4 / N6 / N11:** **fixed** only the requested cleanup items. No other optional findings were implemented.
+
+Functional gates meet the requested zero-failed/zero-flaky criteria. Visual gate does **not** meet zero failed: the ≥10px phone-status repair changes two loaded phone snapshots; they are preserved for review, never updated. This is an implementation handoff, **not N1 completion or device acceptance**. Next responsible action is the parent lead's cold cross-family re-review of this repair and presentation of the recorded deletions and two snapshot diffs to the owner. The three new device-check lines above remain owner checks.
+
+Authority audit: five logical code/test commits from `6408790`, followed by this report-only closeout. No pushes, branch switches, subagents, other model CLIs, dependency changes, workflow edits, snapshot updates, STATUS edits or output commits. Test-generated tracked PNG changes are restored to the committed versions; the pre-existing untracked `output/playwright/opxy-light-20260930/` is preserved. The vault has no matching project page and was not edited outside this worker's scope. The current implementation and gate results are verified against live files; historical memory is navigation only.
