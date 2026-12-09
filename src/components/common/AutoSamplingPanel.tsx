@@ -462,7 +462,7 @@ export function AutoSamplingPanel(props: Props) {
       if (!output || output.state !== 'connected')
         throw new Error('Choose a connected MIDI output before starting.');
       lease = midiRoutes.acquire(outputId, 'autosampling');
-      if (!lease) throw new Error('This MIDI output is busy with Devices or track capture.');
+      if (!lease) throw new Error('This MIDI output is busy with track capture.');
       pendingNotesRef.current = checkSound || replace ? [] : [...notes];
       if (onlyNote === undefined) setUnfinishedNotes([]);
       barrier = createCleanupBarrier();

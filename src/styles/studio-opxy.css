@@ -1,7 +1,7 @@
 /*
  * OP-XY appearance. Every rule is scoped to :root[data-studio-appearance="opxy"], so the default
  * OP-1 Field presentation in studio.css is untouched. Two layers:
- *   - Hardware surfaces (header brand, launch artwork, gear strip, drum tray and keys) are a black
+ *   - Hardware surfaces (header brand, launch artwork, drum tray and keys) are a black
  *     chassis in both light and dark.
  *   - Document surfaces (page, panels, forms, dialogs) stay grayscale and follow the Theme setting.
  * Colour is grayscale; red is reserved for errors and destructive/recording states. Pad state is
@@ -97,7 +97,6 @@
 :root[data-studio-appearance="opxy"][data-studio-theme="light"] { --opxy-desk: #e3e3e3; }
 :root[data-studio-appearance="opxy"][data-studio-theme="light"] .studio-shell-content:not([data-view="workspace"]),
 :root[data-studio-appearance="opxy"][data-studio-theme="light"] .studio-library-page { background: var(--opxy-desk); }
-:root[data-studio-appearance="opxy"][data-studio-theme="light"] .studio-devices-workspace .studio-setup-panel,
 :root[data-studio-appearance="opxy"][data-studio-theme="light"] .studio-manage-grid article,
 :root[data-studio-appearance="opxy"][data-studio-theme="light"] .studio-setup-panel { background: var(--studio-system-panel); }
 /* Source choices sit on one rule-coloured grid like the task cards, so an unselected card keeps a boundary. */
@@ -129,10 +128,6 @@
 /* Recorder dialogs share one inline button style with no disabled treatment; disabled actions get a
  * dashed boundary and muted label so they no longer read as enabled. */
 :root[data-studio-appearance="opxy"][data-studio-theme="light"] :is([data-recording-modal], [data-studio-automatic-panel]) button:disabled { border-style: dashed !important; color: var(--studio-system-muted) !important; cursor: not-allowed; }
-
-/* Devices CC grid: ruled cells without painting the unused trailing cell as a solid gray block. */
-:root[data-studio-appearance="opxy"][data-studio-theme="light"] .studio-cc-grid { gap: 0; border: 0; background: transparent; }
-:root[data-studio-appearance="opxy"][data-studio-theme="light"] .studio-cc-slot { outline: 1px solid var(--studio-system-rule); }
 
 /* ---------- Shell ---------- */
 :root[data-studio-appearance="opxy"] .studio-shell { border-color: #0a0a0a; }
@@ -177,21 +172,9 @@
 :root[data-studio-appearance="opxy"] .studio-launch-meta[data-state="capture"]::before { width: 8px; height: 8px; border-radius: 0; background: var(--studio-system-graphite); }
 :root[data-studio-appearance="opxy"] .studio-launch-meta[data-state="capture"]::before { box-sizing: border-box; border: 2px solid var(--studio-system-graphite); background: transparent; }
 
-/* External gear: a black chassis strip in both schemes. */
-:root[data-studio-appearance="opxy"] .studio-launch-gear,
-:root[data-studio-appearance="opxy"][data-studio-theme="dark"] .studio-launch-gear { border-color: #000; background: var(--opxy-chassis); color: var(--opxy-screen-ink); }
-:root[data-studio-appearance="opxy"] .studio-launch-gear:hover,
-:root[data-studio-appearance="opxy"][data-studio-theme="dark"] .studio-launch-gear:hover { background: #1b1b1b; }
-:root[data-studio-appearance="opxy"] .studio-launch-gear-title small,
-:root[data-studio-appearance="opxy"] .studio-launch-gear-flow i { color: var(--opxy-screen-mid); }
-:root[data-studio-appearance="opxy"] .studio-launch-gear-flow { border-color: #4a4a4a; background: var(--opxy-screen); }
-:root[data-studio-appearance="opxy"] .studio-launch-gear-flow span { border-color: var(--opxy-screen-mid); }
-
 /* ---------- Editors ---------- */
 :root[data-studio-appearance="opxy"] .studio-editor-command-bar button:first-child { background: var(--studio-system-graphite); color: var(--studio-system-panel); }
 :root[data-studio-appearance="opxy"] .studio-editor-command-bar button:first-child:hover { background: var(--studio-system-recess); color: var(--studio-system-graphite); }
-:root[data-studio-appearance="opxy"] .studio-cc-slot input[type="checkbox"],
-:root[data-studio-appearance="opxy"] .studio-cc-slot input[type="range"] { accent-color: var(--studio-system-graphite); }
 :root[data-studio-appearance="opxy"] .studio-guide li[data-done="true"] { font-weight: 700; }
 
 /* Envelope editor SVG uses fixed presentation attributes; CSS maps them to the grayscale document tokens. */

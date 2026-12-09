@@ -24,7 +24,7 @@
 ## Review Focus
 
 - Confirm that desktop Start fills a sensible working width without a tall empty canvas, and that the mobile layout has no horizontal overflow.
-- Confirm every Start, setup, library, transfer, editor, recorder, help, and Devices navigation path still reaches the exact existing underlying workflow.
+- Confirm every Start, setup, library, transfer, editor, recorder, and help navigation path still reaches the exact existing underlying workflow.
 - Confirm the drum keyboard remains operable by pointer, physical computer keyboard, focus/arrow movement, drag/drop, and mobile bank controls.
 - Confirm visible route/loaded/selected state corresponds to actual component state; no simulated MIDI readiness, messages, or project data.
 - Treat snapshots as presentation evidence only; retain unit/E2E behavior tests as the behavioral contract.

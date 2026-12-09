@@ -392,7 +392,7 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
       if (token !== runTokenRef.current) return;
       if (output.state !== 'connected') throw new Error('Choose a connected MIDI output.');
       lease = midiRoutes.acquire(output.id, 'stem-capture');
-      if (!lease) throw new Error('This MIDI output is busy with Devices or automatic sampling.');
+      if (!lease) throw new Error('This MIDI output is busy with automatic sampling.');
       barrier = createCleanupBarrier();
       cleanupBarrierRef.current = barrier;
       setError('');

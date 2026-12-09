@@ -14,7 +14,6 @@ import {
   OpxyTracksArt,
 } from './opxy/OpxyLaunchArt';
 import type { SliceSourceRequest } from '../drum/SliceAudioModal';
-import type { DevicesWorkspaceProps } from '../devices/DevicesWorkspace';
 
 const StemRecordingModal = lazy(() =>
   import('./StemRecordingModal').then((module) => ({ default: module.StemRecordingModal })),
@@ -22,11 +21,8 @@ const StemRecordingModal = lazy(() =>
 const SliceAudioModal = lazy(() =>
   import('../drum/SliceAudioModal').then((module) => ({ default: module.SliceAudioModal })),
 );
-const DevicesWorkspace = lazy(() =>
-  import('../devices/DevicesWorkspace').then((module) => ({ default: module.DevicesWorkspace })),
-);
 
-type View = 'start' | 'create' | 'source' | 'setup' | 'manage' | 'devices' | 'workspace';
+type View = 'start' | 'create' | 'source' | 'setup' | 'manage' | 'workspace';
 type Task = 'multisample' | 'sample' | 'drum';
 type Source = 'hardware' | 'software';
 type Topic =
@@ -42,7 +38,6 @@ type Tab = 'drum' | 'multisample' | 'library';
 
 const readStudioRoute = (): { view: View; tab?: Tab } => {
   const route = window.location.hash.replace(/^#\/studio\/?/, '');
-  if (route === 'devices') return { view: 'devices' };
   if (route === 'create') return { view: 'create' };
   if (route === 'source') return { view: 'source' };
   if (route === 'setup') return { view: 'setup' };
@@ -52,10 +47,14 @@ const readStudioRoute = (): { view: View; tab?: Tab } => {
   return { view: 'start' };
 };
 
+const normalizeLegacyDevicesRoute = () => {
+  if (window.location.hash === '#/studio/devices')
+    window.history.replaceState(null, '', '#/studio/overview');
+};
+
 const routeHash = (view: View, tab?: Tab): string => {
   if (view === 'workspace') return `#/studio/${tab ?? 'drum'}`;
   if (view === 'manage') return '#/studio/transfer';
-  if (view === 'devices') return '#/studio/devices';
   if (view === 'source') return '#/studio/source';
   if (view === 'setup') return '#/studio/setup';
   if (view === 'create') return '#/studio/create';
@@ -364,11 +363,9 @@ function Help({
 
 export function StudioShell({
   onRetrySave,
-  devicesWorkspaceProps,
   themePicker,
 }: {
   onRetrySave?: () => void | Promise<void>;
-  devicesWorkspaceProps?: DevicesWorkspaceProps;
   themePicker?: React.ReactNode;
 }) {
   const { state, dispatch } = useAppContext();
@@ -431,9 +428,12 @@ export function StudioShell({
     [dispatch],
   );
   useEffect(() => {
+    normalizeLegacyDevicesRoute();
+    routeRef.current = window.location.hash;
     const initial = readStudioRoute();
     if (initial.tab) dispatch({ type: 'SET_TAB', payload: initial.tab });
     const syncFromHistory = () => {
+      normalizeLegacyDevicesRoute();
       const hash = window.location.hash;
       if (hash === routeRef.current) return;
       if (document.querySelector('[data-recording-modal="true"], [data-workspace-modal]')) {
@@ -535,19 +535,17 @@ export function StudioShell({
   const context: Topic =
     view === 'manage'
       ? 'backup'
-      : view === 'devices'
-        ? 'hardware'
-        : view === 'source'
-          ? 'overview'
-          : view === 'setup'
-            ? task === 'drum'
-              ? 'capture'
-              : source
-            : view === 'workspace'
-              ? state.currentTab === 'library'
-                ? 'library'
-                : 'capture'
-              : 'overview';
+      : view === 'source'
+        ? 'overview'
+        : view === 'setup'
+          ? task === 'drum'
+            ? 'capture'
+            : source
+          : view === 'workspace'
+            ? state.currentTab === 'library'
+              ? 'library'
+              : 'capture'
+            : 'overview';
   const title =
     view === 'workspace'
       ? state.currentTab === 'multisample'
@@ -559,17 +557,15 @@ export function StudioShell({
             : state.currentTab === 'feedback'
               ? 'Feedback'
               : 'Support'
-      : view === 'devices'
-        ? 'Devices'
-        : view === 'create'
-          ? 'Create'
-          : view === 'source'
-            ? 'Choose source'
-            : view === 'setup'
-              ? 'Set up'
-              : view === 'manage'
-                ? 'Back up or transfer'
-                : 'Overview';
+      : view === 'create'
+        ? 'Create'
+        : view === 'source'
+          ? 'Choose source'
+          : view === 'setup'
+            ? 'Set up'
+            : view === 'manage'
+              ? 'Back up or transfer'
+              : 'Overview';
   return (
     <div className="studio-shell">
       <header className="studio-shell-header" aria-label="Studio navigation">
@@ -603,13 +599,6 @@ export function StudioShell({
               onClick={() => guard(() => navigate('manage'))}
             >
               Transfer
-            </button>
-            <button
-              type="button"
-              aria-current={view === 'devices' ? 'page' : undefined}
-              onClick={() => guard(() => navigate('devices'))}
-            >
-              Devices
             </button>
           </nav>
           <div className="studio-shell-header-meta">
@@ -789,27 +778,6 @@ export function StudioShell({
                   </div>
                 </article>
               </div>
-              <button
-                type="button"
-                className="studio-launch-gear"
-                aria-labelledby="launch-gear-title launch-gear-cta"
-                onClick={() => guard(() => navigate('devices'))}
-              >
-                <span className="studio-launch-gear-title">
-                  <strong id="launch-gear-title">External gear</strong>
-                  <small>Connect / map / save a setup</small>
-                </span>
-                <span className="studio-launch-gear-flow" aria-hidden="true">
-                  <span>MIDI CC</span>
-                  <i>→</i>
-                  <span>Synth</span>
-                  <i>→</i>
-                  <span>State</span>
-                </span>
-                <span className="studio-launch-gear-cta" id="launch-gear-cta">
-                  Open devices<span aria-hidden="true"> →</span>
-                </span>
-              </button>
               <div className="studio-launch-secondary">
                 <button type="button" onClick={() => workspace('library')}>
                   <strong>Open library</strong>
@@ -1008,11 +976,6 @@ export function StudioShell({
                 Return to {transferEditor}
               </button>
             </>
-          )}
-          {view === 'devices' && (
-            <Suspense fallback={<p>Loading devices…</p>}>
-              <DevicesWorkspace {...devicesWorkspaceProps} />
-            </Suspense>
           )}
           {view === 'workspace' && (
             <>
