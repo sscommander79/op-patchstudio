@@ -511,7 +511,27 @@ for (const processing of ['normalise Infinity', 'resample NaN'] as const) {
       };
     }, processing);
     await gotoWorkspace(page, 'drum');
-    await loadPad(page, 'KD1 drum key A', wavFixture('hazard.wav'));
+    // Use float32 source metadata so the UI can legitimately offer PCM24.
+    const frames = 4410;
+    const source = Buffer.alloc(44 + frames * 4);
+    source.write('RIFF', 0);
+    source.writeUInt32LE(source.length - 8, 4);
+    source.write('WAVEfmt ', 8);
+    source.writeUInt32LE(16, 16);
+    source.writeUInt16LE(3, 20);
+    source.writeUInt16LE(1, 22);
+    source.writeUInt32LE(44100, 24);
+    source.writeUInt32LE(44100 * 4, 28);
+    source.writeUInt16LE(4, 32);
+    source.writeUInt16LE(32, 34);
+    source.write('data', 36);
+    source.writeUInt32LE(frames * 4, 40);
+    for (let i = 0; i < frames; i++) source.writeFloatLE(0.5, 44 + i * 4);
+    await loadPad(page, 'KD1 drum key A', {
+      name: 'hazard.wav',
+      mimeType: 'audio/wav',
+      buffer: source,
+    });
     const settings = await openAdvanced(page, /Audio output and processing/);
     await settings.locator('#bit-depth').selectOption('24');
     await settings
