@@ -39,6 +39,22 @@ export function DrumFocusWorkspace({
   const { play } = useAudioPlayer();
   const { canUndo } = useProjectHistory();
   const [detailedOpen, setDetailedOpen] = useState(false);
+  const detailedButton = useRef<HTMLButtonElement>(null);
+  const compactButton = useRef<HTMLButtonElement>(null);
+  const pendingEditorFocus = useRef<'detailed' | 'compact' | null>(null);
+  useEffect(() => {
+    setDetailedOpen(false);
+    pendingEditorFocus.current = null;
+  }, [selectedIndex, compact]);
+  useEffect(() => {
+    if (pendingEditorFocus.current === 'detailed' && detailedOpen) {
+      compactButton.current?.focus();
+      pendingEditorFocus.current = null;
+    } else if (pendingEditorFocus.current === 'compact' && !detailedOpen) {
+      detailedButton.current?.focus();
+      pendingEditorFocus.current = null;
+    }
+  }, [detailedOpen]);
   const [organizeOpen, setOrganizeOpen] = useState(false);
   const [previewMessage, setPreviewMessage] = useState('');
   const input = useRef<HTMLInputElement>(null);
@@ -232,7 +248,14 @@ export function DrumFocusWorkspace({
         {organizeOpen && (
           <section className="drum-organize-panel" aria-label="Organize sounds">
             <div className="drum-text-actions">
-              <button type="button" onClick={() => setDetailedOpen(true)}>
+              <button
+                type="button"
+                ref={detailedButton}
+                onClick={() => {
+                  pendingEditorFocus.current = 'detailed';
+                  setDetailedOpen(true);
+                }}
+              >
                 Detailed sample editor
               </button>
               <button
@@ -364,7 +387,11 @@ export function DrumFocusWorkspace({
         <button
           type="button"
           className="studio-button-secondary"
-          onClick={() => setDetailedOpen(false)}
+          ref={compactButton}
+          onClick={() => {
+            pendingEditorFocus.current = 'compact';
+            setDetailedOpen(false);
+          }}
         >
           Back to compact editor
         </button>

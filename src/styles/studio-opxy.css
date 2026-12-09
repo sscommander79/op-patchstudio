@@ -304,7 +304,7 @@
   --color-text-secondary: var(--studio-system-muted);
   --color-border-light: var(--studio-system-rule);
   --color-border-medium: var(--studio-system-rule);
-  --color-interactive-focus-ring: var(--studio-system-rule);
+  --color-interactive-focus-ring: var(--studio-system-graphite);
   --color-interactive-secondary: var(--studio-system-graphite);
   --color-interactive-focus: var(--studio-system-graphite);
   --color-interactive-dark: var(--studio-system-muted);
@@ -329,4 +329,9 @@
 :root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design-active .studio-dialog input:not([type="checkbox"]):not([type="radio"]),
 :root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design-active .studio-dialog select {
   border-color: var(--opxy-screen-outline);
+}
+
+/* N1: table row controls use the high-contrast focus token on the light document surface. */
+:root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-sample-table :is(button, input, select):focus-visible {
+  outline-color: var(--color-interactive-focus-ring);
 }

@@ -1,6 +1,7 @@
 import { test, expect } from './control-audit-test';
 import { gotoWorkspace } from './workspace-actions';
 import { applyAudioImport } from './import-helpers';
+import { nativeControlKeys } from './keyboard-policy';
 
 test('focused drum controls persist modes trim and slider gestures with Undo', async ({ page }) => {
   await gotoWorkspace(page, 'drum');
@@ -197,4 +198,76 @@ test('multisample focus changes keep Replace sample stationary at 390px', async 
   expect(before.replace).not.toBeNull();
   expect(after.replace).not.toBeNull();
   expect(Math.abs(after.replace!.y - before.replace!.y)).toBeLessThanOrEqual(0.5);
+});
+
+test('drum detailed editor transfers focus and resets when selecting another pad', async ({
+  page,
+}) => {
+  await gotoWorkspace(page, 'drum');
+  const editor = page.getByRole('region', { name: 'Focused sample editor', exact: true });
+  await editor.getByRole('button', { name: 'Organize →', exact: true }).click();
+  const detailed = editor.getByRole('button', { name: 'Detailed sample editor', exact: true });
+  await detailed.click();
+  const back = editor.getByRole('button', { name: 'Back to compact editor', exact: true });
+  await expect(back).toBeFocused();
+  await back.click();
+  await expect(detailed).toBeFocused();
+  await detailed.click();
+  await expect(back).toBeFocused();
+  await page
+    .getByRole('group', { name: 'Drum keyboard', exact: true })
+    .locator('[data-drum-pad="2"]')
+    .click();
+  await expect(back).toHaveCount(0);
+  await expect(editor.getByText('SD1 · key 03', { exact: true })).toBeVisible();
+});
+
+test('OP-XY light drum table has a visible Tab focus indicator', async ({ page, context }) => {
+  const keys = await nativeControlKeys(context);
+  await page.addInitScript(() => {
+    localStorage.setItem('opstudio-appearance', 'opxy');
+    localStorage.setItem('opstudio-theme', 'light');
+  });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await gotoWorkspace(page, 'drum');
+  await page.getByText('Advanced settings +', { exact: true }).click();
+  await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  const table = page.locator('.drum-sample-table');
+  // Table inputs are file choosers hidden from Tab order. Its row buttons are the keyboard targets.
+  await expect(table.locator('input:not([type="file"])')).toHaveCount(0);
+  const target = table.getByTitle('settings', { exact: true }).first();
+  await target.focus();
+  await page.keyboard.press(keys.backward);
+  await page.keyboard.press(keys.forward);
+  await expect(target).toBeFocused();
+  const indicator = await target.evaluate((element) => {
+    const style = getComputedStyle(element);
+    let surface: Element | null = element.parentElement;
+    while (surface && getComputedStyle(surface).backgroundColor === 'rgba(0, 0, 0, 0)')
+      surface = surface.parentElement;
+    const luminance = (color: string) =>
+      color
+        .match(/[\d.]+/g)!
+        .slice(0, 3)
+        .map(Number)
+        .reduce((sum, value, index) => {
+          const channel = value / 255;
+          return (
+            sum +
+            (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4) *
+              [0.2126, 0.7152, 0.0722][index]
+          );
+        }, 0);
+    const foreground = luminance(style.outlineColor),
+      background = luminance(getComputedStyle(surface!).backgroundColor);
+    return {
+      style: style.outlineStyle,
+      width: parseFloat(style.outlineWidth),
+      ratio: (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05),
+    };
+  });
+  expect(indicator.style).not.toBe('none');
+  expect(indicator.width).toBeGreaterThanOrEqual(2);
+  expect(indicator.ratio).toBeGreaterThanOrEqual(3);
 });
