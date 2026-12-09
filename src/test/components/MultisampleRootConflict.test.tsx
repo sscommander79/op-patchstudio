@@ -61,7 +61,7 @@ describe('visible multisample root conflicts', () => {
         <ExportPreflight instrument="multisample" onClose={vi.fn()} />
       </>,
     );
-    expect(screen.getByLabelText('Root-note conflict for legacy-a.wav')).toBeVisible();
+    expect(screen.getByRole('img', { name: 'Root-note conflict for legacy-a.wav' })).toBeVisible();
     expect(
       screen.getByRole('checkbox', { name: 'Include this zone in device export' }),
     ).toBeChecked();
@@ -123,3 +123,19 @@ it('fallback explicit-drop upload offers a choice and cancel leaves project stat
     false,
   );
 });
+
+it.each([null, NaN, 60.5, -1, 128])(
+  'flags invalid root %s with distinct accessible wording and an edit path',
+  (rootNote) => {
+    const state = legacyDuplicateState();
+    state.multisampleFiles = [{ ...duplicateZone('invalid.wav'), rootNote: rootNote as number }];
+    vi.mocked(useAppContext).mockReturnValue({ state, dispatch } as ReturnType<
+      typeof useAppContext
+    >);
+    render(focus());
+    expect(screen.getByRole('img', { name: 'Invalid root note for invalid.wav' })).toBeVisible();
+    expect(screen.queryByText(/Root-note conflict/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Include this zone in device export' }));
+    // Ask to include the invalid zone through the same explicit choice API.
+  },
+);

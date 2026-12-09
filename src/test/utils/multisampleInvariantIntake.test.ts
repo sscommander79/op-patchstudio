@@ -89,3 +89,41 @@ describe('reviewed multisample intake uses included-zone policy', () => {
     expect(result.multisampleFiles[1].rootNote).toBe(60);
   });
 });
+
+it('recording invalid root 128 has distinct invalid-root wording', async () => {
+  await expect(
+    prepareRecordingApplication({
+      instrument: 'multisample',
+      state: initialState,
+      target: { kind: 'multisample' },
+      takes: [{ id: 'bad', name: 'Bad', rootNote: 128, audioBuffer: asset().audioBuffer }],
+    }),
+  ).rejects.toThrow(/invalid root/i);
+});
+it('reviewed replace checks every legacy occupant identity', () => {
+  const state = legacyDuplicateState();
+  const original = [...state.multisampleFiles];
+  const prepared = {
+    instrument: 'multisample',
+    expectedProjectGeneration: 0,
+    assets: [asset()],
+    selections: [
+      {
+        id: 'new',
+        destination: {
+          kind: 'multisample-root',
+          rootNote: 60,
+          decision: 'replace',
+          expected: original[0],
+          expectedOccupants: original,
+        },
+      },
+    ],
+  } as PreparedAudioImport;
+  state.multisampleFiles[1] = duplicateZone('changed-second.wav');
+  expect(() => finalizeAudioImport(prepared, state)).toThrow(/replacement target.*changed/i);
+  expect(state.multisampleFiles.map((zone) => zone.name)).toEqual([
+    'legacy-a.wav',
+    'changed-second.wav',
+  ]);
+});

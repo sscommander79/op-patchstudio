@@ -104,3 +104,68 @@ it('nearest reinclusion keeps note text synchronized and does not mutate the sav
   });
   expect(excluded).toMatchObject({ included: false, rootNote: 60, note: 'C3' });
 });
+
+it('load changes note only on the assigned zone and focuses it; remove clamps selection', () => {
+  const old = { ...duplicateZone('existing.wav', 72), note: 'Kept source annotation' };
+  const state = { ...legacyDuplicateState(), multisampleFiles: [old], selectedMultisample: 0 };
+  const added = appReducer(state, load({ rootNoteOverride: 48 }));
+  expect(added.multisampleFiles[0].note).toBe('Kept source annotation');
+  expect(added.multisampleFiles[added.selectedMultisample!].name).toBe('new.wav');
+  const removed = appReducer(added, {
+    type: 'CLEAR_MULTISAMPLE_FILE',
+    payload: added.selectedMultisample!,
+  });
+  expect(removed.selectedMultisample).toBe(0);
+});
+it('replace onto a free key at capacity never adds a 25th zone', () => {
+  const state = {
+    ...legacyDuplicateState(),
+    multisampleFiles: Array.from({ length: 24 }, (_, n) => duplicateZone(`${n}.wav`, n)),
+  };
+  const result = appReducer(state, load({ rootNoteOverride: 100, resolution: 'replace' }));
+  expect(result.multisampleFiles).toBe(state.multisampleFiles);
+  expect(result.error).toMatch(/24/);
+  const untargeted = appReducer(state, load());
+  expect(untargeted.error).toMatch(/remove a zone/i);
+  expect(untargeted.error).not.toMatch(/choose replace/i);
+});
+it('nearest exhaustion returns retained zones and an error rather than throwing inside the reducer', () => {
+  const state = {
+    ...legacyDuplicateState(),
+    multisampleFiles: Array.from({ length: 128 }, (_, n) => duplicateZone(`${n}.wav`, n)),
+  };
+  const result = appReducer(state, {
+    type: 'UPDATE_MULTISAMPLE_FILE',
+    payload: { index: 0, updates: { rootNote: 60 }, resolution: 'nearest' },
+  });
+  // The old key is free, so this still moves back to 0; a direct invalid nearest must also retain state.
+  expect(result.multisampleFiles).toHaveLength(128);
+  const invalid = appReducer(state, {
+    type: 'UPDATE_MULTISAMPLE_FILE',
+    payload: { index: 0, updates: { rootNote: 128 }, resolution: 'nearest' },
+  });
+  expect(invalid.multisampleFiles).toBe(state.multisampleFiles);
+  expect(invalid.error).toMatch(/invalid root/i);
+});
+it.each([null, NaN, 60.5, -1, 128])('replace cannot commit invalid root %s', (rootNote) => {
+  const state = legacyDuplicateState();
+  const result = appReducer(state, load({ rootNoteOverride: rootNote, resolution: 'replace' }));
+  expect(result.multisampleFiles).toBe(state.multisampleFiles);
+  expect(result.error).toMatch(/invalid root/i);
+});
+it('replace focuses the moved zone rather than an unrelated row', () => {
+  const state = {
+    ...legacyDuplicateState(),
+    multisampleFiles: [
+      duplicateZone('high.wav', 72),
+      duplicateZone('target.wav', 60),
+      duplicateZone('move.wav', 48),
+    ],
+    selectedMultisample: 2,
+  };
+  const result = appReducer(state, {
+    type: 'UPDATE_MULTISAMPLE_FILE',
+    payload: { index: 2, updates: { rootNote: 60 }, resolution: 'replace' },
+  });
+  expect(result.multisampleFiles[result.selectedMultisample!].name).toBe('move.wav');
+});

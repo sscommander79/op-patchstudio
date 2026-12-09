@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   validateMultisampleZones,
   nearestFreeRoot,
+  assignMultisampleZone,
   multisampleAuditionRanges,
 } from '../../utils/multisampleZones';
 
@@ -105,4 +106,9 @@ it('maps descending source indices and keeps one duplicate representative for au
   expect(
     validateMultisampleZones([zone(72), zone(60), zone(48)]).ranges.map((range) => range.index),
   ).toEqual([2, 1, 0]);
+});
+
+it('nearest exhaustion retains the original array without throwing', () => {
+  const zones = Array.from({ length: 128 }, (_, root) => zone(root));
+  expect(assignMultisampleZone(zones, zone(60), undefined, 'nearest')).toBe(zones);
 });
