@@ -10,6 +10,7 @@ Plan: `GRAPH.md`. Updated by the lead as nodes complete.
 | N2 | **done** | a7d157a, 9f9dea1 + repairs 543a88c, 4641f06, 50e477d | format: STANDARDS r1 0B/4S (manifest f4fb2e3e…); repairs: SPEC+STD r1–r3, all 0B (final manifest 0ef0c3ad…), rung 1 claude-opus-5-5 | gate (b) amended by owner (below); stale-worker dev-origin e2e is pre-existing → N1 |
 | N3 | **done** | aa8e348..5d16e19, e98e4c4 (baselines); repairs e8e10ac..e6ad3a3, 019f9b2..b742b53 | SPEC r1 1B/3S, STD r1 0B/3S → r2 SPEC 0B/5S, STD 0B/2S → r3 (final) SPEC 0B/0S/5N, STD 0B/0S/4N (final manifest 2cd22509…), rung 1 claude-opus-5-5 | Quality CI green at 7cd2927 (run 48250481572); owner follow-ups below |
 | N3b | **void (nothing to port)** | 37d4fc4 (worker stop report only) | n/a: no product change | lead decision below |
+| N4 | **in review** | ff37cf8..96086ec; repairs 4e55efd..462c0d8 | SPEC r1 0B/3S/1N, STD r1 0B/2S/6N → r2 pending, rung 1 claude-opus-5-5 | CI at 96086ec: all green except macos-visual (runner never acquired; triage below) |
 | plan | **approved** | GRAPH v6 sha256 6b547867… | cycle 1: v1 r1 SPEC 1B/4S, STD 6B/1S; v2 r2 SPEC 2B/2S, STD 3B/4S → owner started cycle 2. Cycle 2: v3 r1 SPEC 1B/1S, STD 1B/4S; v4 r2 0B (2S+2S); v5 r3 0B (1S+3S); **v6 r4 SPEC 0/0/0, STD 0B/1S** (rung 1, codex gpt-6-astra) | final manifest 16f09b29… |
 
 ## Baseline chromium e2e at 428eefe (2026-12-07, local, PLAYWRIGHT_PRODUCTION=1, line reporter)
@@ -222,3 +223,15 @@ The 0566700 disposition was one of the settled decisions the owner deferred to t
 N3b is therefore void, and no product files change. The worker stopped correctly under the stop condition; its report is in `docs/landing/N3b-report.md` (37d4fc4).
 
 **Owner follow-up (optional):** `noteSuggestion.ts` decimates to about 12 kHz before analysis. Above C6 it is untested, for example C7 or harmonic-rich tones. 0566700's comment warns that this kind of decimation can select the octave below. A generated-signal probe would settle it.
+
+## N4 notes (2026-12-09)
+- **CI triage, N4 head 96086ec** (run 48257464704):
+  - `macos-visual` was cancelled before running any step. GitHub's annotation reads: "The job was not acquired by Runner of type hosted even after multiple attempts", alongside a macOS arm64 capacity warning. The runner name was empty and the job ran 0 steps.
+  - Cause: infrastructure, not code. Every other job was green.
+  - The job was not rerun. The N4-2 repairs push a new head, which reruns the full workflow, so the rerun allowance is still unused.
+- **Owner follow-up (STANDARDS r1 SF-2, out of N4 scope):** three unchanged e2e specs write screenshots into the tree under `output/playwright`, and `output/` is not ignored:
+  - `library-collections.spec.ts`;
+  - `library-workflow.spec.ts`;
+  - `studio-light-appearance.spec.ts` (its `SHOTS` constant points at `output/playwright/opxy-light-20260930/`).
+  
+  Every Chromium run overwrites 5 tracked screenshots and the untracked `opxy-light-20260930/` PNGs. During the N4 gates, 31 local PNGs were overwritten and could not be recovered; earlier nodes' Chromium runs almost certainly did the same. N4-2 and later runs back up and restore `output/playwright/`. Proposed fix: route these writers through `evidenceFile(...)`, or ignore `output/` and untrack the 5 screenshots.
