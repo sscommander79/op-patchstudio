@@ -425,3 +425,60 @@ test('malformed project backup leaves the current sparse project untouched', asy
   const { patch } = await downloadPatch(page);
   expect(patch.regions.map((region) => region.lokey)).toEqual([58]);
 });
+
+test('float32 Original export produces PCM24 and keeps its preflight warning on repeated downloads', async ({
+  page,
+}) => {
+  await gotoWorkspace(page, 'drum');
+  const frames = 4410;
+  const buffer = Buffer.alloc(44 + frames * 4);
+  buffer.write('RIFF', 0);
+  buffer.writeUInt32LE(buffer.length - 8, 4);
+  buffer.write('WAVEfmt ', 8);
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(3, 20);
+  buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(44100, 24);
+  buffer.writeUInt32LE(44100 * 4, 28);
+  buffer.writeUInt16LE(4, 32);
+  buffer.writeUInt16LE(32, 34);
+  buffer.write('data', 36);
+  buffer.writeUInt32LE(frames * 4, 40);
+  const source = [1, -1, 1.5, 2 ** -24, 2 ** -24 + 2 ** -46];
+  source.forEach((value, i) => buffer.writeFloatLE(value, 44 + i * 4));
+  await loadPad(page, 'KD1 drum key A', { name: 'float.wav', mimeType: 'audio/wav', buffer });
+  const settings = await openAdvanced(page, /Audio output and processing/);
+  await settings.locator('#bit-depth').selectOption('0');
+  await settings.locator('#sample-rate').selectOption('0');
+  await page.getByRole('textbox', { name: 'Instrument name', exact: true }).fill('Float export');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await page.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Export OP-XY preset' });
+    const warning = dialog.getByText(/float audio will be converted to 24-bit PCM/);
+    await expect(warning).toBeVisible();
+    await expect(warning).toContainText('0 sanitised, 1 clipped');
+    const event = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
+    const download = await event;
+    expect(await download.failure()).toBeNull();
+    const path = await download.path();
+    expect(path).not.toBeNull();
+    const zip = await JSZip.loadAsync(await readFile(path!));
+    const audio = Object.values(zip.files).find((file) => file.name.endsWith('.wav'))!;
+    const wav = Buffer.from(await audio.async('uint8array'));
+    expect(wav.readUInt16LE(20)).toBe(1);
+    expect(wav.readUInt16LE(34)).toBe(24);
+    let offset = 12;
+    while (wav.toString('ascii', offset, offset + 4) !== 'data') {
+      const size = wav.readUInt32LE(offset + 4);
+      offset += 8 + size + (size & 1);
+    }
+    expect(source.map((_, i) => wav.readIntLE(offset + 8 + i * 3, 3))).toEqual([
+      8388607, -8388608, 8388607, 0, 1,
+    ]);
+    await expect(warning).toBeVisible();
+    await expect(dialog.getByRole('status', { name: 'Preset download status' })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByRole('button', { name: 'Back to keys', exact: true }).click();
+  }
+});

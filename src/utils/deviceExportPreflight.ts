@@ -1,5 +1,6 @@
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import { normalizeSecondRanges } from './loopEditing';
+import { quantisePcm24 } from './pcmQuantisation';
 import { planAudioConversion } from './exportPlanning';
 
 export interface DeviceExportPreflight {
@@ -40,6 +41,7 @@ function effectiveFormat(
     sourceBuffer: sample.audioBuffer,
     originalSampleRate: sample.originalSampleRate,
     originalBitDepth: sample.originalBitDepth,
+    isFloat: sample.isFloat,
     targetSampleRate: targetRate,
     targetBitDepth: targetDepth,
     targetChannels: targetChannels === 1 ? 'mono' : 'keep',
@@ -124,6 +126,20 @@ export function buildDeviceExportPreflight(
       errors.push(`${sample.name || 'Unnamed sample'} has missing or invalid audio data.`);
   for (const sample of included) {
     if (!validSample(sample)) continue;
+    const format = effectiveFormat(sample, state, instrument);
+    const exportsFloat = settings.audioFormat === 'aiff' && settings.bitDepth === 32;
+    if (sample.isFloat && !exportsFloat) {
+      let sanitised = 0;
+      let clipped = 0;
+      for (let ch = 0; ch < sample.audioBuffer.numberOfChannels; ch++) {
+        const counts = quantisePcm24(sample.audioBuffer.getChannelData(ch));
+        sanitised += counts.sanitisedSamples;
+        clipped += counts.clippedSamples;
+      }
+      warnings.push(
+        `${sample.name || sample.file.name}: float audio will be converted to ${format.depth}-bit PCM. Source samples before export processing: ${sanitised} sanitised, ${clipped} clipped.`,
+      );
+    }
     const ranges = normalizeSecondRanges(
       sample.audioBuffer.length,
       sample.audioBuffer.sampleRate,
@@ -187,7 +203,17 @@ export function buildDeviceExportPreflight(
       formats.map((format) => format.rate),
       rateLabel(targetRate),
       rateLabel,
-    )} · ${targetDepth ? `${targetDepth}-bit` : 'source depth where known; 16-bit fallback'} · ${describeValues(
+    )} · ${
+      targetDepth
+        ? `${targetDepth}-bit`
+        : included.some((sample) => sample.isFloat)
+          ? describeValues(
+              formats.map((format) => format.depth),
+              '16-bit fallback',
+              (depth) => `${depth}-bit`,
+            )
+          : 'source depth where known; 16-bit fallback'
+    } · ${describeValues(
       formats.map((format) => format.channels),
       channelLabel(targetChannels),
       channelLabel,

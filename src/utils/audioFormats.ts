@@ -490,7 +490,7 @@ export async function readAudioMetadataFromArrayBuffer(
           loopStart: wavMetadata.loopStart,
           loopEnd: wavMetadata.loopEnd,
           hasLoopData: wavMetadata.hasLoopData,
-          isFloat: false, // WAV format in our implementation doesn't support float
+          isFloat: wavMetadata.isFloat ?? wavMetadata.format === 'IEEE Float',
           sourceSampleRate: wavMetadata.sampleRate,
           sourceChannels: wavMetadata.channels,
         };

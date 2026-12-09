@@ -282,6 +282,7 @@ async function exportDrumAudio(
     sourceBuffer,
     originalSampleRate: sample.originalSampleRate,
     originalBitDepth: sample.originalBitDepth,
+    isFloat: sample.isFloat,
     targetSampleRate,
     targetBitDepth,
     targetChannels,
@@ -302,9 +303,7 @@ async function exportDrumAudio(
     const blob = await exportAudioBuffer(buffer, {
       format: audioFormat,
       bitDepth: conversion.bitDepth,
-      isFloat:
-        audioFormat === 'aiff' &&
-        (targetBitDepth === 32 || (!targetBitDepth && sample.originalBitDepth === 32)),
+      isFloat: audioFormat === 'aiff' && targetBitDepth === 32,
       rootNote: 60,
     });
     return { plan, buffer, blob };
@@ -336,6 +335,7 @@ async function exportMultisampleAudio(
     sourceBuffer,
     originalSampleRate: sample.originalSampleRate,
     originalBitDepth: sample.originalBitDepth,
+    isFloat: sample.isFloat,
     targetSampleRate,
     targetBitDepth,
     targetChannels,
@@ -366,9 +366,7 @@ async function exportMultisampleAudio(
     const blob = await exportAudioBuffer(buffer, {
       format: audioFormat,
       bitDepth: conversion.bitDepth,
-      isFloat:
-        audioFormat === 'aiff' &&
-        (targetBitDepth === 32 || (!targetBitDepth && sample.originalBitDepth === 32)),
+      isFloat: audioFormat === 'aiff' && targetBitDepth === 32,
       rootNote: sampleNote,
       loopStart: state.multisampleSettings.loopEnabled ? outputRanges.loop.start : undefined,
       loopEnd: state.multisampleSettings.loopEnabled ? outputRanges.loop.end : undefined,

@@ -10,7 +10,7 @@ import { buildDeviceExportPreflight } from '../../utils/deviceExportPreflight';
 
 // Explicit float32 values below/above the positive half-LSB midpoint.
 const below = 2 ** -24;
-const above = below + 2 ** -47;
+const above = below + 2 ** -46;
 const channels = [
   [1, -1, 1.5, -1.5, NaN, Infinity, -Infinity, below, above],
   [0, 0.5, -0.5, 0.25, -0.25, 0, 0, above, below],

@@ -19,6 +19,7 @@ const PATCH_SIZE_LIMIT = 8 * 1024 * 1024; // 8mb limit for OP-XY
 // WAV format structures
 interface WavHeader {
   format: string;
+  isFloat?: boolean;
   sampleRate: number;
   bitDepth: number;
   channels: number;
@@ -84,6 +85,7 @@ export async function readWavMetadataFromArrayBuffer(
 
     return {
       format: header.format,
+      isFloat: header.isFloat,
       sampleRate: header.sampleRate,
       bitDepth: header.bitDepth,
       channels: header.channels,
@@ -162,6 +164,7 @@ function parseWavHeader(dataView: DataView): WavHeader {
 
   return {
     format: formatName,
+    isFloat: audioFormat === 3,
     sampleRate,
     bitDepth,
     channels,

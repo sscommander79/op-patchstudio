@@ -27,6 +27,7 @@ export function planAudioConversion(options: {
   sourceBuffer: AudioBuffer;
   originalSampleRate?: number;
   originalBitDepth?: number;
+  isFloat?: boolean;
   targetSampleRate?: number;
   targetBitDepth?: number;
   targetChannels?: string;
@@ -38,6 +39,7 @@ export function planAudioConversion(options: {
     sourceBuffer,
     originalSampleRate,
     originalBitDepth,
+    isFloat = false,
     targetSampleRate,
     targetBitDepth,
     targetChannels,
@@ -55,7 +57,7 @@ export function planAudioConversion(options: {
     targetSampleRate ||
     (needsConversion ? originalSampleRate || sourceBuffer.sampleRate : sourceBuffer.sampleRate);
   const channels = targetChannels === 'mono' ? 1 : sourceBuffer.numberOfChannels;
-  const bitDepth = targetBitDepth || originalBitDepth || 16;
+  const bitDepth = targetBitDepth || (isFloat ? 24 : originalBitDepth) || 16;
   const sourceFrames =
     cutAtLoopEnd &&
     loopEndFrame &&

@@ -1,6 +1,7 @@
 // WAV export utilities
 // Handles WAV file generation with SMPL chunk support for loop points and root notes
 
+import { quantisePcm24 } from './pcmQuantisation';
 import { normalizeFrameRange } from './loopEditing';
 import { convertAudioBufferChannels, resampleAudioBuffer } from './audioBufferConversion';
 
@@ -26,6 +27,8 @@ export async function audioBufferToWav(
   bitDepth: number = 16,
   options: WavExportOptions = {},
 ): Promise<Blob> {
+  // A legacy 32-bit float source request exports device-compatible PCM24.
+  if (bitDepth === 32) bitDepth = 24;
   // Validate bit depth
   if (![8, 12, 16, 24].includes(bitDepth)) {
     throw new Error(`Unsupported bit depth: ${bitDepth}. Supported: 8, 12, 16, 24`);
@@ -277,26 +280,17 @@ function writeAudioData12(uint8: Uint8Array, audioBuffer: AudioBuffer, offset: n
  * Write 24-bit audio data to Uint8Array
  */
 function writeAudioData24(uint8: Uint8Array, audioBuffer: AudioBuffer, offset: number): void {
-  const channels = audioBuffer.numberOfChannels;
-  const length = audioBuffer.length;
-  const maxAmplitude = 0x7fffff; // 24-bit max
-
-  const buffers = [];
-  for (let ch = 0; ch < channels; ch++) {
-    buffers.push(audioBuffer.getChannelData(ch));
-  }
-
+  const channels = Array.from(
+    { length: audioBuffer.numberOfChannels },
+    (_, ch) => quantisePcm24(audioBuffer.getChannelData(ch)).values,
+  );
   let byteIndex = offset;
-  for (let i = 0; i < length; i++) {
-    for (let ch = 0; ch < channels; ch++) {
-      let sample = buffers[ch][i];
-      sample = Math.min(1, Math.max(-1, sample));
-      const intSample = Math.round(sample * maxAmplitude);
-
-      // Write 24-bit little-endian
-      uint8[byteIndex++] = intSample & 0xff;
-      uint8[byteIndex++] = (intSample >> 8) & 0xff;
-      uint8[byteIndex++] = (intSample >> 16) & 0xff;
+  for (let i = 0; i < audioBuffer.length; i++) {
+    for (const channel of channels) {
+      const value = channel[i];
+      uint8[byteIndex++] = value & 0xff;
+      uint8[byteIndex++] = (value >> 8) & 0xff;
+      uint8[byteIndex++] = (value >> 16) & 0xff;
     }
   }
 }
