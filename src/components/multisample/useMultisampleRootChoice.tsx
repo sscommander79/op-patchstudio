@@ -1,5 +1,5 @@
 import { useContext } from 'react';
-import { MultisampleRootChoiceContext } from './MultisampleRootChoiceContext';
+import { MultisampleRootChoiceContext, type MultisampleLoad } from './MultisampleRootChoiceContext';
 
 /** The app provider owns rendering and FIFO state; callers only submit intents. */
 export function useMultisampleRootChoice() {
@@ -10,7 +10,8 @@ export function useMultisampleRootChoice() {
       request: () => {
         throw new Error('MultisampleRootChoiceProvider is required for assignments');
       },
-      requestLoad: async () => {
+      requestLoad: async (payload: MultisampleLoad | Promise<MultisampleLoad>) => {
+        await payload;
         throw new Error('MultisampleRootChoiceProvider is required for uploads');
       },
     }
