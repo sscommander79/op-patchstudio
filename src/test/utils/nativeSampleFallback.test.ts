@@ -162,6 +162,14 @@ it('derives legacy mismatch without rewriting saved data or a matching sample', 
     ).warnings.join(' '),
   ).toMatch(/Resampled import.*Re-import/);
   expect(JSON.stringify(samples.map((s) => s.metadata))).toBe(before);
+  expect(
+    buildDeviceExportPreflight({ ...state, drumSamples: restored.drumSamples }, 'drum').errors.join(
+      ' ',
+    ),
+  ).toMatch(/explicit sample rate/);
+  await expect(
+    generateDrumPatch({ ...state, drumSamples: restored.drumSamples }, 'Legacy'),
+  ).rejects.toThrow(/explicit sample rate/);
   const matching = { ...state.drumSamples[0], originalSampleRate: 48000 };
   expect(
     buildDeviceExportPreflight({ ...state, drumSamples: [matching] }, 'drum').warnings.join(' '),

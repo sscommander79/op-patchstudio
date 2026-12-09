@@ -1,3 +1,6 @@
+import { sineWav } from '../../src/test/fixtures/nativeRateAudio';
+import { readCurrentSession } from './indexeddb-helpers';
+import { chooseDrumPadFile, openWorkspace } from './workspace-actions';
 import { test, expect } from './control-audit-test';
 import { gotoWorkspace, openAdvanced, multisampleAssignmentPicker } from './workspace-actions';
 import { applyAudioImport, setDirectoryFiles, assignImportKey } from './import-helpers';
@@ -428,3 +431,121 @@ test('filename note suggestion is accepted without replacing it with the helper 
   await applyAudioImport(page);
   await expect(await multisampleAssignmentPicker(page)).toHaveValue('62');
 });
+
+for (const mode of ['native', 'fallback'] as const) {
+  test(`N5c ${mode} import preserves rate, duration, pitch and persistence with a 48 kHz device`, async ({
+    page,
+  }) => {
+    await page.addInitScript((fallback) => {
+      const DeviceContext = window.AudioContext;
+      window.AudioContext = class extends DeviceContext {
+        constructor(options?: AudioContextOptions) {
+          super({ ...options, sampleRate: 48000 });
+        }
+      };
+      if (fallback) {
+        const SourceBuffer = window.AudioBuffer;
+        window.AudioBuffer = class extends SourceBuffer {
+          constructor(options: AudioBufferOptions) {
+            if (options.sampleRate === 44100 && options.length === 44100)
+              throw new DOMException(
+                'Injected native buffer allocation failure',
+                'NotSupportedError',
+              );
+            super(options);
+          }
+        };
+      }
+    }, mode === 'fallback');
+    await gotoWorkspace(page, 'drum');
+    const deviceRate = await page.evaluate(async () => {
+      const context = new AudioContext();
+      try {
+        return context.sampleRate;
+      } finally {
+        await context.close();
+      }
+    });
+    expect(deviceRate).toBe(48000);
+    const source = Buffer.from(sineWav());
+    const chooser = await chooseDrumPadFile(page, 'KD1 drum key A');
+    await (
+      await chooser
+    ).setFiles({ name: 'native-sine.wav', mimeType: 'audio/wav', buffer: source });
+    if (mode === 'fallback') {
+      const consent = page.getByRole('dialog', {
+        name: 'Native sample rate unavailable',
+        exact: true,
+      });
+      await expect(consent).toContainText('Native-rate import at 44100 Hz is unavailable');
+      await expect(
+        page.getByRole('region', { name: 'Drum pad instrument, 0 of 24 loaded', exact: true }),
+      ).toBeVisible();
+      await consent.getByRole('button', { name: 'Import resampled', exact: true }).click();
+      await applyAudioImport(page);
+    }
+    const focus = page.getByRole('region', { name: 'Focused sample editor', exact: true });
+    await expect(focus).toContainText('native-sine.wav');
+    const notice = /Resampled import: original 44100 Hz; decoded 48000 Hz/;
+    if (mode === 'fallback') await expect(focus.getByText(notice)).toBeVisible();
+    const settings = await openAdvanced(page, /Audio output and processing/);
+    await settings.locator('#bit-depth').selectOption('0');
+    const rate = settings.locator('#sample-rate');
+    if (mode === 'fallback') {
+      await expect(rate.locator('option[value="0"]')).toBeDisabled();
+      await expect(settings.getByText(/Keep original is disabled.*Re-import/)).toBeVisible();
+      await rate.selectOption('44100');
+    } else await rate.selectOption('0');
+    await page.getByRole('textbox', { name: 'Instrument name', exact: true }).fill(`N5c ${mode}`);
+    if (mode === 'fallback') {
+      await expect
+        .poll(async () => (await readCurrentSession(page))?.drumSettings?.presetName)
+        .toBe('N5c fallback');
+      await page.reload();
+      const restore = page.getByRole('dialog', { name: 'Restore saved work?', exact: true });
+      await restore.getByRole('button', { name: 'Restore saved work', exact: true }).click();
+      await expect(restore).toBeHidden();
+      await openWorkspace(page, 'drum');
+      await expect(focus.getByText(notice)).toBeVisible();
+      await openAdvanced(page, /Audio output and processing/);
+      await expect(page.locator('#sample-rate option[value="0"]')).toBeDisabled();
+      await page.getByRole('button', { name: 'Table', exact: true }).click();
+      await expect(
+        page.locator('.sample-rate-notice').filter({ hasText: notice }).first(),
+      ).toBeVisible();
+    }
+    await page.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
+    const preflight = page.getByRole('dialog', { name: 'Export OP-XY preset', exact: true });
+    if (mode === 'fallback') await expect(preflight.getByText(notice)).toBeVisible();
+    const downloadEvent = page.waitForEvent('download');
+    await preflight.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
+    const download = await downloadEvent;
+    expect(await download.failure()).toBeNull();
+    const zip = await JSZip.loadAsync(await readFile((await download.path())!));
+    const wav = Buffer.from(
+      await Object.values(zip.files)
+        .find((file) => file.name.endsWith('.wav'))!
+        .async('uint8array'),
+    );
+    expect(wav.readUInt16LE(34)).toBe(16);
+    expect(wav.readUInt32LE(24)).toBe(44100);
+    let offset = 12;
+    while (wav.toString('ascii', offset, offset + 4) !== 'data') {
+      const size = wav.readUInt32LE(offset + 4);
+      offset += 8 + size + (size & 1);
+    }
+    const frames = wav.readUInt32LE(offset + 4) / 2;
+    expect(frames).toBe(44100);
+    expect(frames / wav.readUInt32LE(24)).toBe(1);
+    let crossings = 0,
+      maxError = 0;
+    for (let i = 0; i < frames; i++) {
+      const value = wav.readInt16LE(offset + 8 + i * 2);
+      maxError = Math.max(maxError, Math.abs(value - source.readInt16LE(44 + i * 2)));
+      if (i > 0 && wav.readInt16LE(offset + 8 + (i - 1) * 2) <= 0 && value > 0) crossings++;
+    }
+    expect(Math.abs(crossings / 440 - 1)).toBeLessThanOrEqual(0.005);
+    if (mode === 'native') expect(maxError).toBeLessThanOrEqual(1);
+    if (mode === 'fallback') await expect(preflight.getByText(notice)).toBeVisible();
+  });
+}

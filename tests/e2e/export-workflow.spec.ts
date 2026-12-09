@@ -490,24 +490,22 @@ for (const processing of ['normalise Infinity', 'resample NaN'] as const) {
     // Inject at the decoder boundary because browsers differ in whether the decoder
     // preserves non-finite file samples. The exporter and OfflineAudioContext are real.
     await page.addInitScript((mode) => {
-      const original = BaseAudioContext.prototype.decodeAudioData;
-      BaseAudioContext.prototype.decodeAudioData = async function (bytes: ArrayBuffer) {
-        const decoded = await original.call(this, bytes);
-        if (Math.abs(decoded.duration - 0.1) < 0.0001) {
-          // Fix the decoder boundary at the file's declared rate, independently
-          // of the host device rate; native import-rate behavior is N5(c).
-          const controlled = new AudioBuffer({
-            numberOfChannels: 1,
-            length: 4410,
-            sampleRate: 44100,
-          });
-          const samples = controlled.getChannelData(0);
-          for (let i = 0; i < samples.length; i++)
-            samples[i] = mode === 'normalise Infinity' ? (i < 2205 ? 2 : 1) : 0.5;
-          samples[64] = mode === 'normalise Infinity' ? Infinity : NaN;
-          return controlled;
+      // Native PCM decoding now writes planar channels into a header-rate AudioBuffer.
+      // Inject at that boundary; conversion, rendering and export remain real browser code.
+      const original = AudioBuffer.prototype.copyToChannel;
+      AudioBuffer.prototype.copyToChannel = function (
+        data: Float32Array,
+        channel: number,
+        offset = 0,
+      ) {
+        if (this.sampleRate === 44100 && this.length === 4410 && channel === 0) {
+          const controlled = new Float32Array(data.length);
+          for (let i = 0; i < controlled.length; i++)
+            controlled[i] = mode === 'normalise Infinity' ? (i < 2205 ? 2 : 1) : 0.5;
+          controlled[64] = mode === 'normalise Infinity' ? Infinity : NaN;
+          return original.call(this, controlled, channel, offset);
         }
-        return decoded;
+        return original.call(this, data, channel, offset);
       };
     }, processing);
     await gotoWorkspace(page, 'drum');
