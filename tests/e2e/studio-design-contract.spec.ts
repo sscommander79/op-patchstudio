@@ -159,7 +159,7 @@ test.describe('unified launch surface', () => {
     const [libraryBox, transferBox] = [await box(library), await box(transfer)];
     expect(libraryBox.y).toBeGreaterThan(row.bottom);
     expect(Math.abs(libraryBox.y - transferBox.y)).toBeLessThanOrEqual(2);
-    // Preserve the old 96px gear-strip compactness bound after that strip's removal.
+    // Launch contract: secondary shortcuts stay under 96px tall at 1440px.
     expect(libraryBox.height).toBeLessThan(96);
 
     // Compact: the whole launch surface fits in one 1440×1000 desktop viewport.
@@ -531,4 +531,15 @@ test('legacy Devices URLs normalize to Overview and Back returns to Transfer', a
   await expect(
     page.getByRole('heading', { name: 'Back up and transfer', exact: true }),
   ).toBeVisible();
+
+  // pushState emits no route event: Back must normalize an unseen stale entry.
+  await page.evaluate(() => {
+    history.pushState(null, '', '#/studio/devices');
+    history.pushState(null, '', '#/studio/library');
+  });
+  await page.goBack();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'What are you working on?', exact: true }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/#\/studio\/overview$/);
 });

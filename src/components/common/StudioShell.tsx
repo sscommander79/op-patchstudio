@@ -47,9 +47,10 @@ const readStudioRoute = (): { view: View; tab?: Tab } => {
   return { view: 'start' };
 };
 
-const normalizeLegacyDevicesRoute = () => {
-  if (/^#\/studio\/devices\/?(?:\?.*)?$/.test(window.location.hash))
-    window.history.replaceState(null, '', '#/studio/overview');
+const normalizeLegacyDevicesRoute = (): boolean => {
+  if (!/^#\/studio\/devices\/?(?:\?.*)?$/.test(window.location.hash)) return false;
+  window.history.replaceState(window.history.state, '', '#/studio/overview');
+  return true;
 };
 
 const routeHash = (view: View, tab?: Tab): string => {
@@ -428,8 +429,7 @@ export function StudioShell({
     [dispatch],
   );
   useEffect(() => {
-    normalizeLegacyDevicesRoute();
-    routeRef.current = window.location.hash;
+    if (normalizeLegacyDevicesRoute()) routeRef.current = window.location.hash;
     const initial = readStudioRoute();
     if (initial.tab) dispatch({ type: 'SET_TAB', payload: initial.tab });
     const syncFromHistory = () => {

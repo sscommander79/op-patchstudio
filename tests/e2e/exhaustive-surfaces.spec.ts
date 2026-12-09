@@ -445,6 +445,9 @@ async function shellJourney(page: Page, s: Surface) {
   await s.capture('transfer');
 
   await workspaceNav(page, 'Overview').click();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'What are you working on?' }),
+  ).toBeVisible();
 
   // The transfer choice and the typed name survive a trip through another workspace.
   await workspaceNav(page, 'Transfer').click();

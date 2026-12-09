@@ -97,11 +97,6 @@ test.describe('studio appearance', () => {
 
     await radio(page, 'OP-XY').check();
     expect(await htmlAppearance(page)).toEqual(['opxy', 'opxy']);
-    const chassisLuminance = await page.locator('.studio-shell-brand').evaluate((element) => {
-      const [r, g, b] = getComputedStyle(element).backgroundColor.match(/\d+/g)!.map(Number);
-      return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-    });
-    expect(chassisLuminance, 'OP-XY brand retains a black hardware chassis').toBeLessThan(0.15);
     await expect(page.locator('.studio-launch [data-appearance-art="opxy"]')).toHaveCount(4);
     expect(await page.evaluate(() => localStorage.getItem('opstudio-appearance'))).toBe('opxy');
     expect(await page.evaluate(() => localStorage.getItem('opstudio-theme'))).toBeNull();
@@ -168,6 +163,27 @@ test.describe('studio appearance', () => {
         localStorage.getItem('opstudio-appearance'),
       ]),
     ).toEqual(['dark', 'opxy']);
+
+    // The surviving hardware brand is an opaque black chassis in both brightness schemes.
+    for (const scheme of ['light', 'dark'] as const) {
+      await theme.selectOption(scheme);
+      const colours = await page.locator('.studio-shell-brand').evaluate((element) => {
+        const style = getComputedStyle(element);
+        const source =
+          style.backgroundImage !== 'none' ? style.backgroundImage : style.backgroundColor;
+        // Check every gradient stop; an absent/unparseable colour falls back to white.
+        return (source.match(/rgba?\([^)]+\)/g) ?? ['rgb(255, 255, 255)']).map((colour) => {
+          const [r, g, b, alpha = 1] = (colour.match(/\d+(\.\d+)?/g) ?? ['255', '255', '255']).map(
+            Number,
+          );
+          return { luminance: (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255, alpha };
+        });
+      });
+      for (const colour of colours) {
+        expect(colour.alpha, `${scheme} brand chassis is opaque`).toBe(1);
+        expect(colour.luminance, `${scheme} brand chassis`).toBeLessThan(0.15);
+      }
+    }
   });
 
   test('switching with an edited demo kit keeps route, samples, edits, undo and focus', async ({

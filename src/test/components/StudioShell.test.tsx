@@ -125,7 +125,8 @@ describe('StudioShell presentation landmarks', () => {
   it.each(['#/studio/devices', '#/studio/devices/', '#/studio/devices?setup=old'])(
     'falls back to Overview when reloading saved route %s',
     (route) => {
-      window.history.replaceState(null, '', route);
+      const historyState = { restoredSetup: 'legacy' };
+      window.history.replaceState(historyState, '', route);
       const historyLength = window.history.length;
       render(<StudioShell />);
 
@@ -133,6 +134,7 @@ describe('StudioShell presentation landmarks', () => {
         screen.getByRole('heading', { level: 1, name: 'What are you working on?' }),
       ).toBeInTheDocument();
       expect(window.location.hash).toBe('#/studio/overview');
+      expect(window.history.state).toEqual(historyState);
       expect(window.history.length).toBe(historyLength);
       expect(studio.state.currentTab).toBe('drum');
     },
