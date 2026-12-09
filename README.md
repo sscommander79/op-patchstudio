@@ -93,11 +93,14 @@ The production browser suite uses only interfaces available from `dist`; its UI-
 
 ## Verification and release evidence
 
-- [Final upgrade review (archived)](docs/verification/README.md)
-- [Upgrade acceptance matrix (archived)](docs/verification/README.md)
-- [Task 9 quality and offline report (archived)](docs/verification/README.md)
-- [Offline production checklist (archived)](docs/verification/README.md)
-- [Device validation checklist (archived)](docs/verification/README.md)
+The [verification archive index](docs/verification/README.md) explains recovery.
+Current automated evidence comes from the [Quality CI workflow](https://github.com/sscommander79/op-patchstudio/actions/workflows/quality.yml).
+
+- [Final upgrade review (archived)](https://github.com/sscommander79/op-patchstudio/blob/archive/drum-foundation-2026-12-07/docs/verification/task-10-final-review.md)
+- [Upgrade acceptance matrix (archived)](https://github.com/sscommander79/op-patchstudio/blob/archive/drum-foundation-2026-12-07/docs/verification/acceptance-matrix.md)
+- [Task 9 quality and offline report (archived)](https://github.com/sscommander79/op-patchstudio/blob/archive/drum-foundation-2026-12-07/docs/verification/task-9-report.md)
+- [Offline production checklist (archived)](https://github.com/sscommander79/op-patchstudio/blob/archive/drum-foundation-2026-12-07/docs/verification/task-9-offline-browser-checklist.md)
+- [Device validation checklist (archived)](https://github.com/sscommander79/op-patchstudio/blob/archive/drum-foundation-2026-12-07/docs/verification/device-validation-checklist.md)
 - [Release notes](CHANGELOG.md)
 
 Automated results demonstrate the specific fixtures and browsers named in those records. They are not claims of human listening quality, assistive-technology validation or physical OP-XY acceptance.
@@ -112,7 +115,7 @@ The source is licensed under the [MIT License](LICENSE), which retains the Josep
 
 In **Multisample → Record takes**, choose NINA/Digitakt, Ableton, or Custom and open **Set up and check this route**. **Check sound on one note** measures the return without adding a take; **Test one note** retains a recording. In **Focus**, use **Analyze sound** for separate, reversible trim and loop suggestions. **Export OP-XY** includes a listening/storage checklist and instructions for extracting and copying the preset folder. Direct USB upload is not implemented.
 
-See the [archived implementation and verification report](docs/verification/README.md) for the recorded test evidence, source-availability limits, and hardware checks at `archive/drum-foundation-2026-12-07`.
+See the [implementation and verification report (archived)](https://github.com/sscommander79/op-patchstudio/blob/archive/drum-foundation-2026-12-07/docs/verification/sampling-workflow-improvements-2026-09-18.md) for the recorded test evidence, source-availability limits, and checks that still require browsers, assistive technology, listening, or physical devices at `archive/drum-foundation-2026-12-07`.
 
 ### Library organization and quick previews
 
