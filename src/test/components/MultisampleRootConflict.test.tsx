@@ -178,7 +178,7 @@ it('table Enter commits through blur once, so one Cancel closes the only queued 
   const root = screen.getByDisplayValue('C4');
   root.focus();
   fireEvent.change(root, { target: { value: '60' } });
-  fireEvent.keyDown(root, { key: 'Enter' });
+  expect(fireEvent.keyDown(root, { key: 'Enter' })).toBe(false);
   expect(screen.getByRole('dialog', { name: 'Root note already assigned' })).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
