@@ -226,7 +226,7 @@ describe('audioFormats', () => {
       expect(mockAudioContext.decodeAudioData).not.toHaveBeenCalled();
       expect(mockAudioContext.createBuffer).not.toHaveBeenCalled();
     });
-    it('rejects AIFF when neither browser nor manual decoding yields audio frames', async () => {
+    it('rejects AIFF with dimensions but no sound data', async () => {
       mockAudioContext.decodeAudioData.mockRejectedValueOnce(
         new DOMException('unsupported', 'EncodingError'),
       );
@@ -247,7 +247,7 @@ describe('audioFormats', () => {
         readAudioMetadataFromArrayBuffer(bytes.buffer, 'broken.aiff', bytes.length, 'C3'),
       ).rejects.toThrow(/decode|sample rate/i);
     });
-    it('manually decodes AIFF fallback without allocating a live AudioContext', async () => {
+    it('decodes native AIFF PCM without allocating a live AudioContext', async () => {
       mockAudioContext.decodeAudioData.mockRejectedValueOnce(
         new DOMException('unsupported', 'EncodingError'),
       );
@@ -351,7 +351,7 @@ describe('audioFormats', () => {
       dataView.setUint32(68, 39690, false); // position (0.9s)
       dataView.setUint8(72, 8); // name length
       new Uint8Array(aiffBuffer, 73, 8).set(textEncoder.encode('loop end'));
-      // Write INST chunk at offset 74 (immediately after MARK chunk: 38 + 8 + 28 = 74)
+      // Write INST chunk at offset 82 (immediately after MARK chunk: 38 + 8 + 36 = 82)
       new Uint8Array(aiffBuffer, 82, 4).set(textEncoder.encode('INST'));
       dataView.setUint32(86, 20, false); // INST chunk size
       dataView.setUint8(90, 60); // baseNote (middle C)
