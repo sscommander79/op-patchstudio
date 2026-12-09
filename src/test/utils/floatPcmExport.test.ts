@@ -88,6 +88,7 @@ describe('float PCM conversion contract', () => {
     [0.5 / 8388607, 1, 0, 0],
     [-0.5 / 8388608, -1, 0, 0],
     [-1.5, -8388608, 0, 1],
+    [-(0.5 - 2 ** -54) / 8388608, 0, 0, 0],
   ])('quantises %s exactly', (value, expected, sanitisedSamples, clippedSamples) => {
     const result = quantisePcm24([value]);
     expect(Array.from(result.values)).toEqual([expected]);
