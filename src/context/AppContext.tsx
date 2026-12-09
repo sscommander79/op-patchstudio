@@ -1571,8 +1571,11 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
       }
 
       // Check max limit of 24 samples
-      if (state.multisampleFiles.length >= 24) {
-        return state;
+      if (state.multisampleFiles.length >= 24 && action.payload.resolution !== 'replace') {
+        return {
+          ...state,
+          error: 'The 24-zone limit is reached. Choose replace or cancel; this file was not added.',
+        };
       }
 
       // Auto-detect MIDI note from metadata or filename
@@ -1723,7 +1726,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
           : state.multisampleFiles.map((zone, index) =>
               index === action.payload.index ? updated : zone,
             );
-      if ('rootNote' in action.payload.updates) {
+      if ('rootNote' in action.payload.updates || action.payload.updates.included === true) {
         const last = updatedMultisampleFiles.length - 1;
         updatedMultisampleFiles[last] = {
           ...updatedMultisampleFiles[last],

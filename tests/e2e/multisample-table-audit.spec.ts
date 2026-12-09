@@ -226,13 +226,21 @@ test('legacy duplicate session loads flagged and blocks export until a zone is e
     page.getByLabel('Root-note conflict for legacy-a.wav', { exact: true }),
   ).toBeVisible();
   await expect(page.getByLabel('Root-note conflict at MIDI 60', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await expect(
+    page.getByLabel('Root-note conflict for legacy-a.wav', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByLabel('Root-note conflict for legacy-b.wav', { exact: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Focus', exact: true }).click();
   await page.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
   const preflight = page.getByRole('dialog', { name: 'Export OP-XY preset' });
   await expect(preflight.getByText(/Root-note conflict.*legacy-a.wav.*legacy-b.wav/)).toBeVisible();
   await expect(
     preflight.getByRole('button', { name: 'Download OP-XY preset', exact: true }),
   ).toBeDisabled();
-  await preflight.getByRole('button', { name: /close/i }).click();
+  await preflight.getByRole('button', { name: 'Close export preflight', exact: true }).click();
   await page.getByRole('checkbox', { name: 'Include this zone in device export' }).uncheck();
   await expect(page.getByLabel('Root-note conflict for legacy-a.wav', { exact: true })).toHaveCount(
     0,
