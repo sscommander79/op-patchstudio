@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from './control-audit-test';
-import { copyFile, mkdir, readFile } from 'node:fs/promises';
+import { copyFile, readFile } from 'node:fs/promises';
+import { evidenceFile } from './evidence-helpers';
 import JSZip from 'jszip';
 import {
   downloadDevicePreset,
@@ -92,9 +93,9 @@ test('production Chromium captures an exact synthetic MIDI range through only ex
       audioInputs[0].label,
   });
   expect(await page.evaluate(() => window.__autoSampleMidiRequests)).toBe(0);
-  await page.screenshot({ path: 'docs/verification/auto-sampling-desktop.png' });
+  await page.screenshot({ path: await evidenceFile('auto-sampling', 'auto-sampling-desktop.png') });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.screenshot({ path: 'docs/verification/auto-sampling-narrow.png' });
+  await page.screenshot({ path: await evidenceFile('auto-sampling', 'auto-sampling-narrow.png') });
   await page.setViewportSize({ width: 1280, height: 720 });
   await dialog.getByRole('button', { name: 'Enable MIDI' }).click();
   expect(await page.evaluate(() => window.__autoSampleMidiRequests)).toBe(1);
@@ -149,20 +150,24 @@ test('production Chromium captures an exact synthetic MIDI range through only ex
   await page
     .getByRole('textbox', { name: 'Instrument name', exact: true })
     .fill('Synthetic automatic multisample');
-  const evidence = 'docs/verification/auto-sampling-final-evidence';
-  await mkdir(evidence, { recursive: true });
   const projectEvent = page.waitForEvent('download');
   await projectAction(page, 'Back up project');
   const project = await projectEvent,
     projectPath = await project.path();
   expect(await project.failure()).toBeNull();
   if (!projectPath) throw new Error('Automatic multisample project produced no file');
-  await copyFile(projectPath, `${evidence}/synthetic-two-note-capture.opstudio`);
+  await copyFile(
+    projectPath,
+    await evidenceFile('auto-sampling-final-evidence', 'synthetic-two-note-capture.opstudio'),
+  );
   const download = await downloadDevicePreset(page),
     path = await download.path();
   expect(await download.failure()).toBeNull();
   if (!path) throw new Error('Automatic multisample export produced no file');
-  await copyFile(path, `${evidence}/synthetic-two-note-opxy.zip`);
+  await copyFile(
+    path,
+    await evidenceFile('auto-sampling-final-evidence', 'synthetic-two-note-opxy.zip'),
+  );
   const zip = await JSZip.loadAsync(await readFile(path)),
     patchFile = zip.file('patch.json');
   expect(patchFile).not.toBeNull();

@@ -2,7 +2,7 @@ import ts from 'typescript';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-const output=process.argv[2]||'docs/verification/functional-audit-2026-09-27';
+const output=process.argv[2]||'test-results/control-audit';
 const runDirs=process.argv.slice(3);
 const files=[];function walk(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const file=path.join(dir,entry.name);if(entry.isDirectory()){if(file!=='src/test')walk(file);}else if(/\.tsx?$/.test(file)&&!file.endsWith('.d.ts')&&!file.includes(' 2.'))files.push(file);}}walk('src');
 const controls=[],functions=[];const hashes=new Map();
