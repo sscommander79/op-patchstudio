@@ -72,3 +72,35 @@ describe('multisample invariant mutation paths', () => {
     expect(history.present.multisampleFiles.map((zone) => zone.name)).toEqual(['new.wav']);
   });
 });
+
+it('explicit replace works at the 24-zone limit; a new unresolved add reports capacity instead of disappearing silently', () => {
+  const state = {
+    ...legacyDuplicateState(),
+    multisampleFiles: Array.from({ length: 24 }, (_, index) =>
+      duplicateZone(`zone-${index}.wav`, index + 48),
+    ),
+  };
+  const result = appReducer(state, load({ rootNoteOverride: 60, resolution: 'replace' }));
+  expect(result.multisampleFiles).toHaveLength(24);
+  expect(result.multisampleFiles.find((zone) => zone.rootNote === 60)?.name).toBe('new.wav');
+  const full = appReducer(state, load({ rootNoteOverride: 100 }));
+  expect(full.multisampleFiles).toBe(state.multisampleFiles);
+  expect(full.error).toMatch(/24.*replace.*cancel/i);
+});
+it('nearest reinclusion keeps note text synchronized and does not mutate the saved excluded zone', () => {
+  const excluded = { ...duplicateZone('excluded.wav'), included: false, note: 'C3' };
+  const state = {
+    ...legacyDuplicateState(),
+    multisampleFiles: [duplicateZone('existing.wav'), excluded],
+  };
+  const result = appReducer(state, {
+    type: 'UPDATE_MULTISAMPLE_FILE',
+    payload: { index: 1, updates: { included: true }, resolution: 'nearest' },
+  });
+  expect(result.multisampleFiles.find((zone) => zone.name === 'excluded.wav')).toMatchObject({
+    included: true,
+    rootNote: 59,
+    note: 'B2',
+  });
+  expect(excluded).toMatchObject({ included: false, rootNote: 60, note: 'C3' });
+});
