@@ -73,13 +73,17 @@ export function MultisampleRootChoiceProvider({ children }: { children: ReactNod
   );
   const inspect = (intent: Intent) => {
     const current = stateRef.current;
-    const index = intent.target
-      ? current.multisampleFiles.findIndex(
-          (zone) =>
-            zone === intent.target ||
-            (zone.file === intent.target!.file && zone.audioBuffer === intent.target!.audioBuffer),
-        )
-      : -1;
+    // Prefer the requested row object. Shared file/buffer references alone are ambiguous.
+    const exact = intent.target ? current.multisampleFiles.indexOf(intent.target) : -1;
+    const matches = intent.target
+      ? current.multisampleFiles
+          .map((zone, index) => ({ zone, index }))
+          .filter(
+            ({ zone }) =>
+              zone.file === intent.target!.file && zone.audioBuffer === intent.target!.audioBuffer,
+          )
+      : [];
+    const index = exact >= 0 ? exact : matches.length === 1 ? matches[0].index : -1;
     const candidate = intent.load
       ? appReducer(
           { ...current, multisampleFiles: [] },
