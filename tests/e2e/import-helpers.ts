@@ -83,7 +83,15 @@ export async function applyAudioImport(page: Page) {
     const include = includes.nth(index);
     if (await include.isDisabled()) {
       const fileName = (await include.getAttribute('aria-label'))!.slice('Include '.length);
-      await assignImportKey(page, fileName, 60 + index);
+      const row = dialog.getByRole('listitem').filter({
+        has: page.getByRole('checkbox', { name: `Include ${fileName}`, exact: true }),
+      });
+      const suggestion = row.getByRole('button', { name: /^Yes, assign to / });
+      const picker = row.getByRole('combobox', { name: `Assign key for ${fileName}`, exact: true });
+      await expect(suggestion.or(picker)).toBeVisible();
+      await expect(row.getByText('Listening for the note played…', { exact: true })).toBeHidden();
+      if (await suggestion.count()) await suggestion.click();
+      else await picker.selectOption(String(60 + index));
     }
   }
   await expect(dialog.getByRole('button', { name: 'Add selected sounds' })).toBeEnabled();
