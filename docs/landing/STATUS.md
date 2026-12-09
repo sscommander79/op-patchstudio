@@ -229,6 +229,8 @@ N3b is therefore void, and no product files change. The worker stopped correctly
   - `macos-visual` was cancelled before running any step. GitHub's annotation reads: "The job was not acquired by Runner of type hosted even after multiple attempts", alongside a macOS arm64 capacity warning. The runner name was empty and the job ran 0 steps.
   - Cause: infrastructure, not code. Every other job was green.
   - The job was not rerun. The N4-2 repairs push a new head, which reruns the full workflow, so the rerun allowance is still unused.
+- **CI triage, b10df04 (run 48261670775) and b5d40bd (run 48263033522):** `macos-visual` was cancelled the same way in both runs. The annotation reads: "not acquired by Runner of type hosted even after multiple attempts", and the macOS arm64 capacity warning appeared. The runner name was empty and the job ran 0 steps. The cause is GitHub-hosted macOS capacity, not the code; every other job was green on both heads.
+- **Rerun authorised (flake policy: one rerun with a written infrastructure note):** the failed `macos-visual` job of run 48263033522 on candidate b5d40bd is rerun once. If the rerun also fails to acquire a runner, N4 stays "awaiting CI" and the lead takes it to the owner instead of rerunning again.
 - **Owner follow-up (STANDARDS r1 SF-2, out of N4 scope):** three unchanged e2e specs write screenshots into the tree under `output/playwright`, and `output/` is not ignored:
   - `library-collections.spec.ts`;
   - `library-workflow.spec.ts`;
