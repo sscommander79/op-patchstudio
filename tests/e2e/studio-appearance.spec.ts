@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import { expect, test, type Page } from './control-audit-test';
 import { expectMultisampleLoaded, gotoWorkspace } from './workspace-actions';
 import { applyAudioImport } from './import-helpers';
@@ -216,43 +217,61 @@ test.describe('studio appearance', () => {
     await expect(selected.locator('.studio-drum-pad-status')).toHaveText(
       compactLowerKey ? 'LOADED' : 'SELECTED',
     );
-    // The visible hardware name sits over an SVG face, not the transparent button.
-    const nameContrast = await selected.evaluate(async (element) => {
-      const label = element.querySelector<HTMLElement>('.drum-design-cap-label')!;
-      const face = element.querySelector<HTMLImageElement>('.drum-design-cap-face')!;
-      await face.decode();
-      const canvas = document.createElement('canvas');
-      canvas.width = face.naturalWidth;
-      canvas.height = face.naturalHeight;
-      const context = canvas.getContext('2d')!;
-      context.drawImage(face, 0, 0);
-      const background = Array.from(
-        context.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data,
-      );
-      const text = getComputedStyle(label)
-        .color.match(/[\d.]+/g)!
-        .slice(0, 3)
-        .map(Number);
-      const luminance = (rgb: number[]) =>
-        rgb.slice(0, 3).reduce((sum, value, index) => {
-          const channel = value / 255;
-          return (
-            sum +
-            (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4) *
-              [0.2126, 0.7152, 0.0722][index]
-          );
-        }, 0);
-      const foreground = luminance(text),
-        backdrop = luminance(background);
-      return {
-        ratio: (Math.max(foreground, backdrop) + 0.05) / (Math.min(foreground, backdrop) + 0.05),
-        alpha: background[3],
-      };
+    const label = selected.locator('.drum-design-cap-label');
+    const paint = await label.evaluate((element) => {
+      const opacities: number[] = [];
+      const cap = element.closest('.studio-drum-pad')!;
+      for (let ancestor: Element | null = element; ancestor; ancestor = ancestor.parentElement) {
+        opacities.push(Number(getComputedStyle(ancestor).opacity));
+        if (ancestor === cap) break;
+      }
+      return { color: getComputedStyle(element).color, opacities };
     });
-    expect(nameContrast.alpha, 'cap face background is opaque').toBe(255);
+    const rgb = paint.color.match(
+      /^rgba?\(\s*(\d+(?:\.\d+)?),\s*(\d+(?:\.\d+)?),\s*(\d+(?:\.\d+)?)(?:,\s*(\d*\.?\d+))?\s*\)$/,
+    );
+    expect(rgb, 'computed label color uses supported RGB syntax').not.toBeNull();
+    expect(Number(rgb![4] ?? 1), 'selected label text is opaque').toBe(1);
+    for (const opacity of paint.opacities)
+      expect(opacity, 'label and every ancestor through its cap have opacity 1').toBe(1);
+    await label.scrollIntoViewIfNeeded();
+    const clip = await label.boundingBox();
+    expect(clip, 'selected label has a rendered box').not.toBeNull();
+    // Hide only the ink for this capture, retaining the label's layout and the real composited backdrop.
+    const backdrop = await page.screenshot({
+      clip: clip!,
+      style:
+        '.studio-drum-pad[aria-current="true"] .drum-design-cap-label { color: transparent !important; }',
+    });
+    const { data, info } = await sharp(backdrop)
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const luminance = (rgb: number[]) =>
+      rgb.reduce((sum, value, index) => {
+        const channel = value / 255;
+        return (
+          sum +
+          (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4) *
+            [0.2126, 0.7152, 0.0722][index]
+        );
+      }, 0);
+    const foreground = luminance(rgb!.slice(1, 4).map(Number));
+    let worstContrast = Infinity,
+      minimumAlpha = 255;
+    for (let i = 0; i < data.length; i += info.channels) {
+      const background = luminance([data[i], data[i + 1], data[i + 2]]);
+      worstContrast = Math.min(
+        worstContrast,
+        (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05),
+      );
+      minimumAlpha = Math.min(minimumAlpha, data[i + 3]);
+    }
+    expect(info.width * info.height, 'sample the whole label backdrop').toBeGreaterThan(1);
+    expect(minimumAlpha, 'rendered backdrop is opaque').toBe(255);
     expect(
-      nameContrast.ratio,
-      'selected key name against its painted cap face',
+      worstContrast,
+      'worst-case selected key name contrast over its label box',
     ).toBeGreaterThanOrEqual(4.5);
     // cab49ea hardware caps use an explicit cyan outline for selection and a round loaded locator.
     await expect(selected).toHaveCSS('outline-style', 'solid');

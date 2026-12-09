@@ -1259,3 +1259,24 @@ Regressions: the existing S3 test now asserts focus on `[data-drum-pad="2"]` aft
 
 
 Failing-first browser proof (`/tmp/n1-round2-focus-old-source.log`, original source served in dev mode, exit 1): `expect(locator).toBeFocused() failed`, expected focused / received inactive after Move or swap; 1 failed. Fixed production focused run: **3 passed / 0 failed**, including this regression, S3 pad-key focus, and the strengthened contrast check (`/tmp/n1-round2-focused-fixed.log`). Earlier diagnostics are preserved: the new test initially ran with an empty selected KD2, then an over-exact wrapping-label query; final precondition explicitly selects loaded KD1 and uses an exact named combobox. Initial unit test options incorrectly supplied Testing Library's unsupported `exact` option; build caught this and it was removed. No existing locator was broadened, and no timeout was changed.
+
+
+### SHOULD-FIX 2: opaque label ink and rendered worst-case contrast
+
+Replaced the selected-key contrast check's permissive number extraction and centre-only SVG sample. The test now accepts only complete `rgb(...)` / `rgba(...)` numeric syntax and asserts ink alpha 1. It asserts opacity 1 separately for the label and every ancestor through its cap. It clips a rendered page screenshot to the label's actual bounding box, temporarily making only the label ink transparent in that capture so it measures the real composited backdrop and retains layout. The existing `sharp` dependency decodes the PNG. Every rendered backdrop pixel participates in the minimum contrast calculation, with WCAG **≥4.5:1** retained. Every backdrop pixel must also be opaque. This includes SVG transparency, surrounding surfaces, scaling and painting, unlike the former centre pixel. No dependency was added.
+
+**Mutation proof:** a temporary local `page.addStyleTag` set the selected label to `opacity: .4 !important` before measurement. Production Chromium returned exit 1 / **1 failed**, as intended (`/tmp/n1-round2-opacity-mutation.log`):
+
+```text
+Error: label and every ancestor through its cap have opacity 1
+expect(received).toBe(expected) // Object.is equality
+Expected: 1
+Received: 0.4
+> 237 | expect(opacity, 'label and every ancestor through its cap have opacity 1').toBe(1);
+1 failed
+[chromium] › studio appearance › switching with an edited demo kit keeps route, samples, edits, undo and focus
+```
+
+The mutation was reverted byte-for-byte in a `finally` block. The unmutated strengthened test passed in `/tmp/n1-round2-focused-fixed.log`. A diagnostic attempt to sample natural SVG pixels failed with alpha 0 under the full label box (`/tmp/n1-round2-focused.log`); that exposed the need to measure the actual composited rendered backdrop rather than assume every face pixel is opaque. The final screenshot approach resolves that cause without dropping the opacity or contrast assertions.
+
+Assertion inventory: the prior centre-pixel opacity assertion is replaced by opacity checks on **all** rendered backdrop pixels; the old single-point ≥4.5 ratio becomes worst-case ≥4.5 over the whole label box. No user-visible outcome or threshold is removed, and no product change is part of this finding.
