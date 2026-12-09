@@ -837,7 +837,7 @@ it.each(['replace', 'nearest', 'cancel'] as const)(
   },
 );
 
-it.each(['accept', 'cancel'] as const)(
+it.each(['accept', 'cancel', 'escape'] as const)(
   'requires resample consent before a direct-pad %s',
   async (decision) => {
     mocked.prepare.mockImplementation(
@@ -897,8 +897,9 @@ it.each(['accept', 'cancel'] as const)(
     fireEvent.click(screen.getByRole('button', { name: 'Start import' }));
     await screen.findByRole('button', { name: 'Import resampled' });
     expect(JSON.parse(screen.getByLabelText('drum state').textContent!).loaded).toEqual([]);
-    if (decision === 'cancel') {
-      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    if (decision === 'cancel' || decision === 'escape') {
+      if (decision === 'escape') fireEvent.keyDown(document, { key: 'Escape' });
+      else fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
       expect(JSON.parse(screen.getByLabelText('drum state').textContent!).loaded).toEqual([]);
       expect(mocked.prepare).toHaveBeenCalledTimes(1);
