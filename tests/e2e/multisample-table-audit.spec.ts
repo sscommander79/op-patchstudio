@@ -255,11 +255,23 @@ test('legacy duplicate session loads flagged and blocks export until a zone is e
   await expect(
     page.getByRole('img', { name: 'Root-note conflict at MIDI 60', exact: true }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'MIDI note 72, loaded', exact: true }).click();
-  await page.getByRole('button', { name: 'MIDI note 60, loaded', exact: true }).click();
+  const validKey = page.getByRole('button', { name: 'MIDI note 72, loaded', exact: true });
+  const conflictKey = page.getByRole('button', { name: 'MIDI note 60, loaded', exact: true });
+  await validKey.focus();
+  await page.keyboard.down('Enter');
+  await expect
+    .poll(() => page.evaluate(() => (window as Window & { __n5Audition: number[] }).__n5Audition))
+    .toEqual([0.75]);
+  await page.keyboard.up('Enter');
+  await conflictKey.focus();
+  await page.keyboard.down('Enter');
   await expect
     .poll(() => page.evaluate(() => (window as Window & { __n5Audition: number[] }).__n5Audition))
     .toEqual([0.75, 0.25]);
+  await page.keyboard.up('Enter');
+  // Both pointer routes must also remain mapped, including during a root conflict.
+  await validKey.click();
+  await conflictKey.click();
   await expect(page.getByRole('button', { name: /Add sounds to MIDI/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Table', exact: true }).click();
   await expect(
