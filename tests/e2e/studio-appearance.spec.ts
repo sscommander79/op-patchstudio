@@ -216,6 +216,44 @@ test.describe('studio appearance', () => {
     await expect(selected.locator('.studio-drum-pad-status')).toHaveText(
       compactLowerKey ? 'LOADED' : 'SELECTED',
     );
+    // The visible hardware name sits over an SVG face, not the transparent button.
+    const nameContrast = await selected.evaluate(async (element) => {
+      const label = element.querySelector<HTMLElement>('.drum-design-cap-label')!;
+      const face = element.querySelector<HTMLImageElement>('.drum-design-cap-face')!;
+      await face.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = face.naturalWidth;
+      canvas.height = face.naturalHeight;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(face, 0, 0);
+      const background = Array.from(
+        context.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data,
+      );
+      const text = getComputedStyle(label)
+        .color.match(/[\d.]+/g)!
+        .slice(0, 3)
+        .map(Number);
+      const luminance = (rgb: number[]) =>
+        rgb.slice(0, 3).reduce((sum, value, index) => {
+          const channel = value / 255;
+          return (
+            sum +
+            (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4) *
+              [0.2126, 0.7152, 0.0722][index]
+          );
+        }, 0);
+      const foreground = luminance(text),
+        backdrop = luminance(background);
+      return {
+        ratio: (Math.max(foreground, backdrop) + 0.05) / (Math.min(foreground, backdrop) + 0.05),
+        alpha: background[3],
+      };
+    });
+    expect(nameContrast.alpha, 'cap face background is opaque').toBe(255);
+    expect(
+      nameContrast.ratio,
+      'selected key name against its painted cap face',
+    ).toBeGreaterThanOrEqual(4.5);
     // cab49ea hardware caps use an explicit cyan outline for selection and a round loaded locator.
     await expect(selected).toHaveCSS('outline-style', 'solid');
     await expect(selected).toHaveCSS('outline-width', '3px');

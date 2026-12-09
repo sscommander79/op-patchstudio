@@ -414,7 +414,7 @@ test.describe('narrow launch and drum workbench', () => {
     test(`desktop drum workbench at ${width}px: compact header zone, stacked banks left, editor right, quiet EMPTY labels`, async ({
       page,
       isMobile,
-    }) => {
+    }, testInfo) => {
       test.skip(isMobile, 'Desktop contract');
       await page.setViewportSize({ width, height: 900 });
       await page.goto('/#/studio/drum', { waitUntil: 'domcontentloaded' });
@@ -442,6 +442,16 @@ test.describe('narrow launch and drum workbench', () => {
       await page.getByText('Advanced settings +', { exact: true }).click();
       const demo = page.getByRole('region', { name: 'Studio Seed demo kit', exact: true });
       await expect(demo).toBeVisible();
+      await testInfo.attach('disclosed-drum-layout', {
+        body: JSON.stringify({
+          width,
+          demo: await box(demo),
+          keyboard: performance,
+          editor,
+          toolbar,
+        }),
+        contentType: 'application/json',
+      });
       await page.getByText('Advanced settings +', { exact: true }).click();
       await expect(demo).toBeHidden();
       const statuses = page.locator('.studio-desktop-pad-banks .studio-drum-pad-status');

@@ -41,6 +41,21 @@ for (const width of [1280, 900, 770]) {
     await expect(pads.locator('[data-drum-pad]')).toHaveCount(24);
     const first = pads.getByRole('button', { name: 'KD1 drum key A', exact: true });
     const last = pads.getByRole('button', { name: 'GUI drum key J', exact: true });
+    const w = await pads.locator('[data-drum-pad="1"]').boundingBox();
+    const a = await first.boundingBox();
+    const s = await pads.locator('[data-drum-pad="2"]').boundingBox();
+    expect(w).not.toBeNull();
+    expect(a).not.toBeNull();
+    expect(s).not.toBeNull();
+    expect(w!.y + w!.height).toBeLessThanOrEqual(a!.y);
+    expect(w!.x + w!.width / 2).toBeGreaterThan(a!.x + a!.width / 2);
+    expect(w!.x + w!.width / 2).toBeLessThan(s!.x + s!.width / 2);
+    expect(
+      await first
+        .locator('.studio-drum-pad-status')
+        .evaluate((element) => parseFloat(getComputedStyle(element).fontSize)),
+    ).toBeGreaterThanOrEqual(10);
+    await expect(first.locator('.drum-design-cap-label')).toHaveCSS('text-align', 'center');
     // cab49ea puts both banks in a single hardware surface; bank wrappers use display:contents.
     const bounds = await pads.boundingBox();
     for (const key of await pads.getByRole('button').all()) {
@@ -57,14 +72,22 @@ for (const width of [1280, 900, 770]) {
         .getByRole('region', { name: 'Focused sample editor', exact: true })
         .getByRole('heading', { name: 'No sound assigned', exact: true }),
     ).toBeVisible();
-    await expect(page.getByText('GUI · key 24', { exact: true })).toBeVisible();
+    await expect(
+      page
+        .getByRole('region', { name: 'Focused sample editor', exact: true })
+        .getByText('GUI · key 24', { exact: true }),
+    ).toBeVisible();
     await first.click();
     await expect(
       page
         .getByRole('region', { name: 'Focused sample editor', exact: true })
         .getByRole('heading', { name: 'No sound assigned', exact: true }),
     ).toBeVisible();
-    await expect(page.getByText('KD1 · key 01', { exact: true })).toBeVisible();
+    await expect(
+      page
+        .getByRole('region', { name: 'Focused sample editor', exact: true })
+        .getByText('KD1 · key 01', { exact: true }),
+    ).toBeVisible();
     await expect(first.locator('.studio-drum-pad-status')).toHaveText('SELECTED');
     await expect(last.locator('.studio-drum-pad-status')).toHaveText('EMPTY');
     await pads.locator('[data-drum-pad="11"]').press('ArrowRight');
@@ -136,6 +159,13 @@ test('loaded labels remain legible on the narrow drum keys', async ({ page }) =>
     '.studio-mobile-pad-grid .studio-pad-row--lower [data-pad-state="loaded"] .studio-drum-pad-status',
   );
   await expect(loadedLabels.first()).toBeVisible();
+  for (const status of await page
+    .locator('.studio-mobile-pad-grid .studio-drum-pad-status')
+    .all()) {
+    expect(
+      await status.evaluate((element) => parseFloat(getComputedStyle(element).fontSize)),
+    ).toBeGreaterThanOrEqual(10);
+  }
   const clipped = await loadedLabels.evaluateAll(
     (labels) => labels.filter((label) => label.scrollWidth > label.clientWidth).length,
   );

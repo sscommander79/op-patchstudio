@@ -1052,3 +1052,6 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
   .drum-design .studio-drum-surface { padding-inline: 4px !important; }
   .studio-mobile-pad-grid .studio-pad-row--lower .studio-drum-pad-status { white-space: normal; overflow-wrap: anywhere; }
 }
+
+/* N1: keep visible phone drum-key status labels at the 10px readability floor. */
+.studio-mobile-pad-grid .studio-drum-pad .studio-drum-pad-status { font-size: max(10px, .625rem); }
