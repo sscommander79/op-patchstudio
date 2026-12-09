@@ -1,6 +1,6 @@
 # N1 reconciliation report
 
-Status: latest implementation `eb84ad7`, N1-8 continuation from pinned `0f2cb6cf6f5eede3435007be9f7f2dcc29d3de65`, branch `harness/studio-landing`. Recorder and all later drum light-appearance checks now pass at 390px and 1440px. Functional diagnosis and final gates are recorded in the latest continuation section below. N1 is NOT COMPLETE; cold review, CI visual baselines and owner device acceptance remain pending. Earlier gate tables are historical.
+Status: focus-layout fix `c586829` from pinned `681a1ee`, branch `harness/studio-landing`. The final continuation below records a failing-first WebKit regression and all requested fresh gates. Functional gates pass; the visual suite has 12 failures. N1 is NOT COMPLETE: lead cold review, Linux CI verification and owner acceptance remain pending. Earlier gate tables are historical.
 
 ## Baseline failing tests
 
@@ -1033,3 +1033,100 @@ All logs are ignored local files under `logs/n1-ci/`; the browser command/exit m
 The Chromium partial run had `OPSTUDIO_EVIDENCE_DIR` unset and wrote screenshots beneath `test-results/evidence/gallery/`; `git check-ignore` confirms the default destinations are ignored. Remaining-gallery and editor captures were not reached before the stop. No claim of full Chromium acceptance is made. Fresh final-tree check/format/full Chromium and functional gates must be rerun after the scope disposition and any actual picker repair.
 
 Only the portable screenshot-path repair is retained (`9bb7ab5`), plus this report. STATUS, `.github`, snapshots, historical configs and all product sources remain unchanged. Existing untracked output is preserved. No push, other model CLI, sub-delegation, vault write or harness-log write outside the allowlist. The downloaded artifact directory was deleted after inspection; source artifacts remain available in the linked fork run. N1 and both-fix acceptance remain **NOT COMPLETE**.
+
+
+## Focus-layout continuation — 2026-12-08
+
+Start: `681a1ee`, assigned worktree `op-patchstudio-landing`, branch `harness/studio-landing`. Implementation commit: `c586829` — `fix(multisample): stabilize grid rows when focus changes`. Only the product CSS, an added test in the existing functional `focus-control-audit.spec.ts`, and this report are retained.
+
+### Confirmed cause and minimal fix
+
+The lead supplied Linux CI probe run **48213179009**, WebKit at 390px: pointerdown focuses Replace, both columns shrink 41.625px, pointerup lands on Remove, and the shared action row receives the click. That run was not rerun from this Mac.
+
+The responsible existing rule is **`src/styles/studio.css:558`**:
+
+```css
+.studio-editor-stage .studio-performance-column, .studio-editor-stage .studio-editor-column { min-height: 100%; padding: clamp(.8rem, 1.6vw, 1.4rem); margin: 0; background: var(--studio-system-panel); }
+```
+
+The multisample grid has auto-sized rows, `align-items: start`, and changes to one column below 1000px (`studio.css:838,849` after this patch). The percentage minimum makes column sizing depend on the row whose height those columns themselves determine. WebKit's focus-triggered rendered relayout repeatedly changes these row sizes. This engine-sizing explanation is inferred from the measured row feedback and the isolated minimum-height override; no WebKit engine source was instrumented.
+
+Local instrumentation reproduced the same pattern: performance column **470.59375 → 417.78125**, editor column **1861.953125 → 1809.140625**, grid **2823.75 → 2665.3125**; all three row tracks shrink 52.8125px. Replace moves **469.21875 → 416.40625**. ScrollY stays **1951**. Descendant controls keep their heights, padding, margins and borders; there is no newly inserted help/tooltip or focus-state content change. Neither button has an onFocus/onBlur layout-state handler. This is grid sizing feedback rather than an element adding/removing a focus border or text.
+
+A probe changing only the columns' `min-height` to zero removes the resize feedback. The retained, multisample-only override is **`src/styles/studio.css:841`**:
+
+```css
+.studio-editor-stage--multisample > .studio-performance-column, .studio-editor-stage--multisample > .studio-editor-column { min-height: 0; align-self: stretch; }
+```
+
+`align-self: stretch` preserves the columns' row fill without a percentage minimum. The existing keyboard focus outlines remain unchanged: `studio.css:822` supplies a 2px outline for shell controls; `studio.css:989` supplies the focused multisample editor's 2px accent outline. No focus style is removed or hidden.
+
+### Exact failing-first regression
+
+Added **`tests/e2e/focus-control-audit.spec.ts:124`**, already included by the workflow's functional list. It imports the same 4,800-frame tone as the audit, exercises the table edits/Undo/invalid-root path, switches to Focus, explicitly calls `.focus()` on the view-switch Focus button, scrolls Replace into view while Focus remains focused, then explicitly calls `.focus()` on Replace. The final assertion at **line 199** requires Replace's bounding-box top to change by **no more than 0.5px**.
+
+Both focus states are rendered with ordinary screenshot attachments, not snapshot assertions. An immediate-rectangle-only candidate passed on the unfixed product and was rejected: it could read before WebKit's rendered grid relayout. The final test has no added delay, timer, polling wait, timeout or retry. Its `focus-layout` JSON attachment records both button boxes, both column heights and scrollY. `multisample-table-audit.spec.ts` is byte-for-byte unchanged from `681a1ee`.
+
+The **unchanged final test** was run against a fresh production build of the original product CSS, then against a fresh build of the fix:
+
+| Product / profile | Replace top before → after | Performance height before → after | Editor height before → after | ScrollY before → after | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| Original CSS / Chromium | 468.796875 → 468.796875 | 395.5625 → 395.5625 | 1844.5 → 1844.5 | 1934 → 1934 | PASS |
+| Original CSS / WebKit | 409 → 397.09375 | 410.375 → 398.46875 | 1801.734375 → 1789.828125 | 1951 → 1951 | **FAIL: 11.90625px > 0.5px** |
+| Fixed CSS / Chromium | 468.796875 → 468.796875 | 395.5625 → 395.5625 | 1844.5 → 1844.5 | 1934 → 1934 | PASS |
+| Fixed CSS / WebKit | 469.1875 → 469.1875 | 395.5625 → 395.5625 | 1786.921875 → 1786.921875 | 1876 → 1876 | PASS |
+| Fixed CSS / Mobile Safari | 469.1875 → 469.1875 | 395.5625 → 395.5625 | 1786.921875 → 1786.921875 | 1876 → 1876 | PASS |
+
+Fixed Firefox and Mobile Chrome also have **0px** top movement. Before and after Replace width/height remain **148 × 61.5 CSS px** in WebKit. Logs: `logs/n1-focus/regression-before.log` and `regression-after.log`; complete reports `regression-before.json` and `regression-after.json`; compact retained measurements `regression-summary.json`. The original-CSS build used for the final red run is recorded in `probe-build.log`; `final-check.log` records the restored fix's fresh build.
+
+**Device check — 390px macOS WebKit, Replace sample:** before fix **409 → 397.09375px** (−11.90625px), after fix **469.1875 → 469.1875px** (0px); both columns stay unchanged after the fix; Mobile Safari profile also 0px; keyboard outline CSS retained. This is host browser/profile verification, not physical-device acceptance.
+
+### Fresh gate totals
+
+Final source passes `npm run check` (**126 files / 1,345 tests**, typecheck, lint, build and PWA verification) and `npm run format:check`. An initial format check failed on the new test; a further formatter pass corrected it. The next format check and the final-source format check both pass. No gate failed twice after the fix.
+
+Browser runs use `PLAYWRIGHT_PRODUCTION=1`, with `CI` and `OPSTUDIO_EVIDENCE_DIR` unset and retries remaining zero. They follow the fresh build in `final-check.log`. The test reporter was `list,json`; this changes only evidence output.
+
+| Gate | Passed | Failed | Flaky | Existing skipped | Exit / log |
+| --- | --- | --- | --- | --- | --- |
+| `npm run check` | 1,345 tests / 126 files | 0 | — | 0 | 0 / `final-check.log` |
+| `npm run format:check` | All matched files | 0 | — | 0 | 0 / `final-format.log` |
+| New focus regression, all five projects | 5 | 0 | 0 | 0 | 0 / `regression-after.log` |
+| Unchanged multisample audit / Chromium | 5 | 0 | 0 | 0 | 0 / `picker-matrix.log` |
+| Unchanged multisample audit / Firefox | 4 | 0 | 0 | 1 | Same run; existing audio-clock applicability skip |
+| Unchanged multisample audit / WebKit | 5 | 0 | 0 | 0 | Same run |
+| Unchanged multisample audit / Mobile Chrome | 5 | 0 | 0 | 0 | Same run |
+| Unchanged multisample audit / Mobile Safari | 5 | 0 | 0 | 0 | Same run |
+| Workflow functional list / WebKit | 85 | 0 | 0 | 0 | 0 / `functional-webkit.log` |
+| Workflow functional list / Mobile Safari | 78 | 0 | 0 | 7 | 0 / `functional-mobile-safari.log` |
+| **Full production Chromium** | **275** | **0** | **0** | **6** | **0** / `chromium.log` |
+| Visual suite, `CI=1` | 0 | **12** | 0 | 0 | 1 / `visual.log` |
+
+Commands: `npx playwright test tests/e2e/multisample-table-audit.spec.ts` with the default five-project configuration; `npx playwright test --project=chromium` for the full suite. The 22 literal functional spec paths were extracted without changing them from `.github/workflows/quality.yml` and saved in `logs/n1-focus/functional-specs.json`; each list was run with `--project=webkit` or `--project='Mobile Safari'`. Visual command: `CI=1 npm run test:visual -- --reporter=list,json`; its configuration keeps retries zero and snapshot updates disabled.
+
+Mobile Safari's seven existing skips are the desktop/unified-launch design-contract cases and the 1440/1024 desktop drum geometry cases. Full Chromium's six existing skips are the dedicated fake-audio/MIDI auto-sampling, guided-capture and stem-recording cases. No skip was added.
+
+**Evidence destination verified:** the full Chromium subprocess explicitly removes `OPSTUDIO_EVIDENCE_DIR` (`logs/n1-focus/chromium-command.json`). It writes **465 files** under **`test-results/evidence/`**, including `editor-field-dark-1024.png`, `gallery/` and `remaining-gallery/chromium/`. The complete file inventory is `logs/n1-focus/evidence-files.json`. These files remain at their default destination after the visual run, and `test-results/` is ignored. Browser JSON reports record zero flaky results.
+
+### Visual failures only
+
+All are `tests/visual/studio-visual.spec.ts`, Chromium:
+
+- studio-visual.spec.ts › desktop light › launch
+- studio-visual.spec.ts › desktop light › empty drum workbench
+- studio-visual.spec.ts › desktop light › drum workbench with the Studio Seed kit
+- studio-visual.spec.ts › narrow light › launch
+- studio-visual.spec.ts › narrow light › empty drum workbench
+- studio-visual.spec.ts › narrow light › drum workbench with the Studio Seed kit
+- studio-visual.spec.ts › desktop dark › launch
+- studio-visual.spec.ts › desktop dark › empty drum workbench
+- studio-visual.spec.ts › desktop dark › drum workbench with the Studio Seed kit
+- studio-visual.spec.ts › narrow dark › launch
+- studio-visual.spec.ts › narrow dark › empty drum workbench
+- studio-visual.spec.ts › narrow dark › drum workbench with the Studio Seed kit
+
+Snapshots were not updated. No visual failure was repaired or reclassified in this task.
+
+### Implementation handoff
+
+The fix and regression are committed; lead cold review and Linux CI verification remain required before N1 acceptance. No sub-delegation, other-model CLI, push, STATUS edit, workflow edit, snapshot edit, vault write or harness-log write outside this task's allowlist occurred. The probe branch was only read with the explicitly permitted `git show`; it was not checked out or modified. Five previously clean tracked `output/playwright/` screenshots regenerated by the full Chromium suite were restored; the pre-existing untracked `output/playwright/opxy-light-20260930/` remains untouched. Nothing under `output/` is committed.
