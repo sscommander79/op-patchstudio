@@ -586,7 +586,7 @@ export function VirtualMidiKeyboard({
       return {
         role: 'button',
         tabIndex: focusedNote === midiNote ? 0 : -1,
-        'aria-label': `MIDI note ${midiNote}, ${isAssigned ? 'loaded' : 'empty'}`,
+        'aria-label': `MIDI note ${midiNote}, ${isAssigned ? 'loaded' : 'empty'}${conflictNotes.includes(midiNote) ? '; Root-note conflict' : ''}`,
         onFocus: () => setFocusedNote(midiNote),
         onBlur: releaseFocused,
         onKeyDown: (event: React.KeyboardEvent) => {
@@ -669,6 +669,7 @@ export function VirtualMidiKeyboard({
     },
     [
       assignedNotes,
+      conflictNotes,
       focusedNote,
       isActive,
       isDragging,

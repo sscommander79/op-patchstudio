@@ -256,7 +256,10 @@ test('legacy duplicate session loads flagged and blocks export until a zone is e
     page.getByRole('img', { name: 'Root-note conflict at MIDI 60', exact: true }),
   ).toBeVisible();
   const validKey = page.getByRole('button', { name: 'MIDI note 72, loaded', exact: true });
-  const conflictKey = page.getByRole('button', { name: 'MIDI note 60, loaded', exact: true });
+  const conflictKey = page.getByRole('button', {
+    name: 'MIDI note 60, loaded; Root-note conflict',
+    exact: true,
+  });
   await validKey.focus();
   await page.keyboard.down('Enter');
   await expect
