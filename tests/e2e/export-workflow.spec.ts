@@ -493,11 +493,19 @@ for (const processing of ['normalise Infinity', 'resample NaN'] as const) {
       const original = BaseAudioContext.prototype.decodeAudioData;
       BaseAudioContext.prototype.decodeAudioData = async function (bytes: ArrayBuffer) {
         const decoded = await original.call(this, bytes);
-        if (decoded.length === 4410) {
-          const samples = decoded.getChannelData(0);
+        if (Math.abs(decoded.duration - 0.1) < 0.0001) {
+          // Fix the decoder boundary at the file's declared rate, independently
+          // of the host device rate; native import-rate behavior is N5(c).
+          const controlled = new AudioBuffer({
+            numberOfChannels: 1,
+            length: 4410,
+            sampleRate: 44100,
+          });
+          const samples = controlled.getChannelData(0);
           for (let i = 0; i < samples.length; i++)
             samples[i] = mode === 'normalise Infinity' ? (i < 2205 ? 2 : 1) : 0.5;
           samples[64] = mode === 'normalise Infinity' ? Infinity : NaN;
+          return controlled;
         }
         return decoded;
       };
