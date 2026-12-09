@@ -1,5 +1,6 @@
 import { isFloatSource, type SourceEncoding } from './floatSource';
 import { AUDIO_CONSTANTS } from './constants';
+import { sampleRatesEqual } from './sampleRate';
 
 export interface SampleReference {
   sample: string;
@@ -70,7 +71,7 @@ export function planAudioConversion(options: {
   } = options;
   const resampled =
     options.resampled ||
-    Boolean(originalSampleRate && originalSampleRate !== sourceBuffer.sampleRate);
+    Boolean(originalSampleRate && !sampleRatesEqual(originalSampleRate, sourceBuffer.sampleRate));
   if (resampled && !targetSampleRate)
     throw new Error(
       'Resampled import requires an explicit sample rate for export. Re-import the source to restore native-rate audio.',

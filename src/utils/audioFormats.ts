@@ -187,7 +187,7 @@ async function parseAifMetadata(
       throw new Error('AIFF channel dimensions are invalid');
     if (!Number.isInteger(numSampleFrames) || numSampleFrames < 1)
       throw new Error('AIFF frame dimensions are invalid');
-    if (!Number.isFinite(rawSampleRate) || rawSampleRate < 8_000 || rawSampleRate > 768_000)
+    if (!Number.isFinite(rawSampleRate) || rawSampleRate <= 0)
       throw new Error('AIFF sample rate is invalid');
     if (!Number.isInteger(bitDepth) || bitDepth < 1 || bitDepth > 64)
       throw new Error('AIFF bit depth is invalid');
