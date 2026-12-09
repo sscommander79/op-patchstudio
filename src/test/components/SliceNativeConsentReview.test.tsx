@@ -58,7 +58,7 @@ it.each(['Cancel', 'Import resampled'])(
     const consent = await screen.findByRole('dialog', { name: 'Native sample rate unavailable' });
     expect(deviceDecode).not.toHaveBeenCalled();
     expect(applied).toEqual([]);
-    fireEvent.click(within(consent).getByRole('button', { name: decision, exact: true }));
+    fireEvent.click(within(consent).getByRole('button', { name: decision }));
     await settle();
     if (decision === 'Cancel') {
       expect(deviceDecode).not.toHaveBeenCalled();

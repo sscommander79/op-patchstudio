@@ -101,7 +101,7 @@ it.each([
       await flush();
       expect(screen.getByTestId('samples').textContent).toBe('[]');
     }
-    fireEvent.click(screen.getByRole('button', { name: decision, exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: decision }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await flush();
     if (decision === 'Cancel') {
