@@ -1,0 +1,135 @@
+import { describe, expect, it, vi } from 'vitest';
+import { appReducer } from '../../context/AppContext';
+import { serializeProject, deserializeProject } from '../../utils/projectSerialization';
+import { deserializeLibraryPreset } from '../../utils/libraryUtils';
+import { exportProjectArchive, importProjectArchive } from '../../utils/projectArchive';
+import { encodeStoredAudio } from '../../utils/storedAudio';
+import { buildDeviceExportPreflight } from '../../utils/deviceExportPreflight';
+import * as policy from '../../utils/multisampleZones';
+import { duplicateZone, legacyDuplicateState } from '../fixtures/n5aLegacyDuplicates';
+import type { LibraryPreset } from '../../utils/libraryUtils';
+
+function legacyLibrary(): LibraryPreset {
+  const state = legacyDuplicateState();
+  return {
+    id: 'legacy-library',
+    name: 'Legacy',
+    type: 'multisample',
+    createdAt: 1,
+    updatedAt: 1,
+    isFavorite: false,
+    data: {
+      multisampleSettings: state.multisampleSettings,
+      drumSamples: [],
+      multisampleFiles: state.multisampleFiles.map(({ audioBuffer, ...zone }) => ({
+        ...zone,
+        audioBlob: encodeStoredAudio(audioBuffer!),
+      })),
+    },
+  };
+}
+function expectConflict(project: Awaited<ReturnType<typeof deserializeProject>>) {
+  expect(project.multisampleFiles.map((zone) => zone.rootNote)).toEqual([60, 60]);
+  expect(policy.validateMultisampleZones(project.multisampleFiles).valid).toBe(false);
+  const state = appReducer(legacyDuplicateState(), { type: 'RESTORE_SESSION', payload: project });
+  expect(buildDeviceExportPreflight(state, 'multisample').errors.join(' ')).toMatch(
+    /Root-note conflict.*legacy-a.wav.*legacy-b.wav/,
+  );
+  return state;
+}
+describe('non-destructive legacy duplicate persistence', () => {
+  it('validates session load and save/reload without rewriting the stored session or sample bytes', async () => {
+    const stored = serializeProject(legacyDuplicateState());
+    stored.session.version = 1;
+    const before = JSON.stringify(stored.session);
+    const blobs = await Promise.all(
+      stored.samples.map(async (sample) =>
+        Array.from(new Uint8Array(await sample.data.arrayBuffer())),
+      ),
+    );
+    const spy = vi.spyOn(policy, 'validateMultisampleZones');
+    const project = await deserializeProject(
+      stored.session,
+      async (id) => stored.samples.find((sample) => sample.id === id) ?? null,
+    );
+    expect(spy).toHaveBeenCalledWith(project.multisampleFiles);
+    spy.mockRestore();
+    const state = expectConflict(project);
+    expect(JSON.stringify(stored.session)).toBe(before);
+    expect(
+      await Promise.all(
+        stored.samples.map(async (sample) =>
+          Array.from(new Uint8Array(await sample.data.arrayBuffer())),
+        ),
+      ),
+    ).toEqual(blobs);
+    const saved = serializeProject(state);
+    expectConflict(
+      await deserializeProject(
+        saved.session,
+        async (id) => saved.samples.find((sample) => sample.id === id) ?? null,
+      ),
+    );
+  });
+  it('validates library load without changing its bytes and preserves both zones on save/reload', async () => {
+    const preset = legacyLibrary();
+    const before = JSON.stringify(preset);
+    const bytes = await Promise.all(
+      preset.data.multisampleFiles.map(async (zone) =>
+        Array.from(new Uint8Array(await zone.audioBlob.arrayBuffer())),
+      ),
+    );
+    const spy = vi.spyOn(policy, 'validateMultisampleZones');
+    const project = await deserializeLibraryPreset(preset);
+    expect(spy).toHaveBeenCalledWith(project.multisampleFiles);
+    spy.mockRestore();
+    const state = expectConflict(project);
+    expect(JSON.stringify(preset)).toBe(before);
+    expect(
+      await Promise.all(
+        preset.data.multisampleFiles.map(async (zone) =>
+          Array.from(new Uint8Array(await zone.audioBlob.arrayBuffer())),
+        ),
+      ),
+    ).toEqual(bytes);
+    const saved: LibraryPreset = {
+      ...preset,
+      data: {
+        ...preset.data,
+        multisampleFiles: state.multisampleFiles.map(({ audioBuffer, ...zone }) => ({
+          ...zone,
+          audioBlob: encodeStoredAudio(audioBuffer!),
+        })),
+      },
+    };
+    expectConflict(await deserializeLibraryPreset(saved));
+  });
+  it('imports a legacy duplicate archive, retains its exact bytes and preserves conflicts on save/reload', async () => {
+    const archive = await exportProjectArchive(legacyDuplicateState());
+    const before = new Uint8Array(await archive.arrayBuffer());
+    const project = await importProjectArchive(archive);
+    const state = expectConflict(project);
+    expect(new Uint8Array(await archive.arrayBuffer())).toEqual(before);
+    expectConflict(await importProjectArchive(await exportProjectArchive(state)));
+  });
+  it('preserves an excluded zone and its audio through session and archive save/reload', async () => {
+    const state = {
+      ...legacyDuplicateState(),
+      multisampleFiles: [
+        duplicateZone('included.wav'),
+        { ...duplicateZone('excluded.wav'), included: false },
+      ],
+    };
+    const stored = serializeProject(state);
+    const project = await deserializeProject(
+      stored.session,
+      async (id) => stored.samples.find((sample) => sample.id === id) ?? null,
+    );
+    expect(project.multisampleFiles).toHaveLength(2);
+    expect(project.multisampleFiles[1].included).toBe(false);
+    expect(policy.validateMultisampleZones(project.multisampleFiles).valid).toBe(true);
+    const archived = await importProjectArchive(await exportProjectArchive(state));
+    expect(archived.multisampleFiles[1].included).toBe(false);
+    expect(archived.multisampleFiles[1].audioBuffer!.length).toBe(8);
+  });
+});
