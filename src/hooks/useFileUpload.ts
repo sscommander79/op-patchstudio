@@ -68,14 +68,18 @@ export function useFileUpload() {
         dispatch({ type: 'SET_LOADING', payload: true });
         dispatch({ type: 'SET_ERROR', payload: null });
 
-        const metadata = await readWithConsent(file);
-        if (!metadata) return;
-        await rootChoice.requestLoad({
-          file,
-          audioBuffer: metadata.audioBuffer,
-          metadata,
-          rootNoteOverride,
-        });
+        await rootChoice.requestLoad(
+          readWithConsent(file).then((metadata) =>
+            metadata
+              ? {
+                  file,
+                  audioBuffer: metadata.audioBuffer,
+                  metadata,
+                  rootNoteOverride,
+                }
+              : null,
+          ),
+        );
       } catch (error) {
         console.error('Error loading multisample file:', error);
         dispatch({

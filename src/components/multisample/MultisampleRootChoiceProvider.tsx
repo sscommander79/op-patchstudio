@@ -45,7 +45,7 @@ export function MultisampleRootChoiceProvider({ children }: { children: ReactNod
       ]);
   }, []);
   const requestLoad = useCallback(
-    (payload: MultisampleLoad | Promise<MultisampleLoad>) =>
+    (payload: MultisampleLoad | null | Promise<MultisampleLoad | null>) =>
       new Promise<void>((complete) => {
         const intent: Intent = {
           ready: false,
@@ -56,6 +56,10 @@ export function MultisampleRootChoiceProvider({ children }: { children: ReactNod
         // Reserve FIFO position before decoding; attach rejection handling immediately.
         void Promise.resolve(payload).then(
           (load) => {
+            if (!load) {
+              finish(intent);
+              return;
+            }
             intent.load = load;
             intent.ready = true;
             setQueue((queue) => [...queue]);

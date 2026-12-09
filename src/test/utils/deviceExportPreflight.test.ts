@@ -143,7 +143,7 @@ describe('device export preflight', () => {
     );
   });
 
-  it('matches preserve-rate conversion fallback and keep-channel writer semantics', () => {
+  it('matches explicit conversion of a legacy mismatch and keep-channel writer semantics', () => {
     const converted = loaded('stereo-source', 48_000, 0);
     converted.audioBuffer = new AudioBuffer({
       numberOfChannels: 2,
@@ -157,7 +157,7 @@ describe('device export preflight', () => {
       drumSettings: {
         ...initialState.drumSettings,
         presetName: 'Fallback',
-        sampleRate: 0,
+        sampleRate: 44100,
         bitDepth: 16,
         channels: 1,
       },
@@ -175,7 +175,7 @@ describe('device export preflight', () => {
     const keep = buildDeviceExportPreflight(
       {
         ...drumState,
-        drumSettings: { ...drumState.drumSettings, channels: 2 },
+        drumSettings: { ...drumState.drumSettings, sampleRate: 48000, channels: 2 },
         drumSamples: [mono, ...initialState.drumSamples.slice(1)],
       },
       'drum',
@@ -184,7 +184,7 @@ describe('device export preflight', () => {
     expect(keep.estimatedBytes).toBe(44 + 48_000 * 2);
   });
 
-  it('matches the actual preserve-rate mono export bytes used by preflight', async () => {
+  it('matches explicit legacy-mismatch mono export bytes used by preflight', async () => {
     const converted = loaded('stereo-source', 48_000, 0);
     converted.audioBuffer = new AudioBuffer({
       numberOfChannels: 2,
@@ -198,7 +198,7 @@ describe('device export preflight', () => {
       drumSettings: {
         ...initialState.drumSettings,
         presetName: 'Fallback',
-        sampleRate: 0,
+        sampleRate: 44100,
         bitDepth: 16,
         channels: 1,
       },
@@ -218,7 +218,7 @@ describe('device export preflight', () => {
         }) as unknown as OfflineAudioContext,
     );
     const zip = await JSZip.loadAsync(
-      await generateDrumPatch(state, 'Fallback', undefined, 16, 'mono', 'wav'),
+      await generateDrumPatch(state, 'Fallback', 44100, 16, 'mono', 'wav'),
     );
     const patch = JSON.parse(await zip.file('patch.json')!.async('string')) as {
       regions: Array<{ sample: string }>;

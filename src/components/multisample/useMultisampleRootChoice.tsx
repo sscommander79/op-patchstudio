@@ -10,7 +10,7 @@ export function useMultisampleRootChoice() {
       request: () => {
         throw new Error('MultisampleRootChoiceProvider is required for assignments');
       },
-      requestLoad: async (payload: MultisampleLoad | Promise<MultisampleLoad>) => {
+      requestLoad: async (payload: MultisampleLoad | null | Promise<MultisampleLoad | null>) => {
         await payload;
         throw new Error('MultisampleRootChoiceProvider is required for uploads');
       },
