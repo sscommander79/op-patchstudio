@@ -37,6 +37,7 @@ export function LibraryPage() {
   const [deleteCollectionOpen, setDeleteCollectionOpen] = useState(false);
   const [exportStatus, setExportStatus] = useState('');
   const [exportError, setExportError] = useState('');
+  const [exportWarnings, setExportWarnings] = useState<string[]>([]);
   const [exportBusy, setExportBusy] = useState(false);
   const exportController = useRef<AbortController | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -669,6 +670,7 @@ export function LibraryPage() {
     exportController.current = controller;
     setExportBusy(true);
     setExportError('');
+    setExportWarnings([]);
     setExportStatus('Preparing saved presets…');
     try {
       const collection =
@@ -691,6 +693,11 @@ export function LibraryPage() {
       }
       const archive = await buildLibraryBatchArchive(snapshot, {
         signal: controller.signal,
+        onWarnings: (name, warnings) =>
+          setExportWarnings((current) => [
+            ...current,
+            ...warnings.map((warning) => `${name}: ${warning}`),
+          ]),
         onProgress: ({ completed, total, name }) =>
           setExportStatus(`Exporting ${completed} of ${total}: ${name}`),
       });
@@ -903,6 +910,19 @@ export function LibraryPage() {
               <p role="alert" className="studio-message studio-message-error">
                 {exportError}
               </p>
+            )}
+            {exportWarnings.length > 0 && (
+              <div
+                aria-label="Library export preflight"
+                className="studio-message studio-message-warning"
+              >
+                <strong>Review</strong>
+                <ul>
+                  {exportWarnings.map((warning, index) => (
+                    <li key={`${index}-${warning}`}>{warning}</li>
+                  ))}
+                </ul>
+              </div>
             )}
             {exportStatus && (
               <div className="studio-library-export-progress">

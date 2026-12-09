@@ -15,6 +15,7 @@ export interface BatchExportProgress {
 export interface BatchExportOptions {
   signal?: AbortSignal;
   onProgress?: (progress: BatchExportProgress) => void;
+  onWarnings?: (name: string, warnings: string[]) => void;
   // The production path always uses the device exporter; injection makes archive failure testable.
   renderPreset?: (preset: LibraryPreset) => Promise<Blob>;
 }
@@ -39,7 +40,10 @@ export function libraryPresetFolderNames(
   );
 }
 
-export async function renderSavedPreset(preset: LibraryPreset): Promise<Blob> {
+export async function renderSavedPreset(
+  preset: LibraryPreset,
+  onWarnings?: BatchExportOptions['onWarnings'],
+): Promise<Blob> {
   const project = await deserializeLibraryPreset(preset);
   const drumSamples: AppState['drumSamples'] = [...initialState.drumSamples];
   for (const sample of project.drumSamples) {
@@ -60,6 +64,7 @@ export async function renderSavedPreset(preset: LibraryPreset): Promise<Blob> {
   };
   const instrument = preset.type;
   const preflight = buildDeviceExportPreflight(state, instrument);
+  onWarnings?.(preset.name, preflight.warnings);
   if (preflight.errors.length) throw new Error(`${preset.name}: ${preflight.errors.join(' ')}`);
   if (instrument === 'drum') {
     const exportState = {
@@ -109,7 +114,9 @@ export async function buildLibraryBatchArchive(
     checked(options.signal);
     const preset = presets[index];
     options.onProgress?.({ completed: index, total: presets.length, name: preset.name });
-    const rendered = await (options.renderPreset ?? renderSavedPreset)(preset);
+    const rendered = await (options.renderPreset
+      ? options.renderPreset(preset)
+      : renderSavedPreset(preset, options.onWarnings));
     checked(options.signal);
     const inner = await JSZip.loadAsync(rendered);
     const entries = Object.values(inner.files).filter((entry) => !entry.dir);

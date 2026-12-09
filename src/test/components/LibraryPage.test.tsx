@@ -1085,4 +1085,30 @@ describe('LibraryPage', () => {
     expect(mockDownloadBlob).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Export selected' })).toBeEnabled();
   });
+  it('keeps batch float preflight warnings visible before and after every download', async () => {
+    const warning =
+      'float.wav: float audio will be converted to 24-bit PCM. Source samples before export processing: 0 sanitised, 1 clipped.';
+    const resolvers: Array<(value: Blob) => void> = [];
+    const build = vi
+      .spyOn(batchExports, 'buildLibraryBatchArchive')
+      .mockImplementation(async (_presets, options) => {
+        options?.onWarnings?.('Drum Kit 1', [warning]);
+        return new Promise((resolve) => resolvers.push(resolve));
+      });
+    render(<LibraryPage />);
+    await screen.findByText('Drum Kit 1');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Drum Kit 1' }));
+    for (let attempt = 0; attempt < 2; attempt++) {
+      fireEvent.click(screen.getByRole('button', { name: 'Export selected' }));
+      await waitFor(() => expect(build).toHaveBeenCalledTimes(attempt + 1));
+      const preflight = screen.getByLabelText('Library export preflight');
+      expect(preflight).toBeVisible();
+      expect(preflight).toHaveTextContent(warning);
+      expect(within(preflight).getAllByRole('listitem')).toHaveLength(1);
+      await act(async () => resolvers[attempt](new Blob(['archive'])));
+      await waitFor(() => expect(mockDownloadBlob).toHaveBeenCalledTimes(attempt + 1));
+      expect(preflight).toBeVisible();
+      expect(preflight).toHaveTextContent(warning);
+    }
+  });
 });
