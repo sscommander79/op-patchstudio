@@ -113,7 +113,7 @@ This component preserves click selection, computer-key playback, MIDI playback, 
 4. Drum labels, indices, computer-key associations, MIDI map, selection, audition, ARIA labels, and mobile banks remain unchanged.
 5. A loaded or selected color state always has explicit text and survives keyboard focus.
 6. No UI screen uses Teenage Engineering trademarks, logo, distinctive visual asset, exact key construction, or an affiliation claim.
-7. Recording shows only actual state. The Devices workspace was removed in landing N3.
+7. No generic MIDI mapping is displayed as tested before user acceptance.
 8. Desktop and narrow screenshots show no clipping, unintended dead in-app space, broken borders, or unintentional overflow.
 9. Existing unit, component, and end-to-end behavior tests remain green, with targeted visual/component coverage added for changed presentation.
 

@@ -145,7 +145,7 @@ Exported-symbol inventory: `DevicesWorkspaceProps`, `DevicesWorkspace`, `Devices
 | `docs/superpowers/specs/2026-09-22-studio-system-visual-design.md:62` | Remove workspace entry/pointer; retain surviving design/history | `4. **External gear** may be promoted as a visual entry only to the existing Devices workspace. It must not introduce generic CC-mapping behavior or represent it as tested.` |
 | `docs/superpowers/specs/2026-09-22-studio-system-visual-design.md:77` | Remove workspace entry/pointer; retain surviving design/history | `### Devices and recording` |
 | `docs/superpowers/specs/2026-09-22-studio-system-visual-design.md:79` | Remove workspace entry/pointer; retain surviving design/history | `The existing Devices and recording surfaces may receive Studio System styling but no new MIDI message, mapping, setup persistence, profile, route lease, hardware test, or recording behavior. A black signal display is allowed only for real observed connection/recording state. Before the user completes a separate MIDI mapping test, no component may present a generic device mapping as verified.` |
-| `docs/superpowers/specs/2026-09-22-studio-system-visual-design.md:117` | Remove workspace entry/pointer; retain surviving design/history | `7. Devices shows only actual state; no generic MIDI mapping is displayed as tested before user acceptance.` |
+| `docs/superpowers/specs/2026-09-22-studio-system-visual-design.md:117` | Retain the product rule: "No generic MIDI mapping is displayed as tested before user acceptance." Remove the obsolete workspace subject; add no criterion | `7. Devices shows only actual state; no generic MIDI mapping is displayed as tested before user acceptance.` |
 | `playwright.recording-device.config.ts:11` | Inspect; preserve unrelated MIDI/audio/device behavior | `globalSetup:'./tests/e2e/recordingFakeDeviceSetup.ts',` |
 | `playwright.stem-recording.config.ts:5` | Inspect; preserve unrelated MIDI/audio/device behavior | `testDir:'./tests/e2e',testMatch:['stem-recording-device.spec.ts'],globalSetup:'./tests/e2e/recordingFakeDeviceSetup.ts',workers:1,retries:0,reporter:'list',` |
 | `src/audio/recording/captureSession.ts:43` | Inspect; preserve unrelated MIDI/audio/device behavior | `mediaDevices: MediaDevices;` |
@@ -745,9 +745,9 @@ Exported-symbol inventory: `DevicesWorkspaceProps`, `DevicesWorkspace`, `Devices
 - `vite.config.ts:45-60`: precache uses generated glob patterns, no hard-coded Devices chunk list; fresh build must omit the removed bundle. `vite.config.ts:61-72`: PWA manifest start_url `/`, scope `/`, no Devices shortcut/route. Scripts and root configs have no removed-module consumer.
 - `.github/workflows/quality.yml`: the 22 functional spec paths do not include the deleted devices-workspace spec. Leave workflow unchanged.
 
-## Mixed planning records (retained)
+## Mixed planning records (retained with dated removal notes)
 
-All three contain substantial surviving Studio, slicing, recording, library, CI or human-validation context; none is solely NINA/OP-XY handoff. Keep unchanged as required, including historical references:
+All three contain substantial surviving Studio, slicing, recording, library, CI or human-validation context; none is solely NINA/OP-XY handoff. Retain the surviving history with dated removal notes beside removed-workspace instructions and backlog items (round-2 annotations supersede the original unchanged disposition):
 
 - `.planning/HANDOFF.json` — Studio restoration, HV007 slicing, recording and CI records, plus old Devices and resume-file pointers.
 - `.planning/NEW-CHAT-HANDOFF-2026-10-02.md` — project-wide follow-through and retained workflows.
@@ -876,9 +876,9 @@ File totals: `src/test/midi/ninaProfile.test.ts`: 7; `src/test/midi/ccProfile.te
 
 Devices-only embedded test: `tests/e2e/final-coverage-gaps.spec.ts:302-349` tested CC-slot editing, enabled counts, collapse persistence and byte-silent setup, all implemented by the removed workspace. All other tests in that file remain.
 
-## Edited tests: final old/new side by side
+## Edited tests: round-1 old/new side by side (superseded)
 
-Every changed block below compares `9845ef2` with final source, including setup, names and all removed assertions. `∅` means no replacement. Only removed Devices/gear subjects are deleted. Transfer replaces Devices for reload/history and appearance-keyboard preconditions; Overview replaces Devices in the transfer round trip, keeping its exact name/value checks. Secondary-shortcut position follows the surviving row, while its strict height bound remains 96px. General MIDI-input file-entry/settings specs are unchanged. Reviewer approval under Test integrity remains lead-owned.
+**Historical round-1 inventory, superseded by the cold-review repair old/new table and the round-2 table below.** Every changed block below compares `9845ef2` with the round-1 source, including setup, names and all removed assertions. `∅` means no replacement. Only removed Devices/gear subjects are deleted. Transfer replaces Devices for reload/history and appearance-keyboard preconditions; Overview replaces Devices in the transfer round trip, keeping its exact name/value checks. Secondary-shortcut position follows the surviving row, while its strict height bound remains 96px. General MIDI-input file-entry/settings specs are unchanged. Reviewer approval under Test integrity remains lead-owned.
 
 ### `src/test/components/AutoSamplingPanel.test.tsx`
 
@@ -1091,7 +1091,7 @@ This closeout report is committed separately after these implementation/test com
 
 ## Cold-review repair — 2026-12-08
 
-Assigned repair base: `e98e4c4`. Lead correction accepted: the original audit excluded verification history incorrectly. The supplementary audit below covers **all docs/**, every root `*.md`, `.planning/` (including dotfiles), src/, tests/, scripts/, .github/, CSS and root configs. Git tracked and unignored text files were enumerated; binaries are not consumers. No verification file was edited. Lead owns STATUS, cold review, integration and acceptance. The vault has no OP-PatchStudio project page; creating a page is outside this assigned file scope, so navigation updates remain lead-owned.
+Assigned repair base: `e98e4c4`. Lead correction accepted: the original audit excluded verification history incorrectly. The supplementary audit below covers **all docs/**, every root `*.md`, `.planning/` (including dotfiles), src/, tests/, scripts/, .github/, CSS and root configs. Git tracked and unignored text files were enumerated; binaries are not consumers. Verification files are unchanged except the two deleted NINA docs, which N3 removes as NINA docs. Lead owns STATUS, cold review, integration and acceptance. The vault has no OP-PatchStudio project page; creating a page is outside this assigned file scope, so navigation updates remain lead-owned.
 
 ### Per-finding dispositions
 
@@ -1340,6 +1340,133 @@ Final product/test commit: `e8e10acf41b656b5a33056cb5f2f5b9ead40dc70`. Docs/audi
 
 Commands and exact environment/argv: `/tmp/n3-review-gates/results.json`. Browser output: `chromium.log/json`, `functional.log/json`, `visual.log/json` in the same directory; per-project counts: `totals.json`. The 22 functional spec paths were extracted verbatim from `.github/workflows/quality.yml` and recorded in `functional-specs.json`. Production Chromium and functional runs use `PLAYWRIGHT_PRODUCTION=1`, `--workers=1`, and list/JSON reporters; the functional command names all four required projects. Visual uses `CI=1` and the existing visual config (`updateSnapshots: none`, retries 0). **Zero retry attempts** occurred across all three JSON reports; every test result is its initial attempt. No snapshot was updated.
 
-Final boundaries: source/test/docs changes are limited to the assigned files. No push, STATUS/workflow/snapshot/verification edit, other-model CLI, hardware operation or new delegate occurred. The five test-regenerated tracked output/playwright images were restored to their original HEAD bytes; the pre-existing untracked `output/playwright/opxy-light-20260930/` directory remains. routeLease.ts, browserSession.ts and their tests are unchanged. All requested findings are fixed; owner-list retained items are recorded above. Lead owns cold SPEC/STANDARDS re-review of these commits, assertion-change approval and integration. This implementation delivery does not claim final N3/harness acceptance.
+Final boundaries: source/test/docs changes are limited to the assigned files. No push, STATUS/workflow/snapshot edit, other-model CLI, hardware operation or new delegate occurred. Verification files are unchanged except the two deleted NINA docs, which N3 removes as NINA docs. The five test-regenerated tracked output/playwright images were restored to their original HEAD bytes; the pre-existing untracked `output/playwright/opxy-light-20260930/` directory remains. routeLease.ts, browserSession.ts and their tests are unchanged. All requested findings are fixed; owner-list retained items are recorded above. Lead owns cold SPEC/STANDARDS re-review of these commits, assertion-change approval and integration. This implementation delivery does not claim final N3/harness acceptance.
 
 Repair commits: `e8e10acf41b656b5a33056cb5f2f5b9ead40dc70` (route/test fixes), `f5f3bbe` (expanded audit, resume annotations and historical-plan restoration). Gate closeout is a separate report-only commit.
+
+
+## Round-2 cold-review repairs — 2026-12-08
+
+Assigned base `e6ad3a3dd0f8fb604ba1f0f58f714549a03eb082`. This section supersedes earlier final-state assertions and tables where they differ. The lead owns STATUS, cold re-review, assertion approval and integration. No new delegate or other-model CLI is used by this implementation worker. Vault Home/Agent guide were read; there is no OP-PatchStudio project page, and vault creation remains outside this assigned scope.
+
+### Per-finding dispositions
+
+| Axis / finding | Disposition |
+| --- | --- |
+| SPEC SF-A | Fixed: whole-repo tracked and untracked filename sweeps and every hit are recorded below; `.superpowers/` does not exist. |
+| SPEC SF-B | Fixed: case-insensitive NINA and all 28 removed exports audited across planning, root Markdown, all docs including verification, src, tests, scripts and configs. Every hit is classified below; active routing examples remain. Removed-workspace handoff/backlog items now carry dated removal notes. |
+| SPEC SF-C | Fixed: acceptance item 7 restores exactly "No generic MIDI mapping is displayed as tested before user acceptance." Its original audit row now records preservation of that rule. |
+| SPEC SF-D | Lead disposition applied: `docs/verification/nina-devices-hardware-acceptance.md` and `docs/verification/nina-devices-release-evidence.md` remain deleted as NINA docs. Verification files are unchanged except the two deleted NINA docs, which N3 removes as NINA docs. All other verification history is N4-owned. |
+| SPEC N-1 | Fixed: `.planning/NEW-CHAT-HANDOFF-2026-10-02.md` saved-setup deletion backlog item has an adjacent dated removal note. |
+| SPEC N-2 | Fixed: Mixed planning records now says retained with dated removal notes; the unchanged disposition is explicitly superseded. |
+| STANDARDS SF-1 | Fixed: shellJourney now proves the Overview h1 is visible immediately after its Overview click, before returning to Transfer. |
+| STANDARDS SF-2 | Fixed after verifying premise: OP-XY brand has `--opxy-chassis: linear-gradient(180deg, #1d1d1d 0%, #0b0b0b 55%, #050505 100%)` in both light/dark. Live Chromium computed both as `linear-gradient(rgb(29, 29, 29) 0%, rgb(11, 11, 11) 55%, rgb(5, 5, 5) 100%)`, with transparent backgroundColor beneath it. Restored image-first extraction, white fallback, theme-control light/dark loop, and <0.15 bound; added alpha=1 for every stop. No CSS change or invented bound. |
+| STANDARDS N-1 | Fixed: normalizer returns boolean, preserves `window.history.state`, and updates initial routeRef only on actual rewrite. routeRef is already initialized to the current hash; supported-route mount needs no unconditional assignment. History-event synchronization still updates routeRef after its modal guard, since updating it while normalizing would suppress the actual view transition. |
+| STANDARDS N-2 | Fixed: round-1 test inventory explicitly marked superseded; previous cold-review table remains historical; authoritative round-2 old/new table follows. |
+| STANDARDS N-3 | Fixed: real-browser legacy test pushes stale Devices then Library without events from Transfer, goes Back, and asserts Overview h1 plus normalized Overview URL with assertion auto-waiting only. |
+| STANDARDS N-4 | Already covered: unchanged `browserSession.test.ts`, test "publishes selected-route lease ownership reactively and cancels queued work on takeover", asserts selectedOutputOwner is stem-capture immediately after acquire (:501–502), undefined after release (:513–514), and queued/active work rejection without any native send. No UI or browserSession.ts change needed. |
+| STANDARDS N-5 | Fixed: test comment and launch contract state a standalone requirement: secondary shortcuts stay under 96px tall at 1440px. Numeric bound stays <96. |
+
+### Round-2 test integrity: old versus new (base e6ad3a3 → final source)
+
+These are additions or strengthened replacements. No test removed/skipped, no snapshot edited, and no wait, timeout or retry added.
+
+| Location | Old assertion/setup | New assertion/setup |
+| --- | --- | --- |
+| exhaustive-surfaces shellJourney | Overview click, then immediately Transfer click | Same clicks; between them `expect(getByRole('heading', { level: 1, name: 'What are you working on?' })).toBeVisible()` proves the navigation occurred. Transfer choice/name assertions unchanged. |
+| studio-appearance defaults test / Theme independence test | Single default-theme brand check parsed backgroundColor RGB only, `<0.15`; could pass transparent black | Check moved to Theme independence test under OP-XY: select both light and dark using Theme; choose backgroundImage first then backgroundColor, fallback white; parse every rgb/rgba stop; assert alpha `toBe(1)` and same weighted luminance `toBeLessThan(0.15)` for each stop. All defaults/persistence/independence assertions retained. |
+| StudioShell legacy reload cases | replaceState(null); Overview heading, hash, history length, drum tab | replaceState({ restoredSetup: 'legacy' }); all four assertions retained plus `expect(history.state).toEqual(historyState)` in all three route variants. |
+| studio-design-contract legacy history | Direct legacy load, hashchange, Back to Transfer; heading/URL assertions | All steps/assertions retained; from Transfer push stale Devices then Library without events; goBack; assert exact Overview h1 visible and URL `/#\/studio\/overview$/`. |
+| studio-design-contract desktop shortcut height | `expect(libraryBox.height).toBeLessThan(96)` justified by deleted gear | Identical assertion and 1440px viewport; comment/contract state standalone secondary-shortcut compactness requirement. |
+| browserSession lease owner | selectedOutputOwner stem-capture after acquire and undefined after release | Identical, retained and freshly executed in the unit gate. |
+
+Focused Vitest: **2 files / 40 passed / 0 failed**, including unchanged session ownership test and all route variants with history-state preservation.
+
+
+### SF-A whole-repository filename sweep
+
+Executed `git ls-files | grep -iE 'nina|devices'` over the whole repo (no folder restriction). Exactly four tracked hits:
+
+| Tracked hit | Disposition |
+| --- | --- |
+| `src/components/common/MidiDeviceSelector.tsx` | Retain generic MIDI input selector used by drum/multisample, no Devices-workspace dependency |
+| `src/test/components/MidiDeviceSelector.test.tsx` | Retain generic MIDI-input selector coverage |
+| `src/test/context/legacyDevicesTab.test.ts` | Retain legacy cookie fallback and supported-cookie positive control |
+| `tests/e2e/recordingFakeDeviceSetup.ts` | Retain synthetic audio-device test setup |
+
+Executed `git ls-files --others --exclude-standard | grep -iE 'nina|devices'` with exactly two hits:
+
+| Untracked hit | Disposition |
+| --- | --- |
+| `output/playwright/opxy-light-20260930/devices-1440.png` | Retain pre-existing historical screenshot on disk; outside product, no text consumers; not staged/committed |
+| `output/playwright/opxy-light-20260930/devices-390.png` | Retain pre-existing historical screenshot on disk; outside product, no text consumers; not staged/committed |
+
+There are **no tracked output images named devices-*** in this checkout (`git ls-files output/` checked). `.superpowers/` does not exist. No filename hit was removed speculatively.
+
+### SF-B case-insensitive NINA and removed-export sweep
+
+Read each deleted production module at `9845ef2` using `git show 9845ef2:<path>`; extracted every top-level exported declaration (28 total, including those without "devices"):
+
+| Removed module | Exported symbols swept |
+| --- | --- |
+| `src/components/devices/DevicesWorkspace.tsx` | `DevicesWorkspaceProps`, `DevicesWorkspace` |
+| `src/components/devices/useDevicesWorkspace.ts` | `DevicesMidiSession`, `DevicesSetupStore`, `DevicesWorkspaceStatus`, `HardwareObservation`, `UseDevicesWorkspaceOptions`, `useDevicesWorkspace` |
+| `src/midi/ccProfile.ts` | `CUSTOM_CC_PROFILE_ID`, `CcProfileId`, `CcSlot`, `createCcSlots`, `slotsFromLegacyNina`, `validateCcSlots`, `buildCcMessage` |
+| `src/midi/deviceSetup.ts` | `DEVICE_SETUP_STORAGE_KEY`, `DeviceSetup`, `CustomDeviceSetup`, `StoredDeviceSetup`, `parseDeviceSetup`, `serializeDeviceSetup`, `DeviceSetupStore` |
+| `src/midi/ninaProfile.ts` | `NINA_PROFILE`, `NinaParameterId`, `NinaDesiredValues`, `NinaValuesValidation`, `validateNinaValues`, `buildNinaCc` |
+
+Scope: all tracked and unignored files under `.planning/` including hidden files, root `*.md` and all root configs, `docs/` including **all docs/verification**, `src/`, `tests/`, `scripts/`, `.github/`. Binary files were excluded from text matching. Case-insensitive `nina` and a case-insensitive word-boundary alternation of all 28 exported names were applied to every text file. Report self references are classified rather than recursively generating their own audit. Exact per-file matching line numbers are preserved in `/tmp/n3-round2-gates/consumer-audit.json`; the table compresses only consecutive line-number ranges.
+
+**Zero removed-export consumers remain in src/, tests/, scripts/, .github/ or configs.** NINA source/test occurrences are retained route-example IDs or generic fixture values. All matching files, including historical export hits, are listed here:
+
+| File | `nina` lines (case-insensitive) | Removed-export lines | Disposition for every listed hit |
+| --- | --- | --- | --- |
+| `.planning/.continue-here.md` | 100, 119, 128, 133, 140, 335 | 119, 128 | Retain history/routing examples; removed-workspace pointers and backlog items have adjacent dated removal notes (JSON sibling fields) |
+| `.planning/HANDOFF.json` | 45-46, 116, 122, 246, 567 | 115 | Retain history/routing examples; removed-workspace pointers and backlog items have adjacent dated removal notes (JSON sibling fields) |
+| `README.md` | 113 | — | Retain NINA as routing example / historical unvalidated hardware constraint |
+| `docs/landing/GRAPH.md` | 27, 64, 89 | 89 | Retain governing N3 removal contract (lead-owned) |
+| `docs/landing/N3-report.md` | Audit self references (237 lines at audit point) | Audit self references (404 lines at audit point) | Retain audit self references and historical old/new examples; no executable consumer |
+| `docs/superpowers/plans/2026-09-05-auto-multisampling.md` | 35 | — | Retain NINA as routing example / historical unvalidated hardware constraint |
+| `docs/superpowers/plans/2026-09-22-studio-system-visual-redesign.md` | 16 | — | Retain NINA as routing example / historical unvalidated hardware constraint |
+| `docs/superpowers/specs/2026-09-05-auto-multisampling-design.md` | 3, 17, 21 | — | Retain NINA as routing example / historical unvalidated hardware constraint |
+| `docs/verification/auto-sampling-hardware-check.md` | 3, 5, 7-8, 10, 26 | — | Historical verification only; untouched, N4 removes |
+| `docs/verification/auto-sampling-review.md` | 18 | — | Historical verification only; untouched, N4 removes |
+| `docs/verification/auto-sampling.md` | 10, 36, 58 | — | Historical verification only; untouched, N4 removes |
+| `docs/verification/ci-followthrough-2026-10-02/directory-standard-check.log` | — | 277 | Historical verification only; untouched, N4 removes |
+| `docs/verification/ci-followthrough-2026-10-02/final-chromium.log` | 641 | 183-184, 194, 204, 214, 322, 495 | Historical verification only; untouched, N4 removes |
+| `docs/verification/ci-followthrough-2026-10-02/final-standard.log` | — | 264 | Historical verification only; untouched, N4 removes |
+| `docs/verification/ci-followthrough-2026-10-02/policy-standard-check.log` | — | 277 | Historical verification only; untouched, N4 removes |
+| `docs/verification/functional-audit-2026-09-27/component-map.md` | 92 | 51-52, 91 | Historical verification only; untouched, N4 removes |
+| `docs/verification/functional-audit-2026-09-27/control-inventory.md` | — | 189, 237-266 | Historical verification only; untouched, N4 removes |
+| `docs/verification/functional-audit-2026-09-27/fable-review.md` | — | 45, 60 | Historical verification only; untouched, N4 removes |
+| `docs/verification/functional-audit-2026-09-27/function-coverage.json` | 17779, 17787, 17795, 17803 | 7435, 7443, 7451, 7454, 7459, 7467, 7475, 7483, 7491, 7499, 7507, 7515, 7523, 7531, 7539, 7547, 7555, 7563, 7571, 7579, 7587, 7595, 7603, 7611, 7619, 7627, 7635, 7643, 7651, 7659, 7667, 7675, 7683, 7691, 7699, 7707, 7715, 7723, 7731, 7739, 7747, 7755, 7763, 7771, 7779, 7787, 7795, 7803, 7811, 7814, 7819, 7827, 7835, 7843, 7851, 7859, 7867, 7875, 7883, 7891, 7899, 7907, 7915, 7923, 7931, 7939, 7947, 7955, 7963, 7971, 7979, 7987, 7995, 8003, 8011, 8019, 8027, 8035, 8043, 8051, 8059, 8067, 8075, 8083, 8091, 8099, 8107, 8115, 8123, 8131, 8139, 8147, 8155, 8163, 8171, 8179, 8187, 8195, 8203, 8211, 8219, 8227, 8235, 8243, 8251, 8259, 8267, 17603, 17611, 17619, 17627, 17635, 17643, 17651, 17659, 17667, 17675, 17683, 17691, 17699, 17707, 17715, 17723, 17731, 17739, 17747, 17755, 17763, 17771 | Historical verification only; untouched, N4 removes |
+| `docs/verification/functional-audit-2026-09-27/function-coverage.md` | 2231-2234 | 938-1042, 2209-2230 | Historical verification only; untouched, N4 removes |
+| `docs/verification/functional-audit-2026-09-27/remediation-source-manifest.json` | — | 39 | Historical verification only; untouched, N4 removes |
+| `docs/verification/functional-audit-2026-09-27/source-inventory.json` | 178522, 178526, 178530, 178534 | 73543, 73792, 73921, 73930, 94375-94376, 94387, 94396, 94405, 94414, 94423, 94432, 94441, 94450, 94459, 94468, 94477, 94486, 94495, 94504, 94513, 94522, 94531, 94540, 94549, 94558, 94567, 94576, 94585, 94594, 94603, 94692, 94701, 94710, 94719, 94728, 94737, 94746, 94755, 94764, 94773, 94782, 94791, 94800, 94809, 94818, 94827, 94836, 94845, 94854, 94863, 94872, 94881, 94890, 94899, 94908, 94957, 94966, 94975, 94984, 94993, 95002, 95011, 95020, 95029, 95038, 95047, 95056, 95065, 95074, 95083, 95092, 95101, 95110, 95119, 95128, 95137, 95146, 95155, 95164, 95173, 95182, 95191, 95200, 95209, 95218, 95227, 95236, 95245, 95254, 95263, 95272, 95281, 95290, 95299, 95308, 95317, 95326, 95335, 95344, 95353, 95362, 95371, 95380, 95389, 95398, 95409-95410, 95421, 95430, 95439, 95448, 95457, 95466, 95475, 95484, 95493, 95502, 95511, 95520, 95529, 95538, 95547, 95556, 95567-95568, 95579, 95588, 95597, 95606, 95617-95618, 95629, 95638, 95647, 95656, 95665, 95674, 95683, 95692, 95701, 95710, 95719, 95728, 95737, 95746, 95755, 95764, 95773, 95782, 95791, 95800, 95809, 95818, 95827, 95836, 95845, 95894, 95903, 95912, 95921, 95930, 95939, 95948, 95957, 95966, 95975, 95984, 95993, 96002, 96011, 96020, 96029, 96038, 96047, 96056, 96065, 96074, 96083, 96092, 96101, 96110, 96139, 96148, 96157, 96166, 96175, 96184, 96193, 96202, 96211, 96220, 96229, 96238, 96247, 96256, 96265, 96274, 96283, 96292, 96301, 96310, 96319, 96328, 96337, 96346, 96355, 96364, 96373, 96382, 96391, 96400, 96409, 96418, 96427, 96436, 96445, 96454, 96463, 96472, 96481, 96490, 96499, 96508, 96517, 96526, 96535, 96544, 96553, 96562, 96571, 96580, 96591-96592, 96603, 96612, 96621, 96630, 96641-96642, 96653, 96662, 96671, 96680, 96689, 96698, 96707, 96716, 96725, 96734, 96743, 96752, 96761, 96770, 96779, 96788, 96797, 96806, 96815, 96824, 96833, 96842, 96851, 96900, 96909, 96918, 96927, 96936, 96945, 96954, 96963, 96972, 96981, 96990, 96999, 97008, 97017, 97026, 97035, 97044, 97053, 97062, 97071, 97080, 97089, 97098, 97127, 97136, 97145, 97154, 97163, 97172, 97181, 97190, 97199, 97208, 97217, 97226, 97235, 97244, 97253, 97262, 97271, 97280, 97289, 97298, 97307, 97316, 97325, 97334, 97343, 97352, 97361, 97370, 97379, 97388, 97397, 97406, 97415, 97424, 97433, 97442, 97451, 97460, 97469, 97478, 97487, 97496, 97505, 97514, 97523, 97532, 97543-97544, 97555, 97564, 97573, 97582, 97591, 97600, 97609, 97618, 97627, 97636, 97645, 97654, 97663, 97672, 97681, 97690, 97699, 97708, 97717, 97726, 97735, 97744, 97833, 97842, 97851, 97860, 97869, 97878, 97887, 97896, 97905, 97914, 97923, 97932, 97941, 97950, 97959, 97968, 97977, 97986, 97995, 98004, 98013, 98022, 98071, 98080, 98089, 98098, 98107, 98116, 98125, 98134, 98143, 98152, 98161, 98170, 98179, 98188, 98197, 98206, 98215, 98224, 98233, 98242, 98251, 98260, 98269, 98278, 98287, 98296, 98305, 98314, 98323, 98332, 98341, 98350, 98359, 98368, 98377, 98386, 98395, 98404, 98413, 98422, 98431, 98440, 98449, 98458, 98469-98470, 98481, 98490, 98499, 98508, 98517, 98526, 98535, 98544, 98555-98556, 98567, 98576, 98585, 98594, 98603, 98612, 98621, 98630, 98641-98642, 98653, 98662, 98671, 98680, 98689, 98698, 98707, 98716, 98727-98728, 98739, 98748, 98757, 98766, 98775, 98784, 98793, 98802, 98813-98814, 98825, 98834, 98843, 98892, 98901, 98910, 98939, 98948, 98957, 98966, 98975, 98984, 98995-98996, 99007, 99016, 99105, 99114, 99163, 99172, 99181, 99190, 99201-99202, 99213, 99222, 99231, 99240, 99249, 99258, 99267, 99276, 99285, 99294, 99303, 99312, 99401, 99410, 99419, 99428, 99437, 99446, 99455, 99464, 99473, 99482, 99491, 99500, 99549, 99558, 99567, 99576, 99585, 99594, 99603, 99612, 99621, 99630, 99639, 99648, 99657, 99666, 99675, 99684, 99693, 99702, 99711, 99720, 99729, 99738, 99747, 99756, 99767-99768, 99779, 99788, 99797, 99806, 99815, 99824, 99833, 99842, 99851, 99860, 99869, 99878, 99887, 99896, 99905, 99914, 99923, 99932, 99941, 99950, 99959, 99968, 99977, 99986, 99995, 100004, 100013, 100022, 100031, 100040, 100049, 100058, 100069-100070, 100203-100204, 100215, 100224, 100233, 100242, 100291, 100300, 100309, 100318, 100347, 100356, 100365, 100374, 100383, 100392, 100401, 100410, 100421-100422, 100433, 100442, 100451, 100460, 100469, 100478, 100487, 100496, 100505, 100514, 100523, 100532, 100541, 100550, 100559, 100568, 100577, 100586, 100595, 100604, 100613, 100622, 100631, 100640, 100649, 100658, 100667, 100676, 100685, 100694, 100703, 100712, 100723-100724, 100735, 100744, 100753, 100842, 100851, 100860, 100909, 100918, 100927, 100936, 100945, 100954, 100965-100966, 100977, 100986, 100995, 101004, 101013, 101022, 101031, 101120, 101129, 101138, 101147, 101156, 101165, 101174, 101223, 101232, 101241, 101250, 101259, 101268, 101277, 101286, 101295, 101304, 101313, 101322, 101331, 101340, 101351-101352, 101363, 101452, 101501, 101510, 101521-101522, 101533, 101622, 101671, 101680, 101691-101692, 101703, 101792, 101841, 101850, 101861-101862, 101995-101996, 102007, 102016, 102025, 102034, 102123, 102132, 102141, 102150, 102199, 102208, 102217, 102226, 102235, 102244, 102253, 102262, 102273-102274, 102285, 102294, 102303, 102312, 102323-102324, 102335, 102344, 102353, 102362, 102373-102374, 102385, 102394, 102403, 102412, 102421, 102430, 102439, 102448, 102457, 102466, 102475, 102484, 102493, 102502, 102511, 102520, 102531-102532, 102543, 102552, 102561, 102570, 102579, 102588, 102597, 102606, 102615, 102624, 102633, 102642, 102651, 102660, 102669, 102678, 102689-102690, 102701, 102710, 102719, 102728, 172990, 172994, 172998-172999, 173002, 173006, 173010, 173014, 173018, 173022, 173026, 173030, 173034, 173038, 173042, 173046, 173050, 173054, 173058, 173062, 173066, 173070, 173074, 173078, 173082, 173086, 173090, 173094, 173098, 173102, 173106, 173110, 173114, 173118, 173122, 173126, 173130, 173134, 173138, 173142, 173146, 173150, 173154, 173158, 173162, 173166, 173170, 173174, 173178, 173182-173183, 173186, 173190, 173194, 173198, 173202, 173206, 173210, 173214, 173218, 173222, 173226, 173230, 173234, 173238, 173242, 173246, 173250, 173254, 173258, 173262, 173266, 173270, 173274, 173278, 173282, 173286, 173290, 173294, 173298, 173302, 173306, 173310, 173314, 173318, 173322, 173326, 173330, 173334, 173338, 173342, 173346, 173350, 173354, 173358, 173362, 173366, 173370, 173374, 173378, 173382, 173386, 173390, 173394, 173398, 173402, 173406, 173410, 178438, 178442, 178446, 178450, 178454, 178458, 178462, 178466, 178470, 178474, 178478, 178482, 178486, 178490, 178494, 178498, 178502, 178506, 178510, 178514, 178518 | Historical verification only; untouched, N4 removes |
+| `docs/verification/improvement-assessment-2026-09-05.md` | 15, 23, 32, 72 | — | Historical verification only; untouched, N4 removes |
+| `docs/verification/multisample-stage2-genspark/design-risk-args.json` | 1 | — | Historical verification only; untouched, N4 removes |
+| `docs/verification/multisample-stage2-genspark/design-risk-brief.md` | 3, 20, 26, 29-30, 33, 62 | — | Historical verification only; untouched, N4 removes |
+| `docs/verification/multisample-stage2-genspark/design-risk-result.json` | 1 | — | Historical verification only; untouched, N4 removes |
+| `docs/verification/multisample-stage2-genspark/design-risk-review.md` | 11 | — | Historical verification only; untouched, N4 removes |
+| `docs/verification/multisample-stage2-genspark/implementation-contract.md` | 9 | — | Historical verification only; untouched, N4 removes |
+| `docs/verification/proactive-review-2026-10-02/followthrough/resume-final-check-3.log` | — | 255 | Historical verification only; untouched, N4 removes |
+| `docs/verification/proactive-review-2026-10-02/followthrough/resume-review.diff` | 348 | 100-101, 335-336, 347 | Historical verification only; untouched, N4 removes |
+| `docs/verification/proactive-review-2026-10-02/followthrough/resume-sol-review.txt` | — | 20, 26, 38, 54, 68-69, 72, 79, 106 | Historical verification only; untouched, N4 removes |
+| `docs/verification/proactive-review-2026-10-02/followthrough/resume-source-manifest.json` | — | 8, 23 | Historical verification only; untouched, N4 removes |
+| `docs/verification/proactive-review-2026-10-02/followthrough/review.diff` | 153, 338, 400 | 146-147, 152-153, 156, 320-321, 337 | Historical verification only; untouched, N4 removes |
+| `docs/verification/proactive-review-2026-10-02/genspark-fable-functional-review.txt` | — | 90 | Historical verification only; untouched, N4 removes |
+| `docs/verification/proactive-review-2026-10-02/genspark-sol-ux-review.txt` | — | 40, 51, 57, 60-61, 76, 78, 120, 124, 154 | Historical verification only; untouched, N4 removes |
+| `docs/verification/sampling-workflow-improvements-2026-09-18.md` | 7, 42, 53, 60 | — | Historical verification only; untouched, N4 removes |
+| `docs/verification/studio-restoration-2026-09-27.md` | — | 136 | Historical verification only; untouched, N4 removes |
+| `docs/verification/unattended-completion.md` | 11 | — | Historical verification only; untouched, N4 removes |
+| `docs/verification/when-you-return.md` | 3, 8-10, 13, 15, 18-19, 21, 29, 38, 46, 59, 61 | — | Historical verification only; untouched, N4 removes |
+| `src/components/common/AutoSamplingPanel.tsx` | 48, 81, 95, 119, 156, 779 | — | Retain hardware-routing example/profile ID or fixture, unrelated to removed workspace |
+| `src/test/components/AutoSamplingPanel.test.tsx` | 533, 542, 551, 689, 692, 746, 749, 773, 817, 865, 949, 1028, 1161 | — | Retain hardware-routing example/profile ID or fixture, unrelated to removed workspace |
+| `src/test/components/RecordingModal.test.tsx` | 984, 1048, 1101, 1164 | — | Retain hardware-routing example/profile ID or fixture, unrelated to removed workspace |
+| `src/test/components/UXRecording.test.tsx` | 116 | — | Retain hardware-routing example/profile ID or fixture, unrelated to removed workspace |
+| `src/test/midi/browserSession.test.ts` | 99, 111, 135, 147, 165, 182, 191, 209, 221, 228, 241, 243, 251, 254, 275, 286, 300, 308, 320, 346, 355, 386, 395, 425, 437, 440, 451, 459, 468, 480, 497, 501, 519, 529, 552, 564, 582, 600, 754, 765, 788, 804, 832, 844, 869, 881, 898, 905, 919, 926 | — | Retain generic MIDI port IDs or library tag fixtures, unrelated to removed workspace |
+| `src/test/midi/routeLease.test.ts` | 7, 10, 15, 20, 23, 26, 36, 39, 42-43 | — | Retain generic MIDI port IDs or library tag fixtures, unrelated to removed workspace |
+| `tests/e2e/final-coverage-gaps.spec.ts` | 374, 390, 404, 410 | — | Retain hardware-routing example/profile ID or fixture, unrelated to removed workspace |
+| `tests/e2e/library-workflow.spec.ts` | 70, 79, 133 | — | Retain generic MIDI port IDs or library tag fixtures, unrelated to removed workspace |
+
+NINA matches: 19 verification files (historical; N4), one root Markdown file, three non-landing/non-verification docs, plus the explicit landing audit/contract and retained source/test fixtures above. Three planning files now contain dated removal annotations; routing-example mentions remain. No verification history was changed.

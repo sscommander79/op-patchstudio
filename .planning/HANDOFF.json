@@ -58,6 +58,7 @@
   "completed_tasks": [
     {
       "id": "devices-route",
+      "removal_note": "(removed in landing N3, 2026-12-08; Devices workspace no longer exists)",
       "name": "Devices route confirmation and cancellation: channel/output/profile/setup revocation stops CCs not yet passed to output.send; already-dispatched bytes cannot be recalled",
       "status": "done"
     },
@@ -150,6 +151,7 @@
     },
     {
       "id": "a11y-devices-alerts",
+      "removal_note": "(removed in landing N3, 2026-12-08; Devices workspace no longer exists)",
       "name": "All Devices statuses announced as alerts (should differentiate)",
       "status": "not_started",
       "priority": "low"
