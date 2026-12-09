@@ -25,7 +25,7 @@ Sweeps outside the removal directory:
 - `readFile`, `readFileSync`, `readdir`, import/require, fetch, globs, process execution, stream/directory reads and browser FileReader forms: **324 broad candidate lines**, including false positives such as `global`. Followed actual input expressions to their roots/callers; classification below. Static local import specifiers were also searched. No archive input was identified.
 - Inspected all **15 archived `.mjs` harness/config files**, including their imports and dynamic reads; disposition below.
 
-The exact source lines, filename pattern set, inventories and dynamic candidates are saved in `/tmp/n4-gates/consumer-audit.json` (ephemeral local receipt, not retained), `filename_matches.txt`, `verification_matches.txt` and `dynamic_candidates.txt`. This report records all per-file sweep matches compactly; line numbers below refer to the base, before N4.
+The exact source lines, filename pattern set, inventories and dynamic candidates are saved in `/tmp/n4-gates/consumer-audit.json` (ephemeral local receipt, not retained), `/tmp/n4-gates/filename_matches.txt` (ephemeral local receipt, not retained), `/tmp/n4-gates/verification_matches.txt` (ephemeral local receipt, not retained) and `/tmp/n4-gates/dynamic_candidates.txt` (ephemeral local receipt, not retained). This report records all per-file sweep matches compactly; line numbers below refer to the base, before N4.
 
 ### Direct live references
 
@@ -47,8 +47,8 @@ The table contains every file matched by the removed-basename sweep outside the 
 | `.planning/.continue-here.md`                                        | 23, 51, 98-101, 140, 235, 240, 269, 300, 311, 320                                            | Historical handoff/checkpoint; leave unchanged by lead decision.                                                                               |
 | `.planning/HANDOFF.json`                                             | 43-45, 47, 244, 249, 345, 382, 384-385, 392-393, 417, 423, 455, 459, 468, 576, 592, 608, 611 | Historical handoff/checkpoint; leave unchanged by lead decision.                                                                               |
 | `.planning/NEW-CHAT-HANDOFF-2026-10-02.md`                           | 33                                                                                           | Historical handoff/checkpoint; leave unchanged by lead decision.                                                                               |
-| `BUGS.md`                                                            | 5                                                                                            | Release evidence links redirected to the archive README.                                                                                       |
-| `README.md`                                                          | 96-100, 115                                                                                  | Release evidence links redirected to the archive README.                                                                                       |
+| `BUGS.md` | 5 | Acceptance matrix and device checklist each link to their own tag-pinned blob; local archive-index link provides recovery. See round-2 repairs below. |
+| `README.md` | 96-100, 115 | Five evidence records and the sampling report each link to their own tag-pinned blob; local archive-index link provides recovery. See round-2 repairs below. |
 | `docs/design-system/studio-usability-feedback.md`                    | 38, 55                                                                                       | Live rules doc with dated checkpoints; round-1 repair pins both evidence references to existing archive-tag blobs. |
 | `docs/landing/GRAPH.md`                                              | 94                                                                                           | Existing contract/reports/status evidence; leave unchanged.                                                                                    |
 | `docs/landing/N1-report.md`                                          | 952, 1015-1018, 1026, 1191                                                                   | Existing contract/reports/status evidence; leave unchanged.                                                                                    |
@@ -74,7 +74,7 @@ The broader case-insensitive sweep also matched the following base lines beyond 
 | `.planning/HANDOFF.json`                                         | 111, 213, 342, 374, 377, 383, 389, 491, 493, 559, 564, 597, 628, 632                              | Historical records or ordinary verification prose; unchanged.        |
 | `.planning/NEW-CHAT-HANDOFF-2026-10-02.md`                       | 8, 16, 43, 49, 51                                                                                 | Historical records or ordinary verification prose; unchanged.        |
 | `CHANGELOG.md`                                                   | 23, 37                                                                                            | :37 archive wording updated; :23 existing validation prose retained. |
-| `README.md`                                                      | 71, 94                                                                                            | Ordinary verification prose/comment; no file dependency.             |
+| `README.md` | 96-100, 115 | Five evidence records and the sampling report each link to their own tag-pinned blob; local archive-index link provides recovery. See round-2 repairs below. |
 | `docs/design-system/studio-usability-feedback.md`                | 24, 26, 30                                                                                        | Historical records or ordinary verification prose; unchanged.        |
 | `docs/landing/GRAPH.md`                                          | 66                                                                                                | Historical records or ordinary verification prose; unchanged.        |
 | `docs/landing/N1-report.md`                                      | 329, 480, 486, 618, 653, 665, 719, 884, 992, 1044, 1099, 1103, 1149, 1184, 1222, 1329, 1385, 1419 | Historical records or ordinary verification prose; unchanged.        |
@@ -131,10 +131,10 @@ Only destinations and directory creation changed. A TypeScript AST comparison fo
 
 | Base site          | Old reference / meaning                                                                                      | New reference / meaning                                                                                                   |
 | ------------------ | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| `README.md:96-100` | Five links to final upgrade review, acceptance matrix, Task 9 report, offline checklist and device checklist | All five retain their subject labels, add `(archived)`, and link to `docs/verification/README.md`.                        |
-| `README.md:115`    | Sampling-workflow report described as current evidence                                                       | Archive README link, explicitly recorded evidence at the archive tag; source/hardware limits retained.                    |
-| `BUGS.md:5`        | Acceptance matrix / device checklist direct links and current-evidence wording                               | Archive README link names both records and the tag; historical upstream-status and required human/device checks retained. |
-| `CHANGELOG.md:37`  | Bare verification folder mention / Task 9 pending state                                                      | Archive README link and tag; original pending browser/offline/human/device boundaries remain.                             |
+| `README.md:96-100` | Five links to final upgrade review, acceptance matrix, Task 9 report, offline checklist and device checklist | Each subject links to its own tag-pinned blob, labelled archived; the separate archive-index link explains recovery. |
+| `README.md:115` | Sampling-workflow report described as current evidence | Sampling report links to its tag-pinned blob, with the tag qualifying the report; recorded test evidence, source-availability limits, and hardware checks wording restored. |
+| `BUGS.md:5` | Acceptance matrix / device checklist direct links and current-evidence wording | Each named record links to its own tag-pinned blob; archive index provides recovery. Historical status and the checks that still require human/device validation remain explicit. |
+| `CHANGELOG.md:37` | Bare verification folder mention / Task 9 pending state | Archive-index link explains recovery; “archived Task 9 report” links directly to its tag-pinned blob. Pending browser/offline/human/device boundaries remain. |
 
 No root release document links to a removed verification path after these edits. Historical links in excluded records are explicitly classified above and intentionally unedited.
 
@@ -229,7 +229,7 @@ Repair base: `96086ec917efd6deb067ef906a1bee4ff74e55f9`. Implementation/doc comm
 | SPEC F1 | Fixed. Both live design-system references (lines 38 and 55) now link to their exact tag-pinned HV-006/HV-007 JSON blobs. Complete live-doc sweep and target verification below. The earlier classification of this live rules document as exempt historical material is superseded. |
 | SPEC F2 — `project-v1-manifest.json` | Retain deletion; no live reader and no relocation needed. Before adding this report row, literal basename/stem sweeps across all tracked files outside verification found **zero matches at base `16c5793`** and **zero live matches at repair base**. At repair base `96086ec`, `git log --oneline -S project-v1-manifest --all` returned exactly `68f2ba3` (archive removal) and `dc1e1f3` (creation); `git show --stat dc1e1f3 -- docs/verification/fixtures/project-v1-manifest.json` confirms a newly added 76-line file. The live test `loads an actual Task 3 v1 archive and normalizes its fractional and empty markers`, `src/test/utils/projectArchive.test.ts:564`, constructs a ZIP Blob from `TASK3_LEGACY_ARCHIVE_BASE64` at :565–568 and imports it. That constant is imported at :25 from `src/test/fixtures/task3LegacyArchive.ts:7`; its checked-in base64 bytes, rather than any docs file, supply the input. The fixture header :2–5 records that it was emitted by the approved Task 3 implementation. |
 | SPEC F3 | Base-versus-head test/skip evidence and exact fresh JSON skip titles are recorded below. No reader was converted into a skip. |
-| STANDARDS N-4 | Fixed. README and BUGS preserve “recorded” evidence and “checks that still require browsers, assistive technology, listening, or physical devices.” Both point to the current **Quality** CI workflow for current automated evidence. |
+| STANDARDS N-4 | Fixed, with round-2 correction: README retains “recorded test evidence, source-availability limits, and hardware checks”; only BUGS keeps the “checks that still require browsers, assistive technology, listening, or physical devices” phrase. The archive tag qualifies the report. Both point to the current **Quality** CI workflow for current automated evidence. |
 | STANDARDS N-5 | Fixed. Five README evidence bullets and the sampling implementation/report link each target their own tag-pinned GitHub blob, retain “(archived)”, and have been checked with `git cat-file -e`. README links the local archive index once. |
 | STANDARDS N-6 | Superseded by round-2 SF-1 below: the in-tree full restore deleted the tracked archive README. Recovery now uses an out-of-tree detached worktree and retains binary-safe single-file extraction outside the checkout. |
 | STANDARDS N-7 | Fixed, with round-2 correction: archive README gives the removal date without a branch-only SHA, plus the earlier Devices-workspace removal. No N4 token remains there. |
@@ -239,7 +239,7 @@ Repair base: `96086ec917efd6deb067ef906a1bee4ff74e55f9`. Implementation/doc comm
 
 ### Complete live-doc sweep and link proof
 
-Enumerated **all nine tracked live doc files in the root/docs trees** outside `.planning/`, `docs/superpowers/`, `docs/landing/` and the archive index: `BUGS.md`, `CHANGELOG.md`, `CLAUDE.md`, `README.md`, `docs/design-system/action-controls.md`, `docs/design-system/studio-launch-contract.md`, `docs/design-system/studio-usability-feedback.md`, `docs/prototypes/studio-usability/README.md`, and `docs/prototypes/studio-usability/index.html`. The sweep also covered **six other tracked document-like files** anywhere in the tree: `LICENSE`, `index.html`, `output/playwright/drum-desktop-comparison-2026-09-25.html`, `public/CHANGELOG.md`, `src/hooks/README.md`, and `tests/dev-origin/fixtures/legacy-shell/index.html`. Thus all **15 tracked Markdown/MDX/text/RST/HTML/license documents** outside the historical sets and archive index were checked, including hidden locations and the HTML prototype. Literal directory-path sweeps (`verification/` or backslash) and the **455 distinct basenames from all 547 removed paths** each matched the same **11 lines** after repair: BUGS:5, CHANGELOG:37, README:96,99–103,118, and usability-feedback:38,55. Three are valid local archive-index links; eight are the intended tag-pinned blobs. No other live doc points into a removed working-tree file. The sixteenth non-historical tracked document, `docs/verification/README.md`, is the deliberate archive index: its 547 removed-path inventory entries describe recoverable tag contents, not live working-tree links.
+Enumerated **all nine tracked live doc files in the root/docs trees** outside `.planning/`, `docs/superpowers/`, `docs/landing/` and the archive index: `BUGS.md`, `CHANGELOG.md`, `CLAUDE.md`, `README.md`, `docs/design-system/action-controls.md`, `docs/design-system/studio-launch-contract.md`, `docs/design-system/studio-usability-feedback.md`, `docs/prototypes/studio-usability/README.md`, and `docs/prototypes/studio-usability/index.html`. The sweep also covered **six other tracked document-like files** anywhere in the tree: `LICENSE`, `index.html`, `output/playwright/drum-desktop-comparison-2026-09-25.html`, `public/CHANGELOG.md`, `src/hooks/README.md`, and `tests/dev-origin/fixtures/legacy-shell/index.html`. Thus all **15 tracked Markdown/MDX/text/RST/HTML/license documents** outside the historical sets and archive index were checked, including hidden locations and the HTML prototype. Literal directory-path sweeps (`verification/` or backslash) and the **455 distinct basenames from all 547 removed paths** each matched the same **11 lines** after repair: BUGS:5, CHANGELOG:37, README:96,99–103,118, and usability-feedback:38,55. At the round-2 repair candidate, those eleven lines contain three valid local archive-index links and eleven tag-pinned blob links (eight unique target paths), including the newly direct BUGS and CHANGELOG links. No other live doc points into a removed working-tree file. The sixteenth non-historical tracked document, `docs/verification/README.md`, is the deliberate archive index: its 547 removed-path inventory entries describe recoverable tag contents, not live working-tree links.
 
 Each of the following **eight paths** passed `git cat-file -e archive/drum-foundation-2026-12-07:<path>` (exit 0):
 
@@ -397,4 +397,34 @@ exit 0
 Checkout verification: clean before/after; tracked archive README SHA-256 unchanged: 740be2318e3bbd91133395e1768d0e845a1e4e1bfb8b8d5566f3d14fb0b7ab4e
 
 Cleanup: temporary clone, detached worktree and extracted file removed
+```
+
+### Named links and wording dispositions
+
+| Round-2 finding | Disposition |
+| --- | --- |
+| Both reviewers — BUGS:5 | Fixed. Acceptance matrix and device validation checklist each have their own tag-pinned blob link; the local archive-index link remains for recovery. |
+| Both reviewers — CHANGELOG:37 | Fixed. “archived Task 9 report” now links directly to the tag-pinned Task 9 report blob. |
+| Both reviewers — README:118 / report N-4 row | Fixed. Restored “recorded test evidence, source-availability limits, and hardware checks”; the archive tag qualifies the implementation/report link. The earlier disposition now accurately says only BUGS keeps “still require”. |
+| SPEC 1, 4, 6 — stale link-target rows | Fixed. The earlier basename-sweep and documentation-link tables now describe the current direct blob targets and separate recovery-index links. |
+
+Every unique tag-pinned blob target in the root release docs and the live design-system doc was checked again. All eight `git cat-file -e` calls exited 0; this covers every blob path, including the new BUGS and CHANGELOG links. Actual output:
+
+```text
+$ git cat-file -e archive/drum-foundation-2026-12-07:docs/verification/acceptance-matrix.md
+exit 0
+$ git cat-file -e archive/drum-foundation-2026-12-07:docs/verification/device-validation-checklist.md
+exit 0
+$ git cat-file -e archive/drum-foundation-2026-12-07:docs/verification/functional-audit-2026-09-27/evidence/hv006-slicer-verification-summary.json
+exit 0
+$ git cat-file -e archive/drum-foundation-2026-12-07:docs/verification/functional-audit-2026-09-27/evidence/hv007-slicer-verification-summary.json
+exit 0
+$ git cat-file -e archive/drum-foundation-2026-12-07:docs/verification/sampling-workflow-improvements-2026-09-18.md
+exit 0
+$ git cat-file -e archive/drum-foundation-2026-12-07:docs/verification/task-10-final-review.md
+exit 0
+$ git cat-file -e archive/drum-foundation-2026-12-07:docs/verification/task-9-offline-browser-checklist.md
+exit 0
+$ git cat-file -e archive/drum-foundation-2026-12-07:docs/verification/task-9-report.md
+exit 0
 ```

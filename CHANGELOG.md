@@ -34,7 +34,7 @@ the format is based on [keep a changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Validation boundary
 
-- Completed local unit and production-build checks cover the fixtures recorded in the [verification archive](docs/verification/README.md) at `archive/drum-foundation-2026-12-07`; browser and offline results remain pending in the archived Task 9 report. Human listening, assistive-technology sessions and physical OP-XY import/playback have not been performed for this local candidate.
+- Completed local unit and production-build checks cover the fixtures recorded in the [verification archive](docs/verification/README.md) at `archive/drum-foundation-2026-12-07`; browser and offline results remain pending in the [archived Task 9 report](https://github.com/sscommander79/op-patchstudio/blob/archive/drum-foundation-2026-12-07/docs/verification/task-9-report.md). Human listening, assistive-technology sessions and physical OP-XY import/playback have not been performed for this local candidate.
 
 ## [0.15.5] - 2025-09-22
 

@@ -115,7 +115,7 @@ The source is licensed under the [MIT License](LICENSE), which retains the Josep
 
 In **Multisample → Record takes**, choose NINA/Digitakt, Ableton, or Custom and open **Set up and check this route**. **Check sound on one note** measures the return without adding a take; **Test one note** retains a recording. In **Focus**, use **Analyze sound** for separate, reversible trim and loop suggestions. **Export OP-XY** includes a listening/storage checklist and instructions for extracting and copying the preset folder. Direct USB upload is not implemented.
 
-See the [implementation and verification report (archived)](https://github.com/sscommander79/op-patchstudio/blob/archive/drum-foundation-2026-12-07/docs/verification/sampling-workflow-improvements-2026-09-18.md) for the recorded test evidence, source-availability limits, and checks that still require browsers, assistive technology, listening, or physical devices at `archive/drum-foundation-2026-12-07`.
+See the [implementation and verification report (archived at `archive/drum-foundation-2026-12-07`)](https://github.com/sscommander79/op-patchstudio/blob/archive/drum-foundation-2026-12-07/docs/verification/sampling-workflow-improvements-2026-09-18.md) for the recorded test evidence, source-availability limits, and hardware checks.
 
 ### Library organization and quick previews
 
