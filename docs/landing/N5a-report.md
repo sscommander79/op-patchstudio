@@ -1,5 +1,18 @@
 # N5 (a) — multisample root-note invariant
 
+## Drum unassigned regression
+
+Narrow repair starts at `ca25dc5` on `harness/studio-landing`. Correct pre-N5a comparison baseline: **`2c818ae`**. `94b89a8` already includes `cd90824`; comparing against it could not establish that the drum destination handler predated N5a. The earlier attribution below is corrected accordingly.
+
+Red evidence on the current source: fresh `npm run build` passed. Production Chromium ran the two existing `file-entry-audit.spec.ts` tests unchanged (`--grep 'drum import rejects malformed|export preflight edits name'`): **2 failed, 0 passed**, both at `applyAudioImport` waiting for the review to close. Load before the run: **12.35**. Log: `/tmp/n5a-drum-browser-red.log`.
+
+New component/unit regression evidence before the fix: **4 failed / 25 passed** across `AudioImportProvider.test.tsx` and `recordingApplication.test.ts`. Failures prove destination changes untick an included drum row, re-tick an explicitly excluded drum row, untick a pending multisample collision, and change the drum root-validation message. Log: `/tmp/n5a-drum-unit-red.log`. No existing test assertion or e2e file changed.
+
+The browser run copied and SHA256-verified all **62** original `output/playwright/` files before execution, then restored and hash-verified the whole tree. Receipt and original tree: `/var/folders/n_/kgk37h094z16p5wjwdyv1qpr0000gn/T/n5a-drum-pw-4mji4ca2/`.
+
+Fix, complete hunk audit and green gate totals follow in this section after verification. Integration, cold reviews, STATUS/GRAPH and vault updates remain lead-owned.
+
+
 ## Round-1 fixes
 
 Round-1 base: `94b89a8`, assigned `harness/studio-landing` worktree. This section supersedes the original implementation claims below. The lead's settled decisions in the repair brief govern the read-time enforcement and audition policy. No push, integration, acceptance or cold re-review is claimed by this worker. STATUS/GRAPH, `.github/`, snapshots and committed `output/` remain untouched.
@@ -94,7 +107,7 @@ The earlier full run was undertaken when load dropped to **18.39** (after an ini
 - line 90: `drum import rejects malformed OP-1 files, auditions unassigned audio, and opens setup help`;
 - line 176: `export preflight edits name and includes unassigned sound only when requested`.
 
-Both stop in `applyAudioImport` because the review stays open with **"1 added; 1 not added"**. Static comparison with `94b89a8` confirms the drum destination handler is unchanged: selecting `unassigned` sets `include: destination !== 'unassigned'` (false), while Apply filters to included rows. Thus the selected unassigned sound is omitted and downstream assertions do not run; they are **unverified**, not presumed green. No baseline checkout/browser run was performed, so the attribution is a source comparison, not a measured before/after baseline. Fixing this drum behavior is outside the multisample repair brief; it is left to the lead for a separately authorized repair. No assertion or timeout was weakened to hide it.
+Both stop in `applyAudioImport` because the review stays open with **"1 added; 1 not added"**. The earlier comparison used `94b89a8`, which already contains N5a commit `cd90824`, so it did not establish pre-N5a behavior. The correct comparison against `2c818ae` identifies `cd90824` as introducing the regression: selecting `unassigned` sets `include: destination !== 'unassigned'` (false), while Apply filters to included rows. Thus the selected unassigned sound is omitted and downstream assertions do not run; they are **unverified**, not presumed green. No baseline checkout/browser run was performed, so the attribution is a source comparison, not a measured before/after baseline. Fixing this drum behavior is outside the multisample repair brief; it is left to the lead for a separately authorized repair. No assertion or timeout was weakened to hide it.
 
 The third full-run failure was this worker's new `check()` driver action, corrected in `19d4647` with the explicit pending/Cancel assertions documented above. The touched suite then passed **9/9**. The actual CI functional list (**22 specs**) was run on Firefox/WebKit/Mobile Chrome/Mobile Safari starting at load **12.89**, retries 0. It was **interrupted deliberately** after discovering the Enter/blur duplication and first-gesture audition-driver issue, so those failures could be corrected before further broad verification. Preserved totals: **167 passed, 7 failed, 2 interrupted, 1 skipped, 203 did not run**. Firefox: **90 passed / 4 failed / 1 skipped**. WebKit: **77 passed / 3 failed / 2 interrupted**. Mobile Chrome/Mobile Safari: not reached. The seven failures comprise the two drum cases on each reached profile, plus the new legacy-audition test on both and the new table-edit test on Firefox. `/tmp/n5a-r1-matrix.log` retains the evidence; it is not a completed gate.
 

@@ -89,6 +89,17 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('guarded recording application', () => {
+  it('preserves the pre-N5a drum root-validation message', async () => {
+    await expect(
+      prepareRecordingApplication({
+        instrument: 'drum',
+        takes: [{ id: 'bad-root', name: 'Drum', audioBuffer: audio([0.2]), rootNote: -1 }],
+        state: state({}),
+        target: { kind: 'drum' },
+      }),
+    ).rejects.toThrow('Root notes must be whole MIDI values from 0 to 127');
+  });
+
   it('atomically fills drum holes, keeps overflow unassigned, and one Undo removes the whole batch', async () => {
     const occupied = drum(audio([0.2]), 'old.opfloat', 1);
     const drums = initialState.drumSamples.map((sample, index) =>

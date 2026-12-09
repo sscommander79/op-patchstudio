@@ -113,6 +113,10 @@ function Harness({ occupied = false }: { occupied?: boolean }) {
           loaded: state.drumSamples
             .filter((sample) => sample?.isLoaded)
             .map((sample) => sample.file?.name),
+          unassigned: state.drumSamples
+            .slice(24)
+            .filter((sample) => sample?.isLoaded && !sample.isAssigned)
+            .map((sample) => sample.file?.name),
           canUndo,
         })}
       </output>
@@ -177,6 +181,9 @@ function MultiHarness() {
       <span aria-label="multi roots">
         {state.multisampleFiles.map((zone) => zone.rootNote).join(',')}
       </span>
+      <span aria-label="multi names">
+        {state.multisampleFiles.map((zone) => zone.file?.name).join(',')}
+      </span>
     </>
   );
 }
@@ -220,6 +227,116 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('AudioImportProvider', () => {
+  it.each([true, false])(
+    'keeps drum Include %s when choosing Keep unassigned and imports only checked rows',
+    async (included) => {
+      mocked.prepare.mockImplementation(
+        async (records: Array<{ id: string; path: string; file: File }>) => ({
+          instrument: 'drum',
+          expectedProjectGeneration: 0,
+          assets: records.map((record) => {
+            const audioBuffer = buffer();
+            return {
+              ...record,
+              sourceIdentity: `source-${record.id}`,
+              audioBuffer,
+              metadata: metadata(audioBuffer),
+            };
+          }),
+          rejected: [],
+          excess: [],
+        }),
+      );
+      const user = userEvent.setup();
+      setup();
+      await user.click(screen.getByRole('button', { name: 'Start explicit batch' }));
+      const destination = await screen.findByRole('combobox', {
+        name: 'Destination for texture.wav',
+      });
+      const include = screen.getByRole('checkbox', { name: 'Include texture.wav' });
+      if (!included) await user.click(include);
+      await user.selectOptions(destination, 'pad:2');
+      expect(include).toHaveProperty('checked', included);
+      await user.selectOptions(destination, 'unassigned');
+      expect(include).toHaveProperty('checked', included);
+      await user.click(screen.getByRole('button', { name: 'Add selected sounds' }));
+      await waitFor(() =>
+        expect(screen.getByLabelText('drum state')).toHaveTextContent(
+          included ? '"unassigned":["texture.wav"]' : '"unassigned":[]',
+        ),
+      );
+      expect(screen.getByLabelText('drum state')).toHaveTextContent(
+        included ? '"loaded":["kick.wav","texture.wav"]' : '"loaded":["kick.wav"]',
+      );
+      if (included) {
+        await waitFor(() =>
+          expect(screen.queryByRole('dialog', { name: 'Import audio' })).not.toBeInTheDocument(),
+        );
+        await user.click(screen.getByRole('button', { name: 'Undo' }));
+        expect(screen.getByLabelText('drum state')).toHaveTextContent('"loaded":[]');
+      } else {
+        expect(screen.getByRole('dialog', { name: 'Import audio' })).toHaveTextContent(
+          '1 added; 1 not added',
+        );
+        expect(screen.getByLabelText('Include texture.wav')).not.toBeChecked();
+      }
+    },
+  );
+
+  it('retains an included multisample collision pending explicit assignment across partial Apply', async () => {
+    mocked.prepare.mockImplementation(
+      async (records: Array<{ id: string; path: string; file: File }>) => ({
+        instrument: 'multisample',
+        expectedProjectGeneration: 0,
+        assets: records.map((record, index) => {
+          const audioBuffer = buffer();
+          return {
+            ...record,
+            sourceIdentity: `source-${record.id}`,
+            audioBuffer,
+            metadata: { ...metadata(audioBuffer), midiNote: index === 0 ? 60 : 64 },
+          };
+        }),
+        rejected: [],
+        excess: [],
+      }),
+    );
+    const user = userEvent.setup();
+    setupMulti();
+    await user.click(screen.getByRole('button', { name: 'Load root 60' }));
+    await user.click(screen.getByRole('button', { name: 'Start multi import' }));
+    const row = (name: string) =>
+      screen.getByLabelText(`Include ${name}`).closest('li') as HTMLElement;
+    await screen.findByLabelText('Include a.wav');
+    await user.click(await within(row('a.wav')).findByRole('button', { name: /Yes, assign/ }));
+    const assignment = screen.getByRole('combobox', { name: 'Assignment for a.wav' });
+    await user.selectOptions(assignment, 'replace');
+    expect(screen.getByLabelText('Include a.wav')).toBeChecked();
+    await user.selectOptions(assignment, 'unassigned');
+    expect(screen.getByLabelText('Include a.wav')).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Add selected sounds' })).toBeDisabled();
+    expect(screen.getByLabelText('multi names')).toHaveTextContent(/^old-60.wav$/);
+    await user.click(await within(row('b.wav')).findByRole('button', { name: /Yes, assign/ }));
+    await user.click(screen.getByRole('button', { name: 'Add selected sounds' }));
+    await waitFor(() => expect(screen.queryByLabelText('Include b.wav')).not.toBeInTheDocument());
+    expect(screen.getByRole('dialog', { name: 'Import audio' })).toHaveTextContent(
+      '1 added; 1 not added',
+    );
+    expect(screen.getByLabelText('Include a.wav')).toBeChecked();
+    expect(screen.getByLabelText('multi roots')).toHaveTextContent(/^60,64$/);
+    expect(screen.getByLabelText('multi names')).toHaveTextContent(/^old-60.wav,b.wav$/);
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Assignment for a.wav' }),
+      'nearest',
+    );
+    await user.click(screen.getByRole('button', { name: 'Add selected sounds' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Import audio' })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByLabelText('multi roots')).toHaveTextContent(/^60,64,59$/);
+    expect(screen.getByLabelText('multi names')).toHaveTextContent(/^old-60.wav,b.wav,a.wav$/);
+  });
+
   it('adds one file to its selected empty pad without opening destination review', async () => {
     const audioBuffer = buffer();
     mocked.prepare.mockImplementation(
