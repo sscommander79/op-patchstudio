@@ -122,18 +122,21 @@ describe('StudioShell presentation landmarks', () => {
     ).toBeInTheDocument();
   });
 
-  it('falls back to Overview when reloading a saved Devices route', () => {
-    window.history.replaceState(null, '', '#/studio/devices');
-    const historyLength = window.history.length;
-    render(<StudioShell />);
+  it.each(['#/studio/devices', '#/studio/devices/', '#/studio/devices?setup=old'])(
+    'falls back to Overview when reloading saved route %s',
+    (route) => {
+      window.history.replaceState(null, '', route);
+      const historyLength = window.history.length;
+      render(<StudioShell />);
 
-    expect(
-      screen.getByRole('heading', { level: 1, name: 'What are you working on?' }),
-    ).toBeInTheDocument();
-    expect(window.location.hash).toBe('#/studio/overview');
-    expect(window.history.length).toBe(historyLength);
-    expect(studio.state.currentTab).toBe('drum');
-  });
+      expect(
+        screen.getByRole('heading', { level: 1, name: 'What are you working on?' }),
+      ).toBeInTheDocument();
+      expect(window.location.hash).toBe('#/studio/overview');
+      expect(window.history.length).toBe(historyLength);
+      expect(studio.state.currentTab).toBe('drum');
+    },
+  );
 
   it.each(['popstate', 'hashchange'])(
     'falls back from a stale Devices history entry on %s',

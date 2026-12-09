@@ -258,6 +258,9 @@ test.describe('unified launch surface', () => {
       .getByRole('navigation', { name: 'Workspace' })
       .getByRole('button', { name: 'Overview' })
       .click();
+    await expect(
+      page.getByRole('heading', { name: 'What are you working on?', exact: true }),
+    ).toBeVisible();
 
     await page.goto('/#/studio/create', { waitUntil: 'domcontentloaded' });
     await expect(
@@ -502,4 +505,30 @@ test.describe('narrow launch and drum workbench', () => {
       await noHorizontalOverflow(page);
     });
   }
+});
+
+// Real history events, rather than a manually dispatched jsdom event. Kept in the workflow functional list.
+test('legacy Devices URLs normalize to Overview and Back returns to Transfer', async ({ page }) => {
+  await page.goto('/#/studio/devices');
+  await expect(
+    page.getByRole('heading', { name: 'What are you working on?', exact: true }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/#\/studio\/overview$/);
+  await page.getByRole('button', { name: 'Transfer', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Back up and transfer', exact: true }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/#\/studio\/transfer$/);
+  await page.evaluate(() => {
+    window.location.hash = '#/studio/devices';
+  });
+  await expect(
+    page.getByRole('heading', { name: 'What are you working on?', exact: true }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/#\/studio\/overview$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/studio\/transfer$/);
+  await expect(
+    page.getByRole('heading', { name: 'Back up and transfer', exact: true }),
+  ).toBeVisible();
 });

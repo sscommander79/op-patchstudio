@@ -159,9 +159,9 @@ describe('StemRecordingModal', () => {
     await Promise.resolve();
     await Promise.resolve();
     const ownerWhileClosePending = midiRoutes.current('xy');
-    const competing = midiRoutes.acquire('xy', 'devices');
-    const devicesSend = vi.fn();
-    if (competing) devicesSend();
+    const competing = midiRoutes.acquire('xy', 'autosampling');
+    const competingSend = vi.fn();
+    if (competing) competingSend();
     competing?.release();
     const recordDisabledWhileClosePending = screen
       .getByRole('button', { name: 'Record test' })
@@ -170,7 +170,7 @@ describe('StemRecordingModal', () => {
     close.resolve();
     await waitFor(() => expect(midiRoutes.current('xy')).toBeUndefined());
     expect(ownerWhileClosePending).toBe('stem-capture');
-    expect(devicesSend).not.toHaveBeenCalled();
+    expect(competingSend).not.toHaveBeenCalled();
     expect(recordDisabledWhileClosePending).toBe(true);
     expect(cancelCalls).toBe(1);
   });
@@ -193,7 +193,7 @@ describe('StemRecordingModal', () => {
       },
     ]);
     const run = vi.spyOn(StemCaptureEngine.prototype, 'run');
-    const devicesLease = midiRoutes.acquire('xy', 'devices')!;
+    const competingLease = midiRoutes.acquire('xy', 'autosampling')!;
     try {
       render(<StemRecordingModal isOpen onClose={vi.fn()} onSlice={vi.fn()} />);
       await userEvent.click(screen.getByRole('button', { name: 'Enable MIDI' }));
@@ -208,9 +208,9 @@ describe('StemRecordingModal', () => {
       ).toBeInTheDocument();
       expect(run).not.toHaveBeenCalled();
       expect(output.send).not.toHaveBeenCalled();
-      expect(midiRoutes.current('xy')).toBe('devices');
+      expect(midiRoutes.current('xy')).toBe('autosampling');
     } finally {
-      devicesLease.release();
+      competingLease.release();
     }
   });
 
@@ -246,7 +246,7 @@ describe('StemRecordingModal', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Record test' }));
 
     await waitFor(() => expect(midiRoutes.current('xy')).toBe('stem-capture'));
-    expect(midiRoutes.acquire('xy', 'devices')).toBeUndefined();
+    expect(midiRoutes.acquire('xy', 'autosampling')).toBeUndefined();
     rejectRun(new Error('Synthetic stem failure.'));
     expect(await screen.findByText(/Synthetic stem failure/i)).toBeInTheDocument();
     await waitFor(() => expect(midiRoutes.current('xy')).toBeUndefined());
@@ -290,7 +290,7 @@ describe('StemRecordingModal', () => {
     await Promise.resolve();
     await Promise.resolve();
     const ownerWhileClosePending = midiRoutes.current('xy');
-    const competing = midiRoutes.acquire('xy', 'devices');
+    const competing = midiRoutes.acquire('xy', 'autosampling');
     competing?.release();
     close.resolve();
     await waitFor(() => expect(midiRoutes.current('xy')).toBeUndefined());
@@ -415,7 +415,7 @@ describe('StemRecordingModal', () => {
     await Promise.resolve();
     await Promise.resolve();
     const ownerWhileClosePending = midiRoutes.current('xy'),
-      competing = midiRoutes.acquire('xy', 'devices');
+      competing = midiRoutes.acquire('xy', 'autosampling');
     competing?.release();
     close.resolve();
     await waitFor(() => expect(midiRoutes.current('xy')).toBeUndefined());

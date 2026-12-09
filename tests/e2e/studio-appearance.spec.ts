@@ -97,6 +97,11 @@ test.describe('studio appearance', () => {
 
     await radio(page, 'OP-XY').check();
     expect(await htmlAppearance(page)).toEqual(['opxy', 'opxy']);
+    const chassisLuminance = await page.locator('.studio-shell-brand').evaluate((element) => {
+      const [r, g, b] = getComputedStyle(element).backgroundColor.match(/\d+/g)!.map(Number);
+      return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    });
+    expect(chassisLuminance, 'OP-XY brand retains a black hardware chassis').toBeLessThan(0.15);
     await expect(page.locator('.studio-launch [data-appearance-art="opxy"]')).toHaveCount(4);
     expect(await page.evaluate(() => localStorage.getItem('opstudio-appearance'))).toBe('opxy');
     expect(await page.evaluate(() => localStorage.getItem('opstudio-theme'))).toBeNull();

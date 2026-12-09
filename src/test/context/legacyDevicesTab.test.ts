@@ -12,3 +12,10 @@ it('defaults a persisted Devices tab cookie to the drum workspace', async () => 
   const { initialState } = await import('../../context/AppContext');
   expect(initialState.currentTab).toBe('drum');
 });
+
+it('restores a supported persisted multisample tab cookie', async () => {
+  cookieUtils.setCookie(COOKIE_KEYS.LAST_TAB, 'multisample', 30);
+  vi.resetModules();
+  const { initialState } = await import('../../context/AppContext');
+  expect(initialState.currentTab).toBe('multisample');
+});

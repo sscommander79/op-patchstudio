@@ -48,7 +48,7 @@ const readStudioRoute = (): { view: View; tab?: Tab } => {
 };
 
 const normalizeLegacyDevicesRoute = () => {
-  if (window.location.hash === '#/studio/devices')
+  if (/^#\/studio\/devices\/?(?:\?.*)?$/.test(window.location.hash))
     window.history.replaceState(null, '', '#/studio/overview');
 };
 

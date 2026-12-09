@@ -150,7 +150,7 @@ describe('AutoSamplingPanel', () => {
   });
 
   it('denies a busy autosampling output without creating a capture or sending MIDI', async () => {
-    const devicesLease = midiRoutes.acquire('virtual', 'devices')!;
+    const competingLease = midiRoutes.acquire('virtual', 'stem-capture')!;
     const createCapture = vi.fn();
     const user = userEvent.setup();
     try {
@@ -175,9 +175,9 @@ describe('AutoSamplingPanel', () => {
       );
       expect(createCapture).not.toHaveBeenCalled();
       expect(midi.outputs[0].send).not.toHaveBeenCalled();
-      expect(midiRoutes.current('virtual')).toBe('devices');
+      expect(midiRoutes.current('virtual')).toBe('stem-capture');
     } finally {
-      devicesLease.release();
+      competingLease.release();
     }
   });
 
@@ -213,22 +213,22 @@ describe('AutoSamplingPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Play a test note' }));
 
     await waitFor(() => expect(midiRoutes.current('virtual')).toBe('autosampling'));
-    expect(midiRoutes.acquire('virtual', 'devices')).toBeUndefined();
+    expect(midiRoutes.acquire('virtual', 'stem-capture')).toBeUndefined();
     await user.click(screen.getByRole('button', { name: 'Stop automatic recording' }));
     await waitFor(() => expect(dispose).toHaveBeenCalled());
     await Promise.resolve();
     const ownerWhileClosePending = midiRoutes.current('virtual');
-    const competing = midiRoutes.acquire('virtual', 'devices');
-    const devicesSend = vi.fn();
-    if (competing) devicesSend();
+    const competing = midiRoutes.acquire('virtual', 'stem-capture');
+    const competingSend = vi.fn();
+    if (competing) competingSend();
     competing?.release();
     close.resolve();
     await waitFor(() => expect(midiRoutes.current('virtual')).toBeUndefined());
     expect(ownerWhileClosePending).toBe('autosampling');
-    expect(devicesSend).not.toHaveBeenCalled();
-    const devicesLease = midiRoutes.acquire('virtual', 'devices');
-    expect(devicesLease?.owner).toBe('devices');
-    devicesLease?.release();
+    expect(competingSend).not.toHaveBeenCalled();
+    const competingLease = midiRoutes.acquire('virtual', 'stem-capture');
+    expect(competingLease?.owner).toBe('stem-capture');
+    competingLease?.release();
   });
 
   it('holds autosampling output ownership through unmount disposal', async () => {
@@ -266,7 +266,7 @@ describe('AutoSamplingPanel', () => {
     await Promise.resolve();
     await Promise.resolve();
     const ownerWhileClosePending = midiRoutes.current('virtual');
-    const competing = midiRoutes.acquire('virtual', 'devices');
+    const competing = midiRoutes.acquire('virtual', 'stem-capture');
     competing?.release();
     close.resolve();
     await waitFor(() => expect(midiRoutes.current('virtual')).toBeUndefined());
@@ -476,7 +476,7 @@ describe('AutoSamplingPanel', () => {
     await waitFor(() => expect(dispose).toHaveBeenCalled());
     await Promise.resolve();
     const ownerWhileClosePending = midiRoutes.current('virtual'),
-      competing = midiRoutes.acquire('virtual', 'devices');
+      competing = midiRoutes.acquire('virtual', 'stem-capture');
     competing?.release();
     close.resolve();
     await waitFor(() => expect(midiRoutes.current('virtual')).toBeUndefined());

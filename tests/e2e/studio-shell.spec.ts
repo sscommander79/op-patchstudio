@@ -32,6 +32,11 @@ test('overview defers recording workspaces until requested', async ({ page }) =>
       /\/(?:StemRecordingModal|SliceAudioModal)(?:\.tsx|-[^/]+\.js)/.test(url),
     ),
   ).toBe(false);
+  await page.getByRole('button', { name: 'Record OP-XY tracks', exact: true }).click();
+  await expect(
+    page.getByRole('dialog', { name: 'Record OP-XY tracks', exact: true }),
+  ).toBeVisible();
+  expect(requested.some((url) => /\/StemRecordingModal(?:\.tsx|-[^/]+\.js)/.test(url))).toBe(true);
 });
 
 test('top-level workspace navigation survives reload and browser Back', async ({ page }) => {
