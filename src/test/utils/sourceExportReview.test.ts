@@ -6,6 +6,9 @@ import { restoreLibrarySamples } from '../../utils/libraryUtils';
 import { encodeStoredAudio } from '../../utils/storedAudio';
 import { generateDrumPatch, generateMultisamplePatch } from '../../utils/patchGeneration';
 import { buildDeviceExportPreflight } from '../../utils/deviceExportPreflight';
+import { audioBufferToWav } from '../../utils/wavExport';
+import { audioBufferToAiff } from '../../utils/aiffExport';
+import { countPcm24Hazards, quantisePcm24, quantisePcm24Sample } from '../../utils/pcmQuantisation';
 import { planAudioConversion } from '../../utils/exportPlanning';
 
 function fixture(float = true): AppState {
@@ -98,5 +101,45 @@ describe('reviewed source classification and output planning', () => {
         expect(Array.from({length: 4}, (_, i) => view.getFloat32(data + i * 4))).toEqual([1, -1, 0.5, -0.5]);
       } else expect(Array.from({length: 4}, (_, i) => (view.getInt8(data + i * 3) << 16) | (view.getUint8(data + i * 3 + 1) << 8) | view.getUint8(data + i * 3 + 2))).toEqual([8388607, -8388608, 4194304, -4194304]);
     }
+  });
+});
+
+
+describe('PCM sanitisation and allocation contract', () => {
+  it.each(['wav', 'aiff'] as const)('sanitises every PCM depth for %s', async format => {
+    const buffer = fixture().drumSamples[0].audioBuffer!;
+    buffer.copyToChannel(Float32Array.from([Infinity, -Infinity, NaN, 0]), 0);
+    for (const depth of [8, 12, 16, 24, ...(format === 'aiff' ? [32] : [])]) {
+      const blob = format === 'wav' ? await audioBufferToWav(buffer, depth) : await audioBufferToAiff(buffer, {bitDepth: depth});
+      const bytes = await blob.arrayBuffer(); const view = new DataView(bytes);
+      const offset = chunk(bytes, format === 'wav' ? 'data' : 'SSND', format === 'wav') + (format === 'aiff' ? 8 : 0);
+      if (depth === 8) expect(Array.from(new Uint8Array(bytes, offset, 4))).toEqual(format === 'wav' ? [128,128,128,128] : [0,0,0,0]);
+      else expect(Array.from(new Uint8Array(bytes, offset, 4 * (depth === 12 ? 2 : depth / 8)))).toEqual(Array(4 * (depth === 12 ? 2 : depth / 8)).fill(0));
+      if (format === 'aiff' && depth === 8) {
+        buffer.copyToChannel(Float32Array.from([-1, 0, 1, 0]), 0);
+        const signed = await (await audioBufferToAiff(buffer, {bitDepth: 8})).arrayBuffer();
+        expect(Array.from(new Int8Array(signed, chunk(signed, 'SSND', false) + 8, 4))).toEqual([-127, 0, 127, 0]);
+        buffer.copyToChannel(Float32Array.from([Infinity, -Infinity, NaN, 0]), 0);
+      }
+    }
+  });
+  it('counts hazards without allocating result arrays, identical to the unit quantiser', () => {
+    const samples = [NaN, Infinity, -Infinity, 1.5, -1.5, 1, -1, 0.5 / 8388607, -0.5 / 8388608];
+    const result = quantisePcm24(samples);
+    expect(countPcm24Hazards(samples)).toEqual({sanitisedSamples: 3, clippedSamples: 2});
+    expect(samples.map(quantisePcm24Sample)).toEqual(Array.from(result.values));
+    // ArrayLike access works without iterator/copy or a proportional temporary array.
+    expect(countPcm24Hazards({length: 1000000, 0: Infinity})).toEqual({sanitisedSamples: 1000000, clippedSamples: 0});
+  });
+  it.each(['wav', 'aiff'] as const)('pins non-float asymmetric PCM24 values and negative full scale in %s', async format => {
+    const buffer = fixture(false).drumSamples[0].audioBuffer!;
+    const blob = format === 'wav' ? await audioBufferToWav(buffer, 24) : await audioBufferToAiff(buffer, {bitDepth: 24, isFloat: false});
+    const bytes = await blob.arrayBuffer(); const view = new DataView(bytes);
+    const p = chunk(bytes, format === 'wav' ? 'data' : 'SSND', format === 'wav') + (format === 'aiff' ? 8 : 0);
+    const integers = Array.from({length: 4}, (_, i) => format === 'wav'
+      ? view.getUint8(p+i*3) | (view.getUint8(p+i*3+1)<<8) | (view.getInt8(p+i*3+2)<<16)
+      : (view.getInt8(p+i*3)<<16) | (view.getUint8(p+i*3+1)<<8) | view.getUint8(p+i*3+2));
+    expect(integers).toEqual([8388607, -8388608, 4194304, -4194304]);
+    expect(integers[1] / 8388608).toBe(-1);
   });
 });
