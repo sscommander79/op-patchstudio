@@ -1,3 +1,4 @@
+import { duplicateZone } from '../fixtures/n5aLegacyDuplicates';
 import { describe, expect, it } from 'vitest';
 import {
   validateMultisampleZones,
@@ -111,4 +112,11 @@ it('maps descending source indices and keeps one duplicate representative for au
 it('nearest exhaustion retains the original array without throwing', () => {
   const zones = Array.from({ length: 128 }, (_, root) => zone(root));
   expect(assignMultisampleZone(zones, zone(60), undefined, 'nearest')).toBe(zones);
+});
+
+it('capacity fixtures have distinct source audio for every zone, including transposed digits', () => {
+  const audio = Array.from({ length: 24 }, (_, index) => [
+    ...duplicateZone(`zone-${index}.wav`, index + 48).audioBuffer!.getChannelData(0),
+  ]);
+  expect(new Set(audio.map((bytes) => JSON.stringify(bytes))).size).toBe(24);
 });

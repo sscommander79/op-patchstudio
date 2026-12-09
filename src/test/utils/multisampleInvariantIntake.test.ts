@@ -133,3 +133,27 @@ it('reviewed replace checks every legacy occupant identity', () => {
     'changed-second.wav',
   ]);
 });
+
+it('recording replacement checks every occupying identity again at commit', async () => {
+  const state = legacyDuplicateState();
+  const occupants = [...state.multisampleFiles];
+  const prepared = await prepareRecordingApplication({
+    instrument: 'multisample',
+    state,
+    target: {
+      kind: 'multisample',
+      rootNote: 60,
+      decision: 'replace',
+      expected: occupants[0],
+      expectedOccupants: occupants,
+    },
+    takes: [{ id: 'new', name: 'New', rootNote: 60, audioBuffer: asset().audioBuffer }],
+  });
+  expect(
+    finalizeRecordingApplication(prepared, state).multisampleFiles.map((zone) => zone.name),
+  ).toEqual(['New.opfloat']);
+  state.multisampleFiles[1] = duplicateZone('changed-second.wav');
+  expect(() => finalizeRecordingApplication(prepared, state)).toThrow(
+    /replacement target.*changed/i,
+  );
+});

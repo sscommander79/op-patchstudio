@@ -248,3 +248,15 @@ it('assigns the exact requested row when multiple zones reference the same file 
   );
   expect(screen.getByLabelText('Zone state')).toHaveTextContent('["first.wav",72]');
 });
+
+it('shows the full legacy replacement count and replaces both reviewed occupants', async () => {
+  setup();
+  fireEvent.click(screen.getByText('Occupy 60'));
+  fireEvent.click(screen.getByText('Occupy 60'));
+  fireEvent.click(screen.getByText('First drop'));
+  expect(await screen.findByRole('dialog')).toHaveTextContent('Replace 2 recordings at this note');
+  fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+  await waitFor(() =>
+    expect(screen.getByLabelText('Zone state')).toHaveTextContent('[["first.wav",60]]'),
+  );
+});
