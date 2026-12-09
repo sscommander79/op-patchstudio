@@ -113,8 +113,8 @@ it('fallback explicit-drop upload offers a choice and cancel leaves project stat
   render(<Fallback />);
   fireEvent.click(screen.getByRole('button', { name: 'Drop onto 60' }));
   const dialog = await screen.findByRole('dialog', { name: 'Root note already assigned' });
-  expect(screen.getByRole('button', { name: 'Replace', exact: true })).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Nearest free key', exact: true })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Replace' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Nearest free key' })).toBeVisible();
   fireEvent.click(dialog.querySelector('button[data-initial-focus]')!);
   expect(dispatch.mock.calls.some(([action]) => action.type === 'LOAD_MULTISAMPLE_FILE')).toBe(
     false,
