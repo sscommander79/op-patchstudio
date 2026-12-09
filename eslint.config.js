@@ -41,15 +41,14 @@ export default tseslint.config([
     },
   },
   {
-    files: ['src/**/*.{ts,tsx,js}'],
     rules: {
       'no-console': ['error', { allow: ['warn', 'error'] }],
     },
   },
   {
-    // This test verifies the absence of install-prompt console logging.
-    files: ['src/test/components/PWAInstallPrompt.test.tsx'],
-    rules: { 'no-console': ['error', { allow: ['log', 'warn', 'error'] }] },
+    // CLI scripts print progress and operator instructions by design.
+    files: ['scripts/**'],
+    rules: { 'no-console': 'off' },
   },
   {
     // Storage stress diagnostics intentionally print measurements for the test operator.

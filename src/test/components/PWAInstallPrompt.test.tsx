@@ -37,6 +37,7 @@ afterEach(() => {
   vi.clearAllTimers();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  // eslint-disable-next-line no-console -- asserts absence of logging
   vi.mocked(console.log).mockRestore();
   Reflect.deleteProperty(navigator, 'userAgent');
 });
@@ -178,6 +179,7 @@ for (const outcome of ['accepted', 'dismissed'] as const)
       await vi.advanceTimersByTimeAsync(200);
     });
     expect(screen.queryByRole('button', { name: 'Install' })).not.toBeInTheDocument();
+    // eslint-disable-next-line no-console -- asserts absence of logging
     expect(console.log).not.toHaveBeenCalled();
   });
 for (const reason of ['accepted', 'dismissed'])
@@ -205,6 +207,7 @@ it('an install completed from the browser closes the promotion and stops future 
     await vi.advanceTimersByTimeAsync(200);
   });
   expect(screen.queryByRole('button', { name: 'Install' })).not.toBeInTheDocument();
+  // eslint-disable-next-line no-console -- asserts absence of logging
   expect(console.log).not.toHaveBeenCalled();
   cleanup();
 

@@ -111,7 +111,7 @@ describe('PCM sanitisation and allocation contract', () => {
     buffer.copyToChannel(Float32Array.from([Infinity, -Infinity, NaN, 0]), 0);
     for (const depth of [8, 12, 16, 24, ...(format === 'aiff' ? [32] : [])]) {
       const blob = format === 'wav' ? await audioBufferToWav(buffer, depth) : await audioBufferToAiff(buffer, {bitDepth: depth});
-      const bytes = await blob.arrayBuffer(); const view = new DataView(bytes);
+      const bytes = await blob.arrayBuffer();
       const offset = chunk(bytes, format === 'wav' ? 'data' : 'SSND', format === 'wav') + (format === 'aiff' ? 8 : 0);
       if (depth === 8) expect(Array.from(new Uint8Array(bytes, offset, 4))).toEqual(format === 'wav' ? [128,128,128,128] : [0,0,0,0]);
       else expect(Array.from(new Uint8Array(bytes, offset, 4 * (depth === 12 ? 2 : depth / 8)))).toEqual(Array(4 * (depth === 12 ? 2 : depth / 8)).fill(0));
