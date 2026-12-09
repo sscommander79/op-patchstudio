@@ -171,7 +171,18 @@ describe('library batch export', () => {
     };
     for (let attempt = 0; attempt < 2; attempt++) {
       const onWarnings = vi.fn();
-      const archive = await buildLibraryBatchArchive([saved], { onWarnings });
+      let preflightFinished = false;
+      const archive = await buildLibraryBatchArchive([saved], {
+        onWarnings,
+        onPreflight: async () => {
+          expect(onWarnings).toHaveBeenCalledOnce();
+          preflightFinished = true;
+        },
+        onProgress: () => {
+          expect(onWarnings).toHaveBeenCalledOnce();
+          expect(preflightFinished).toBe(true);
+        },
+      });
       expect(onWarnings).toHaveBeenCalledWith('Float kit', [
         'float.wav: float audio will be converted to 24-bit PCM. Source samples before export processing: 0 sanitised, 1 clipped.',
       ]);
