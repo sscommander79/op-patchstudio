@@ -6,6 +6,7 @@ Plan: `GRAPH.md`. Updated by the lead as nodes complete.
 |---|---|---|---|---|
 | N0 | done | 428eefe | — | worktree `harness/studio-landing`; archive tags created |
 | N0b | done | tags on origin | n/a — no artifact; verified mechanically | `git ls-remote` + fresh-clone checkout: serum-reviewed→93efd54, drum-foundation→428eefe, studio-upgrade→2fd3129, main-pre-landing→b669b7c |
+| N1 | **done, awaiting owner** | 1afb426..8016654 (final code 8016654; baselines 6408790, ad5e8d4) | STANDARDS r1 1B/5S → r2 0B/2S → r3 0B/3S → r4 0B/1S (final manifest 2875b610…), rung 1 claude-opus-5-5 | push/PR Quality green; owner device check + sign-off on 10 recorded assertion deletions pending; follow-ups below |
 | N2 | **done** | a7d157a, 9f9dea1 + repairs 543a88c, 4641f06, 50e477d | format: STANDARDS r1 0B/4S (manifest f4fb2e3e…); repairs: SPEC+STD r1–r3, all 0B (final manifest 0ef0c3ad…), rung 1 claude-opus-5-5 | gate (b) amended by owner (below); stale-worker dev-origin e2e is pre-existing → N1 |
 | plan | **approved** | GRAPH v6 sha256 6b547867… | cycle 1: v1 r1 SPEC 1B/4S, STD 6B/1S; v2 r2 SPEC 2B/2S, STD 3B/4S → owner started cycle 2. Cycle 2: v3 r1 SPEC 1B/1S, STD 1B/4S; v4 r2 0B (2S+2S); v5 r3 0B (1S+3S); **v6 r4 SPEC 0/0/0, STD 0B/1S** (rung 1, codex gpt-6-astra) | final manifest 16f09b29… |
 
@@ -125,3 +126,57 @@ The first fork CI run on `f9f2ede` (Quality run 48208333006) exposed two problem
   - They predate the landing (`dc1e1f3`) and are archived evidence.
   - Recommended follow-up: delete them, or make the import relative, in a docs-cleanup pass before the PR is opened for merge.
 - **WebKit/Mobile Safari, Linux CI only:** at 390px, `multisample-table-audit` never receives a file-chooser event after "Replace sample". It fails consistently in every CI run since at least `4047e27`, passes at 1440px and passes in local macOS WebKit. It is a functional-list case, so it is push-gated. Diagnosis is routed to X-ASTRA-DIAG (attempt `opps-landing-N1-11`) before any fix.
+
+## N1 closeout (2026-12-09)
+
+**Status: done, awaiting the owner.** All push/PR `Quality` jobs are green on the fork. Four cold STANDARDS review rounds ran (rung 1, `claude-opus-5-5`). The final round, r4, has 0 blockers on manifest `2875b610…`, which matches the files on disk.
+
+Round 4 was declared beforehand as the last AI round. Anything below a blocker after it goes to the owner list.
+
+**Owner actions before merge (with the device check):**
+1. Device-check every visible change listed in `docs/landing/N1-report.md`: the "Product fixes", "device checks" and review-repair sections, from N1-8 onwards.
+2. Sign off, or reject, the **10 recorded assertion deletions** in the N1 report's "Deleted tests or assertions" table:
+   - editor beside keyboard;
+   - desktop status below key;
+   - bank captions visible;
+   - last key within bank;
+   - Add sounds and Record on one row;
+   - old selected-key luminance thresholds;
+   - demo strip ≤64px;
+   - keyboard ≤90px below toolbar;
+   - performance width ≥ editor width;
+   - the face-centre and backdrop-alpha opacity checks, superseded by the composited contrast check.
+3. Observation only: the empty drum kit highlights "2 Prepare" while the header reads "01 / PREPARE". This predates N1.
+
+**Owner follow-up list (not N1 blockers). Each was dispositioned "log, not fix" by the lead:**
+- **r4 SHOULD-FIX:** the contrast check cannot detect a label covered by another element or clipped by an ancestor's overflow. Suggested fix: a second ink-on clip plus an `elementFromPoint` sweep.
+- **Code tidy-ups in `DrumFocusWorkspace`:**
+  - simplify the dead `|| inside` term;
+  - document that `onSelect` must update synchronously;
+  - drop the render-phase ref write;
+  - clear `focusWithinDetail` on outside pointerdown, because on WebKit an outside tap can still move focus to the editor after a remount.
+- **Tests:**
+  - inherited-transition wait;
+  - unit-test parameterisation;
+  - compact-flip recovery case;
+  - an `applyAudioImport` expect-mode option;
+  - targetNote-versus-filename precedence;
+  - S5 mobile card focus coverage;
+  - dead drum `Add sample` branch in focus-entry-audit;
+  - about 50 blind `Advanced settings +` toggles;
+  - the focus-layout test relies on `page.screenshot()` to flush layout;
+  - literal cyan colour.
+- **Product/CSS:**
+  - StudioShell recovery-dialog selector coupling and focus after recovery;
+  - `!important` header borders;
+  - `.drum-design-active .studio-dialog` scope;
+  - hidden pad-number recolour;
+  - phone key rows `min-width: 0` below 390px;
+  - multisample guide `min-height: 100%`;
+  - `MediaQueryList.addEventListener` fallback for older Safari.
+- **Phone coverage gap:** the hardware-cap selected-key appearance test cannot run on either phone profile. This is a scheduled-matrix-only spec.
+- **Earlier owner follow-ups:**
+  - the scheduled-matrix list (see "Lead decision: N1 CI scope");
+  - four historical `docs/verification/task-9-final-evidence/*.config.mjs` absolute imports;
+  - the WebKit `modal-cancellation-audit` intermittent, which passed in every later run but was never root-caused.
+- **Housekeeping:** delete the diagnostic branch `harness/n1-webkit-probe` from the fork once N1 is accepted.
