@@ -107,7 +107,7 @@ export async function readWavMetadataFromArrayBuffer(
 }
 
 // Parse WAV file header
-function parseWavHeader(dataView: DataView): WavHeader {
+export function parseWavHeader(dataView: DataView): WavHeader {
   // Check RIFF header
   const riff = String.fromCharCode(...Array.from(new Uint8Array(dataView.buffer, 0, 4)));
   if (riff !== 'RIFF') {
@@ -124,6 +124,7 @@ function parseWavHeader(dataView: DataView): WavHeader {
   let offset = 12;
   let fmtOffset = -1;
   let dataOffset = -1;
+  let fmtSize = 0;
 
   while (offset < dataView.byteLength - 8) {
     const chunkId = String.fromCharCode(...Array.from(new Uint8Array(dataView.buffer, offset, 4)));
@@ -131,6 +132,7 @@ function parseWavHeader(dataView: DataView): WavHeader {
 
     if (chunkId === 'fmt ') {
       fmtOffset = offset + 8;
+      fmtSize = chunkSize;
     } else if (chunkId === 'data') {
       dataOffset = offset + 8;
       break;
@@ -144,7 +146,15 @@ function parseWavHeader(dataView: DataView): WavHeader {
   }
 
   // Parse fmt chunk
-  const audioFormat = dataView.getUint16(fmtOffset, true);
+  let audioFormat = dataView.getUint16(fmtOffset, true);
+  if (audioFormat === 65534 && fmtSize >= 40 && fmtOffset + 40 <= dataView.byteLength &&
+      dataView.getUint16(fmtOffset + 16, true) >= 22) {
+    const guidTail = [0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113];
+    if (guidTail.every((byte, i) => dataView.getUint8(fmtOffset + 28 + i) === byte)) {
+      const subformat = dataView.getUint32(fmtOffset + 24, true);
+      if (subformat === 1 || subformat === 3) audioFormat = subformat;
+    }
+  }
   const channels = dataView.getUint16(fmtOffset + 2, true);
   const sampleRate = dataView.getUint32(fmtOffset + 4, true);
   const bitDepth = dataView.getUint16(fmtOffset + 14, true);
