@@ -1,6 +1,7 @@
 import { parseWavHeader } from './wavHeader';
 import { parseCommChunk } from './aifParser';
 import { audioContextManager } from './audioContext';
+import { sampleRatesEqual } from './sampleRate';
 
 export interface NativeAudioHeader {
   sampleRate: number;
@@ -115,7 +116,7 @@ async function decodePcm(
     !(encoding === 'float' ? [32, 64] : [8, 16, 24, 32]).includes(bitDepth)
   ) {
     const context = audioContextManager.createOfflineContext(channels, frames, sampleRate);
-    if (context.sampleRate !== sampleRate)
+    if (!sampleRatesEqual(context.sampleRate, sampleRate))
       throw new Error(`Requested ${sampleRate} Hz; context created ${context.sampleRate} Hz`);
     const audio = await context.decodeAudioData(bytes.slice(0));
     return {
@@ -186,7 +187,7 @@ export async function decodeAudioAtSourceRate(
 ): Promise<AudioBuffer> {
   try {
     const decoded = await nativeAudioDecoder.decode(bytes, header);
-    if (decoded.sampleRate !== header.sampleRate)
+    if (!sampleRatesEqual(decoded.sampleRate, header.sampleRate))
       throw new Error(
         `Decoder returned ${decoded.sampleRate} Hz instead of ${header.sampleRate} Hz`,
       );
@@ -200,7 +201,7 @@ export async function decodeAudioAtSourceRate(
       length: header.frames,
       sampleRate: header.sampleRate,
     });
-    if (audio.sampleRate !== header.sampleRate)
+    if (!sampleRatesEqual(audio.sampleRate, header.sampleRate))
       throw new Error('AudioBuffer cannot preserve the header sample rate');
     decoded.channelData.forEach((data, ch) => audio.copyToChannel(data, ch));
     return audio;
@@ -208,7 +209,7 @@ export async function decodeAudioAtSourceRate(
     if (!allowResampled) throw new NativeRateDecodeError(header.sampleRate, cause);
     const context = await audioContextManager.getAudioContext();
     const audio = await context.decodeAudioData(bytes.slice(0));
-    if (audio.sampleRate !== context.sampleRate || audio.length < 1)
+    if (!sampleRatesEqual(audio.sampleRate, context.sampleRate) || audio.length < 1)
       throw new Error('Resampled decoder returned an invalid buffer', { cause });
     resampledBuffers.add(audio);
     return audio;
