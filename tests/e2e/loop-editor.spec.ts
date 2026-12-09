@@ -198,17 +198,9 @@ test('drum table opens the same frame editor and Cancel preserves its markers', 
   await page.getByRole('button', { name: 'Table', exact: true }).click();
   let dialog = await openEditor(page);
   await expect(dialog.getByLabel('Playback start frames')).toHaveValue('0');
-  const decodedFrames = await page.evaluate(
-    async (bytes) => {
-      const context = new AudioContext();
-      try {
-        return (await context.decodeAudioData(Uint8Array.from(bytes).buffer)).length;
-      } finally {
-        await context.close();
-      }
-    },
-    Array.from(wavFixture48k('drum.wav').buffer),
-  );
+  // Source dimensions come from the fixture header, independently of device-rate decoding.
+  const fixture = wavFixture48k('drum.wav').buffer;
+  const decodedFrames = chunk(fixture, 'data').size / fixture.readUInt16LE(32);
   await expect(dialog.getByLabel('Playback end frames')).toHaveValue(String(decodedFrames));
   await dialog.getByLabel('Playback start frames').fill('480');
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();

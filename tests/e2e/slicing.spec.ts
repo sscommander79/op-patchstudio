@@ -316,17 +316,12 @@ test('slice source, live clock mark, apply, export, undo, and portable provenanc
   await dialog.getByText('Detailed timing', { exact: true }).click();
   await dialog.getByRole('button', { name: 'Reset to full source' }).click();
   const sourceFrames = Number(await dialog.getByLabel('Sound 1 End frame').inputValue());
-  // Browser decoding may resample the 48 kHz file to its output-device rate.
-  // Independently decode the same bytes, rather than trusting the editor value.
-  const decoded = await page.evaluate(async (bytes) => {
-    const context = new AudioContext();
-    try {
-      const buffer = await context.decodeAudioData(Uint8Array.from(bytes).buffer);
-      return { frames: buffer.length, sampleRate: buffer.sampleRate };
-    } finally {
-      await context.close();
-    }
-  }, Array.from(transientWav().buffer));
+  // Source dimensions come from the file header, not a device-rate browser decode.
+  const fixture = transientWav().buffer;
+  const decoded = {
+    frames: fixture.readUInt32LE(40) / fixture.readUInt16LE(32),
+    sampleRate: fixture.readUInt32LE(24),
+  };
   expect(sourceFrames).toBe(decoded.frames);
   if (decoded.sampleRate === 48_000) expect(sourceFrames).toBe(48_000);
   expect(Math.abs(sourceFrames - decoded.sampleRate)).toBeLessThanOrEqual(1);
