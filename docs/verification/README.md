@@ -8,7 +8,7 @@ Historical verification evidence is preserved in the fork archive:
 
 The archive tag exists only on this fork, not on upstream.
 
-Before removal on 2026-12-09 in commit `68f2ba3`, all 547 tracked files in this directory were verified against
+Before removal on 2026-12-09, all 547 tracked files in this directory were verified against
 that tag using Git blob IDs: every path exists there with identical bytes. The tag
 contains 549 verification paths in total. The other two files,
 `nina-devices-hardware-acceptance.md` and `nina-devices-release-evidence.md`, were
@@ -16,31 +16,47 @@ removed earlier during removal of the Devices workspace and also remain availabl
 
 ## Recovering evidence
 
-Fetch the archive tag, then inspect an individual file (replace `<path>` with a
-path relative to `docs/verification/`, and `<file>` with an output filename).
-Redirection extracts text or binary files without changing their bytes:
+Run the following commands from the repository root. Fetch the archive tag by
+URL first:
 
 ```sh
 git fetch https://github.com/sscommander79/op-patchstudio.git tag archive/drum-foundation-2026-12-07
+```
+
+Inspect an individual file (replace `<path>` with a path relative to
+`docs/verification/`, and `<file>` with a new output filename outside the checkout).
+Redirection extracts text or binary files without changing their bytes:
+
+```sh
 git show archive/drum-foundation-2026-12-07:docs/verification/<path> > <file>
 ```
 
-To restore the complete historical directory into your working tree, leaving the
-index untouched:
+After the URL-based fetch, run this from the repository root to extract the
+complete archive into a separate, detached worktree. Choose an unused sibling
+path; the checkout's tracked files stay unchanged:
 
 ```sh
-git restore --source=archive/drum-foundation-2026-12-07 --worktree -- docs/verification
+git worktree add --detach ../op-patchstudio-verification-archive archive/drum-foundation-2026-12-07
 ```
 
-Do not commit the restored folder.
+The historical evidence is in
+`../op-patchstudio-verification-archive/docs/verification/`. When finished, remove
+the detached worktree from the repository root:
+
+```sh
+git worktree remove ../op-patchstudio-verification-archive
+```
 
 The archived records describe their original candidates and validation limits;
 they do not establish acceptance of the current build. Tests now write evidence
 to `test-results/evidence` by default, and the control-audit builder defaults to
 `test-results/control-audit`. Later Playwright runs clear `test-results/`; set
-`OPSTUDIO_EVIDENCE_DIR` to a location outside it to keep test evidence.
+`OPSTUDIO_EVIDENCE_DIR` to a location outside it to keep test evidence. To keep
+control-audit output, pass an output directory outside `test-results/` explicitly:
+`node scripts/build-control-audit.mjs <dir>`. The control-audit script ignores
+`OPSTUDIO_EVIDENCE_DIR`.
 
-## Paths removed on 2026-12-09 (`68f2ba3`)
+## Paths removed on 2026-12-09
 
 The following 547 repository-relative paths were generated from the tracked
 pre-removal tree and sorted with `LC_ALL=C`. No active test, script, CI step or
