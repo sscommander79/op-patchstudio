@@ -10,7 +10,7 @@ Plan: `GRAPH.md`. Updated by the lead as nodes complete.
 | N2 | **done** | a7d157a, 9f9dea1 + repairs 543a88c, 4641f06, 50e477d | format: STANDARDS r1 0B/4S (manifest f4fb2e3e…); repairs: SPEC+STD r1–r3, all 0B (final manifest 0ef0c3ad…), rung 1 claude-opus-5-5 | gate (b) amended by owner (below); stale-worker dev-origin e2e is pre-existing → N1 |
 | N3 | **done** | aa8e348..5d16e19, e98e4c4 (baselines); repairs e8e10ac..e6ad3a3, 019f9b2..b742b53 | SPEC r1 1B/3S, STD r1 0B/3S → r2 SPEC 0B/5S, STD 0B/2S → r3 (final) SPEC 0B/0S/5N, STD 0B/0S/4N (final manifest 2cd22509…), rung 1 claude-opus-5-5 | Quality CI green at 7cd2927 (run 48250481572); owner follow-ups below |
 | N3b | **void (nothing to port)** | 37d4fc4 (worker stop report only) | n/a: no product change | lead decision below |
-| N4 | **in review** | ff37cf8..96086ec; repairs 4e55efd..462c0d8 | SPEC r1 0B/3S/1N, STD r1 0B/2S/6N → r2 pending, rung 1 claude-opus-5-5 | CI at 96086ec: all green except macos-visual (runner never acquired; triage below) |
+| N4 | **done** | ff37cf8..96086ec; repairs 4e55efd..462c0d8, 1a3e1be..b5d40bd | SPEC r1 0B/3S/1N, STD r1 0B/2S/6N → r2 SPEC 0B/0S/6N, STD 0B/1S/4N → r3 (final) SPEC 0B/0S/2N, STD 0B/1S/3N (final manifest f15e421e…), rung 1 claude-opus-5-5 | Quality CI green on b5d40bd (run 48263033522, attempt 2 after one authorised macos-visual rerun) |
 | plan | **approved** | GRAPH v6 sha256 6b547867… | cycle 1: v1 r1 SPEC 1B/4S, STD 6B/1S; v2 r2 SPEC 2B/2S, STD 3B/4S → owner started cycle 2. Cycle 2: v3 r1 SPEC 1B/1S, STD 1B/4S; v4 r2 0B (2S+2S); v5 r3 0B (1S+3S); **v6 r4 SPEC 0/0/0, STD 0B/1S** (rung 1, codex gpt-6-astra) | final manifest 16f09b29… |
 
 ## Baseline chromium e2e at 428eefe (2026-12-07, local, PLAYWRIGHT_PRODUCTION=1, line reporter)
@@ -237,3 +237,21 @@ N3b is therefore void, and no product files change. The worker stopped correctly
   - `studio-light-appearance.spec.ts` (its `SHOTS` constant points at `output/playwright/opxy-light-20260930/`).
   
   Every Chromium run overwrites 5 tracked screenshots and the untracked `opxy-light-20260930/` PNGs. During the N4 gates, 31 local PNGs were overwritten and could not be recovered; earlier nodes' Chromium runs almost certainly did the same. N4-2 and later runs back up and restore `output/playwright/`. Proposed fix: route these writers through `evidenceFile(...)`, or ignore `output/` and untrack the 5 screenshots.
+
+## N4 closeout (2026-12-09)
+`docs/verification` (547 files) is removed and replaced by `docs/verification/README.md`. That README records:
+- the tag `archive/drum-foundation-2026-12-07` (`428eefe…`) on the public fork;
+- out-of-tree recovery steps;
+- an inventory that exactly matches the deletions.
+
+Nothing in the folder was read, so nothing was relocated. Evidence writers now go to ignored `test-results/`. Live docs link to tag-pinned archived files. G-e2e evidence for the candidate b5d40bd is the CI `quality-and-chromium` job on that exact SHA; the last local browser run was at the N4-2 head, and later commits change docs only.
+
+**Owner follow-ups** (final-round findings below blocker, plus earlier routed items):
+- **Local absolute paths in reports:** the committed landing reports N1, N3, N3b and N4 contain local absolute paths, including the macOS username and per-user temp paths (e.g. `N4-report.md` ~344 and ~366). These are already pushed to the public fork, whose history already holds that username. Redact across all reports at N9 if wanted. Editing them earlier would invalidate their reviewed manifests.
+- **Archive README:**
+  - It says "Tests now write evidence to `test-results/evidence`". The three `output/playwright` writers (see N4 notes) still write into the tree, so reword it when those writers are fixed.
+  - Recovery and blob links trust a movable tag. Consider pinning to the full commit `428eefea…` or protecting the tag with a fork tag ruleset.
+- **N4-report:**
+  - The recovery transcript shows the clone command without the quotes that the space-containing path needed.
+  - "recording job" should read "recording step of `quality-and-chromium`".
+- **Recurring CI capacity problem:** `macos-visual` failed to get a hosted macOS arm64 runner on three consecutive heads. If it keeps happening, consider a fallback, such as allowing a manual dispatch or a longer queue, before N9's final G-ci.
