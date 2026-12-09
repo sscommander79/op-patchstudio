@@ -1,6 +1,7 @@
 // Audio processing utilities migrated from legacy/lib/audio_tools.js
 // Enhanced with TypeScript types and improved functionality
 
+import { decodeAudioAtSourceRate, parseNativeAudioHeader } from './nativeAudioDecoder';
 import { parseWavHeader, type WavHeader } from './wavHeader';
 import { sanitiseAudioBuffer } from './audioBufferSanitisation';
 import { audioContextManager } from './audioContext';
@@ -38,10 +39,17 @@ interface WavMetadata extends Omit<WavHeader, 'containerBitDepth'>, SmplChunk {
 export async function readWavMetadata(
   file: File,
   mapping: 'C3' | 'C4' = 'C3',
+  allowResampled = false,
 ): Promise<WavMetadata> {
   try {
     const arrayBuffer = await file.arrayBuffer();
-    return await readWavMetadataFromArrayBuffer(arrayBuffer, file.name, file.size, mapping);
+    return await readWavMetadataFromArrayBuffer(
+      arrayBuffer,
+      file.name,
+      file.size,
+      mapping,
+      allowResampled,
+    );
   } catch (error) {
     throw new Error(
       `Failed to read WAV metadata: ${error instanceof Error ? error.message : 'Unknown error'}`,
@@ -56,6 +64,7 @@ export async function readWavMetadataFromArrayBuffer(
   filename: string,
   fileSize: number,
   mapping: 'C3' | 'C4' = 'C3',
+  allowResampled = false,
 ): Promise<WavMetadata> {
   try {
     // Parse all metadata before decodeAudioData, which may detach its input.
@@ -73,8 +82,11 @@ export async function readWavMetadataFromArrayBuffer(
       mapping,
     );
 
-    const audioContext = await audioContextManager.getAudioContext();
-    const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
+    const audioBuffer = await decodeAudioAtSourceRate(
+      arrayBuffer,
+      parseNativeAudioHeader(arrayBuffer),
+      allowResampled,
+    );
 
     // Calculate duration from decoded audio buffer
     const duration = audioBuffer.duration;

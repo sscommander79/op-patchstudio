@@ -4,6 +4,7 @@
 // Implementation based on public AIF/AIFF format documentation and general best practices.
 // No code was copied from proprietary or third-party sources.
 
+import { decodeAudioAtSourceRate, parseNativeAudioHeader } from './nativeAudioDecoder';
 import { audioContextManager } from './audioContext';
 import { readWavMetadataFromArrayBuffer } from './audio';
 import { parseCommChunk, parseMarkChunk, parseInstChunk } from './aifParser';
@@ -50,6 +51,7 @@ async function parseAifMetadata(
   arrayBuffer: ArrayBuffer,
   filename: string,
   mapping: 'C3' | 'C4' = 'C3',
+  allowResampled = false,
 ): Promise<AudioMetadata> {
   try {
     // Create a copy of the ArrayBuffer early to avoid detachment issues
@@ -238,33 +240,10 @@ async function parseAifMetadata(
 
     const duration = numSampleFrames / sampleRate;
 
-    // Now attempt to decode the audio data for playback
-    let audioBuffer: AudioBuffer | null = null;
-    try {
-      const audioContext = await audioContextManager.getAudioContext();
-      audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
-    } catch {
-      // Browser decode failed, fall back to manual AIF decoder
-      if (ssndOffset > 0 && ssndSize > 0) {
-        try {
-          audioBuffer = await decodeAifManually(
-            bufferCopy,
-            ssndOffset,
-            channels,
-            bitDepth,
-            sampleRate,
-            numSampleFrames,
-            isFloat,
-          );
-        } catch (manualError) {
-          console.error(`[AIF PARSER] Manual AIF decoder failed for ${filename}:`, manualError);
-          // Continue with null audioBuffer - metadata is still valid
-        }
-      }
-    }
-    if (!audioBuffer || audioBuffer.length < 1) {
-      throw new Error(`Audio decode failed for ${filename}`);
-    }
+    const header = parseNativeAudioHeader(arrayBuffer);
+    const audioBuffer = await decodeAudioAtSourceRate(arrayBuffer, header, allowResampled);
+    // The file header is authoritative, including unusual valid rates.
+    sampleRate = header.sampleRate;
 
     // Extract root note from filename if not found in INST chunk
     let midiNote = rootNote ?? -1;
@@ -313,91 +292,6 @@ async function parseAifMetadata(
   }
 }
 
-// Manual AIF decoder - extracts raw PCM data and creates AudioBuffer
-async function decodeAifManually(
-  arrayBuffer: ArrayBuffer,
-  ssndOffset: number,
-  channels: number,
-  bitDepth: number,
-  sampleRate: number,
-  numSampleFrames: number,
-  isFloat: boolean = false,
-): Promise<AudioBuffer> {
-  const dataView = new DataView(arrayBuffer);
-
-  // SSND chunk structure: offset (4 bytes) + blockSize (4 bytes) + audio data
-  const offset = dataView.getUint32(ssndOffset, false);
-  const audioDataOffset = ssndOffset + 8 + offset; // Skip offset and blockSize
-  const bytesPerSample = bitDepth / 8;
-  const bytesPerFrame = bytesPerSample * channels;
-
-  // The manual decoder only needs owned PCM storage. Avoid creating a live
-  // AudioContext that would remain open after fallback decoding completes.
-  const audioBuffer = new AudioBuffer({
-    numberOfChannels: channels,
-    length: numSampleFrames,
-    sampleRate,
-  });
-
-  // Extract and convert PCM data
-  for (let channel = 0; channel < channels; channel++) {
-    const channelData = audioBuffer.getChannelData(channel);
-
-    for (let frame = 0; frame < numSampleFrames; frame++) {
-      const sampleOffset = audioDataOffset + frame * bytesPerFrame + channel * bytesPerSample;
-
-      if (sampleOffset + bytesPerSample <= arrayBuffer.byteLength) {
-        let sample: number;
-
-        // Convert based on bit depth and format
-        if (isFloat && bitDepth === 32) {
-          // 32-bit float (big-endian)
-          sample = dataView.getFloat32(sampleOffset, false);
-        } else if (isFloat && bitDepth === 64) {
-          // 64-bit float (big-endian)
-          sample = dataView.getFloat64(sampleOffset, false);
-        } else {
-          // Integer formats
-          switch (bitDepth) {
-            case 8:
-              // 8-bit unsigned
-              sample = (dataView.getUint8(sampleOffset) - 128) / 128;
-              break;
-            case 16:
-              // 16-bit signed, big-endian
-              sample = dataView.getInt16(sampleOffset, false) / 32768;
-              break;
-            case 24: {
-              // 24-bit signed, big-endian
-              const b1 = dataView.getUint8(sampleOffset);
-              const b2 = dataView.getUint8(sampleOffset + 1);
-              const b3 = dataView.getUint8(sampleOffset + 2);
-              const signed = (b1 & 0x80) !== 0;
-              let value = (b1 << 16) | (b2 << 8) | b3;
-              if (signed) {
-                value = value - 0x1000000;
-              }
-              sample = value / 8388608;
-              break;
-            }
-            case 32:
-              // 32-bit signed, big-endian
-              sample = dataView.getInt32(sampleOffset, false) / 2147483648;
-              break;
-            default:
-              sample = 0;
-              console.warn(`Unsupported bit depth: ${bitDepth}`);
-          }
-        }
-
-        channelData[frame] = sample;
-      }
-    }
-  }
-
-  return audioBuffer;
-}
-
 async function parseBrowserDecodedMetadata(
   format: Extract<AudioFormat, 'mp3' | 'm4a' | 'ogg' | 'flac'>,
   arrayBuffer: ArrayBuffer,
@@ -441,10 +335,17 @@ async function parseBrowserDecodedMetadata(
 export async function readAudioMetadata(
   file: File,
   mapping: 'C3' | 'C4' = 'C3',
+  allowResampled = false,
 ): Promise<AudioMetadata> {
   try {
     const arrayBuffer = await file.arrayBuffer();
-    return await readAudioMetadataFromArrayBuffer(arrayBuffer, file.name, file.size, mapping);
+    return await readAudioMetadataFromArrayBuffer(
+      arrayBuffer,
+      file.name,
+      file.size,
+      mapping,
+      allowResampled,
+    );
   } catch (error) {
     throw new Error(
       `Failed to read audio metadata: ${error instanceof Error ? error.message : 'Unknown error'}`,
@@ -459,6 +360,7 @@ export async function readAudioMetadataFromArrayBuffer(
   filename: string,
   fileSize: number,
   mapping: 'C3' | 'C4' = 'C3',
+  allowResampled = false,
 ): Promise<AudioMetadata> {
   try {
     // Detect file format
@@ -471,6 +373,7 @@ export async function readAudioMetadataFromArrayBuffer(
           filename,
           fileSize,
           mapping,
+          allowResampled,
         );
         // Convert WavMetadata to AudioMetadata
         return {
@@ -492,7 +395,7 @@ export async function readAudioMetadataFromArrayBuffer(
       }
       case 'aif':
       case 'aiff':
-        return await parseAifMetadata(arrayBuffer, filename, mapping);
+        return await parseAifMetadata(arrayBuffer, filename, mapping, allowResampled);
       case 'mp3':
       case 'm4a':
       case 'ogg':

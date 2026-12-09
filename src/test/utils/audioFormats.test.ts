@@ -63,6 +63,7 @@ vi.mock('../../utils/audio', () => ({
 describe('audioFormats', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAudioContext.decodeAudioData.mockReset();
 
     // Setup default mock behavior
     mockAudioContext.decodeAudioData.mockResolvedValue({
@@ -318,7 +319,7 @@ describe('audioFormats', () => {
 
     it('should read AIF metadata', async () => {
       // Create a mock AIF file with proper structure
-      const aiffBuffer = new ArrayBuffer(300);
+      const aiffBuffer = new ArrayBuffer(88200 + 126);
       const dataView = new DataView(aiffBuffer);
 
       // Write FORM header
@@ -338,7 +339,7 @@ describe('audioFormats', () => {
 
       // Write MARK chunk at offset 38
       new Uint8Array(aiffBuffer, 38, 4).set(textEncoder.encode('MARK'));
-      dataView.setUint32(42, 28, false); // MARK chunk size (2 markers, 14 bytes each)
+      dataView.setUint32(42, 36, false); // two padded marker records
       dataView.setUint16(46, 2, false); // numMarkers
       // First marker: loop start
       dataView.setUint16(48, 1, false); // id
@@ -346,28 +347,31 @@ describe('audioFormats', () => {
       dataView.setUint8(54, 10); // name length
       new Uint8Array(aiffBuffer, 55, 10).set(textEncoder.encode('loop start'));
       // Second marker: loop end
-      dataView.setUint16(65, 2, false); // id
-      dataView.setUint32(67, 39690, false); // position (0.9s)
-      dataView.setUint8(71, 8); // name length
-      new Uint8Array(aiffBuffer, 72, 8).set(textEncoder.encode('loop end'));
+      dataView.setUint16(66, 2, false); // id
+      dataView.setUint32(68, 39690, false); // position (0.9s)
+      dataView.setUint8(72, 8); // name length
+      new Uint8Array(aiffBuffer, 73, 8).set(textEncoder.encode('loop end'));
       // Write INST chunk at offset 74 (immediately after MARK chunk: 38 + 8 + 28 = 74)
-      new Uint8Array(aiffBuffer, 74, 4).set(textEncoder.encode('INST'));
-      dataView.setUint32(78, 20, false); // INST chunk size
-      dataView.setUint8(82, 60); // baseNote (middle C)
-      dataView.setInt8(83, 0); // detune
-      dataView.setUint8(84, 0); // lowNote
-      dataView.setUint8(85, 127); // highNote
-      dataView.setUint8(86, 0); // lowVelocity
-      dataView.setUint8(87, 127); // highVelocity
-      dataView.setInt16(88, 0, false); // gain
+      new Uint8Array(aiffBuffer, 82, 4).set(textEncoder.encode('INST'));
+      dataView.setUint32(86, 20, false); // INST chunk size
+      dataView.setUint8(90, 60); // baseNote (middle C)
+      dataView.setInt8(91, 0); // detune
+      dataView.setUint8(92, 0); // lowNote
+      dataView.setUint8(93, 127); // highNote
+      dataView.setUint8(94, 0); // lowVelocity
+      dataView.setUint8(95, 127); // highVelocity
+      dataView.setInt16(96, 0, false); // gain
       // Sustain loop references marker 1 for start, marker 2 for end
-      dataView.setUint16(90, 1, false); // playMode (forward)
-      dataView.setUint16(92, 1, false); // beginLoop (marker id 1 - loop start)
-      dataView.setUint16(94, 2, false); // endLoop (marker id 2 - loop end)
+      dataView.setUint16(98, 1, false); // playMode (forward)
+      dataView.setUint16(100, 1, false); // beginLoop (marker id 1 - loop start)
+      dataView.setUint16(102, 2, false); // endLoop (marker id 2 - loop end)
       // Release loop (not used in this test)
-      dataView.setUint16(96, 0, false); // playMode (no loop)
-      dataView.setUint16(98, 0, false); // beginLoop (unused)
-      dataView.setUint16(100, 0, false); // endLoop (unused)
+      dataView.setUint16(104, 0, false); // playMode (no loop)
+      dataView.setUint16(106, 0, false); // beginLoop (unused)
+      dataView.setUint16(108, 0, false); // endLoop (unused)
+      new Uint8Array(aiffBuffer, 110, 4).set(textEncoder.encode('SSND'));
+      dataView.setUint32(114, 88208, false);
+      dataView.setUint32(4, aiffBuffer.byteLength - 8, false);
       const file = new File([aiffBuffer], 'test.aiff', { type: 'audio/aiff' });
       // Mock the arrayBuffer method
       file.arrayBuffer = vi.fn().mockResolvedValue(aiffBuffer);
@@ -475,7 +479,7 @@ describe('audioFormats', () => {
 
   describe('AIF metadata parsing edge cases', () => {
     it('should handle AIF files without INST chunk', async () => {
-      const aiffBuffer = new ArrayBuffer(100);
+      const aiffBuffer = new ArrayBuffer(88200 + 54);
       const dataView = new DataView(aiffBuffer);
 
       // Write FORM header
@@ -496,6 +500,9 @@ describe('audioFormats', () => {
       const { parseFilename } = await import('../../utils/audio');
       vi.mocked(parseFilename).mockReturnValue(['test', 72]);
 
+      new Uint8Array(aiffBuffer, 38, 4).set(textEncoder.encode('SSND'));
+      dataView.setUint32(42, 88208, false);
+      dataView.setUint32(4, aiffBuffer.byteLength - 8, false);
       const file = new File([aiffBuffer], 'test.aiff', { type: 'audio/aiff' });
       // Mock the arrayBuffer method
       file.arrayBuffer = vi.fn().mockResolvedValue(aiffBuffer);
@@ -508,7 +515,7 @@ describe('audioFormats', () => {
     });
 
     it('should handle AIF files with MARK chunk', async () => {
-      const aiffBuffer = new ArrayBuffer(200);
+      const aiffBuffer = new ArrayBuffer(88200 + 98);
       const dataView = new DataView(aiffBuffer);
 
       // Write FORM header
@@ -528,7 +535,7 @@ describe('audioFormats', () => {
 
       // Write MARK chunk
       new Uint8Array(aiffBuffer, 38, 4).set(textEncoder.encode('MARK'));
-      dataView.setUint32(42, 20, false); // MARK chunk size
+      dataView.setUint32(42, 36, false); // two padded marker records
       dataView.setUint16(46, 2, false); // numMarkers
 
       // First marker: loop start
@@ -538,11 +545,14 @@ describe('audioFormats', () => {
       new Uint8Array(aiffBuffer, 55, 10).set(textEncoder.encode('loop start'));
 
       // Second marker: loop end
-      dataView.setUint16(65, 2, false); // id
-      dataView.setUint32(67, 39690, false); // position (0.9s)
-      dataView.setUint8(71, 8); // name length
-      new Uint8Array(aiffBuffer, 72, 8).set(textEncoder.encode('loop end'));
+      dataView.setUint16(66, 2, false); // id
+      dataView.setUint32(68, 39690, false); // position (0.9s)
+      dataView.setUint8(72, 8); // name length
+      new Uint8Array(aiffBuffer, 73, 8).set(textEncoder.encode('loop end'));
 
+      new Uint8Array(aiffBuffer, 82, 4).set(textEncoder.encode('SSND'));
+      dataView.setUint32(86, 88208, false);
+      dataView.setUint32(4, aiffBuffer.byteLength - 8, false);
       const file = new File([aiffBuffer], 'test.aiff', { type: 'audio/aiff' });
       // Mock the arrayBuffer method
       file.arrayBuffer = vi.fn().mockResolvedValue(aiffBuffer);

@@ -44,6 +44,15 @@ export function sineWav(depth = 16, float = false) {
   }
   return bytes;
 }
+function findChunk(bytes: ArrayBuffer, name: string, little: boolean) {
+  const v = new DataView(bytes);
+  for (let p = 12; p + 8 <= bytes.byteLength; ) {
+    if (new TextDecoder().decode(new Uint8Array(bytes, p, 4)) === name) return p + 8;
+    const size = v.getUint32(p + 4, little);
+    p += 8 + size + (size & 1);
+  }
+  throw new Error(`Missing ${name}`);
+}
 function frequency(samples: Float32Array, rate: number) {
   let crossings = 0;
   for (let i = 1; i < samples.length; i++) if (samples[i - 1] <= 0 && samples[i] > 0) crossings++;
@@ -88,7 +97,13 @@ it.each(['AIFF', 'AIFC'] as const)(
   async (kind) => {
     const audio = new AudioBuffer({ numberOfChannels: 1, length: 4, sampleRate: 44100 });
     audio.copyToChannel(Float32Array.from([-0.75, -0.25, 0.25, 0.75]), 0);
-    const aiff = new Uint8Array(await (await audioBufferToAiff(audio, 16)).arrayBuffer());
+    const aiff = new Uint8Array(
+      await (await audioBufferToAiff(audio, { bitDepth: 16 })).arrayBuffer(),
+    );
+    // Seed exact signed PCM values independently of the encoder's rounding rule.
+    const pcm = new DataView(aiff.buffer);
+    const sound = findChunk(aiff.buffer, 'SSND', false) + 8;
+    [-24576, -8192, 8192, 24576].forEach((value, i) => pcm.setInt16(sound + i * 2, value));
     let bytes = aiff.buffer;
     if (kind === 'AIFC') {
       // Independent AIFC NONE fixture: extend COMM by its compression tag and empty Pascal name.
@@ -147,11 +162,12 @@ it('Keep original exports 44100 frames at 44100 Hz, 440 Hz and identity within 1
   const v = new DataView(out),
     src = new DataView(bytes);
   expect(v.getUint32(24, true)).toBe(44100);
-  expect(v.getUint32(40, true) / 2).toBe(44100);
+  const data = findChunk(out, 'data', true);
+  expect(v.getUint32(data - 4, true) / 2).toBe(44100);
   const samples = new Float32Array(44100);
   let maxError = 0;
   for (let i = 0; i < samples.length; i++) {
-    const value = v.getInt16(44 + i * 2, true);
+    const value = v.getInt16(data + i * 2, true);
     samples[i] = value / 32768;
     maxError = Math.max(maxError, Math.abs(value - src.getInt16(44 + i * 2, true)));
   }
