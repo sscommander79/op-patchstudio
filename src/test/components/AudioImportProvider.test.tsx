@@ -174,6 +174,9 @@ function MultiHarness() {
         Change multi target
       </button>
       <span aria-label="multi count">{state.multisampleFiles.length}</span>
+      <span aria-label="multi roots">
+        {state.multisampleFiles.map((zone) => zone.rootNote).join(',')}
+      </span>
     </>
   );
 }
@@ -666,3 +669,53 @@ it('requires a fresh note confirmation after selecting part of an import', async
   await user.selectOptions(screen.getByRole('combobox', { name: 'Assign key for a.wav' }), '60');
   expect(screen.getByRole('checkbox', { name: 'Include a.wav' })).toBeChecked();
 });
+
+it.each(['replace', 'nearest', 'cancel'] as const)(
+  'N5a explicit import collision offers %s without silent reassignment',
+  async (decision) => {
+    const audioBuffer = buffer(),
+      file = new File(['new'], 'a.wav');
+    mocked.prepare.mockResolvedValue({
+      instrument: 'multisample',
+      expectedProjectGeneration: 0,
+      assets: [
+        {
+          id: 'new',
+          sourceIdentity: 'source-new',
+          path: file.name,
+          file,
+          audioBuffer,
+          metadata: { ...metadata(audioBuffer), midiNote: 60 },
+        },
+      ],
+      rejected: [],
+      excess: [],
+    });
+    const user = userEvent.setup();
+    setupMulti();
+    await user.click(screen.getByRole('button', { name: 'Load root 60' }));
+    await user.click(screen.getByRole('button', { name: 'Start multi import' }));
+    await user.click(await screen.findByRole('button', { name: /Yes, assign/ }));
+    const assignment = await screen.findByRole('combobox', { name: 'Assignment for a.wav' });
+    expect(
+      within(assignment).getByRole('option', { name: 'Nearest free key' }),
+    ).toBeInTheDocument();
+    if (decision === 'cancel') {
+      await user.click(screen.getByRole('button', { name: 'Cancel import' }));
+      expect(screen.getByLabelText('multi roots')).toHaveTextContent('60');
+      expect(screen.getByLabelText('multi count')).toHaveTextContent('1');
+    } else {
+      await user.selectOptions(assignment, decision);
+      await user.click(screen.getByRole('button', { name: 'Add selected sounds' }));
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: 'Import audio' })).not.toBeInTheDocument(),
+      );
+      expect(screen.getByLabelText('multi roots')).toHaveTextContent(
+        decision === 'nearest' ? '60,59' : '60',
+      );
+      expect(screen.getByLabelText('multi count')).toHaveTextContent(
+        decision === 'nearest' ? '2' : '1',
+      );
+    }
+  },
+);
