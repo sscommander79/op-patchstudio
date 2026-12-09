@@ -4,37 +4,43 @@ Historical verification evidence is preserved in the fork archive:
 
 - Tag: `archive/drum-foundation-2026-12-07`
 - Commit: `428eefeaaddb00913e355f670a237802827819e4`
-- Remote: `origin`
-- Remote URL: <https://github.com/sscommander79/op-patchstudio>
+- Hosted on fork: <https://github.com/sscommander79/op-patchstudio.git>
 
-Before N4 removal, all 547 tracked files in this directory were verified against
+The archive tag exists only on this fork, not on upstream.
+
+Before removal on 2026-12-09 in commit `68f2ba3`, all 547 tracked files in this directory were verified against
 that tag using Git blob IDs: every path exists there with identical bytes. The tag
 contains 549 verification paths in total. The other two files,
 `nina-devices-hardware-acceptance.md` and `nina-devices-release-evidence.md`, were
-removed earlier by N3 and also remain available at this tag.
+removed earlier during removal of the Devices workspace and also remain available at this tag.
 
 ## Recovering evidence
 
 Fetch the archive tag, then inspect an individual file (replace `<path>` with a
-path relative to `docs/verification/`):
+path relative to `docs/verification/`, and `<file>` with an output filename).
+Redirection extracts text or binary files without changing their bytes:
 
 ```sh
-git fetch origin tag archive/drum-foundation-2026-12-07
-git show archive/drum-foundation-2026-12-07:docs/verification/<path>
+git fetch https://github.com/sscommander79/op-patchstudio.git tag archive/drum-foundation-2026-12-07
+git show archive/drum-foundation-2026-12-07:docs/verification/<path> > <file>
 ```
 
-To restore the complete historical directory into your working tree and index:
+To restore the complete historical directory into your working tree, leaving the
+index untouched:
 
 ```sh
-git checkout archive/drum-foundation-2026-12-07 -- docs/verification
+git restore --source=archive/drum-foundation-2026-12-07 --worktree -- docs/verification
 ```
+
+Do not commit the restored folder.
 
 The archived records describe their original candidates and validation limits;
 they do not establish acceptance of the current build. Tests now write evidence
-to `test-results/evidence` by default (override with `OPSTUDIO_EVIDENCE_DIR`), and
-the control-audit builder defaults to `test-results/control-audit`.
+to `test-results/evidence` by default, and the control-audit builder defaults to
+`test-results/control-audit`. Later Playwright runs clear `test-results/`; set
+`OPSTUDIO_EVIDENCE_DIR` to a location outside it to keep test evidence.
 
-## N4 removed-path inventory
+## Paths removed on 2026-12-09 (`68f2ba3`)
 
 The following 547 repository-relative paths were generated from the tracked
 pre-removal tree and sorted with `LC_ALL=C`. No active test, script, CI step or
