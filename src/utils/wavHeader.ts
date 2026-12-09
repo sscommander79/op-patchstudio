@@ -5,6 +5,7 @@ export interface WavHeader {
   isFloat?: boolean;
   sampleRate: number;
   bitDepth: number;
+  containerBitDepth: number;
   channels: number;
   dataLength: number;
 }
@@ -66,6 +67,7 @@ export function parseWavHeader(view: DataView): WavHeader {
     isFloat: audioFormat === 3,
     sampleRate: view.getUint32(fmtOffset + 4, true),
     bitDepth,
+    containerBitDepth: containerDepth,
     channels: view.getUint16(fmtOffset + 2, true),
     dataLength,
   };

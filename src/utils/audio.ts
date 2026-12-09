@@ -28,7 +28,7 @@ interface SmplChunk {
   hasLoopData: boolean;
 }
 
-interface WavMetadata extends WavHeader, SmplChunk {
+interface WavMetadata extends Omit<WavHeader, 'containerBitDepth'>, SmplChunk {
   audioBuffer: AudioBuffer;
   duration: number;
   fileSize: number;
@@ -67,7 +67,8 @@ export async function readWavMetadataFromArrayBuffer(
     const smplData = parseSmplChunk(
       dataView,
       header.sampleRate,
-      header.dataLength / Math.max(1, header.channels * header.sampleRate * (header.bitDepth / 8)),
+      header.dataLength /
+        Math.max(1, header.channels * header.sampleRate * (header.containerBitDepth / 8)),
       filename,
       mapping,
     );
