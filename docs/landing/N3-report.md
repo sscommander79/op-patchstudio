@@ -2,6 +2,8 @@
 
 Base: `9845ef224848163382baa806b131ea1363d9899d`, branch `harness/studio-landing`.
 
+**Worker outcome:** implementation complete; G-local, formatting, full Chromium, all four workflow functional profiles and all protected suites PASS. Visual gate FAILS on the 12 expected removal diffs listed below. Cold SPEC/STANDARDS reviews and CI baseline refresh remain lead-owned; no final N3 acceptance or hardware acceptance is claimed.
+
 Implementation worker; lead owns cold SPEC/STANDARDS review, STATUS, CI baseline refresh and integration. No push, snapshot or workflow edit authorized. Pre-existing untracked `output/playwright/opxy-light-20260930/` is preserved.
 
 ## Pre-deletion consumer audit
@@ -137,9 +139,9 @@ Exported-symbol inventory: `DevicesWorkspaceProps`, `DevicesWorkspace`, `Devices
 | `docs/superpowers/plans/2026-09-22-studio-system-visual-redesign.md:155` | Remove workspace entry/pointer; retain surviving design/history | `- [ ] **Step 2: Style Devices only through existing selectors.**` |
 | `docs/superpowers/plans/2026-09-22-studio-system-visual-redesign.md:161` | Remove workspace entry/pointer; retain surviving design/history | `- Run &#96;npx playwright test tests/e2e/studio-shell.spec.ts tests/e2e/studio-workspace.spec.ts tests/e2e/drum-pad-access.spec.ts tests/e2e/devices-workspace.spec.ts&#96;.` |
 | `docs/superpowers/plans/2026-09-22-studio-system-visual-redesign.md:165` | Remove workspace entry/pointer; retain surviving design/history | `- Capture screenshots at desktop (1440px+) and mobile (390px) for Start, source/setup, drum loaded/empty pads, Library, transfer, and Devices disabled/connected test fixture state.` |
-| `docs/superpowers/specs/2026-09-05-auto-multisampling-design.md:3` | Remove workspace entry/pointer; retain surviving design/history | `The user approved staged automatic capture for NINA through Digitakt II and Ableton stock instruments through virtual MIDI/audio routing. Build in the existing isolated codex/studio-upgrade worktree. No commits, pushes, direct device transfers, account changes or real hardware automation during development.` |
-| `docs/superpowers/specs/2026-09-05-auto-multisampling-design.md:17` | Remove workspace entry/pointer; retain surviving design/history | `Save only nonsensitive routing/settings preferences for named NINA/Digitakt II and Ableton profiles; storage failure cannot prevent capture. Device IDs may change, so unresolved devices require selection. No automatic permission requests on profile load. Explain NINA USB-C MIDI plus stereo audio via Digitakt II; Ableton uses an external MIDI route and virtual audio input, not browser plug-in hosting. Preset export uses existing tools; physical OP-XY transfer/listening remains a user validation step.` |
-| `docs/superpowers/specs/2026-09-05-auto-multisampling-design.md:21` | Remove workspace entry/pointer; retain surviving design/history | `Meaningful deterministic tests cover MIDI order/root mapping, readiness, release capture, cancellation at every asynchronous boundary, disconnect/error/missing take, invalid ranges/capacity, silent/clipped warnings and retry preservation. Component coverage verifies review integration, unchanged manual/drum paths, no project mutation before Apply, and one Undo. A production Chromium proof replaces only external MIDI/audio devices with explicit synthetic fixtures and exercises the actual worklet and UI; it must never fall back to physical inputs. Existing recorder tests plus full type/lint/unit/build gates run once after implementation. No claim of NINA/Ableton/OP-XY hardware success without measured device evidence.` |
+| `docs/superpowers/specs/2026-09-05-auto-multisampling-design.md:3` | Retain auto-sampling design; NINA is a routing example, not the removed workspace | `The user approved staged automatic capture for NINA through Digitakt II and Ableton stock instruments through virtual MIDI/audio routing. Build in the existing isolated codex/studio-upgrade worktree. No commits, pushes, direct device transfers, account changes or real hardware automation during development.` |
+| `docs/superpowers/specs/2026-09-05-auto-multisampling-design.md:17` | Retain auto-sampling design; NINA is a routing example, not the removed workspace | `Save only nonsensitive routing/settings preferences for named NINA/Digitakt II and Ableton profiles; storage failure cannot prevent capture. Device IDs may change, so unresolved devices require selection. No automatic permission requests on profile load. Explain NINA USB-C MIDI plus stereo audio via Digitakt II; Ableton uses an external MIDI route and virtual audio input, not browser plug-in hosting. Preset export uses existing tools; physical OP-XY transfer/listening remains a user validation step.` |
+| `docs/superpowers/specs/2026-09-05-auto-multisampling-design.md:21` | Retain auto-sampling design; NINA is a routing example, not the removed workspace | `Meaningful deterministic tests cover MIDI order/root mapping, readiness, release capture, cancellation at every asynchronous boundary, disconnect/error/missing take, invalid ranges/capacity, silent/clipped warnings and retry preservation. Component coverage verifies review integration, unchanged manual/drum paths, no project mutation before Apply, and one Undo. A production Chromium proof replaces only external MIDI/audio devices with explicit synthetic fixtures and exercises the actual worklet and UI; it must never fall back to physical inputs. Existing recorder tests plus full type/lint/unit/build gates run once after implementation. No claim of NINA/Ableton/OP-XY hardware success without measured device evidence.` |
 | `docs/superpowers/specs/2026-09-22-studio-system-visual-design.md:62` | Remove workspace entry/pointer; retain surviving design/history | `4. **External gear** may be promoted as a visual entry only to the existing Devices workspace. It must not introduce generic CC-mapping behavior or represent it as tested.` |
 | `docs/superpowers/specs/2026-09-22-studio-system-visual-design.md:77` | Remove workspace entry/pointer; retain surviving design/history | `### Devices and recording` |
 | `docs/superpowers/specs/2026-09-22-studio-system-visual-design.md:79` | Remove workspace entry/pointer; retain surviving design/history | `The existing Devices and recording surfaces may receive Studio System styling but no new MIDI message, mapping, setup persistence, profile, route lease, hardware test, or recording behavior. A black signal display is allowed only for real observed connection/recording state. Before the user completes a separate MIDI mapping test, no component may present a generic device mapping as verified.` |
@@ -420,88 +422,88 @@ Exported-symbol inventory: `DevicesWorkspaceProps`, `DevicesWorkspace`, `Devices
 | `src/styles/studio.css:888` | Remove Devices/gear selector only | `.studio-launch-gear-cta { white-space: normal; }` |
 | `src/styles/studio.css:893` | Remove Devices/gear selector only | `.studio-launch-gear { grid-template-columns: minmax(0, 1fr); }` |
 | `src/styles/studio.css:894` | Remove Devices/gear selector only | `.studio-launch-gear-flow { grid-column: auto; grid-row: auto; }` |
-| `src/test/audio/recording/captureSession.test.ts:69` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:71` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:72` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:109` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:111` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:112` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:136` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:138` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:139` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:155` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:157` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:158` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:175` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:179` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:180` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:197` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:199` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:200` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:223` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:225` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:226` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:248` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:250` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:251` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:275` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:277` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:278` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:304` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:306` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:307` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:350` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:352` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:353` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:387` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: { getUserMedia, enumerateDevices: async () => [] } as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:425` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:427` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:428` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:479` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:481` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:482` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:502` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:504` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:505` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:532` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:534` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:535` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:570` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:572` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:573` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:594` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:596` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:597` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:635` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:637` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:638` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:662` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:664` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:665` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:704` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:706` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:707` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:744` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:746` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:747` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:784` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:786` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:787` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:820` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:822` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:823` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:860` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:862` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:863` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:903` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:905` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:906` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:939` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:941` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:942` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
-| `src/test/audio/recording/captureSession.test.ts:958` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `mediaDevices: {` |
-| `src/test/audio/recording/captureSession.test.ts:960` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [],` |
-| `src/test/audio/recording/captureSession.test.ts:961` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:69` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:71` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:72` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:109` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:111` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:112` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:136` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:138` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:139` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:155` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:157` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:158` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:175` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:179` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:180` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:197` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:199` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:200` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:223` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:225` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:226` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:248` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:250` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:251` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:275` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:277` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:278` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:304` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:306` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:307` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:350` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:352` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:353` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:387` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: { getUserMedia, enumerateDevices: async () => [] } as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:425` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:427` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:428` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:479` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:481` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:482` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:502` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:504` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:505` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:532` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:534` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:535` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:570` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:572` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:573` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:594` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:596` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:597` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:635` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:637` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:638` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:662` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:664` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:665` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:704` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:706` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:707` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:744` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:746` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:747` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:784` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:786` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:787` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:820` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:822` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:823` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:860` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:862` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:863` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:903` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:905` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:906` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:939` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:941` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:942` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
+| `src/test/audio/recording/captureSession.test.ts:958` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `mediaDevices: {` |
+| `src/test/audio/recording/captureSession.test.ts:960` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [],` |
+| `src/test/audio/recording/captureSession.test.ts:961` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `} as unknown as MediaDevices,` |
 | `src/test/components/AutoSamplingPanel.test.tsx:174` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `/MIDI output is busy with Devices or track capture/i,` |
 | `src/test/components/AutoSamplingPanel.test.tsx:512` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `audioDevices={[` |
 | `src/test/components/AutoSamplingPanel.test.tsx:702` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `audioDevices={[{ deviceId: 'input-a', label: 'Input A' }]}` |
@@ -573,16 +575,16 @@ Exported-symbol inventory: `DevicesWorkspaceProps`, `DevicesWorkspace`, `Devices
 | `src/test/components/DevicesWorkspace.test.tsx:1090` | Delete with removed subject | `const view = render(<DevicesWorkspace session={session} store={memoryStore()} supported />);` |
 | `src/test/components/DevicesWorkspace.test.tsx:1111` | Delete with removed subject | `await user.click(screen.getByRole('button', { name: 'Devices' }));` |
 | `src/test/components/DevicesWorkspace.test.tsx:1112` | Delete with removed subject | `expect(await screen.findByRole('heading', { name: 'Devices' })).toBeInTheDocument();` |
-| `src/test/components/DrumKeyboard.test.tsx:26` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `refreshDevices: vi.fn(),` |
-| `src/test/components/MidiDeviceSelector.test.tsx:16` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `refreshDevices: vi.fn(),` |
-| `src/test/components/MidiDeviceSelector.test.tsx:41` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `expect(midi.refreshDevices).toHaveBeenCalledOnce();` |
-| `src/test/components/MidiDeviceSelector.test.tsx:46` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `expect(midi.refreshDevices).toHaveBeenCalledTimes(2);` |
-| `src/test/components/RecordingModal.test.tsx:499` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `Object.assign(navigator.mediaDevices, {` |
-| `src/test/components/RecordingModal.test.tsx:501` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: vi.fn().mockResolvedValue([]),` |
-| `src/test/components/RecordingModal.test.tsx:1336` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();` |
-| `src/test/components/RecordingModal.test.tsx:1350` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());` |
-| `src/test/components/RecordingModal.test.tsx:1352` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `expect(navigator.mediaDevices.addEventListener).toHaveBeenCalledWith(` |
-| `src/test/components/RecordingModal.test.tsx:1357` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `expect(navigator.mediaDevices.removeEventListener).toHaveBeenCalledWith(` |
+| `src/test/components/DrumKeyboard.test.tsx:26` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `refreshDevices: vi.fn(),` |
+| `src/test/components/MidiDeviceSelector.test.tsx:16` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `refreshDevices: vi.fn(),` |
+| `src/test/components/MidiDeviceSelector.test.tsx:41` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `expect(midi.refreshDevices).toHaveBeenCalledOnce();` |
+| `src/test/components/MidiDeviceSelector.test.tsx:46` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `expect(midi.refreshDevices).toHaveBeenCalledTimes(2);` |
+| `src/test/components/RecordingModal.test.tsx:499` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `Object.assign(navigator.mediaDevices, {` |
+| `src/test/components/RecordingModal.test.tsx:501` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: vi.fn().mockResolvedValue([]),` |
+| `src/test/components/RecordingModal.test.tsx:1336` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();` |
+| `src/test/components/RecordingModal.test.tsx:1350` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());` |
+| `src/test/components/RecordingModal.test.tsx:1352` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `expect(navigator.mediaDevices.addEventListener).toHaveBeenCalledWith(` |
+| `src/test/components/RecordingModal.test.tsx:1357` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `expect(navigator.mediaDevices.removeEventListener).toHaveBeenCalledWith(` |
 | `src/test/components/StemRecordingModal.test.tsx:16` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `const originalEnumerate = navigator.mediaDevices.enumerateDevices;` |
 | `src/test/components/StemRecordingModal.test.tsx:48` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `navigator.mediaDevices.enumerateDevices = originalEnumerate;` |
 | `src/test/components/StemRecordingModal.test.tsx:51` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `const media = vi.spyOn(navigator.mediaDevices, 'getUserMedia'),` |
@@ -599,13 +601,13 @@ Exported-symbol inventory: `DevicesWorkspaceProps`, `DevicesWorkspace`, `Devices
 | `src/test/components/StudioShell.test.tsx:168` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `it('routes External gear to Devices and the secondary shortcuts to Library and Transfer', () => {` |
 | `src/test/components/StudioShell.test.tsx:170` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `fireEvent.click(screen.getByRole('button', { name: 'External gear Open devices' }));` |
 | `src/test/components/StudioShell.test.tsx:171` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `expect(window.location.hash).toBe('#/studio/devices');` |
-| `src/test/components/UXEditing.test.tsx:39` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `refreshDevices: vi.fn(),` |
-| `src/test/components/UXRecording.test.tsx:326` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `Object.assign(navigator.mediaDevices, {` |
-| `src/test/components/UXRecording.test.tsx:328` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: vi.fn().mockResolvedValue([]),` |
-| `src/test/components/UXRecording.test.tsx:432` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `originalEnumerate = navigator.mediaDevices.enumerateDevices;` |
-| `src/test/components/UXRecording.test.tsx:437` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `navigator.mediaDevices.enumerateDevices = originalEnumerate;` |
-| `src/test/components/UXRecording.test.tsx:448` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `navigator.mediaDevices.enumerateDevices = vi.fn().mockResolvedValue([` |
-| `src/test/components/VirtualMidiKeyboardShortcuts.test.tsx:11` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `refreshDevices: vi.fn(),` |
+| `src/test/components/UXEditing.test.tsx:39` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `refreshDevices: vi.fn(),` |
+| `src/test/components/UXRecording.test.tsx:326` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `Object.assign(navigator.mediaDevices, {` |
+| `src/test/components/UXRecording.test.tsx:328` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: vi.fn().mockResolvedValue([]),` |
+| `src/test/components/UXRecording.test.tsx:432` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `originalEnumerate = navigator.mediaDevices.enumerateDevices;` |
+| `src/test/components/UXRecording.test.tsx:437` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `navigator.mediaDevices.enumerateDevices = originalEnumerate;` |
+| `src/test/components/UXRecording.test.tsx:448` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `navigator.mediaDevices.enumerateDevices = vi.fn().mockResolvedValue([` |
+| `src/test/components/VirtualMidiKeyboardShortcuts.test.tsx:11` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `refreshDevices: vi.fn(),` |
 | `src/test/midi/ccProfile.test.ts:2` | Delete with removed subject | `import { buildCcMessage, createCcSlots, validateCcSlots } from '../../midi/ccProfile';` |
 | `src/test/midi/ccProfile.test.ts:5` | Delete with removed subject | `it('starts custom setups empty and NINA as an editable four-control template', () => {` |
 | `src/test/midi/ccProfile.test.ts:6` | Delete with removed subject | `const custom = createCcSlots('custom-cc');` |
@@ -677,9 +679,9 @@ Exported-symbol inventory: `DevicesWorkspaceProps`, `DevicesWorkspace`, `Devices
 | `src/test/midi/ninaProfile.test.ts:47` | Delete with removed subject | `expect(NINA_PROFILE.version).toBe(1);` |
 | `src/test/midi/ninaProfile.test.ts:48` | Delete with removed subject | `expect(Object.keys(NINA_PROFILE.parameters)).toEqual([` |
 | `src/test/midi/ninaProfile.test.ts:54` | Delete with removed subject | `expect(NINA_PROFILE.parameters.cutoff.safeTestValue).toBe(64);` |
-| `src/test/setup.ts:191` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `// Mock navigator.mediaDevices` |
-| `src/test/setup.ts:192` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `Object.defineProperty(navigator, 'mediaDevices', {` |
-| `tests/e2e/auto-sampling.spec.ts:82` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `const devices = await page.evaluate(async () => navigator.mediaDevices.enumerateDevices()),` |
+| `src/test/setup.ts:191` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `// Mock navigator.mediaDevices` |
+| `src/test/setup.ts:192` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `Object.defineProperty(navigator, 'mediaDevices', {` |
+| `tests/e2e/auto-sampling.spec.ts:82` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `const devices = await page.evaluate(async () => navigator.mediaDevices.enumerateDevices()),` |
 | `tests/e2e/devices-workspace.spec.ts:3` | Delete with removed subject | `type DevicesMidiEvidence = {` |
 | `tests/e2e/devices-workspace.spec.ts:10` | Delete with removed subject | `__devicesMidiEvidence: () => DevicesMidiEvidence;` |
 | `tests/e2e/devices-workspace.spec.ts:16` | Delete with removed subject | `test('Devices keeps setup actions silent, honors route locks, and rejects a stale selected output', async ({` |
@@ -702,22 +704,22 @@ Exported-symbol inventory: `DevicesWorkspaceProps`, `DevicesWorkspace`, `Devices
 | `tests/e2e/final-coverage-gaps.spec.ts:302` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `test('Devices: Edit CC mapping opens the slot editor, edits update the enabled count, and collapsing keeps them', async ({` |
 | `tests/e2e/final-coverage-gaps.spec.ts:306` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `await page.goto('/#/studio/devices');` |
 | `tests/e2e/final-coverage-gaps.spec.ts:307` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `await expect(page.getByRole('heading', { level: 1, name: 'Devices' })).toBeVisible();` |
-| `tests/e2e/guided-missing-notes.spec.ts:103` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `const devices = await page.evaluate(() => navigator.mediaDevices.enumerateDevices());` |
-| `tests/e2e/guided-multisample-flow.spec.ts:77` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `const devices = await page.evaluate(() => navigator.mediaDevices.enumerateDevices());` |
-| `tests/e2e/recording-fake-device.spec.ts:17` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `const devices = await navigator.mediaDevices.enumerateDevices();` |
-| `tests/e2e/recording-fake-device.spec.ts:19` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `const stream = await navigator.mediaDevices.getUserMedia({ audio: true });` |
-| `tests/e2e/recording.spec.ts:24` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `getUserMedia: MediaDevices['getUserMedia'];` |
-| `tests/e2e/recording.spec.ts:80` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `navigator.mediaDevices.getUserMedia === window.__opRecordingSynthetic.getUserMedia,` |
-| `tests/e2e/recording.spec.ts:93` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `const getUserMedia: MediaDevices['getUserMedia'] = async (constraints) => {` |
-| `tests/e2e/recording.spec.ts:133` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `enumerateDevices: async () => [` |
-| `tests/e2e/recording.spec.ts:148` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: facade });` |
-| `tests/e2e/recording.spec.ts:155` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `navigator.mediaDevices === facade && navigator.mediaDevices.getUserMedia === getUserMedia,` |
-| `tests/e2e/recording.spec.ts:179` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `throw new Error('Synthetic MediaDevices facade installation failed closed');` |
-| `tests/e2e/recordingFakeDeviceSetup.ts:4` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `export default async function recordingFakeDeviceSetup() {` |
+| `tests/e2e/guided-missing-notes.spec.ts:103` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `const devices = await page.evaluate(() => navigator.mediaDevices.enumerateDevices());` |
+| `tests/e2e/guided-multisample-flow.spec.ts:77` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `const devices = await page.evaluate(() => navigator.mediaDevices.enumerateDevices());` |
+| `tests/e2e/recording-fake-device.spec.ts:17` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `const devices = await navigator.mediaDevices.enumerateDevices();` |
+| `tests/e2e/recording-fake-device.spec.ts:19` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `const stream = await navigator.mediaDevices.getUserMedia({ audio: true });` |
+| `tests/e2e/recording.spec.ts:24` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `getUserMedia: MediaDevices['getUserMedia'];` |
+| `tests/e2e/recording.spec.ts:80` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `navigator.mediaDevices.getUserMedia === window.__opRecordingSynthetic.getUserMedia,` |
+| `tests/e2e/recording.spec.ts:93` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `const getUserMedia: MediaDevices['getUserMedia'] = async (constraints) => {` |
+| `tests/e2e/recording.spec.ts:133` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `enumerateDevices: async () => [` |
+| `tests/e2e/recording.spec.ts:148` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: facade });` |
+| `tests/e2e/recording.spec.ts:155` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `navigator.mediaDevices === facade && navigator.mediaDevices.getUserMedia === getUserMedia,` |
+| `tests/e2e/recording.spec.ts:179` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `throw new Error('Synthetic MediaDevices facade installation failed closed');` |
+| `tests/e2e/recordingFakeDeviceSetup.ts:4` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `export default async function recordingFakeDeviceSetup() {` |
 | `tests/e2e/remaining-surfaces.spec.ts:74` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `if (navigator.mediaDevices)` |
 | `tests/e2e/remaining-surfaces.spec.ts:75` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {` |
-| `tests/e2e/stem-recording-device.spec.ts:20` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `const originalGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);` |
-| `tests/e2e/stem-recording-device.spec.ts:21` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `navigator.mediaDevices.getUserMedia = async (constraints) => {` |
+| `tests/e2e/stem-recording-device.spec.ts:20` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `const originalGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);` |
+| `tests/e2e/stem-recording-device.spec.ts:21` | Retain unchanged: general audio/MIDI input, recording, shared infrastructure or unrelated test | `navigator.mediaDevices.getUserMedia = async (constraints) => {` |
 | `tests/e2e/studio-appearance.spec.ts:170` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `const luminance = await page.locator('.studio-launch-gear').evaluate((element) => {` |
 | `tests/e2e/studio-appearance.spec.ts:379` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `.getByRole('button', { name: 'Devices', exact: true })` |
 | `tests/e2e/studio-design-contract.spec.ts:89` | Remove only workspace assertion/setup; retain shared/MIDI-input assertions | `await expect(primary).toHaveText(['Overview', 'Library', 'Transfer', 'Devices']);` |
@@ -753,11 +755,11 @@ All three contain substantial surviving Studio, slicing, recording, library, CI 
 
 ## Test deletion and assertion inventory
 
-Pending implementation; old/new diffs will be embedded here before test commit. Sole-subject files are the four named unit test files and devices-workspace e2e spec. The Devices-only test inside final-coverage-gaps will be removed independently; its surviving tests stay.
+Completed inventory and old/new assertion blocks follow below. Sole-subject files are the four named unit test files and devices-workspace e2e spec. The Devices-only test inside final-coverage-gaps will be removed independently; its surviving tests stay.
 
 ## Gates
 
-Pending fresh committed implementation and build. Visual snapshots will not be updated.
+Implementation/test commits precede the fresh successful build. Gate runs are recorded below as they complete. Visual snapshots are never updated.
 
 ## Supplemental pre-deletion audit
 
@@ -788,74 +790,111 @@ No matching OP-PatchStudio vault page exists; avoid expanding the assigned files
 
 CSS follow-up: exact class-name sweep confirms connection-grid and setup-fields occur only in deleted DevicesWorkspace, so their rules are removed too.
 
-## Deleted test definitions (old lines at base)
+## Deleted tests (all generated cases; old lines at base)
 
-Every entry below has only the removed module/workspace as its subject. Parameterized definitions include all their generated cases.
+Every case below has only the removed module/workspace as its subject. Parameterized cases are expanded explicitly.
 
-| Old file:line | Removed test definition | Removed subject |
+| Old file:line | Deleted test | Removed subject |
 | --- | --- | --- |
-| `src/test/midi/ninaProfile.test.ts:10` | `it.each([` | `ninaProfile.ts` removed in N3 |
-| `src/test/midi/ninaProfile.test.ts:24` | `it('rejects an unknown parameter, non-integer value, and channel outside 1 to 16', () => {` | `ninaProfile.ts` removed in N3 |
-| `src/test/midi/ninaProfile.test.ts:31` | `it('validates desired values against the static profile range', () => {` | `ninaProfile.ts` removed in N3 |
-| `src/test/midi/ninaProfile.test.ts:45` | `it('exposes only the documented v1 controls and Cutoff safe test value', () => {` | `ninaProfile.ts` removed in N3 |
-| `src/test/midi/ccProfile.test.ts:5` | `it('starts custom setups empty and NINA as an editable four-control template', () => {` | `ccProfile.ts` removed in N3 |
-| `src/test/midi/ccProfile.test.ts:21` | `it('builds only enabled, validated messages and rejects duplicate controllers', () => {` | `ccProfile.ts` removed in N3 |
-| `src/test/midi/deviceSetup.test.ts:47` | `it('round-trips a v2 generic eight-slot setup while preserving v1 NINA imports', () => {` | `deviceSetup.ts` removed in N3 |
-| `src/test/midi/deviceSetup.test.ts:67` | `it('accepts only the exact v1 NINA computer-side setup shape', () => {` | `deviceSetup.ts` removed in N3 |
-| `src/test/midi/deviceSetup.test.ts:76` | `it('round trips through a stable canonical export', () => {` | `deviceSetup.ts` removed in N3 |
-| `src/test/midi/deviceSetup.test.ts:97` | `it.each([` | `deviceSetup.ts` removed in N3 |
-| `src/test/midi/deviceSetup.test.ts:163` | `it('validates runtime values before serialization', () => {` | `deviceSetup.ts` removed in N3 |
-| `src/test/midi/deviceSetup.test.ts:174` | `it('uses only the dedicated setup key and persists validated setups', () => {` | `deviceSetup.ts` removed in N3 |
-| `src/test/midi/deviceSetup.test.ts:190` | `it('rejects an invalid save before making any storage call', () => {` | `deviceSetup.ts` removed in N3 |
-| `src/test/midi/deviceSetup.test.ts:200` | `it('rejects a sparse setup array before replacing valid storage', () => {` | `deviceSetup.ts` removed in N3 |
-| `src/test/midi/deviceSetup.test.ts:211` | `it('rejects a failed import before replacing active or stored setups', () => {` | `deviceSetup.ts` removed in N3 |
-| `src/test/midi/deviceSetup.test.ts:233` | `it('rejects invalid stored array data without attempting a replacement write', () => {` | `deviceSetup.ts` removed in N3 |
-| `src/test/midi/deviceSetup.test.ts:247` | `it('propagates storage access exceptions', () => {` | `deviceSetup.ts` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:262` | `it('maps a custom synth with eight editable slots and sends only enabled CCs on the chosen route', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:289` | `it('does not send a custom CC while the enabled mapping contains duplicate controllers', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:307` | `it('does not request MIDI or send while entering, saving, importing, or loading a setup', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:334` | `it('requires route reconfirmation after loading a saved setup before any CC can be sent', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:348` | `it('does not treat choosing an output and channel as route confirmation', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:371` | `it('keeps slider gestures silent until the route is explicitly confirmed', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:404` | `it('does not claim a capture lease exists when no capture owns the route', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:412` | `it('requires an explicit channel and encodes explicit channel 1 and 16 choices', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:445` | `it('sends slider user gestures but keeps setup loading and number-field edits silent', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:474` | `it('resets the channel to unresolved when the user chooses a new output', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:496` | `it('shows an unsupported-browser state without requesting MIDI', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:506` | `it('clears a stale output selection and disables sends when the port disappears', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:524` | `it('renders exact incoming and outgoing monitor content without relaying incoming bytes', () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:576` | `it('preserves current values and saved setups after an invalid import', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:595` | `it('merges a delayed valid import against a setup saved after reading began', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:622` | `it('retains both imports when concurrent file reads complete out of order', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:647` | `it('omits blank optional output metadata when saving through the real setup store', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:669` | `it('reactively disables a leased route with its owner and re-enables it after release', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:698` | `it('invalidates Apply and hardware readiness when the selected output remains but disconnects', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:721` | `it('previews the exact four Apply messages and sends them sequentially only after confirmation', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:752` | `it('stops a pending multi-message Apply when the channel changes mid-send', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:776` | `it('stops a pending multi-message Apply when a loaded setup changes the channel mid-send', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:799` | `it('invalidates a frozen Apply when an injected real session changes output externally', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:823` | `it('selects a safe hardware-test control and value with Cutoff 64 as the default', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:859` | `it('cancels an undispatched real-session hardware test when the channel changes before the port opens', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:889` | `it.each([` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:942` | `it('cancels a real-session Apply CC waiting on send cadence when the channel changes', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:975` | `it('invalidates a prepared Apply and hardware receipt when a same-ID port object is replaced', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:1004` | `it('requires a local decision before deleting a saved setup and keeps Cancel byte-silent', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:1025` | `it('preserves the saved setup on a storage failure and allows an explicit retry', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:1046` | `it('keeps save, rename, delete, profile, and port changes byte-silent', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:1068` | `it('creates a download only after explicit Export and never sends', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:1088` | `it('unsubscribes and disposes the MIDI session after unmount', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `src/test/components/DevicesWorkspace.test.tsx:1100` | `it('mounts from StudioShell outside MainTabs without changing the editor tab or requesting MIDI', async () => {` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
-| `tests/e2e/devices-workspace.spec.ts:16` | `test('Devices keeps setup actions silent, honors route locks, and rejects a stale selected output', async ({` | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/midi/ninaProfile.test.ts:10` | encodes documented NINA patch-volume CC | `ninaProfile.ts` removed in N3 |
+| `src/test/midi/ninaProfile.test.ts:10` | encodes documented NINA resonance CC | `ninaProfile.ts` removed in N3 |
+| `src/test/midi/ninaProfile.test.ts:10` | encodes documented NINA cutoff CC | `ninaProfile.ts` removed in N3 |
+| `src/test/midi/ninaProfile.test.ts:10` | encodes documented NINA drive CC | `ninaProfile.ts` removed in N3 |
+| `src/test/midi/ninaProfile.test.ts:24` | rejects an unknown parameter, non-integer value, and channel outside 1 to 16 | `ninaProfile.ts` removed in N3 |
+| `src/test/midi/ninaProfile.test.ts:31` | validates desired values against the static profile range | `ninaProfile.ts` removed in N3 |
+| `src/test/midi/ninaProfile.test.ts:45` | exposes only the documented v1 controls and Cutoff safe test value | `ninaProfile.ts` removed in N3 |
+| `src/test/midi/ccProfile.test.ts:5` | starts custom setups empty and NINA as an editable four-control template | `ccProfile.ts` removed in N3 |
+| `src/test/midi/ccProfile.test.ts:21` | builds only enabled, validated messages and rejects duplicate controllers | `ccProfile.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:47` | round-trips a v2 generic eight-slot setup while preserving v1 NINA imports | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:67` | accepts only the exact v1 NINA computer-side setup shape | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:76` | round trips through a stable canonical export | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:97` | rejects malformed JSON | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:97` | rejects non-object JSON | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:97` | rejects forward schema version | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:97` | rejects wrong profile | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:97` | rejects wrong profile version | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:97` | rejects missing field | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:97` | rejects unknown top-level field | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:97` | rejects invalid channel | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:97` | rejects fractional channel | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:97` | rejects blank setup name | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:97` | rejects overlong setup name | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:97` | rejects invalid timestamp | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:97` | rejects impossible timestamp | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:97` | rejects missing desired key | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:97` | rejects unknown desired key | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:97` | rejects out-of-range desired value | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:97` | rejects fractional desired value | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:97` | rejects unknown output hint field | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:97` | rejects wrong output hint field type | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:163` | validates runtime values before serialization | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:174` | uses only the dedicated setup key and persists validated setups | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:190` | rejects an invalid save before making any storage call | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:200` | rejects a sparse setup array before replacing valid storage | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:211` | rejects a failed import before replacing active or stored setups | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:233` | rejects invalid stored array data without attempting a replacement write | `deviceSetup.ts` removed in N3 |
+| `src/test/midi/deviceSetup.test.ts:247` | propagates storage access exceptions | `deviceSetup.ts` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:262` | maps a custom synth with eight editable slots and sends only enabled CCs on the chosen route | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:289` | does not send a custom CC while the enabled mapping contains duplicate controllers | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:307` | does not request MIDI or send while entering, saving, importing, or loading a setup | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:334` | requires route reconfirmation after loading a saved setup before any CC can be sent | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:348` | does not treat choosing an output and channel as route confirmation | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:371` | keeps slider gestures silent until the route is explicitly confirmed | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:404` | does not claim a capture lease exists when no capture owns the route | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:412` | requires an explicit channel and encodes explicit channel 1 and 16 choices | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:445` | sends slider user gestures but keeps setup loading and number-field edits silent | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:474` | resets the channel to unresolved when the user chooses a new output | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:496` | shows an unsupported-browser state without requesting MIDI | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:506` | clears a stale output selection and disables sends when the port disappears | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:524` | renders exact incoming and outgoing monitor content without relaying incoming bytes | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:576` | preserves current values and saved setups after an invalid import | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:595` | merges a delayed valid import against a setup saved after reading began | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:622` | retains both imports when concurrent file reads complete out of order | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:647` | omits blank optional output metadata when saving through the real setup store | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:669` | reactively disables a leased route with its owner and re-enables it after release | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:698` | invalidates Apply and hardware readiness when the selected output remains but disconnects | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:721` | previews the exact four Apply messages and sends them sequentially only after confirmation | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:752` | stops a pending multi-message Apply when the channel changes mid-send | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:776` | stops a pending multi-message Apply when a loaded setup changes the channel mid-send | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:799` | invalidates a frozen Apply when an injected real session changes output externally | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:823` | selects a safe hardware-test control and value with Cutoff 64 as the default | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:859` | cancels an undispatched real-session hardware test when the channel changes before the port opens | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:889` | cancels the undispatched first real-session Apply CC on channel change while the port is opening | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:889` | cancels the undispatched first real-session Apply CC on profile change while the port is opening | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:889` | cancels the undispatched first real-session Apply CC on setup load while the port is opening | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:942` | cancels a real-session Apply CC waiting on send cadence when the channel changes | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:975` | invalidates a prepared Apply and hardware receipt when a same-ID port object is replaced | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:1004` | requires a local decision before deleting a saved setup and keeps Cancel byte-silent | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:1025` | preserves the saved setup on a storage failure and allows an explicit retry | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:1046` | keeps save, rename, delete, profile, and port changes byte-silent | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:1068` | creates a download only after explicit Export and never sends | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:1088` | unsubscribes and disposes the MIDI session after unmount | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `src/test/components/DevicesWorkspace.test.tsx:1100` | mounts from StudioShell outside MainTabs without changing the editor tab or requesting MIDI | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+| `tests/e2e/devices-workspace.spec.ts:16` | Devices keeps setup actions silent, honors route locks, and rejects a stale selected output | `DevicesWorkspace / useDevicesWorkspace` removed in N3 |
+
+File totals: `src/test/midi/ninaProfile.test.ts`: 7; `src/test/midi/ccProfile.test.ts`: 2; `src/test/midi/deviceSetup.test.ts`: 29; `src/test/components/DevicesWorkspace.test.tsx`: 36; `tests/e2e/devices-workspace.spec.ts`: 1. Total removed unit cases: 74; dedicated e2e cases: 1.
 
 Devices-only embedded test: `tests/e2e/final-coverage-gaps.spec.ts:302-349` tested CC-slot editing, enabled counts, collapse persistence and byte-silent setup, all implemented by the removed workspace. All other tests in that file remain.
 
-## Edited tests: old/new side by side
+## Edited tests: final old/new side by side
 
-Every changed block is below, including setup, names and all removed assertions. Old lines are from `9845ef2`. `∅` means no replacement. Only Devices/gear assertions are removed. Transfer replaces Devices for reload/history and appearance-keyboard preconditions; Overview replaces the removed workspace in the transfer round trip, preserving its exact name/value assertions. Secondary-shortcut geometry is now relative to the surviving module row instead of the deleted strip (review approval required under Test integrity). General MIDI-input file-entry/settings specs are unchanged.
+Every changed block below compares `9845ef2` with final source, including setup, names and all removed assertions. `∅` means no replacement. Only removed Devices/gear subjects are deleted. Transfer replaces Devices for reload/history and appearance-keyboard preconditions; Overview replaces Devices in the transfer round trip, keeping its exact name/value checks. Secondary-shortcut position follows the surviving row, while its strict height bound remains 96px. General MIDI-input file-entry/settings specs are unchanged. Reviewer approval under Test integrity remains lead-owned.
+
+### `src/test/components/AutoSamplingPanel.test.tsx`
+
+| Old line(s) / code | Final new line(s) / code |
+| --- | --- |
+| `174-174`<br><code>        /MIDI output is busy with Devices or track capture/i,</code> | `174-174`<br><code>        /MIDI output is busy with track capture/i,</code> |
+
+### `src/test/components/StemRecordingModal.test.tsx`
+
+| Old line(s) / code | Final new line(s) / code |
+| --- | --- |
+| `207-207`<br><code>        await screen.findByText(/MIDI output is busy with Devices or automatic sampling/i),</code> | `207-207`<br><code>        await screen.findByText(/MIDI output is busy with automatic sampling/i),</code> |
 
 ### `src/test/components/StudioShell.test.tsx`
 
-| Old line(s) / code | New line(s) / code |
+| Old line(s) / code | Final new line(s) / code |
 | --- | --- |
 | `43-43`<br><code>    expect(screen.getByRole(&#x27;button&#x27;, { name: &#x27;Devices&#x27; })).toBeInTheDocument();</code> | `43-43`<br><code>    expect(screen.queryByRole(&#x27;button&#x27;, { name: &#x27;Devices&#x27; })).not.toBeInTheDocument();</code> |
 | `59-59`<br><code>  it(&#x27;renders one launch surface with four diagrammed modules, External gear and secondary shortcuts&#x27;, () =&gt; {</code> | `59-59`<br><code>  it(&#x27;renders one launch surface with four diagrammed modules and secondary shortcuts&#x27;, () =&gt; {</code> |
@@ -863,9 +902,15 @@ Every changed block is below, including setup, names and all removed assertions.
 | ∅ | `124-157`<br><code><br>  it(&#x27;falls back to Overview when reloading a saved Devices route&#x27;, () =&gt; {<br>    window.history.replaceState(null, &#x27;&#x27;, &#x27;#/studio/devices&#x27;);<br>    const historyLength = window.history.length;<br>    render(&lt;StudioShell /&gt;);<br><br>    expect(<br>      screen.getByRole(&#x27;heading&#x27;, { level: 1, name: &#x27;What are you working on?&#x27; }),<br>    ).toBeInTheDocument();<br>    expect(window.location.hash).toBe(&#x27;#/studio/overview&#x27;);<br>    expect(window.history.length).toBe(historyLength);<br>    expect(studio.state.currentTab).toBe(&#x27;drum&#x27;);<br>  });<br><br>  it.each([&#x27;popstate&#x27;, &#x27;hashchange&#x27;])(<br>    &#x27;falls back from a stale Devices history entry on %s&#x27;,<br>    (event) =&gt; {<br>      render(&lt;StudioShell /&gt;);<br>      fireEvent.click(screen.getByRole(&#x27;button&#x27;, { name: &#x27;Transfer&#x27; }));<br>      window.history.pushState(null, &#x27;&#x27;, &#x27;#/studio/devices&#x27;);<br>      const historyLength = window.history.length;<br>      fireEvent(window, new Event(event));<br><br>      expect(<br>        screen.getByRole(&#x27;heading&#x27;, { level: 1, name: &#x27;What are you working on?&#x27; }),<br>      ).toBeInTheDocument();<br>      expect(window.location.hash).toBe(&#x27;#/studio/overview&#x27;);<br>      expect(window.history.length).toBe(historyLength);<br>      expect(screen.getByRole(&#x27;button&#x27;, { name: &#x27;Overview&#x27; })).toHaveAttribute(<br>        &#x27;aria-current&#x27;,<br>        &#x27;page&#x27;,<br>      );<br>    },<br>  );</code> |
 | `168-173`<br><code>  it(&#x27;routes External gear to Devices and the secondary shortcuts to Library and Transfer&#x27;, () =&gt; {<br>    render(&lt;StudioShell /&gt;);<br>    fireEvent.click(screen.getByRole(&#x27;button&#x27;, { name: &#x27;External gear Open devices&#x27; }));<br>    expect(window.location.hash).toBe(&#x27;#/studio/devices&#x27;);<br><br>    fireEvent.click(screen.getByRole(&#x27;button&#x27;, { name: &#x27;Overview&#x27; }));</code> | `202-203`<br><code>  it(&#x27;routes the secondary shortcuts to Library and Transfer&#x27;, () =&gt; {<br>    render(&lt;StudioShell /&gt;);</code> |
 
+### `src/test/context/legacyDevicesTab.test.ts`
+
+| Old line(s) / code | Final new line(s) / code |
+| --- | --- |
+| ∅ | `1-14`<br><code>import { afterEach, expect, it, vi } from &#x27;vitest&#x27;;<br>import { COOKIE_KEYS, cookieUtils } from &#x27;../../utils/cookies&#x27;;<br><br>afterEach(() =&gt; {<br>  cookieUtils.removeCookie(COOKIE_KEYS.LAST_TAB);<br>  vi.resetModules();<br>});<br><br>it(&#x27;defaults a persisted Devices tab cookie to the drum workspace&#x27;, async () =&gt; {<br>  cookieUtils.setCookie(COOKIE_KEYS.LAST_TAB, &#x27;devices&#x27;, 30);<br>  vi.resetModules();<br>  const { initialState } = await import(&#x27;../../context/AppContext&#x27;);<br>  expect(initialState.currentTab).toBe(&#x27;drum&#x27;);<br>});</code> |
+
 ### `tests/e2e/exhaustive-surfaces.spec.ts`
 
-| Old line(s) / code | New line(s) / code |
+| Old line(s) / code | Final new line(s) / code |
 | --- | --- |
 | `155-155`<br><code>  await expect(page.getByText(/^Loading (workspace&#124;devices&#124;feedback&#124;support)…$/)).toHaveCount(0);</code> | `155-155`<br><code>  await expect(page.getByText(/^Loading (workspace&#124;feedback&#124;support)…$/)).toHaveCount(0);</code> |
 | `288-288`<br><code>const workspaceNav = (page: Page, name: &#x27;Overview&#x27; &#124; &#x27;Library&#x27; &#124; &#x27;Transfer&#x27; &#124; &#x27;Devices&#x27;) =&gt;</code> | `288-288`<br><code>const workspaceNav = (page: Page, name: &#x27;Overview&#x27; &#124; &#x27;Library&#x27; &#124; &#x27;Transfer&#x27;) =&gt;</code> |
@@ -876,19 +921,19 @@ Every changed block is below, including setup, names and all removed assertions.
 
 ### `tests/e2e/final-coverage-gaps.spec.ts`
 
-| Old line(s) / code | New line(s) / code |
+| Old line(s) / code | Final new line(s) / code |
 | --- | --- |
 | `302-350`<br><code>test(&#x27;Devices: Edit CC mapping opens the slot editor, edits update the enabled count, and collapsing keeps them&#x27;, async ({<br>  page,<br>  guard,<br>}) =&gt; {<br>  await page.goto(&#x27;/#/studio/devices&#x27;);<br>  await expect(page.getByRole(&#x27;heading&#x27;, { level: 1, name: &#x27;Devices&#x27; })).toBeVisible();<br>  const mapping = page<br>    .locator(&#x27;details.studio-advanced-disclosure&#x27;)<br>    .filter({ has: page.locator(&#x27;summary&#x27;, { hasText: &#x27;Edit CC mapping&#x27; }) });<br>  const summary = mapping.locator(&#x27;summary&#x27;),<br>    slotOne = mapping.getByRole(&#x27;checkbox&#x27;, { name: &#x27;Enable CC slot 1&#x27;, exact: true });<br>  const enabledCount = async () =&gt;<br>    Number((await summary.innerText()).match(/(\d+) of \d+ enabled/)?.[1] ?? NaN);<br>  await expect(mapping).toHaveJSProperty(&#x27;open&#x27;, false);<br>  await expect(slotOne).toBeHidden();<br><br>  await summary.click();<br>  await expect(mapping).toHaveJSProperty(&#x27;open&#x27;, true);<br>  await expect(slotOne).toBeVisible();<br>  await expect(mapping.getByRole(&#x27;checkbox&#x27;, { name: /^Enable CC slot \d+$/ })).toHaveCount(8);<br><br>  const started = await enabledCount(),<br>    wasEnabled = await slotOne.isChecked();<br>  expect(Number.isNaN(started)).toBe(false);<br>  await slotOne.click();<br>  await expect<br>    .poll(enabledCount, { message: &#x27;the summary counts the toggled slot&#x27; })<br>    .toBe(started + (wasEnabled ? -1 : 1));<br>  await slotOne.click();<br>  await expect.poll(enabledCount).toBe(started);<br>  await mapping.getByLabel(&#x27;CC slot 1 label&#x27;, { exact: true }).fill(&#x27;Gap cutoff&#x27;);<br>  await expect(<br>    mapping.getByRole(&#x27;heading&#x27;, { level: 3, name: &#x27;Slot 1 / Gap cutoff&#x27;, exact: true }),<br>  ).toBeVisible();<br><br>  await summary.click();<br>  await expect(mapping).toHaveJSProperty(&#x27;open&#x27;, false);<br>  await expect(slotOne).toBeHidden();<br>  await summary.click();<br>  await expect(<br>    mapping.getByLabel(&#x27;CC slot 1 label&#x27;, { exact: true }),<br>    &#x27;collapsing the editor keeps the edit&#x27;,<br>  ).toHaveValue(&#x27;Gap cutoff&#x27;);<br>  expect(await enabledCount()).toBe(started);<br>  expect(guard.deviceRequests, &#x27;editing the mapping asks for no device and sends no MIDI&#x27;).toEqual(<br>    [],<br>  );<br>});<br></code> | ∅ |
 
 ### `tests/e2e/remaining-surfaces.spec.ts`
 
-| Old line(s) / code | New line(s) / code |
+| Old line(s) / code | Final new line(s) / code |
 | --- | --- |
 | `150-150`<br><code>  await expect(page.getByText(/^Loading (workspace&#124;devices&#124;feedback&#124;support)…$/)).toHaveCount(0);</code> | `150-150`<br><code>  await expect(page.getByText(/^Loading (workspace&#124;feedback&#124;support)…$/)).toHaveCount(0);</code> |
 
 ### `tests/e2e/studio-appearance.spec.ts`
 
-| Old line(s) / code | New line(s) / code |
+| Old line(s) / code | Final new line(s) / code |
 | --- | --- |
 | `166-180`<br><code><br>    // The hardware gear strip is a black chassis in both brightness schemes.<br>    for (const scheme of [&#x27;light&#x27;, &#x27;dark&#x27;] as const) {<br>      await theme.selectOption(scheme);<br>      const luminance = await page.locator(&#x27;.studio-launch-gear&#x27;).evaluate((element) =&gt; {<br>        const style = getComputedStyle(element);<br>        const source =<br>          style.backgroundImage !== &#x27;none&#x27; ? style.backgroundImage : style.backgroundColor;<br>        const [r, g, b] = (source.match(/\d+(\.\d+)?/g) ?? [&#x27;255&#x27;, &#x27;255&#x27;, &#x27;255&#x27;])<br>          .slice(0, 3)<br>          .map(Number);<br>        return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;<br>      });<br>      expect(luminance, `${scheme} gear strip`).toBeLessThan(0.15);<br>    }</code> | ∅ |
 | `379-379`<br><code>      .getByRole(&#x27;button&#x27;, { name: &#x27;Devices&#x27;, exact: true })</code> | `364-364`<br><code>      .getByRole(&#x27;button&#x27;, { name: &#x27;Transfer&#x27;, exact: true })</code> |
@@ -896,27 +941,28 @@ Every changed block is below, including setup, names and all removed assertions.
 
 ### `tests/e2e/studio-design-contract.spec.ts`
 
-| Old line(s) / code | New line(s) / code |
+| Old line(s) / code | Final new line(s) / code |
 | --- | --- |
 | `79-79`<br><code>  test(&#x27;desktop: one horizontal header, one launch row, gear strip, then secondary shortcuts&#x27;, async ({</code> | `79-79`<br><code>  test(&#x27;desktop: one horizontal header, one launch row, then secondary shortcuts&#x27;, async ({</code> |
 | `89-89`<br><code>    await expect(primary).toHaveText([&#x27;Overview&#x27;, &#x27;Library&#x27;, &#x27;Transfer&#x27;, &#x27;Devices&#x27;]);</code> | `89-89`<br><code>    await expect(primary).toHaveText([&#x27;Overview&#x27;, &#x27;Library&#x27;, &#x27;Transfer&#x27;]);</code> |
 | `150-151`<br><code>    const gear = launch.getByRole(&#x27;button&#x27;, { name: &#x27;External gear Open devices&#x27; });<br>    const gearBox = await box(gear);</code> | ∅ |
 | `157-166`<br><code>    expect(gearBox.y).toBeGreaterThan(row.bottom);<br>    expect(Math.abs(gearBox.x - row.left)).toBeLessThanOrEqual(2);<br>    expect(Math.abs(gearBox.x + gearBox.width - row.right)).toBeLessThanOrEqual(2);<br>    expect(gearBox.height).toBeLessThan(moduleBoxes[0].height);<br>    const gearLuminance = await gear.evaluate((element) =&gt; {<br>      const [r, g, b] = getComputedStyle(element).backgroundColor.match(/\d+/g)!.map(Number);<br>      return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;<br>    });<br>    expect(gearLuminance, &#x27;External gear is a dark strip&#x27;).toBeLessThan(0.15);<br></code> | ∅ |
 | `172-172`<br><code>    expect(libraryBox.y).toBeGreaterThan(gearBox.y + gearBox.height);</code> | `160-160`<br><code>    expect(libraryBox.y).toBeGreaterThan(row.bottom);</code> |
-| `174-174`<br><code>    expect(libraryBox.height).toBeLessThan(gearBox.height);</code> | `162-162`<br><code>    expect(libraryBox.height).toBeLessThan(moduleBoxes[0].height);</code> |
+| `174-174`<br><code>    expect(libraryBox.height).toBeLessThan(gearBox.height);</code> | `162-163`<br><code>    // Preserve the old 96px gear-strip compactness bound after that strip&#x27;s removal.<br>    expect(libraryBox.height).toBeLessThan(96);</code> |
 | `200-200`<br><code>      &#x27;External gear Open devices&#x27;,</code> | ∅ |
+| `212-212`<br><code>    await page.keyboard.press(backward);</code> | ∅ |
 | `274-276`<br><code>    await launch.getByRole(&#x27;button&#x27;, { name: &#x27;External gear Open devices&#x27; }).click();<br>    await expect(page).toHaveURL(/#\/studio\/devices$/);<br>    await expect(page.getByRole(&#x27;heading&#x27;, { name: &#x27;Devices&#x27;, exact: true })).toBeVisible();</code> | ∅ |
 
 ### `tests/e2e/studio-light-appearance.spec.ts`
 
-| Old line(s) / code | New line(s) / code |
+| Old line(s) / code | Final new line(s) / code |
 | --- | --- |
 | `363-363`<br><code>      test(&#x27;overview, create, transfer, devices and help&#x27;, async ({ page }) =&gt; {</code> | `363-363`<br><code>      test(&#x27;overview, create, transfer and help&#x27;, async ({ page }) =&gt; {</code> |
 | `412-416`<br><code><br>        await page.goto(&#x27;/#/studio/devices&#x27;, { waitUntil: &#x27;domcontentloaded&#x27; });<br>        await expect(page.getByRole(&#x27;heading&#x27;, { name: &#x27;Devices&#x27;, level: 1 })).toBeVisible();<br>        await check(page, `devices-${width}`);<br>        await noHorizontalOverflow(page, &#x27;devices&#x27;);</code> | ∅ |
 
 ### `tests/e2e/studio-shell.spec.ts`
 
-| Old line(s) / code | New line(s) / code |
+| Old line(s) / code | Final new line(s) / code |
 | --- | --- |
 | `26-26`<br><code>test(&#x27;overview defers device and recording workspaces until requested&#x27;, async ({ page }) =&gt; {</code> | `26-26`<br><code>test(&#x27;overview defers recording workspaces until requested&#x27;, async ({ page }) =&gt; {</code> |
 | `32-32`<br><code>      /\/(?:DevicesWorkspace&#124;StemRecordingModal&#124;SliceAudioModal)(?:\.tsx&#124;-[^/]+\.js)/.test(url),</code> | `32-32`<br><code>      /\/(?:StemRecordingModal&#124;SliceAudioModal)(?:\.tsx&#124;-[^/]+\.js)/.test(url),</code> |
@@ -924,12 +970,121 @@ Every changed block is below, including setup, names and all removed assertions.
 | `42-43`<br><code>  await page.getByRole(&#x27;button&#x27;, { name: &#x27;Devices&#x27;, exact: true }).click();<br>  await expect(page).toHaveURL(/#\/studio\/devices$/);</code> | `39-40`<br><code>  await page.getByRole(&#x27;button&#x27;, { name: &#x27;Transfer&#x27;, exact: true }).click();<br>  await expect(page).toHaveURL(/#\/studio\/transfer$/);</code> |
 | `45-45`<br><code>  await expect(page.getByRole(&#x27;heading&#x27;, { name: &#x27;Devices&#x27;, exact: true })).toBeVisible();</code> | `42-44`<br><code>  await expect(<br>    page.getByRole(&#x27;heading&#x27;, { name: &#x27;Back up and transfer&#x27;, exact: true }),<br>  ).toBeVisible();</code> |
 
-### `src/test/context/legacyDevicesTab.test.ts`
-
-| Old line(s) / code | New line(s) / code |
-| --- | --- |
-| ∅ | `1-14`<br><code>import { afterEach, expect, it, vi } from &#x27;vitest&#x27;;<br>import { COOKIE_KEYS, cookieUtils } from &#x27;../../utils/cookies&#x27;;<br><br>afterEach(() =&gt; {<br>  cookieUtils.removeCookie(COOKIE_KEYS.LAST_TAB);<br>  vi.resetModules();<br>});<br><br>it(&#x27;defaults a persisted Devices tab cookie to the drum workspace&#x27;, async () =&gt; {<br>  cookieUtils.setCookie(COOKIE_KEYS.LAST_TAB, &#x27;devices&#x27;, 30);<br>  vi.resetModules();<br>  const { initialState } = await import(&#x27;../../context/AppContext&#x27;);<br>  expect(initialState.currentTab).toBe(&#x27;drum&#x27;);<br>});</code> |
-
 ## Verification preflight
 
 Focused unit run first failed only in the new cookie test teardown (`deleteCookie` does not exist). Corrected it to the existing `removeCookie` API; `/tmp/n3-focused-unit-fixed.log`: 2 files / 17 tests passed, exit 0. No production behavior or prior assertion changed to address that test error.
+
+## Busy-output message assertions
+
+First full `npm run check`: typecheck/lint passed, unit 2 failed / 1,278 passed (123 files). Both failures were exact expectations of the removed workspace name in busy-route messages. Correct only that removed name, keeping no-capture/no-engine/no-MIDI and lease-owner assertions unchanged. Log `/tmp/n3-check.log`; build did not run because unit exited 1.
+
+| Old file:line / assertion | New assertion |
+| --- | --- |
+| `src/test/components/AutoSamplingPanel.test.tsx:174` / `MIDI output is busy with Devices or track capture` | `MIDI output is busy with track capture` |
+| `src/test/components/StemRecordingModal.test.tsx:207` / `MIDI output is busy with Devices or automatic sampling` | `MIDI output is busy with automatic sampling` |
+
+The setup still exercises the retained `devices` route-owner type; no routeLease/browserSession behavior or tests changed.
+
+## Retained behavior and source boundaries
+
+`routeLease.ts`, `browserSession.ts` and their unit tests are byte-for-byte unchanged from base. General MIDI selectors, useWebMidi, recording device pickers, auto-sampling routing profiles and all recording/stem test files remain, except the two obsolete busy-message workspace names shown above. No snapshot, `.github/`, STATUS or output artifact has been staged.
+
+## Chromium first gate and keyboard traversal correction
+
+First full production Chromium: **277 passed / 1 failed / 0 flaky / 6 existing skips**, exit 1 (129.5s). Failure: `studio-design-contract.spec.ts:170`, Open kit focus at new line 203. Forward keyboard-order/focus-outline assertions all passed; the old four reverse key presses still counted the now-removed External gear stop and overshot to Setup guide. Root cause is test setup, not a product keyboard failure. Logs/JSON: `/tmp/n3-gates/chromium.log`, `/tmp/n3-gates/chromium.json`. Preserve this failed run.
+
+| Old base block | New block | Preserved outcome |
+| --- | --- | --- |
+| `tests/e2e/studio-design-contract.spec.ts:212-215`: four `page.keyboard.press(backward)` calls (back from Transfer via Library, External gear, tracks to Open kit) | Three identical calls (Library, tracks, Open kit); only the traversal of the deleted gear button is removed | Exact Open kit focus, Enter activation, drum URL and Drum keyboard visibility assertions unchanged |
+
+Five tracked output/playwright PNGs were regenerated by the full suite; restored only those test-generated changes to HEAD because the initial tracked tree was clean. The pre-existing untracked output directory is preserved. No output is committed.
+
+Focused unchanged design-contract assertions after traversal correction: **11 passed / 0 failed**, exit 0; `/tmp/n3-keyboard-fixed.log`.
+
+## Integrated local gate (final source)
+
+After committed keyboard setup correction (`80b6b57`), fresh `npm run check` exits 0: typecheck/lint, **123 files / 1,280 unit tests passed**, production build and PWA verify. Log `/tmp/n3-integrated-check.log`. `npm run format:check` exits 0 (`/tmp/n3-integrated-format.log`). The 1,350 baseline units minus 74 removed module/workspace cases plus four new persisted-state cases equals 1,280.
+
+PWA: 89 unique precache URLs and ten revisioned stable public assets verified. Generated manifest/precache contain no Devices route or bundle. No hard-coded precache/manifest edits were needed. General root configs and public/index entry points have no workspace consumers; the recordingFakeDeviceSetup globalSetup references are unrelated and preserved.
+
+Browser gates run serially without concurrent rebuilding. Full Chromium uses production, four workers, zero retries. Functional profiles use exactly the 22 current quality.yml paths and existing `--global-timeout=900000 --max-failures=15`, four workers, zero retries. Exact argv/env and totals are saved in `/tmp/n3-final-gates/results.json`; each profile has a separate log and Playwright JSON in that directory. The initial failed Chromium run stays separately preserved in `/tmp/n3-gates/`.
+
+## Earlier green browser run (superseded by final closeout below)
+
+- Full production Chromium: **278 passed / 0 failed / 0 flaky / 6 existing skips**, exit 0, 127.5 s. `/tmp/n3-final-gates/chromium.log` and `.json`. Baseline 280 passes minus the dedicated Devices e2e and embedded CC-mapping case equals 278; no new skip.
+
+## Assertion-integrity self-audit correction
+
+Before closeout, rejected the intermediate `libraryBox.height < moduleBoxes[0].height` replacement: that could relax surviving shortcut compactness. The removed strip had a 96px minimum height (`9845ef2:src/styles/studio.css:429`) and was 96px in the desktop layout. The final assertion is `libraryBox.height < 96`, preserving (and for a hypothetical taller old strip, tightening) the old bound. It does not accept a shortcut merely because it is shorter than a tall module. Current design contract records that bound. No product change. Final gates will be rerun after this committed assertion correction; previous runs remain evidence for their then-current version.
+
+## Visual gate — failure inventory; no baselines updated
+
+`CI=1 npm run test:visual -- --reporter=list,json`, exit 1: **0 passed / 12 failed / 0 flaky / 0 skipped**. Existing config has retries 0 and `updateSnapshots: none`. Log `/tmp/n3-final-gates/visual.log`, JSON `/tmp/n3-final-gates/visual.json`. Preserved actual/diff/context files: `/var/folders/n_/kgk37h094z16p5wjwdyv1qpr0000gn/T/n3-visual-evidence-lzniiync/visual/`. Existing expected files remain unchanged in tests/visual. No refresh was attempted.
+
+| Failed baseline | Observed difference and N3 cause |
+| --- | --- |
+| `launch-desktop-light-chromium-darwin.png` | Devices label and External gear strip removed; shortcuts/footer move up; full-page height 1150 → 1038px (112px shorter). |
+| `drum-empty-desktop-light-chromium-darwin.png` | Removed Devices nav label only; highlighted diff bounds x=535–586, y=50–57; workbench dimensions and body remain unchanged. |
+| `drum-desktop-light-chromium-darwin.png` | Removed Devices nav label only; highlighted diff bounds x=535–586, y=50–57; workbench dimensions and body remain unchanged. |
+| `launch-narrow-light-chromium-darwin.png` | Devices label and External gear strip removed; shortcuts/footer move up; full-page height 2618 → 2416px (202px shorter). |
+| `drum-empty-narrow-light-chromium-darwin.png` | Removed Devices nav label only; highlighted diff bounds x=274–325, y=186–193; workbench dimensions and body remain unchanged. |
+| `drum-narrow-light-chromium-darwin.png` | Removed Devices nav label only; highlighted diff bounds x=274–325, y=186–193; workbench dimensions and body remain unchanged. |
+| `launch-desktop-dark-chromium-darwin.png` | Devices label and External gear strip removed; shortcuts/footer move up; full-page height 1150 → 1038px (112px shorter). |
+| `drum-empty-desktop-dark-chromium-darwin.png` | Removed Devices nav label only; highlighted diff bounds x=535–586, y=50–57; workbench dimensions and body remain unchanged. |
+| `drum-desktop-dark-chromium-darwin.png` | Removed Devices nav label only; highlighted diff bounds x=535–586, y=50–57; workbench dimensions and body remain unchanged. |
+| `launch-narrow-dark-chromium-darwin.png` | Devices label and External gear strip removed; shortcuts/footer move up; full-page height 2618 → 2416px (202px shorter). |
+| `drum-empty-narrow-dark-chromium-darwin.png` | Removed Devices nav label only; highlighted diff bounds x=274–325, y=186–193; workbench dimensions and body remain unchanged. |
+| `drum-narrow-dark-chromium-darwin.png` | Removed Devices nav label only; highlighted diff bounds x=274–325, y=186–193; workbench dimensions and body remain unchanged. |
+
+Diff classification is backed by all 12 diff images/pixel bounds (`/tmp/n3-visual-summary.json`) and direct inspection of the desktop-empty diff. These are expected N3 product changes; only the lead may refresh reviewed CI baselines. Visual source/CSS is identical to the final product source (subsequent compactness correction changes tests/docs only).
+
+## Protected-suite totals
+
+All run after the successful fresh build, on the final product source, and after `cb7cb93` (the later test/docs-only correction). Synthetic audio/MIDI does not establish hardware acceptance.
+
+| Gate | Passed | Failed | Flaky | Skipped | Exit / log |
+| --- | --- | --- | --- | --- | --- |
+| storage | 5 | 0 | 0 | 0 | 0 / `/tmp/n3-final-gates/storage.log` |
+| dev-origin | 1 | 0 | 0 | 0 | 0 / `/tmp/n3-final-gates/dev-origin.log` |
+| recording | 5 | 0 | 0 | 0 | 0 / `/tmp/n3-final-gates/recording.log` |
+| stem | 1 | 0 | 0 | 0 | 0 / `/tmp/n3-final-gates/stem.log` |
+
+Commands are unchanged from N1: `npm run test:e2e:storage-integration -- --project=chromium`; `npm run test:e2e:dev-origin`; `npm run test:e2e:recording`; `PLAYWRIGHT_FAKE_AUDIO_FILE=/tmp/opstudio-ci-stem-audio.wav PLAYWRIGHT_STEM_FAKE_DEVICE=1 npx playwright test --config=playwright.stem-recording.config.ts`. Reporter-only `--reporter=list,json` records totals; recording script sets its existing explicit fake-audio path. Exact argv/env are in `/tmp/n3-final-gates/results.json`.
+
+## Final closeout gates (supersede earlier full/functional runs)
+
+Final implementation/test head: `cb7cb93a0c269a17ccf3b4153872fb0def58be92`. The only later change is this report. After that head, fresh `npm run check` PASS (typecheck/lint, **123 unit files / 1,280 unit tests**, build/PWA verify), and `npm run format:check` PASS. Logs `/tmp/n3-closeout-check.log` and `/tmp/n3-closeout-format.log`; both exit 0.
+
+The full/functional browser gates below all ran after this fresh build on the final committed assertion set. Exact argv/env and machine-readable totals: `/tmp/n3-closeout-gates/results.json`; the literal 22 workflow paths: `/tmp/n3-closeout-gates/functional-specs.json`. No deleted spec occurs in that list; `.github/` is unchanged.
+
+| Gate | Passed | Failed | Flaky | Existing skips | Exit / evidence |
+| --- | --- | --- | --- | --- | --- |
+| chromium | 278 | 0 | 0 | 6 | 0 / `/tmp/n3-closeout-gates/chromium.log` and `.json` |
+| functional-firefox | 89 | 0 | 0 | 1 | 0 / `/tmp/n3-closeout-gates/functional-firefox.log` and `.json` |
+| functional-webkit | 90 | 0 | 0 | 0 | 0 / `/tmp/n3-closeout-gates/functional-webkit.log` and `.json` |
+| functional-Mobile-Chrome | 83 | 0 | 0 | 7 | 0 / `/tmp/n3-closeout-gates/functional-Mobile-Chrome.log` and `.json` |
+| functional-Mobile-Safari | 83 | 0 | 0 | 7 | 0 / `/tmp/n3-closeout-gates/functional-Mobile-Safari.log` and `.json` |
+
+The protected/visual runs above cover the identical final product source/CSS, after the final test/docs-only commit. They do not import the changed design-contract spec. Storage **5/0/0**, dev-origin **1/0/0**, recording **5/0/0**, stem **1/0/0** (passed/failed/flaky), all exit 0 and no skips. Visual **0/12/0**, exit 1; all 12 failure names/reasons and preserved image paths are listed above. Nothing is represented as visually accepted.
+
+## Commit inventory
+
+| SHA | Concern |
+| --- | --- |
+| `aa8e3486d74a868d71c57c84dc924a7e6c15e4f4` | Remove NINA Devices modules, dedicated tests and handoff docs |
+| `3a9afdd36451292e7e984742c85003c62e46d653` | Remove Devices navigation, launch entry and route wiring |
+| `7b5a021db4899bd51f9e4ddc93b5c02e6dbae5ac` | Preserve surviving test journeys after Devices removal |
+| `d49e1160cf5e21f5f335d5aa5c6e366687b475b3` | Record N3 consumer audit and test deletion evidence |
+| `480d89b5d6f989dc93361889892b19b5f91d6fb2` | Align retained busy-output tests with removed Devices label |
+| `80b6b5738bfcbf26ff2e31796c33e8f4ae842555` | Remove obsolete Devices keyboard traversal from launch test |
+| `cb7cb93a0c269a17ccf3b4153872fb0def58be92` | Preserve shortcut compactness bound after gear-strip removal |
+
+This closeout report is committed separately after these implementation/test commits. No push.
+
+## Final boundary audit and handoff
+
+- All 28 removed exported symbols have zero remaining source/test/script/workflow consumers (exact word-boundary sweep). The only remaining product references to the workspace are the intentional legacy-route fallback and the unchanged route-owner type. General MIDI/audio “devices” and NINA routing-example IDs survive as required.
+- No change from base to `routeLease.ts`, `browserSession.ts`, their tests, general MIDI selectors/useWebMidi, `.github/`, tests/visual (including every baseline), STATUS.md, or the three mixed planning records.
+- Four test-generated verification assets (auto-sampling desktop/narrow PNGs and synthetic project/preset exports) and five output/playwright PNGs were restored to their original HEAD bytes after verification. No output or generated evidence is committed; the pre-existing untracked output directory is retained.
+- No other model CLI, delegate, push, snapshot update, real-device operation or STATUS update was used.
+- Worker did not perform cold reviews or claim harness completion. Lead must approve the full deleted-test list and every old/new assertion under Test integrity, run cold SPEC/STANDARDS review on the integrated diff, refresh only reviewed CI visual baselines, and own CI/status integration.
