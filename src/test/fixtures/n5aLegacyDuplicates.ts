@@ -1,9 +1,12 @@
 import { initialState, type AppState, type MultisampleFile } from '../../context/AppContext';
 export function duplicateZone(name: string, rootNote = 60): MultisampleFile {
   const audioBuffer = new AudioContext().createBuffer(1, 8, 8000);
-  audioBuffer
-    .getChannelData(0)
-    .fill((1 + ([...name].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 63)) / 128);
+  let identity = 2166136261;
+  for (const char of name) identity = Math.imul(identity ^ char.charCodeAt(0), 16777619) >>> 0;
+  const channel = audioBuffer.getChannelData(0);
+  channel.forEach((_, frame) => {
+    channel[frame] = ((identity >>> ((frame % 4) * 8)) & 255) / 512;
+  });
   return {
     name,
     rootNote,
