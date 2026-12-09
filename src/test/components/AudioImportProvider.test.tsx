@@ -836,3 +836,82 @@ it.each(['replace', 'nearest', 'cancel'] as const)(
     }
   },
 );
+
+it.each(['accept', 'cancel'] as const)(
+  'requires resample consent before a direct-pad %s',
+  async (decision) => {
+    mocked.prepare.mockImplementation(
+      async (
+        records: Array<{ id: string; path: string; file: File }>,
+        _instrument,
+        _generation,
+        _mapping,
+        _signal,
+        _progress,
+        _decode,
+        options,
+      ) => {
+        if (!options?.allowResampled)
+          return {
+            assets: [],
+            rejected: [
+              {
+                id: records[0].id,
+                path: records[0].path,
+                reason:
+                  'Native-rate import at 44100 Hz is unavailable. Choose Import resampled or cancel.',
+              },
+            ],
+            excess: [],
+            resampleOffers: records,
+          };
+        const audioBuffer = new AudioBuffer({
+          numberOfChannels: 1,
+          length: 48000,
+          sampleRate: 48000,
+        });
+        return {
+          assets: records.map((record) => ({
+            ...record,
+            audioBuffer,
+            metadata: {
+              ...metadata(audioBuffer),
+              sourceSampleRate: 44100,
+              decodedSampleRate: 48000,
+              resampled: true,
+            },
+          })),
+          rejected: [],
+          excess: [],
+          resampleOffers: [],
+        };
+      },
+    );
+    render(
+      <AppContextProvider>
+        <AudioImportProvider>
+          <Harness />
+        </AudioImportProvider>
+      </AppContextProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Start import' }));
+    await screen.findByRole('button', { name: 'Import resampled' });
+    expect(JSON.parse(screen.getByLabelText('drum state').textContent!).loaded).toEqual([]);
+    if (decision === 'cancel') {
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(JSON.parse(screen.getByLabelText('drum state').textContent!).loaded).toEqual([]);
+      expect(mocked.prepare).toHaveBeenCalledTimes(1);
+    } else {
+      fireEvent.click(screen.getByRole('button', { name: 'Import resampled' }));
+      await screen.findByText(/Resampled import: original 44100 Hz; decoded 48000 Hz/);
+      expect(JSON.parse(screen.getByLabelText('drum state').textContent!).loaded).toEqual([]);
+      fireEvent.click(screen.getByRole('button', { name: /Add selected/ }));
+      await waitFor(() =>
+        expect(JSON.parse(screen.getByLabelText('drum state').textContent!).loaded).toEqual([
+          'kick.wav',
+        ]),
+      );
+    }
+  },
+);

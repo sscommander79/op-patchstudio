@@ -52,3 +52,35 @@ describe('AudioFormatControls project preservation', () => {
     expect(screen.getByRole('option', { name: 'mono' })).not.toBeDisabled();
   });
 });
+
+it.each([true, undefined])(
+  'disables original for fallback/legacy marker %s and permits an explicit same-header rate',
+  (resampled) => {
+    render(
+      <AudioFormatControls
+        sampleRate={0}
+        bitDepth={16}
+        channels={0}
+        onSampleRateChange={vi.fn()}
+        onBitDepthChange={vi.fn()}
+        onChannelsChange={vi.fn()}
+        samples={[
+          {
+            isLoaded: true,
+            originalSampleRate: 44100,
+            decodedSampleRate: 48000,
+            resampled,
+            originalBitDepth: 16,
+            originalChannels: 1,
+          },
+        ]}
+      />,
+    );
+    const rate = document.querySelector('#sample-rate')!;
+    expect(rate.querySelector('option[value="0"]')).toBeDisabled();
+    expect(rate.querySelector('option[value="44100"]')).not.toBeDisabled();
+    expect(
+      screen.getByText(/Keep original is disabled.*explicit sample rate.*Re-import/),
+    ).toBeInTheDocument();
+  },
+);
