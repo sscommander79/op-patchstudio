@@ -1,3 +1,4 @@
+import { useFileUpload } from '../../hooks/useFileUpload';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAppContext } from '../../context/AppContext';
@@ -13,6 +14,18 @@ vi.mock('../../hooks/useAudioPlayer', () => ({
 }));
 vi.mock('../../components/common/SmallWaveform', () => ({ SmallWaveform: () => null }));
 vi.mock('../../components/common/WaveformZoomModal', () => ({ WaveformZoomModal: () => null }));
+vi.mock('../../utils/audioFormats', async (original) => ({
+  ...(await original<typeof import('../../utils/audioFormats')>()),
+  readAudioMetadata: async () => {
+    const zone = duplicateZone('drop.wav');
+    return {
+      duration: zone.outPoint,
+      midiNote: 60,
+      audioBuffer: zone.audioBuffer,
+      hasLoopData: false,
+    };
+  },
+}));
 vi.mock('../../hooks/usePatchGeneration', () => ({
   usePatchGeneration: () => ({ generateMultisamplePatchFile: vi.fn() }),
 }));
@@ -81,4 +94,29 @@ describe('visible multisample root conflicts', () => {
       payload: { index: 0, updates: { rootNote: 60, note: 'C3' }, resolution: 'nearest' },
     });
   });
+});
+
+it('fallback explicit-drop upload offers a choice and cancel leaves project state untouched', async () => {
+  function Fallback() {
+    const upload = useFileUpload();
+    return (
+      <>
+        <button
+          onClick={() => void upload.handleMultisampleUpload(new File(['new'], 'drop.wav'), 60)}
+        >
+          Drop onto 60
+        </button>
+        {upload.multisampleConflictDialog}
+      </>
+    );
+  }
+  render(<Fallback />);
+  fireEvent.click(screen.getByRole('button', { name: 'Drop onto 60' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Root note already assigned' });
+  expect(screen.getByRole('button', { name: 'Replace', exact: true })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Nearest free key', exact: true })).toBeVisible();
+  fireEvent.click(dialog.querySelector('button[data-initial-focus]')!);
+  expect(dispatch.mock.calls.some(([action]) => action.type === 'LOAD_MULTISAMPLE_FILE')).toBe(
+    false,
+  );
 });
