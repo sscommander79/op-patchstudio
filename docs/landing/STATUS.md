@@ -8,7 +8,7 @@ Plan: `GRAPH.md`. Updated by the lead as nodes complete.
 | N0b | done | tags on origin | n/a — no artifact; verified mechanically | `git ls-remote` + fresh-clone checkout: serum-reviewed→93efd54, drum-foundation→428eefe, studio-upgrade→2fd3129, main-pre-landing→b669b7c |
 | N1 | **done, awaiting owner** | 1afb426..8016654 (final code 8016654; baselines 6408790, ad5e8d4) | STANDARDS r1 1B/5S → r2 0B/2S → r3 0B/3S → r4 0B/1S (final manifest 2875b610…), rung 1 claude-opus-5-5 | push/PR Quality green; owner device check + sign-off on 10 recorded assertion deletions pending; follow-ups below |
 | N2 | **done** | a7d157a, 9f9dea1 + repairs 543a88c, 4641f06, 50e477d | format: STANDARDS r1 0B/4S (manifest f4fb2e3e…); repairs: SPEC+STD r1–r3, all 0B (final manifest 0ef0c3ad…), rung 1 claude-opus-5-5 | gate (b) amended by owner (below); stale-worker dev-origin e2e is pre-existing → N1 |
-| N3 | **in review (final round)** | aa8e348..5d16e19, e98e4c4 (baselines); repairs e8e10ac..e6ad3a3, 019f9b2..b742b53 | SPEC r1 1B/3S, STD r1 0B/3S → r2 SPEC 0B/5S, STD 0B/2S → r3 pending (declared final AI round), rung 1 claude-opus-5-5 | CI green at e98e4c4 and e6ad3a3 |
+| N3 | **done** | aa8e348..5d16e19, e98e4c4 (baselines); repairs e8e10ac..e6ad3a3, 019f9b2..b742b53 | SPEC r1 1B/3S, STD r1 0B/3S → r2 SPEC 0B/5S, STD 0B/2S → r3 (final) SPEC 0B/0S/5N, STD 0B/0S/4N (final manifest 2cd22509…), rung 1 claude-opus-5-5 | Quality CI green at 7cd2927 (run 48250481572); owner follow-ups below |
 | plan | **approved** | GRAPH v6 sha256 6b547867… | cycle 1: v1 r1 SPEC 1B/4S, STD 6B/1S; v2 r2 SPEC 2B/2S, STD 3B/4S → owner started cycle 2. Cycle 2: v3 r1 SPEC 1B/1S, STD 1B/4S; v4 r2 0B (2S+2S); v5 r3 0B (1S+3S); **v6 r4 SPEC 0/0/0, STD 0B/1S** (rung 1, codex gpt-6-astra) | final manifest 16f09b29… |
 
 ## Baseline chromium e2e at 428eefe (2026-12-07, local, PLAYWRIGHT_PRODUCTION=1, line reporter)
@@ -192,3 +192,20 @@ Round 4 was declared beforehand as the last AI round. Anything below a blocker a
   - `src/midi/browserSession.ts` (`BrowserMidiSession`) has no production consumer after N3. GRAPH's settled decision retains it.
   - The `'devices'` member of the route-lease owner type is unused.
   - Saved setups under the `op-patchstudio.devices.setups.v1` localStorage key are left inert.
+
+## N3 closeout (2026-12-09)
+The NINA Devices workspace is removed. The shared MIDI route lease and browser session remain, and the auto-sampling and stem-capture tests pass. Old Devices links, the saved tab and history entries all fall back to Overview, and each path is tested.
+
+**Owner follow-ups**, collected from the final round (round 3) and the retained-item decisions above. All are non-blocking.
+- **Tests:**
+  - the normaliser's `history.state` preservation is asserted on mount only, not on popstate/hashchange;
+  - there is no test for Back onto a stale `#/studio/devices` entry while a recording or workspace modal is open;
+  - the N3-report's old/new assertion evidence is split across three round tables, with no single consolidated 9845ef2→b742b53 table.
+- **Product:** the MIDI "busy" messages name a single competing owner as fact. They could build the message from `midiRoutes.current()` instead. This exposure predates N3.
+- **Docs:**
+  - Task 5 of the redesign plan still lists `Modify: src/styles/studio.css`;
+  - the launch contract names only the exact `#/studio/devices` form, not the trailing-slash or query variants, and does not mention the in-place replace;
+  - a stale "no change… mixed planning records" line remains in N3-report (~1087);
+  - the dated removal notes use two date forms.
+- **`.planning/HANDOFF.json`:** the `resume_file` and `new_chat_handoff` values still name the deleted handoff. The removal note sits in sibling keys, so tools that read only the pointer will not see it. Decide whether to inline the note.
+- **Retained code and data, now unused:** `BrowserMidiSession`, the `'devices'` owner type, and the `op-patchstudio.devices.setups.v1` localStorage key.
