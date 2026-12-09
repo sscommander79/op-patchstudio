@@ -214,12 +214,42 @@ test('drum detailed editor transfers focus and resets when selecting another pad
   await expect(detailed).toBeFocused();
   await detailed.click();
   await expect(back).toBeFocused();
-  await page
+  const pad2 = page
     .getByRole('group', { name: 'Drum keyboard', exact: true })
-    .locator('[data-drum-pad="2"]')
-    .click();
+    .locator('[data-drum-pad="2"]');
+  await pad2.click();
+  await expect(pad2).toBeFocused();
   await expect(back).toHaveCount(0);
   await expect(editor.getByText('SD1 · key 03', { exact: true })).toBeVisible();
+});
+
+test('selection from the detailed drum editor restores focus to its compact entry', async ({
+  page,
+}) => {
+  await gotoWorkspace(page, 'drum');
+  await page.getByText('Advanced settings +', { exact: true }).click();
+  await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
+  await expect(
+    page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded', exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole('group', { name: 'Drum keyboard', exact: true })
+    .locator('[data-drum-pad="0"]')
+    .click();
+  const editor = page.getByRole('region', { name: 'Focused sample editor', exact: true });
+  await editor.getByRole('button', { name: 'Organize →', exact: true }).click();
+  const detailed = editor.getByRole('button', { name: 'Detailed sample editor', exact: true });
+  await detailed.click();
+  await editor
+    .getByRole('combobox', { name: 'Move or swap with pad', exact: true })
+    .selectOption('23');
+  await editor.getByRole('button', { name: 'Move or swap', exact: true }).click();
+  await expect(detailed).toBeFocused();
+  await expect(editor.getByText('GUI · key 24', { exact: true })).toBeVisible();
+  await detailed.click();
+  await editor.getByRole('button', { name: 'Previous pad', exact: true }).click();
+  await expect(detailed).toBeFocused();
+  await expect(editor.getByText('HC · key 23', { exact: true })).toBeVisible();
 });
 
 test('OP-XY light drum table has a visible Tab focus indicator', async ({ page, context }) => {

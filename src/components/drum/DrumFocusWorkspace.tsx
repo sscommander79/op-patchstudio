@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAppContext, useProjectHistory, type DrumSample } from '../../context/AppContext';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 import { useProjectEditGesture } from '../../hooks/useProjectEditGesture';
@@ -38,23 +38,41 @@ export function DrumFocusWorkspace({
   const { state, dispatch } = useAppContext();
   const { play } = useAudioPlayer();
   const { canUndo } = useProjectHistory();
-  const [detailedOpen, setDetailedOpen] = useState(false);
+  const [detail, setDetail] = useState({
+    selectedIndex,
+    compact,
+    open: false,
+    restoreFocus: false,
+  });
+  const [focusWithinDetail, setFocusWithinDetail] = useState(false);
+  const detailedOpen = detail.open;
+  const setDetailedOpen = (open: boolean) => setDetail((previous) => ({ ...previous, open }));
   const detailedButton = useRef<HTMLButtonElement>(null);
   const compactButton = useRef<HTMLButtonElement>(null);
+  const editorHeading = useRef<HTMLHeadingElement>(null);
   const pendingEditorFocus = useRef<'detailed' | 'compact' | null>(null);
-  useEffect(() => {
-    setDetailedOpen(false);
-    pendingEditorFocus.current = null;
-  }, [selectedIndex, compact]);
-  useEffect(() => {
-    if (pendingEditorFocus.current === 'detailed' && detailedOpen) {
+  // Adjust before committing children, so another pad never commits the previous pad's detail view.
+  if (detail.selectedIndex !== selectedIndex || detail.compact !== compact) {
+    setDetail({
+      selectedIndex,
+      compact,
+      open: false,
+      restoreFocus: focusWithinDetail && (detail.open || detail.compact !== compact),
+    });
+  }
+  useLayoutEffect(() => {
+    if (detail.restoreFocus) {
+      (detailedButton.current ?? editorHeading.current)?.focus();
+      setDetail((previous) => ({ ...previous, restoreFocus: false }));
+      pendingEditorFocus.current = null;
+    } else if (pendingEditorFocus.current === 'detailed' && detail.open) {
       compactButton.current?.focus();
       pendingEditorFocus.current = null;
-    } else if (pendingEditorFocus.current === 'compact' && !detailedOpen) {
-      detailedButton.current?.focus();
+    } else if (pendingEditorFocus.current === 'compact' && !detail.open) {
+      (detailedButton.current ?? editorHeading.current)?.focus();
       pendingEditorFocus.current = null;
     }
-  }, [detailedOpen]);
+  }, [detail]);
   const [organizeOpen, setOrganizeOpen] = useState(false);
   const [previewMessage, setPreviewMessage] = useState('');
   const input = useRef<HTMLInputElement>(null);
@@ -153,7 +171,11 @@ export function DrumFocusWorkspace({
         ][selectedIndex]
       : 'Unassigned';
     return (
-      <section className="drum-compact-focus" aria-label="Focused sample editor">
+      <section
+        className="drum-compact-focus"
+        aria-label="Focused sample editor"
+        onFocusCapture={() => setFocusWithinDetail(false)}
+      >
         <input
           ref={input}
           type="file"
@@ -171,7 +193,9 @@ export function DrumFocusWorkspace({
             <p>
               {role} · {mapped ? `key ${String(selectedIndex + 1).padStart(2, '0')}` : 'sound'}
             </p>
-            <h2 title={sample?.name}>{sample?.isLoaded ? sample.name : 'No sound assigned'}</h2>
+            <h2 ref={editorHeading} tabIndex={-1} title={sample?.name}>
+              {sample?.isLoaded ? sample.name : 'No sound assigned'}
+            </h2>
             <p>
               {sample?.isLoaded
                 ? `${sample.inPoint.toFixed(3)}–${sample.outPoint.toFixed(3)} s`
@@ -382,7 +406,14 @@ export function DrumFocusWorkspace({
   }
 
   return (
-    <section className="studio-focus" aria-label="Focused sample editor">
+    <section
+      className="studio-focus"
+      aria-label="Focused sample editor"
+      onFocusCapture={() => setFocusWithinDetail(true)}
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocusWithinDetail(false);
+      }}
+    >
       {compact && (
         <button
           type="button"
@@ -399,7 +430,7 @@ export function DrumFocusWorkspace({
       <div className="studio-focus-heading">
         <div>
           <p className="studio-eyebrow">SELECTED SOUND</p>
-          <h3>
+          <h3 ref={editorHeading} tabIndex={-1}>
             Pad {mapped ? selectedIndex + 1 : 'unassigned'} ·{' '}
             {sample?.isLoaded ? sample.name : 'Empty'}
           </h3>

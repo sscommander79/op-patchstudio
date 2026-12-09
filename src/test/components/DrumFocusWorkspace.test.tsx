@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { DrumFocusWorkspace } from '../../components/drum/DrumFocusWorkspace';
 import { AppContextProvider, useAppContext } from '../../context/AppContext';
@@ -132,6 +132,39 @@ const typeAndLeave = (label: string, text: string) => {
 };
 
 describe('DrumFocusWorkspace', () => {
+  it.each([true, false])('restores editor focus when compact changes from %s', (compact) => {
+    const editor = (value: boolean) => (
+      <AppContextProvider>
+        <DrumFocusWorkspace
+          compact={value}
+          selectedIndex={0}
+          onSelect={vi.fn()}
+          onFileUpload={vi.fn()}
+          onClear={vi.fn()}
+          onRecord={vi.fn()}
+          onSlice={vi.fn()}
+        />
+      </AppContextProvider>
+    );
+    const view = render(editor(compact));
+    if (compact) {
+      fireEvent.click(screen.getByRole('button', { name: 'Organize →' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Detailed sample editor' }));
+    }
+    const next = screen.getByRole('button', { name: 'Next pad →' });
+    act(() => next.focus());
+    expect(next).toHaveFocus();
+    view.rerender(editor(!compact));
+    if (compact) {
+      expect(screen.getByRole('heading', { name: 'Pad 1 · Empty' })).toHaveFocus();
+    } else {
+      expect(screen.getByRole('heading', { name: 'No sound assigned' })).toHaveFocus();
+    }
+    expect(
+      screen.queryByRole('button', { name: 'Back to compact editor' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('keeps displayed and stored endpoints equal when a zero-length range rejects crossing edits', () => {
     render(
       <AppContextProvider>
