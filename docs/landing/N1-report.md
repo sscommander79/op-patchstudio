@@ -1292,3 +1292,14 @@ Assertion inventory: the prior centre-pixel opacity assertion is replaced by opa
 | N3 report accuracy / earlier repair inventory | Corrected the claim in place: exhaustive/remaining use `evidence-helpers.ts`; `ux-journeys.spec.ts` retains its own evidence directory and `mkdir` and only received `||` instead of `??`. No UX helper migration is claimed or implemented. |
 
 No product changes accompany these test/helper/report cleanups, so there are no new device checks beyond the round-2 focus/reset line. The applyAudioImport expect-mode option, targetNote-versus-filename unit case, and S5 mobile-card coverage remain **owner-list / not implemented**, as directed.
+
+
+### WebKit gate finding and root-cause follow-up
+
+The first gate sequence on `ed252f9` completed full Chromium **280 passed / 0 failed / 0 flaky / 6 skipped**, Firefox functional **89 passed / 0 failed / 0 flaky / 1 skipped**, then WebKit functional **89 passed / 1 failed / 0 flaky / 0 skipped** (exit 1). The failed test was the new `focus-control-audit.spec.ts` internal-selection regression, at its first post-Move focus assertion. Mobile and visual gates did not run in that sequence. Full commands and counts are preserved in `/tmp/n1-round2-gate-results.json` and `/tmp/n1-round2-{chromium,functional-firefox,functional-webkit}.log`; none is reclassified as a green final gate after source changes.
+
+A read-only runtime event trace of the failing WebKit path (`/tmp/n1-round2-webkit-focus-trace.log`) established: pointerdown on Move or swap with Back focused → focusout to body → pointerup and click with body still active. WebKit does not pointer-focus this button. Focus/blur tracking therefore cleared ownership **before** the internal selection action. No timeout or retry was added to diagnose this.
+
+The follow-up explicitly marks selection actions originating inside the detailed editor as owning their collapse/recovery, through `selectFromEditor`, before forwarding the unchanged selection/expected-asset arguments. External drum-key selection does not call that helper and retains its own focus. Compact-only selection does not claim detailed ownership. This fixes the actual internal-action route without overriding pointer policy throughout the app or weakening the focus assertion.
+
+**Device check — WebKit internal selection:** in Safari on desktop and phone, focus Back in the detailed editor, then pointer-click Move or swap or Previous/Next; after collapse, Detailed sample editor must own focus. Reopen Detailed and click a drum key; the key must keep focus. Existing keyboard recovery and sound movement/Undo behavior must remain intact. This is a host regression fix, with physical acceptance still pending.

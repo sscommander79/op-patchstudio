@@ -126,6 +126,13 @@ export function DrumFocusWorkspace({
     }
   };
 
+  const selectFromEditor = (index: number, expectedAsset?: DrumSample) => {
+    // WebKit can blur a focused editor control to body before clicking another button.
+    // An explicit selection action inside this view still owns its collapse/recovery.
+    if (!compact || detailedOpen) setFocusWithinDetail(true);
+    onSelect(index, expectedAsset);
+  };
+
   const moveOrSwap = () => {
     if (!sample?.isLoaded || target === selectedIndex) return;
     if (!mapped)
@@ -138,7 +145,7 @@ export function DrumFocusWorkspace({
         type: 'SWAP_DRUM_SAMPLES',
         payload: { fromIndex: selectedIndex, toIndex: target },
       });
-    onSelect(target, sample);
+    selectFromEditor(target, sample);
   };
 
   if (compact && !detailedOpen) {
@@ -285,14 +292,14 @@ export function DrumFocusWorkspace({
               <button
                 type="button"
                 disabled={selectedIndex <= 0 || selectedIndex >= 24}
-                onClick={() => onSelect(selectedIndex - 1)}
+                onClick={() => selectFromEditor(selectedIndex - 1)}
               >
                 Previous pad
               </button>
               <button
                 type="button"
                 disabled={selectedIndex >= 23}
-                onClick={() => onSelect(selectedIndex + 1)}
+                onClick={() => selectFromEditor(selectedIndex + 1)}
               >
                 Next pad →
               </button>
@@ -351,7 +358,7 @@ export function DrumFocusWorkspace({
                     <li key={index}>
                       <button
                         type="button"
-                        onClick={() => onSelect(index)}
+                        onClick={() => selectFromEditor(index)}
                         aria-current={index === selectedIndex}
                       >
                         {item.name}
@@ -449,7 +456,7 @@ export function DrumFocusWorkspace({
             type="button"
             className="studio-button-secondary"
             disabled={selectedIndex <= 0 || selectedIndex >= 24}
-            onClick={() => onSelect(selectedIndex - 1)}
+            onClick={() => selectFromEditor(selectedIndex - 1)}
           >
             Previous pad
           </button>
@@ -457,7 +464,7 @@ export function DrumFocusWorkspace({
             type="button"
             className="studio-button-secondary"
             disabled={selectedIndex >= 23}
-            onClick={() => onSelect(selectedIndex + 1)}
+            onClick={() => selectFromEditor(selectedIndex + 1)}
           >
             Next pad →
           </button>
@@ -697,7 +704,7 @@ export function DrumFocusWorkspace({
               <li key={`${index}-${item.name}`}>
                 <button
                   type="button"
-                  onClick={() => onSelect(index)}
+                  onClick={() => selectFromEditor(index)}
                   aria-current={index === selectedIndex}
                 >
                   {item.name}
