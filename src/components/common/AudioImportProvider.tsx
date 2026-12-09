@@ -1,3 +1,8 @@
+import {
+  nearestFreeRoot,
+  occupiedRootIndices,
+  validateMultisampleZones,
+} from '../../utils/multisampleZones';
 import { SampleSectionPicker } from './SampleSectionPicker';
 import { NoteSuggestion } from './NoteSuggestion';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -444,7 +449,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
       const roots = selections.map((item) =>
         item.destination.kind === 'multisample-root' ? item.destination.rootNote : -1,
       );
-      if (new Set(roots).size !== roots.length) {
+      if (!validateMultisampleZones(roots.map((rootNote) => ({ rootNote }))).valid) {
         setError(
           'Two selected recordings use the same note. Choose different original notes, or leave one for review.',
         );
@@ -482,16 +487,15 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
     );
   const confirmNote = (id: string, rootNote: number) => {
     if (!review || !Number.isInteger(rootNote) || rootNote < 0 || rootNote > 127) return;
-    const inProject = stateRef.current.multisampleFiles.some((file) => file.rootNote === rootNote);
+    const inProject = occupiedRootIndices(stateRef.current.multisampleFiles, rootNote).length > 0;
     const occupied =
       inProject ||
-      review.rows.some(
-        (other) =>
-          other.asset.id !== id &&
-          other.include &&
-          other.destination !== 'unassigned' &&
-          other.rootNote === rootNote,
-      );
+      occupiedRootIndices(
+        review.rows.filter(
+          (other) => other.asset.id !== id && other.include && other.destination !== 'unassigned',
+        ),
+        rootNote,
+      ).length > 0;
     update(id, {
       rootNote,
       destination: occupied ? 'unassigned' : 'root',
@@ -703,7 +707,12 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                                     audioBuffer: current?.audioBuffer ?? null,
                                   },
                                 });
-                              } else update(row.asset.id, { destination, expected: undefined });
+                              } else
+                                update(row.asset.id, {
+                                  destination,
+                                  include: destination !== 'unassigned',
+                                  expected: undefined,
+                                });
                             }}
                           >
                             <option value="unassigned">Keep unassigned</option>
@@ -724,17 +733,51 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                         ) : (
                           <>
                             {row.noteConfirmed &&
-                              state.multisampleFiles.some(
-                                (file) => file.rootNote === row.rootNote,
-                              ) && (
+                              (occupiedRootIndices(state.multisampleFiles, row.rootNote).length >
+                                0 ||
+                                occupiedRootIndices(
+                                  review.rows.filter(
+                                    (other) =>
+                                      other.asset.id !== row.asset.id &&
+                                      other.include &&
+                                      other.destination !== 'unassigned',
+                                  ),
+                                  row.rootNote,
+                                ).length > 0) && (
                                 <select
                                   aria-label={`Assignment for ${row.asset.file.name}`}
                                   value={row.destination}
                                   onChange={(event) => {
                                     const destination = event.target.value;
-                                    if (destination === 'replace') {
+                                    if (destination === 'nearest') {
+                                      const others = [
+                                        ...stateRef.current.multisampleFiles,
+                                        ...review.rows.filter(
+                                          (other) =>
+                                            other.asset.id !== row.asset.id &&
+                                            other.include &&
+                                            other.destination !== 'unassigned',
+                                        ),
+                                      ];
+                                      const free = nearestFreeRoot(others, row.rootNote);
+                                      if (free === null) {
+                                        setError(
+                                          'No free MIDI key is available. Replace a zone or cancel.',
+                                        );
+                                        return;
+                                      }
+                                      update(row.asset.id, {
+                                        rootNote: free,
+                                        destination: 'root',
+                                        include: true,
+                                        noteConfirmed: true,
+                                        expected: undefined,
+                                        reason: '',
+                                      });
+                                    } else if (destination === 'replace') {
                                       const current = stateRef.current.multisampleFiles.find(
-                                        (file) => file.rootNote === row.rootNote,
+                                        (file) =>
+                                          file.included !== false && file.rootNote === row.rootNote,
                                       );
                                       update(row.asset.id, {
                                         destination,
@@ -745,15 +788,22 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                                         },
                                       });
                                     } else
-                                      update(row.asset.id, { destination, expected: undefined });
+                                      update(row.asset.id, {
+                                        destination,
+                                        include: destination !== 'unassigned',
+                                        expected: undefined,
+                                      });
                                   }}
                                 >
                                   <option value="unassigned">Don't add yet</option>
+                                  <option value="nearest">Nearest free key</option>
                                   {!state.multisampleFiles.some(
-                                    (file) => file.rootNote === row.rootNote,
+                                    (file) =>
+                                      file.included !== false && file.rootNote === row.rootNote,
                                   ) && <option value="root">Assign to this key</option>}
                                   {state.multisampleFiles.some(
-                                    (file) => file.rootNote === row.rootNote,
+                                    (file) =>
+                                      file.included !== false && file.rootNote === row.rootNote,
                                   ) && (
                                     <option value="replace">Replace recording at this note</option>
                                   )}

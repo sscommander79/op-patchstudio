@@ -99,3 +99,15 @@ export function assignMultisampleZone<T extends MultisampleZone>(
       : others;
   return [...retained, zone];
 }
+
+/** Indices of included zones occupying a requested root, using the invariant report. */
+export function occupiedRootIndices(zones: readonly MultisampleZone[], rootNote: number): number[] {
+  const candidate = zones.length;
+  return (
+    validateMultisampleZones([...zones, { rootNote }])
+      .conflicts.find(
+        (conflict) => conflict.reason === 'duplicate-root' && conflict.indices.includes(candidate),
+      )
+      ?.indices.filter((index) => index !== candidate) ?? []
+  );
+}
