@@ -59,8 +59,7 @@ The Start page is a natural-height launch surface with current behavior preserve
 1. **Multisample a synth** uses a compact note/velocity diagram and keeps its current task selection callback.
 2. **Sample a sound** uses a compact waveform/capture diagram and keeps its current task selection callback.
 3. **Build a drum kit** uses a pad-grid diagram and keeps its current task selection callback.
-4. **External gear** may be promoted as a visual entry only to the existing Devices workspace. It must not introduce generic CC-mapping behavior or represent it as tested.
-5. Existing Library and Back up/transfer actions remain secondary entries. Do not render synthetic “recent projects.”
+4. Existing Library and Back up/transfer actions remain secondary entries. Do not render synthetic “recent projects.”
 
 ### Create and setup
 
@@ -74,9 +73,9 @@ Editor controls, project toolbar, tabs, tables, and modals preserve all existing
 
 Library data, preview, search, filters, project archive, import, and export behavior are unchanged. The redesign improves information hierarchy only.
 
-### Devices and recording
+### Recording
 
-The existing Devices and recording surfaces may receive Studio System styling but no new MIDI message, mapping, setup persistence, profile, route lease, hardware test, or recording behavior. A black signal display is allowed only for real observed connection/recording state. Before the user completes a separate MIDI mapping test, no component may present a generic device mapping as verified.
+The existing recording surfaces may receive Studio System styling but no new MIDI message, mapping, setup persistence, profile, route lease, hardware test, or recording behavior. A black signal display is allowed only for real observed connection/recording state. Before the user completes a separate MIDI mapping test, no component may present a generic device mapping as verified.
 
 ## Drum-pad component contract
 
@@ -114,7 +113,7 @@ This component preserves click selection, computer-key playback, MIDI playback, 
 4. Drum labels, indices, computer-key associations, MIDI map, selection, audition, ARIA labels, and mobile banks remain unchanged.
 5. A loaded or selected color state always has explicit text and survives keyboard focus.
 6. No UI screen uses Teenage Engineering trademarks, logo, distinctive visual asset, exact key construction, or an affiliation claim.
-7. Devices shows only actual state; no generic MIDI mapping is displayed as tested before user acceptance.
+7. Recording shows only actual state. The Devices workspace was removed in landing N3.
 8. Desktop and narrow screenshots show no clipping, unintended dead in-app space, broken borders, or unintentional overflow.
 9. Existing unit, component, and end-to-end behavior tests remain green, with targeted visual/component coverage added for changed presentation.
 

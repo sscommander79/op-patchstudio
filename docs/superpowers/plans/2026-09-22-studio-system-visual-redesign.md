@@ -135,36 +135,14 @@
   - Run `npm run typecheck` and `npm run lint`.
   - Capture one loaded/selected desktop pad-tray screenshot and one narrow/mobile bank screenshot for review.
 
-## Task 5: Give Devices a visual-only alignment pass and complete whole-product QA
+## Task 5: Complete whole-product QA
 
-**Files:**
-- Modify: `src/styles/studio.css`
-- Do not modify: `src/components/devices/DevicesWorkspace.tsx`
-- Do not modify: `src/components/devices/useDevicesWorkspace.ts`
-- Do not modify: `src/midi/browserSession.ts`
-- Do not modify: `src/midi/deviceSetup.ts`
-- Do not modify: `src/midi/ninaProfile.ts`
-- Do not modify: `src/midi/routeLease.ts`
-- Modify only presentation assertions: `tests/e2e/devices-workspace.spec.ts`
-- Add: `docs/visual-qa/2026-09-22-studio-system-visual-qa.md`
+The historical Devices alignment task was removed by landing N3 with the workspace.
+Shared MIDI route leases, browser sessions and recording remain in scope for regression checks.
 
-- [ ] **Step 1: Add a non-sending Devices presentation check.**
-  - Extend `devices-workspace.spec.ts` using its existing fake/session setup to confirm Devices remains labeled NINA-specific, no MIDI action occurs merely from opening it, and disabled/connected/error visual states are driven by the existing state rather than fabricated dashboard telemetry.
-  - Do not broaden the test into generic mapping coverage; that is a later hardware-validation phase.
-
-- [ ] **Step 2: Style Devices only through existing selectors.**
-  - Apply the common panel/rule/semantic-token styling to existing connection, desired-value, monitor, and activity areas.
-  - The dark technical treatment may be used only for actual state/monitor content that already exists. Do not add synthetic signal graphs, fake “MIDI READY,” fake sent values, or new device controls.
-
-- [ ] **Step 3: Run full automated validation.**
-  - Run `npm run check`.
-  - Run `npx playwright test tests/e2e/studio-shell.spec.ts tests/e2e/studio-workspace.spec.ts tests/e2e/drum-pad-access.spec.ts tests/e2e/devices-workspace.spec.ts`.
-  - If any command fails due to pre-existing dirty-worktree behavior, isolate and report the failing test/error without modifying unrelated code.
-
-- [ ] **Step 4: Perform independent visual review and document evidence.**
-  - Capture screenshots at desktop (1440px+) and mobile (390px) for Start, source/setup, drum loaded/empty pads, Library, transfer, and Devices disabled/connected test fixture state.
-  - Use Genspark as an independent design-critique pass over screenshots and the approved spec; it must flag dead space, accidental TE copying, semantic color misuse, and responsiveness. It does not edit the repository and does not establish functional MIDI proof.
-  - Record the command/screenshot paths, visual findings, and any remaining manual hardware validation boundary in `docs/visual-qa/2026-09-22-studio-system-visual-qa.md`.
+- Run `npm run check`.
+- Run `npx playwright test tests/e2e/studio-shell.spec.ts tests/e2e/studio-workspace.spec.ts tests/e2e/drum-pad-access.spec.ts`.
+- Review Start, source/setup, drum loaded/empty pads, Library, transfer and recording on desktop and mobile.
 
 ## Execution Notes
 

@@ -10,7 +10,7 @@ This contract states what the launch surface and drum workbench must keep. Autom
 ## 1. Header and navigation
 
 - One horizontal application header with one brand (`.studio-shell-brand`). There is no sidebar and no second brand header.
-- One navigation landmark, **Workspace:** Overview · Library · Transfer · Devices, all on one row at desktop. No Tools row or Create navigation tab. Guided setup remains accessible through card links and the existing create route.
+- One navigation landmark, **Workspace:** Overview · Library · Transfer, all on one row at desktop. No Tools row or Create navigation tab. Guided setup remains accessible through card links and the existing create route.
 - Outside Overview, a compact noninteractive "Studio / …" breadcrumb remains below the header to identify the current editor or page. Overview uses its current navigation item and heading.
 - At narrow widths primary navigation scrolls horizontally; Help and current location remain visible.
 
@@ -22,7 +22,7 @@ This contract states what the launch surface and drum workbench must keep. Autom
 | `#/studio/create` | Guided setup chooser: "What would you like to make?" → source → setup |
 | `#/studio/drum`, `#/studio/multisample`, `#/studio/library` | Editors and Library |
 | `#/studio/transfer` | Back up or transfer |
-| `#/studio/devices` | Devices (External gear) |
+| `#/studio/devices` (legacy) | Falls back to Overview |
 
 ## 3. Unified launch surface (Overview)
 
@@ -30,9 +30,8 @@ The hierarchy runs top to bottom:
 
 1. The h1 "What are you working on?" with a local-storage note.
 2. One row of four equal task modules on wide screens; two columns at 641–1050px and one column at ≤640px.
-3. The External gear strip.
-4. The secondary shortcuts.
-5. A local-save footer line.
+3. The secondary shortcuts.
+4. A local-save footer line.
 
 - **Modules**, in order: Multisample a synth · Sample a sound · Build a drum kit · Record OP-XY tracks.
   - Each is an `article` with an h2, a diagram, a footer status and one bordered call to action. The first three retain subordinate Setup guide links; the recording card opens its existing guided recorder.
@@ -50,20 +49,15 @@ The hierarchy runs top to bottom:
   - **Open sampler** opens the multisample editor with manual Record takes (capture mode is focused).
   - **Setup guide: …** links (subordinate, optional) open the existing guided setup at the matching step.
   - Inside the drum editor, the optional **Kit setup guide** disclosure carries the same drum steps.
-- **External gear strip:**
-  - A dark strip (background luminance < 0.15) spanning the module row, shorter than a module.
-  - One button, named "External gear Open devices", that routes to Devices.
-  - The MIDI CC → Synth → State chips describe the workflow only. They never show connection state.
-- **Secondary shortcuts:** "Open library …" and "Back up or transfer …" sit side by side under the strip and are shorter than it.
+- **Secondary shortcuts:** "Open library …" and "Back up or transfer …" sit side by side below the module row and are shorter than a module.
 - **Compactness:** the whole launch surface fits in a 1440×1000 viewport.
 - **Keyboard:** from the focused h1, Tab visits the controls in this order:
   1. Setup guide (multisample), then Open capture
   2. Setup guide (sample), then Open sampler
   3. Setup guide (drum), then Open kit
   4. Record OP-XY tracks
-  5. External gear
-  6. Open library
-  7. Back up or transfer
+  5. Open library
+  6. Back up or transfer
 
   Every stop shows a focus outline, and Enter activates.
 - **Narrow (390px):** modules stack in one column. Every launch button is at least 44px tall and inside the viewport. Footer status text is never clipped. There is no horizontal overflow.
