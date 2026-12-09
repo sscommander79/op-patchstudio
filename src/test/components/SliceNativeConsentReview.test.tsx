@@ -9,9 +9,8 @@ import { resampledImportNotice } from '../../utils/sampleRateStatus';
 import { reviewWav } from '../fixtures/nativeReviewAudio';
 import { prepareAudioImportFiles } from '../../utils/audioImport';
 
-vi.mock('../../hooks/useAudioPlayer', () => ({
-  useAudioPlayer: () => ({ playWithADSR: vi.fn(), releaseNote: vi.fn() }),
-}));
+const player = vi.hoisted(() => ({ playWithADSR: vi.fn(), releaseNote: vi.fn() }));
+vi.mock('../../hooks/useAudioPlayer', () => ({ useAudioPlayer: () => player }));
 afterEach(async () => {
   vi.restoreAllMocks();
   await audioContextManager.closeAudioContext();
@@ -67,6 +66,7 @@ it.each(['Cancel', 'Import resampled'])(
       expect(screen.queryByText('Sound 1 of 1')).not.toBeInTheDocument();
     } else {
       await screen.findByText('Sound 1 of 1');
+      fireEvent.click(screen.getByRole('button', { name: 'Assign selected sound' }));
       fireEvent.click(screen.getByRole('button', { name: 'Add sounds to kit' }));
       await waitFor(() => expect(applied).toHaveLength(1));
       const samples = applied[0].actions.flatMap((action) =>
