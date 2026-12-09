@@ -1,3 +1,4 @@
+import { occupiedRootIndices, validateMultisampleZones } from './multisampleZones';
 import { normalizeSection, type SampleSection } from './sampleSection';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import { readAudioMetadata, type AudioMetadata } from './audioFormats';
@@ -373,10 +374,11 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
       )
         throw new Error('Root note must be a whole MIDI value from 0 to 127');
       const trial = [...multis];
-      const index = trial.findIndex((file) => file.rootNote === destination.rootNote);
+      const occupants = occupiedRootIndices(trial, destination.rootNote);
+      const index = occupants[0] ?? -1;
       if (destination.decision === 'replace') {
         identity(trial[index], destination.expected, 'The multisample replacement target');
-        trial.splice(index, 1);
+        for (const occupied of [...occupants].reverse()) trial.splice(occupied, 1);
       } else if (index >= 0) {
         retainedIds.push(asset.id);
         continue;
@@ -421,6 +423,7 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
   }
   if (prepared.instrument === 'multisample')
     multis = associateImportedCrossfades(multis, state.importedMultisamplePreset).files;
+  validateMultisampleZones(multis);
   validateProjectArchiveMetadata({ ...state, drumSamples: drums, multisampleFiles: multis });
   return {
     drumSamples: drums,

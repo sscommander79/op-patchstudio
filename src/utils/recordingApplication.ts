@@ -1,3 +1,4 @@
+import { occupiedRootIndices, validateMultisampleZones } from './multisampleZones';
 import { normalizeSection, type SampleSection } from './sampleSection';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import { SLICE_LIMITS, planProjectAudioCapacity } from './audioSlicing';
@@ -162,20 +163,23 @@ export async function prepareRecordingApplication(options: {
   if (options.instrument === 'multisample') {
     const target = options.target as Extract<RecordingTarget, { kind: 'multisample' }>;
     const occupiedByNote = new Map(
-      options.state.multisampleFiles.map((file) => [file.rootNote, file]),
+      options.state.multisampleFiles
+        .filter((file) => file.included !== false)
+        .map((file) => [file.rootNote, file]),
     );
     const replace = target.decision === 'replace';
     if (replace) {
       const existing = options.state.multisampleFiles.find(
-        (file) => file.rootNote === target.rootNote,
+        (file) => file.included !== false && file.rootNote === target.rootNote,
       );
       assertIdentity(existing, target.expected, 'The multisample replacement target');
     }
-    const used = new Set<number>();
+    const duplicates = validateMultisampleZones(candidates).conflicts;
+    if (duplicates.length)
+      throw new Error(
+        `Root note ${duplicates[0].rootNote} is assigned to more than one selected take`,
+      );
     for (const take of candidates) {
-      if (used.has(take.rootNote))
-        throw new Error(`Root note ${take.rootNote} is assigned to more than one selected take`);
-      used.add(take.rootNote);
       const occupied = occupiedByNote.get(take.rootNote);
       if (occupied && !(replace && take === candidates[0] && take.rootNote === target.rootNote))
         throw new Error(
@@ -299,16 +303,17 @@ export function finalizeRecordingApplication(
   const target = prepared.target as Extract<RecordingTarget, { kind: 'multisample' }>;
   let multis = [...state.multisampleFiles];
   if (target.decision === 'replace') {
-    const index = multis.findIndex((file) => file.rootNote === target.rootNote);
+    const occupants = occupiedRootIndices(multis, target.rootNote ?? -1);
+    const index = occupants[0] ?? -1;
     assertIdentity(multis[index], target.expected, 'The multisample replacement target');
-    multis.splice(index, 1);
+    for (const occupied of [...occupants].reverse()) multis.splice(occupied, 1);
   }
-  const existingNotes = new Set(multis.map((file) => file.rootNote));
+  const checkedZones = [...multis];
   const capacity = Math.max(target.decision === 'replace' ? 1 : 0, 24 - multis.length);
   const applying: PreparedRecordingAsset[] = [];
   const retained = [...prepared.retainedIds];
   for (const asset of prepared.assets) {
-    if (existingNotes.has(asset.rootNote))
+    if (occupiedRootIndices(checkedZones, asset.rootNote).length)
       throw new Error(
         `Root note ${asset.rootNote} became occupied while recordings were preparing.`,
       );
@@ -316,13 +321,14 @@ export function finalizeRecordingApplication(
       retained.push(asset.id);
       continue;
     }
-    existingNotes.add(asset.rootNote);
+    checkedZones.push(toMultisample(asset, state.midiNoteMapping));
     applying.push(asset);
   }
   multis = [
     ...multis,
     ...applying.map((asset) => toMultisample(asset, state.midiNoteMapping)),
   ].sort((a, b) => b.rootNote - a.rootNote);
+  validateMultisampleZones(multis);
   planProjectAudioCapacity([...state.drumSamples, ...multis], []);
   return {
     drumSamples: state.drumSamples,
