@@ -236,6 +236,8 @@ export function MultisampleSampleTable({
 
   const handleNoteKeyDown = (_index: number, e: React.KeyboardEvent) => {
     if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
       // Blur owns the commit. Calling it here as well queues the same edit twice.
       (e.target as HTMLInputElement).blur();
     }
