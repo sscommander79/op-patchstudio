@@ -40,4 +40,20 @@ export default tseslint.config([
       }],
     },
   },
+  {
+    files: ['src/**/*.{ts,tsx,js}'],
+    rules: {
+      'no-console': ['error', { allow: ['warn', 'error'] }],
+    },
+  },
+  {
+    // This test verifies the absence of install-prompt console logging.
+    files: ['src/test/components/PWAInstallPrompt.test.tsx'],
+    rules: { 'no-console': ['error', { allow: ['log', 'warn', 'error'] }] },
+  },
+  {
+    // Storage stress diagnostics intentionally print measurements for the test operator.
+    files: ['src/test/utils/libraryStorageHardening.test.ts'],
+    rules: { 'no-console': ['error', { allow: ['info', 'warn', 'error'] }] },
+  },
 ])
