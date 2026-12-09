@@ -29,17 +29,22 @@ export function parseNativeAudioHeader(bytes: ArrayBuffer): NativeAudioHeader {
   if (!wav && !aiff) throw new Error('Expected WAV, AIFF or AIFC source header');
   let header: NativeAudioHeader | undefined;
   let soundOffset = -1,
-    soundSize = 0;
+    soundSize = 0,
+    blockAlign: number | undefined;
   const wavHeader = wav ? parseWavHeader(view) : undefined;
   for (let offset = 12; offset + 8 <= bytes.byteLength; ) {
     const chunk = id(view, offset),
       size = view.getUint32(offset + 4, wav),
       start = offset + 8;
-    if (start + size > bytes.byteLength) throw new Error(`Truncated ${chunk} chunk`);
+    if (wav && chunk === 'fmt ' && size >= 16 && start + 16 <= bytes.byteLength)
+      blockAlign = view.getUint16(start + 12, true);
     if (wavHeader && chunk === 'data' && soundOffset < 0) {
       soundOffset = start;
-      soundSize = size;
+      const available = bytes.byteLength - start;
+      soundSize = size === 0 ? available : Math.min(size, available);
     }
+    if (soundOffset >= 0 && (header || (wavHeader && blockAlign !== undefined))) break;
+    if (start + size > bytes.byteLength) throw new Error(`Truncated ${chunk} chunk`);
     if (aiff && chunk === 'COMM') {
       const comm = parseCommChunk(view, bytes, start, size, id(view, 8));
       const pcm =
@@ -63,13 +68,14 @@ export function parseNativeAudioHeader(bytes: ArrayBuffer): NativeAudioHeader {
       soundOffset = start + 8 + displacement;
       soundSize = size - 8 - displacement;
     }
+    if (soundOffset >= 0 && header) break;
     offset = start + size + (size & 1);
   }
   if (wavHeader) {
     header = {
       sampleRate: wavHeader.sampleRate,
       channels: wavHeader.channels,
-      frames: soundSize / (wavHeader.channels * (wavHeader.containerBitDepth / 8)),
+      frames: Math.floor(soundSize / (blockAlign ?? 0)),
       bitDepth: wavHeader.containerBitDepth,
       littleEndian: true,
       unsigned8: true,
@@ -89,8 +95,7 @@ export function parseNativeAudioHeader(bytes: ArrayBuffer): NativeAudioHeader {
     !Number.isInteger(frames) ||
     frames < 1 ||
     !Number.isFinite(sampleRate) ||
-    sampleRate < 8000 ||
-    sampleRate > 768000 ||
+    sampleRate <= 0 ||
     frames * channels * 4 + 24 > 128 * 1024 * 1024
   )
     throw new Error('Invalid or oversized source audio dimensions');
