@@ -1470,3 +1470,25 @@ Scope: all tracked and unignored files under `.planning/` including hidden files
 | `tests/e2e/library-workflow.spec.ts` | 70, 79, 133 | — | Retain generic MIDI port IDs or library tag fixtures, unrelated to removed workspace |
 
 NINA matches: 19 verification files (historical; N4), one root Markdown file, three non-landing/non-verification docs, plus the explicit landing audit/contract and retained source/test fixtures above. Three planning files now contain dated removal annotations; routing-example mentions remain. No verification history was changed.
+
+
+### Round-2 fresh final gates (supersede all earlier gate totals)
+
+Product/test repair commit: `019f9b2c9776623838aaf9a81e834ca06c529c39`. Audit/history/contract repair commit: `4a9ace427441493f359df9a5a61799bae15c3cd6`. No product/test source changed after the fresh build; this closeout changes only the report.
+
+Fresh `npm run check` exited 0: typecheck, lint, **123 files / 1,283 unit tests**, production build and PWA verification (**89 unique precache URLs**) all passed. `npm run format:check` exited 0. Logs: `/tmp/n3-round2-gates/check.log` and `/tmp/n3-round2-gates/format.log`.
+
+| Gate | Passed | Failed | Flaky | Existing skips | Exit |
+| --- | --- | --- | --- | --- | --- |
+| Full production Chromium | 279 | 0 | 0 | 6 | 0 |
+| Functional Firefox | 90 | 0 | 0 | 1 | 0 |
+| Functional WebKit | 91 | 0 | 0 | 0 | 0 |
+| Functional Mobile Chrome | 84 | 0 | 0 | 7 | 0 |
+| Functional Mobile Safari | 84 | 0 | 0 | 7 | 0 |
+| CI=1 visual | 12 | 0 | 0 | 0 | 0 |
+
+All browser gates ran after the fresh build on the final product/test source. Exact argv/env and exits: `/tmp/n3-round2-gates/results.json`. The 22 functional spec paths were extracted from the current `.github/workflows/quality.yml` and recorded in `/tmp/n3-round2-gates/functional-specs.json`. Full and functional runs used `PLAYWRIGHT_PRODUCTION=1`, `--workers=1`, list/JSON reporters, and the existing no-retry local policy. Visual used `CI=1`, its existing config, retries 0 and `updateSnapshots: none`. JSON results confirm **zero retry attempts** in every gate. Per-project counts: `/tmp/n3-round2-gates/totals.json`; complete logs/JSON: `chromium.log/json`, `functional.log/json`, `visual.log/json` in that directory.
+
+Final boundary audit: all three planning records remain; removed-workspace pointers/backlog items have dated notes. `git diff --name-status 9845ef2 HEAD -- docs/verification` lists only the two approved deleted NINA docs; every other verification file is untouched. `routeLease.ts`, `browserSession.ts`, `browserSession.test.ts`, STATUS, `.github/` and snapshots are unchanged from the assigned base. Five test-regenerated tracked output images were restored to their pre-run HEAD bytes; the pre-existing untracked `output/playwright/opxy-light-20260930/` remains. No output artifact was staged/committed, no push occurred, and no other engine/delegate was used.
+
+All round-2 findings have the dispositions above. Implementation and requested gates are delivered; **lead-owned cold SPEC/STANDARDS re-review, assertion-change approval and N3 acceptance remain pending**. These synthetic/browser results do not establish physical hardware acceptance.
