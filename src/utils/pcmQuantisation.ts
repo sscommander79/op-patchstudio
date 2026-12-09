@@ -20,7 +20,10 @@ export function quantisePcm24(samples: ArrayLike<number>): PcmQuantisation {
       clippedSamples++;
     }
     const scaled = value * (value < 0 ? 8388608 : 8388607);
-    const rounded = Math.sign(scaled) * Math.floor(Math.abs(scaled) + 0.5);
+    const magnitude = Math.abs(scaled);
+    const integral = Math.floor(magnitude);
+    // Adding 0.5 can itself round a double just below a half up to the tie.
+    const rounded = Math.sign(scaled) * (integral + (magnitude - integral >= 0.5 ? 1 : 0));
     values[i] = Math.max(-8388608, Math.min(8388607, rounded));
   }
   return { values, sanitisedSamples, clippedSamples };
