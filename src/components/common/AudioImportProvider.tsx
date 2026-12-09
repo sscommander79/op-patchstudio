@@ -586,7 +586,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(() => ({ beginFiles, beginDrop }), [beginDrop, beginFiles]);
   useOwnedDialog({
-    active: phase !== 'idle' && !directPad,
+    active: phase !== 'idle' && !directPad && !awaitingConsent,
     dialogRef,
     onClose: () => {
       if (!pendingCommit.current) cancel();
