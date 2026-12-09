@@ -1,3 +1,8 @@
+import {
+  assignMultisampleZone,
+  validateMultisampleZones,
+  type RootResolution,
+} from '../utils/multisampleZones';
 import { createContext, useContext, useReducer, useCallback } from 'react';
 import { createHistory, reduceHistory } from '../utils/projectHistory';
 import type { ReactNode } from 'react';
@@ -80,6 +85,7 @@ export interface MultisampleFile {
   name: string;
   isLoaded: boolean;
   rootNote: number;
+  included?: boolean;
   note?: string; // Detected or assigned note (e.g., "C4", "F#3")
   inPoint: number;
   outPoint: number;
@@ -352,12 +358,13 @@ export type AppAction =
         audioBuffer: AudioBuffer | null;
         metadata: AudioMetadata;
         rootNoteOverride?: number;
+        resolution?: RootResolution;
       };
     }
   | { type: 'CLEAR_MULTISAMPLE_FILE'; payload: number }
   | {
       type: 'UPDATE_MULTISAMPLE_FILE';
-      payload: { index: number; updates: Partial<MultisampleFile> };
+      payload: { index: number; updates: Partial<MultisampleFile>; resolution?: RootResolution };
     }
   | { type: 'REORDER_MULTISAMPLE_FILES'; payload: { fromIndex: number; toIndex: number } }
   | { type: 'SET_SELECTED_MULTISAMPLE'; payload: number | null }
@@ -519,6 +526,12 @@ const initialState: AppState = {
 
 // Enhanced reducer function
 function appReducer(state: AppState, action: AppAction): AppState {
+  const next = reduceAppState(state, action);
+  // Report only: legacy/unresolved conflicts stay intact. UI and export derive this same report.
+  validateMultisampleZones(next.multisampleFiles);
+  return next;
+}
+function reduceAppState(state: AppState, action: AppAction): AppState {
   switch (action.type) {
     case 'BUMP_PROJECT_GENERATION':
       return {
@@ -1547,6 +1560,7 @@ function appReducer(state: AppState, action: AppAction): AppState {
     }
 
     case 'LOAD_MULTISAMPLE_FILE': {
+      if (action.payload.resolution === 'cancel') return state;
       // Validate that metadata exists and has required properties
       if (!action.payload.metadata || typeof action.payload.metadata.duration !== 'number') {
         console.error(
@@ -1585,40 +1599,6 @@ function appReducer(state: AppState, action: AppAction): AppState {
           // Use default if can't detect - derive note string from detectedMidiNote
           detectedNote = midiNoteToString(detectedMidiNote, state.midiNoteMapping);
         }
-      }
-
-      // Check if this MIDI note is already assigned to another sample
-      // If so, find the nearest available MIDI note to prevent multiple samples on the same key
-      const existingNotes = new Set(state.multisampleFiles.map((f) => f.rootNote));
-      if (existingNotes.has(detectedMidiNote) && action.payload.rootNoteOverride === undefined) {
-        // Find nearest available MIDI note (try going up first, then down)
-        let foundAvailableNote = false;
-
-        // Try going up from detected note
-        for (let offset = 1; offset <= 64; offset++) {
-          const candidateNote = detectedMidiNote + offset;
-          if (candidateNote <= 127 && !existingNotes.has(candidateNote)) {
-            detectedMidiNote = candidateNote;
-            detectedNote = midiNoteToString(candidateNote, state.midiNoteMapping);
-            foundAvailableNote = true;
-            break;
-          }
-        }
-
-        // If still not found, try going down from detected note
-        if (!foundAvailableNote) {
-          for (let offset = 1; offset <= 64; offset++) {
-            const candidateNote = detectedMidiNote - offset;
-            if (candidateNote >= 0 && !existingNotes.has(candidateNote)) {
-              detectedMidiNote = candidateNote;
-              detectedNote = midiNoteToString(candidateNote, state.midiNoteMapping);
-              break;
-            }
-          }
-        }
-
-        // If we couldn't find an available note (all 128 MIDI notes are taken, which is unlikely),
-        // we'll keep the detected note and let it replace the existing sample
       }
 
       // Calculate initial marker positions
@@ -1699,7 +1679,15 @@ function appReducer(state: AppState, action: AppAction): AppState {
       }
 
       const updatedFiles = associateImportedCrossfades(
-        [...state.multisampleFiles, newMultisampleFile],
+        assignMultisampleZone(
+          state.multisampleFiles,
+          newMultisampleFile,
+          undefined,
+          action.payload.resolution,
+        ).map((zone) => ({
+          ...zone,
+          note: midiNoteToString(zone.rootNote, state.midiNoteMapping),
+        })),
         state.importedMultisamplePreset,
       ).files;
 
@@ -1720,17 +1708,31 @@ function appReducer(state: AppState, action: AppAction): AppState {
     }
 
     case 'UPDATE_MULTISAMPLE_FILE': {
-      const updatedMultisampleFiles = [...state.multisampleFiles];
-      updatedMultisampleFiles[action.payload.index] = {
-        ...updatedMultisampleFiles[action.payload.index],
-        ...action.payload.updates,
-      };
-
-      // If rootNote was updated, sort the array to maintain proper order
+      if (action.payload.resolution === 'cancel') return state;
+      const current = state.multisampleFiles[action.payload.index];
+      if (!current) return state;
+      const updated = { ...current, ...action.payload.updates };
+      const updatedMultisampleFiles =
+        'rootNote' in action.payload.updates || action.payload.updates.included === true
+          ? assignMultisampleZone(
+              state.multisampleFiles,
+              updated,
+              action.payload.index,
+              action.payload.resolution,
+            )
+          : state.multisampleFiles.map((zone, index) =>
+              index === action.payload.index ? updated : zone,
+            );
       if ('rootNote' in action.payload.updates) {
+        const assigned = updatedMultisampleFiles.find(
+          (zone) =>
+            zone.file === updated.file &&
+            zone.audioBuffer === updated.audioBuffer &&
+            zone !== current,
+        );
+        if (assigned) assigned.note = midiNoteToString(assigned.rootNote, state.midiNoteMapping);
         updatedMultisampleFiles.sort((a, b) => b.rootNote - a.rootNote);
       }
-
       return { ...state, multisampleFiles: updatedMultisampleFiles };
     }
 
