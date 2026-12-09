@@ -724,10 +724,24 @@ describe('audio utilities', () => {
       );
     });
 
-    it('should throw error for unsupported bit depth', async () => {
-      const mockBuffer = createMockAudioBuffer(1000, 44100);
-
-      await expect(audioBufferToWav(mockBuffer, 32)).rejects.toThrow('Unsupported bit depth: 32');
+    it('converts a 32-bit float request to 24-bit PCM with boundary handling', async () => {
+      const values = Float32Array.from([1, -1, 1.5, -1.5, NaN]);
+      const mockBuffer = {
+        ...createMockAudioBuffer(values.length, 44100),
+        getChannelData: () => values,
+      };
+      const bytes = new DataView(await (await audioBufferToWav(mockBuffer, 32)).arrayBuffer());
+      expect(bytes.getUint16(20, true)).toBe(1);
+      expect(bytes.getUint16(34, true)).toBe(24);
+      const integers = Array.from(values, (_, index) => {
+        const offset = 44 + index * 3;
+        return (
+          bytes.getUint8(offset) |
+          (bytes.getUint8(offset + 1) << 8) |
+          (bytes.getInt8(offset + 2) << 16)
+        );
+      });
+      expect(integers).toEqual([8388607, -8388608, 8388607, -8388608, 0]);
     });
   });
 
