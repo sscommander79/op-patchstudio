@@ -1,6 +1,15 @@
 import { test, expect } from './control-audit-test';
 import { gotoWorkspace } from './workspace-actions';
 import { applyAudioImport, assignImportKey } from './import-helpers';
+
+declare global {
+  interface Window {
+    __probe: Record<string, unknown>[];
+    __startProbeObservers: () => void;
+    __stopProbeObservers: () => void;
+  }
+}
+
 function tone(name = 'audit-C4.wav') {
   const n = 4800,
     b = Buffer.alloc(44 + n * 2);
@@ -25,6 +34,136 @@ function tone(name = 'audit-C4.wav') {
 }
 for (const width of [1440, 390])
   test(`multisample table ${width}px root editing replace clear and Undo`, async ({ page }) => {
+    await page.addInitScript(() => {
+      window.__probe = [];
+      const describe = (target: EventTarget | null) => {
+        if (!(target instanceof Element)) return { tag: String(target) };
+        return {
+          tag: target.tagName.toLowerCase(),
+          class: target.getAttribute('class'),
+          ariaLabel: target.getAttribute('aria-label'),
+          text: (target.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40),
+        };
+      };
+      const log = (entry: Record<string, unknown>) => {
+        window.__probe.push({ time: performance.now(), ...entry });
+      };
+      const activation = () => navigator.userActivation?.isActive;
+      for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+        document.addEventListener(
+          type,
+          (event) => {
+            const mouse = event as MouseEvent;
+            const replace = Array.from(document.querySelectorAll('button')).find(
+              (button) => button.textContent?.trim() === 'Replace sample',
+            );
+            log({
+              type,
+              target: describe(event.target),
+              clientX: mouse.clientX,
+              clientY: mouse.clientY,
+              replaceRect: replace?.getBoundingClientRect().toJSON() ?? null,
+              activeElement: describe(document.activeElement),
+              userActivation: activation(),
+            });
+          },
+          true,
+        );
+      }
+      for (const type of ['focusin', 'focusout']) {
+        document.addEventListener(
+          type,
+          (event) => log({ type, target: describe(event.target) }),
+          true,
+        );
+      }
+      const inputClick = HTMLInputElement.prototype.click;
+      HTMLInputElement.prototype.click = function () {
+        if (this.type === 'file') {
+          log({
+            type: 'input.click',
+            target: describe(this),
+            isConnected: this.isConnected,
+            hidden: this.hidden,
+            userActivation: activation(),
+          });
+        }
+        return inputClick.call(this);
+      };
+      const showPicker = HTMLInputElement.prototype.showPicker;
+      if (showPicker) {
+        HTMLInputElement.prototype.showPicker = function () {
+          if (this.type === 'file') {
+            log({
+              type: 'input.showPicker',
+              target: describe(this),
+              isConnected: this.isConnected,
+              hidden: this.hidden,
+              userActivation: activation(),
+            });
+          }
+          return showPicker.call(this);
+        };
+      }
+
+      let resize: ResizeObserver | undefined;
+      let mutation: MutationObserver | undefined;
+      const selector = (element: Element) =>
+        `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ''}${(
+          element.getAttribute('class') ?? ''
+        )
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 3)
+          .map((name) => `.${name}`)
+          .join('')}`.slice(0, 160);
+      const describeNode = (node: Node) =>
+        node instanceof Element
+          ? describe(node)
+          : { tag: node.nodeName, class: null, text: (node.textContent ?? '').slice(0, 40) };
+      window.__startProbeObservers = () => {
+        const heights = new WeakMap<Element, number>();
+        resize = new ResizeObserver((entries) => {
+          for (const { target } of entries) {
+            const oldHeight = heights.get(target);
+            const newHeight = target.getBoundingClientRect().height;
+            if (oldHeight !== undefined && oldHeight !== newHeight) {
+              log({ type: 'resize', selector: selector(target), oldHeight, newHeight });
+            }
+            heights.set(target, newHeight);
+          }
+        });
+        const observe = (element: Element) => {
+          heights.set(element, element.getBoundingClientRect().height);
+          resize?.observe(element);
+        };
+        observe(document.body);
+        document.body.querySelectorAll('*').forEach(observe);
+        mutation = new MutationObserver((records) => {
+          for (const record of records) {
+            log({
+              type: 'mutation',
+              target: describe(record.target),
+              added: Array.from(record.addedNodes, describeNode),
+              removed: Array.from(record.removedNodes, describeNode),
+            });
+            for (const node of record.addedNodes) {
+              if (node instanceof Element) {
+                observe(node);
+                node.querySelectorAll('*').forEach(observe);
+              }
+            }
+          }
+        });
+        mutation.observe(document.body, { childList: true, subtree: true });
+        log({ type: 'observers.start' });
+      };
+      window.__stopProbeObservers = () => {
+        resize?.disconnect();
+        mutation?.disconnect();
+        log({ type: 'observers.stop' });
+      };
+    });
     await page.setViewportSize({ width, height: 1000 });
     await gotoWorkspace(page, 'multisample');
     await page.getByLabel('choose multisample audio files').setInputFiles(tone());
@@ -52,8 +191,39 @@ for (const width of [1440, 390])
     await root.blur();
     await expect(root).toHaveValue(original);
     await page.getByRole('button', { name: 'Focus', exact: true }).click();
-    const chooser = page.waitForEvent('filechooser');
-    await page.getByRole('button', { name: 'Replace sample', exact: true }).click();
+    let chooserTimer: ReturnType<typeof setTimeout> | undefined;
+    const chooser = Promise.race([
+      page.waitForEvent('filechooser'),
+      new Promise<never>((_, reject) => {
+        chooserTimer = setTimeout(
+          () => reject(new Error('N1PROBE filechooser timeout (10s)')),
+          10_000,
+        );
+      }),
+    ]);
+    // Observe the rejection even if the click itself has not returned yet.
+    void chooser.catch(() => {});
+    try {
+      await page.evaluate(() => {
+        window.__probe = [];
+        window.__startProbeObservers();
+      });
+      await page.getByRole('button', { name: 'Replace sample', exact: true }).click();
+      await chooser;
+    } finally {
+      clearTimeout(chooserTimer);
+      const probe = await page.evaluate(() => {
+        window.__stopProbeObservers();
+        return window.__probe;
+      });
+      const body = JSON.stringify(
+        { width, project: test.info().project.name, events: probe },
+        null,
+        2,
+      );
+      console.log(`N1PROBE ${body}`);
+      await test.info().attach('probe', { body, contentType: 'application/json' });
+    }
     await (await chooser).setFiles(tone('replacement-C4.wav'));
     await assignImportKey(page, 'replacement-C4.wav', 60);
     await page
