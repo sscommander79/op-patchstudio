@@ -29,3 +29,13 @@ describe('no-console policy', () => {
     }
   });
 });
+
+it.each(['playwright-report', 'test-results', 'coverage', 'dev-dist', 'output'])(
+  'ignores generated console output under %s',
+  async (folder) => {
+    const filePath = `${folder}/assets/trace.js`;
+    const [result] = await eslint.lintText('console.log("generated");', { filePath });
+    expect(result.messages.some((message) => message.ruleId === 'no-console')).toBe(false);
+    expect(await eslint.isPathIgnored(filePath)).toBe(true);
+  },
+);

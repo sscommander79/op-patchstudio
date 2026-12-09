@@ -1,13 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import JSZip from 'jszip';
 import { initialState, type AppState } from '../../context/AppContext';
-import { serializeProject, deserializeProject } from '../../utils/projectSerialization';
+import {
+  serializeProject,
+  deserializeProject,
+  decodeSampleData,
+} from '../../utils/projectSerialization';
 import { restoreLibrarySamples } from '../../utils/libraryUtils';
 import { encodeStoredAudio } from '../../utils/storedAudio';
 import { generateDrumPatch, generateMultisamplePatch } from '../../utils/patchGeneration';
 import { buildDeviceExportPreflight } from '../../utils/deviceExportPreflight';
 import { restoreFloatSource } from '../../utils/floatSource';
-import { audioBufferToWavWithMetadata } from '../../utils/audioFormats';
+import {
+  audioBufferToWavWithMetadata,
+  readAudioMetadataFromArrayBuffer,
+} from '../../utils/audioFormats';
 import { convertAudioFormat, normalizeAudioBuffer, parseWavHeader } from '../../utils/audio';
 import { downmixStereoToMono, resampleAudioBuffer } from '../../utils/audioBufferConversion';
 import { audioContextManager } from '../../utils/audioContext';
@@ -15,7 +22,7 @@ import { audioBufferToWav } from '../../utils/wavExport';
 import { audioBufferToAiff } from '../../utils/aiffExport';
 import { countPcm24Hazards, quantisePcm24, quantisePcm24Sample } from '../../utils/pcmQuantisation';
 import { exportProjectArchive, importProjectArchive } from '../../utils/projectArchive';
-import { planAudioConversion } from '../../utils/exportPlanning';
+import { planAudioConversion, exportBitDepth } from '../../utils/exportPlanning';
 
 function fixture(float = true): AppState {
   const audio = new AudioBuffer({ numberOfChannels: 1, length: 4, sampleRate: 44100 });
@@ -564,4 +571,224 @@ it('zeroes non-finite samples before direct encoder resampling without altering 
   );
   await resampleAudioBuffer(buffer, 22050);
   expect(Number.isNaN(buffer.getChannelData(0)[0])).toBe(true);
+});
+
+describe('round-3 depth routing and retained-source regressions', () => {
+  it.each(
+    ['wav', 'aiff'].flatMap((format) =>
+      [
+        [18, 24],
+        [20, 24],
+        [10, 12],
+        [4, 8],
+      ].map(([depth, expected]) => ({ format, depth, expected })),
+    ),
+  )('rounds Original integer $depth up to $expected for $format', ({ format, depth, expected }) => {
+    expect(exportBitDepth({ originalBitDepth: depth, isFloat: false }, undefined, format)).toBe(
+      expected,
+    );
+    expect(exportBitDepth({ originalBitDepth: depth, isFloat: false }, 16, format)).toBe(16);
+    expect(exportBitDepth({ originalBitDepth: depth, isFloat: true }, undefined, format)).toBe(24);
+  });
+
+  it.each(
+    ['drum', 'multisample'].flatMap((instrument) =>
+      ['wav', 'aiff'].map((format) => ({ instrument, format })),
+    ),
+  )(
+    'imports 20-in-24 and exports Original PCM24 for $instrument / $format',
+    async ({ instrument, format }) => {
+      // Four mono 20-bit PCM integers, left-aligned in their 24-bit containers.
+      const integers = [-524288, -262144, 262144, 524287];
+      const bytes = new ArrayBuffer(68 + integers.length * 3);
+      const view = new DataView(bytes);
+      const raw = new Uint8Array(bytes);
+      for (const [offset, text] of [
+        [0, 'RIFF'],
+        [8, 'WAVE'],
+        [12, 'fmt '],
+        [60, 'data'],
+      ] as const)
+        raw.set(new TextEncoder().encode(text), offset);
+      view.setUint32(4, bytes.byteLength - 8, true);
+      view.setUint32(16, 40, true);
+      view.setUint16(20, 65534, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, 44100, true);
+      view.setUint32(28, 44100 * 3, true);
+      view.setUint16(32, 3, true);
+      view.setUint16(34, 24, true);
+      view.setUint16(36, 22, true);
+      view.setUint16(38, 20, true);
+      raw.set([1, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113], 44);
+      view.setUint32(64, integers.length * 3, true);
+      integers.forEach((value, i) => {
+        const aligned = value * 16;
+        raw[68 + i * 3] = aligned & 255;
+        raw[69 + i * 3] = (aligned >> 8) & 255;
+        raw[70 + i * 3] = (aligned >> 16) & 255;
+      });
+      // Only the browser decoder is adapted; parse metadata from the actual source header.
+      vi.spyOn(audioContextManager, 'getAudioContext').mockResolvedValue({
+        decodeAudioData: async (input: ArrayBuffer) => {
+          const source = new DataView(input);
+          const audio = new AudioBuffer({
+            numberOfChannels: 1,
+            length: integers.length,
+            sampleRate: 44100,
+          });
+          for (let i = 0; i < integers.length; i++) {
+            const p = 68 + i * 3;
+            audio.getChannelData(0)[i] =
+              (source.getUint8(p) | (source.getUint8(p + 1) << 8) | (source.getInt8(p + 2) << 16)) /
+              8388608;
+          }
+          return audio;
+        },
+      } as AudioContext);
+      const metadata = await readAudioMetadataFromArrayBuffer(
+        bytes,
+        'valid20.wav',
+        bytes.byteLength,
+      );
+      expect(metadata).toMatchObject({ bitDepth: 20, isFloat: false, sampleRate: 44100 });
+      const state = fixture(false);
+      const sample = {
+        ...state.drumSamples[0],
+        file: new File([bytes], 'valid20.wav'),
+        audioBuffer: metadata.audioBuffer,
+        originalBitDepth: metadata.bitDepth,
+        originalSampleRate: metadata.sampleRate,
+        isFloat: metadata.isFloat,
+        inPoint: 0,
+        outPoint: metadata.duration,
+        loopEnd: metadata.duration,
+      };
+      state.drumSamples = [sample];
+      state.multisampleFiles = [sample];
+      state.drumSettings.audioFormat = state.multisampleSettings.audioFormat = format;
+      const kind = instrument as 'drum' | 'multisample';
+      const preflight = buildDeviceExportPreflight(state, kind);
+      expect(preflight.errors).toEqual([]);
+      expect(preflight.formatSummary).toContain('24-bit');
+      // Preflight estimates a 44-byte header for both formats; PCM payload must be 3 bytes/frame.
+      expect(preflight.estimatedBytes).toBe(44 + integers.length * 3);
+      const blob =
+        kind === 'drum'
+          ? await generateDrumPatch(state, 'Valid20', undefined, undefined, undefined, format)
+          : await generateMultisamplePatch(
+              state,
+              'Valid20',
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              format,
+            );
+      const zip = await JSZip.loadAsync(blob);
+      const member = Object.values(zip.files).find((file) => /\.(wav|aif|aiff)$/.test(file.name))!;
+      const output = await member.async('arraybuffer');
+      const result = new DataView(output);
+      if (format === 'wav') {
+        expect(parseWavHeader(result)).toMatchObject({
+          format: 'PCM',
+          bitDepth: 24,
+          dataLength: integers.length * 3,
+        });
+      } else {
+        expect(String.fromCharCode(...new Uint8Array(output, 0, 4))).toBe('FORM');
+        expect(String.fromCharCode(...new Uint8Array(output, 8, 4))).toBe('AIFF');
+        const comm = chunk(output, 'COMM', false);
+        expect(result.getUint16(comm)).toBe(1);
+        expect(result.getUint32(comm + 2)).toBe(integers.length);
+        expect(result.getUint16(comm + 6)).toBe(24);
+        expect(result.getUint32(chunk(output, 'SSND', false) - 4)).toBe(8 + integers.length * 3);
+      }
+      const data =
+        chunk(output, format === 'wav' ? 'data' : 'SSND', format === 'wav') +
+        (format === 'aiff' ? 8 : 0);
+      expect(output.byteLength - data).toBe(integers.length * 3);
+      expect(Array.from(new Uint8Array(output, data)).some((value) => value !== 0)).toBe(true);
+    },
+  );
+
+  it.each([undefined, 32])(
+    'keeps missing session original bytes non-float at depth %s',
+    async (depth) => {
+      const { samples } = serializeProject(fixture(false));
+      const restored = await decodeSampleData({
+        ...samples[0],
+        sourceFile: undefined,
+        metadata: { ...samples[0].metadata, format: 'PCM', isFloat: false, bitDepth: depth },
+      });
+      expect(restored.metadata.isFloat).toBe(false);
+      expect(String.fromCharCode(...new Uint8Array(await restored.file.arrayBuffer(), 0, 4))).toBe(
+        'OPAS',
+      );
+      expect(restored.audioBuffer.length).toBe(4);
+    },
+  );
+
+  it.each(
+    ['drum', 'multisample'].flatMap((mode) => [undefined, 32].map((depth) => ({ mode, depth }))),
+  )(
+    'keeps missing library original bytes non-float for $mode at depth $depth',
+    async ({ mode, depth }) => {
+      const state = fixture(false);
+      const [restored] = await restoreLibrarySamples(
+        [
+          {
+            ...state.drumSamples[0],
+            originalIndex: 0,
+            file: null,
+            originalBitDepth: depth,
+            isFloat: false,
+            metadata: { format: 'PCM', isFloat: false, bitDepth: depth },
+            audioBlob: encodeStoredAudio(state.drumSamples[0].audioBuffer!),
+          },
+        ],
+        mode as 'drum',
+      );
+      expect(restored.isFloat).toBe(false);
+      expect(String.fromCharCode(...new Uint8Array(await restored.file!.arrayBuffer(), 0, 4))).toBe(
+        'OPAS',
+      );
+      expect(restored.audioBuffer!.length).toBe(4);
+    },
+  );
+
+  it.each([
+    { extensible: false, fmtStart: 65526 },
+    { extensible: true, fmtStart: 65526 },
+    { extensible: true, fmtStart: 65500 },
+  ])(
+    'restores float with fmt crossing window (extensible=$extensible, start=$fmtStart)',
+    async ({ extensible, fmtStart }) => {
+      const original = new Uint8Array(await fixture().drumSamples[0].file!.arrayBuffer());
+      const fmtSize = extensible ? 40 : 16;
+      const dataStart = fmtStart + 8 + fmtSize;
+      const raw = new Uint8Array(dataStart + 24);
+      const view = new DataView(raw.buffer);
+      raw.set(original.subarray(0, 12));
+      view.setUint32(4, raw.length - 8, true);
+      raw.set(new TextEncoder().encode('JUNK'), 12);
+      view.setUint32(16, fmtStart - 20, true);
+      raw.set(original.subarray(12, 36), fmtStart);
+      view.setUint32(fmtStart + 4, fmtSize, true);
+      if (extensible) {
+        view.setUint16(fmtStart + 8, 65534, true);
+        view.setUint16(fmtStart + 24, 22, true);
+        view.setUint16(fmtStart + 26, 32, true);
+        raw.set([3, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113], fmtStart + 32);
+      }
+      raw.set(original.subarray(36), dataStart);
+      expect(parseWavHeader(view).isFloat).toBe(true);
+      const bytes = new Blob([raw]);
+      const fullRead = vi.spyOn(bytes, 'arrayBuffer');
+      expect(
+        await restoreFloatSource({ originalBitDepth: 32, isFloat: false, format: 'PCM' }, bytes),
+      ).toBe(true);
+      expect(fullRead).toHaveBeenCalledOnce();
+    },
+  );
 });

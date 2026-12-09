@@ -1,5 +1,18 @@
 # N5(b)/(d) implementation report
 
+## Round-3 fixes
+
+Assigned delta-only base: `47a6b334df712d0494c577332a04f961f7f89fce`, branch `harness/studio-landing`. This is implementation for the lead's round-4 delta review; acceptance and CI browser gates remain lead-owned. STATUS and GRAPH are read-only for this pass.
+
+### Test-first evidence (red checkpoint)
+
+Command: `npm test -- src/test/utils/sourceExportReview.test.ts src/test/utils/noConsoleScope.test.ts` (exit 1). **20 failed / 64 passed, 2 suites.** Eight integer-depth routing cases fail (18/20/10/4 for each format); four public-import → Original export cases fail on preflight's missing 24-bit summary (drum/multisample × WAV/AIFF); five generated-folder ESLint cases fail; three boundary-straddling fmt cases incorrectly restore non-float. No production file has changed at this checkpoint.
+
+The six loader-level missing-original-byte negative cases are **green on arrival**: `npm test -- src/test/utils/sourceExportReview.test.ts -t 'keeps missing (session|library) original bytes'` (exit 0; 6 passed, 65 intentionally unselected). These call `decodeSampleData` and `restoreLibrarySamples` (drum and multisample) with integer PCM metadata at undefined/32 depth, assert false classification, decoded length, and OPAS magic in the synthesized file. No loader bug or production loader fix is needed.
+
+Raw logs: `/tmp/opstudio-n5bd-r3.70WIO6/red.log` and `loader-arrival.log`. Final dispositions and gates follow after implementation.
+
+
 ## Round-2 cold-review fixes — implementation committed; gate closeout STOPPED
 
 This section supersedes the implementation identity, depth-policy wording, preflight memory/timing descriptions, lint exception, and gate totals in the historical sections below. Assigned base `a3eef2d`; final source/test/config candidate `d241b4b` on `harness/studio-landing`. Lead owns STATUS, declared final round-3 cold SPEC/STANDARDS review and N5(b)/(d) acceptance. **Gate closeout is STOPPED under the brief after repeated Chromium timeout failure following a root-cause intervention. The required full browser/visual gates have not passed.** This is an implementation handoff, not review or node acceptance. No push or integration.
