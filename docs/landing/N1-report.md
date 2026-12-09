@@ -1306,3 +1306,62 @@ The follow-up explicitly marks selection actions originating inside the detailed
 
 
 N4 final self-check: the `closest('details').open` assertion reads the native property directly after the awaited click. An intermediate edit used `expect.poll` for the old auto-waiting assertion; that polling was removed before final gates to keep the requested no-new-retries discipline. This does not change the exact locator, open-state expectation, or any timeout.
+
+
+### Extra all-profile smoke: coverage limit reported without an assertion workaround
+
+`/tmp/n1-round2-all-profile-focused.log` runs the two focus regressions and selected-key appearance journey on all five profiles: **13 passed / 2 failed / 0 flaky**, exit 1. Both focus regressions pass on **all five** profiles, including both phone profiles; the appearance journey passes Chromium, Firefox and WebKit. The two failures are appearance-only on Mobile Chrome and Mobile Safari: the phone key DOM has neither `.drum-design-cap-label` nor `.drum-design-cap-face`, so the desktop-cap measurement cannot run. This expanded smoke is not the requested workflow functional list, which does not include studio-appearance.
+
+To establish attribution, the **pre-round-2 appearance spec from `8e5c01c`** was temporarily restored for the same Mobile Chrome journey. It also fails, immediately at the old centre-pixel measurement: `locator.evaluate: TypeError: Cannot read properties of null (reading 'decode')`, **1 failed**, exit 1 (`/tmp/n1-round2-mobile-appearance-baseline.log`). The source was restored byte-for-byte afterwards. This is an existing phone-appearance assertion-port gap, not a reason to skip, broaden the locator, weaken contrast, or add phone product changes in this repair. It remains an additional owner-list finding; no assertion workaround was implemented. The mandatory gates below remain separately reported against the final source, and no claim is made that full all-profile appearance coverage passes.
+
+Final N4 assertion source has no `expect.poll`, sleep, timeout override or retry addition. Source/test repairs are now frozen at `112d053` for the fresh final gates.
+
+
+### Final round-2 gates — frozen source/test revision `112d053`
+
+All commands ran in the assigned macOS worktree after the fresh final `npm run check` build. These are local host results, not Linux CI or physical-device acceptance. No source/test edits followed the build or these gates; only this report is updated afterwards. Browser gates use production preview with four workers, unchanged local zero-runner-retry configuration, and `OPSTUDIO_EVIDENCE_DIR=''` to exercise the empty-value fallback. Visual uses the repository's unchanged dev-server visual config with `CI=1`, one worker, zero retries and snapshot updates disabled. All 12 visual comparisons pass against the existing committed snapshots.
+
+| Requested gate | Passed | Failed | Flaky | Existing skipped | Exit / evidence |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `npm run check` | 1,347 unit tests / 126 files; typecheck, lint, build and PWA verification | 0 | — | 0 | 0; `/tmp/n1-round2-check-final.log` |
+| `npm run format:check` | All matched files | 0 | — | 0 | 0; `/tmp/n1-round2-format-final.log` |
+| Full production Chromium | 280 | 0 | 0 | 6 | 0; `/tmp/n1-round2-chromium-final.log` and `.json` |
+| Workflow functional list / Firefox | 89 | 0 | 0 | 1 | 0; `/tmp/n1-round2-functional-firefox-final.log` and `.json` |
+| Workflow functional list / WebKit | 90 | 0 | 0 | 0 | 0; `/tmp/n1-round2-functional-webkit-final.log` and `.json` |
+| Workflow functional list / Mobile Chrome | 83 | 0 | 0 | 7 | 0; `/tmp/n1-round2-functional-mobile-chrome-final.log` and `.json` |
+| Workflow functional list / Mobile Safari | 83 | 0 | 0 | 7 | 0; `/tmp/n1-round2-functional-mobile-safari-final.log` and `.json` |
+| Visual suite, CI=1 | 12 | 0 | 0 | 0 | 0; `/tmp/n1-round2-visual-final.log` and `.json` |
+
+The exact 22 functional paths were extracted unchanged from `.github/workflows/quality.yml` into `/tmp/n1-round2-functional-specs.json`. Final commands:
+
+- Full Chromium: `PLAYWRIGHT_PRODUCTION=1 npx playwright test --project=chromium --workers=4 --reporter=list,json`.
+- Each of Firefox, WebKit, Mobile Chrome and Mobile Safari: `PLAYWRIGHT_PRODUCTION=1 npx playwright test <the exact 22 workflow paths> --project=<profile> --workers=4 --reporter=list,json --global-timeout=900000 --max-failures=15`. These are the existing workflow limits, not new test timeouts.
+- Visual: `CI=1 npm run test:visual -- --reporter=list,json`.
+
+`/tmp/n1-round2-gate-results-final.json` records each complete command, exit status and Playwright JSON stats, including zero unexpected/flaky results. The existing skips are the same profile/hardware/desktop-only conditions as the previous gate; no skip was added. The completed gate covers the final WebKit follow-up and direct native disclosure assertion, superseding the earlier gate attempts for acceptance evidence. Earlier failures remain recorded above.
+
+### Final round-2 dispositions and handoff
+
+| Finding | Disposition |
+| --- | --- |
+| SHOULD-FIX 1 / synchronous reset and focus | **Fixed.** Prior-prop state adjusts before commit; stable heading/button recovery, all internal selection routes, and WebKit's pointer blur are covered. Both focus regressions pass on all five profiles; runtime compact transitions pass the unit cases. Clicking `[data-drum-pad="2"]` explicitly retains focus in S3. |
+| SHOULD-FIX 2 / selected-cap label contrast | **Fixed for the hardware-cap assertion.** Complete RGB syntax, ink alpha 1, label/ancestor opacity 1, and worst-case rendered backdrop ratio ≥4.5 replace the centre-only check. `.4` opacity mutation fails as required and is reverted. No threshold is reduced. The separate existing phone-markup coverage gap is documented above and remains unresolved, rather than skipped or masked. |
+| N4 remainder | **Fixed.** Reuse the drum helper when the drum root exists, assert native open through `closest('details')`, remove the instant visibility branch and final polling. No mass edit of other call sites. |
+| Stale layout title | **Fixed.** Title describes keyboard above editor and bounded keys; assertions unchanged. |
+| Focus-entry record row and dead branch | **Fixed.** Explicit Focus Record here → Table record entry row recorded; unreachable drum locator branch removed. All executed record-dialog and audio-preservation assertions retained. |
+| N3 report accuracy | **Fixed.** UX journeys retains its own evidence dir/mkdir; only the empty-env `||` fallback is claimed there. |
+| Three reserved owner-list items | **Not implemented**, as directed: applyAudioImport expect-mode option, targetNote-versus-filename unit case, S5 mobile-card coverage. |
+| Additional phone appearance gap | **Reported / owner-list**, not repaired: the extra appearance smoke fails both phone profiles because they have no desktop cap label/face; the pre-round-2 test also fails at null face decode. This does not appear in the requested functional list and is not represented as a passing full phone appearance suite. |
+
+Implementation commits in order:
+
+- `8e5c01c` — synchronous detail reset, focus ownership/heading targets, compact-prop unit checks, pad-key and internal selection regressions; report accuracy correction.
+- `97f5f47` — rendered label contrast/opacity assertions and mutation proof record.
+- `ed252f9` — scoped disclosure reuse, accurate layout title, dead record locator cleanup and report rows.
+- `1cb6a9f` — explicit ownership for internal selection after WebKit pointer blur; new Safari device-check line.
+- `112d053` — direct native disclosure assertion without polling.
+- Final report-only closeout follows these code/test commits.
+
+The two new device-check lines in this round (general focus/reset and WebKit internal selection) remain owner checks. No device acceptance is claimed. Next responsible action: parent lead cold cross-family re-review of the final source/test tree, and owner disposition of the reported phone-appearance coverage gap and existing owner list. The requested implementation and gate work is complete; **N1 acceptance is not claimed** by this worker.
+
+Final authority audit: no pushes, branch switches, extra agents, other model CLIs, dependency/workflow/STATUS/snapshot edits, or output commits. Only the five gallery PNGs generated by these tests are restored to their initial tracked bytes; the pre-existing untracked `output/playwright/opxy-light-20260930/` directory is preserved. No executed test/assertion is deleted or skipped, and no final sleep, timeout or retry addition or broadened control locator is present. Vault/memory were read only for navigation and not edited outside this task's allowlist. The parent can use `/tmp/n1-round2-final-manifest.txt` for the final changed-file SHA-256 manifest.
