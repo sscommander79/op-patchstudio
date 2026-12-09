@@ -1,3 +1,5 @@
+import { useResampleConsent } from '../../hooks/useResampleConsent';
+import { resampledImportNotice } from '../../utils/sampleRateStatus';
 import {
   nearestFreeRoot,
   occupiedRootIndices,
@@ -71,6 +73,7 @@ function intentFromElement(target: EventTarget | null): AudioImportIntent | null
 
 export function AudioImportProvider({ children }: { children: ReactNode }) {
   const { state, dispatch } = useAppContext();
+  const { requestConsent, cancelConsent, consentDialog, awaitingConsent } = useResampleConsent();
   const stateRef = useRef(state);
   stateRef.current = state;
   const dialogRef = useRef<HTMLDivElement>(null),
@@ -94,6 +97,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [directPad, setDirectPad] = useState(false);
   const cancel = useCallback(() => {
+    cancelConsent();
     generation.current++;
     abort.current?.abort();
     abort.current = null;
@@ -105,10 +109,11 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
     setReviewNotice('');
     setDirectPad(false);
     setProgress({ discovered: 0, prepared: 0, rejected: 0, capacityExcess: 0 });
-  }, []);
+  }, [cancelConsent]);
   const start = useCallback(
     (captured: CapturedExternalTransfer, intent: AudioImportIntent) => {
       if (captured.kind === 'internal') return;
+      cancelConsent();
       generation.current++;
       const owned = generation.current;
       abort.current?.abort();
@@ -171,7 +176,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                   replacementIdentity.audioBuffer.numberOfChannels *
                   replacementIdentity.audioBuffer.length
               : 0);
-          const prepared = await prepareAudioImportFiles(
+          let prepared = await prepareAudioImportFiles(
             resolved.files,
             intent.instrument,
             expectedProjectGeneration,
@@ -194,6 +199,54 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
             (stateRef.current.projectGeneration ?? 0) !== expectedProjectGeneration
           )
             return;
+          const neededConsent = Boolean(prepared.resampleOffers?.length);
+          if (neededConsent) {
+            setDirectPad(false);
+            const accepted = await requestConsent(
+              prepared.rejected.map((item) => `${item.path}: ${item.reason}`).join(' '),
+            );
+            if (owned !== generation.current || controller.signal.aborted) return;
+            if (!accepted) {
+              cancel();
+              return;
+            }
+            const offers = prepared.resampleOffers;
+            const fallback = await prepareAudioImportFiles(
+              offers,
+              intent.instrument,
+              expectedProjectGeneration,
+              stateRef.current.midiNoteMapping,
+              controller.signal,
+              undefined,
+              undefined,
+              {
+                allowResampled: true,
+                existingDecodedBytes:
+                  existingDecodedBytes +
+                  prepared.assets.reduce(
+                    (sum, item) =>
+                      sum + 24 + 4 * item.audioBuffer.numberOfChannels * item.audioBuffer.length,
+                    0,
+                  ),
+              },
+            );
+            if (
+              owned !== generation.current ||
+              controller.signal.aborted ||
+              (stateRef.current.projectGeneration ?? 0) !== expectedProjectGeneration
+            )
+              return;
+            const offeredIds = new Set(offers.map((item) => item.id));
+            prepared = {
+              ...prepared,
+              assets: [...prepared.assets, ...fallback.assets],
+              rejected: [
+                ...prepared.rejected.filter((item) => !offeredIds.has(item.id)),
+                ...fallback.rejected,
+              ],
+              excess: [...prepared.excess, ...fallback.excess],
+            };
+          }
           const occupiedDrums = stateRef.current.drumSamples;
           const requestedPads = new Map<string, number>();
           resolved.files.forEach((record, index) => {
@@ -309,6 +362,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
           const onlyRow = rows[0];
           if (
             directCandidate &&
+            !neededConsent &&
             resolved.files.length === 1 &&
             rows.length === 1 &&
             issues.length === 0 &&
@@ -350,7 +404,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
         }
       })();
     },
-    [dispatch],
+    [cancel, cancelConsent, dispatch, requestConsent],
   );
   const beginFiles = useCallback(
     (files: ArrayLike<File>, intent: AudioImportIntent) => start(captureFileList(files), intent),
@@ -542,6 +596,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
   return (
     <AudioImportContext.Provider value={value}>
       {children}
+      {consentDialog}
       {phase !== 'idle' && directPad && (
         <div
           role="status"
@@ -559,7 +614,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
           Adding sample to selected pad…
         </div>
       )}
-      {phase !== 'idle' && !directPad && (
+      {phase !== 'idle' && !directPad && !awaitingConsent && (
         <div
           className="studio-import-backdrop"
           style={{ position: 'fixed', inset: 0, zIndex: 10000, background: 'rgba(0,0,0,.5)' }}
@@ -644,6 +699,15 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                           {row.asset.file.name}
                         </label>
                         {row.reason && <p className="studio-import-reason">{row.reason}</p>}
+                        {row.asset.metadata.resampled && (
+                          <p role="status">
+                            {resampledImportNotice({
+                              originalSampleRate: row.asset.metadata.sourceSampleRate,
+                              audioBuffer: row.asset.audioBuffer,
+                              resampled: true,
+                            })}
+                          </p>
+                        )}
                         {review.instrument === 'multisample' && (
                           <SampleSectionPicker
                             audioBuffer={row.asset.audioBuffer}

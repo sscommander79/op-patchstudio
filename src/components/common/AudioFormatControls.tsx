@@ -1,7 +1,12 @@
+import {
+  isResampledSource,
+  resampledImportNotice,
+  type SampleRateSource,
+} from '../../utils/sampleRateStatus';
 import React, { useMemo } from 'react';
 import { Select, SelectItem } from '@carbon/react';
 
-interface SampleData {
+interface SampleData extends SampleRateSource {
   originalBitDepth?: number;
   originalSampleRate?: number;
   originalChannels?: number;
@@ -33,6 +38,8 @@ export function AudioFormatControls({
   disabled = false,
   isMobile = false,
 }: AudioFormatControlsProps) {
+  const fallbackSamples = samples.filter((s) => s?.isLoaded && isResampledSource(s));
+  const hasFallback = fallbackSamples.length > 0;
   // Calculate which options should be disabled based on loaded samples
   const disabledOptions = useMemo(() => {
     const loadedSamples = samples.filter(
@@ -136,8 +143,9 @@ export function AudioFormatControls({
     result.bitDepth[bitDepth.toString()] = false;
     result.channels[channels.toString()] = false;
 
+    if (hasFallback) result.sampleRate = {};
     return result;
-  }, [bitDepth, channels, sampleRate, samples]);
+  }, [bitDepth, channels, sampleRate, samples, hasFallback]);
 
   const containerStyle: React.CSSProperties = {
     display: 'flex',
@@ -150,6 +158,11 @@ export function AudioFormatControls({
 
   return (
     <div style={containerStyle}>
+      {fallbackSamples.map((sample, index) => (
+        <p key={index} role="status">
+          {resampledImportNotice(sample)}
+        </p>
+      ))}
       {bitDepth === 0 &&
         samples.some((sample) => sample?.isLoaded && sample.originalBitDepth === undefined) && (
           <div
@@ -186,7 +199,7 @@ export function AudioFormatControls({
           disabled={disabled}
           style={{ width: '100%' }}
         >
-          <SelectItem value="0" text="original" />
+          <SelectItem value="0" text="original" disabled={hasFallback} />
           <SelectItem
             value="44100"
             text="44.1 khz"

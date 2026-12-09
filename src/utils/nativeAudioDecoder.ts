@@ -153,10 +153,7 @@ async function decodePcm(
 export const nativeAudioDecoder = { decode: decodePcm };
 export class NativeRateDecodeError extends Error {
   readonly sourceRate: number;
-  constructor(
-    sourceRate: number,
-    cause: unknown,
-  ) {
+  constructor(sourceRate: number, cause: unknown) {
     super(
       `Native-rate import at ${sourceRate} Hz is unavailable. Choose Import resampled or cancel.`,
       { cause },

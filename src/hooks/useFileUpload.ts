@@ -1,3 +1,6 @@
+import { useResampleConsent } from './useResampleConsent';
+import { nativeRateFailure } from '../utils/nativeAudioDecoder';
+import { useEffect, useRef } from 'react';
 import { useMultisampleRootChoice } from '../components/multisample/useMultisampleRootChoice';
 import { useCallback } from 'react';
 import { useAppContext } from '../context/AppContext';
@@ -6,6 +9,26 @@ import { readAudioMetadata } from '../utils/audioFormats';
 export function useFileUpload() {
   const { state, dispatch } = useAppContext();
   const rootChoice = useMultisampleRootChoice();
+  const { requestConsent, cancelConsent, consentDialog } = useResampleConsent();
+  const generation = useRef(state.projectGeneration);
+  generation.current = state.projectGeneration;
+  useEffect(() => cancelConsent(), [cancelConsent, state.projectGeneration]);
+  const readWithConsent = useCallback(
+    async (file: File) => {
+      const expected = generation.current;
+      try {
+        return await readAudioMetadata(file, state.midiNoteMapping);
+      } catch (error) {
+        const failure = nativeRateFailure(error);
+        if (!failure) throw error;
+        if (!(await requestConsent(failure.message)) || expected !== generation.current)
+          return null;
+        const metadata = await readAudioMetadata(file, state.midiNoteMapping, true);
+        return expected === generation.current ? metadata : null;
+      }
+    },
+    [requestConsent, state.midiNoteMapping],
+  );
 
   const handleDrumSampleUpload = useCallback(
     async (file: File, index: number) => {
@@ -14,7 +37,8 @@ export function useFileUpload() {
         dispatch({ type: 'SET_ERROR', payload: null });
 
         // Enhanced audio processing with metadata extraction
-        const metadata = await readAudioMetadata(file, state.midiNoteMapping);
+        const metadata = await readWithConsent(file);
+        if (!metadata) return;
 
         dispatch({
           type: 'LOAD_DRUM_SAMPLE',
@@ -35,7 +59,7 @@ export function useFileUpload() {
         dispatch({ type: 'SET_LOADING', payload: false });
       }
     },
-    [dispatch, state.midiNoteMapping],
+    [dispatch, readWithConsent],
   );
 
   const handleMultisampleUpload = useCallback(
@@ -44,14 +68,14 @@ export function useFileUpload() {
         dispatch({ type: 'SET_LOADING', payload: true });
         dispatch({ type: 'SET_ERROR', payload: null });
 
-        await rootChoice.requestLoad(
-          readAudioMetadata(file, state.midiNoteMapping).then((metadata) => ({
-            file,
-            audioBuffer: metadata.audioBuffer,
-            metadata,
-            rootNoteOverride,
-          })),
-        );
+        const metadata = await readWithConsent(file);
+        if (!metadata) return;
+        await rootChoice.requestLoad({
+          file,
+          audioBuffer: metadata.audioBuffer,
+          metadata,
+          rootNoteOverride,
+        });
       } catch (error) {
         console.error('Error loading multisample file:', error);
         dispatch({
@@ -62,7 +86,7 @@ export function useFileUpload() {
         dispatch({ type: 'SET_LOADING', payload: false });
       }
     },
-    [dispatch, state.midiNoteMapping, rootChoice],
+    [dispatch, readWithConsent, rootChoice],
   );
 
   const clearDrumSample = useCallback(
@@ -80,6 +104,7 @@ export function useFileUpload() {
   );
 
   return {
+    resampleConsentDialog: consentDialog,
     handleDrumSampleUpload,
     handleMultisampleUpload,
     clearDrumSample,

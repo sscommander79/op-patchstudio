@@ -42,7 +42,7 @@ export function MultisampleTool({
   const audioImport = useAudioImport();
   const zoneValidation = validateMultisampleZones(state.multisampleFiles);
   const consumedRecorderRequest = useRef<number | null>(null);
-  const { handleMultisampleUpload, clearMultisampleFile } = useFileUpload();
+  const { handleMultisampleUpload, clearMultisampleFile, resampleConsentDialog } = useFileUpload();
   const { playWithADSR, releaseNote, stopAllNotes } = useAudioPlayer();
   const pendingNoteStarts = useRef(new Map<number, Set<AbortController>>());
   useEffect(() => {
@@ -464,6 +464,7 @@ export function MultisampleTool({
   const hasLoadedSamples = state.multisampleFiles.length > 0;
   return (
     <div className="studio-editor-root">
+      {resampleConsentDialog}
       {/* Header Section */}
 
       {/* Separate input for audio files from MIDI key clicks */}

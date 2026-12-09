@@ -61,7 +61,7 @@ export function DrumTool({
       window.removeEventListener('opstudio-return-to-drum-kit', returnToKit);
     };
   }, []);
-  const { handleDrumSampleUpload, clearDrumSample } = useFileUpload();
+  const { handleDrumSampleUpload, clearDrumSample, resampleConsentDialog } = useFileUpload();
   const audioImport = useAudioImport();
   const consumedRecorderRequest = useRef<number | null>(null);
   const [confirmDialog, setConfirmDialog] = useState<{
@@ -528,6 +528,7 @@ export function DrumTool({
   const step = { choose: 1, prepare: hasLoadedSamples ? 2 : 1, try: 3, export: 4 }[phase];
   return (
     <div className="studio-editor-root drum-design" data-phase={phase} data-step={step}>
+      {resampleConsentDialog}
       <div className="drum-design-context">
         <span>OP—PATCHSTUDIO / DRUM KIT</span>
         <span>{loadedCount} / 24 keys assigned</span>
