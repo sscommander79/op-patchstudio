@@ -2,7 +2,7 @@
 
 Last updated: 2026-01-17
 
-> Historical upstream tracker snapshot. The statuses below describe the upstream project as of the date above and are not current acceptance results for this fork. See [`docs/verification/acceptance-matrix.md`](docs/verification/acceptance-matrix.md) for the current automated evidence and [`docs/verification/device-validation-checklist.md`](docs/verification/device-validation-checklist.md) for checks that still require browsers, assistive technology, listening, or physical devices.
+> Historical upstream tracker snapshot. The statuses below describe the upstream project as of the date above and are not current acceptance results for this fork. See the [archived acceptance matrix and device validation checklist](docs/verification/README.md) at `archive/drum-foundation-2026-12-07` for the recorded automated evidence and checks requiring browsers, assistive technology, listening, or physical devices.
 
 ## Fixed - Pending User Confirmation
 
