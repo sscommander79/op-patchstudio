@@ -142,4 +142,42 @@ describe('library batch export', () => {
     expect(patch.engine.volume).toBe(percentToInternal(33));
     expect(zip.file(patch.regions[0].sample)).not.toBeNull();
   });
+  it('reports float conversion preflight warnings before returning every batch archive', async () => {
+    const audio = new AudioBuffer({ numberOfChannels: 1, length: 4, sampleRate: 44100 });
+    audio.copyToChannel(Float32Array.from([1, -1, 1.5, 0]), 0);
+    const saved: LibraryPreset = {
+      ...preset('float', 'Float kit'),
+      data: {
+        drumSettings: { ...defaultDrumSettings, bitDepth: 0, sampleRate: 0, normalize: false },
+        multisampleSettings: defaultMultisampleSettings,
+        multisampleFiles: [],
+        drumSamples: [
+          {
+            originalIndex: 0,
+            name: 'float.wav',
+            audioBlob: encodeStoredAudio(audio),
+            file: new File(['source'], 'float.wav'),
+            isAssigned: true,
+            assignedKey: 0,
+            inPoint: 0,
+            outPoint: audio.duration,
+            originalSampleRate: 44100,
+            originalBitDepth: 32,
+            originalChannels: 1,
+            isFloat: true,
+          },
+        ],
+      },
+    };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const onWarnings = vi.fn();
+      const archive = await buildLibraryBatchArchive([saved], { onWarnings });
+      expect(onWarnings).toHaveBeenCalledWith('Float kit', [
+        'float.wav: float audio will be converted to 24-bit PCM. Source samples before export processing: 0 sanitised, 1 clipped.',
+      ]);
+      const zip = await JSZip.loadAsync(await archive.arrayBuffer());
+      const member = Object.values(zip.files).find((file) => file.name.endsWith('.wav'))!;
+      expect(new DataView(await member.async('arraybuffer')).getUint16(34, true)).toBe(24);
+    }
+  });
 });
