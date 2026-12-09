@@ -988,4 +988,48 @@ Worker scope: fork Quality run 48208333006; two CI-only failures. STATUS and CI 
 | `tests/e2e/remaining-surfaces.spec.ts` | Personal absolute remaining-gallery path, optionally overridden by `OPSTUDIO_REMAINING_GALLERY` | Same shared root plus `remaining-gallery`; existing browser/journey subfolders retained | Same infrastructure-only repair; assertions and captures unchanged. |
 | `tests/e2e/ux-journeys.spec.ts` | Personal absolute editor-evidence path | Shared root, default `test-results/evidence`; existing `editor-<appearance>-<theme>-<width>.png` filenames | Recursively create the directory; assertions and captures unchanged. |
 
-The shared variable supersedes the two gallery-specific variables. With it unset, all three destinations remain inside the project. `.gitignore:36` already ignores `test-results/`; `git check-ignore` confirms all three example destinations are ignored, so no ignore edit is needed. A scan of `src`, `tests`, `scripts` and tracked configuration files finds no remaining personal absolute path. Fresh build passes (`logs/n1-ci/initial-build.log`); full integrated gates follow after the picker repair.
+The shared variable supersedes the two gallery-specific variables. With it unset, all three destinations remain inside the project. `.gitignore` already ignores `test-results/`; `git check-ignore` confirms all three example destinations are ignored, so no ignore edit is needed. The initial scan of `src`, `tests`, `scripts` and root configuration files found no remaining personal absolute path. The subsequent recursive tracked-config scan found four archived configs outside this worker's allowlist; see the binding STOP below. Fresh build passes (`logs/n1-ci/initial-build.log`); full integrated gates follow after the picker repair.
+
+
+### Binding STOP: additional config files require lead disposition
+
+The recursive scan of 411 tracked source/test/script/config files found four further personal absolute imports at line 1 of each:
+
+- `docs/verification/task-9-final-evidence/build-a.config.mjs`
+- `docs/verification/task-9-final-evidence/build-b.config.mjs`
+- `docs/verification/task-9-final-evidence/build-c.config.mjs`
+- `docs/verification/task-9-final-evidence/build-d.config.mjs`
+
+These are historical proof-build configs importing the owner's old checkout's `vite.config.ts`. They are not the three screenshot destinations and must be handled as imports, not evidence directories. The requested sweep says to remove remaining personal paths, but the allowed edit list excludes these files and the contract says to stop if a fix needs other files. **Stopped; none of these configs was changed.** The lead must explicitly bring these four files into scope or disposition their historical evidence status. Do not silently rewrite proof evidence or call the broad path sweep complete.
+
+### Linux WebKit picker: evidence and unresolved diagnosis
+
+Source run: https://github.com/sscommander79/op-patchstudio/actions/runs/48208333006, push head `f9f2ede114549f4c0345529b1ae3bde75aefa657`, confirmed with explicit fork `-R`.
+
+Inspected both requested artifacts, including `error-context.md` and `1-trace.trace` in every initial/retry/retry2 trace (six attempts). No Chromium artifact was downloaded.
+
+- All six exact Replace clicks resolve to `<button type="button" class="studio-button-secondary">Replace sample</button>`, pass visible/enabled/stable checks, scroll successfully, complete the click without error, and finish navigation waiting. The input point is `(117, 499.84)`, button box `(43, 469.09375, 148, 61.5)` in every attempt. The failure snapshots show the focused editor, original loaded sample, and **Replace sample [active]**. Missing Focus content and Playwright-reported overlay interception are not supported by these traces.
+- Initial desktop WebKit click is `call@4473`, finishes at trace time `356842.26`; initial Mobile Safari click is `call@4475`, finishes at `230835.242`. The pending `page.waitForEvent('filechooser')` subsequently consumes the test deadline. The only recorded console error in all attempts is a build-identity resource 404, not a picker/user-activation error.
+- Product code synchronously calls `input.current?.click()` on an enabled, hidden file input owned by the mounted focus component. The trace records the attached file input but does not record the React callback invocation, ref identity at invocation, or DOM activation result. A completed Playwright click and focused button do **not** prove the hidden input's activation ran. There is insufficient evidence to distinguish missed DOM click delivery, hidden-input activation, and an engine/automation problem.
+- The unchanged full spec passes locally on macOS: **5/5 WebKit and 5/5 Mobile Safari**. Thus Linux failure is not locally reproduced, and no root cause is claimed confirmed.
+- A temporary candidate replaced `hidden` with the existing visually-hidden CSS class, `tabIndex=-1`, and `aria-hidden=true`, retaining the button callback and every assertion. This also passed locally, but the original passed too, so that cannot establish a root-cause repair. **The candidate was removed before handoff. No product or multisample-table test edit is retained.** Do not report issue 2 fixed or infer that a passing Mac gate clears the failing Linux path.
+
+The lead's next diagnostic needs Linux evidence of the trusted button click, input click/ref connectivity, and chooser event, or a Linux reproduction of the original activation path. No test wait, timeout, retry, skip, locator or snapshot was changed.
+
+### Gate evidence at the scope stop
+
+All logs are ignored local files under `logs/n1-ci/`; the browser command/exit manifest is `logs/n1-ci/browser-gates.json`. CI and the evidence destination variable were unset; local retries remained zero. Browser runs were sequential and followed a fresh build.
+
+| Run | Passed | Failed | Skipped / interrupted / unrun | Exit | Applicability |
+| --- | --- | --- | --- | --- | --- |
+| Initial fresh build | — | 0 | — | 0 | Retained portable-path tree, original picker; `initial-build.log` |
+| Unchanged picker spec, WebKit + Mobile Safari | 10 | 0 | 0 | 0 | Retained original picker; `baseline-picker.log` |
+| `npm run check` | 1,345 tests / 126 files | 0 | 0 | 0 | Temporary rendered-input candidate; typecheck/lint/build/PWA verification pass; `check.log`; not a final retained-tree gate |
+| `npm run format:check` | All matched files | 0 | 0 | 0 | Temporary candidate; `format.log` |
+| Candidate picker spec, WebKit + Mobile Safari | 10 | 0 | 0 | 0 | Temporary candidate only; `picker.log` |
+| Candidate workflow functional list, WebKit (22 literal specs) | 84 | 0 | 0 | 0 | Temporary candidate only; `functional-webkit.log` |
+| Candidate full production Chromium, interrupted at scope stop | 66 | 0 | 1 skipped / 5 interrupted / 208 unrun | 130 | NOT a completed gate; `chromium.log` |
+
+The Chromium partial run had `OPSTUDIO_EVIDENCE_DIR` unset and wrote screenshots beneath `test-results/evidence/gallery/`; `git check-ignore` confirms the default destinations are ignored. Remaining-gallery and editor captures were not reached before the stop. No claim of full Chromium acceptance is made. Fresh final-tree check/format/full Chromium and functional gates must be rerun after the scope disposition and any actual picker repair.
+
+Only the portable screenshot-path repair is retained (`9bb7ab5`), plus this report. STATUS, `.github`, snapshots, historical configs and all product sources remain unchanged. Existing untracked output is preserved. No push, other model CLI, sub-delegation, vault write or harness-log write outside the allowlist. The downloaded artifact directory was deleted after inspection; source artifacts remain available in the linked fork run. N1 and both-fix acceptance remain **NOT COMPLETE**.
