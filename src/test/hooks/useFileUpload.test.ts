@@ -1,4 +1,5 @@
-import { renderHook, act } from '@testing-library/react';
+import { MultisampleRootChoiceProvider } from '../../components/multisample/MultisampleRootChoiceProvider';
+import { renderHook as rtlRenderHook, act } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { useFileUpload } from '../../hooks/useFileUpload';
 import { useAppContext } from '../../context/AppContext';
@@ -28,6 +29,9 @@ vi.mock('../../utils/sessionStorageIndexedDB', () => ({
     resetSavedToLibraryFlag: vi.fn(),
   },
 }));
+
+const renderHook = <T>(callback: () => T) =>
+  rtlRenderHook(callback, { wrapper: MultisampleRootChoiceProvider });
 
 describe('useFileUpload', () => {
   const mockDispatch = vi.fn();

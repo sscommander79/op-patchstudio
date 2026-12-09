@@ -16,6 +16,10 @@ import type { LibraryPreset } from '../../utils/libraryUtils';
 
 function expectConflict(project: Awaited<ReturnType<typeof deserializeProject>>) {
   expect(project.multisampleFiles.map((zone) => zone.rootNote)).toEqual([60, 60]);
+  expect(project.multisampleFiles.map((zone) => [...zone.audioBuffer!.getChannelData(0)])).toEqual([
+    Array(8).fill(0.25),
+    Array(8).fill(-0.5),
+  ]);
   expect(policy.validateMultisampleZones(project.multisampleFiles).valid).toBe(false);
   for (const type of ['RESTORE_SESSION', 'IMPORT_PROJECT'] as const) {
     const restored = appReducer(legacyDuplicateState(), { type, payload: project });

@@ -85,3 +85,15 @@ it.each([72, 60])('exports contiguous 0..127 ranges with audio-less root %s', as
   ).toEqual(missing === 72 ? [48, 60] : [48, 72]);
   expect(buildDeviceExportPreflight(state, 'multisample').includedCount).toBe(2);
 });
+
+it.each([null, NaN, 60.5, -1, 128])(
+  'invalid root %s has distinct preflight and generator wording',
+  async (rootNote) => {
+    const state = legacyDuplicateState();
+    state.multisampleFiles = [{ ...duplicateZone('invalid.wav'), rootNote: rootNote as number }];
+    const errors = buildDeviceExportPreflight(state, 'multisample').errors.join(' ');
+    expect(errors).toMatch(/Invalid root note.*invalid.wav.*Edit the root/);
+    expect(errors).not.toMatch(/Root-note conflict|assigned to more than/);
+    await expect(generateMultisamplePatch(state, 'Invalid')).rejects.toThrow(/Invalid root note/);
+  },
+);

@@ -58,6 +58,46 @@ function Harness() {
       >
         Second drop
       </button>
+      <button
+        onClick={() =>
+          dispatch({
+            type: 'LOAD_MULTISAMPLE_FILE',
+            payload: {
+              file: new File(['59'], 'other.wav'),
+              audioBuffer: metadata().audioBuffer,
+              metadata: metadata(),
+              rootNoteOverride: 59,
+            },
+          })
+        }
+      >
+        Occupy 59
+      </button>
+      <button
+        onClick={() =>
+          dispatch({
+            type: 'BATCH_EDIT',
+            payload: Array.from({ length: 24 }, (_, n) => ({
+              type: 'LOAD_MULTISAMPLE_FILE' as const,
+              payload: {
+                file: new File([`${n}`], `${n}.wav`),
+                audioBuffer: metadata().audioBuffer,
+                metadata: metadata(),
+                rootNoteOverride: n + 48,
+              },
+            })),
+          })
+        }
+      >
+        Fill 24 zones
+      </button>
+      <button
+        onClick={() =>
+          void upload.handleMultisampleUpload(new File(['invalid'], 'invalid.wav'), 128)
+        }
+      >
+        Invalid drop
+      </button>
       <output aria-label="Zone state">
         {JSON.stringify(state.multisampleFiles.map((zone) => [zone.name, zone.rootNote]))}
       </output>
@@ -140,4 +180,40 @@ it('keeps request order when the first decode finishes after the second', async 
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('second.wav'));
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+});
+
+it('rechecks the nearest destination against state changed while the choice is open', async () => {
+  setup();
+  fireEvent.click(screen.getByText('Occupy 60'));
+  fireEvent.click(screen.getByText('First drop'));
+  await screen.findByRole('dialog');
+  fireEvent.click(screen.getByText('Occupy 59'));
+  fireEvent.click(screen.getByRole('button', { name: 'Nearest free key' }));
+  await waitFor(() =>
+    expect(screen.getByLabelText('Zone state')).toHaveTextContent('["first.wav",61]'),
+  );
+});
+it('disables nearest at capacity while allowing an occupied-root replacement', async () => {
+  setup();
+  fireEvent.click(screen.getByText('Fill 24 zones'));
+  fireEvent.click(screen.getByText('First drop'));
+  await screen.findByRole('dialog');
+  expect(screen.getByRole('button', { name: 'Nearest free key' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Replace' })).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(JSON.parse(screen.getByLabelText('Zone state').textContent!)).toHaveLength(24);
+  expect(screen.getByLabelText('Zone state')).toHaveTextContent('["first.wav",60]');
+});
+it('invalid explicit drops offer edit-root and never Replace', async () => {
+  setup();
+  fireEvent.click(screen.getByText('Invalid drop'));
+  await screen.findByRole('dialog', { name: 'Invalid root note' });
+  expect(screen.queryByRole('button', { name: 'Replace' })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Edit the root' }), {
+    target: { value: '61' },
+  });
+  await waitFor(() =>
+    expect(screen.getByLabelText('Zone state')).toHaveTextContent('["invalid.wav",61]'),
+  );
 });

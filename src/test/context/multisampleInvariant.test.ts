@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { buildDeviceExportPreflight } from '../../utils/deviceExportPreflight';
 import { appReducer, type AppAction } from '../../context/AppContext';
 import { createHistory, reduceHistory } from '../../utils/projectHistory';
 import { validateMultisampleZones } from '../../utils/multisampleZones';
@@ -68,8 +69,13 @@ describe('multisample invariant mutation paths', () => {
     history = reduceHistory(history, { type: 'UNDO' }, appReducer);
     expect(history.present.multisampleFiles).toEqual(state.multisampleFiles);
     expect(validateMultisampleZones(history.present.multisampleFiles).valid).toBe(false);
+    expect(buildDeviceExportPreflight(history.present, 'multisample').errors.join(' ')).toMatch(
+      /Root-note conflict/,
+    );
     history = reduceHistory(history, { type: 'REDO' }, appReducer);
     expect(history.present.multisampleFiles.map((zone) => zone.name)).toEqual(['new.wav']);
+    expect(validateMultisampleZones(history.present.multisampleFiles).conflicts).toEqual([]);
+    expect(buildDeviceExportPreflight(history.present, 'multisample').errors).toEqual([]);
   });
 });
 

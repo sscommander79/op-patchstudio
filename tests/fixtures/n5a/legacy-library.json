@@ -55,7 +55,7 @@
         "loopEnd": 0.001,
         "originalBitDepth": 16,
         "originalSampleRate": 8000,
-        "audioBlob": "T1BBUwEAAAABAAAACAAAAAAAAAAAQL9AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        "audioBlob": "T1BBUwEAAAABAAAACAAAAAAAAAAAQL9AAACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4="
       },
       {
         "name": "legacy-b.wav",
@@ -67,7 +67,7 @@
         "loopEnd": 0.001,
         "originalBitDepth": 16,
         "originalSampleRate": 8000,
-        "audioBlob": "T1BBUwEAAAABAAAACAAAAAAAAAAAQL9AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        "audioBlob": "T1BBUwEAAAABAAAACAAAAAAAAAAAQL9AAAAAvwAAAL8AAAC/AAAAvwAAAL8AAAC/AAAAvwAAAL8="
       }
     ]
   }

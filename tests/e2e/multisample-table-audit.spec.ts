@@ -196,9 +196,11 @@ test('legacy duplicate session loads flagged and blocks export until a zone is e
     readFileSync(new URL('../fixtures/n5a/legacy-session.json', import.meta.url), 'utf8'),
   );
   await page.goto('/');
+  await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
+  await expect(page.getByText('Checking saved work…', { exact: true })).toHaveCount(0);
   await page.evaluate(async (fixture) => {
     await new Promise<void>((resolve, reject) => {
-      const request = indexedDB.open('op-patchstudio-db', 2);
+      const request = indexedDB.open('op-patchstudio-db');
       request.onerror = () => reject(request.error);
       request.onsuccess = () => {
         const db = request.result;
@@ -223,15 +225,17 @@ test('legacy duplicate session loads flagged and blocks export until a zone is e
   await page.getByRole('button', { name: 'Restore saved work', exact: true }).click();
   await openWorkspace(page, 'multisample');
   await expect(
-    page.getByLabel('Root-note conflict for legacy-a.wav', { exact: true }),
+    page.getByRole('img', { name: 'Root-note conflict for legacy-a.wav', exact: true }),
   ).toBeVisible();
-  await expect(page.getByLabel('Root-note conflict at MIDI 60', { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('img', { name: 'Root-note conflict at MIDI 60', exact: true }),
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Table', exact: true }).click();
   await expect(
-    page.getByLabel('Root-note conflict for legacy-a.wav', { exact: true }),
+    page.getByRole('img', { name: 'Root-note conflict for legacy-a.wav', exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByLabel('Root-note conflict for legacy-b.wav', { exact: true }),
+    page.getByRole('img', { name: 'Root-note conflict for legacy-b.wav', exact: true }),
   ).toBeVisible();
   await page.getByRole('button', { name: 'Focus', exact: true }).click();
   await page.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
@@ -242,11 +246,72 @@ test('legacy duplicate session loads flagged and blocks export until a zone is e
   ).toBeDisabled();
   await preflight.getByRole('button', { name: 'Close export preflight', exact: true }).click();
   await page.getByRole('checkbox', { name: 'Include this zone in device export' }).uncheck();
-  await expect(page.getByLabel('Root-note conflict for legacy-a.wav', { exact: true })).toHaveCount(
-    0,
-  );
+  await expect(
+    page.getByRole('img', { name: 'Root-note conflict for legacy-a.wav', exact: true }),
+  ).toHaveCount(0);
   await page.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
   await expect(
     preflight.getByRole('button', { name: 'Download OP-XY preset', exact: true }),
   ).toBeEnabled();
+});
+
+test('production focus file replacement route asks before replacing an occupied root', async ({
+  page,
+}) => {
+  await gotoWorkspace(page, 'multisample');
+  await page.getByLabel('choose multisample audio files').setInputFiles(tone('original.wav'));
+  await assignImportKey(page, 'original.wav', 60);
+  await applyAudioImport(page);
+  await page
+    .getByLabel('Choose replacement multisample', { exact: true })
+    .setInputFiles(tone('replacement.wav'));
+  await assignImportKey(page, 'replacement.wav', 60);
+  const review = page.getByRole('dialog', { name: 'Import audio' });
+  const assignment = review.getByRole('combobox', { name: 'Assignment for replacement.wav' });
+  await expect(
+    assignment.getByRole('option', { name: 'Nearest free key', exact: true }),
+  ).toHaveCount(1);
+  await expect(
+    assignment.getByRole('option', { name: 'Replace recording at this note', exact: true }),
+  ).toHaveCount(1);
+  await expect(review.getByRole('button', { name: 'Add selected sounds' })).toBeDisabled();
+  await review.getByRole('button', { name: 'Cancel import' }).click();
+  await expect(page.getByRole('combobox', { name: 'Selected multisample zone' })).toContainText(
+    'original.wav',
+  );
+  await expect(page.getByRole('combobox', { name: 'Selected multisample zone' })).not.toContainText(
+    'replacement.wav',
+  );
+});
+test('table edit collision cancels back to its root and re-inclusion asks before occupying a root', async ({
+  page,
+}) => {
+  await gotoWorkspace(page, 'multisample');
+  await page
+    .getByLabel('choose multisample audio files')
+    .setInputFiles([tone('low.wav'), tone('high.wav')]);
+  await assignImportKey(page, 'low.wav', 60);
+  await assignImportKey(page, 'high.wav', 72);
+  await applyAudioImport(page);
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  const root = page.getByPlaceholder('C4 or 60').first();
+  await expect(root).toHaveValue('C4');
+  await root.fill('60');
+  await root.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Root note already assigned' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(root).toHaveValue('C4');
+  await page.getByRole('button', { name: 'Focus', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Selected multisample zone' }).selectOption('0');
+  await page.getByRole('checkbox', { name: 'Include this zone in device export' }).uncheck();
+  await page.getByRole('button', { name: 'Change assignment', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Assign to key', exact: true }).selectOption('60');
+  await expect(dialog).toBeHidden();
+  const include = page.getByRole('checkbox', { name: 'Include this zone in device export' });
+  await expect(include).not.toBeChecked();
+  await include.check();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(include).not.toBeChecked();
 });

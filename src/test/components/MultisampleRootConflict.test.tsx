@@ -1,3 +1,4 @@
+import { useMultisampleRootChoice } from '../../components/multisample/useMultisampleRootChoice';
 import type { ReactNode } from 'react';
 import { MultisampleRootChoiceProvider } from '../../components/multisample/MultisampleRootChoiceProvider';
 import { useFileUpload } from '../../hooks/useFileUpload';
@@ -132,10 +133,29 @@ it.each([null, NaN, 60.5, -1, 128])(
     vi.mocked(useAppContext).mockReturnValue({ state, dispatch } as ReturnType<
       typeof useAppContext
     >);
-    render(focus());
+    function EditInvalid() {
+      const choice = useMultisampleRootChoice();
+      return (
+        <button onClick={() => choice.request(0, { included: true })}>Review invalid root</button>
+      );
+    }
+    render(
+      <>
+        {focus()}
+        <EditInvalid />
+      </>,
+    );
     expect(screen.getByRole('img', { name: 'Invalid root note for invalid.wav' })).toBeVisible();
     expect(screen.queryByText(/Root-note conflict/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Include this zone in device export' }));
-    // Ask to include the invalid zone through the same explicit choice API.
+    fireEvent.click(screen.getByText('Review invalid root'));
+    expect(screen.getByRole('dialog', { name: 'Invalid root note' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Replace' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Edit the root' }), {
+      target: { value: '61' },
+    });
+    expect(dispatch).toHaveBeenCalledWith({
+      type: 'UPDATE_MULTISAMPLE_FILE',
+      payload: { index: 0, updates: { included: true, rootNote: 61 }, resolution: undefined },
+    });
   },
 );
