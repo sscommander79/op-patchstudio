@@ -5,6 +5,25 @@ import JSZip from 'jszip';
 import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+// N5(c) CI prerequisite: this spec is in quality.yml's five-profile functional list.
+// A browser that cannot create the required context must fail, never skip.
+test('native sample rate prerequisite creates 48000 Hz playback and 44100 Hz offline contexts', async ({
+  page,
+}) => {
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  const rates = await page.evaluate(async () => {
+    const context = new AudioContext({ sampleRate: 48000 });
+    try {
+      const offline = new OfflineAudioContext(1, 44100, 44100);
+      return { context: context.sampleRate, offline: offline.sampleRate };
+    } finally {
+      await context.close();
+    }
+  });
+  expect(rates.context).toBe(48000);
+  expect(rates.offline).toBe(44100);
+});
+
 function tone(name = 'entry.wav', phase = 0) {
   const n = 4800,
     b = Buffer.alloc(44 + n * 2);
