@@ -199,7 +199,6 @@ test.describe('unified launch surface', () => {
     await page.keyboard.press(backward);
     await page.keyboard.press(backward);
     await page.keyboard.press(backward);
-    await page.keyboard.press(backward);
     await expect(page.getByRole('button', { name: 'Open kit', exact: true })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/#\/studio\/drum$/);
