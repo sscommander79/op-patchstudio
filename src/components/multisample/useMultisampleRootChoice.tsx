@@ -1,5 +1,10 @@
 import { useId, useState } from 'react';
-import { useAppContext, type MultisampleFile } from '../../context/AppContext';
+import {
+  appReducer,
+  useAppContext,
+  type AppAction,
+  type MultisampleFile,
+} from '../../context/AppContext';
 import {
   nearestFreeRoot,
   validateMultisampleZones,
@@ -15,6 +20,7 @@ export function useMultisampleRootChoice() {
     index: number;
     updates: Partial<MultisampleFile>;
     files: MultisampleFile[];
+    load?: Extract<AppAction, { type: 'LOAD_MULTISAMPLE_FILE' }>['payload'];
   } | null>(null);
   const request = (index: number, updates: Partial<MultisampleFile>) => {
     const candidate = { ...state.multisampleFiles[index], ...updates };
@@ -25,13 +31,41 @@ export function useMultisampleRootChoice() {
       setPending({ index, updates, files: state.multisampleFiles });
     else dispatch({ type: 'UPDATE_MULTISAMPLE_FILE', payload: { index, updates } });
   };
+  const requestLoad = (
+    payload: Extract<AppAction, { type: 'LOAD_MULTISAMPLE_FILE' }>['payload'],
+  ) => {
+    // Reuse the reducer's exact metadata/filename root detection without committing the candidate.
+    const candidate = appReducer(
+      { ...state, multisampleFiles: [] },
+      { type: 'LOAD_MULTISAMPLE_FILE', payload },
+    ).multisampleFiles[0];
+    const trial = candidate ? [...state.multisampleFiles, candidate] : [];
+    if (
+      payload.rootNoteOverride !== undefined &&
+      candidate &&
+      validateMultisampleZones(trial).conflicts.some((conflict) =>
+        conflict.indices.includes(trial.length - 1),
+      )
+    )
+      setPending({
+        index: -1,
+        updates: { rootNote: candidate.rootNote },
+        files: state.multisampleFiles,
+        load: payload,
+      });
+    else dispatch({ type: 'LOAD_MULTISAMPLE_FILE', payload });
+  };
   const resolve = (resolution: RootResolution) => {
     if (!pending) return;
-    if (resolution !== 'cancel' && pending.files === state.multisampleFiles)
-      dispatch({
-        type: 'UPDATE_MULTISAMPLE_FILE',
-        payload: { index: pending.index, updates: pending.updates, resolution },
-      });
+    if (resolution !== 'cancel' && pending.files === state.multisampleFiles) {
+      if (pending.load)
+        dispatch({ type: 'LOAD_MULTISAMPLE_FILE', payload: { ...pending.load, resolution } });
+      else
+        dispatch({
+          type: 'UPDATE_MULTISAMPLE_FILE',
+          payload: { index: pending.index, updates: pending.updates, resolution },
+        });
+    }
     setPending(null);
   };
   const root =
@@ -46,6 +80,7 @@ export function useMultisampleRootChoice() {
     : null;
   return {
     request,
+    requestLoad,
     dialog: pending && (
       <AccessibleDialog labelledBy={heading} onClose={() => resolve('cancel')}>
         <h2 id={heading}>Root note already assigned</h2>

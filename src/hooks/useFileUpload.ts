@@ -1,9 +1,11 @@
+import { useMultisampleRootChoice } from '../components/multisample/useMultisampleRootChoice';
 import { useCallback } from 'react';
 import { useAppContext } from '../context/AppContext';
 import { readAudioMetadata } from '../utils/audioFormats';
 
 export function useFileUpload() {
   const { state, dispatch } = useAppContext();
+  const rootChoice = useMultisampleRootChoice();
 
   const handleDrumSampleUpload = useCallback(
     async (file: File, index: number) => {
@@ -45,14 +47,11 @@ export function useFileUpload() {
         // Enhanced audio processing with metadata extraction
         const metadata = await readAudioMetadata(file, state.midiNoteMapping);
 
-        dispatch({
-          type: 'LOAD_MULTISAMPLE_FILE',
-          payload: {
-            file,
-            audioBuffer: metadata.audioBuffer,
-            metadata,
-            rootNoteOverride,
-          },
+        rootChoice.requestLoad({
+          file,
+          audioBuffer: metadata.audioBuffer,
+          metadata,
+          rootNoteOverride,
         });
       } catch (error) {
         console.error('Error loading multisample file:', error);
@@ -64,7 +63,7 @@ export function useFileUpload() {
         dispatch({ type: 'SET_LOADING', payload: false });
       }
     },
-    [dispatch, state.midiNoteMapping],
+    [dispatch, state.midiNoteMapping, rootChoice],
   );
 
   const clearDrumSample = useCallback(
@@ -84,6 +83,7 @@ export function useFileUpload() {
   return {
     handleDrumSampleUpload,
     handleMultisampleUpload,
+    multisampleConflictDialog: rootChoice.dialog,
     clearDrumSample,
     clearMultisampleFile,
   };
