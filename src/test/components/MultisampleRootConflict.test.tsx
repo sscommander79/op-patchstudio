@@ -1,3 +1,4 @@
+import { MultisampleSampleTable } from '../../components/multisample/MultisampleSampleTable';
 import { useMultisampleRootChoice } from '../../components/multisample/useMultisampleRootChoice';
 import type { ReactNode } from 'react';
 import { MultisampleRootChoiceProvider } from '../../components/multisample/MultisampleRootChoiceProvider';
@@ -159,3 +160,28 @@ it.each([null, NaN, 60.5, -1, 128])(
     });
   },
 );
+
+it('table Enter commits through blur once, so one Cancel closes the only queued choice', () => {
+  const state = {
+    ...legacyDuplicateState(),
+    multisampleFiles: [duplicateZone('high.wav', 72), duplicateZone('low.wav', 60)],
+  };
+  vi.mocked(useAppContext).mockReturnValue({ state, dispatch } as ReturnType<typeof useAppContext>);
+  render(
+    <MultisampleSampleTable
+      onFileUpload={vi.fn()}
+      onClearSample={vi.fn()}
+      onRecordSample={vi.fn()}
+      onFilesSelected={vi.fn()}
+    />,
+  );
+  const root = screen.getByDisplayValue('C4');
+  root.focus();
+  fireEvent.change(root, { target: { value: '60' } });
+  fireEvent.keyDown(root, { key: 'Enter' });
+  expect(screen.getByRole('dialog', { name: 'Root note already assigned' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(root).toHaveValue('C4');
+  expect(dispatch).not.toHaveBeenCalled();
+});

@@ -144,7 +144,10 @@ it('nearest exhaustion returns retained zones and an error rather than throwing 
     type: 'UPDATE_MULTISAMPLE_FILE',
     payload: { index: 0, updates: { rootNote: 60 }, resolution: 'nearest' },
   });
-  // The old key is free, so this still moves back to 0; a direct invalid nearest must also retain state.
+  const noFree = appReducer(state, load({ rootNoteOverride: 60, resolution: 'nearest' }));
+  expect(noFree.multisampleFiles).toBe(state.multisampleFiles);
+  expect(noFree.error).toMatch(/No free MIDI key/);
+  // Moving an existing zone frees its old key; invalid nearest must also retain state.
   expect(result.multisampleFiles).toHaveLength(128);
   const invalid = appReducer(state, {
     type: 'UPDATE_MULTISAMPLE_FILE',
