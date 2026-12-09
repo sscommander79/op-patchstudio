@@ -1,6 +1,8 @@
 // Audio processing utilities migrated from legacy/lib/audio_tools.js
 // Enhanced with TypeScript types and improved functionality
 
+import { parseWavHeader, type WavHeader } from './wavHeader';
+import { sanitiseAudioBuffer } from './audioBufferSanitisation';
 import { audioContextManager } from './audioContext';
 import { AUDIO_CONSTANTS } from './constants';
 import type { FilenameSeparator } from './constants';
@@ -8,6 +10,7 @@ import { audioBufferToWav } from './wavExport';
 import { convertedFrameCount } from './exportPlanning';
 import { downmixStereoToMono } from './audioBufferConversion';
 
+export { parseWavHeader } from './wavHeader';
 export { convertedFrameCount } from './exportPlanning';
 export { downmixStereoToMono } from './audioBufferConversion';
 
@@ -17,14 +20,6 @@ const PATCH_SIZE_LIMIT = 8 * 1024 * 1024; // 8mb limit for OP-XY
 
 // Audio processing constants
 // WAV format structures
-interface WavHeader {
-  format: string;
-  isFloat?: boolean;
-  sampleRate: number;
-  bitDepth: number;
-  channels: number;
-  dataLength: number;
-}
 
 interface SmplChunk {
   midiNote: number;
@@ -104,86 +99,6 @@ export async function readWavMetadataFromArrayBuffer(
       { cause: error },
     );
   }
-}
-
-// Parse WAV file header
-export function parseWavHeader(dataView: DataView): WavHeader {
-  // Check RIFF header
-  const riff = String.fromCharCode(...Array.from(new Uint8Array(dataView.buffer, 0, 4)));
-  if (riff !== 'RIFF') {
-    throw new Error('Invalid WAV file: missing RIFF header');
-  }
-
-  // Check WAVE format
-  const wave = String.fromCharCode(...Array.from(new Uint8Array(dataView.buffer, 8, 4)));
-  if (wave !== 'WAVE') {
-    throw new Error('Invalid WAV file: missing WAVE format');
-  }
-
-  // Find fmt chunk
-  let offset = 12;
-  let fmtOffset = -1;
-  let dataOffset = -1;
-  let fmtSize = 0;
-
-  while (offset < dataView.byteLength - 8) {
-    const chunkId = String.fromCharCode(...Array.from(new Uint8Array(dataView.buffer, offset, 4)));
-    const chunkSize = dataView.getUint32(offset + 4, true);
-
-    if (chunkId === 'fmt ') {
-      fmtOffset = offset + 8;
-      fmtSize = chunkSize;
-    } else if (chunkId === 'data') {
-      dataOffset = offset + 8;
-      break;
-    }
-
-    offset += 8 + chunkSize + (chunkSize % 2);
-  }
-
-  if (fmtOffset === -1) {
-    throw new Error('Invalid WAV file: missing fmt chunk');
-  }
-
-  // Parse fmt chunk
-  let audioFormat = dataView.getUint16(fmtOffset, true);
-  if (
-    audioFormat === 65534 &&
-    fmtSize >= 40 &&
-    fmtOffset + 40 <= dataView.byteLength &&
-    dataView.getUint16(fmtOffset + 16, true) >= 22
-  ) {
-    const guidTail = [0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113];
-    if (guidTail.every((byte, i) => dataView.getUint8(fmtOffset + 28 + i) === byte)) {
-      const subformat = dataView.getUint32(fmtOffset + 24, true);
-      if (subformat === 1 || subformat === 3) audioFormat = subformat;
-    }
-  }
-  const channels = dataView.getUint16(fmtOffset + 2, true);
-  const sampleRate = dataView.getUint32(fmtOffset + 4, true);
-  const bitDepth = dataView.getUint16(fmtOffset + 14, true);
-
-  // Map audio format codes to readable names
-  // WebAudioAPI's decodeAudioData handles conversion automatically
-  const formatNames: Record<number, string> = {
-    1: 'PCM',
-    3: 'IEEE Float',
-    6: 'A-law',
-    7: 'μ-law',
-    65534: 'Extensible',
-  };
-  const formatName = formatNames[audioFormat] || `Format ${audioFormat}`;
-
-  const dataLength = dataOffset !== -1 ? dataView.getUint32(dataOffset - 4, true) : 0;
-
-  return {
-    format: formatName,
-    isFloat: audioFormat === 3,
-    sampleRate,
-    bitDepth,
-    channels,
-    dataLength,
-  };
 }
 
 // Parse SMPL chunk for loop data and MIDI note information
@@ -288,6 +203,7 @@ export async function normalizeAudioBuffer(
   audioBuffer: AudioBuffer,
   targetLevelDB: number = 0.0,
 ): Promise<AudioBuffer> {
+  audioBuffer = sanitiseAudioBuffer(audioBuffer);
   const normalizeGain = calculatePeakNormalizationGain(audioBuffer, targetLevelDB);
 
   // Create a new audio buffer with the same properties
@@ -450,9 +366,9 @@ export async function convertAudioFormat(
   const shouldApplyLimiter = options.applyLimiter !== undefined ? options.applyLimiter : false;
 
   // Apply trim to loop end if enabled (do this first to get correct duration)
-  let processedBuffer = audioBuffer;
+  let processedBuffer = sanitiseAudioBuffer(audioBuffer);
   if (options.cutAtLoopEnd && options.loopEnd) {
-    processedBuffer = await cutAudioAtLoopEnd(audioBuffer, options.loopEnd);
+    processedBuffer = await cutAudioAtLoopEnd(processedBuffer, options.loopEnd);
   }
 
   // Web Audio sums multiple connections into one input. Downmix explicitly so

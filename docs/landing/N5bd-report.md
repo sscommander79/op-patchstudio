@@ -1,8 +1,8 @@
 # N5(b)/(d) implementation report
 
-## Round-2 cold-review fixes — implementation in progress
+## Round-2 cold-review fixes — implementation gate checkpoint
 
-Assigned base `a3eef2d`; branch `harness/studio-landing`. Recovered the three interrupted test edits, retained and completed their cases. Source changes have not started at this checkpoint. Lead owns STATUS, final round-3 cold SPEC/STANDARDS review and acceptance.
+Assigned base `a3eef2d`; branch `harness/studio-landing`. Recovered the three interrupted test edits, retained and completed their cases. Failing-test commit: `13fce2e`. Focused green run: the same six suites, **191 passed, 0 failed**, exit 0; typecheck also passes. Lead owns STATUS, final round-3 cold SPEC/STANDARDS review and acceptance.
 
 Test-first red evidence: `npm test -- src/test/utils/audio.test.ts src/test/utils/noConsoleScope.test.ts src/test/utils/sourceExportReview.test.ts src/test/utils/floatPcmExport.test.ts src/test/utils/libraryBatchExport.test.ts src/test/components/LibraryPage.test.tsx` — **32 failed, 159 passed**, six files, exit 1 (2026-12-09). Failures reproduce missing single warnings, retained batch restore state, canceled warning callbacks, unclassified legacy depths, malformed/late fmt, full Blob reads, permissive WAV32/AIFF64 integer encoding, contradictory warnings, missing int32 notes, extensible valid bits, non-finite float AIFF, normalization, downmix and resampling. The new lightweight-preflight API is absent at this red checkpoint. Two browser processing tests are also added for the final production matrix; these use a decoder-boundary adapter with the real browser OfflineAudioContext.
 
@@ -10,7 +10,7 @@ Existing assertions are preserved except the expressly sanctioned move: `audio.t
 
 Owner decisions: signed AIFF PCM8 and corrected AIFC COMM length (22 + pstring) are **approved bug-fix extensions**. Deferred as instructed: cached hazard counts and counts restricted to exported ranges. Max/MSP RAG was called before DSP work and withheld its answer; no usable guidance was provided. This is application logic, not a library/API usage question, so find-docs is excluded. Vault Home/guide were read; no OP-PatchStudio page exists, and creating/updating vault navigation is outside this worker's allowed source/test/report scope.
 
-This checkpoint is deliberately red. Gate totals, all finding dispositions and final source identity will be added after implementation and verification.
+Implementation is green at the focused-test boundary. All 17 findings are addressed in source/tests; full gate totals and final source identity follow after the production matrix. WAV32 is planned at PCM24, while direct WAV32/20/64 and integer AIFF64 reject. `audioBufferToWavWithMetadata` has no production callers (only unit tests); it now inherits strict depth rejection, with an explanatory contract comment. The UI offers Original/24/16/12/8, so an explicit WAV32 request cannot be selected there; legacy/programmatic 32 requests are nevertheless covered. The dependency cycle is removed through `wavHeader.ts`; header comments precede imports. Batch preflight returns only `{warnings, errors}` and retains no prepared array. Both single and batch paths share a double-rAF / 100ms race and ignore stale warning callbacks. Full gates remain pending at this checkpoint.
 
 ---
 

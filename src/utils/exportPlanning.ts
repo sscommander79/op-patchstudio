@@ -24,7 +24,7 @@ export function convertedFrameCount(
     : Math.ceil((sourceFrames * targetSampleRate) / sourceSampleRate);
 }
 
-/** Shared depth policy for preflight and encoders, including direct WAV32 callers. */
+/** Depth routing belongs to planning; encoders accept only their exact supported depths. */
 export function exportBitDepth(
   source: SourceEncoding & { originalBitDepth?: number },
   targetBitDepth?: number,

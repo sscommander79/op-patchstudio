@@ -65,12 +65,14 @@ async function prepareSavedPreset(preset: LibraryPreset) {
   return { state, instrument, preflight };
 }
 
-export async function renderSavedPreset(
-  preset: LibraryPreset,
-  onWarnings?: BatchExportOptions['onWarnings'],
-): Promise<Blob> {
+/** Return messages only so preflight never retains a collection of decoded buffers. */
+export async function preflightSavedPreset(preset: LibraryPreset) {
+  const { preflight } = await prepareSavedPreset(preset);
+  return { warnings: preflight.warnings, errors: preflight.errors };
+}
+
+export async function renderSavedPreset(preset: LibraryPreset): Promise<Blob> {
   const prepared = await prepareSavedPreset(preset);
-  onWarnings?.(preset.name, prepared.preflight.warnings);
   return renderPreparedPreset(preset, prepared);
 }
 
@@ -119,15 +121,13 @@ export async function buildLibraryBatchArchive(
   if (new Set(presets.map((preset) => preset.id)).size !== presets.length)
     throw new Error('Duplicate preset in export');
   // Resolve every source and publish all warnings before building any archive.
-  const prepared = [];
   if (!options.renderPreset) {
     for (const preset of presets) {
       checked(options.signal);
-      const item = await prepareSavedPreset(preset);
-      prepared.push(item);
-      options.onWarnings?.(preset.name, item.preflight.warnings);
-      if (item.preflight.errors.length)
-        throw new Error(`${preset.name}: ${item.preflight.errors.join(' ')}`);
+      const item = await preflightSavedPreset(preset);
+      checked(options.signal);
+      options.onWarnings?.(preset.name, item.warnings);
+      if (item.errors.length) throw new Error(`${preset.name}: ${item.errors.join(' ')}`);
     }
   }
   await options.onPreflight?.();
@@ -143,7 +143,7 @@ export async function buildLibraryBatchArchive(
     options.onProgress?.({ completed: index, total: presets.length, name: preset.name });
     const rendered = await (options.renderPreset
       ? options.renderPreset(preset)
-      : renderPreparedPreset(preset, prepared[index]));
+      : renderSavedPreset(preset));
     checked(options.signal);
     const inner = await JSZip.loadAsync(rendered);
     const entries = Object.values(inner.files).filter((entry) => !entry.dir);

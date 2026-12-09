@@ -155,6 +155,7 @@ describe('library payload and summary integrity', () => {
       summaries.some((summary) => Object.values(summary).some((value) => value instanceof Blob)),
     ).toBe(false);
     expect(JSON.stringify(summaries)).not.toContain('audioBlob');
+    // eslint-disable-next-line no-console -- reports storage stress timing and hydrated-byte measurements to the operator
     console.info(
       `library-summary-benchmark presets=64 hydratedAudioBytes=0 elapsedMs=${elapsedMs.toFixed(2)}`,
     );

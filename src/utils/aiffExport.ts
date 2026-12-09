@@ -159,8 +159,9 @@ export async function audioBufferToAiff(
   } = options;
 
   // Validate bit depth
-  if (![8, 12, 16, 24, 32, 64].includes(bitDepth)) {
-    throw new Error(`Unsupported bit depth: ${bitDepth}. Supported: 8, 12, 16, 24, 32, 64`);
+  const supportedDepths = isFloat ? [32, 64] : [8, 12, 16, 24, 32];
+  if (!supportedDepths.includes(bitDepth)) {
+    throw new Error(`Unsupported bit depth: ${bitDepth}. Supported: ${supportedDepths.join(', ')}`);
   }
 
   // Validate sample rate if provided
@@ -400,7 +401,8 @@ function writeAudioData(
 
     for (let i = 0; i < length; i++) {
       for (let ch = 0; ch < channels; ch++) {
-        const sample = buffers[ch][i];
+        const value = buffers[ch][i];
+        const sample = Number.isFinite(value) ? value : 0;
 
         if (bytesPerSample === 4) {
           // 32-bit float, big-endian

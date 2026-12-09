@@ -50,9 +50,5 @@ export default tseslint.config([
     files: ['scripts/**'],
     rules: { 'no-console': 'off' },
   },
-  {
-    // Storage stress diagnostics intentionally print measurements for the test operator.
-    files: ['src/test/utils/libraryStorageHardening.test.ts'],
-    rules: { 'no-console': ['error', { allow: ['info', 'warn', 'error'] }] },
-  },
+
 ])

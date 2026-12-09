@@ -535,7 +535,8 @@ export function detectAudioFormat(arrayBuffer: ArrayBuffer, filename: string): A
   throw new Error(`Unsupported audio format: ${extension}`);
 }
 
-// Convert audio buffer to WAV with metadata preservation
+// Convert audio buffer to WAV with metadata preservation. Depth is strict: callers
+// needing source-depth routing and warnings must use device export planning first.
 export async function audioBufferToWavWithMetadata(
   audioBuffer: AudioBuffer,
   metadata: AudioMetadata,

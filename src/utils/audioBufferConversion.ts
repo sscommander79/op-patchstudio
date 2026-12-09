@@ -1,3 +1,4 @@
+import { sanitiseAudioBuffer } from './audioBufferSanitisation';
 import { convertedFrameCount } from './exportPlanning';
 
 export async function resampleAudioBuffer(
@@ -5,6 +6,7 @@ export async function resampleAudioBuffer(
   targetSampleRate: number,
 ): Promise<AudioBuffer> {
   if (targetSampleRate === audioBuffer.sampleRate) return audioBuffer;
+  audioBuffer = sanitiseAudioBuffer(audioBuffer);
   const context = new OfflineAudioContext(
     audioBuffer.numberOfChannels,
     convertedFrameCount(audioBuffer.length, audioBuffer.sampleRate, targetSampleRate),
@@ -21,6 +23,7 @@ export async function resampleAudioBuffer(
 export function downmixStereoToMono(audioBuffer: AudioBuffer): AudioBuffer {
   if (audioBuffer.numberOfChannels !== 2)
     throw new Error('Stereo downmix requires exactly two input channels');
+  audioBuffer = sanitiseAudioBuffer(audioBuffer);
   const mono = new AudioBuffer({
     numberOfChannels: 1,
     length: audioBuffer.length,

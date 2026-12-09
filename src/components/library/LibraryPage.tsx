@@ -15,6 +15,7 @@ import { useLibraryPreview } from './useLibraryPreview';
 import {
   buildLibraryBatchArchive,
   libraryPresetFolderNames,
+  preflightSavedPreset,
   renderSavedPreset,
 } from '../../utils/libraryBatchExport';
 import { sanitizeName } from '../../utils/audio';
@@ -22,6 +23,19 @@ import {
   captureProjectEditIdentity,
   projectEditIdentityMatches,
 } from '../../utils/projectEditIdentity';
+
+/** Allow a visible paint, but keep exports moving when hidden tabs suspend rAF. */
+async function waitForExportPaint(): Promise<void> {
+  let timeout: ReturnType<typeof setTimeout>;
+  await Promise.race([
+    new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    }),
+    new Promise<void>((resolve) => {
+      timeout = setTimeout(resolve, 100);
+    }),
+  ]).finally(() => clearTimeout(timeout));
+}
 
 export function LibraryPage() {
   const { state, dispatch } = useAppContext();
@@ -358,14 +372,42 @@ export function LibraryPage() {
     }
   };
 
+  const publishExportWarnings = (controller: AbortController, name: string, warnings: string[]) => {
+    if (controller.signal.aborted || exportController.current !== controller || !mountedRef.current)
+      return;
+    flushSync(() =>
+      setExportWarnings((current) => [
+        ...current,
+        ...warnings.map((warning) => `${name}: ${warning}`),
+      ]),
+    );
+  };
+
   const handleDownloadPreset = async (summary: PresetSummary) => {
+    if (exportController.current) return;
+    const controller = new AbortController();
+    exportController.current = controller;
+    setExportBusy(true);
+    setExportWarnings([]);
+    setExportError('');
+    setExportStatus('Preparing saved preset…');
     try {
       const preset = (await indexedDB.getPreset(summary.id)) as LibraryPreset | null;
       if (!preset) throw new Error('Saved preset no longer exists');
       if (preset.type !== 'drum' && preset.type !== 'multisample')
         throw new Error('Unsupported saved preset type');
+      const preflight = await preflightSavedPreset(preset);
+      if (controller.signal.aborted) throw new DOMException('Export canceled', 'AbortError');
+      publishExportWarnings(controller, preset.name, preflight.warnings);
+      if (preflight.errors.length) throw new Error(preflight.errors.join(' '));
+      await waitForExportPaint();
+      if (controller.signal.aborted) throw new DOMException('Export canceled', 'AbortError');
       const patchBlob = await renderSavedPreset(preset);
+      if (controller.signal.aborted) throw new DOMException('Export canceled', 'AbortError');
       downloadBlob(patchBlob, `${libraryPresetFolderNames([preset])[0]}.zip`);
+      setExportStatus(
+        `Download requested for ${preset.name}. Check your downloads; nothing has been copied to the OP-XY.`,
+      );
 
       dispatch({
         type: 'ADD_NOTIFICATION',
@@ -377,6 +419,12 @@ export function LibraryPage() {
         },
       });
     } catch (error) {
+      if (controller.signal.aborted) {
+        setExportStatus('Export canceled. No ZIP was downloaded.');
+        return;
+      }
+      setExportError(error instanceof Error ? error.message : 'Export failed');
+      setExportStatus('');
       console.error('Failed to download preset:', error);
       dispatch({
         type: 'ADD_NOTIFICATION',
@@ -387,6 +435,11 @@ export function LibraryPage() {
           message: 'Could not prepare this preset for download. It is still saved in your library.',
         },
       });
+    } finally {
+      if (exportController.current === controller) {
+        exportController.current = null;
+        setExportBusy(false);
+      }
     }
   };
 
@@ -695,19 +748,12 @@ export function LibraryPage() {
       const archive = await buildLibraryBatchArchive(snapshot, {
         signal: controller.signal,
         // Commit warnings synchronously, then let the browser paint before archive work.
-        onPreflight: () =>
-          new Promise<void>((resolve) =>
-            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-          ),
-        onWarnings: (name, warnings) =>
-          flushSync(() =>
-            setExportWarnings((current) => [
-              ...current,
-              ...warnings.map((warning) => `${name}: ${warning}`),
-            ]),
-          ),
-        onProgress: ({ completed, total, name }) =>
-          setExportStatus(`Exporting ${completed} of ${total}: ${name}`),
+        onPreflight: waitForExportPaint,
+        onWarnings: (name, warnings) => publishExportWarnings(controller, name, warnings),
+        onProgress: ({ completed, total, name }) => {
+          if (!controller.signal.aborted && exportController.current === controller)
+            setExportStatus(`Exporting ${completed} of ${total}: ${name}`);
+        },
       });
       if (controller.signal.aborted) throw new DOMException('Batch export canceled', 'AbortError');
       const stem =

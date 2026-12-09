@@ -1,4 +1,3 @@
-import { exportBitDepth } from './exportPlanning';
 // WAV export utilities
 // Handles WAV file generation with SMPL chunk support for loop points and root notes
 
@@ -28,9 +27,6 @@ export async function audioBufferToWav(
   bitDepth: number = 16,
   options: WavExportOptions = {},
 ): Promise<Blob> {
-  // Direct callers share the same published depth policy as preflight/planning.
-  // Unsupported depths still fail validation below.
-  if (bitDepth === 32) bitDepth = exportBitDepth({}, bitDepth, 'wav');
   // Validate bit depth
   if (![8, 12, 16, 24].includes(bitDepth)) {
     throw new Error(`Unsupported bit depth: ${bitDepth}. Supported: 8, 12, 16, 24`);

@@ -1,4 +1,4 @@
-import { parseWavHeader } from './audio';
+import { parseWavHeader } from './wavHeader';
 
 export interface SourceEncoding {
   isFloat?: boolean;
@@ -15,14 +15,26 @@ export async function restoreFloatSource(
   source: SourceEncoding & { originalBitDepth?: number },
   bytes?: Blob | null,
 ): Promise<boolean> {
-  if (source.originalBitDepth === 32 && bytes?.size) {
-    const raw = await bytes.arrayBuffer();
-    if (
-      raw.byteLength >= 12 &&
-      new DataView(raw).getUint32(0, false) === 0x52494646 &&
-      new DataView(raw).getUint32(8, false) === 0x57415645
-    ) {
-      return isFloatSource(parseWavHeader(new DataView(raw)));
+  if (source.isFloat === true) return true;
+  if ((source.originalBitDepth === undefined || source.originalBitDepth >= 32) && bytes?.size) {
+    try {
+      const raw = await bytes.slice(0, 65536).arrayBuffer();
+      try {
+        return isFloatSource(parseWavHeader(new DataView(raw)));
+      } catch (error) {
+        // A legal fmt chunk can follow a large data/JUNK chunk. Only that
+        // missing-chunk case warrants reading the complete retained source.
+        if (
+          bytes.size > raw.byteLength &&
+          error instanceof Error &&
+          error.message === 'Invalid WAV file: missing fmt chunk'
+        ) {
+          return isFloatSource(parseWavHeader(new DataView(await bytes.arrayBuffer())));
+        }
+        throw error;
+      }
+    } catch {
+      // Classification repair must never prevent a decoded legacy record loading.
     }
   }
   return isFloatSource(source);

@@ -145,11 +145,11 @@ export function buildDeviceExportPreflight(
     if (
       !isFloatSource(sample) &&
       sample.originalBitDepth === 32 &&
-      !settings.bitDepth &&
+      format.depth < sample.originalBitDepth &&
       settings.audioFormat === 'wav'
     ) {
       warnings.push(
-        `${sample.name || sample.file.name}: 32-bit integer audio is reduced to 24-bit`,
+        `${sample.name || sample.file.name}: 32-bit integer audio is reduced to ${format.depth}-bit`,
       );
     }
     const ranges = normalizeSecondRanges(
@@ -173,7 +173,8 @@ export function buildDeviceExportPreflight(
     targetDepth = settings.bitDepth || 0,
     targetChannels = settings.channels || 0;
   const unknownDepth = included.filter(
-    (sample) => validSample(sample) && sample.originalBitDepth === undefined,
+    (sample) =>
+      validSample(sample) && !isFloatSource(sample) && sample.originalBitDepth === undefined,
   ).length;
   if (!targetDepth && unknownDepth)
     warnings.push(
