@@ -281,3 +281,22 @@ describe('VirtualMidiKeyboard global key ownership', () => {
     expect(release).toHaveBeenCalledExactlyOnceWith(72);
   });
 });
+
+it('names the conflicting playable key itself for assistive technology', () => {
+  render(
+    <AppContextProvider>
+      <VirtualMidiKeyboard
+        assignedNotes={[60, 72]}
+        conflictNotes={[60]}
+        onKeyClick={vi.fn()}
+        isPinned={false}
+        onTogglePin={() => {}}
+      />
+    </AppContextProvider>,
+  );
+  expect(
+    screen.getByRole('button', { name: 'MIDI note 60, loaded; Root-note conflict' }),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: 'Root-note conflict at MIDI 60' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'MIDI note 72, loaded' })).toBeInTheDocument();
+});
