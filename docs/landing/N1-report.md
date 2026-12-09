@@ -975,3 +975,17 @@ Each workflow functional invocation uses **all 22 literal spec paths** extracted
 - No STATUS, `.github`, package/config, snapshot or retained TSX edit; no push, branch switch, rewritten commit, model CLI or sub-delegation. Final test-generated tracked `docs/verification` and `output/playwright` artifacts are restored to their initial contents. The pre-existing untracked screenshot directory is preserved and never staged. No vault write because it is outside the explicit worker file allowlist. Only explicit allowed paths were staged.
 
 - N1 formatting cleanup: restored `src/styles/studio-opxy.css` to the exact `0f2cb6c` content plus only the recorder/export rules and original comments from `eb84ad7`; the diff between `npx prettier --stdin-filepath x.css` output for the restored file and `e1703c3` is empty (behaviour-identical).
+
+## N1 CI repairs from f9f2ede (2026-12-08)
+
+Worker scope: fork Quality run 48208333006; two CI-only failures. STATUS and CI configuration remain lead-owned. Existing untracked `output/playwright/opxy-light-20260930/` is preserved. No snapshots are updated.
+
+### Test infrastructure: portable evidence destinations
+
+| File | Old destination | New destination | Reason / assertion effect |
+| --- | --- | --- | --- |
+| `tests/e2e/exhaustive-surfaces.spec.ts` | Personal absolute gallery path, optionally overridden by `OPSTUDIO_EXHAUSTIVE_GALLERY` | `path.resolve(OPSTUDIO_EVIDENCE_DIR ?? 'test-results/evidence', 'gallery')`; existing journey and keyboard subfolders retained | Fix Linux ENOENT and remove personal paths; recursively create each screenshot's parent. Assertions, capture options and filenames unchanged. |
+| `tests/e2e/remaining-surfaces.spec.ts` | Personal absolute remaining-gallery path, optionally overridden by `OPSTUDIO_REMAINING_GALLERY` | Same shared root plus `remaining-gallery`; existing browser/journey subfolders retained | Same infrastructure-only repair; assertions and captures unchanged. |
+| `tests/e2e/ux-journeys.spec.ts` | Personal absolute editor-evidence path | Shared root, default `test-results/evidence`; existing `editor-<appearance>-<theme>-<width>.png` filenames | Recursively create the directory; assertions and captures unchanged. |
+
+The shared variable supersedes the two gallery-specific variables. With it unset, all three destinations remain inside the project. `.gitignore:36` already ignores `test-results/`; `git check-ignore` confirms all three example destinations are ignored, so no ignore edit is needed. A scan of `src`, `tests`, `scripts` and tracked configuration files finds no remaining personal absolute path. Fresh build passes (`logs/n1-ci/initial-build.log`); full integrated gates follow after the picker repair.

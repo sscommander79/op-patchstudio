@@ -1,3 +1,5 @@
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
 import { test as base, expect, type Locator, type Page } from './control-audit-test';
 import { applyAudioImport, importKeyPicker } from './import-helpers';
 import {
@@ -20,9 +22,15 @@ import {
 // and whose userChoice is decided by the test. It exercises the app's own promotion only. It is not a
 // test of the browser's native install dialog and installs nothing.
 
-const GALLERY =
-  process.env.OPSTUDIO_REMAINING_GALLERY ??
-  '/Users/stevencommander/Documents/ChatGPT/OPXY/design/exhaustive-validation-2026-10-07/evidence/remaining-gallery';
+const GALLERY = path.resolve(
+  process.env.OPSTUDIO_EVIDENCE_DIR ?? 'test-results/evidence',
+  'remaining-gallery',
+);
+async function evidenceFile(relative: string) {
+  const file = path.join(GALLERY, relative);
+  await mkdir(path.dirname(file), { recursive: true });
+  return file;
+}
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const VIEWPORTS = {
   390: { width: 390, height: 844 },
@@ -200,19 +208,21 @@ type Surface = {
 function surface(page: Page, project: string, folder: string, journey: string): Surface {
   let index = 0;
   const file = (name: string) =>
-    `${GALLERY}/${project.toLowerCase().replace(/[^a-z0-9]+/g, '-')}/${folder}/${journey}-${String(++index).padStart(2, '0')}-${name}.png`;
+    evidenceFile(
+      `${project.toLowerCase().replace(/[^a-z0-9]+/g, '-')}/${folder}/${journey}-${String(++index).padStart(2, '0')}-${name}.png`,
+    );
   return {
     capture: async (name) => {
       await clearTransientOverlays(page);
       await settle(page);
       await expectNoPageOverflow(page, name);
-      await page.screenshot({ path: file(name), fullPage: true });
+      await page.screenshot({ path: await file(name), fullPage: true });
     },
     captureFixed: async (name, layer) => {
       await settle(page);
       await expect(layer).toBeVisible();
       await expectNoPageOverflow(page, name);
-      await page.screenshot({ path: file(name) });
+      await page.screenshot({ path: await file(name) });
     },
   };
 }

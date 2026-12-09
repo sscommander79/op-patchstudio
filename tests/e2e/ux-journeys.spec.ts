@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
 import path from 'node:path';
+import { mkdir } from 'node:fs/promises';
+const EVIDENCE = path.resolve(process.env.OPSTUDIO_EVIDENCE_DIR ?? 'test-results/evidence');
 import { assignImportKey, importKeyPicker } from './import-helpers';
 const fixture = path.resolve('tests/fixtures/task7-audio/original-44100.wav');
 
@@ -132,8 +134,9 @@ for (const width of [390, 768, 1024, 1440])
           .toBe(true);
         const notifications = page.getByRole('button', { name: /Dismiss .* notification/ });
         for (const close of await notifications.all()) await close.click();
+        await mkdir(EVIDENCE, { recursive: true });
         await page.screenshot({
-          path: `/Users/stevencommander/Documents/ChatGPT/OPXY/design/project-ux-implementation-2026-10-06/evidence/editor-${appearance}-${theme}-${width}.png`,
+          path: `${EVIDENCE}/editor-${appearance}-${theme}-${width}.png`,
         });
       });
     }

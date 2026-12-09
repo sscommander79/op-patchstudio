@@ -1,3 +1,5 @@
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
 import { test as base, expect, type Locator, type Page } from './control-audit-test';
 import { applyAudioImport } from './import-helpers';
 import {
@@ -18,9 +20,15 @@ import {
 // response), microphone and MIDI permission requests are replaced with a counting rejection, and each
 // test runs in a disposable browser context.
 
-const GALLERY =
-  process.env.OPSTUDIO_EXHAUSTIVE_GALLERY ??
-  '/Users/stevencommander/Documents/ChatGPT/OPXY/design/exhaustive-validation-2026-10-07/evidence/gallery';
+const GALLERY = path.resolve(
+  process.env.OPSTUDIO_EVIDENCE_DIR ?? 'test-results/evidence',
+  'gallery',
+);
+async function evidenceFile(relative: string) {
+  const file = path.join(GALLERY, relative);
+  await mkdir(path.dirname(file), { recursive: true });
+  return file;
+}
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const VIEWPORTS = {
   390: { width: 390, height: 844 },
@@ -267,20 +275,20 @@ type Surface = {
 function surface(page: Page, folder: string, journey: string, softLayout = false): Surface {
   let index = 0;
   const file = (name: string) =>
-    `${GALLERY}/${folder}/${journey}-${String(++index).padStart(2, '0')}-${name}.png`;
+    evidenceFile(`${folder}/${journey}-${String(++index).padStart(2, '0')}-${name}.png`);
   return {
     capture: async (name) => {
       await clearTransientOverlays(page);
       await settle(page);
       await expectNoPageOverflow(page, name, softLayout);
       await expectOneMain(page, name);
-      await page.screenshot({ path: file(name), fullPage: true });
+      await page.screenshot({ path: await file(name), fullPage: true });
     },
     captureDialog: async (name, dialog, actions) => {
       await settle(page);
       await expectDialogUsable(page, dialog, actions);
       await expectNoPageOverflow(page, name, softLayout);
-      await page.screenshot({ path: file(name) });
+      await page.screenshot({ path: await file(name) });
     },
   };
 }
@@ -981,7 +989,7 @@ test.describe('keyboard', () => {
     await page.keyboard.press('Tab');
     await expect(close).toBeFocused();
     await expectFocusTrapped(page, help);
-    await page.screenshot({ path: `${GALLERY}/keyboard/help-focus-trapped-1440.png` });
+    await page.screenshot({ path: await evidenceFile('keyboard/help-focus-trapped-1440.png') });
     await page.keyboard.press('Escape');
     await expect(help).toBeHidden();
     await expect(helpButton).toBeFocused();
@@ -1003,7 +1011,7 @@ test.describe('keyboard', () => {
     const preflight = page.getByRole('dialog', { name: 'Export OP-XY preset', exact: true });
     await expect(preflight).toBeVisible();
     await expectFocusTrapped(page, preflight);
-    await page.screenshot({ path: `${GALLERY}/keyboard/export-focus-trapped-1440.png` });
+    await page.screenshot({ path: await evidenceFile('keyboard/export-focus-trapped-1440.png') });
     await page.keyboard.press('Escape');
     await expect(preflight).toBeHidden();
     await expect(exportButton).toBeFocused();
@@ -1084,7 +1092,7 @@ test.describe('keyboard', () => {
     await expect(discard).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(recovery, 'Escape neither restores nor discards').toBeVisible();
-    await page.screenshot({ path: `${GALLERY}/keyboard/restore-focus-trapped-390.png` });
+    await page.screenshot({ path: await evidenceFile('keyboard/restore-focus-trapped-390.png') });
     await restore.focus();
     await page.keyboard.press('Enter');
     await expect(recovery).toBeHidden();
