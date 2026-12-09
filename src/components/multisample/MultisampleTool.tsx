@@ -1,4 +1,8 @@
-import { validateMultisampleZones, zoneConflictMessages } from '../../utils/multisampleZones';
+import {
+  validateMultisampleZones,
+  multisampleAuditionRanges,
+  zoneConflictMessages,
+} from '../../utils/multisampleZones';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { ConfirmationModal } from '../common/ConfirmationModal';
@@ -14,6 +18,7 @@ import { MultisamplePresetSettings } from './MultisamplePresetSettings';
 import { VirtualMidiKeyboard } from './VirtualMidiKeyboard';
 import { useFileUpload } from '../../hooks/useFileUpload';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
+import { midiNoteToString } from '../../utils/audio';
 import { cookieUtils, COOKIE_KEYS } from '../../utils/cookies';
 import { sessionStorageIndexedDB } from '../../utils/sessionStorageIndexedDB';
 import { ToggleSwitch } from '../common/ToggleSwitch';
@@ -139,7 +144,7 @@ export function MultisampleTool({
       return map;
     }
 
-    for (const range of validateMultisampleZones(state.multisampleFiles).ranges) {
+    for (const range of multisampleAuditionRanges(state.multisampleFiles)) {
       for (let midiNote = range.lokey; midiNote <= range.hikey; midiNote++)
         map.set(midiNote, { rootNote: range.rootNote, pitchOffset: midiNote - range.rootNote });
     }
@@ -502,7 +507,9 @@ export function MultisampleTool({
             {multisampleConflictDialog}
 
             <div className="studio-keyboard-positioner">
-              {zoneConflictMessages(state.multisampleFiles).map((message) => (
+              {zoneConflictMessages(state.multisampleFiles, (root) =>
+                midiNoteToString(root, state.midiNoteMapping),
+              ).map((message) => (
                 <p role="alert" key={message}>
                   {message}
                 </p>

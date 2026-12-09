@@ -1,5 +1,9 @@
 import { midiNoteToString } from './audio';
-import { validateMultisampleZones, zoneConflictMessages } from './multisampleZones';
+import {
+  validateMultisampleZones,
+  multisampleExportRanges,
+  zoneConflictMessages,
+} from './multisampleZones';
 // Patch generation utilities for OP-XY drum and multisample presets
 
 import { isFloatSource } from './floatSource';
@@ -188,7 +192,8 @@ function planMultisampleSamples(
         midiNoteToString(root, state.midiNoteMapping),
       ).join(' '),
     );
-  const samples = validation.ranges
+  const ranges = multisampleExportRanges(state.multisampleFiles);
+  const samples = ranges
     .map((range) => ({ ...state.multisampleFiles[range.index], originalIndex: range.index }))
     .filter((sample): sample is IndexedMultisampleFile & { file: File; audioBuffer: AudioBuffer } =>
       Boolean(sample.file && sample.audioBuffer),
@@ -200,14 +205,14 @@ function planMultisampleSamples(
       state.multisampleSettings.presetName,
       state.multisampleSettings.filenameSeparator,
       'multisample',
-      sample.rootNote >= 0 ? sample.rootNote : 60 + sample.originalIndex,
+      sample.rootNote,
       state.midiNoteMapping,
       audioFormat,
     ),
   );
   const outputNames = allocateUniqueExportNames(desiredNames);
   return samples.map((sample, index) => {
-    const range = validation.ranges.find((range) => range.index === sample.originalIndex)!;
+    const range = ranges.find((range) => range.index === sample.originalIndex)!;
     return {
       sample,
       outputName: outputNames[index],

@@ -111,3 +111,43 @@ export function occupiedRootIndices(zones: readonly MultisampleZone[], rootNote:
       ?.indices.filter((index) => index !== candidate) ?? []
   );
 }
+
+/** Included audio sources only, retaining original indices for every consumer. */
+export function exportableMultisampleZones<
+  T extends MultisampleZone & { file?: File | null; audioBuffer?: AudioBuffer | null },
+>(zones: readonly T[]) {
+  return zones
+    .map((zone, index) => ({ zone, index }))
+    .filter(
+      (item): item is { zone: T & { file: File; audioBuffer: AudioBuffer }; index: number } =>
+        item.zone.included !== false && Boolean(item.zone.file && item.zone.audioBuffer),
+    );
+}
+function sourceRanges<T extends MultisampleZone>(
+  sources: { zone: T; index: number }[],
+): ZoneRange[] {
+  return validateMultisampleZones(sources.map((item) => item.zone)).ranges.map((range) => ({
+    ...range,
+    index: sources[range.index].index,
+  }));
+}
+/** Uniqueness is checked on ALL included zones; coverage uses only sources exported. */
+export function multisampleExportRanges(
+  zones: Parameters<typeof exportableMultisampleZones>[0],
+): ZoneRange[] {
+  if (!validateMultisampleZones(zones).valid) return [];
+  return sourceRanges(exportableMultisampleZones(zones));
+}
+/** Audition only: the first included occupant in table order represents each valid root. */
+export function multisampleAuditionRanges(
+  zones: Parameters<typeof exportableMultisampleZones>[0],
+): ZoneRange[] {
+  const seen = new Set<number>();
+  return sourceRanges(
+    exportableMultisampleZones(zones).filter(({ zone }) => {
+      if (!validateMultisampleZones([zone]).valid || seen.has(zone.rootNote)) return false;
+      seen.add(zone.rootNote);
+      return true;
+    }),
+  );
+}
