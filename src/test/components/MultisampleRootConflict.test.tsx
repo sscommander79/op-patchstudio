@@ -1,4 +1,3 @@
-import { MultisampleSampleTable } from '../../components/multisample/MultisampleSampleTable';
 import { useMultisampleRootChoice } from '../../components/multisample/useMultisampleRootChoice';
 import type { ReactNode } from 'react';
 import { MultisampleRootChoiceProvider } from '../../components/multisample/MultisampleRootChoiceProvider';
@@ -9,6 +8,7 @@ import { useAppContext } from '../../context/AppContext';
 import { MultisampleFocusWorkspace } from '../../components/multisample/MultisampleFocusWorkspace';
 import { ExportPreflight } from '../../components/common/ExportPreflight';
 import { duplicateZone, legacyDuplicateState } from '../fixtures/n5aLegacyDuplicates';
+import { MultisampleSampleTable } from '../../components/multisample/MultisampleSampleTable';
 vi.mock('../../context/AppContext', async (original) => ({
   ...(await original<typeof import('../../context/AppContext')>()),
   useAppContext: vi.fn(),
