@@ -59,6 +59,11 @@ it.each([
 it.each(['AIFF', 'AIFC'] as const)(
   'decodes %s PCM including signed samples at the header rate',
   async (kind) => {
+    audioContextManager.setFactory({
+      createContext: () =>
+        ({ sampleRate: 48000, state: 'running', close: vi.fn() }) as unknown as AudioContext,
+    });
+    expect((await audioContextManager.getAudioContext()).sampleRate).toBe(48000);
     const audio = new AudioBuffer({ numberOfChannels: 1, length: 4, sampleRate: 44100 });
     audio.copyToChannel(Float32Array.from([-0.75, -0.25, 0.25, 0.75]), 0);
     const aiff = new Uint8Array(
