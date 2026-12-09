@@ -2,7 +2,7 @@
 
 Base: `9845ef224848163382baa806b131ea1363d9899d`, branch `harness/studio-landing`.
 
-**Worker outcome:** implementation complete; G-local, formatting, full Chromium, all four workflow functional profiles and all protected suites PASS. Visual gate FAILS on the 12 expected removal diffs listed below. Cold SPEC/STANDARDS reviews and CI baseline refresh remain lead-owned; no final N3 acceptance or hardware acceptance is claimed.
+**Worker outcome (cold-review repair):** all requested findings addressed; fresh G-local, formatting, full Chromium, all four workflow functional profiles and CI-mode visual gate PASS. See the final cold-review repair totals below; these supersede earlier visual failures. Lead-owned cold re-review, integration and N3 acceptance remain pending. No hardware acceptance is claimed.
 
 Implementation worker; lead owns cold SPEC/STANDARDS review, STATUS, CI baseline refresh and integration. No push, snapshot or workflow edit authorized. Pre-existing untracked `output/playwright/opxy-light-20260930/` is preserved.
 
@@ -1324,3 +1324,22 @@ Final snapshot `/tmp/n3-review-audit-final.json` was captured after the code/tes
 | `tests/e2e/studio-design-contract.spec.ts` | 511, 512, 523 | Retain removal/legacy-fallback regression assertions; no workspace consumer |
 
 Final sweep has **zero hits** in scripts/, .github/ and CSS. No active Devices consumer remains; only the explicitly retained APIs, owner type and fallback coverage above.
+
+### Cold-review repair final gates (supersede prior gate totals)
+
+Final product/test commit: `e8e10acf41b656b5a33056cb5f2f5b9ead40dc70`. Docs/audit commit: `f5f3bbe` (same product/test source). Fresh `npm run check` on this final source passed typecheck, lint, **123 files / 1,283 unit tests**, production build and PWA verification (89 precache URLs). `npm run format:check` passed. Evidence: `/tmp/n3-review-gates/check.log`, `/tmp/n3-review-gates/format.log`. Full browser gates began after the fresh build and both repair commits; this final report-only closeout does not change the tested source.
+
+| Gate | Passed | Failed | Flaky | Existing skips | Exit |
+| --- | --- | --- | --- | --- | --- |
+| Full production Chromium | 279 | 0 | 0 | 6 | 0 |
+| Functional firefox | 90 | 0 | 0 | 1 | 0 |
+| Functional webkit | 91 | 0 | 0 | 0 | 0 |
+| Functional Mobile Chrome | 84 | 0 | 0 | 7 | 0 |
+| Functional Mobile Safari | 84 | 0 | 0 | 7 | 0 |
+| CI=1 visual | 12 | 0 | 0 | 0 | 0 |
+
+Commands and exact environment/argv: `/tmp/n3-review-gates/results.json`. Browser output: `chromium.log/json`, `functional.log/json`, `visual.log/json` in the same directory; per-project counts: `totals.json`. The 22 functional spec paths were extracted verbatim from `.github/workflows/quality.yml` and recorded in `functional-specs.json`. Production Chromium and functional runs use `PLAYWRIGHT_PRODUCTION=1`, `--workers=1`, and list/JSON reporters; the functional command names all four required projects. Visual uses `CI=1` and the existing visual config (`updateSnapshots: none`, retries 0). **Zero retry attempts** occurred across all three JSON reports; every test result is its initial attempt. No snapshot was updated.
+
+Final boundaries: source/test/docs changes are limited to the assigned files. No push, STATUS/workflow/snapshot/verification edit, other-model CLI, hardware operation or new delegate occurred. The five test-regenerated tracked output/playwright images were restored to their original HEAD bytes; the pre-existing untracked `output/playwright/opxy-light-20260930/` directory remains. routeLease.ts, browserSession.ts and their tests are unchanged. All requested findings are fixed; owner-list retained items are recorded above. Lead owns cold SPEC/STANDARDS re-review of these commits, assertion-change approval and integration. This implementation delivery does not claim final N3/harness acceptance.
+
+Repair commits: `e8e10acf41b656b5a33056cb5f2f5b9ead40dc70` (route/test fixes), `f5f3bbe` (expanded audit, resume annotations and historical-plan restoration). Gate closeout is a separate report-only commit.
