@@ -1,3 +1,5 @@
+import JSZip from 'jszip';
+import { duplicateZone } from '../fixtures/n5aLegacyDuplicates';
 import { describe, expect, it } from 'vitest';
 import { buildDeviceExportPreflight } from '../../utils/deviceExportPreflight';
 import { generateMultisamplePatch } from '../../utils/patchGeneration';
@@ -62,4 +64,24 @@ describe('multisample invariant on every device export entry', () => {
       );
     }
   });
+});
+
+it.each([72, 60])('exports contiguous 0..127 ranges with audio-less root %s', async (missing) => {
+  const state = legacyDuplicateState();
+  state.multisampleFiles = [72, 60, 48].map((root) => ({
+    ...duplicateZone(`zone-${root}.wav`, root),
+    ...(root === missing ? { audioBuffer: null, isLoaded: false } : {}),
+  }));
+  const zip = await JSZip.loadAsync(await generateMultisamplePatch(state, 'Ranges'));
+  const patch = JSON.parse(await zip.file('patch.json')!.async('string'));
+  expect(
+    patch.regions.map((region: { lokey: number; hikey: number }) => [region.lokey, region.hikey]),
+  ).toEqual([
+    [0, 48],
+    [49, 127],
+  ]);
+  expect(
+    patch.regions.map((region: { 'pitch.keycenter': number }) => region['pitch.keycenter']),
+  ).toEqual(missing === 72 ? [48, 60] : [48, 72]);
+  expect(buildDeviceExportPreflight(state, 'multisample').includedCount).toBe(2);
 });

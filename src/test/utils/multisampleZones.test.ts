@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { validateMultisampleZones, nearestFreeRoot } from '../../utils/multisampleZones';
+import {
+  validateMultisampleZones,
+  nearestFreeRoot,
+  multisampleAuditionRanges,
+} from '../../utils/multisampleZones';
 
 const zone = (rootNote: number, name = `zone-${rootNote}`, included = true) => ({
   rootNote,
@@ -84,4 +88,21 @@ describe('multisample root-note invariant', () => {
     ).toBeNull();
     expect(nearestFreeRoot([zone(60, 'excluded', false)], 60)).toBe(60);
   });
+});
+
+it('maps descending source indices and keeps one duplicate representative for audition only', () => {
+  const zones = [72, 60, 60, 48].map((root, index) => ({
+    ...zone(root),
+    file: new File(['audio'], `${index}.wav`),
+    audioBuffer: {} as AudioBuffer,
+  }));
+  expect(validateMultisampleZones(zones).ranges).toEqual([]);
+  expect(multisampleAuditionRanges(zones)).toEqual([
+    { index: 3, rootNote: 48, lokey: 0, hikey: 48 },
+    { index: 1, rootNote: 60, lokey: 49, hikey: 60 },
+    { index: 0, rootNote: 72, lokey: 61, hikey: 127 },
+  ]);
+  expect(
+    validateMultisampleZones([zone(72), zone(60), zone(48)]).ranges.map((range) => range.index),
+  ).toEqual([2, 1, 0]);
 });
