@@ -156,7 +156,10 @@ export async function decodeSampleData(data: SampleData) {
     audioBuffer,
     data.sourceLastModified,
   );
-  const isFloat = await restoreFloatSource({ ...data.metadata, originalBitDepth: data.metadata.bitDepth }, file);
+  const isFloat = await restoreFloatSource(
+    { ...data.metadata, originalBitDepth: data.metadata.bitDepth },
+    file,
+  );
   return { file, audioBuffer, metadata: { ...data.metadata, isFloat, fileSize: data.size } };
 }
 

@@ -279,9 +279,8 @@ function writeAudioData12(uint8: Uint8Array, audioBuffer: AudioBuffer, offset: n
  * Write 24-bit audio data to Uint8Array
  */
 function writeAudioData24(uint8: Uint8Array, audioBuffer: AudioBuffer, offset: number): void {
-  const channels = Array.from(
-    { length: audioBuffer.numberOfChannels },
-    (_, ch) => audioBuffer.getChannelData(ch),
+  const channels = Array.from({ length: audioBuffer.numberOfChannels }, (_, ch) =>
+    audioBuffer.getChannelData(ch),
   );
   let byteIndex = offset;
   for (let i = 0; i < audioBuffer.length; i++) {

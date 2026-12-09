@@ -695,12 +695,17 @@ export function LibraryPage() {
       const archive = await buildLibraryBatchArchive(snapshot, {
         signal: controller.signal,
         // Commit warnings synchronously, then let the browser paint before archive work.
-        onPreflight: () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
-        onWarnings: (name, warnings) => flushSync(() =>
-          setExportWarnings((current) => [
-            ...current,
-            ...warnings.map((warning) => `${name}: ${warning}`),
-          ])),
+        onPreflight: () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+        onWarnings: (name, warnings) =>
+          flushSync(() =>
+            setExportWarnings((current) => [
+              ...current,
+              ...warnings.map((warning) => `${name}: ${warning}`),
+            ]),
+          ),
         onProgress: ({ completed, total, name }) =>
           setExportStatus(`Exporting ${completed} of ${total}: ${name}`),
       });

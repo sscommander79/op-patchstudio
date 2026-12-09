@@ -147,8 +147,12 @@ export function parseWavHeader(dataView: DataView): WavHeader {
 
   // Parse fmt chunk
   let audioFormat = dataView.getUint16(fmtOffset, true);
-  if (audioFormat === 65534 && fmtSize >= 40 && fmtOffset + 40 <= dataView.byteLength &&
-      dataView.getUint16(fmtOffset + 16, true) >= 22) {
+  if (
+    audioFormat === 65534 &&
+    fmtSize >= 40 &&
+    fmtOffset + 40 <= dataView.byteLength &&
+    dataView.getUint16(fmtOffset + 16, true) >= 22
+  ) {
     const guidTail = [0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113];
     if (guidTail.every((byte, i) => dataView.getUint8(fmtOffset + 28 + i) === byte)) {
       const subformat = dataView.getUint32(fmtOffset + 24, true);

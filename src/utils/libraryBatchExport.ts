@@ -74,7 +74,10 @@ export async function renderSavedPreset(
   return renderPreparedPreset(preset, prepared);
 }
 
-async function renderPreparedPreset(preset: LibraryPreset, {state, instrument, preflight}: Awaited<ReturnType<typeof prepareSavedPreset>>): Promise<Blob> {
+async function renderPreparedPreset(
+  preset: LibraryPreset,
+  { state, instrument, preflight }: Awaited<ReturnType<typeof prepareSavedPreset>>,
+): Promise<Blob> {
   if (preflight.errors.length) throw new Error(`${preset.name}: ${preflight.errors.join(' ')}`);
   if (instrument === 'drum') {
     const exportState = {
@@ -123,7 +126,8 @@ export async function buildLibraryBatchArchive(
       const item = await prepareSavedPreset(preset);
       prepared.push(item);
       options.onWarnings?.(preset.name, item.preflight.warnings);
-      if (item.preflight.errors.length) throw new Error(`${preset.name}: ${item.preflight.errors.join(' ')}`);
+      if (item.preflight.errors.length)
+        throw new Error(`${preset.name}: ${item.preflight.errors.join(' ')}`);
     }
   }
   await options.onPreflight?.();

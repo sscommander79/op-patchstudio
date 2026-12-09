@@ -444,7 +444,7 @@ test('float32 Original export produces PCM24 and keeps its preflight warning on 
   buffer.writeUInt16LE(32, 34);
   buffer.write('data', 36);
   buffer.writeUInt32LE(frames * 4, 40);
-  const source = [1, -1, 1.5, 2 ** -24, 2 ** -24 + 2 ** -46];
+  const source = [1, -1, 1.5, 2 ** -24 + 2 ** -47, 2 ** -24 + 2 ** -46];
   source.forEach((value, i) => buffer.writeFloatLE(value, 44 + i * 4));
   await loadPad(page, 'KD1 drum key A', { name: 'float.wav', mimeType: 'audio/wav', buffer });
   const settings = await openAdvanced(page, /Audio output and processing/);

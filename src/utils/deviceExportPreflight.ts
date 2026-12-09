@@ -142,9 +142,15 @@ export function buildDeviceExportPreflight(
         `${sample.name || sample.file.name}: float audio will be converted to ${format.depth}-bit PCM. Source samples before export processing: ${sanitised} sanitised, ${clipped} clipped.`,
       );
     }
-    if (!isFloatSource(sample) && sample.originalBitDepth === 32 &&
-        !settings.bitDepth && settings.audioFormat === 'wav') {
-      warnings.push(`${sample.name || sample.file.name}: 32-bit integer audio is reduced to 24-bit`);
+    if (
+      !isFloatSource(sample) &&
+      sample.originalBitDepth === 32 &&
+      !settings.bitDepth &&
+      settings.audioFormat === 'wav'
+    ) {
+      warnings.push(
+        `${sample.name || sample.file.name}: 32-bit integer audio is reduced to 24-bit`,
+      );
     }
     const ranges = normalizeSecondRanges(
       sample.audioBuffer.length,
@@ -210,7 +216,18 @@ export function buildDeviceExportPreflight(
       rateLabel(targetRate),
       rateLabel,
     )} · ${
-      describeValues(formats.map((format) => format.depth), '16-bit fallback', (depth) => `${depth}-bit`)
+      targetDepth ||
+      included.some(
+        (sample) =>
+          isFloatSource(sample) ||
+          (settings.audioFormat === 'wav' && (sample.originalBitDepth ?? 0) > 24),
+      )
+        ? describeValues(
+            formats.map((format) => format.depth),
+            '16-bit fallback',
+            (depth) => `${depth}-bit`,
+          )
+        : 'source depth where known; 16-bit fallback'
     } · ${describeValues(
       formats.map((format) => format.channels),
       channelLabel(targetChannels),

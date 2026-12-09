@@ -17,8 +17,11 @@ export async function restoreFloatSource(
 ): Promise<boolean> {
   if (source.originalBitDepth === 32 && bytes?.size) {
     const raw = await bytes.arrayBuffer();
-    if (raw.byteLength >= 12 && new DataView(raw).getUint32(0, false) === 0x52494646 &&
-        new DataView(raw).getUint32(8, false) === 0x57415645) {
+    if (
+      raw.byteLength >= 12 &&
+      new DataView(raw).getUint32(0, false) === 0x52494646 &&
+      new DataView(raw).getUint32(8, false) === 0x57415645
+    ) {
       return isFloatSource(parseWavHeader(new DataView(raw)));
     }
   }

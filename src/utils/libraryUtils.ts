@@ -317,8 +317,14 @@ export async function restoreLibrarySamples(
               loopEnd: framesToSeconds(bounds.loop.end, audioBuffer.sampleRate),
             }
           : {}),
-        isFloat: await restoreFloatSource({ isFloat: sample.isFloat, format: sample.metadata?.format,
-          originalBitDepth: sample.originalBitDepth ?? sample.metadata?.bitDepth }, file),
+        isFloat: await restoreFloatSource(
+          {
+            isFloat: sample.isFloat,
+            format: sample.metadata?.format,
+            originalBitDepth: sample.originalBitDepth ?? sample.metadata?.bitDepth,
+          },
+          file,
+        ),
         originalBitDepth: sample.originalBitDepth ?? sample.metadata?.bitDepth,
         originalSampleRate: sample.originalSampleRate ?? sample.metadata?.sampleRate,
         originalChannels: sample.originalChannels ?? sample.metadata?.channels,

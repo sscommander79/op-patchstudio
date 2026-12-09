@@ -25,7 +25,11 @@ export function convertedFrameCount(
 }
 
 /** Shared depth policy for preflight and encoders, including direct WAV32 callers. */
-export function exportBitDepth(source: SourceEncoding & { originalBitDepth?: number }, targetBitDepth?: number, audioFormat = 'wav'): number {
+export function exportBitDepth(
+  source: SourceEncoding & { originalBitDepth?: number },
+  targetBitDepth?: number,
+  audioFormat = 'wav',
+): number {
   const depth = targetBitDepth || (isFloatSource(source) ? 24 : source.originalBitDepth) || 16;
   return audioFormat === 'wav' ? Math.min(depth, 24) : depth;
 }

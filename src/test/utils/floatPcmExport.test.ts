@@ -9,8 +9,8 @@ import { generateDrumPatch, generateMultisamplePatch } from '../../utils/patchGe
 import { buildDeviceExportPreflight } from '../../utils/deviceExportPreflight';
 
 // Explicit float32 values below/above the positive half-LSB midpoint.
-const below = 2 ** -24;
-const above = below + 2 ** -46;
+const below = 2 ** -24 + 2 ** -47;
+const above = 2 ** -24 + 2 ** -46;
 const channels = [
   [1, -1, 1.5, -1.5, NaN, Infinity, -Infinity, below, above],
   [0, 0.5, -0.5, 0.25, -0.25, 0, 0, above, below],
@@ -79,6 +79,7 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('float PCM conversion contract', () => {
   it.each([
+    [below, 0, 0, 0],
     [1, 8388607, 0, 0],
     [-1, -8388608, 0, 0],
     [1.5, 8388607, 0, 1],
@@ -114,25 +115,29 @@ describe('float PCM conversion contract', () => {
     ).toMatchObject({ format: 'IEEE Float', isFloat: true, bitDepth: 32 });
   });
 
-  it.each([[3, 'IEEE Float', true], [1, 'PCM', false]] as const)(
-    'resolves extensible subformat %s', async (tag, format, isFloat) => {
-      await imported();
-      const basic = new Uint8Array(floatWav());
-      const bytes = new ArrayBuffer(basic.length + 24);
-      const raw = new Uint8Array(bytes);
-      raw.set(basic.subarray(0, 36));
-      raw.set(basic.subarray(36), 60);
-      const view = new DataView(bytes);
-      view.setUint32(4, bytes.byteLength - 8, true);
-      view.setUint32(16, 40, true);
-      view.setUint16(20, 65534, true);
-      view.setUint16(36, 22, true);
-      view.setUint16(38, 32, true);
-      raw.set([tag, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113], 44);
-      expect(await readWavMetadataFromArrayBuffer(bytes, 'ext.wav', bytes.byteLength))
-        .toMatchObject({ format, isFloat, bitDepth: 32 });
-    },
-  );
+  it.each([
+    [3, 'IEEE Float', true],
+    [1, 'PCM', false],
+  ] as const)('resolves extensible subformat %s', async (tag, format, isFloat) => {
+    await imported();
+    const basic = new Uint8Array(floatWav());
+    const bytes = new ArrayBuffer(basic.length + 24);
+    const raw = new Uint8Array(bytes);
+    raw.set(basic.subarray(0, 36));
+    raw.set(basic.subarray(36), 60);
+    const view = new DataView(bytes);
+    view.setUint32(4, bytes.byteLength - 8, true);
+    view.setUint32(16, 40, true);
+    view.setUint16(20, 65534, true);
+    view.setUint16(36, 22, true);
+    view.setUint16(38, 32, true);
+    raw.set([tag, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113], 44);
+    expect(await readWavMetadataFromArrayBuffer(bytes, 'ext.wav', bytes.byteLength)).toMatchObject({
+      format,
+      isFloat,
+      bitDepth: 32,
+    });
+  });
 
   it.each(['drum', 'multisample'] as const)(
     'exports Original float sources as PCM24 for %s and warns on every preflight',
