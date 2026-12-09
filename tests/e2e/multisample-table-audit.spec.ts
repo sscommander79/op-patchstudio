@@ -225,24 +225,58 @@ test('legacy duplicate session loads flagged and blocks export until a zone is e
   await expect(page.getByText('Checking saved work…', { exact: true })).toHaveCount(0);
   await page.evaluate(async (fixture) => {
     await new Promise<void>((resolve, reject) => {
+      const seedError = (operation: string, event: Event, error: DOMException | null) =>
+        new Error(
+          `Legacy session seed ${operation}: event=${event.type}, error=${error?.name ?? 'none'}${error?.message ? ` (${error.message})` : ''}`,
+        );
       const request = indexedDB.open('op-patchstudio-db');
-      request.onerror = () => reject(request.error);
+      let openFailed = false;
+      request.onerror = (event) => {
+        openFailed = true;
+        reject(seedError('open', event, request.error));
+      };
+      request.onblocked = (event) => {
+        openFailed = true;
+        reject(seedError('open blocked', event, null));
+      };
+      request.onupgradeneeded = (event) => {
+        openFailed = true;
+        request.transaction?.abort();
+        reject(seedError('unexpected database upgrade', event, null));
+      };
       request.onsuccess = () => {
         const db = request.result;
-        const tx = db.transaction(['sessions', 'samples'], 'readwrite');
-        for (const sample of fixture.samples)
-          tx.objectStore('samples').put({
-            ...sample,
-            data: new Blob([Uint8Array.from(atob(sample.data), (char) => char.charCodeAt(0))], {
-              type: sample.blobType,
-            }),
-          });
-        tx.objectStore('sessions').put(fixture.session);
-        tx.oncomplete = () => {
+        if (openFailed) {
           db.close();
-          resolve();
-        };
-        tx.onerror = () => reject(tx.error);
+          return;
+        }
+        try {
+          const tx = db.transaction(['sessions', 'samples'], 'readwrite');
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = tx.onabort = (event) => {
+            const failedRequest = event.target instanceof IDBRequest ? event.target : null;
+            const error = failedRequest?.error ?? tx.error;
+            db.close();
+            reject(seedError('write', event, error));
+          };
+          for (const sample of fixture.samples)
+            tx.objectStore('samples').put({
+              ...sample,
+              // Match indexedDB.ts's binary envelope; native Blob writes abort in WebKit.
+              data: {
+                __opPatchBinary: 1,
+                bytes: Uint8Array.from(atob(sample.data), (char) => char.charCodeAt(0)).buffer,
+                mime: sample.blobType,
+              },
+            });
+          tx.objectStore('sessions').put(fixture.session);
+        } catch (error) {
+          db.close();
+          reject(error instanceof Error ? error : new Error(String(error)));
+        }
       };
     });
   }, fixture);

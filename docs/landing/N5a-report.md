@@ -1,5 +1,36 @@
 # N5 (a) — multisample root-note invariant
 
+## WebKit legacy seed
+
+Narrow repair from `129c287` on `harness/studio-landing`. **Root cause: the e2e seed bypassed the app's binary serialization and wrote native Blobs.** The required local WebKit reproduction produced **8 passed / 1 failed**, with the same `page.evaluate: null` at line 226. A temporary per-request diagnostic then identified the first sample put: event **`error`**, **`UnknownError: Error preparing Blob/File data to be stored in object store`**, request state **`done`**, database version **2**. The database had opened successfully; the sample request failed while `tx.error` was still null, so the old transaction error handler rejected with null. This was not a blocked-open/versionchange failure.
+
+`src/utils/indexedDB.ts` already avoids this WebKit failure by storing Blob bytes as `{ __opPatchBinary: 1, bytes: ArrayBuffer, mime }` and restoring the Blob on reads. The seed now uses that same envelope. The legacy session, metadata, PCM bytes and all assertions remain unchanged; no app fix was needed. Open/error/blocked/unexpected-upgrade and transaction error/abort handlers reject real contextual `Error`s with the event type and available error name, and close acquired connections. Transaction errors use the failed request's error before falling back to `tx.error`. Temporary diagnostics were removed.
+
+**Red → green:** the unchanged legacy journey fails on the original native-Blob seed, then passes **1/1** on WebKit with the binary envelope. The required matrix also passes it on WebKit, Mobile Safari, Chromium and Firefox, retaining exact `[0.75, 0.25]` audition evidence, conflict flags, blocked export and resolution by exclusion. A byte comparison proves all setup outside the seed and every downstream assertion are unchanged.
+
+| Gate | Result |
+|---|---|
+| `npm run check` | PASS: typecheck, lint, **135 files / 1,484 tests**, fresh production build and PWA verifier. |
+| `npm run format:check` | PASS. |
+| Required production four-project run, two named specs, `--workers=1` | **99 passed, 0 failed, 0 flaky, 1 existing skip**, 2.5 min, retries 0. Chromium **25/25**, Firefox **24 passed / 1 skipped**, WebKit **25/25**, Mobile Safari **25/25**. `uptime` immediately before invocation: **25.11 26.63 26.03**. |
+| `CI=1 npm run test:visual` | **12 passed, 0 failed**, 38.5 s; all **12 baseline hashes unchanged**. |
+
+The existing Firefox skip remains the synchronous audio-clock injection case; no skip, assertion, timeout or baseline was changed. Commands:
+
+```sh
+PLAYWRIGHT_PRODUCTION=1 npx playwright test tests/e2e/multisample-table-audit.spec.ts --project=webkit --workers=1
+# After diagnosis, the focused legacy case passed; then all required gates ran:
+npm run check
+npm run format:check
+uptime
+PLAYWRIGHT_PRODUCTION=1 npx playwright test tests/e2e/multisample-table-audit.spec.ts tests/e2e/file-entry-audit.spec.ts --project=webkit --project="Mobile Safari" --project=chromium --project=firefox --workers=1
+CI=1 npm run test:visual
+```
+
+Every Playwright invocation (original red, diagnostic red, focused green, matrix and visual) first backed up and SHA256-verified all **62** original `output/playwright/` files, then restored and hash-verified the full tree. Final independent verification matched the current tree to **all five** backups. Receipts, backup directories and browser log paths: `/tmp/n5a-webkit-output-verification.json`. Assertion/baseline proof: `/tmp/n5a-webkit-source-verification.json` and `/tmp/n5a-webkit-baselines.json`. Check/format logs: `/tmp/n5a-webkit-check.log`, `/tmp/n5a-webkit-format.log`. The diagnostic log in the receipts index preserves the exact request error quoted above.
+
+Only the e2e spec and this report changed. STATUS/GRAPH, `.github/`, snapshots and app code are untouched; the pre-existing untracked output folder is preserved. No push or other model CLI was used. Implementation and local gates are ready for lead review; cold review, integration and vault updates remain lead-owned.
+
 ## Drum unassigned regression
 
 Narrow repair starts at `ca25dc5` on `harness/studio-landing`. Correct pre-N5a comparison baseline: **`2c818ae`**. `94b89a8` already includes `cd90824`; comparing against it could not establish that the drum destination handler predated N5a. The earlier attribution below is corrected accordingly.
