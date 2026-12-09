@@ -11,6 +11,7 @@ Plan: `GRAPH.md`. Updated by the lead as nodes complete.
 | N3 | **done** | aa8e348..5d16e19, e98e4c4 (baselines); repairs e8e10ac..e6ad3a3, 019f9b2..b742b53 | SPEC r1 1B/3S, STD r1 0B/3S → r2 SPEC 0B/5S, STD 0B/2S → r3 (final) SPEC 0B/0S/5N, STD 0B/0S/4N (final manifest 2cd22509…), rung 1 claude-opus-5-5 | Quality CI green at 7cd2927 (run 48250481572); owner follow-ups below |
 | N3b | **void (nothing to port)** | 37d4fc4 (worker stop report only) | n/a: no product change | lead decision below |
 | N4 | **done** | ff37cf8..96086ec; repairs 4e55efd..462c0d8, 1a3e1be..b5d40bd | SPEC r1 0B/3S/1N, STD r1 0B/2S/6N → r2 SPEC 0B/0S/6N, STD 0B/1S/4N → r3 (final) SPEC 0B/0S/2N, STD 0B/1S/3N (final manifest f15e421e…), rung 1 claude-opus-5-5 | Quality CI green on b5d40bd (run 48263033522, attempt 2 after one authorised macos-visual rerun) |
+| N5bd | **in review (r3, final AI round)** | 13fce2e..6573190 (round-1 fixes 09d4464..a3eef2d; initial build from 88fb5e7) | SPEC r1 1B/2S/5N, STD r1 1B/4S/4N → r2 SPEC 0B/1S/6N, STD 0B/5S/10N → r3 pending (manifest a5237858…), rung 1 claude-opus-5-5 | N5 split: (b)+(d) now, then N5a, then N5c; CI on 6573190 green except macos-visual (capacity), see N5bd notes |
 | plan | **approved** | GRAPH v6 sha256 6b547867… | cycle 1: v1 r1 SPEC 1B/4S, STD 6B/1S; v2 r2 SPEC 2B/2S, STD 3B/4S → owner started cycle 2. Cycle 2: v3 r1 SPEC 1B/1S, STD 1B/4S; v4 r2 0B (2S+2S); v5 r3 0B (1S+3S); **v6 r4 SPEC 0/0/0, STD 0B/1S** (rung 1, codex gpt-6-astra) | final manifest 16f09b29… |
 
 ## Baseline chromium e2e at 428eefe (2026-12-07, local, PLAYWRIGHT_PRODUCTION=1, line reporter)
@@ -255,3 +256,14 @@ Nothing in the folder was read, so nothing was relocated. Evidence writers now g
   - The recovery transcript shows the clone command without the quotes that the space-containing path needed.
   - "recording job" should read "recording step of `quality-and-chromium`".
 - **Recurring CI capacity problem:** `macos-visual` failed to get a hosted macOS arm64 runner on three consecutive heads. If it keeps happening, consider a fallback, such as allowing a manual dispatch or a longer queue, before N9's final G-ci.
+
+## N5bd notes (2026-12-09)
+- **CI triage, c56b384 (run 48272530383) and a3eef2d (run 48277196099):** `macos-visual` was cancelled again: the runner was never acquired and the job ran 0 steps. Every other job was green. Neither was rerun, because a new head was coming.
+- **N5bd-3 attempt failed:** the Codex provider stream disconnected mid-run, with no commits. N5bd-4 re-ran the same brief, picked up the partial test edits and finished all 17 round-2 items (13fce2e..6573190).
+- **Worker browser gates incomplete, local host unusable:** the worker's local full Chromium run timed out once after the Mac went into clamshell sleep (pmset log), and again on a layout-predicate timeout while the page was stalled. The lead re-ran `exhaustive-surfaces` locally with sleep blocked and got 5 scattered 5 s timeouts across unrelated surfaces (donate heading, overview landmark, animation settle), with host load average around 116 on 10 cores from unrelated processes. Local browser timings are therefore not evidence either way.
+- **G-e2e evidence for N5bd is CI on 6573190 (run 48368393766):**
+  - `quality-and-chromium`: 126 suites / 1,368 unit tests; full Chromium 282 passed, 6 skipped, 0 failed (1 worker);
+  - all four `browser-regressions` jobs (firefox, webkit, Mobile Chrome, Mobile Safari) green;
+  - `macos-visual` cancelled before any step ("not acquired by Runner of type hosted even after multiple attempts", macOS arm64 capacity). Cause: infrastructure, not code.
+- **Rerun authorised (flake policy: one rerun with a written infrastructure note):** the cancelled `macos-visual` job of run 48368393766 on 6573190 is rerun once. If it again fails to get a runner, N5bd's visual gate stays "awaiting CI" and goes to the owner list with the capacity follow-up, and later nodes proceed.
+
