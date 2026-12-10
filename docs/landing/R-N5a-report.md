@@ -429,3 +429,181 @@ R-N5a remains unresolved. Further probing requires a new owner-authorized
 allowance. A follow-up should validate Playwright collection before pushing
 and retain a file-backed ordered log; the first native pass does not justify
 a speculative app repair.
+
+## Round 4–5: hardening
+
+**This is multisample settings hardening. The original Mobile Chrome slider/Undo
+CI root cause remains unproven; this change is not claimed as its repair.**
+Round 4 left a stopped, uncommitted candidate after its verification limit was
+reached. The integration owner authorized round 5, reset that counter, and
+explicitly required keeping the remaining exact action-list assertion unchanged.
+Round 5 completes the candidate by suppressing same-value scalar writes.
+
+Round 4 began at `cf25224940bdc29dbfdf39fea4795d0cc1d198aa`; round 5 resumed at
+`1bc219d0cc204cecd774fc0febda1153d0f09ca0` on `harness/studio-landing` in the
+assigned `<home>/Developer/AI/OP Patch Studio/op-patchstudio-landing` worktree.
+Read `CLAUDE.md` and this report in full. The production implementation is
+`f8a80d8cae7119f9dad1e8d31a147f519bc3860e`
+(`fix(multisample): dispatch only changed settings outside state updaters`).
+
+### Useful finding and scope of the evidence
+
+On the old implementation, **one keyboard step emitted two full 13-field
+`BATCH_EDIT`s under StrictMode**, and React warned that `AppContextProvider`
+was being updated while rendering `MultisamplePresetSettings`. The scalar
+handler dispatched inside a functional local-state updater. The constructed
+queued-context test also showed a width write of 37 being overwritten to 0
+when the subsequent scalar handler wrote all fields from its stale mirror.
+These are deterministic hardening findings, not a captured failing native CI
+ordering. The original trace still cannot distinguish an undelivered Undo click
+from a subsequent settings edit or an extra history entry.
+
+The round-4 candidate removed that mirror and dispatched individual fields.
+It preserved width 37, but Carbon Slider echoed `SET_MULTISAMPLE_WIDTH: 37`
+while synchronizing the controlled value. The remaining exact action-list test
+therefore failed before its Undo assertions. Round 5 uses one shared helper to
+return early when an outgoing scalar payload equals that field's current context
+value. Numeric reducers store these payloads directly; tuning root retains its
+existing `parseInt` conversion before the comparison. No new rounding or
+conversion was introduced. Gesture begin/end bookkeeping remains unguarded;
+reset and the envelope-preset batch retain their existing batching.
+
+### Changed files and preserved assertions
+
+- `src/components/multisample/MultisamplePresetSettings.tsx:95` reads settings
+  directly from context; the local mirror, passive synchronization and
+  dispatching functional updater are removed. The shared same-value guard is at
+  `:98`. All eleven scalar controls use it, at `:362`, `:403`, `:440`, `:564`,
+  `:605`, `:655`, `:695`, `:745`, `:785`, `:834` and `:875`, dispatching only
+  their own field. The six sliders retain their existing release/keyup/blur
+  gesture bindings. Import still calls the existing provider at `:135`.
+  Reset at `:138` and its explicit 13-action defaults batch at `:144` remain
+  atomic. Envelope handlers at `:166`, `:170` and `:174` dispatch outside
+  updaters; the preset retains its two-action batch.
+- `src/test/components/MultisamplePresetSettingsHardening.test.tsx:1` adds real
+  provider/reducer and Carbon control coverage under StrictMode. Its wrapper
+  records actions and forwards every action to the actual provider. The six
+  isolated keyboard cases start at `:93`, scalar isolation at `:102`, queued
+  context/exact actions/Undo at `:111`, multi-step gesture history at `:128`, and
+  atomic reset/Undo/Redo at `:146`. Round 5 changes no test text.
+- `docs/landing/R-N5a-report.md:433` replaces the incomplete round-4 section
+  with this final rounds-four-and-five record. No raw logs are added.
+
+**Test-file correction, without amend:**
+`b38dd4f90d37c39fc599b8eb2795d35b8e722ada`
+(`test: require isolated multisample settings writes (red)`) mistakenly placed
+the new tests in the existing `MultisamplePresetSettings.test.tsx` file.
+`1bc219d0cc204cecd774fc0febda1153d0f09ca0`
+(`test: preserve existing multisample assertions alongside hardening cases (red)`)
+restores the original file byte-for-byte from `cf25224` and puts the new cases
+in the separate Hardening file. The net test diff from `cf25224` only adds that
+new file. No pre-existing assertion was changed, and no assertion in the
+corrected red tests was weakened, deleted or retry-wrapped.
+
+### Red → green evidence
+
+The preserved-assertion red command on the old implementation was:
+
+```sh
+npx vitest run src/test/components/MultisamplePresetSettingsHardening.test.tsx src/test/components/MultisamplePresetSettings.test.tsx
+```
+
+It exited 1 with **9 failed / 5 passed**, 2.10 seconds. All four original tests
+passed; nine of the ten new cases were red. The earlier misplaced run was
+9 failed / 1 passed and did not include the displaced original tests; it is
+not the preserved-assertion evidence.
+
+| Hardening contract | Old implementation | Final implementation |
+| --- | --- | --- |
+| Six one-step keyboard cases dispatch one field once | Six failures; each step emitted two full 13-field batches | All six pass, exactly one changed-field action each |
+| Scalar edit writes no unrelated fields | Failed; other twelve fields written twice | Pass; only the volume action is emitted |
+| Context change queued before scalar handler/passive sync survives | Failed; width 0 instead of 37 | Pass; width 37, exactly two expected actions; Undo restores linear portamento and retains width 37 |
+| Multi-step gesture is one history entry | Passed before | Pass; two gestures undo to 2 then 0, Redo restores 2 |
+| Explicit reset is one undoable batch | Failed; five full batches | Pass; one 13-action batch, Undo and Redo restore expected settings |
+
+The final round-5 targeted command was:
+
+```sh
+npx vitest run src/test/components/MultisamplePresetSettingsHardening.test.tsx src/test/components/MultisamplePresetSettings.test.tsx src/test/context/projectHistory.test.tsx src/test/components/ProjectCarbonSliderHistory.test.tsx
+```
+
+It exited 0: **4 files / 24 tests passed**, 1.86 seconds. All ten hardening cases,
+the four original component cases and ten context/Carbon history cases passed.
+This includes the formerly unreached queued-context test's Undo assertions.
+The tests are unchanged from the corrected red commit.
+
+### Verification results
+
+Historical round-4 failures remain recorded here rather than erased by the
+successful continuation. Logs remain ephemeral under `/tmp/r-n5a-round4-*` and
+`/tmp/r-n5a-round5-*`; none is committed in this round. Round 5 had zero
+verification command failures. No retries, assertion changes, timeout changes,
+workflow changes or visual-baseline updates were used.
+
+| Round / command or check | Actual result |
+| --- | --- |
+| Round 4 initial `npm run pre-commit`, before new tests | PASS: typecheck, lint, 155 files / 1,591 tests, build and PWA verification |
+| Round 4 new-test typecheck and targeted ESLint | Both PASS |
+| Round 4 final intentional red command above | Expected FAIL: 9 failed / 5 passed, including all four original tests passing |
+| Round 4 first four-file targeted post-change run | FAIL: 10 failed / 14 passed, one unhandled error; an edit-script abort left missing `updateSetting` references |
+| Round 4 typecheck of that incomplete edit | FAIL: 11 missing `updateSetting` references; callbacks then completed |
+| Round 4 second four-file targeted post-change run | FAIL: 1 failed / 23 passed, 2.79 s; Carbon's same-value width echo violated the exact action list; verification stop reached |
+| Round 4 already-started candidate pre-commit | FAIL: typecheck/lint passed; 155 files passed / 1 failed, 1,600 tests passed / 1 failed, 17.82 s; build/PWA not reached |
+| Round 4 browser matrix / fix or report commit / push | Not run after stop; production candidate and section left uncommitted; no Quality run |
+| Round 5 four-file targeted command above | PASS: 4 files / 24 tests, 1.86 s, exit 0 |
+| Round 5 `npm run pre-commit` | PASS: typecheck, lint, 156 files / 1,601 tests (17.41 s), production build and PWA verification; exit 0. Sass deprecation and chunk-size warnings remain |
+| Round 5 settings audit, Mobile Chrome, repeat 30 | PASS: 180 tests, 1.5 min, exit 0; 30 multisample keyboard/Undo repetitions |
+| Round 5 settings audit, chromium, repeat 10 | PASS: 60 tests, 32.1 s, exit 0 |
+| Round 5 settings audit, firefox, repeat 10 | PASS: 60 tests, 1.1 min, exit 0 |
+| Round 5 five audit specs once each on chromium, firefox and webkit | PASS: 96 tests, 32 per browser, 50.0 s, exit 0; no failures or skips |
+| Round 5 multisample import/export and archive round trips on chromium | PASS: 3 selected `export-workflow.spec.ts` cases, 8.2 s, exit 0 |
+
+All five browser commands exited 0: **399 passed, zero failures, zero skips**.
+
+Per-browser counts for the once-each audit matrix:
+
+| Spec | chromium | firefox | webkit |
+| --- | --- | --- | --- |
+| `settings-control-audit` | 6 passed | 6 passed | 6 passed |
+| `audio-settings-audit` | 2 passed | 2 passed | 2 passed |
+| `envelope-control-audit` | 2 passed | 2 passed | 2 passed |
+| `instrument-utility-audit` | 3 passed | 3 passed | 3 passed |
+| `file-entry-audit` | 19 passed | 19 passed | 19 passed |
+
+Round-5 browser runs use the unmodified local development-server configuration,
+5 workers and zero retries (`CI` and `PLAYWRIGHT_PRODUCTION` unset). They do not
+claim production Linux CI coverage.
+
+Browser commands:
+
+```sh
+npx playwright test tests/e2e/settings-control-audit.spec.ts --project="Mobile Chrome" --repeat-each=30
+npx playwright test tests/e2e/settings-control-audit.spec.ts --project=chromium --repeat-each=10
+npx playwright test tests/e2e/settings-control-audit.spec.ts --project=firefox --repeat-each=10
+npx playwright test tests/e2e/settings-control-audit.spec.ts tests/e2e/audio-settings-audit.spec.ts tests/e2e/envelope-control-audit.spec.ts tests/e2e/instrument-utility-audit.spec.ts tests/e2e/file-entry-audit.spec.ts --project=chromium --project=firefox --project=webkit
+npx playwright test tests/e2e/export-workflow.spec.ts --project=chromium -g "imported multisample settings survive|library reload restores saved multisample settings|portable project restores sparse audio"
+```
+
+The selected export cases cover imported multisample settings surviving real
+audio upload/export, library reload restoring multisample settings while keeping
+the drum kit, and portable-project sparse-audio restoration with import Undo/Redo.
+
+### Residual risk and integration handoff
+
+The original rare Linux Mobile Chrome failure remains unresolved as a causal
+claim. Deterministic StrictMode action/history tests and local macOS browser
+passes cannot prove Linux native event delivery or exclude every React/Carbon
+ordering. The guard compares against the current render's context snapshot;
+it suppresses controlled-value echoes but does not serialize all hypothetical
+same-batch interactions. The existing history layer still determines semantic
+no-ops and grouping. No provider, history, import/export implementation or other
+production component was modified. Quality acceptance is pending the subsequent
+push; its run ID is reported in the implementation handoff without claiming CI
+success.
+
+No `.github/**`, `docs/landing/STATUS.md`, `docs/landing/GRAPH.md`, retry policy,
+timeout or visual baseline changed. The pre-existing untracked
+`output/playwright/opxy-light-20260930/` remains untouched. No amend, force push,
+probe branch, upstream operation, subagent or other model CLI was used.
+Cold cross-family review, vault navigation updates and final integration
+acceptance remain with the integration owner under this implementation brief.
