@@ -198,6 +198,11 @@ export function nativeRateFailure(error: unknown): NativeRateDecodeError | undef
 const resampledBuffers = new WeakSet<AudioBuffer>();
 export const wasResampledImport = (audio: AudioBuffer) => resampledBuffers.has(audio);
 
+function assertDecodedAudioBudget(frames: number, channels: number) {
+  if (frames * channels * 4 + 24 > 128 * 1024 * 1024)
+    throw new Error('128 MiB decoded-audio project limit reached');
+}
+
 export async function decodeAudioAtSourceRate(
   bytes: ArrayBuffer,
   header: NativeAudioHeader,
@@ -255,18 +260,15 @@ export async function decodeAudioAtSourceRate(
   } catch (cause) {
     if (!nativeRateFailure(cause) || !allowResampled) throw cause;
     const context = await audioContextManager.getAudioContext();
-    if (
-      !header.estimatedFrames &&
-      Math.ceil((header.frames * context.sampleRate) / header.sampleRate) * header.channels * 4 +
-        24 >
-        128 * 1024 * 1024
-    )
-      throw new Error('128 MiB decoded-audio project limit reached');
+    if (!header.estimatedFrames)
+      assertDecodedAudioBudget(
+        Math.ceil((header.frames * context.sampleRate) / header.sampleRate),
+        header.channels,
+      );
     const audio = await context.decodeAudioData(bytes.slice(0));
     if (!sampleRatesEqual(audio.sampleRate, context.sampleRate) || audio.length < 1)
       throw new Error('Resampled decoder returned an invalid buffer', { cause });
-    if (audio.length * audio.numberOfChannels * 4 + 24 > 128 * 1024 * 1024)
-      throw new Error('128 MiB decoded-audio project limit reached');
+    assertDecodedAudioBudget(audio.length, audio.numberOfChannels);
     resampledBuffers.add(audio);
     return audio;
   }
