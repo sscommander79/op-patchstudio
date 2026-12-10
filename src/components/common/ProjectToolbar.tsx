@@ -217,24 +217,10 @@ export function ProjectToolbar({
         <div
           className="studio-save-state"
           role="status"
-          title={state.sessionSaveError ?? undefined}
+          title={state.sessionSaveError ?? saveStatus}
         >
-          {saveStatus}
+          <span>{saveStatus}</span>
         </div>
-        {state.sessionSaveStatus === 'error' && state.sessionSaveError && (
-          <div className="studio-save-error" role="alert">
-            {state.sessionSaveError}
-          </div>
-        )}
-        {state.sessionSaveStatus === 'error' && !revisionConflict && (
-          <button
-            type="button"
-            className="studio-button-secondary"
-            onClick={() => void onRetrySave?.()}
-          >
-            Retry save
-          </button>
-        )}
         <div className="studio-toolbar-actions">
           {showFileActions && (
             <>
@@ -340,6 +326,24 @@ export function ProjectToolbar({
             Download OP-XY preset
           </button>
         </div>
+        {state.sessionSaveStatus === 'error' && (
+          <div className="studio-save-feedback">
+            {state.sessionSaveError && (
+              <div className="studio-save-error" role="alert">
+                {state.sessionSaveError}
+              </div>
+            )}
+            {!revisionConflict && (
+              <button
+                type="button"
+                className="studio-button-secondary"
+                onClick={() => void onRetrySave?.()}
+              >
+                Retry save
+              </button>
+            )}
+          </div>
+        )}
       </div>
       {historyLimited && (
         <div role="status">Earlier undo steps were discarded to keep memory use bounded.</div>

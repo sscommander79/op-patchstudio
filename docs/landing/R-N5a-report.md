@@ -931,7 +931,8 @@ A Playwright-only Vite response seam exposes the existing reducer dispatch; no
 production hook or application source modification is needed for the red run.
 The seam fails explicitly if its unique source marker changes. These tests are
 explicitly skipped for `PLAYWRIGHT_PRODUCTION=1`, where Vite source modules do
-not exist; the unchanged functional audits cover production behavior separately.
+not exist; Quality also runs the existing functional audits against production
+builds (CI acceptance remains pending).
 Real startup completes and a real name edit is saved before forcing save metadata.
 The test measures all four top-level actions (Undo, Redo, Project, Download) and
 all five open Project-menu buttons at every rendered save-status text, including
@@ -955,4 +956,181 @@ actions. The 393 px native Mobile Chrome width exposes the exact ordinary
 save-transition wrap boundary. This is measured reflow, not a history failure.
 The error/retry nodes add a second, separately measured source of action movement.
 
-Repair and final verification are pending at this test-first checkpoint.
+This was the test-first checkpoint; repair and final verification follow.
+
+### Repair and first green evidence
+
+`src/styles/studio.css:49` gives name, status and actions explicit grid tracks.
+At phone widths (`:271`) name/status/actions each occupy their own row, so
+shorter status text cannot share a line with the name and pull the actions up.
+At intermediate widths or enlarged text the container query at `:879` gives
+actions a dedicated full-width row, while preserving the compact desktop row.
+The query scales in rem units so enlarged text can reflow without clipping.
+`src/components/common/ProjectToolbar.tsx:329` moves error/retry feedback to a
+separate full-width grid row **after** the actions (`studio.css:50`); its
+appearance and height cannot displace the preceding controls.
+
+The existing `role="status"` remains at `ProjectToolbar.tsx:219`; full status
+text remains in the DOM for announcements, and the title now includes the full
+status (or error) at `:220`. A single-line span (`studio.css:54`) allows ellipsis
+if space is constrained without changing row height. Retry and conflict logic
+are retained. No history, slider, gesture or autosave implementation changed;
+status dispatches are neither suppressed nor delayed.
+
+First green run, identical test/assertions and commands as red: **12 passed**
+(9.64 s), **maximum delta 0 CSS px** for every measured x/y/width/height in all
+12 cases. At native Mobile Chrome width, Undo stays x=26, y=344.515625,
+width=170, height=38 for every save state. The error transitions also have
+zero movement. The red commit is `7a7ffff`; final-candidate checks follow below.
+
+### Verification method and protected evidence
+
+Final-candidate no-load `npm run pre-commit`: **PASS**, typecheck/lint,
+156 test files / 1,615 tests (18.17 s), production build and PWA verification.
+The red-commit prerequisite also passed the same gate (1,615 tests, 17.54 s).
+Only the existing Sass deprecation and chunk-size warnings were emitted.
+
+Final CSS layout/accessibility check: the new spec plus
+`large-text-controls.spec.ts` and `studio-design-contract.spec.ts` on Chromium
+and Mobile Chrome, 3 workers, zero retries: **61 passed / 7 existing profile
+skips / 0 failures** (29.25 s). This includes the compact desktop toolbar
+contract and the 150%/200% text-size controls, unchanged assertions.
+
+`npm run test:visual -- --update-snapshots=none`: **12 passed** (38.2 s) on
+macOS Chromium with the final CSS. The first candidate had also passed all 12
+(38.7 s), before the text-size breakpoint refinement. No baseline or screenshot
+assertion was updated; no changed-baseline stop condition occurred. The actual
+visual configuration uses 1440×1000 and 390×844; the new regression additionally
+covers the brief's 1280×720 and 390×640 and each browser project's native size.
+
+The toolbar/project-menu search selected every spec file containing
+`Instrument project controls` or `Project`, plus the five named audit files
+(envelope adds one file), 21 files total. An initial broad run was interrupted
+before its appearance spec could write its hardcoded captures into the protected
+folder: 87 tests had passed, none failed; it is not counted as a completed gate.
+The protected 51-file content inventory was unchanged before and after stopping.
+To complete the appearance coverage safely, a temporary test-only copy changed
+only its `SHOTS` constant to a private temporary capture directory. Reversing that
+single replacement was checked byte-for-byte against the untouched original
+before and after running. Every assertion and step was retained, report-only
+mode was disabled, and the temporary spec was removed in `finally`. The complete
+21-file matrix was then run afresh on Chromium, Firefox and WebKit, with no
+load, five workers and zero retries. Results follow below.
+
+### Complete no-load browser matrix
+
+**595 passed / 26 failed / 0 skipped**, 396.56 s; no retries. Chromium passed
+207/207, Firefox 184/207, WebKit 204/207. The five explicitly named audit files
+and the layout regression passed on all three browsers. The broader project
+spec coverage does **not** have an all-green verdict.
+
+| Spec | Chromium | Firefox | WebKit |
+| --- | --- | --- | --- |
+| settings-control-audit | 6 pass | 6 pass | 6 pass |
+| audio-settings-audit | 2 pass | 2 pass | 2 pass |
+| envelope-control-audit | 2 pass | 2 pass | 2 pass |
+| instrument-utility-audit | 3 pass | 3 pass | 3 pass |
+| file-entry-audit | 19 pass | 19 pass | 19 pass |
+| toolbar-layout-stability | 6 pass | 6 pass | 6 pass |
+| audio-import | 7 pass | 7 pass | 7 pass |
+| demo-control-audit | 2 pass | 2 pass | 2 pass |
+| exhaustive-surfaces | 37 pass | 19 pass / 18 fail | 34 pass / 3 fail |
+| export-workflow | 14 pass | 13 pass / 1 fail | 14 pass |
+| final-coverage-gaps | 10 pass | 10 pass | 10 pass |
+| focus-control-audit | 7 pass | 7 pass | 7 pass |
+| large-text-controls | 16 pass | 16 pass | 16 pass |
+| navigation-recovery-regressions | 7 pass | 7 pass | 7 pass |
+| recording | 4 pass | 4 pass | 4 pass |
+| remaining-surfaces | 10 pass | 6 pass / 4 fail | 10 pass |
+| studio-light-appearance (capture-path-only temporary copy) | 13 pass | 13 pass | 13 pass |
+| slicing | 5 pass | 5 pass | 5 pass |
+| studio-design-contract | 12 pass | 12 pass | 12 pass |
+| table-control-audit | 5 pass | 5 pass | 5 pass |
+| ux-journeys | 20 pass | 20 pass | 20 pass |
+
+The unchanged failing gates are recorded for lead disposition:
+
+- **22 Firefox animation-settling failures**: `exhaustive-surfaces.spec.ts`
+  has eight drum journeys, eight multisample journeys and the two simulated
+  200% text-size journeys; `remaining-surfaces.spec.ts` has two multisampling
+  guide and two import-review cases. Their existing finite-animation count
+  assertion expects zero; it still observes running finite animations at the
+  existing 5 s limit. The separate large-text control and layout assertions pass.
+- **1 Firefox export-precision failure**:
+  `export-workflow.spec.ts:487`, “resample NaN”, expects amplitude 0.5 at
+  precision 4, receives 0.5003302693760716 (difference 0.00033026937607161244;
+  permitted difference less than 0.00005).
+- **3 WebKit keyboard-focus failures** in `exhaustive-surfaces.spec.ts`:
+  the 1440 px header/Help keyboard journey does not reach every header control;
+  the 1440 px export/demo/confirmation and 390 px preset/restore journeys lose
+  their expected dialog focus on Tab press 3.
+
+These failures were not reproduced against the starting source, so they are
+**not claimed pre-existing**. No assertion, animation timeout, keyboard policy
+or audio processing code was changed to turn them green. The complete matrix
+was not retried. Broader repairs and gate acceptance stay with the lead.
+
+### Repeated settings and contention checks
+
+No-load settings audit:
+`npx playwright test tests/e2e/settings-control-audit.spec.ts --project=chromium --project=firefox --repeat-each=10 --workers=5 --retries=0`:
+**120 passed / 0 failed / 0 skipped**, 99.71 s. The existing selects, sliders,
+Project-menu navigation and repeated Back assertions are unchanged.
+
+The contention check runs the full, unmodified settings audit on Mobile Chrome,
+`--repeat-each=50 --workers=5 --reporter=json`, with eight concurrent continuous
+`yes` processes redirected to the null device. A Python wrapper starts the
+eight processes immediately before Playwright and terminates and waits for each
+in `finally`. `CI`, `PLAYWRIGHT_PRODUCTION`, `RN7_THROTTLE` and control-audit
+instrumentation are unset; no CDP throttling, diagnostics, test retry or timeout
+change is used. A second independent run is started only after a successful
+first run and complete load-process cleanup. Each full run comprises 300 tests,
+including 50 drum and 50 multisample keyboard/Undo repetitions.
+
+| Sustained-load measurement | Full run | Drum keyboard failures | Multisample keyboard failures |
+| --- | --- | --- | --- |
+| Round 7, before repair plus temporary diagnostics; keyboard tests only | 99 pass / 1 fail, 100 tests | 0/50 | **1/50 (2%)** |
+| Round 8, repair, full unchanged settings audit, first independent run | **300 pass / 0 fail**, 191.07 s | **0/50** | **0/50** |
+| Round 8, same repair and full audit, second independent run | **300 pass / 0 fail**, 185.30 s | **0/50** | **0/50** |
+
+These rates count whole keyboard-audit repetitions, not independent taps or
+per-slider probabilities. Round 7's comparator used diagnostics and keyboard
+cases only; Round 8 uses the original full audit without diagnostics. The CPU
+recipe and worker count match, while the expanded case mix is disclosed rather
+than treated as an identical instrumented experiment. The first run's eight
+load processes were terminated and reaped before the second run started.
+
+The final-source three-desktop-browser geometry attachments additionally show
+an exact **0 px** maximum delta for all 18 cases (six per browser), including
+Firefox and WebKit. The final Chromium/Mobile Chrome layout-contract run also
+retains the original zero-movement regression and its unchanged 0.5 px limit.
+
+Both requested contention replications passed: **600 tests total**, zero
+failures/retries/skips, and **0/50 multisample keyboard failures in each run**
+versus Round 7's 1/50. All eight load processes were terminated and reaped after
+each run; a final process inventory found no `yes` process remaining.
+
+### Handoff, scope and residual risk
+
+The red regression is committed independently as `7a7ffff`. The repair commit
+contains only `ProjectToolbar.tsx`, toolbar rules in `studio.css`, and this
+Round-8 report update; the new regression is the only permanent test addition.
+Existing assertions, retries/timeouts, autosave timing, history/gesture/slider
+logic, `.github/**`, STATUS, GRAPH and visual baselines are unchanged. A final
+51-file SHA-256/content inventory confirms the protected untracked capture
+folder is unchanged; the temporary appearance fixture was removed. No amend,
+force push, upstream operation or subagent was used. The fork push and its
+Quality run ID are supplied in the worker handoff, without inferring CI success.
+
+**Residual risk / acceptance:** the measured Round-7 tap-reflow cause is repaired
+at the tested viewports and statuses, with zero action-rectangle delta and two
+passing contention replications. This does not prove the original Linux
+velocity report has no additional cause, or establish a universal failure
+probability. The geometry seam is development-only; production CI acceptance
+remains pending. The broad project-spec matrix still has the 26 failures listed
+above, without starting-source comparison. The lead owns their disposition,
+cold review, vault update and final acceptance; an all-green project verdict is
+not claimed. No out-of-scope repair or assertion change was attempted.
+
+The **round-4–6 settings hardening remains an independent fix of real defects**;
+the toolbar reflow repair neither replaces that work nor changes its behavior.
