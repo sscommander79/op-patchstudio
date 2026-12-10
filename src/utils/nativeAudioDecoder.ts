@@ -83,7 +83,6 @@ export function parseNativeAudioHeader(bytes: ArrayBuffer): NativeAudioHeader {
       littleEndian: true,
       unsigned8: true,
       encoding: wavHeader.isFloat ? 'float' : wavHeader.format === 'PCM' ? 'pcm' : 'browser',
-      estimatedFrames: !wavHeader.isFloat && wavHeader.format !== 'PCM',
       blockAlign,
       dataOffset: 0,
       dataLength: 0,
@@ -92,6 +91,7 @@ export function parseNativeAudioHeader(bytes: ArrayBuffer): NativeAudioHeader {
   if (!header || soundOffset < 0)
     throw new Error('Audio decode failed: missing audio dimensions or sound data');
   Object.assign(header, { dataOffset: soundOffset, dataLength: soundSize });
+  header.estimatedFrames = header.encoding === 'browser';
   const { channels, frames, sampleRate, bitDepth, encoding } = header;
   if (
     encoding !== 'browser' &&
@@ -109,7 +109,7 @@ export function parseNativeAudioHeader(bytes: ArrayBuffer): NativeAudioHeader {
     sampleRate <= 0
   )
     throw new Error('Invalid source audio dimensions');
-  if (frames * channels * 4 + 24 > 128 * 1024 * 1024)
+  if (!header.estimatedFrames && frames * channels * 4 + 24 > 128 * 1024 * 1024)
     throw new Error('128 MiB decoded-audio project limit reached');
   if (encoding !== 'browser' && frames * channels * Math.ceil(bitDepth / 8) > soundSize)
     throw new Error('Source PCM extent is shorter than declared dimensions');
