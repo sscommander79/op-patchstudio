@@ -13,6 +13,8 @@ Plan: `GRAPH.md`. Updated by the lead as nodes complete.
 | N4 | **done** | ff37cf8..96086ec; repairs 4e55efd..462c0d8, 1a3e1be..b5d40bd | SPEC r1 0B/3S/1N, STD r1 0B/2S/6N → r2 SPEC 0B/0S/6N, STD 0B/1S/4N → r3 (final) SPEC 0B/0S/2N, STD 0B/1S/3N (final manifest f15e421e…), rung 1 claude-opus-5-5 | Quality CI green on b5d40bd (run 48263033522, attempt 2 after one authorised macos-visual rerun) |
 | N5bd | **done** | 88fb5e7..31a46b1 (final code 31a46b1; build 88fb5e7..c56b384, r1 fixes 09d4464..a3eef2d, r2 fixes 13fce2e..6573190, r3 fixes 955dc47, 31a46b1) | SPEC r1 1B/2S/5N, STD r1 1B/4S/4N → r2 SPEC 0B/1S/6N, STD 0B/5S/10N → r3 SPEC 0B/2S/3N, STD 0B/3S/3N → r4 delta (final) SPEC 0B/1S/3N, STD 0B/1S/6N (final manifest f1eb5d09…), rung 1 claude-opus-5-5 | CI on 31a46b1 (run 48391722348): quality-and-chromium (1,394 units; Chromium 282 passed / 6 skipped) and webkit, Mobile Chrome, Mobile Safari green; firefox 1 flaky (rerun authorised below); macos-visual capacity → owner list |
 | N5a | **done** | 8a775a5..17c2ad3 (build 8a775a5..94b89a8; r1 fixes 94ca4ad..ca25dc5; drum regression 8670189→129c287; WebKit seed 17c2ad3) | SPEC r1 0B/3S/6N, STD r1 0B/6S/8N → r2 (final) SPEC 0B/0S/4N, STD 0B/1S/9N (final manifest 31660840…), rung 1 claude-opus-5-5 | CI on 17c2ad3 (run 48416365648): quality-and-chromium (1,484 units; Chromium 286 passed), firefox, webkit, Mobile Safari green; Mobile Chrome 1 flaky (rerun authorised below); macos-visual capacity |
+| N5c | **done** | 75c443f..c0ce99d (build 75c443f..0d8a22a; r1 fixes 1b70999..994aa4f; r2 fixes c40da32..c776f71; r3 fixes c899560..c0ce99d) | SPEC r1 0B/2S/5N, STD r1 0B/4S/9N → r2 SPEC 1B/2S/3N, STD 1B/3S/6N → r3 (delta) SPEC 0B/2S/3N, STD 0B/2S/9N → r4 (delta, final) SPEC 0B/0S/4N, STD 0B/0S/2N (final manifest f0980eaa…), rung 1 claude-opus-5-5 | CI on c0ce99d (run 48452682647): quality-and-chromium, firefox, webkit, Mobile Safari green; **macos-visual green** (first hosted pass since ca25dc5); Mobile Chrome 1 flaky in an N5a-owned test → R-N5a below |
+| R-N5a | **open** | — | — | Recurring Mobile Chrome flake `settings-control-audit.spec.ts:43` (multisample slider keyboard change + Undo leaves the value one step off) on 17c2ad3 and c0ce99d; owned by N5a (reducer/history). Repair node, not a rerun |
 | plan | **approved** | GRAPH v6 sha256 6b547867… | cycle 1: v1 r1 SPEC 1B/4S, STD 6B/1S; v2 r2 SPEC 2B/2S, STD 3B/4S → owner started cycle 2. Cycle 2: v3 r1 SPEC 1B/1S, STD 1B/4S; v4 r2 0B (2S+2S); v5 r3 0B (1S+3S); **v6 r4 SPEC 0/0/0, STD 0B/1S** (rung 1, codex gpt-6-astra) | final manifest 16f09b29… |
 
 ## Baseline chromium e2e at 428eefe (2026-12-07, local, PLAYWRIGHT_PRODUCTION=1, line reporter)
@@ -329,3 +331,88 @@ N5 (a) is done. One pure module (`src/utils/multisampleZones.ts`) defines the ro
 - **e2e seed (r2 STD N8):** it hand-copies the private binary envelope (export an encoder for tests), and the legacy test unticks whichever zone is selected (select legacy-b explicitly).
 - **Invalid-root backups (r2 STD N9, pre-existing):** archive import rejects roots outside 0–127, so backups of invalid-root legacy projects may not re-import.
 
+## N5c notes and closeout (2026-12-10)
+N5 (c) is done.
+- **Decoding at the header rate.** Supported WAV (PCM 8/16/24/32, float32/64, extensible), AIFF and AIFC imports decode at their own header rate through one boundary (`src/utils/nativeAudioDecoder.ts`: bytes plus parsed header in, channel data at the header rate out). All live and offline Web Audio contexts come from one injectable factory (`audioContextManager`).
+- **When native-rate decoding is impossible** (the browser can't create a context or buffer at the header rate, a browser decode returns the wrong rate, or the header rate is below 8000 Hz), every intake route asks for explicit consent: the import provider, both upload hooks and the slicer. The choices are **Import resampled** or Cancel, and nothing is decoded or committed before consent.
+- **Accepted fallback samples** store both rates and a resampled marker, and show a persistent notice. "Keep original" is disabled for them, and export needs an explicit target rate.
+- **Legacy stored samples** whose buffer rate differs from the stored original rate are flagged at read time. Stored data is never rewritten. Restoring already-saved data falls back to the legacy decode instead of failing.
+- **Corrupt or unsupported files** get an ordinary error, not a resample offer.
+- **The N5(b) float path** is preserved.
+- **Review cycle:** four rounds, ending with both axes at 0 blockers / 0 should-fix on manifest f0980eaa….
+
+- **Lead decisions during the cycle** (owner deferred these to the lead):
+  1. One injectable AudioContext factory, and one decoder boundary.
+  2. Explicit fallback: "Import resampled" or Cancel. Both rates are stored, the marker is persisted and the notice is persistent.
+  3. Keep original is disabled for fallback samples, and export needs an explicit target. Target 0 is blocked.
+  4. **Owner-visible:** legacy samples whose buffer rate differs from the stored original rate are treated as resampled. This is derived at read time and never rewritten, with notice, Keep original disabled and a re-import hint.
+  5. The N5(b) float path is preserved.
+  6. **Round 3:** a header rate below 8000 Hz is a native-rate limitation that leads to the consent offer, because storage, archive and slicer payload floors stay at 8000. The lead's own round-2 brief had relaxed this and caused the round-2 blocker (a natively imported 4 kHz sample made every project save throw).
+  7. **Archive format, owner-visible:** only the descriptive `metadata.sampleRate` archive field was relaxed, to finite, > 0 and ≤ 768000, with fractions allowed. It records the original header rate, which can be below 8000 after fallback or fractional for classic AIFF rates such as 22254.545 Hz. No new persisted field was added, and payload floors are unchanged. Older builds will reject archives that contain such a sample.
+- **Lead decision: delta-only rounds 3 and 4 for N5c** (the same exception as N5bd round 4).
+  - Round 2 had a BLOCKER from both reviewers (decision 6 above), plus a SPEC BLOCKER on the F12 test.
+  - Round 3 had no blocker. Round 4 was still needed for two reasons:
+    - SPEC rejected one existing-test change under GRAPH's test-integrity rule, which the lead may not set aside;
+    - STANDARDS found a round-3 regression: an unbounded decode-only `OfflineAudioContext` sized from estimated frames.
+  - Round 4 was limited to four items (H1–H4). Both axes then approved with 0B/0S.
+- **Reviewer disagreements, resolved on evidence:**
+  - **Round 2, F12 observer:** SPEC was right that an in-page click skips Playwright's actionability checks, because the new consent overlay sits inside the slicer. The observer was hardened. SPEC's other point, that "any-length enabled window" is a weakening, was rejected, because poll latency is not a product property.
+  - **Round 3, AIFF test (b):** SPEC rejected it and STANDARDS approved it. The lead verified that the legacy `aifParser.validateSampleRate` clamps rates below 8 kHz to 44100, and only the header override in `audioFormats.ts` restores the real rate. The coverage was restored in round 4, and the builder's mutation check confirms the new leg fails without the override.
+- **Approved existing-test changes:**
+  - the AIFF fixture structural fixes;
+  - explicit preflight targets in two `deviceExportPreflight` tests, replacing silent target-0 legacy export;
+  - header-derived expectations in `loop-editor.spec.ts` and `slicing.spec.ts`, replacing device-rate decodes;
+  - the N5(b) e2e injection boundary;
+  - failure-path injections now use real native-rate causes;
+  - two round-2 sub-8 kHz assertions;
+  - the F12 slicing observer.
+  Each change was approved by the cold reviewers. Old and new are in `N5c-report.md`.
+- **CI triage:**
+  - **Mobile Chrome rerun on 17c2ad3** (run 48416365648 attempt 2, job 148716291575): success, which closes the N5a rerun.
+  - **0d8a22a (run 48430497202):** Firefox `slicing.spec.ts:288` failed under fail-on-flaky (fail, fail, then a pass on retry 2) at "Stop enabled after Select sound 2". It was not rerun. Diagnosis:
+    - the base and the head each passed 50/50 locally;
+    - a timing probe showed a legitimate 0.354 s one-shot audition that a delayed poll can miss;
+    - the cause was a latent test race, fixed by the reviewed F12 observer.
+  - **994aa4f (run 48439512765) and c776f71 (run 48448466210):** every functional job was green. macos-visual was cancelled or queued for a runner.
+  - **c0ce99d (run 48452682647), the final N5c head:** quality-and-chromium, firefox, webkit and Mobile Safari green, and **macos-visual passed** on a hosted runner. Mobile Chrome failed under fail-on-flaky: `settings-control-audit.spec.ts:43` "multisample: every visible preset slider supports keyboard change and undo" (`multisample-velocity-sensitivity`) still read `aria-valuenow` 21 after Undo, then passed on retry #1. This is the same test that flaked on Mobile Chrome on the N5a head 17c2ad3 (`multisample-volume`, 70 against 69). N5a's triage said a recurrence means investigating the slider-undo path, so it is not rerun: it becomes repair node **R-N5a**, owned by N5a, which changed the reducer and history code. N5c's diff does not touch the slider or history code.
+- **Known failures outside N5c, not changed:**
+  - **Firefox `export-workflow` "resample NaN"**, `value(1500)` = 0.50033 against 0.5 ± 1e-4. A raw `OfflineAudioContext` probe shows Firefox's 44.1→22.05 kHz resampler has a DC gain of about 1.00066. This spec gates only Chromium in CI.
+  - **Mobile Safari `export-workflow` "normalise Infinity"** failed once locally. It then passed 10/10 at both 49b8050 and 994aa4f, so it is classified as an intermittent, pre-existing failure.
+- **Audit caveats:**
+  - Builds N5c-4 and N5c-6 through N5c-9 resumed existing Codex threads with `t3_thread_send`. T3's thread record confirms provider codex and executedModel gpt-6.1-sol for every run, but it does not display the pinned options (`reasoningEffort` high, `serviceTier` default). The single-family property holds, and every review was a fresh `delegate_task` with confirmed options.
+  - At the lead's direction, the worker deleted its temporary `/tmp` evidence logs from rounds 1–3. Four report citations now quote the transcribed results. In future, evidence is moved somewhere durable, not deleted.
+  - Process lesson: the lead's round-2 brief (F3(d)) caused the round-2 blocker. Briefs that relax an input limit must check every downstream persistence limit first.
+
+**Owner follow-ups (final-round findings below blocker, and decisions):**
+- **Decide:** for the Firefox resample-NaN case, either use a Firefox-specific tolerance or leave it ungated (today it isn't gated in CI).
+- **Decide:** whether Cancel on the provider's resample offer should drop only the offered files rather than the whole batch. Today it drops the batch.
+- **Consent flow:**
+  - overlapping consent requests silently resolve the earlier one as cancelled;
+  - the slicer runs its own source inspection after the header and size checks, so a compressed sub-8 kHz AIFC gets a pointless consent offer, a non-WAV file shows a generic message, and an 8-bit file near 64 MiB names the 128 MiB limit;
+  - slicer focus-return when the dialog reactivates.
+- **Decoder:**
+  - main-thread PCM decoding with about 2× peak memory;
+  - WAV `data` size 0 followed by real chunks reads those chunks as PCM;
+  - the fallback has no device-rate floor;
+  - header rates above 768 kHz reach fallback, then archive metadata rejection;
+  - the bare `catch` in `storedAudio` drops the native cause;
+  - the deliberately cause-less capacity error needs a comment and an assertion.
+- **Code tidy-ups:**
+  - DrumTool calls `nativeRateFailure` twice and uses `!`;
+  - implicit-any `metadata` in `SliceAudioModal`;
+  - the import sits at the end of `sampleRateStatus.ts`;
+  - the OP-1 preset parser bypasses the shared decoder (low risk; its output is already at the header rate).
+- **Test gaps:**
+  - multisample upload-hook consent (later partly covered);
+  - AIFF 8-bit and AIFC little-endian/float values (later covered in round 2);
+  - a 24-bit `twos` exact-value test;
+  - a DrumTool no-provider message test;
+  - padded stereo stride;
+  - a string-typed archive rate;
+  - the 8000 boundary in the slicer decoded-rate check;
+  - the H3 test should assert length exactly 1;
+  - consent tests should also spy the native decoder;
+  - the F12 witness should record `hitTarget`;
+  - no real-engine e2e for browser-decoded compressed AIFC/WAV;
+  - the e2e 48 kHz setup patches `window.AudioContext` instead of going through the factory;
+  - the harness writes `textContent` into a React-owned node.
