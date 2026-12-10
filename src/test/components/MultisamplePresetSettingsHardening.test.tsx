@@ -99,6 +99,69 @@ describe('multisample settings under StrictMode', () => {
     expect(settings()).toEqual({ ...before, [key]: value });
   });
 
+  it.each([
+    ['playmode', 'playmode', 'SET_MULTISAMPLE_PLAYMODE', 'mono'],
+    ['tuningRoot', 'tuning-root', 'SET_MULTISAMPLE_TUNING_ROOT', 7],
+    ['loopEnabled', 'multisample-loop-enabled', 'SET_MULTISAMPLE_LOOP_ENABLED', false],
+    ['loopOnRelease', 'multisample-loop-onrelease', 'SET_MULTISAMPLE_LOOP_ON_RELEASE', false],
+    ['portamentoType', 'portamento-type', 'SET_MULTISAMPLE_PORTAMENTO_TYPE', 'exponential'],
+  ] as const)(
+    'one %s select or toggle edit dispatches only its field and supports Undo',
+    (key, id, type, value) => {
+      renderSettings();
+      const before = settings();
+      const control = document.getElementById(id)!;
+      if (typeof value === 'boolean') {
+        fireEvent.click(control);
+      } else {
+        fireEvent.change(control, { target: { value: String(value) } });
+      }
+
+      expect(actions).toEqual([{ type, payload: value }]);
+      expect(settings()).toEqual({ ...before, [key]: value });
+      fireEvent.click(screen.getByRole('button', { name: 'undo' }));
+      expect(settings()).toEqual(before);
+    },
+  );
+
+  it.each([
+    ['playmode', 'playmode'],
+    ['tuningRoot', 'tuning-root'],
+    ['portamentoType', 'portamento-type'],
+  ] as const)('re-selecting the current %s option dispatches nothing', (key, id) => {
+    renderSettings();
+    const before = settings();
+    fireEvent.change(document.getElementById(id)!, { target: { value: String(before[key]) } });
+
+    expect(actions).toEqual([]);
+    expect(settings()).toEqual(before);
+  });
+
+  it.each([
+    ['transpose', 'multisample-transpose', 'SET_MULTISAMPLE_TRANSPOSE'],
+    ['width', 'multisample-width', 'SET_MULTISAMPLE_WIDTH'],
+    ['highpass', 'multisample-highpass', 'SET_MULTISAMPLE_HIGHPASS'],
+    [
+      'velocitySensitivity',
+      'multisample-velocity-sensitivity',
+      'SET_MULTISAMPLE_VELOCITY_SENSITIVITY',
+    ],
+    ['volume', 'multisample-volume', 'SET_MULTISAMPLE_VOLUME'],
+    ['portamentoAmount', 'multisample-portamento-amount', 'SET_MULTISAMPLE_PORTAMENTO_AMOUNT'],
+  ] as const)('suppresses the %s controlled-value echo after Undo', (key, id, type) => {
+    renderSettings();
+    const before = settings();
+    step(id);
+    expect(settings()[key]).not.toBe(before[key]);
+    actions.length = 0;
+
+    fireEvent.click(screen.getByRole('button', { name: 'undo' }));
+
+    expect(settings()).toEqual(before);
+    expect(document.getElementById(id)).toHaveAttribute('aria-valuenow', String(before[key]));
+    expect(actions.filter((action) => action.type === type)).toEqual([]);
+  });
+
   it('a scalar edit never writes the other twelve preset fields', () => {
     renderSettings();
     step('multisample-volume');
@@ -156,6 +219,38 @@ describe('multisample settings under StrictMode', () => {
     const resetBatches = actions.filter((action) => action.type === 'BATCH_EDIT');
     expect(resetBatches).toHaveLength(1);
     expect(resetBatches[0].payload).toHaveLength(13);
+    // Reconstruct createTrueDefaultSettings explicitly so the test-only commit
+    // also passes before the component refactor, without exporting production helpers.
+    const trueDefaults = {
+      playmode: 'poly',
+      loopEnabled: true,
+      loopOnRelease: true,
+      transpose: 0,
+      velocitySensitivity: 20,
+      volume: 69,
+      width: 0,
+      highpass: 0,
+      portamentoType: 'linear',
+      portamentoAmount: 0,
+      tuningRoot: 0,
+      ampEnvelope: { attack: 500, decay: 6000, sustain: 22000, release: 12000 },
+      filterEnvelope: { attack: 0, decay: 5000, sustain: 18000, release: 10000 },
+    } as const;
+    expect(resetBatches[0].payload).toEqual([
+      { type: 'SET_MULTISAMPLE_PLAYMODE', payload: trueDefaults.playmode },
+      { type: 'SET_MULTISAMPLE_TRANSPOSE', payload: trueDefaults.transpose },
+      { type: 'SET_MULTISAMPLE_VELOCITY_SENSITIVITY', payload: trueDefaults.velocitySensitivity },
+      { type: 'SET_MULTISAMPLE_VOLUME', payload: trueDefaults.volume },
+      { type: 'SET_MULTISAMPLE_WIDTH', payload: trueDefaults.width },
+      { type: 'SET_MULTISAMPLE_HIGHPASS', payload: trueDefaults.highpass },
+      { type: 'SET_MULTISAMPLE_PORTAMENTO_TYPE', payload: trueDefaults.portamentoType },
+      { type: 'SET_MULTISAMPLE_PORTAMENTO_AMOUNT', payload: trueDefaults.portamentoAmount },
+      { type: 'SET_MULTISAMPLE_TUNING_ROOT', payload: trueDefaults.tuningRoot },
+      { type: 'SET_MULTISAMPLE_AMP_ENVELOPE', payload: trueDefaults.ampEnvelope },
+      { type: 'SET_MULTISAMPLE_FILTER_ENVELOPE', payload: trueDefaults.filterEnvelope },
+      { type: 'SET_MULTISAMPLE_LOOP_ENABLED', payload: trueDefaults.loopEnabled },
+      { type: 'SET_MULTISAMPLE_LOOP_ON_RELEASE', payload: trueDefaults.loopOnRelease },
+    ]);
     fireEvent.click(screen.getByRole('button', { name: 'undo' }));
     expect(settings()).toEqual(edited);
     fireEvent.click(screen.getByRole('button', { name: 'redo' }));
