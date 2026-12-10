@@ -749,3 +749,170 @@ component, provider or reducer changed. The protected untracked output directory
 remains untouched. No assertion was weakened, deleted or retry-wrapped, and no
 amend, force push or upstream operation was used. Raw verification logs and
 failure context remain ephemeral outside the committed artifacts.
+
+## Round 7
+
+**STOP at the file-scope boundary: reproduced and classified as (i), Undo never
+dispatched. No app repair or deterministic red/fix pair is claimed.** Started
+at `20b7c0ce2c506f46bc26027126e2e6c4227ea4ba` on `harness/studio-landing`
+in the assigned landing worktree. Read `CLAUDE.md` and the entire report,
+including the Round-6 verification table. The round-4/5 hardening stays intact.
+
+### Contention recipes and measured rates
+
+macOS arm64, 10 logical CPUs; the existing local development-server Playwright
+configuration was used, with zero retries and unchanged assertions/timeouts.
+The following are **whole multisample keyboard-audit repetitions**, each of
+which exercises the visible sliders until a failure; they are not a claim of
+independent per-slider failure probabilities.
+
+| Attempt, before any repair | Actual result | Multisample keyboard failure rate |
+| --- | --- | --- |
+| Unmodified source and full settings audit, repeat 30, concurrent single `npx vitest run` | 180 passed, 1.9 min; 30 multisample keyboard repetitions | 0/30 |
+| Temporary diagnostics and original keyboard tests, repeat 50 per instrument, 5 workers, eight continuous `yes` processes | 99 passed / 1 failed, 1.4 min; drum 50/50, multisample 49/50 | **1/50 (2%)**, multisample repeat index 13, transpose expected 0 / received 1 |
+| After repair, same contention recipe | Not applicable: no repair within the authorized scope | Not measured |
+
+For the first attempt, a Python wrapper started `npx vitest run` with
+`subprocess.Popen`, then immediately ran this command and waited for both:
+
+```sh
+npx playwright test tests/e2e/settings-control-audit.spec.ts --project="Mobile Chrome" --repeat-each=30
+```
+
+Vitest finished after 43.94 s with 1,613 passed / 2 failed: existing 5,000 ms
+timeouts in `RecordingModal` and `audioImportPreflight`. That invocation was
+intentional load, not a verification gate; the browser run continued after
+Vitest finished. No timeout was increased.
+
+Exact sustained-load wrapper for the decisive instrumented attempt (run from
+the landing worktree; `CI`, `PLAYWRIGHT_PRODUCTION` and `RN7_THROTTLE` unset):
+
+```python
+import os
+import subprocess
+
+loads = []
+try:
+    for _ in range(8):
+        loads.append(subprocess.Popen(['yes'], stdout=subprocess.DEVNULL))
+    env = os.environ.copy()
+    env['RN7_RUN'] = 'yes8'
+    with open('/tmp/rn5a-r7/yes8-mobile.log', 'w') as output:
+        result = subprocess.run([
+            'npx', 'playwright', 'test', 'tests/e2e/rn7-probe.spec.ts',
+            '--project=Mobile Chrome', '-g', 'keyboard change and undo',
+            '--repeat-each=50', '--workers=5',
+        ], env=env, stdout=output, stderr=subprocess.STDOUT)
+finally:
+    for load in loads:
+        load.terminate()
+    for load in loads:
+        load.wait()
+```
+
+The temporary probe imported the **unchanged** `settings-control-audit.spec.ts`
+and registered before/after hooks on its existing test object. Thus these are
+the original keyboard steps and assertions, without retries or extra settling
+waits. `addInitScript` recorded DOM keydown/keyup/blur/focus, pointer/mouse
+press/release/click and ARIA mutations into one ordered browser log. Temporary
+source diagnostics recorded gesture BEGIN/END attempts, dispatch type/payload,
+reducer before/after history lengths/group and complete multisample settings,
+and provider commits. Each record included current Carbon ARIA values and
+Undo/Redo disabled state. The probe saved one local JSON per test and attached
+the failing JSON to the Playwright result.
+
+Diagnostic source and the temporary spec remain only in ephemeral
+`/tmp/rn5a-r7/diagnostic.patch` and `/tmp/rn5a-r7/probe.ts`; neither lands in
+this branch. All eight load processes were terminated and reaped. No CDP
+throttling was enabled in either measured run.
+
+### Classified failure and source boundary
+
+The scrubbed, decisive projection is
+`docs/landing/R-N5a-round7-failure-log.txt`. Its sequence numbers and browser
+`performance.now()` timestamps are retained. All 116 original log records
+were checked; reducer double evaluation under development StrictMode is
+explicitly distinguished from actual dispatches.
+
+- At 1003.9 ms, one `BEGIN_EDIT` is dispatched; at 1038.2 ms, exactly one
+  `SET_MULTISAMPLE_TRANSPOSE` with payload 1 is dispatched. The real provider
+  commits context transpose 1; Carbon also displays 1.
+- Arrow keyup dispatches `END_EDIT`. At 1100.3 ms, history is **past=1,
+  future=0, group=null**, with transpose 1. Tab then blurs transpose; the
+  idempotent gesture end does not create another history entry.
+- At 1166.9 ms, autosave dispatches `SET_SESSION_SAVE_STATUS: saving`.
+  At 1168.2–1168.3 ms, trusted pointerdown/mousedown hit the **Undo button**.
+  The save-status reducer and commit run between the down and up events;
+  transpose and history remain unchanged.
+- At 1201.4–1201.5 ms, trusted pointerup/mouseup instead hit the **Project
+  summary**. At 1201.6 ms, the browser's trusted click targets their parent
+  **DIV**, not Undo. **There is no `UNDO` dispatch or reducer action anywhere
+  in the failing log.** The later `saved` status action also leaves history
+  unchanged. The original assertion polls 14 times and still sees 1.
+
+This establishes **(i), Undo never dispatched**, caused at the native click
+boundary by different press/release targets. It is not (ii): there is one
+settled history entry, not two. It is not (iii): no Undo occurred and no later
+transpose setter occurred. It is not (iv): context and Carbon both remain at 1.
+The active edit group was already closed, excluding an Undo-with-open-group
+explanation for this captured failure.
+
+Relevant unchanged source:
+
+- `src/hooks/useProjectEditGesture.ts:14` makes repeated ends idempotent;
+  `src/utils/projectHistory.ts:123` settles the group and `:143` handles Undo.
+  The captured reducer follows those contracts; it never receives Undo.
+- `src/context/AppContext.tsx:2161` wires the real history reducer. The
+  `SET_SESSION_SAVE_STATUS` case at `:1926` updates save metadata;
+  `src/utils/projectHistory.ts:163` preserves musical history for that no-op.
+- `src/components/common/ProjectToolbar.tsx:175` chooses the changing status
+  text; `:218` renders it before the action container; `:271` dispatches Undo
+  only from that button's click handler; the adjacent Project summary is at
+  `:286`. A click on their ancestor cannot invoke the Undo button handler.
+- `src/styles/studio.css:48` allows the toolbar's name/status/actions to wrap;
+  `:269` gives mobile actions a two-column grid. The compact name/status sizing
+  is at `:586`–`:590`. **Inference:** shortening the save-status text can alter
+  wrapping and move the action grid during the press. The captured failing log
+  has no geometry, so that exact CSS trigger is not proved. The mismatched
+  native targets and absent Undo dispatch are directly observed.
+
+### Repair decision, verification and residual risk
+
+**No repair.** The demonstrated delivery failure is in the project toolbar's
+native pointer/click path. A proper repair needs toolbar/layout investigation
+and likely `ProjectToolbar.tsx` and/or `studio.css`, which are outside the
+permitted files. Changing the gesture/history reducer or suppressing save-state
+updates to accommodate this would not repair the observed click delivery.
+The explicit scope-stop condition therefore applies before a deterministic red
+regression/fix commit. A follow-up can force a save-status transition between
+mouse down/up and measure the toolbar rectangles to establish the exact reflow
+trigger within an expanded toolbar scope.
+
+This is **not classified as test-side**: the edit was fully committed, its
+history group was closed, and Undo was enabled before the pointer press. The
+log does not establish that real-user pointer interaction is correct. No e2e
+assertion change is proposed or made.
+
+| Check | Result |
+| --- | --- |
+| Unmodified audit under concurrent Vitest load | PASS: 180 tests; load-only Vitest timeouts recorded above |
+| Instrumented audit under eight continuous CPU burners | Expected diagnostic FAIL: 1/100 tests, specifically 1/50 multisample repetitions; decisive log captured |
+| Diagnostic cleanup | All three source files restored byte-for-byte to starting HEAD; temporary spec removed; load processes terminated/reaped |
+| Final `npm run pre-commit`, without load | PASS, exit 0: typecheck, lint, 156 files / 1,615 tests (17.38 s), production build and PWA verification; existing Sass deprecation and chunk-size warnings |
+| Deterministic red test / app fix commits | None: toolbar file-scope stop |
+| Post-fix Mobile Chrome repeat 30 alone and under contention; chromium/firefox repeat 10; five-spec browser matrix | Not run: no authorized repair candidate |
+
+Only this Round-7 section and the scrubbed decisive excerpt are deliverables.
+No production code, existing test, timeout/retry setting, `.github/**`, STATUS,
+GRAPH or visual baseline changed. The protected untracked
+`output/playwright/opxy-light-20260930/` remains untouched. No subagent,
+additional model CLI, amend, force push or upstream operation was used. Cold
+review, vault updates and integration acceptance remain with the lead.
+
+**Residual risk:** R-N5a is still unfixed. This local capture explains one
+matching transpose failure; it does not prove that the original Linux velocity
+failure has the same cause. The exact source of pointer-target movement and its
+frequency without instrumentation remain unproved. The 2% measured rate applies
+only to this instrumented macOS contention recipe. No after-fix rate or Linux
+acceptance is claimed. Report commit/push and any Quality run are supplied in
+the worker handoff; no CI success is inferred from publication.
