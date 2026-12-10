@@ -127,7 +127,7 @@ async function decodePcm(
   ) {
     let context: OfflineAudioContext;
     try {
-      context = audioContextManager.createOfflineContext(channels, frames, sampleRate);
+      context = audioContextManager.createOfflineContext(channels, 1, sampleRate);
     } catch (cause) {
       throw new NativeRateDecodeError(sampleRate, cause);
     }
