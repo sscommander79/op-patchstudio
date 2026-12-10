@@ -1666,3 +1666,55 @@ Protected `.github/**`, `docs/landing/STATUS.md`, `docs/landing/GRAPH.md` and th
 untracked capture folder were left alone. No upstream operation, assertion
 weakening, debounce/status suppression, amend, force-push or raw-log commit was
 performed. The only binary changes are the eight reviewed toolbar baselines.
+
+### Final CI stop — NOT ACCEPTED
+
+**STOP.** The second Quality run on pushed HEAD `57978a4`,
+[48494438703](https://github.com/sscommander79/op-patchstudio/actions/runs/48494438703),
+completed with **failure**. The repeated-verification-failure stop condition has
+fired. No further repair, test run or CI rerun follows this record. The final
+source remains `dc0d9db`; later changes are reports only.
+
+| Job | Final conclusion |
+| --- | --- |
+| quality-and-chromium | failure |
+| macos-visual | success |
+| browser-regressions (firefox, firefox) | success |
+| browser-regressions (webkit, webkit) | success |
+| browser-regressions (Mobile Chrome, chromium) | success |
+| browser-regressions (Mobile Safari, webkit) | success |
+| scheduled-browser-matrix | skipped (push event) |
+
+The main job's production suite finished **383 passed / 1 failed / 1 flaky**
+(13.8 minutes). Its later storage-integration, stale-worker recovery and recording
+steps were skipped because that suite failed; they are not claimed verified by
+this final CI run.
+
+1. `tests/e2e/studio-design-contract.spec.ts:411`, desktop drum workbench at
+   **1024px**, still reports toolbar height **81.1875px** in Linux Chromium
+   against the unchanged **<=64px** assertion. It fails on the initial attempt
+   and both configured CI retries. The same compact-height contract passes in
+   the final Firefox and WebKit CI jobs and in the local focused run. The reason
+   for this Chromium/local difference has not been established. The assertion
+   is retained; no replacement assertion text is proposed.
+2. `tests/e2e/toolbar-layout-stability.spec.ts:69`, **drum editor 834px/200%**,
+   expects **Unsaved changes** in the atomic geometry result but receives
+   **Saving…**. It passes on configured retry #1 and is reported as flaky;
+   `failOnFlakyTests` remains enabled. The normal status assertion and the
+   geometry-result status assertion are unchanged.
+
+The layout spec demonstrably ran in `quality-and-chromium`: log entries from
+**07:32:06.828Z** (drum editor 390px/100%) through **07:34:37.474Z**
+(multisample file actions 1665px/200%) contain **96 successful completion lines**,
+but one is the retry above. Therefore this is **95 first-attempt passes plus one
+flaky case**, not a clean 96/96 CI pass. The local final-source matrix remains
+96/96 per project with zero retries; it must not be substituted for the CI result.
+
+`macos-visual` ran on **opps-visual-mac**, fetched `57978a4`, and passed **12/12**
+(40.8s) with the updated baselines. All four final browser-regression jobs are
+successful. The earlier Mobile Chrome dependency-install failure did not recur.
+
+The integration owner owns escalation and disposition of these two remaining
+Linux Chromium failures. No assertion was weakened, no third repair attempted,
+and no additional workflow run requested. This stop checkpoint is committed
+locally only; pushing it would launch another Quality run after the stop.
