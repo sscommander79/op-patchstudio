@@ -247,9 +247,18 @@ export async function decodeAudioAtSourceRate(
   } catch (cause) {
     if (!nativeRateFailure(cause) || !allowResampled) throw cause;
     const context = await audioContextManager.getAudioContext();
+    if (
+      !header.estimatedFrames &&
+      Math.ceil((header.frames * context.sampleRate) / header.sampleRate) * header.channels * 4 +
+        24 >
+        128 * 1024 * 1024
+    )
+      throw new Error('128 MiB decoded-audio project limit reached');
     const audio = await context.decodeAudioData(bytes.slice(0));
     if (!sampleRatesEqual(audio.sampleRate, context.sampleRate) || audio.length < 1)
       throw new Error('Resampled decoder returned an invalid buffer', { cause });
+    if (audio.length * audio.numberOfChannels * 4 + 24 > 128 * 1024 * 1024)
+      throw new Error('128 MiB decoded-audio project limit reached');
     resampledBuffers.add(audio);
     return audio;
   }
