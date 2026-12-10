@@ -297,6 +297,7 @@ test('slice source, live clock mark, apply, export, undo, and portable provenanc
   let dialog = await openExternalSlicer(page);
   const stopButton = dialog.getByRole('button', { name: 'Stop', exact: true });
   await expect(stopButton).toBeVisible();
+  await expect(stopButton).toBeDisabled();
   const auditionStopped = await stopButton.evaluateHandle((button) => {
     type Witness = {
       connected: boolean;

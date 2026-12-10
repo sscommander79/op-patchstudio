@@ -219,3 +219,28 @@ it('parses a positive sub-8 kHz AIFF rate then reports its native-rate limitatio
   expect(failure).toBeInstanceOf(NativeRateDecodeError);
   expect(failure?.sourceRate).toBe(4000);
 });
+
+it('preserves the original sub-8 kHz AIFF metadata rate after accepted fallback', async () => {
+  const bytes = reviewAiff([16384], 16, undefined, 4000);
+  audioContextManager.setFactory({
+    createContext: () =>
+      ({
+        sampleRate: 48000,
+        state: 'running',
+        close: vi.fn(),
+        decodeAudioData: async () =>
+          new AudioBuffer({ numberOfChannels: 1, length: 12, sampleRate: 48000 }),
+      }) as unknown as AudioContext,
+  });
+  expect((await audioContextManager.getAudioContext()).sampleRate).toBe(48000);
+  const metadata = await readAudioMetadataFromArrayBuffer(
+    bytes,
+    'low.aiff',
+    bytes.byteLength,
+    'C3',
+    true,
+  );
+  expect(metadata.sourceSampleRate).toBe(4000);
+  expect(metadata.audioBuffer.sampleRate).toBe(48000);
+  expect(metadata.resampled).toBe(true);
+});

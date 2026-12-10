@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { reviewWav } from '../fixtures/nativeReviewAudio';
 import {
   SLICE_LIMITS,
   analyzeSlices,
@@ -574,5 +575,23 @@ describe('slice resource preflight', () => {
         ),
       ]),
     );
+  });
+});
+
+it.each([undefined, 7999])(
+  'rejects a 4000 Hz slicing header with decoded rate %s',
+  (decodedRate) => {
+    const bytes = reviewWav([0, 16384], 16, 1, 1, 4000);
+    expect(() => inspectSliceSource(bytes, 'low.wav', decodedRate)).toThrow(
+      /invalid or unsupported audio dimensions/,
+    );
+  },
+);
+it('accepts a 4000 Hz slicing header with an explicit 48000 Hz decoded rate', () => {
+  const bytes = reviewWav([0, 16384], 16, 1, 1, 4000);
+  expect(inspectSliceSource(bytes, 'low.wav', 48000)).toMatchObject({
+    sampleRate: 4000,
+    frames: 2,
+    channels: 1,
   });
 });
