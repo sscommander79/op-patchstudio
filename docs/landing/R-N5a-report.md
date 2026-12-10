@@ -916,3 +916,43 @@ frequency without instrumentation remain unproved. The 2% measured rate applies
 only to this instrumented macOS contention recipe. No after-fix rate or Linux
 acceptance is claimed. Report commit/push and any Quality run are supplied in
 the worker handoff; no CI success is inferred from publication.
+
+## Round 8: toolbar reflow fix
+
+### Measured regression before repair
+
+Started at `ccbd178c457fd30ed10593a6ee7b78252f69f14d` on
+`harness/studio-landing` in the assigned landing worktree. Round-7's captured
+missing Undo dispatch is the starting evidence; this round measures geometry.
+
+The new `tests/e2e/toolbar-layout-stability.spec.ts` exercises the complete drum
+and multisample workspaces using the real context provider, reducer and history.
+A Playwright-only Vite response seam exposes the existing reducer dispatch; no
+production hook or application source modification is needed for the red run.
+The seam fails explicitly if its unique source marker changes. These tests are
+explicitly skipped for `PLAYWRIGHT_PRODUCTION=1`, where Vite source modules do
+not exist; the unchanged functional audits cover production behavior separately.
+Real startup completes and a real name edit is saved before forcing save metadata.
+The test measures all four top-level actions (Undo, Redo, Project, Download) and
+all five open Project-menu buttons at every rendered save-status text, including
+normal storage errors with Retry and revision conflicts without Retry. Every
+x/y/width/height must remain within 0.5 CSS px of the Ready-to-edit baseline.
+
+**Red:** Chromium and Mobile Chrome, native project viewport plus 390×640 and
+1280×720, both workspaces: **12 failed / 0 passed**, all on the geometry assertion
+(12.14 s, zero retries). Every case reached and attached the complete geometry
+matrix; none failed during setup. Both workspaces have identical measurements:
+
+| Profile / viewport | Transition | Action geometry before → after | Measured shift |
+| --- | --- | --- | --- |
+| Mobile Chrome native 393×727 | Checking saved work… → Saving… | Undo x=26, width=170, height=38; y=344.515625 → 299.328125 | **−45.1875 px y**, also Redo, Project, Download and all five menu buttons; sizes/x unchanged |
+| Chromium and Mobile Chrome, 390×640 | Ready to edit → Save failed · Retry (storage error) | Undo x=26, width=168.5, height=38; y=344.515625 → 395.703125 | **+51.1875 px y**, every measured control |
+| Chromium and Mobile Chrome, 390×640 | Ready to edit → Save failed · Retry (another-tab conflict) | Undo y=344.515625 → 378.359375 | **+33.84375 px y**, every measured control |
+| Chromium and Mobile Chrome, 1280×720 | Ready to edit → Save failed · Retry (storage error) | Undo x=840.90625, width=64.5625, height=38; y=193.5625 → 195.5625 | **+2 px y**, every measured control |
+
+At 390×640 and 1280×720, checking/saving/saved/idle text alone did not move the
+actions. The 393 px native Mobile Chrome width exposes the exact ordinary
+save-transition wrap boundary. This is measured reflow, not a history failure.
+The error/retry nodes add a second, separately measured source of action movement.
+
+Repair and final verification are pending at this test-first checkpoint.
