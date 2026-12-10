@@ -49,7 +49,10 @@ jobs:
   # Pixel baselines for the launch surface and drum workbench are recorded on macOS Chromium. A failure
   # here needs a person to review the uploaded diff images; baselines are never updated automatically.
   macos-visual:
-    runs-on: macos-15
+    # Use the owner's macOS ARM64 runner for the macOS Chromium baselines.
+    # Exclude scheduled runs and pull requests from external forks from this Mac.
+    if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: [self-hosted, macOS, ARM64, opps-visual]
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
