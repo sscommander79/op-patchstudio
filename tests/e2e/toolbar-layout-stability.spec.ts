@@ -28,6 +28,7 @@ for (const workspace of ['drum', 'multisample'] as const) {
           context,
         }, testInfo) => {
           await page.setViewportSize({ width, height: width === 390 ? 640 : 720 });
+          await page.clock.install();
           await installToolbarStorageControl(page);
           await page.goto(`/#/studio/${fileActions ? 'transfer' : workspace}`, {
             waitUntil: 'domcontentloaded',
@@ -95,11 +96,15 @@ for (const workspace of ['drum', 'multisample'] as const) {
           };
           await page.evaluate(() => window.toolbarStorage.release());
           await record('Ready to edit');
+          // Hold the native autosave timer until both idle-state assertions finish.
+          // IndexedDB completion control below holds Saving, not this earlier state.
+          await page.clock.pauseAt(new Date(Date.now() + 60_000));
           await page.evaluate(() => {
             window.toolbarStorage.saving = true;
           });
           await name.fill(`${workspace} layout`);
           await record('Unsaved changes');
+          await page.clock.resume();
           await record('Saving…');
           await expect
             .poll(() => page.evaluate(() => window.toolbarStorage.pending.length))

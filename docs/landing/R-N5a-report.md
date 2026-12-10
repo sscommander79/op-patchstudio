@@ -1718,3 +1718,132 @@ The integration owner owns escalation and disposition of these two remaining
 Linux Chromium failures. No assertion was weakened, no third repair attempted,
 and no additional workflow run requested. This stop checkpoint is committed
 locally only; pushing it would launch another Quality run after the stop.
+
+
+## Round 13
+
+### Authority, Linux artifact diagnosis and layout repair
+
+The integration owner authorized this new round after the preserved Round-12
+stop. Starting HEAD is `bed20a8`; that local-only report commit is included in
+this round's fork push. The scope remains the two failures from Quality run
+[48494438703](https://github.com/sscommander79/op-patchstudio/actions/runs/48494438703).
+
+Downloaded that run's artifacts into scratch with `gh run download 48494438703
+-R sscommander79/op-patchstudio`. Opened the failing 1024px Chromium test's
+`trace.zip` and its final screencast frame. The trace confirms **81.1875px**
+against the unchanged **<=64px** limit. Its DOM and screenshot show that
+**Instrument name wraps above the input**; the four actions remain on one row.
+
+The screencast is stored at half resolution (512x450 for a 1024x900 viewport),
+so the following Linux widths are pixel measurements, approximately +/-2 CSS
+px, not invented DOM precision:
+
+| Linux Chromium region at 1024px | Width / observation |
+| --- | --- |
+| Toolbar outer box | 990px, x=17 to 1007 |
+| Inner grid/container | 958px, x=33 to 991 |
+| Name group | about 376px; input occupies that width on a second line |
+| Name label | about 110px; label + 9.6px gap + 260px input needs about 379px |
+| Status track | 144px (9rem), x about 420 to 564 |
+| Actions | about 416px, x about 575 to 991; no action wrapping |
+| Grid gaps | 11.2px each, from the captured CSS |
+
+For comparison, live macOS Chromium at the starting source measures a
+384.53125px name group and 407.09375px actions inside the same 958px grid;
+label width is 109.6875px. The slightly wider Linux action group consumes the
+few remaining pixels and forces the name flex wrap. This explains the platform
+failure rather than assuming that the status itself wraps.
+
+For containers above 52rem through 64rem, changed only the status track from
+9rem to `minmax(0, 6rem)`. It reserves 96px at normal text size and returns 48px
+to the name group. Its size remains independent of status text, and overflow
+still uses the existing ellipsis. Wider toolbars, narrow stacks and Transfer's
+separate actions row keep their existing rules. No autosave application code
+changed.
+
+Added a compact-contract geometry attachment and an additional assertion that
+the name group has **at least 10% spare width** above label + gap + the usable
+260px input minimum. The original <=64px height assertion is unchanged.
+Before the CSS repair, the new check fails locally as intended: 384.53125px
+available versus 417.21625px required with the margin. After repair the expected
+name allocation at the captured Linux width is about 424px, over 11% spare
+width above the approximately 379px minimum; fresh CI must verify the real DOM.
+The intentional red check is reproduction evidence, not a failed final gate.
+
+### Test procedure: deterministic idle, unchanged assertions
+
+Layout and slack-contract fix: **`b1ae29e`**. The procedure/report change is a
+separate following commit whose message records the old and new steps.
+
+Old steps: release startup checking, wait for Ready to edit, hold IndexedDB
+transaction completion, fill the name, then observe Unsaved changes and measure
+it in a separate browser evaluation. The real 100ms autosave timer could fire
+between those two checks. Holding transaction completion preserves Saving,
+which is already too late to preserve idle.
+
+New steps: install Playwright's browser clock before navigation, let startup run
+normally, and pause it after Ready to edit and before filling the name. Keep the
+existing IndexedDB completion hold, fill and perform both unchanged Unsaved
+changes assertions (including atomic status/geometry), then resume normal clock
+progression before the existing Saving / saved / error / Retry / conflict checks.
+The pause target is one minute ahead to ensure a future clock target; it is not
+a wall-clock wait or a changed application debounce. No application timer,
+configured test timeout, retry policy or assertion was edited.
+
+Clock behavior was checked against the official Playwright 1.63.0
+[Clock reference](https://github.com/microsoft/playwright/blob/v1.63.0/docs/src/api/class-clock.md)
+through Context7. This controls native browser time only; storage continues to
+use the existing production IndexedDB seam.
+
+Focused production Chromium case `drum: editor 834px 200%` passed once, then
+**30/30** with `--repeat-each=30 --workers=2 --retries=0`, **33.30s**, zero
+failures/skips/flaky results. The repeat run used the Round-7 eight-`yes` CPU
+contention recipe. A Python wrapper terminated and waited for all eight processes
+in `finally`; none remained afterwards. A first selection command anchored the
+grep before Playwright's filename prefix and selected no tests; it was corrected
+before this passing focused run. It is not counted as test evidence.
+
+### Local verification
+
+All final checks use zero retries. Raw logs, downloaded artifacts and JSON
+reports remain in scratch; no absolute home paths are added.
+
+- Production layout matrix: `PLAYWRIGHT_PRODUCTION=1 npx playwright test
+  tests/e2e/toolbar-layout-stability.spec.ts --workers=2 --retries=0 --reporter=json`:
+  **480/480 PASS**, 317.39s, zero failures/skips/flaky results. Chromium,
+  Firefox, WebKit, Mobile Chrome and Mobile Safari each passed **96/96**.
+  All 480 geometry attachments were checked; maximum absolute name/control
+  movement or resize was **0.0001220703125 CSS px**, below the unchanged 0.5px
+  limit.
+- Full production `studio-design-contract.spec.ts`, Chromium + Firefox + WebKit,
+  `--workers=2 --retries=0 --reporter=json`: **36/36 PASS**, 15.49s,
+  **12/12 per project**, no skips/flaky results. Both desktop compact-height
+  cases pass in all three engines. At 1024px the name allocations are
+  432.53125px / 432.46667px / 431.734375px, with **14.04% / 14.08% / 13.06%**
+  spare name width respectively. Each status track is exactly 96px.
+- `npm run pre-commit`: **PASS**, exit 0; TypeScript, ESLint, **156 files /
+  1,615 tests** (16.61s), production build and PWA verification.
+- `npm run test:visual -- --update-snapshots=none`: **12/12 PASS**, 38.4s.
+  **Updated baselines: none.** The change affects only the intermediate container
+  range; approved 1440px and 390px screenshots remain unchanged.
+
+- Full unchanged Mobile Chrome settings audit, dev mode:
+  `npx playwright test tests/e2e/settings-control-audit.spec.ts
+  --project="Mobile Chrome" --repeat-each=30 --workers=2 --retries=0
+  --reporter=json`: **180/180 PASS**, 170.59s, no skips/failures/flaky results.
+  Includes all 30 drum and 30 multisample keyboard/Undo repetitions.
+
+### CI and integration ownership
+
+The fork push will include the local Round-12 stop report and the two separate
+Round-13 fixes. Quality conclusions and production layout-spec completion evidence
+will be reported in the worker handoff after that run completes. No passing CI
+claim is made before execution. At most one further diagnosable fix-and-push is
+authorized; a second unclean run requires a stop.
+
+The integration owner retains cold review, harness bookkeeping, vault updates
+and final acceptance. This worker starts no delegates. Protected workflows,
+STATUS, GRAPH, non-toolbar baselines and the untracked capture directory remain
+untouched. No upstream operation, assertion weakening, app autosave suppression,
+amend or force-push is authorized or performed.
