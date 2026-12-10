@@ -1,5 +1,9 @@
 import { expect, it } from 'vitest';
-import { decodeAudioAtSourceRate, parseNativeAudioHeader } from '../../utils/nativeAudioDecoder';
+import {
+  decodeAudioAtSourceRate,
+  parseNativeAudioHeader,
+  NativeRateDecodeError,
+} from '../../utils/nativeAudioDecoder';
 import { reviewAiff, reviewWav } from '../fixtures/nativeReviewAudio';
 
 it.each([0, 0xffffffff, 1000])(
@@ -34,10 +38,12 @@ it.each(['wav', 'aiff'])(
     expect(Array.from(audio.getChannelData(0))).toEqual([0.5]);
   },
 );
-it('lets actual buffer creation decide whether a positive sub-8 kHz rate is usable', async () => {
+it('classifies a positive sub-8 kHz source as a native-rate limitation', async () => {
   const bytes = reviewWav([16384], 16, 1, 1, 4000);
   const header = parseNativeAudioHeader(bytes);
   expect(header.sampleRate).toBe(4000);
-  const audio = await decodeAudioAtSourceRate(bytes, header);
-  expect(audio.sampleRate).toBe(4000);
+  await expect(decodeAudioAtSourceRate(bytes, header)).rejects.toBeInstanceOf(
+    NativeRateDecodeError,
+  );
+  await expect(decodeAudioAtSourceRate(bytes, header)).rejects.toMatchObject({ sourceRate: 4000 });
 });
