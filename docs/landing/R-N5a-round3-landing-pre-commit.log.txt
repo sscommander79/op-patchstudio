@@ -1,0 +1,270 @@
+
+> op-patchstudio@0.16.0 pre-commit
+> npm run check
+
+
+> op-patchstudio@0.16.0 check
+> npm run typecheck && npm run lint && npm test && npm run build
+
+
+> op-patchstudio@0.16.0 typecheck
+> tsc -b --pretty false
+
+
+> op-patchstudio@0.16.0 lint
+> eslint .
+
+
+> op-patchstudio@0.16.0 test
+> vitest --run
+
+
+ RUN  v4.1.6 /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing
+
+
+ Test Files  155 passed (155)
+      Tests  1591 passed (1591)
+   Start at  19:03:01
+   Duration  24.48s (transform 8.63s, setup 15.62s, import 30.24s, tests 68.32s, environment 74.77s)
+
+
+> op-patchstudio@0.16.0 build
+> tsc -b && vite build && npm run verify:pwa
+
+vite v7.3.6 building client environment for production...
+transforming...
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+Suggestion: if(sass($is-number-lower): $lower; else: map.get($breakpoints, $lower))
+
+More info: https://sass-lang.com/d/if-function
+
+    ╷
+155 │   $min: if($is-number-lower, $lower, map.get($breakpoints, $lower));
+    │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ╵
+    node_modules/@carbon/grid/scss/_breakpoint.scss 155:9   @use
+    node_modules/@carbon/type/scss/_styles.scss 13:1        @forward
+    node_modules/@carbon/type/index.scss 12:1               @forward
+    node_modules/@carbon/styles/scss/type/_index.scss 14:1  @use
+    node_modules/@carbon/styles/scss/_reset.scss 9:1        @use
+    src/styles/carbon.scss 1:1                              root stylesheet
+
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+Suggestion: if(sass($is-number-upper): $upper; else: map.get($breakpoints, $upper))
+
+More info: https://sass-lang.com/d/if-function
+
+    ╷
+156 │   $max: if($is-number-upper, $upper, map.get($breakpoints, $upper));
+    │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ╵
+    node_modules/@carbon/grid/scss/_breakpoint.scss 156:9   @use
+    node_modules/@carbon/type/scss/_styles.scss 13:1        @forward
+    node_modules/@carbon/type/index.scss 12:1               @forward
+    node_modules/@carbon/styles/scss/type/_index.scss 14:1  @use
+    node_modules/@carbon/styles/scss/_reset.scss 9:1        @use
+    src/styles/carbon.scss 1:1                              root stylesheet
+
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+Suggestion: if(sass(not $is-number-lower and $min): map.get($min, width); else: $min)
+
+More info: https://sass-lang.com/d/if-function
+
+    ╷
+159 │     $min-width: if(not $is-number-lower and $min, map.get($min, width), $min);
+    │                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ╵
+    node_modules/@carbon/grid/scss/_breakpoint.scss 159:17  @use
+    node_modules/@carbon/type/scss/_styles.scss 13:1        @forward
+    node_modules/@carbon/type/index.scss 12:1               @forward
+    node_modules/@carbon/styles/scss/type/_index.scss 14:1  @use
+    node_modules/@carbon/styles/scss/_reset.scss 9:1        @use
+    src/styles/carbon.scss 1:1                              root stylesheet
+
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+Suggestion: if(sass(not $is-number-upper and $max): map.get($max, width); else: $max)
+
+More info: https://sass-lang.com/d/if-function
+
+    ╷
+160 │     $max-width: if(not $is-number-upper and $max, map.get($max, width), $max);
+    │                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ╵
+    node_modules/@carbon/grid/scss/_breakpoint.scss 160:17  @use
+    node_modules/@carbon/type/scss/_styles.scss 13:1        @forward
+    node_modules/@carbon/type/index.scss 12:1               @forward
+    node_modules/@carbon/styles/scss/type/_index.scss 14:1  @use
+    node_modules/@carbon/styles/scss/_reset.scss 9:1        @use
+    src/styles/carbon.scss 1:1                              root stylesheet
+
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+Suggestion: if(sass($is-number-lower): $lower; else: map.get($breakpoints, $lower))
+
+More info: https://sass-lang.com/d/if-function
+
+    ╷
+155 │   $min: if($is-number-lower, $lower, map.get($breakpoints, $lower));
+    │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ╵
+    node_modules/@carbon/grid/scss/_breakpoint.scss 155:9         @use
+    node_modules/@carbon/type/scss/_styles.scss 13:1              @forward
+    node_modules/@carbon/type/index.scss 12:1                     @use
+    node_modules/@carbon/themes/scss/generated/_themes.scss 11:1  @forward
+    node_modules/@carbon/themes/scss/_themes.scss 8:1             @forward
+    node_modules/@carbon/styles/scss/_themes.scss 9:1             @use
+    node_modules/@carbon/styles/scss/compat/_themes.scss 10:1     @use
+    node_modules/@carbon/styles/scss/theme/_theme.scss 12:1       @forward
+    node_modules/@carbon/styles/scss/_theme.scss 8:1              @use
+    src/theme/device-themes.scss 5:1                              root stylesheet
+
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+Suggestion: if(sass($is-number-upper): $upper; else: map.get($breakpoints, $upper))
+
+More info: https://sass-lang.com/d/if-function
+
+    ╷
+156 │   $max: if($is-number-upper, $upper, map.get($breakpoints, $upper));
+    │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ╵
+    node_modules/@carbon/grid/scss/_breakpoint.scss 156:9         @use
+    node_modules/@carbon/type/scss/_styles.scss 13:1              @forward
+    node_modules/@carbon/type/index.scss 12:1                     @use
+    node_modules/@carbon/themes/scss/generated/_themes.scss 11:1  @forward
+    node_modules/@carbon/themes/scss/_themes.scss 8:1             @forward
+    node_modules/@carbon/styles/scss/_themes.scss 9:1             @use
+    node_modules/@carbon/styles/scss/compat/_themes.scss 10:1     @use
+    node_modules/@carbon/styles/scss/theme/_theme.scss 12:1       @forward
+    node_modules/@carbon/styles/scss/_theme.scss 8:1              @use
+    src/theme/device-themes.scss 5:1                              root stylesheet
+
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+Suggestion: if(sass(not $is-number-lower and $min): map.get($min, width); else: $min)
+
+More info: https://sass-lang.com/d/if-function
+
+    ╷
+159 │     $min-width: if(not $is-number-lower and $min, map.get($min, width), $min);
+    │                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ╵
+    node_modules/@carbon/grid/scss/_breakpoint.scss 159:17        @use
+    node_modules/@carbon/type/scss/_styles.scss 13:1              @forward
+    node_modules/@carbon/type/index.scss 12:1                     @use
+    node_modules/@carbon/themes/scss/generated/_themes.scss 11:1  @forward
+    node_modules/@carbon/themes/scss/_themes.scss 8:1             @forward
+    node_modules/@carbon/styles/scss/_themes.scss 9:1             @use
+    node_modules/@carbon/styles/scss/compat/_themes.scss 10:1     @use
+    node_modules/@carbon/styles/scss/theme/_theme.scss 12:1       @forward
+    node_modules/@carbon/styles/scss/_theme.scss 8:1              @use
+    src/theme/device-themes.scss 5:1                              root stylesheet
+
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+Suggestion: if(sass(not $is-number-upper and $max): map.get($max, width); else: $max)
+
+More info: https://sass-lang.com/d/if-function
+
+    ╷
+160 │     $max-width: if(not $is-number-upper and $max, map.get($max, width), $max);
+    │                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ╵
+    node_modules/@carbon/grid/scss/_breakpoint.scss 160:17        @use
+    node_modules/@carbon/type/scss/_styles.scss 13:1              @forward
+    node_modules/@carbon/type/index.scss 12:1                     @use
+    node_modules/@carbon/themes/scss/generated/_themes.scss 11:1  @forward
+    node_modules/@carbon/themes/scss/_themes.scss 8:1             @forward
+    node_modules/@carbon/styles/scss/_themes.scss 9:1             @use
+    node_modules/@carbon/styles/scss/compat/_themes.scss 10:1     @use
+    node_modules/@carbon/styles/scss/theme/_theme.scss 12:1       @forward
+    node_modules/@carbon/styles/scss/_theme.scss 8:1              @use
+    src/theme/device-themes.scss 5:1                              root stylesheet
+
+DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+
+Suggestion: if(sass($tooltip-type == "definition"): convert.to-rem(8px) convert.to-rem(16px); else: convert.to-rem(3px) convert.to-rem(16px))
+
+More info: https://sass-lang.com/d/if-function
+
+   ╷
+39 │     padding: if(
+   │ ┌────────────^
+40 │ │     $tooltip-type == 'definition',
+41 │ │     convert.to-rem(8px) convert.to-rem(16px),
+42 │ │     convert.to-rem(3px) convert.to-rem(16px)
+43 │ │   );
+   │ └───^
+   ╵
+    node_modules/@carbon/styles/scss/utilities/_tooltip.scss 39:12          @forward
+    node_modules/@carbon/styles/scss/utilities/_index.scss 23:1             @use
+    node_modules/@carbon/styles/scss/components/popover/_popover.scss 16:1  @forward
+    node_modules/@carbon/styles/scss/components/popover/_index.scss 8:1     @use
+    node_modules/@carbon/styles/scss/components/tooltip/_tooltip.scss 8:1   @forward
+    node_modules/@carbon/styles/scss/components/tooltip/_index.scss 8:1     @use
+    node_modules/@carbon/styles/scss/components/button/_button.scss 11:1    @forward
+    node_modules/@carbon/styles/scss/components/button/_index.scss 9:1      @use
+    src/styles/carbon.scss 2:1                                              root stylesheet
+
+WARNING: 1 repetitive deprecation warnings omitted.
+Run in verbose mode to see all warnings.
+
+✓ 618 modules transformed.
+rendering chunks...
+[plugin vite:reporter] 
+(!) /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/utils/wavExport.ts is dynamically imported by /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/utils/audioFormats.ts but also statically imported by /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/components/common/StemRecordingModal.tsx, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/components/drum/DrumTool.tsx, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/utils/audio.ts, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/utils/audioExport.ts, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/utils/libraryUtils.ts, dynamic import will not move module into another chunk.
+
+[plugin vite:reporter] 
+(!) /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/utils/audio.ts is dynamically imported by /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/utils/audioFormats.ts, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/utils/audioFormats.ts but also statically imported by /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/components/common/AudioImportProvider.tsx, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/components/common/FileDetailsBadges.tsx, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/components/common/RecordingModal.tsx, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/components/drum/DrumSampleSettingsModal.tsx, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/components/library/LibraryPage.tsx, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/components/multisample/MultisampleSampleTable.tsx, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/components/multisample/MultisampleTool.tsx, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/context/AppContext.tsx, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/utils/audioFormats.ts, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/utils/audioImport.ts, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/utils/deviceExportPreflight.ts, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/utils/libraryBatchExport.ts, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/utils/patchGeneration.ts, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/utils/recordingApplication.ts, dynamic import will not move module into another chunk.
+
+[plugin vite:reporter] 
+(!) /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/utils/audioFormats.ts is dynamically imported by /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/utils/audio.ts but also statically imported by /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/components/drum/DrumFocusWorkspace.tsx, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/components/drum/DrumKeyboard.tsx, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/components/drum/DrumSampleTable.tsx, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/components/drum/DrumTool.tsx, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/components/drum/SliceAudioModal.tsx, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/components/multisample/MultisampleSampleTable.tsx, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/components/multisample/MultisampleTool.tsx, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/hooks/useFileUpload.ts, /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/utils/audioImport.ts, dynamic import will not move module into another chunk.
+
+computing gzip size...
+dist/manifest.webmanifest                                                                   0.83 kB
+dist/index.html                                                                             3.28 kB │ gzip:   1.00 kB
+dist/assets/pwa-cache-lifecycle-v0.16.0-mxgz308m-fc7b346c-2668-4e11-b5bc-6b429ef5cf42.js    7.09 kB
+dist/assets/captureProcessor-BldZOCrQ.js                                                    9.25 kB
+dist/assets/fa-regular-400-BjRzuEpd.woff2                                                  25.47 kB
+dist/assets/fa-regular-400-DZaxPHgR.ttf                                                    68.06 kB
+dist/assets/fa-brands-400-D_cYUPeE.woff2                                                  118.68 kB
+dist/assets/fa-solid-900-CTAAxXor.woff2                                                   158.22 kB
+dist/assets/fa-brands-400-D1LuMI3I.ttf                                                    210.79 kB
+dist/assets/fa-solid-900-D0aA9rwL.ttf                                                     426.11 kB
+dist/assets/DrumTool-Co8N82c6.css                                                          12.81 kB │ gzip:   3.06 kB
+dist/assets/index-DUuRPuiN.css                                                            360.29 kB │ gzip:  62.26 kB
+dist/assets/IconButton-B65VoAIp.js                                                          0.67 kB │ gzip:   0.42 kB
+dist/assets/FeedbackPage-DGZxp5Cq.js                                                        2.71 kB │ gzip:   1.30 kB
+dist/assets/EnhancedTooltip-CSPrfH64.js                                                     5.29 kB │ gzip:   1.91 kB
+dist/assets/workbox-window.prod.es5-CwtvwXb3.js                                             5.76 kB │ gzip:   2.37 kB
+dist/assets/DonatePage-3UO869Dx.js                                                          7.25 kB │ gzip:   2.87 kB
+dist/assets/routeLease-Cm2mxIEP.js                                                         12.08 kB │ gzip:   3.96 kB
+dist/assets/SliceAudioModal-B3pNxi_N.js                                                    28.89 kB │ gzip:   9.78 kB
+dist/assets/StemRecordingModal-LREiXzR1.js                                                 31.23 kB │ gzip:  10.72 kB
+dist/assets/LibraryPage-CKehGIcX.js                                                        46.41 kB │ gzip:  12.38 kB
+dist/assets/MultisampleTool-3Uzg7sax.js                                                   115.34 kB │ gzip:  28.92 kB
+dist/assets/DrumTool-BT6QVMoi.js                                                          116.16 kB │ gzip:  29.90 kB
+dist/assets/instrumentReset-hEzO8ebs.js                                                   230.24 kB │ gzip:  61.64 kB
+dist/assets/index-tyrAVwVs.js                                                             678.67 kB │ gzip: 209.11 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 2.79s
+
+PWA v1.3.0
+mode      generateSW
+precache  89 entries (2557.05 KiB)
+files generated
+  dist/sw.js
+  dist/workbox-a4e4e354.js
+
+> op-patchstudio@0.16.0 verify:pwa
+> node scripts/verify-pwa-build.mjs
+
+Verified 89 unique precache URLs; 10 stable public assets have content revisions; lifecycle v0.16.0-mxgz308m-fc7b346c-2668-4e11-b5bc-6b429ef5cf42 owns its cache identity.

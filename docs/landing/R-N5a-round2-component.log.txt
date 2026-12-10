@@ -1,0 +1,9 @@
+
+ RUN  v4.1.6 /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing
+
+
+ Test Files  1 passed (1)
+      Tests  3 passed (3)
+   Start at  18:58:52
+   Duration  3.17s (transform 312ms, setup 121ms, import 801ms, tests 1.76s, environment 389ms)
+

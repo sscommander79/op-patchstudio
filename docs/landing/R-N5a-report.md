@@ -170,3 +170,114 @@ gesture actions, settings actions and Undo/Redo history transitions recorded in
 one ordered trace. Specifically distinguish (1) no Undo action received,
 (2) two entries before Undo, and (3) a settings action after Undo. This would
 resolve the ambiguity left by the retained trace without weakening assertions.
+
+
+## Round 2
+
+**STOP: mechanism unproven; no production fix, red-test commit, or probe push.**
+Investigated `c9b627cd187d09f15ceecd6b08f5376041e75a9f` on the assigned
+`harness/studio-landing` worktree. The existing untracked
+`output/playwright/opxy-light-20260930/` was preserved. This section and its
+adjacent evidence files are uncommitted: the project requires a passing
+`npm run pre-commit` before committing, and the verification stop below was
+reached. No gate was bypassed.
+
+### Deterministic evidence and remaining hypothesis
+
+Created a new RTL probe using the **real** `MultisamplePresetSettings`,
+`ProjectToolbar`, `AppContextProvider`, and installed Carbon Slider under
+`StrictMode`, with a 393px window. For each of transpose, width, highpass,
+velocity sensitivity, and volume it focused the slider, sent ArrowRight and
+Tab, then triggered Undo via (1) a user-event mouse click, (2) a user-event
+touch press/release, or (3) explicit blur/change on the newly focused control
+followed by a user-event click. Each case asserted restoration of the original
+slider and context value, `canRedo: true`, and an enabled real Redo button.
+All **3 tests passed**, covering **15 one-step/Tab/Undo sequences**; no test
+caught the Linux failure. Names: `restores each keyboard edit after Tab and
+mouse Undo`, the corresponding `touch Undo`, and `blur-change Undo`.
+
+Source retained in `docs/landing/R-N5a-round2-component-probe.tsx.txt`;
+actual output in `docs/landing/R-N5a-round2-component.log.txt` (3 passed,
+3.17s). It was run as `src/test/components/RN5aOrdering.test.tsx` with
+`npx vitest run src/test/components/RN5aOrdering.test.tsx`, exit 0, then moved
+into this evidence directory. This is passing diagnostic evidence, **not a
+red regression**. No existing test assertion was changed.
+
+The paired-number-input trigger is not supported for these controls:
+`src/components/multisample/MultisamplePresetSettings.tsx:768` and `:803`
+set `hideTextInput`; the deterministic tests confirm that Tab's receiving
+element is not an input. This refutes that particular candidate in this
+sequence, not the overall stale-write hypothesis. JSDOM/user-event is not
+native Linux Chromium touch/event scheduling.
+
+The best-supported remaining hypothesis is still a full-mirror write after
+Undo: the passive context-to-mirror sync at
+`MultisamplePresetSettings.tsx:141`, dispatch inside the functional updater at
+`:182–185`, and full 13-action `BATCH_EDIT` at `:190–209` create that possibility.
+Carbon's `componentDidUpdate` at
+`node_modules/@carbon/react/es/components/Slider/Slider.js:773–803` invokes
+`onChange` on internal changes and then synchronizes controlled props. These
+source facts do **not** prove a stale callback occurred in the failed CI
+sequence. A missed native/React Undo click and a second history entry also
+remain unresolved alternatives. No new Linux action log was collected.
+
+### Prepared Linux diagnostic and verification stop
+
+Prepared, but did not push, `harness/rn5a-probe` from the assigned HEAD.
+The temporary probe repeated the original multisample keyboard/Tab/Undo
+sequence up to 100 times in one Mobile Chrome test with `retries: 0`, attaching
+an ordered log of DOM events, dispatches, mirror/context update callbacks,
+and committed settings/history lengths. Because Quality explicitly lists
+`settings-control-audit.spec.ts`, a temporary import there registered the probe;
+no existing assertions or `.github` files were edited. Quality's browser matrix
+explicitly uses `PLAYWRIGHT_PRODUCTION=1`; the probe would therefore have
+exercised production React, while the deterministic probes used StrictMode.
+
+Retained source: `docs/landing/R-N5a-round2-linux-probe.ts.txt` and
+`docs/landing/R-N5a-round2-diagnostic.patch.txt`. The latter is the final,
+**unverified** diagnostic draft after lint corrections; it is not app repair
+code and must never be merged into the landing branch.
+
+| Command | Actual result |
+| --- | --- |
+| Deterministic Vitest probe above | PASS, exit 0: 3 tests / 15 sequences |
+| `npm run typecheck` on the initial diagnostic draft | PASS, exit 0 |
+| `npm run lint` on the initial diagnostic draft | FAIL, exit 1: six lint errors |
+| `npm run pre-commit` on that same draft | FAIL, exit 1: typecheck passed, then lint repeated the same six errors; tests/build did not run |
+| Required Mobile Chrome settings audit, repeat 30 | NOT RUN: no fix; verification stop |
+| Required Chromium/Firefox settings audit, repeat 10 each | NOT RUN: same stop |
+| Five settings-related specs on Chromium/Firefox/WebKit | NOT RUN: same stop |
+| Landing push / Quality run ID | NOT RUN / none: no fix and stop reached |
+
+Logs are `R-N5a-probe-typecheck.log.txt`, `R-N5a-probe-lint.log.txt`, and
+`R-N5a-probe-pre-commit.log.txt`, all under `docs/landing/`.
+The six errors were a Fast Refresh export warning for the diagnostic helper,
+a Fast Refresh warning for the retained probe's original `.tsx` evidence
+extension, and four missing dispatch dependencies after wrapping dispatch.
+The standalone lint run and the already-started pre-commit pipeline repeated
+those failures before the draft corrections were made. This reached the brief's
+**“A verification command fails twice”** stop condition. The second failure
+was not a new product finding or evidence of the original CI bug. No further
+verification or probe push was attempted after recognizing the stop.
+
+### Cleanup, residual risk, and handoff
+
+All diagnostic source changes were restored to HEAD; the temporary test import
+was removed. Only this report and adjacent text evidence remain as task edits.
+No production source, existing assertions, retries, timeouts, workflows,
+STATUS, GRAPH, or visual baselines changed. No subagents were launched.
+
+**Probe pushes: 0/2.** The remote probe branch did not exist in the initial
+`git ls-remote --heads origin harness/rn5a-probe` check, no push occurred, and
+the local temporary branch was deleted after returning to
+`harness/studio-landing`. There is no remote probe branch to delete and no
+probe run/job ID. No diagnostic commit can be merged accidentally.
+
+**Residual risk:** the rare Linux CI failure remains unresolved. The passing
+macOS component probes do not establish correct Linux event delivery or exclude
+React/Carbon ordering effects. The integration owner should review this stop
+and explicitly authorize continuation before using the retained diagnostic
+draft; first verify that draft's lint/typecheck, then collect native Linux
+click/dispatch/history evidence within the remaining probe-push allowance.
+Cold review and vault navigation updates remain with the integration owner,
+consistent with this worker's narrow implementation scope.

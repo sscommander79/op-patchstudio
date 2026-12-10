@@ -1,0 +1,4 @@
+
+> op-patchstudio@0.16.0 typecheck
+> tsc -b --pretty false
+

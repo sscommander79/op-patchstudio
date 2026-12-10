@@ -1,0 +1,52 @@
+import userEvent from '@testing-library/user-event';
+import { StrictMode } from 'react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { AppContextProvider, useAppContext, useProjectHistory } from '../../context/AppContext';
+import { MultisamplePresetSettings } from '../../components/multisample/MultisamplePresetSettings';
+import { ProjectToolbar } from '../../components/common/ProjectToolbar';
+
+function Harness() {
+  const { state } = useAppContext();
+  const { canUndo, canRedo } = useProjectHistory();
+  return <><ProjectToolbar selectedInstrument="multisample" />
+    <output aria-label="settings">{JSON.stringify(state.multisampleSettings)}</output>
+    <output aria-label="history">{JSON.stringify({ canUndo, canRedo })}</output>
+    <MultisamplePresetSettings /></>;
+}
+
+describe('R-N5a real Carbon ordering probes', () => {
+  for (const mode of ['mouse', 'touch', 'blur-change'] as const) {
+    it(`restores each keyboard edit after Tab and ${mode} Undo`, async () => {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 393 });
+      const user = userEvent.setup();
+      render(<StrictMode><AppContextProvider><Harness /></AppContextProvider></StrictMode>);
+      await user.click(screen.getByRole('button', { name: 'Advanced settings' }));
+      for (const [id, key, original] of [
+        ['multisample-transpose', 'transpose', 0],
+        ['multisample-width', 'width', 0],
+        ['multisample-highpass', 'highpass', 0],
+        ['multisample-velocity-sensitivity', 'velocitySensitivity', 20],
+        ['multisample-volume', 'volume', 69],
+      ] as const) {
+        const slider = document.getElementById(id)!;
+        slider.focus();
+        await user.keyboard('{ArrowRight}{Tab}');
+        const focus = document.activeElement!;
+        // hideTextInput is used: Tab reaches the next control, never a paired input.
+        expect(focus.tagName).not.toBe('INPUT');
+        expect(slider).toHaveAttribute('aria-valuenow', String(original + 1));
+        const undo = screen.getByRole('button', { name: 'Undo', exact: true });
+        if (mode === 'touch') await user.pointer([{ keys: '[TouchA>]', target: undo }, { keys: '[/TouchA]' }]);
+        else {
+          if (mode === 'blur-change') { fireEvent.blur(focus); fireEvent.change(focus); }
+          await user.click(undo);
+        }
+        expect(slider).toHaveAttribute('aria-valuenow', String(original));
+        expect(screen.getByLabelText('settings')).toHaveTextContent(`"${key}":${original}`);
+        expect(screen.getByLabelText('history')).toHaveTextContent('"canRedo":true');
+        expect(screen.getByRole('button', { name: 'Redo', exact: true })).toBeEnabled();
+      }
+    });
+  }
+});

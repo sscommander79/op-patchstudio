@@ -1,0 +1,66 @@
+// TEMPORARY R-N5a Linux diagnostic. Never merge into the landing branch.
+import { test, expect } from '@playwright/test';
+import { gotoWorkspace, openAdvanced } from './workspace-actions';
+
+test.describe('R-N5a ordered Linux probe', () => {
+  test.describe.configure({ retries: 0 });
+  test('multisample repeated keyboard Tab Undo', async ({ page }, info) => {
+    test.skip(info.project.name !== 'Mobile Chrome', 'Linux mobile ordering only');
+    test.setTimeout(480_000);
+    await page.addInitScript(() => {
+      const target = window as Window & {
+        __rn5aLog: unknown[];
+        __rn5aRecord: (event: string, detail: unknown) => void;
+      };
+      target.__rn5aLog = [];
+      let seq = 0;
+      target.__rn5aRecord = (event, detail) => {
+        target.__rn5aLog.push({ seq: seq++, time: performance.now(), event, detail });
+      };
+      for (const event of ['keydown', 'keyup', 'focusin', 'focusout', 'blur', 'change',
+        'pointerdown', 'pointerup', 'touchstart', 'touchend', 'mousedown', 'mouseup', 'click']) {
+        document.addEventListener(event, (e) => {
+          const el = e.target as HTMLElement;
+          target.__rn5aRecord('DOM:' + event, { id: el?.id, tag: el?.tagName,
+            role: el?.getAttribute?.('role'), text: el?.textContent?.slice(0, 50),
+            key: 'key' in e ? e.key : undefined, trusted: e.isTrusted });
+        }, true);
+      }
+    });
+    let completed = 0;
+    try {
+      await gotoWorkspace(page, 'multisample');
+      const settings = await openAdvanced(page, /Preset and performance settings/);
+      await settings.getByRole('heading', { name: 'advanced', exact: true }).click();
+      const sliders = settings.getByRole('slider');
+      for (let repeat = 0; repeat < 100; repeat++) {
+        await page.evaluate(() => {
+          (window as Window & { __rn5aLog: unknown[] }).__rn5aLog = [];
+        });
+        for (let i = 0; i < await sliders.count(); i++) {
+          const slider = sliders.nth(i);
+          if (!(await slider.isVisible()) || !(await slider.isEnabled())) continue;
+          const original = await slider.getAttribute('aria-valuenow');
+          const max = await slider.getAttribute('aria-valuemax');
+          await page.evaluate(({ repeat, i }) => {
+            (window as Window & { __rn5aRecord: (event: string, detail: unknown) => void })
+              .__rn5aRecord('probe-step', { repeat, i });
+          }, { repeat, i });
+          await slider.focus();
+          await slider.press(original === max ? 'ArrowLeft' : 'ArrowRight');
+          await slider.press('Tab');
+          await expect(slider).not.toHaveAttribute('aria-valuenow', original!);
+          await page.getByRole('region', { name: 'Instrument project controls', exact: true })
+            .getByRole('button', { name: 'Undo', exact: true }).click();
+          await expect(slider).toHaveAttribute('aria-valuenow', original!);
+          await expect(page.getByRole('button', { name: 'Redo', exact: true })).toBeEnabled();
+          completed++;
+        }
+      }
+    } finally {
+      const log = await page.evaluate(() => (window as Window & { __rn5aLog: unknown[] }).__rn5aLog);
+      await info.attach('rn5a-ordered-log', { body: JSON.stringify({ completed, log }, null, 2),
+        contentType: 'application/json' });
+    }
+  });
+});
