@@ -376,3 +376,131 @@ index 783b258..7fb92b4 100644
        // Mock the arrayBuffer method
        file.arrayBuffer = vi.fn().mockResolvedValue(aiffBuffer);
 ```
+
+
+## Round 2 (N5c-3)
+
+This section supersedes the earlier implementation-only disposition for the new review-fix round. Base: `0d8a22aa892ebbcda2c8540fd7550e7bc075f76d`, branch `harness/studio-landing`. The lead supplied F1–F11, approved the narrowly listed fixture/injection changes after the initial STOP, then added F12 and approved its exact test repair after the timing evidence below. No additional engine or reviewer was dispatched. Final cold review, integration, STATUS/GRAPH/vault updates and device acceptance remain lead-owned. In particular, the final cold reviewer must approve the F12 assertion replacement under GRAPH's test-integrity rule.
+
+### F-item disposition and commit evidence
+
+| Item | Red / evidence commit | Fix / result commit | Result |
+| --- | --- | --- | --- |
+| F1 — slicer consent, sizes, retained notices | `7642758`; corrected meaningful red `1b70999` (3 failed before the source fix) | `1a27787` (50 passed across slicer consent, existing modal and preflight suites); new-test role typing correction `5e087c7` | Slicer offers consent after native failure, makes no device decode or commit before acceptance, and Cancel imports nothing. Accepted fallback carries `resampled`, both rates and the notice into retained source and every slice. Native size uses header rate; only accepted fallback uses actual device rate. |
+| F2 — AIFF/AIFC under 48 kHz | Coverage strengthening, no artificial red (lead accepted) | `fac7ad1` (7 passed) | Injected 48000-Hz context has no `decodeAudioData`; rate is asserted before either AIFF/AIFC import. Existing sample/rate assertions unchanged. |
+| F3 — header leniency and safety | `c5781ee` (7 failed) | `0c5aeeb` (14 passed with original native-rate suite); full AIFF metadata entry correction in `9eea23c` | WAV data size 0, 0xFFFFFFFF or past EOF clamps to actual bytes; frame count floors by block alignment. After format and sound are found, trailing malformed chunks are ignored. Positive rates below 8 kHz reach actual buffer/context creation. Channels, preallocation 128 MiB cap and PCM extent checks remain. |
+| F4 — non-destructive legacy restore | `be25b39` (2 failed) | `663e5cc` (7 passed including routing suite) | Already-saved source-container parse/native failures fall back to existing legacy decoding. No stored bytes or metadata are rewritten. Mismatches are derived at read time, show both rates, disable Keep original and require explicit export rate. New user imports still require consent. |
+| F5 — AIFC endian sample widths | `1cf05b6` (24-bit failed; 16-bit passed) | `120422c` (2 passed) | `sowt` changes only endianness, keeps COMM width; `twos` explicitly uses big-endian PCM at COMM width. Exact signed 16- and 24-bit values pass. |
+| F6 — fractional AIFF rates | `7bc08ad` (2 failed) | `975195a` (2 passed); export-planning correction `9eea23c` | Shared `sampleRatesEqual` compares `Math.fround` rates at every native verification, read-time mismatch derivation and export planning. 22254.545454545456-Hz AIFF decodes without consent/notice; its original double rate survives library round-trip. Keep-original multisample export also passes. |
+| F7 — narrow native-rate classification | `45936fa` (5 failed) | `a5c6050` (16 passed across classification, fallback and consent suites) | Context/AudioBuffer creation and returned-rate/dimension mismatches are native failures; corrupt/unsupported decode errors and decoder TypeErrors remain ordinary errors, even when fallback is allowed. Browser-encoded WAVs verify rate and use actual decoded dimensions instead of rejecting estimated frame counts. Real context/buffer failures and wrong rates drive plan-level tests. |
+| F8 — exact PCM, malformed outcomes, multisample export/preflight | `3523115` (2 failed / 19 passed after new fixture setup was corrected) | `9eea23c` (21 passed) | Exact values cover stereo L/R interleave, unsigned WAV8, WAV24/float32/extensible, signed AIFF8/24/32 and AIFC sowt. Malformed table checks clamped/decoded, ordinary and native-failure outcomes. Multisample fallback target 0 is blocked; explicit 48000 exports 480 frames at 48000 Hz and retains the preflight notice. Additional failures exposed the remaining F3/F6 entry-point checks fixed here. |
+| F9 — oversize classification | `382e9ee` (1 failed) | `5d9098d` (parser fix, still 1 failure in AIFF metadata admission), then `b2c0944` (1 passed); compatibility detail `3b87b87` (25 passed with existing format suite) | Cap failures match `/decoded-audio project limit/` and become capacity excess, not rejection or consent. AIFF message retains dimension detail needed by an unchanged existing assertion. |
+| F10 — consent test strength | Coverage strengthening, no artificial red (lead accepted) | `8d8a59b`; supported role-option correction `5e087c7` (6 passed) | Original Cancel check now follows promise/timer flushing. Companion tests inspect committed fallback metadata for both instruments, prove no device decode before consent, and exercise multisample FIFO release via the real `requestLoad(null)` path on cancellation. |
+| F11 — stale names/comment | Editorial change, no artificial red (lead accepted) | `4e8e076` (25 passed with F9 test) | Only the two approved titles and the INST-offset comment changed; assertions and fixture bytes are untouched. |
+| F12 — short Firefox slice audition | External CI red on `0d8a22a`: Quality run 48430497202, Firefox job failed under fail-on-flaky after two failed attempts and retry #2 pass. Local original test: 50/50 on the production bundle built from `120422c` during this round and 50/50 at base `9c6c437`. | `732497c` (repaired Firefox slicing gate: 25 passed, zero retries) | Lead-approved browser-side observer witnesses enabled Stop and clicks that exact element within the same browser task, then asserts a true witness and disabled Stop. Bound remains 5000 ms. No product source change was justified by the measured evidence. Final cold-review approval still required. |
+
+F1's new test harness initially returned unstable player callbacks, which caused its own effect cleanup to abort reading; its acceptance branch also tried Apply without assigning a destination. Both new-fixture setup errors were corrected without changing assertions. The source patch was held aside, production files restored to pre-F1 HEAD, and the corrected tests re-run to a genuine 3-failure red before commit `1b70999`. Reapplying the source patch then passed all 50 affected tests. The later role-query typing correction removes a non-existent Testing Library option from the new cases; string role names remain exact by default. No pre-existing locator or assertion changed there.
+
+The first F9 fix reached the new parser message but the AIFF metadata layer still used an older budget message. The second source fix corrected that layer and passed. A subsequent compatibility wording fix preserved the existing `/dimension|extent|truncated|budget/i` assertion as well as the new project-limit classification. No gate failed twice after a genuine fix attempt.
+
+For F8, the uncommitted new multisample fixture initially omitted its required instrument name; adding a name removed that setup failure. The committed red then contained only the two real low-rate metadata/fractional export defects. In F10's uncommitted companion fixture, the second root was changed from 61 to 59 to respect production's descending root sort while retaining the intended observable row order. No pre-existing assertion or fixture was altered by either new-fixture correction.
+
+### DrumTool no-provider choice
+
+Chose the smaller correct change: keep the no-provider branch non-consenting, but replace a native failure's misleading button promise with `Native-rate import at <rate> Hz is unavailable. No sample was imported.` It does not decode a fallback or import audio. The full provider and slicer paths retain explicit consent. Existing sample-to-slicer metadata also preserves decoded rate and the fallback marker.
+
+### Approved existing test changes: old and new
+
+Every existing numerical/behavioral unit assertion is unchanged. Only the F12 e2e assertions below are replaced, with lead approval and pending cold-review approval. No test was deleted or skipped, no locator broadened, no timeout increased, and no threshold/tolerance changed.
+
+| Location | Old | New |
+| --- | --- | --- |
+| `nativeSampleRate.test.ts`, AIFF/AIFC case | No explicit context factory or pre-import device-rate assertion | Factory yields `{ sampleRate: 48000, state: 'running', close: vi.fn() }`, deliberately without `decodeAudioData`; assert `(await audioContextManager.getAudioContext()).sampleRate` equals 48000 before import. Existing fixture bytes and sample assertions unchanged. |
+| `nativeSampleFallback.test.ts`, context cause | Calls the real adapter with browser encoding; offline factory throws `DOMException('injected native context failure', 'NotSupportedError')` | Unchanged. Exercises real context-creation classification. |
+| Same table, decoder cause / generated title | `decoder failure`; throws ordinary `Error('injected decoder failure')`; title expands to `offers fallback explicitly for decoder failure and records both accepted rates` | `AudioBuffer creation failure`; real adapter runs, and an AudioBuffer constructor throws `DOMException('injected native buffer failure', 'NotSupportedError')` only at 44100 Hz. Title expands to `offers fallback explicitly for AudioBuffer creation failure and records both accepted rates`. No injected NativeRateDecodeError class in these classifier tests. |
+| Same table, rate cause | Adapter returns 48000 Hz against 44100-Hz header | Unchanged; real classification produces the offer. |
+| Same file, retained-offer case | `mockRejectedValue(new Error('injected failure'))` | Adapter returns `{ sampleRate: 48000, channelData: [decoded().getChannelData(0)] }` against a 44100-Hz header. Original no-assets, rejection-message and resample-offer assertions unchanged. |
+| Same file, teardown | `vi.restoreAllMocks()` then context cleanup | Also `vi.unstubAllGlobals()` to restore the injected AudioBuffer constructor. |
+| `NativeUploadConsent.test.tsx`, UI injection | `mockRejectedValue(new Error('Injected failure'))` | `mockRejectedValue(new NativeRateDecodeError(44100, new Error('Injected failure')))`. UI-layer injection only; classification is covered separately. |
+| Same UI test, completion | Assert imported count immediately after consent dialog disappears | Before that exact unchanged assertion, `act` flushes a zero-delay timer and a promise. Committed fallback details are asserted in new companion drum and multisample tests. |
+| `aifParser.ts`, `twos` comment | `Signed 16-bit big-endian (standard AIFF)` | `Signed big-endian PCM; sample size comes from COMM.` |
+| Same parser, `sowt` comment | `Signed 16-bit little-endian (reverse of 'twos')` | `Signed little-endian PCM; sample size comes from COMM.` |
+| `audioFormats.test.ts`, first title | `rejects AIFF when neither browser nor manual decoding yields audio frames` | `rejects AIFF with dimensions but no sound data` |
+| Same file, second title | `manually decodes AIFF fallback without allocating a live AudioContext` | `decodes native AIFF PCM without allocating a live AudioContext` |
+| Same file, INST comment | `Write INST chunk at offset 74 (immediately after MARK chunk: 38 + 8 + 28 = 74)` | `Write INST chunk at offset 82 (immediately after MARK chunk: 38 + 8 + 36 = 82)` |
+
+Separate ordinary-error cases cover a corrupt browser decode, unsupported AIFC `ima4`, unsupported ADPCM WAV and a decoder TypeError. Each produces an ordinary error and no consent offer. New malformed-header cases cover truncated chunks before sound, SSND offsets beyond the sound extent, odd PCM bytes and chunk padding, zero channels, allocation caps and actual buffer creation failure at a positive 4000-Hz rate.
+
+### F12 cause, timing method and approved old/new
+
+The evidence establishes a latent test race: Stop is enabled only during a short one-shot audition, and a delayed client poll can miss that complete valid state. It does **not** prove that this race caused the particular CI failure. The original no-retry, ten-repeat full slicing spec passed **50/50** on the production bundle built from `120422c` before the test repair and **50/50** at base `9c6c437`. The temporary detached base worktree used the existing node_modules via symlink, built its own production bundle, and was removed after the comparison.
+
+A separate one-case Firefox diagnostic used the same 48000-frame transient WAV (onsets 4000/18000/35000), same UI path, same selected sound and unchanged product bundle. Browser instrumentation recorded the real source `start` and `ended` events plus Stop's disabled-attribute changes. Only the test client's first observation was delayed by 600 ms; audio playback continued normally. Measurements were: click **1251 ms**; source start **1428 ms**, source **48000 Hz**, context **44100 Hz**, **17000 frames / 0.3541666666666667 seconds**; Stop enabled **1429 ms**; source ended and Stop disabled **1787 ms**. Thus playback did start, busy did not prevent the click, the native-rate slice played on the device-rate context, and Stop legitimately returned to disabled before the delayed observation. The diagnostic passed once and was removed; no diagnostic instrumentation entered production or the committed test suite.
+
+The lead approved only this block of `slicing.spec.ts`; the rest of the file is identical to `0d8a22a`.
+
+| Old line/behavior | New line/behavior |
+| --- | --- |
+| Immediately click `Select sound 2` | First resolve the same exact Stop locator and `await stopButton.evaluateHandle(...)`. Returning an object containing the witness promise acknowledges observer installation **before** the original Select click. |
+| `await expect(dialog.getByRole('button', { name: 'Stop', exact: true })).toBeEnabled();` | `const witness = await auditionStopped.evaluate((observation) => observation.witness);` then `expect(witness).toBe(true);` |
+| `await dialog.getByRole('button', { name: 'Stop', exact: true }).click();` | Observer calls the real `button.click()` only after seeing `!button.disabled`, then the test asserts `await expect(stopButton).toBeDisabled();` |
+| Existing 5000-ms assertion bound | Observer's `setTimeout(() => finish(false), 5000)`; false witness fails if playback never starts. Both success and timeout disconnect the observer and clear its timer. The JS handle is disposed after the witness resolves. |
+
+Exact replacement block:
+
+```ts
+  const stopButton = dialog.getByRole('button', { name: 'Stop', exact: true });
+  const auditionStopped = await stopButton.evaluateHandle((button) => ({
+    witness: new Promise<boolean>((resolve) => {
+      const finish = (witness: boolean) => {
+        observer.disconnect();
+        clearTimeout(timer);
+        if (witness) button.click();
+        resolve(witness);
+      };
+      const observer = new MutationObserver(() => {
+        if (!button.disabled) finish(true);
+      });
+      const timer = setTimeout(() => finish(false), 5000);
+      observer.observe(button, { attributes: true, attributeFilter: ['disabled'] });
+      if (!button.disabled) finish(true);
+    }),
+  }));
+  await dialog.getByRole('button', { name: 'Select sound 2' }).click();
+  const witness = await auditionStopped.evaluate((observation) => observation.witness);
+  await auditionStopped.dispose();
+  expect(witness).toBe(true);
+  await expect(stopButton).toBeDisabled();
+```
+
+### Round 2 gates
+
+All assigned software gates have completed. The five-profile matrix retains exactly the lead-accepted Firefox failure and pre-existing skip; it is not claimed fully green. Final cold review and the F12 test-integrity approval remain outstanding with the lead. Product source was frozen before the gates; subsequent changes were the approved F12 test block and this report.
+
+<!-- N5C3_GATE_RESULTS -->
+| Gate | Actual result |
+| --- | --- |
+| `npm run check` | PASS: **1564 / 1564 tests in 148 files**; typecheck, lint, fresh production build and PWA verification pass; 89 unique precache URLs verified. |
+| `npm run format:check` | PASS, including the repaired F12 block. |
+| Required five-profile production matrix, five complete specs, `--workers=1 --retries=0` | **253 passed, 1 known Firefox failed, 1 pre-existing skipped, 0 flaky**, 255 total, 7.0 minutes. Chromium/WebKit/Mobile Chrome/Mobile Safari each 51 passed; Firefox 49 passed, 1 known failed, 1 existing skipped. |
+| F12 repaired Firefox slicing `--repeat-each=5 --workers=1 --retries=0` | **25 passed, 0 failed, 0 skipped, 0 flaky**, 1.2 minutes. |
+| Full production Chromium | **289 passed, 6 existing skipped, 0 failed, 0 flaky**, 295 total, 8.7 minutes; launch one-minute load **7.056640625** (< 20). Test process exited 0. |
+| `CI=1 npm run test:visual` | **12 passed, 0 failed, 0 flaky**, 38.4 seconds; exit 0; no baseline changed. |
+| Output custody | Final complete inventory matches **62 / 62** original SHA256 hashes, with no additions or missing files. Seven main-checkout Playwright invocations were restored and verified, including the interrupted matrix and the full-Chromium screenshot recovery described below. The eighth invocation, the base comparison, restored its separate **11 / 11** tracked files. |
+
+The matrix's sole failure is exactly the accepted `decoded non-finite audio stays audible through real browser processing: resample NaN` case, Firefox only: `expect(value(1500)).toBeCloseTo(0.5, 4)` receives **0.5003302693760716**. Its source, assertion, precision and skip policy are unchanged. The sole skip is the existing Firefox `multisample table 1440px supports keyboard audition while the audio clock advances` annotation; ordinary keyboard audition tests run.
+
+Completed matrix command:
+
+```sh
+PLAYWRIGHT_PRODUCTION=1 npx playwright test tests/e2e/file-entry-audit.spec.ts tests/e2e/export-workflow.spec.ts tests/e2e/multisample-table-audit.spec.ts tests/e2e/slicing.spec.ts tests/e2e/loop-editor.spec.ts --workers=1 --retries=0
+```
+<!-- /N5C3_GATE_RESULTS -->
+
+### Custody and scope
+
+Before every Playwright invocation the whole `output/playwright/` tree was copied privately and its relative-path/SHA256 inventory captured. After each run, outputs were restored and the complete hash map compared. The unrelated `output/playwright/opxy-light-20260930/` directory was never removed or replaced. During the full Chromium run, existing appearance tests rewrote 34 of its PNGs. The first restoration pass deliberately excluded that directory, so the hash check correctly failed rather than silently accepting those changes. Its complete private backup was retained. Before recovery, every affected current hash was checked against the test-produced hash, guarding against intervening edits; only those 34 original files were then restored in place from the backup. A second complete inventory verified all 62 original hashes. The failed custody receipt is retained alongside the successful recovery receipt. No original was deleted, no extra file was introduced, and the untracked folder was never staged. The custody helper now restores test-written originals in that directory individually while preserving the directory itself. One all-profile matrix invocation was interrupted by a tool-turn abort after 127 recorded results (125 passed, the known Firefox failure and the existing Firefox skip), before a final verdict. The runner was no longer alive; its leftover task-owned preview server was terminated. Its private backup was restored and all 62 hashes verified before starting the complete matrix again. This incomplete invocation is not counted as a completed gate or a product failure.
+
+The main candidate has **62 original files** (11 tracked plus the unrelated folder's contents); the base worktree had its own 11 tracked files, separately backed up and verified. Final aggregate verification compares the post-visual complete inventory to the initial pre-reproduction map: all 62 paths and hashes match exactly. Every completed main-checkout receipt (using the corrected recovery receipt for Chromium) has that same original map. The initial failed Chromium custody receipt is preserved rather than overwritten. No output, baseline or snapshot was committed.
+
+No `.github/`, STATUS.md, GRAPH.md, N6+, push, child delegation, other-model CLI or vault edit occurred. The accepted Firefox resample-NaN SRC failure is unchanged: no source, expected value, tolerance or skip was altered. Provider whole-batch cancellation, overlapping consent requests, main-thread PCM/memory and the e2e 48-kHz AudioContext setup remain untouched. Max reference lookup was attempted before DSP work; its generated answer was withheld and supplied no usable guidance. No claim here relies on it.
