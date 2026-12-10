@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import type { AppAction, AppState } from '../../context/AppContext';
 import { Select, SelectItem, Toggle, Slider } from '@carbon/react';
@@ -91,36 +91,17 @@ export function MultisamplePresetSettings({
   const portamentoGesture = useProjectEditGesture('multisample-preset-portamento');
   const [isMobile, setIsMobile] = useState(false);
 
-  // Function to convert global state to local settings format
-  const createSettingsFromGlobalState = useCallback((): MultisampleAdvancedSettings => {
-    const currentAmpEnvelope = state.multisampleSettings.ampEnvelope;
-    const currentFilterEnvelope = state.multisampleSettings.filterEnvelope;
+  // Context is the source of truth, including after Undo and preset import.
+  const settings = state.multisampleSettings;
 
-    // Always use the current envelope values from global state
-    // Don't replace with preset values - preserve user's custom settings
-    const ampEnvelope = currentAmpEnvelope;
-    const filterEnvelope = currentFilterEnvelope;
-
-    return {
-      playmode: state.multisampleSettings.playmode,
-      loopEnabled: state.multisampleSettings.loopEnabled,
-      loopOnRelease: state.multisampleSettings.loopOnRelease,
-      transpose: state.multisampleSettings.transpose,
-      velocitySensitivity: state.multisampleSettings.velocitySensitivity,
-      volume: state.multisampleSettings.volume,
-      width: state.multisampleSettings.width,
-      highpass: state.multisampleSettings.highpass,
-      portamentoType: state.multisampleSettings.portamentoType,
-      portamentoAmount: state.multisampleSettings.portamentoAmount,
-      tuningRoot: state.multisampleSettings.tuningRoot,
-      ampEnvelope,
-      filterEnvelope,
-    };
-  }, [state.multisampleSettings]);
-
-  const [settings, setSettings] = useState<MultisampleAdvancedSettings>(() => {
-    return createSettingsFromGlobalState();
-  });
+  // Carbon can echo onChange when a controlled value synchronizes from context.
+  const dispatchChangedSetting = <T extends string | number | boolean,>(
+    currentValue: T,
+    action: AppAction & { payload: T },
+  ) => {
+    if (action.payload === currentValue) return;
+    dispatch(action);
+  };
   const [expandedSections, setExpandedSections] = useState({
     basic: true,
     sound: false,
@@ -136,21 +117,6 @@ export function MultisamplePresetSettings({
     window.addEventListener('resize', checkMobile);
     return () => window.removeEventListener('resize', checkMobile);
   }, []);
-
-  // Sync local settings with global state when global state changes
-  useEffect(() => {
-    const globalSettings = createSettingsFromGlobalState();
-    setSettings((prevSettings) => {
-      // Only update if the settings have actually changed to prevent unnecessary re-renders
-      if (JSON.stringify(prevSettings) !== JSON.stringify(globalSettings)) {
-        return globalSettings;
-      }
-      return prevSettings;
-    });
-  }, [createSettingsFromGlobalState]);
-
-  // Note: Removed the useEffect that was resetting envelopes to 'keys' preset
-  // This was causing the envelopes to reset every time the user interacted with them
 
   const noteNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
@@ -171,22 +137,10 @@ export function MultisamplePresetSettings({
 
   const handleReset = () => {
     const resetSettings = createTrueDefaultSettings();
-    setSettings(resetSettings);
     dispatchSettingsToContext(resetSettings);
   };
 
-  const updateSetting = <K extends keyof MultisampleAdvancedSettings>(
-    key: K,
-    value: MultisampleAdvancedSettings[K],
-  ) => {
-    setSettings((prev) => {
-      const newSettings = { ...prev, [key]: value };
-      dispatchSettingsToContext(newSettings);
-      return newSettings;
-    });
-  };
-
-  // Function to dispatch current settings to app context
+  // Reset is one history entry, built only from explicit defaults.
   const dispatchSettingsToContext = (currentSettings: MultisampleAdvancedSettings) => {
     const actions: AppAction[] = [
       { type: 'SET_MULTISAMPLE_PLAYMODE', payload: currentSettings.playmode },
@@ -210,12 +164,10 @@ export function MultisamplePresetSettings({
   };
 
   const updateAmpEnvelope = (envelope: MultisampleAdvancedSettings['ampEnvelope']) => {
-    setSettings((prev) => ({ ...prev, ampEnvelope: envelope }));
     dispatch({ type: 'SET_MULTISAMPLE_AMP_ENVELOPE', payload: envelope });
   };
 
   const updateFilterEnvelope = (envelope: MultisampleAdvancedSettings['filterEnvelope']) => {
-    setSettings((prev) => ({ ...prev, filterEnvelope: envelope }));
     dispatch({ type: 'SET_MULTISAMPLE_FILTER_ENVELOPE', payload: envelope });
   };
 
@@ -223,7 +175,6 @@ export function MultisamplePresetSettings({
     ampEnvelope: MultisampleAdvancedSettings['ampEnvelope'],
     filterEnvelope: MultisampleAdvancedSettings['filterEnvelope'],
   ) => {
-    setSettings((prev) => ({ ...prev, ampEnvelope, filterEnvelope }));
     dispatch({
       type: 'BATCH_EDIT',
       payload: [
@@ -408,10 +359,10 @@ export function MultisamplePresetSettings({
                         labelText=""
                         value={settings.playmode}
                         onChange={(e) =>
-                          updateSetting(
-                            'playmode',
-                            e.target.value as AppState['multisampleSettings']['playmode'],
-                          )
+                          dispatchChangedSetting(settings.playmode, {
+                            type: 'SET_MULTISAMPLE_PLAYMODE',
+                            payload: e.target.value as AppState['multisampleSettings']['playmode'],
+                          })
                         }
                         size="sm"
                       >
@@ -448,7 +399,12 @@ export function MultisamplePresetSettings({
                           labelA="off"
                           labelB="on"
                           toggled={settings.loopEnabled}
-                          onToggle={(checked) => updateSetting('loopEnabled', checked)}
+                          onToggle={(checked) =>
+                            dispatchChangedSetting(settings.loopEnabled, {
+                              type: 'SET_MULTISAMPLE_LOOP_ENABLED',
+                              payload: checked,
+                            })
+                          }
                           size="sm"
                         />
                       </div>
@@ -480,7 +436,12 @@ export function MultisamplePresetSettings({
                         labelA="off"
                         labelB="on"
                         toggled={settings.loopOnRelease}
-                        onToggle={(checked) => updateSetting('loopOnRelease', checked)}
+                        onToggle={(checked) =>
+                          dispatchChangedSetting(settings.loopOnRelease, {
+                            type: 'SET_MULTISAMPLE_LOOP_ON_RELEASE',
+                            payload: checked,
+                          })
+                        }
                         size="sm"
                       />
                     </div>
@@ -599,7 +560,12 @@ export function MultisamplePresetSettings({
                         id="tuning-root"
                         labelText=""
                         value={settings.tuningRoot.toString()}
-                        onChange={(e) => updateSetting('tuningRoot', parseInt(e.target.value))}
+                        onChange={(e) =>
+                          dispatchChangedSetting(settings.tuningRoot, {
+                            type: 'SET_MULTISAMPLE_TUNING_ROOT',
+                            payload: parseInt(e.target.value),
+                          })
+                        }
                         size="sm"
                       >
                         {noteNames.map((note, index) => (
@@ -635,7 +601,12 @@ export function MultisamplePresetSettings({
                       max={36}
                       step={1}
                       value={settings.transpose}
-                      onChange={({ value }) => updateSetting('transpose', value)}
+                      onChange={({ value }) =>
+                        dispatchChangedSetting(settings.transpose, {
+                          type: 'SET_MULTISAMPLE_TRANSPOSE',
+                          payload: value,
+                        })
+                      }
                       onRelease={transposeGesture.end}
                       onKeyUp={transposeGesture.end}
                       onBlur={transposeGesture.end}
@@ -680,7 +651,12 @@ export function MultisamplePresetSettings({
                       max={100}
                       step={1}
                       value={settings.width}
-                      onChange={({ value }) => updateSetting('width', value)}
+                      onChange={({ value }) =>
+                        dispatchChangedSetting(settings.width, {
+                          type: 'SET_MULTISAMPLE_WIDTH',
+                          payload: value,
+                        })
+                      }
                       onRelease={widthGesture.end}
                       onKeyUp={widthGesture.end}
                       onBlur={widthGesture.end}
@@ -715,7 +691,12 @@ export function MultisamplePresetSettings({
                       max={100}
                       step={1}
                       value={settings.highpass}
-                      onChange={({ value }) => updateSetting('highpass', value)}
+                      onChange={({ value }) =>
+                        dispatchChangedSetting(settings.highpass, {
+                          type: 'SET_MULTISAMPLE_HIGHPASS',
+                          payload: value,
+                        })
+                      }
                       onRelease={highpassGesture.end}
                       onKeyUp={highpassGesture.end}
                       onBlur={highpassGesture.end}
@@ -760,7 +741,12 @@ export function MultisamplePresetSettings({
                       max={100}
                       step={1}
                       value={settings.velocitySensitivity}
-                      onChange={({ value }) => updateSetting('velocitySensitivity', value)}
+                      onChange={({ value }) =>
+                        dispatchChangedSetting(settings.velocitySensitivity, {
+                          type: 'SET_MULTISAMPLE_VELOCITY_SENSITIVITY',
+                          payload: value,
+                        })
+                      }
                       onRelease={velocityGesture.end}
                       onKeyUp={velocityGesture.end}
                       onBlur={velocityGesture.end}
@@ -795,7 +781,12 @@ export function MultisamplePresetSettings({
                       max={100}
                       step={1}
                       value={settings.volume}
-                      onChange={({ value }) => updateSetting('volume', value)}
+                      onChange={({ value }) =>
+                        dispatchChangedSetting(settings.volume, {
+                          type: 'SET_MULTISAMPLE_VOLUME',
+                          payload: value,
+                        })
+                      }
                       onRelease={volumeGesture.end}
                       onKeyUp={volumeGesture.end}
                       onBlur={volumeGesture.end}
@@ -840,10 +831,11 @@ export function MultisamplePresetSettings({
                         labelText=""
                         value={settings.portamentoType}
                         onChange={(e) =>
-                          updateSetting(
-                            'portamentoType',
-                            e.target.value as AppState['multisampleSettings']['portamentoType'],
-                          )
+                          dispatchChangedSetting(settings.portamentoType, {
+                            type: 'SET_MULTISAMPLE_PORTAMENTO_TYPE',
+                            payload: e.target
+                              .value as AppState['multisampleSettings']['portamentoType'],
+                          })
                         }
                         size="sm"
                       >
@@ -879,7 +871,12 @@ export function MultisamplePresetSettings({
                       max={100}
                       step={1}
                       value={settings.portamentoAmount}
-                      onChange={({ value }) => updateSetting('portamentoAmount', value)}
+                      onChange={({ value }) =>
+                        dispatchChangedSetting(settings.portamentoAmount, {
+                          type: 'SET_MULTISAMPLE_PORTAMENTO_AMOUNT',
+                          payload: value,
+                        })
+                      }
                       onRelease={portamentoGesture.end}
                       onKeyUp={portamentoGesture.end}
                       onBlur={portamentoGesture.end}
