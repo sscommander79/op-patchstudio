@@ -504,3 +504,48 @@ Before every Playwright invocation the whole `output/playwright/` tree was copie
 The main candidate has **62 original files** (11 tracked plus the unrelated folder's contents); the base worktree had its own 11 tracked files, separately backed up and verified. Final aggregate verification compares the post-visual complete inventory to the initial pre-reproduction map: all 62 paths and hashes match exactly. Every completed main-checkout receipt (using the corrected recovery receipt for Chromium) has that same original map. The initial failed Chromium custody receipt is preserved rather than overwritten. No output, baseline or snapshot was committed.
 
 No `.github/`, STATUS.md, GRAPH.md, N6+, push, child delegation, other-model CLI or vault edit occurred. The accepted Firefox resample-NaN SRC failure is unchanged: no source, expected value, tolerance or skip was altered. Provider whole-batch cancellation, overlapping consent requests, main-thread PCM/memory and the e2e 48-kHz AudioContext setup remain untouched. Max reference lookup was attempted before DSP work; its generated answer was withheld and supplied no usable guidance. No claim here relies on it.
+
+
+## Round 3 (N5c-5)
+
+**STOP — G1 persistence contract needs an owner disposition.** Base `994aa4f318cfc77479321681a183e0f73ecbebf5`; branch `harness/studio-landing`. No product code or existing assertion was changed. The lead explicitly authorized this delta-only round and said any remaining blocker goes to the owner. This section records an incomplete round, not acceptance.
+
+### Verified G1 conflict
+
+The new test `src/test/utils/nativeLowRatePersistenceReview.test.ts` constructs the required accepted fallback outcome: original WAV rate 4000 Hz, actual buffer and decoded rate 48000 Hz, `resampled: true`. It exercises real session serialization, real reload and real archive export. Session round-trip passes and preserves both rates. Archive export fails with **`Error: Invalid sample rate`**, at `projectArchive.ts:471` via `validateManifestMetadata`, `validateManifest` and `exportProjectArchive`.
+
+The conflict is specific: `projectSerialization.ts:67–69` persists `sample.originalSampleRate` as `metadata.sampleRate`. Both archive preparation and export copy that metadata unchanged. `projectArchive.ts:471` requires `metadata.sampleRate` to be an integer from 8000 to 768000. Resampling the buffer to 48000 Hz therefore does not make the required 4000-Hz original-rate metadata portable. Lowering that validation is explicitly forbidden by G1. Changing or discarding the original rate would violate the separate-rates requirement. The round must not improvise a persisted metadata representation.
+
+Owner disposition required: authorize how the original sub-8-kHz rate is represented separately from the rate constrained by the existing archive floor. A separate original-rate metadata field could preserve the floor and both rates; that would also need matching serialization, restoration and validation changes. No such extension has been implemented.
+
+### Red/fix ledger and gates
+
+| Item | Red evidence | Fix / status |
+| --- | --- | --- |
+| G1 — low-rate consent and persistence | `c40da322d24dc407fe6d341c6286886928b5bd25`; `npx vitest run src/test/utils/nativeLowRatePersistenceReview.test.ts`: **1 failed / 1 total**, specifically archive `Invalid sample rate`; session round-trip assertions passed first. Log: `/tmp/n5c5-g1-persistence-red.log`. | No fix; STOP for owner disposition. Intake consent tests and decoder floor remain unimplemented. |
+| G2 — central fallback cap | Not run | Not started after G1 STOP. |
+| G3 — WAV frame stride | Not run | Not started after G1 STOP. |
+| G4 — browser AIFC estimated frames | Not run | Not started after G1 STOP. |
+| G5 — F12 observer hardening | Not run | Not started after G1 STOP; existing observer block unchanged. |
+| G6 — slicer budget tests | Not run | Not started after G1 STOP. |
+| `npm run check` / `npm run format:check` | Not run | Assigned gates deferred by STOP; new test alone was formatted with Prettier. |
+| Five-profile production matrix | Not run | No Playwright invocation. |
+| Firefox slicing, ten repeats | Not run | No Playwright invocation. |
+| Full production Chromium | Not run | Load was not sampled; STOP preceded gates. |
+| `CI=1 npm run test:visual` | Not run | No baseline or snapshot touched. |
+
+### Approved existing-test delta, not yet applied
+
+The initial STOP identified the existing native-success assertion in `nativeHeaderReview.test.ts:37–43`. The lead's explicit disposition approved replacing only that decode expectation, retaining the header assertion and retitling the test. The rationale was that round 2 F3(d) encoded a decision that G1 now reverses; an equally specific native-limitation rejection is not a weakening. The second STOP occurred before applying this approved change.
+
+| Old | Approved new |
+| --- | --- |
+| Title: `lets actual buffer creation decide whether a positive sub-8 kHz rate is usable` | Describe the sub-8-kHz native-rate limitation. |
+| `expect(header.sampleRate).toBe(4000);` | Exactly unchanged. |
+| `const audio = await decodeAudioAtSourceRate(bytes, header); expect(audio.sampleRate).toBe(4000);` | Decode rejects with `NativeRateDecodeError`; assert `sourceRate: 4000`. |
+
+G5 old/new and ordering justification are not available because its authorized implementation has not started. No other existing assertion or fixture changed.
+
+### Custody and scope
+
+No Playwright invocation occurred in this round, so there were no test-written outputs to restore. The complete existing output inventory still contains **62 files**, including the unrelated untracked `opxy-light-20260930/` tree; a SHA256 inventory is recorded at `/tmp/n5c5-stop-output.json`. No output was staged or committed. No baseline, snapshot, `.github/`, GRAPH, STATUS, N6+, push, child delegation or other-model CLI was changed or used. Vault and cold-review coordination remain with the lead. The required Max reference lookup was attempted; its generated answer was withheld, so no implementation claim relies on it.
