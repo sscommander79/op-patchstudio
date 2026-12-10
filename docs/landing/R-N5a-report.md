@@ -607,3 +607,145 @@ timeout or visual baseline changed. The pre-existing untracked
 probe branch, upstream operation, subagent or other model CLI was used.
 Cold cross-family review, vault navigation updates and final integration
 acceptance remain with the integration owner under this implementation brief.
+
+### Round 6: review fixes
+
+Round 6 starts at `93a06dc` on `harness/studio-landing`, applying the lead's
+round-one cold-review dispositions. The implementation scope remains the
+multisample component, its separate Hardening test file and this report.
+Cold cross-family review, vault navigation updates and integration acceptance
+remain with the lead; this worker did not start another agent.
+
+The same-value guard covers the **11 scalar controls**. `setSetting(key, value)`
+now obtains both the current value and action type from the same field key.
+A const map contains the eleven field/action pairs; `Extract<AppAction, ...>`
+selects the corresponding payload type, and `NoInfer` prevents the value from
+widening the inferred field key. The helper follows all hook calls, compares
+`settings[key] === value`, and uses one narrowly documented action-construction
+cast, with no `any`. All eleven handlers use it; tuning root retains `parseInt`.
+The reset-only helper is renamed `dispatchResetBatch`, with the same action
+order and behavior.
+
+Envelope handlers are deliberately unguarded because their payloads are objects.
+`projectHistory`'s `sameProject` already makes same-value envelope writes history
+no-ops (`src/utils/projectHistory.ts:163`); this behavior is unchanged from before.
+Gesture bookkeeping and the envelope-preset batch also retain their behavior.
+
+**Lead verification of behavior preservation, checked against source:** every
+`SET_MULTISAMPLE_*` reducer case in `src/context/AppContext.tsx:731-821` writes
+only its own field, with no cross-field side effects. The following envelope
+setter cases do the same. `BATCH_EDIT` is only a reduce over its actions
+(`src/utils/projectHistory.ts:158-161`); searching `src` finds no other consumer.
+Therefore one changed-field action yields the same state as the old 13-field
+batch whenever the local mirror was fresh. The stale-mirror overwrite and
+same-value dispatch suppression are the deliberate hardening differences.
+
+**Precision correction:** **9 of the 10** new round-4 tests were red on the old
+code. `keeps one history entry per multi-step keyboard gesture` already passed.
+This is not a claim that all ten were red.
+
+Round-6 test additions preserve every existing assertion:
+
+- `one %s select or toggle edit dispatches only its field and supports Undo`:
+  five cases for playmode, tuning root, loop enabled, loop on release and
+  portamento type. Each checks the exact single action, the complete resulting
+  settings object and Undo to the original settings.
+- `re-selecting the current %s option dispatches nothing`: three cases for all
+  selects, asserting an empty action list and unchanged settings.
+- `suppresses the %s controlled-value echo after Undo`: six cases for transpose,
+  width, highpass, velocity sensitivity, volume and portamento amount. Each
+  makes a real keyboard change, clears recorded actions, then changes context
+  through Undo. It checks restored settings, Carbon's resynchronized
+  `aria-valuenow`, and no echoed setter action for that field.
+- `resets explicit defaults as one undoable step`: adds deep equality of the
+  complete 13-action reset payload, explicitly reconstructing
+  `createTrueDefaultSettings()` and preserving every original assertion.
+
+The Hardening file now has **24 tests**, up from ten; the four-file targeted
+suite has **38 tests**, up from 24. The test-only commit passes on the pre-refactor
+source, as expected: it tests the guards already introduced in round 5.
+
+**Mutation evidence:** temporarily removed the shared
+`if (action.payload === currentValue) return` from the round-5 implementation,
+then ran:
+
+```sh
+npx vitest run src/test/components/MultisamplePresetSettingsHardening.test.tsx -t "controlled-value echo after Undo"
+```
+
+Expected exit 1: **all six selected echo cases failed**, 18 unrelated cases
+were filtered out, duration 1.51 s. Each failure was the empty setter-action
+assertion receiving that field's echoed default value after Undo. The original
+component was restored byte-for-byte in a `finally` block before any commit;
+no mutated code or raw logs are committed. With the guard restored, the
+four-file suite passes all 38 tests. Seven temporary `@ts-expect-error` probes
+also passed typechecking: boolean/foreign-option playmode, foreign-option
+portamento, string volume, numeric loop toggle, envelope key and unknown key
+are rejected. The probes were then removed and the candidate restored
+byte-for-byte.
+
+**Residual risks:** Carbon clamps imported out-of-range slider values and echoes
+the clamped value, which dispatches a real change. This predates the hardening
+and is not addressed here. The guard compares against the current render's
+context; Carbon's `componentDidUpdate` callback dispatch flushes synchronously,
+so a same-field A→B→A sequence before a re-render is theoretical. The tests
+exercise synchronous Carbon resynchronization through the real provider;
+they do not prove every possible native event ordering or the original Linux
+Mobile Chrome root cause.
+
+#### Round-6 verification
+
+| Command / stage | Actual result |
+| --- | --- |
+| Required four-file Vitest command before source refactor | PASS: 4 files / 38 tests, 3.18 s, exit 0 |
+| Temporary no-guard mutation, six selected echo tests | Expected FAIL: all 6 failed / 18 filtered out, 1.51 s, exit 1; original restored |
+| Seven temporary negative type probes with `npm run typecheck` | PASS: all seven invalid calls rejected, exit 0; probes removed |
+| `npm run pre-commit` before test commit | PASS: typecheck, lint, 156 files / 1,615 tests (24.97 s), production build and PWA verification, exit 0 |
+| Required four-file Vitest command after source refactor | PASS: 4 files / 38 tests, 2.69 s, exit 0 |
+| First post-refactor `npm run pre-commit`, overlapping Mobile Chrome | FAIL: 155 files passed / 1 failed, 1,614 tests passed / 1 failed (44.47 s); `audioImportPreflight` test `bounds hostile chunk tables before making unbounded slice reads` hit its existing 5,000 ms timeout. Typecheck/lint passed; build/PWA not reached; exit 1 |
+| First Mobile Chrome repeat-10 command, overlapping pre-commit | FAIL: 59 passed / 1 failed (47.9 s), exit 1. Multisample transpose stayed at 1 instead of 0 after Undo (`settings-control-audit.spec.ts:66`) |
+| Second post-refactor `npm run pre-commit`, run on its own | PASS: typecheck, lint, 156 files / 1,615 tests (17.20 s), production build and PWA verification, exit 0 |
+| Second Mobile Chrome repeat-10 command, run on its own | PASS: 60 tests, 31.2 s, exit 0 |
+| Chromium settings audit, once | PASS: 6 tests, 5.9 s, exit 0 |
+| Firefox settings audit, once | PASS: 6 tests, 9.1 s, exit 0 |
+
+The first overlapping failures are preserved rather than replaced by the later
+results. Overlap is an observed condition, not a proved cause of either failure.
+The Mobile Chrome failure does not establish why Undo left transpose at 1.
+Each failed verification command had one second attempt, with the same
+command, assertions, timeouts and configuration; neither failed twice. No automatic retry policy
+was changed. Sass deprecation and build chunk-size warnings remain.
+
+Required targeted command:
+
+```sh
+npx vitest run src/test/components/MultisamplePresetSettingsHardening.test.tsx src/test/components/MultisamplePresetSettings.test.tsx src/test/context/projectHistory.test.tsx src/test/components/ProjectCarbonSliderHistory.test.tsx
+```
+
+Required browser commands (executed separately):
+
+```sh
+npx playwright test tests/e2e/settings-control-audit.spec.ts --project="Mobile Chrome" --repeat-each=10
+npx playwright test tests/e2e/settings-control-audit.spec.ts --project=chromium
+npx playwright test tests/e2e/settings-control-audit.spec.ts --project=firefox
+```
+
+The final required browser invocations pass **72 tests**, zero failures and
+zero skips. Including the first Mobile Chrome attempt, the browser commands
+record **131 passed / 1 failed** across 132 executions. Local macOS results do
+not establish Linux CI success or resolve the native slider/Undo failure.
+
+Implementation commits, in passing order:
+
+- `fc9c6ee5e9378d676d1ce2d7c3d6fb2fca384481` —
+  `test: cover multisample selects, toggles and slider echo suppression`.
+- `3cfe7fb51bf4ad0fb8e6d3d9cfb29e763ca9380e` —
+  `refactor(multisample): key same-value guard by settings field`.
+
+The report commit and fork Quality run ID are supplied in the final worker
+handoff after the push; no CI success is claimed and the worker does not wait
+for Quality. No `.github/**`, status/graph records, visual baselines, drum
+component, provider or reducer changed. The protected untracked output directory
+remains untouched. No assertion was weakened, deleted or retry-wrapped, and no
+amend, force push or upstream operation was used. Raw verification logs and
+failure context remain ephemeral outside the committed artifacts.
