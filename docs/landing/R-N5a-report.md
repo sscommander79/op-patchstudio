@@ -1134,3 +1134,158 @@ not claimed. No out-of-scope repair or assertion change was attempted.
 
 The **round-4–6 settings hardening remains an independent fix of real defects**;
 the toolbar reflow repair neither replaces that work nor changes its behavior.
+
+## Round 10: production coverage and visual-gate stop
+
+**STOP — NOT ACCEPTED.** The explicit visual stop condition fired:
+`npm run test:visual -- --update-snapshots=none` finished **4 passed / 8 failed**
+(45.3 s, exit 1). Every workbench screenshot differs; all four launch screenshots
+pass. No baseline was changed. Implementation stopped at the first observed
+screenshot failure; the already-running suite was allowed to finish. No candidate
+fix commit, push, CI run, comparison run, or additional verification followed.
+The integration owner must dispose of this stop before work resumes.
+
+Started at `c162253f88e2448dab6869b1b9d99b5bb3da100c` in the assigned
+`harness/studio-landing` worktree. Read `CLAUDE.md` and the Round-7/8 evidence.
+No delegate was launched; cold review, harness logging and vault navigation updates
+remain with the integration owner under the narrow implementation handoff.
+
+### Test-first production reproduction
+
+Committed tests as `174e6ee` (`test: exercise toolbar geometry through production
+storage states`). The Vite source-response seam, application dispatch exposure and
+production skip are removed. The helper intercepts only native browser APIs:
+
+- startup session-read success callbacks wait for explicit release, exposing the
+  real **Checking saved work…** state;
+- native session transaction completion callbacks wait for explicit release,
+  keeping the application's actual save promise pending and exposing **Saving…**;
+  the IndexedDB commit itself has completed, so this measures slow completion
+  delivery rather than a still-uncommitted transaction;
+- a session `put` throws `QuotaExceededError`, handled by the real transaction/save
+  error path; Retry is checked as visible, entirely in the viewport and clickable,
+  and its click must increase the native session-put attempt counter;
+- a separate same-origin document writes a new native IndexedDB revision token;
+  the normal focus/revision check exposes the another-tab conflict. Its alert is
+  visible and Retry must be absent. No application module is imported in that tab.
+
+The parameter matrix has **96 cases per browser project**: drum/multisample,
+editor/Transfer (without/with inline file actions), 100%/200% root font, and widths
+390, 640, 641, 700, 800, 834, 860, 1024, 1280 plus 52rem minus one pixel,
+52rem, and 52rem plus one pixel at each root font size. The 390px viewport is
+640px tall; the others are 720px tall. Every action rectangle and the name input
+are measured, with the status read in the same `evaluateAll`. The original
+0.5px movement limit is retained and extended to the name input. Its minimum is
+260px, bounded only by available toolbar width. Coordinates include window scroll
+offsets so intentional scrolling to Retry does not masquerade as layout movement.
+The original nine-action expected list remains exact for editor routes; Transfer
+requires its additional three inline actions as well.
+
+Focused red command, before changing application source:
+
+```sh
+PLAYWRIGHT_PRODUCTION=1 npx playwright test tests/e2e/toolbar-layout-stability.spec.ts --project=chromium -g 'file actions 860px 100%' --workers=1 --reporter=list
+```
+
+**Expected red: 2 failed / 0 passed / 0 skipped**, both workspaces, both failing
+at the final geometry assertion after reaching every intended status and error/
+Retry assertion. For example, the name input changes width by **92.265625px**
+between Checking and Saving. Thus the production seam reaches real states;
+this is not a green result for the repair or the full matrix.
+
+### Stopped application candidate
+
+The following changes remain **uncommitted and not accepted**:
+
+- fixed `minmax(0, 11rem)` status track, minimum 260px name track/input, and
+  container-responsive name/status stacking;
+- a file-actions modifier giving Transfer actions their own row;
+- error-only status title instead of repeating every ordinary status;
+- removal of dead name-field flex sizing and conversion of the new toolbar
+  width queries to range syntax;
+- a mapped `satisfies` constraint connecting each scalar setting value type to
+  compatible action payload types, with `setSetting` taking the setting's type;
+- reset-batch parameter renamed `defaults`, and removal of stale passive-mirror
+  language from the hardening test comment/name. Existing assertions are intact.
+
+The visual gate was checked early to avoid spending the full comparison/browser
+budget on a candidate that the brief explicitly forbids accepting. The desktop
+workbench differences are 449/443 pixels (light empty/seeded) and 430/433 pixels
+(dark empty/seeded), exceeding the unchanged 20px limit. Narrow empty snapshots
+change from 390×2181 to 390×2208; narrow seeded snapshots change from 390×2332 to
+390×2359, both **+27px** in page height. These are stable screenshot mismatches,
+not missing images or baseline updates. The wider input minimum and fixed status
+track are candidate causes; no post-stop repair or rerun was attempted.
+
+Scratch evidence is retained under `/tmp/rn5a-r10/`: `layout-red.log`,
+`precommit-tests.log`, `precommit-fix.log`, `visual.log`, `visual-artifacts/`
+(expected/actual/diff PNGs and error contexts), and `stopped-candidate.patch`.
+No raw logs or generated screenshots are committed.
+
+### Verification ledger
+
+| Check | Fresh round-10 result |
+| --- | --- |
+| Test-first `npm run pre-commit` | PASS, exit 0: typecheck/lint, 156 files / 1,615 tests (24.64s), production build/PWA verification |
+| Candidate `npm run pre-commit` | PASS, exit 0: typecheck/lint, 156 files / 1,615 tests (23.39s), production build/PWA verification |
+| Focused production Chromium layout red run | 2 expected failures / 0 passes / 0 skips; both reached final geometry assertion |
+| Full production layout — chromium | NOT RUN: visual stop; no green claim |
+| Full production layout — firefox | NOT RUN: visual stop |
+| Full production layout — webkit | NOT RUN: visual stop |
+| Full production layout — Mobile Chrome | NOT RUN: visual stop |
+| Full production layout — Mobile Safari | NOT RUN: visual stop |
+| Development Chromium layout | NOT RUN: visual stop |
+| Hardening/settings Vitest targets separately | NOT RUN separately; included in both passing full Vitest runs |
+| Mobile Chrome settings audit, repeat 30 | NOT RUN: visual stop |
+| Guard mutation check against `settings[key] === value` | NOT RUN: visual stop |
+| Temporary negative type probe | NOT RUN: visual stop; normal typecheck passes but rejection is unproved |
+| macOS visual suite, baseline updates disabled | FAIL: 4 passed / 8 failed / 0 skipped, 45.3s |
+| cf25224 versus final candidate comparison | NOT RUN: visual stop, no temporary worktree created |
+| Push / Quality run ID / job conclusions / layout log evidence | NOT RUN / none / unavailable / unavailable: stopped candidate was not pushed |
+
+The visual command was launched while the final pre-commit build was finishing;
+there was no artificial load. Its eight failures are stable image differences.
+It was not rerun after the mandatory stop. This round has no final acceptance
+verification, no claim of a clean base comparison and no CI acceptance claim.
+
+### Base-comparison disposition
+
+The earlier 26 failures remain **unclassified against cf25224**. This stop
+prevented both requested Firefox/WebKit runs. No earlier failed test is silently
+exempted, and no assertion was changed to avoid a failure.
+
+| Spec group | cf25224 Firefox/WebKit | Candidate Firefox/WebKit | Comparison |
+| --- | --- | --- | --- |
+| exhaustive-surfaces | Not run | Not run | Unknown: prior 18 Firefox + 3 WebKit failures remain unresolved |
+| remaining-surfaces | Not run | Not run | Unknown: prior 4 Firefox failures remain unresolved |
+| export-workflow | Not run | Not run | Unknown: prior 1 Firefox resample failure remains unresolved |
+| Other 18 specs from the Round-8 21-file list, including the expanded layout spec | Not run | Not run | No fresh comparison; the new layout spec did not exist at cf25224 |
+
+### Corrected evidence wording and settled owner items
+
+The toolbar root cause is **proven for the local macOS reproduction**, using the
+Round-7 native event/dispatch log together with the Round-8 geometry. Its
+application to the original Linux CI failure is **inferred**, not proven. The
+Round-7 log's starting status was **Unsaved changes**, not Ready to edit. The
+Ready-to-edit baselines in the distinct Round-8 controlled geometry experiment
+must not be substituted for the Round-7 failing sequence. Geometry is the primary
+evidence; the later **0/100** multisample contention repetitions are supporting
+evidence, not causal proof or a universal failure-rate estimate.
+
+Per the lead's settled CI disposition, coverage is the every-push
+**quality-and-chromium** production all-spec run plus the manual/scheduled
+all-browser matrix. Adding this spec to the browser-regressions explicit list
+is an **owner item**; `.github/**` was not edited. Explicit viewport/font cases
+inside the layout spec are needed because every-push CI selects the desktop
+Chromium project. Execution of this expanded spec in CI is still unverified.
+
+Owner residual-risk list:
+
+- The error row still pushes content below the toolbar, as before.
+- An another-tab conflict displays **Save failed · Retry** with no Retry button;
+  this predates this change.
+- Disposition of this round's visual mismatch is required before continuing.
+
+Protected workflow files, STATUS, GRAPH and visual baselines have no changes.
+The untracked `output/playwright/opxy-light-20260930/` was left alone. No upstream
+operation, amend, force-push, additional model, or external publication occurred.
