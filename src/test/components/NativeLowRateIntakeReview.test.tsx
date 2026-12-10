@@ -118,7 +118,7 @@ it.each(['provider', 'drum hook', 'multisample hook'] as const)(
     await screen.findByRole('button', { name: 'Import resampled' });
     expect(screen.getByTestId('samples').textContent).toBe('[]');
     expect(deviceDecode).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
