@@ -1289,3 +1289,146 @@ Owner residual-risk list:
 Protected workflow files, STATUS, GRAPH and visual baselines have no changes.
 The untracked `output/playwright/opxy-light-20260930/` was left alone. No upstream
 operation, amend, force-push, additional model, or external publication occurred.
+
+## Round 11
+
+**STOP — NOT ACCEPTED.** The targeted file-actions candidate preserves all
+12 macOS baselines, but the unchanged production matrix rejects the preserved
+editor layout at a protected screenshot width. The smallest diagnostic change
+needed for that editor name minimum changes the narrow baseline by **+27px**
+in page height. This is the lead's explicit editor/baseline stop condition.
+No fix commit, push or CI run was made. HEAD remains `d2efb43`.
+
+### Targeted candidate and early visual gate
+
+Restored the four stopped Round-10 source files to HEAD, then selectively
+reapplied the error-only status title, scalar-setting `satisfies` typing,
+`defaults` reset-parameter name and stale comment/test-name cleanup. Added the
+`studio-toolbar--file-actions` modifier only when `showFileActions` is true.
+Only this variant gets the fixed status track, 260px name minimum, dedicated
+actions row and narrow-container stacking. Editor grid rules remain as committed;
+removed only ineffective flex sizing from the grid's name-field item. The new
+queries use range syntax; existing queries were left intact.
+
+Early `npm run test:visual -- --update-snapshots=none`: **12 passed / 0 failed**,
+38.9s, exit 0. This includes the dead-flex-rule removal. No baseline changed.
+Production `npm run build`: PASS, exit 0, including TypeScript and PWA verification.
+
+### Production matrix and exact editor failures
+
+Started the unchanged full five-project command in production mode, four workers,
+zero retries, JSON reporter. Interrupted it immediately after the minimal visual
+diagnostic confirmed the stop condition. It ran for 83.80s and exited 130.
+These are **partial results, not an accepted matrix**. The reporter's 422 skipped
+aggregate includes interrupted/unstarted cases; none is claimed as coverage.
+
+| Project | Passed | Failed (including timeouts) | Interrupted | Not started |
+| --- | ---: | ---: | ---: | ---: |
+| chromium | 17 | 41 (7 timeouts) | 4 | 34 |
+| firefox | 0 | 0 | 0 | 96 |
+| webkit | 0 | 0 | 0 | 96 |
+| Mobile Chrome | 0 | 0 | 0 | 96 |
+| Mobile Safari | 0 | 0 | 0 | 96 |
+
+Completed Chromium editor failures follow. Widths are CSS pixels; both workspace
+and font percentage are part of each unchanged test's title.
+
+| Workspace | Root font | Failure | Exact widths |
+| --- | --- | --- | --- |
+| drum | 100% | Name minimum | 390 |
+| drum | 100% | Retry click timeout | 640 |
+| drum | 100% | Name geometry | 641, 700, 800, 831, 832, 833, 834, 860, 1024, 1280 |
+| drum | 200% | Retry viewport ratio | 390 |
+| drum | 200% | Retry click timeout | 640 |
+| drum | 200% | Name minimum | 641, 700, 834, 860 |
+| drum | 200% | Name/action geometry | 800, 1024, 1280, 1663, 1664, 1665 |
+| multisample | 100% | Name minimum | 390 |
+| multisample | 100% | Name geometry | 641, 700, 800, 831, 832, 833, 834, 860, 1024, 1280 |
+
+At 390px/100%, **both editors measure 220.71875px**, below the unchanged
+`Math.min(260, available) - 1` requirement of **259px**. At wider 100% editor
+sizes, the input width changes by up to **92.265625px** as ordinary status text
+changes; the Round-8 action-only geometry result did not cover this new name
+rectangle invariant. At 200%, measured name-width changes reach **184.515625px**.
+Some enlarged-font cases also move actions vertically. The 640px Retry timeout
+includes the open Project popover intercepting the click. The drum 390px/200%
+Retry viewport ratio was 0.9974568486 versus the required 1. These are preserved
+failures, with no assertion, timeout, retry policy or autosave change.
+
+Transfer is also **not accepted**: completed drum file-actions cases fail at
+640px/100% (timeout), 390/641/800/834px at 200% (timeouts), and 700px/200%
+(48px action/name vertical movement). Interrupted cases are not classified as
+completed failures. Further repair stopped at the confirmed editor visual boundary.
+
+### Minimal editor adjustment and visual evidence
+
+Temporarily added only this diagnostic rule to the otherwise visually passing
+candidate, then restored the file byte-for-byte in `finally`:
+
+```css
+@media (width <= 640px) {
+  .studio-toolbar:not(.studio-toolbar--file-actions) .studio-name-field input {
+    min-width: min(100%, 260px);
+  }
+}
+```
+
+This is the smallest name-minimum adjustment tested, **not a complete proposed
+repair** for the other matrix failures. The unchanged narrow-light empty drum
+screenshot fails stably: expected **390×2181**, actual **390×2208**, a **+27px**
+page-height change and 124,696 differing pixels. The rule wraps the name row;
+accepting that change needs the owner's baseline disposition. The rule is no
+longer in the source. No alternate layout or test workaround was attempted.
+
+Scratch evidence is under `/tmp/rn5a-r11/`: `visual-initial.log`,
+`layout-initial.json`, `layout-failures.json`, `layout-artifacts/`,
+`minimum-visual.log`, `minimum-width-diagnostic.css`, and
+`minimum-visual-artifacts/studio-visual-narrow-light-empty-drum-workbench-chromium/`
+with `drum-empty-narrow-light-{expected,actual,diff}.png`.
+`stopped-candidate.patch` preserves the uncommitted source candidate.
+No raw logs or generated images are added to the repository.
+
+### Mutation, typing and remaining verification
+
+- Temporarily removed the shipped `settings[key] === value` guard. All **6/6**
+  selected controlled-value echo-after-Undo tests failed, exit 1. The other 18
+  tests were excluded by the focused test-name filter. Restored the guard, then
+  ran the complete hardening file: **24/24 passed**, exit 0.
+- Temporarily mapped boolean `loopEnabled` to `SET_MULTISAMPLE_VOLUME`.
+  `npm run typecheck` rejected the mapping at the `satisfies` constraint with
+  **TS2322**, exit 2. Removed the probe and restored the source byte-for-byte.
+- `npm run pre-commit`: NOT RUN in Round 11; stopped at the visual boundary.
+- Mobile Chrome settings audit with `--repeat-each=30`: NOT RUN; stopped.
+- No further verification was run after the stop, other than collecting existing
+  output and checking the diff. No test or assertion was weakened or skipped in
+  source. The full matrix was intentionally interrupted rather than called green.
+
+### Base comparison and CI disposition
+
+The earlier 26 local failures remain **unclassified against cf25224**. No
+comparison worktree was created because the editor visual stop preceded this gate.
+
+| Dev-mode spec | cf25224 Firefox/WebKit | Round-11 candidate Firefox/WebKit | Comparison |
+| --- | --- | --- | --- |
+| exhaustive-surfaces | Not run | Not run | Unknown; prior 18 Firefox + 3 WebKit failures unresolved |
+| remaining-surfaces | Not run | Not run | Unknown; prior 4 Firefox failures unresolved |
+| export-workflow | Not run | Not run | Unknown; prior 1 Firefox failure unresolved |
+
+No new commit SHA, push, Quality run ID, job conclusion or CI layout-spec evidence
+exists for this stopped candidate. CI coverage remains **quality-and-chromium**
+plus the manual/scheduled all-browser matrix. Adding the layout spec to the
+browser-regressions explicit list remains an **owner item**. The toolbar root
+cause is proven in the local macOS reproduction and inferred for Linux CI;
+this round supplies no new Linux proof.
+
+Owner residual risks remain: the error row pushes content below the toolbar;
+an another-tab conflict displays **Save failed · Retry** without a Retry button.
+The new blocking owner decision is the incompatible narrow-editor name minimum
+and protected baseline geometry. The integration owner owns escalation and cold
+review; this worker launched no delegates or additional review round.
+
+The source candidate and this stop report remain uncommitted for the lead.
+Protected `.github/**`, STATUS, GRAPH and visual baselines were not edited.
+The untracked capture folder was left alone. No upstream operation, amend,
+force-push or external publication occurred. Vault/harness handoff bookkeeping
+remains with the integration owner, as in the narrow Round-10 handoff.
