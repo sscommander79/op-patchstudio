@@ -549,3 +549,33 @@ G5 old/new and ordering justification are not available because its authorized i
 ### Custody and scope
 
 No Playwright invocation occurred in this round, so there were no test-written outputs to restore. The complete existing output inventory still contains **62 files**, including the unrelated untracked `opxy-light-20260930/` tree; a SHA256 inventory is recorded at `/tmp/n5c5-stop-output.json`. No output was staged or committed. No baseline, snapshot, `.github/`, GRAPH, STATUS, N6+, push, child delegation or other-model CLI was changed or used. Vault and cold-review coordination remain with the lead. The required Max reference lookup was attempted; its generated answer was withheld, so no implementation claim relies on it.
+
+
+### Continuation after lead disposition — second assertion STOP
+
+The owner delegated the archive disposition to the lead. The lead narrowed G1: keep all audio-payload floors at 8000, add no persisted field, and relax only descriptive `metadata.sampleRate` to finite, greater than zero and at most 768000, permitting fractional values. This supersedes the earlier proposal for a separate persisted field. The native-header test change was also explicitly approved, with its header assertion unchanged.
+
+| Validation | Old | New, explicitly approved |
+| --- | --- | --- |
+| `projectArchive.ts`, descriptive metadata only | `requireSafeInteger(value.metadata.sampleRate, 8000, 768000, 'sample rate')` | `requireFinite(value.metadata.sampleRate, 'sample rate')`, rejecting `<= 0` and `> 768000`; no integer restriction. |
+
+| Item | Red SHA and outcome | Fix SHA and outcome |
+| --- | --- | --- |
+| G1 archive rates | `c40da32`, then `2490d87`: 2 failed / 5 passed (low and fractional export failed; all invalid-rate cases passed). One uncommitted new negative-case fixture first lacked a name; adding the required name removed that setup error, without changing assertions. | `ebbb7a8`: 35 passed across the new archive-rate cases and existing archive suite. Both rates and notice survive low-rate archive reload; native fractional AIFF retains its original rate without a notice. Zero, negative, non-finite and above-maximum descriptive rates remain rejected. |
+| G1 native limitation and intake | `5e81b04`: 5 failed / 6 passed. | `2f90706`: 38 passed across five suites, including the approved native-header assertion, provider, both upload methods, low-rate slicer cancellation, actual accepted session/archive round trips, and existing slicing utilities. |
+| G2 central fallback budget | `a4ac8f3`: 3 failed / 3 total. | `c86bc39`: 3 passed / 3 total. Exact expansion is checked before device decoding, including the 24-byte stored header; estimates bypass pre-check and oversized actual output is rejected after decoding; drop-zone fallback is refused before decoding. |
+| G3 WAV stride | `cf3a39f`: 3 failed / 3 total. | `bb8211e`: padded mono PCM24, padded float32 and undersized stride tests pass. Combined with the existing exact suite: 23 passed / 1 failed, exposing the G1 assertion conflict below. |
+| G4 browser AIFC frames | `f61965d`: 1 failed / 1 total (native AIFC with 128 decoded frames versus COMM 2 is incorrectly offered consent). | Not implemented: STOP. |
+| G5 observer hardening / G6 slicer budgets | Not started | Not implemented: STOP. |
+
+One shared `MINIMUM_SOURCE_SAMPLE_RATE = 8000` now defines the native-payload minimum and replaces identical payload/provenance literals without lowering their values. Slicer source-header parsing admits positive rates to the central consent boundary; its strict source inspection retains the 8000-Hz decode-payload floor, using an explicitly supplied device rate only after consent. No persisted field was added. The existing `metadata` variable and other owner-list items remain untouched.
+
+**STOP: another existing assertion conflicts with G1.** `nativeExactReview.test.ts:211–216`, added in round 2, also requires successful native 4000-Hz AIFF metadata. The required G1 native-rate limitation makes this test fail. The test has not been changed. The broader G3 verification discovered it; this is not a stride failure. No check has failed twice after an attempted fix to its actual cause.
+
+| Existing test | Proposed replacement requiring approval |
+| --- | --- |
+| Title: `admits usable low-rate AIFF through metadata without a parser-only rejection` | Describe parsing a positive sub-8-kHz AIFF header followed by an explicit native-rate limitation. |
+| `const metadata = await readAudioMetadataFromArrayBuffer(bytes, 'low.aiff', bytes.byteLength); expect(metadata.audioBuffer.sampleRate).toBe(4000);` | The same metadata call rejects; inspect the error chain with `nativeRateFailure` and assert `NativeRateDecodeError` with `sourceRate: 4000`. |
+| `expect(metadata.sourceSampleRate).toBe(4000);` | Assert the parsed source-header rate is exactly 4000 before the metadata call. The original header remains authoritative even though native import is refused. |
+
+All assigned full gates remain **not run** because the assertion STOP preceded them. No Playwright invocation has occurred. The complete inventory still matches **62 / 62** hashes captured before this round, including every untracked `opxy-light-20260930/` file. No output or forbidden file was committed. The lead/owner must disposition this additional assertion before continuation; no other existing assertion was changed.
