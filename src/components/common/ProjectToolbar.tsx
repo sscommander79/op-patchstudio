@@ -188,7 +188,7 @@ export function ProjectToolbar({
     <section
       data-project-busy={busy !== null ? 'true' : undefined}
       aria-label="Instrument project controls"
-      className="studio-toolbar"
+      className={`studio-toolbar${showFileActions ? ' studio-toolbar--file-actions' : ''}`}
     >
       {showFileActions && (
         <p className="studio-toolbar-instrument">
@@ -217,7 +217,9 @@ export function ProjectToolbar({
         <div
           className="studio-save-state"
           role="status"
-          title={state.sessionSaveError ?? saveStatus}
+          title={
+            state.sessionSaveStatus === 'error' ? (state.sessionSaveError ?? saveStatus) : undefined
+          }
         >
           <span>{saveStatus}</span>
         </div>

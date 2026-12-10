@@ -40,7 +40,7 @@ function Harness({ changeContextBeforeEdit = false }: { changeContextBeforeEdit?
         onChangeCapture={(event) => {
           if (changeContextBeforeEdit && (event.target as HTMLElement).id === 'portamento-type') {
             // A real context write queued before the scalar handler, in the same
-            // React event batch: the passive mirror sync cannot have run yet.
+            // React event batch: the scalar handler must preserve this other field.
             dispatch({ type: 'SET_MULTISAMPLE_WIDTH', payload: 37 });
           }
         }}
@@ -171,7 +171,7 @@ describe('multisample settings under StrictMode', () => {
     expect(writes.map((action) => action.type)).toEqual(['SET_MULTISAMPLE_VOLUME']);
   });
 
-  it('preserves a context change queued before the scalar handler and passive sync', () => {
+  it('preserves a context change queued before the scalar handler', () => {
     renderSettings(true);
     fireEvent.change(document.getElementById('portamento-type')!, {
       target: { value: 'exponential' },

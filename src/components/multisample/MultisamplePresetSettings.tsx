@@ -78,6 +78,20 @@ const createTrueDefaultSettings = (): MultisampleAdvancedSettings => {
   };
 };
 
+type ScalarSettingKey = Exclude<
+  keyof MultisampleAdvancedSettings,
+  'ampEnvelope' | 'filterEnvelope'
+>;
+type CompatibleActionType<Value> = AppAction extends infer Action
+  ? Action extends { type: infer Type; payload: infer Payload }
+    ? [Value] extends [Payload]
+      ? [Payload] extends [Value]
+        ? Type
+        : never
+      : never
+    : never
+  : never;
+
 const SETTING_ACTION_TYPES = {
   playmode: 'SET_MULTISAMPLE_PLAYMODE',
   loopEnabled: 'SET_MULTISAMPLE_LOOP_ENABLED',
@@ -90,9 +104,9 @@ const SETTING_ACTION_TYPES = {
   portamentoType: 'SET_MULTISAMPLE_PORTAMENTO_TYPE',
   portamentoAmount: 'SET_MULTISAMPLE_PORTAMENTO_AMOUNT',
   tuningRoot: 'SET_MULTISAMPLE_TUNING_ROOT',
-} as const;
-
-type ScalarSettingKey = keyof typeof SETTING_ACTION_TYPES;
+} as const satisfies {
+  [K in ScalarSettingKey]: CompatibleActionType<MultisampleAdvancedSettings[K]>;
+};
 type ScalarSettingAction<K extends ScalarSettingKey> = Extract<
   AppAction,
   { type: (typeof SETTING_ACTION_TYPES)[K] }
@@ -133,7 +147,7 @@ export function MultisamplePresetSettings({
   // Carbon can echo onChange when a controlled value synchronizes from context.
   const setSetting = <K extends ScalarSettingKey>(
     key: K,
-    value: NoInfer<ScalarSettingAction<K>['payload']>,
+    value: NoInfer<MultisampleAdvancedSettings[K]>,
   ) => {
     if (settings[key] === value) return;
     // The map and key-specific payload preserve the action discriminant;
@@ -164,24 +178,24 @@ export function MultisamplePresetSettings({
   };
 
   // Reset is one history entry, built only from explicit defaults.
-  const dispatchResetBatch = (currentSettings: MultisampleAdvancedSettings) => {
+  const dispatchResetBatch = (defaults: MultisampleAdvancedSettings) => {
     const actions: AppAction[] = [
-      { type: 'SET_MULTISAMPLE_PLAYMODE', payload: currentSettings.playmode },
-      { type: 'SET_MULTISAMPLE_TRANSPOSE', payload: currentSettings.transpose },
+      { type: 'SET_MULTISAMPLE_PLAYMODE', payload: defaults.playmode },
+      { type: 'SET_MULTISAMPLE_TRANSPOSE', payload: defaults.transpose },
       {
         type: 'SET_MULTISAMPLE_VELOCITY_SENSITIVITY',
-        payload: currentSettings.velocitySensitivity,
+        payload: defaults.velocitySensitivity,
       },
-      { type: 'SET_MULTISAMPLE_VOLUME', payload: currentSettings.volume },
-      { type: 'SET_MULTISAMPLE_WIDTH', payload: currentSettings.width },
-      { type: 'SET_MULTISAMPLE_HIGHPASS', payload: currentSettings.highpass },
-      { type: 'SET_MULTISAMPLE_PORTAMENTO_TYPE', payload: currentSettings.portamentoType },
-      { type: 'SET_MULTISAMPLE_PORTAMENTO_AMOUNT', payload: currentSettings.portamentoAmount },
-      { type: 'SET_MULTISAMPLE_TUNING_ROOT', payload: currentSettings.tuningRoot },
-      { type: 'SET_MULTISAMPLE_AMP_ENVELOPE', payload: currentSettings.ampEnvelope },
-      { type: 'SET_MULTISAMPLE_FILTER_ENVELOPE', payload: currentSettings.filterEnvelope },
-      { type: 'SET_MULTISAMPLE_LOOP_ENABLED', payload: currentSettings.loopEnabled },
-      { type: 'SET_MULTISAMPLE_LOOP_ON_RELEASE', payload: currentSettings.loopOnRelease },
+      { type: 'SET_MULTISAMPLE_VOLUME', payload: defaults.volume },
+      { type: 'SET_MULTISAMPLE_WIDTH', payload: defaults.width },
+      { type: 'SET_MULTISAMPLE_HIGHPASS', payload: defaults.highpass },
+      { type: 'SET_MULTISAMPLE_PORTAMENTO_TYPE', payload: defaults.portamentoType },
+      { type: 'SET_MULTISAMPLE_PORTAMENTO_AMOUNT', payload: defaults.portamentoAmount },
+      { type: 'SET_MULTISAMPLE_TUNING_ROOT', payload: defaults.tuningRoot },
+      { type: 'SET_MULTISAMPLE_AMP_ENVELOPE', payload: defaults.ampEnvelope },
+      { type: 'SET_MULTISAMPLE_FILTER_ENVELOPE', payload: defaults.filterEnvelope },
+      { type: 'SET_MULTISAMPLE_LOOP_ENABLED', payload: defaults.loopEnabled },
+      { type: 'SET_MULTISAMPLE_LOOP_ON_RELEASE', payload: defaults.loopOnRelease },
     ];
     dispatch({ type: 'BATCH_EDIT', payload: actions });
   };
