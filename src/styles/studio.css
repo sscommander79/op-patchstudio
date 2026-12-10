@@ -870,6 +870,10 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-shell .studio-shell-header-meta:has(.studio-appearance-switch) .studio-theme-picker { flex: 1 1 max-content; width: auto; }
 .studio-shell .studio-shell-header-meta:has(.studio-appearance-switch) .studio-theme-picker select { min-width: 8em; }
 .studio-shell .studio-toolbar { container: studio-toolbar / inline-size; }
+/* Leave more room for the label and 260px input in the compact desktop row. */
+@container studio-toolbar (width > 52rem) and (width <= 64rem) {
+  .studio-toolbar-main { grid-template-columns: minmax(260px, 1fr) 9rem auto; }
+}
 /* File actions need a dedicated row across the bounded studio content width. */
 .studio-toolbar--file-actions .studio-toolbar-main { grid-template-columns: minmax(260px, 1fr) minmax(0, 11rem); }
 .studio-toolbar--file-actions .studio-toolbar-actions { grid-column: 1 / -1; justify-self: start; }
