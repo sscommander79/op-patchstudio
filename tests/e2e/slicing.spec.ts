@@ -296,6 +296,7 @@ test('slice source, live clock mark, apply, export, undo, and portable provenanc
 
   let dialog = await openExternalSlicer(page);
   const stopButton = dialog.getByRole('button', { name: 'Stop', exact: true });
+  await expect(stopButton).toBeVisible();
   const auditionStopped = await stopButton.evaluateHandle((button) => ({
     witness: new Promise<boolean>((resolve) => {
       const finish = (witness: boolean) => {
@@ -315,7 +316,13 @@ test('slice source, live clock mark, apply, export, undo, and portable provenanc
   await dialog.getByRole('button', { name: 'Select sound 2' }).click();
   const witness = await auditionStopped.evaluate((observation) => observation.witness);
   await auditionStopped.dispose();
-  expect(witness).toBe(true);
+  expect(witness).toMatchObject({
+    connected: true,
+    visible: true,
+    ariaEnabled: true,
+    uncovered: true,
+    disabledAfterClick: true,
+  });
   await expect(stopButton).toBeDisabled();
   // Selection and playback are not draft changes, so Cancel closes without a discard prompt.
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
