@@ -409,6 +409,31 @@ test.describe('narrow launch and drum workbench', () => {
 
       const toolbar = await box(page.getByRole('region', { name: 'Instrument project controls' }));
       expect(toolbar.height, 'project toolbar is a single compact row').toBeLessThanOrEqual(64);
+      const compactGeometry = await page.locator('.studio-toolbar-main').evaluate((main) => {
+        const bounds = (selector: string) => {
+          const { x, y, width, height } = main.querySelector(selector)!.getBoundingClientRect();
+          return { x, y, width, height };
+        };
+        const name = main.querySelector('.studio-name-field')!;
+        return {
+          containerWidth: main.clientWidth,
+          name: bounds('.studio-name-field'),
+          label: bounds('.studio-name-field > span'),
+          input: bounds('.studio-name-field input'),
+          status: bounds('.studio-save-state'),
+          actions: bounds('.studio-toolbar-actions'),
+          nameGap: parseFloat(getComputedStyle(name).columnGap),
+        };
+      });
+      await testInfo.attach('compact-toolbar-geometry', {
+        body: JSON.stringify(compactGeometry),
+        contentType: 'application/json',
+      });
+      // Leave room for platform font differences above the usable 260px input minimum.
+      const requiredNameWidth = compactGeometry.label.width + compactGeometry.nameGap + 260;
+      expect(compactGeometry.name.width, 'name group has at least 10% width slack').toBeGreaterThanOrEqual(
+        requiredNameWidth * 1.1,
+      );
       // cab49ea places the full-width hardware keyboard above the focused editor.
       const performance = await box(
         page.getByRole('group', { name: 'Drum keyboard', exact: true }),
