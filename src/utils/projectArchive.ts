@@ -1,3 +1,4 @@
+import { MINIMUM_SOURCE_SAMPLE_RATE } from './sampleRate';
 import JSZip from 'jszip';
 import type { AppState } from '../context/AppContext';
 import type { SampleData, SessionData } from './indexedDB';
@@ -304,7 +305,7 @@ function inspectAudio(bytes: Uint8Array, label: string) {
     !Number.isSafeInteger(expected) ||
     expected !== bytes.byteLength ||
     !Number.isFinite(sampleRate) ||
-    sampleRate < 8000 ||
+    sampleRate < MINIMUM_SOURCE_SAMPLE_RATE ||
     sampleRate > 768000
   )
     throw new Error(`Invalid stored audio dimensions: ${label}`);
@@ -364,7 +365,7 @@ function validateDrumReference(
       provenance.sourceSampleRate,
       'slice provenance source sample rate',
     );
-    if (sourceSampleRate < 8000 || sourceSampleRate > 768000)
+    if (sourceSampleRate < MINIMUM_SOURCE_SAMPLE_RATE || sourceSampleRate > 768000)
       throw new Error('Invalid slice provenance source sample rate');
     requireSafeInteger(provenance.sourceChannels, 1, 32, 'slice provenance source channels');
     if (value.sourceIdentity !== undefined && value.sourceIdentity !== sourceIdentity)

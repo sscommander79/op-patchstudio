@@ -18,7 +18,8 @@ import { shouldIgnoreKeyboardKeyDown } from '../../utils/keyboardOwnership';
 import { useStudioCanvasColors } from '../../hooks/useStudioCanvasTheme';
 import { useOwnedDialog } from '../../hooks/useOwnedDialog';
 import { useResampleConsent } from '../../hooks/useResampleConsent';
-import { nativeRateFailure } from '../../utils/nativeAudioDecoder';
+import { nativeRateFailure, parseNativeAudioHeader } from '../../utils/nativeAudioDecoder';
+import { MINIMUM_SOURCE_SAMPLE_RATE } from '../../utils/sampleRate';
 import { resampledImportNotice } from '../../utils/sampleRateStatus';
 import { SliceKeyboardMapping, SLICE_DRAG_TYPE, SLICE_PAD_GROUPS } from './SliceKeyboardMapping';
 
@@ -322,7 +323,7 @@ export function SliceAudioModal({
             throw new Error('Slice source must be a nonempty WAV or AIFF no larger than 64 MiB');
           const bytes = await request.file.arrayBuffer();
           if (controller.signal.aborted || generation !== generationRef.current) return;
-          const dimensions = inspectSliceSource(bytes, request.file.name);
+          const dimensions = parseNativeAudioHeader(bytes);
           const checkDecodedSize = (rate: number) => {
             if (
               Math.ceil((dimensions.frames * rate) / dimensions.sampleRate) *
@@ -334,14 +335,19 @@ export function SliceAudioModal({
           };
           checkDecodedSize(dimensions.sampleRate);
           setBusyValue('Decoding source...');
-          const decode = (allowResampled = false) =>
-            readAudioMetadataFromArrayBuffer(
+          const decode = (allowResampled = false, decodedRate?: number) => {
+            // Low-rate headers reach the central native limitation before consent.
+            // Accepted fallback validates the unchanged payload floor at its decode rate.
+            if (dimensions.sampleRate >= MINIMUM_SOURCE_SAMPLE_RATE || allowResampled)
+              inspectSliceSource(bytes, request.file.name, decodedRate);
+            return readAudioMetadataFromArrayBuffer(
               bytes,
               request.file.name,
               request.file.size,
               midiNoteMapping,
               allowResampled,
             );
+          };
           let metadata;
           try {
             metadata = await decode();
@@ -359,7 +365,7 @@ export function SliceAudioModal({
             }
             const context = await audioContextManager.getAudioContext();
             checkDecodedSize(context.sampleRate);
-            metadata = await decode(true);
+            metadata = await decode(true, context.sampleRate);
           }
           if (controller.signal.aborted || generation !== generationRef.current) return;
           loaded = {

@@ -3,6 +3,7 @@ import type { AppAction } from '../context/AppContext';
 import type { AudioMetadata } from './audioFormats';
 import { normalizeFrameRange, type FrameRange } from './loopEditing';
 import { encodeStoredAudio, STORED_AUDIO_TYPE } from './storedAudio';
+import { MINIMUM_SOURCE_SAMPLE_RATE } from './sampleRate';
 
 /** STORE ZIP: EOCD plus local/central headers and each UTF-8 path twice. */
 export function storedZipStructureBytes(paths: readonly string[]): number {
@@ -408,7 +409,11 @@ export interface SliceSourceDimensions {
   decodedBytes: number;
 }
 
-export function inspectSliceSource(arrayBuffer: ArrayBuffer, name: string): SliceSourceDimensions {
+export function inspectSliceSource(
+  arrayBuffer: ArrayBuffer,
+  name: string,
+  decodedSampleRate?: number,
+): SliceSourceDimensions {
   if (arrayBuffer.byteLength < 12 || arrayBuffer.byteLength > SLICE_LIMITS.sourceFileBytes)
     throw new Error('Slice source file must be a nonempty WAV or AIFF no larger than 64 MiB');
   const bytes = new Uint8Array(arrayBuffer),
@@ -503,7 +508,10 @@ export function inspectSliceSource(arrayBuffer: ArrayBuffer, name: string): Slic
     !Number.isInteger(frames) ||
     frames < 1 ||
     !Number.isFinite(sampleRate) ||
-    sampleRate < 8000 ||
+    sampleRate <= 0 ||
+    !Number.isFinite(decodedSampleRate ?? sampleRate) ||
+    (decodedSampleRate ?? sampleRate) < MINIMUM_SOURCE_SAMPLE_RATE ||
+    (decodedSampleRate ?? sampleRate) > 768000 ||
     sampleRate > 768000 ||
     !Number.isSafeInteger(decodedBytes)
   ) {

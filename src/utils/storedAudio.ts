@@ -1,5 +1,6 @@
 import { audioContextManager } from './audioContext';
 import { decodeSourceContainer } from './nativeAudioDecoder';
+import { MINIMUM_SOURCE_SAMPLE_RATE } from './sampleRate';
 /** Lossless planar Float32 audio. Header: OPAS, u32 version/channels/frames, f64 rate (LE). */
 export const STORED_AUDIO_TYPE = 'application/vnd.op-patchstudio.float32';
 const HEADER = 24;
@@ -16,7 +17,7 @@ function validateDimensions(channels: number, length: number, rate: number, byte
     !Number.isInteger(length) ||
     length < 1 ||
     !Number.isFinite(rate) ||
-    rate < 8000 ||
+    rate < MINIMUM_SOURCE_SAMPLE_RATE ||
     rate > 768000 ||
     !Number.isSafeInteger(size) ||
     size > MAX_BYTES ||

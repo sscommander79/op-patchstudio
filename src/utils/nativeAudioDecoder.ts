@@ -1,7 +1,7 @@
 import { parseWavHeader } from './wavHeader';
 import { parseCommChunk } from './aifParser';
 import { audioContextManager } from './audioContext';
-import { sampleRatesEqual } from './sampleRate';
+import { MINIMUM_SOURCE_SAMPLE_RATE, sampleRatesEqual } from './sampleRate';
 
 export interface NativeAudioHeader {
   sampleRate: number;
@@ -196,6 +196,11 @@ export async function decodeAudioAtSourceRate(
   allowResampled = false,
 ): Promise<AudioBuffer> {
   try {
+    if (header.sampleRate < MINIMUM_SOURCE_SAMPLE_RATE)
+      throw new NativeRateDecodeError(
+        header.sampleRate,
+        new Error('Source rate is below the project audio payload minimum'),
+      );
     const decoded = await nativeAudioDecoder.decode(bytes, header);
     if (!sampleRatesEqual(decoded.sampleRate, header.sampleRate))
       throw new NativeRateDecodeError(
