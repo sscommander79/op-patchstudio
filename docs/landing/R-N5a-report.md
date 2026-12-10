@@ -1439,7 +1439,9 @@ remains with the integration owner, as in the narrow Round-10 handoff.
 
 The owner approved the changed toolbar look in the Round-12 handoff: a reserved
 status slot on desktop and a separate name/status layout on phones, including
-the resulting **+27px** narrow-page height. This explicitly disposes of the
+the resulting **+27px** narrow-page height. The extra height comes from the
+260px name-input minimum forcing the name label onto a separate line, rather
+than from the reserved status slot. This explicitly disposes of the
 Round-10 and Round-11 visual stop; their historical sections remain unchanged.
 Round 11 was committed as-is in `f9414e7`.
 
@@ -1847,3 +1849,387 @@ and final acceptance. This worker starts no delegates. Protected workflows,
 STATUS, GRAPH, non-toolbar baselines and the untracked capture directory remain
 untouched. No upstream operation, assertion weakening, app autosave suppression,
 amend or force-push is authorized or performed.
+
+
+## Round 14 — STOP before implementation
+
+Attempt: `opps-landing-RN5a-14`. Starting and unchanged source HEAD:
+`9492d9843f3441eb850af2f73c5bac26c319d4b4` on `harness/studio-landing`.
+No application source, assertions, baselines or protected files were changed.
+The report changes below remain uncommitted for the integration owner; no push
+or new CI run was requested after finding the stop condition.
+
+### Round-13 CI closure
+
+Verified the fork's [Quality run 48499641641](https://github.com/sscommander79/op-patchstudio/actions/runs/48499641641)
+with `gh run view 48499641641 -R sscommander79/op-patchstudio`.
+Its head is `9492d98`, overall conclusion **success**. This closes the pending
+CI statement in Round 13; it does not establish acceptance of the newly requested
+Round-14 boundary tests.
+
+| Job | Final conclusion |
+| --- | --- |
+| quality-and-chromium | success |
+| macos-visual | success |
+| browser-regressions (firefox, firefox) | success |
+| browser-regressions (webkit, webkit) | success |
+| browser-regressions (Mobile Chrome, chromium) | success |
+| browser-regressions (Mobile Safari, webkit) | success |
+| scheduled-browser-matrix | skipped (push event) |
+
+### Measured constraint: the enlarged-text upper boundaries are unreachable
+
+Measured the unchanged drum editor in local headless Chromium served by Vite,
+with a 3000 x 900 viewport. Waited for `.studio-toolbar-main` and
+`document.fonts.ready`, then applied `html { font-size: 100% !important; }` or
+`200%`. All widths below are CSS pixels read from `getBoundingClientRect()`,
+`clientWidth` and computed gaps, not screenshot estimates. Browser instances
+and the temporary development server were closed afterwards.
+
+| Metric | 100% text (16px root) | 200% text (32px root) |
+| --- | ---: | ---: |
+| Maximum toolbar content width | 1434 | 1370 |
+| Instrument-name label | 109.6875 | 219.359375 |
+| Label/input gap | 9.6 | 19.2 |
+| Input minimum used in row budget | 260 | 260 |
+| Each grid column gap | 11.2 | 22.4 |
+| Intrinsic editor actions group | 407.09375 | 809.140625 |
+| Proposed compact 6rem status track | 96 | 192 |
+| Name requirement, including 10% slack | 417.21625 | 548.4153125 |
+| Total row budget with that slack | 942.71 | 1594.3559375 |
+| Row budget divided by root font | 58.919375rem | 49.823623rem |
+
+Arithmetic at 100%:
+`(109.6875 + 9.6 + 260) * 1.1 + 96 + 2 * 11.2 + 407.09375 = 942.71px`.
+At 200%:
+`(219.359375 + 19.2 + 260) * 1.1 + 192 + 2 * 22.4 + 809.140625 = 1594.3559375px`.
+A conservative whole-rem candidate from these two measurements is **60rem**
+(960px / 1920px). This is a derivation candidate, not an implemented threshold
+or a claim of Linux acceptance.
+
+The existing `.studio-content { max-width: 1500px; padding: 1rem; }` and
+`.studio-shell .studio-toolbar { padding: .45rem 1rem; }`, plus the shell's
+2px border, cap the toolbar content at `1500 - 4 * rootFontSize - 2`:
+**1434px at 100%, 1370px at 200%**. Thus at 200%, the real maximum is only
+**42.8125rem**. Neither side of the existing 52rem (1664px) / 64rem (2048px)
+boundaries, nor a derived 60rem (1920px) lower one-row boundary, can be reached
+by resizing the viewport. Even the 1594.3559375px content-derived minimum with
+slack exceeds the actual 1370px maximum. The live enlarged-text one-row band
+therefore has no reachable width.
+
+A runtime-offset resize cannot solve this: at the measured 3000px viewport,
+`window.innerWidth - main.clientWidth` is **1630px at 200%**. Increasing the
+viewport with that offset leaves `main.clientWidth` at 1370px. A test asserting
+it landed at 60rem +/-1 or 64rem +/-1 must fail unless page constraints are
+changed or test-only CSS removes the real production width limit. No such
+workaround was applied.
+
+### Independent height conflict at 200%
+
+The unchanged enlarged-text input is **56.390625px tall**, the actions group is
+**55.296875px**, and toolbar block padding is **14.4px per side**, with a 1px
+bottom border. Even if the row could fit horizontally, its current input alone
+requires `56.390625 + 2 * 14.4 + 1 = 86.190625px` of toolbar height, exceeding
+the requested **<=64px at the lower one-row edge at 200%**. The 64px assertion
+in the existing design contract applies at normal text size; no assertion was
+changed or removed.
+
+These observations trigger the supplied stop rules: the live code contradicts
+the requested reachable enlarged-text boundary checks, and there is no usable
+one-row band at 200%. Work stopped before implementation rather than silently
+changing page width, enlarged control metrics, an existing assertion or the
+required boundary-side assertion.
+
+### Disposition needed from the integration owner
+
+Recommended: retain the production page width limit and the naturally taller,
+stacked 200% layout. Authorize 200% tests to assert that upper one-row boundaries
+are unreachable and actions stay on a separate row, while retaining real +/-1px
+boundary tests and the <=64px row contract at 100%. A separate test fixture that
+removes the page cap could exercise enlarged-text CSS transitions, but would
+need explicit approval and must not be represented as the production layout.
+Alternatively, authorize a larger layout change that makes those production
+container widths reachable and specifies enlarged-text height expectations.
+No choice was inferred on the owner's behalf.
+
+### Other requested items and verification state
+
+- Corrected Round 12's phone-height explanation above: the **+27px** comes from
+  the 260px input minimum making the name label wrap.
+- Transfer's earlier caption change is already documented in Round 12: the
+  selected instrument/name has a dedicated single line with ellipsis so editing
+  the echoed name cannot change the caption height. It remains unchanged.
+- Checked Vite config/package metadata: no explicit `build.target` or
+  browserslist override. Installed Vite 7.3.6 resolves its default target to
+  Chrome 107, Edge 107, Firefox 104 and **Safari 16**, so Safari below 16.4 is
+  in the build target. Any resumed implementation must use min/max equivalents
+  for touched range-syntax queries as requested. No CSS query was touched in
+  this report-only stopped attempt.
+- Browser-clock cleanup and dead CSS removal: skipped because source/test
+  implementation stopped before changes.
+- Lint, Vitest, build, repeated Chromium/Mobile Chrome suites, full production
+  suite and a new Quality run: **NOT RUN in Round 14**, because implementation
+  stopped on the measured contract conflict. No test counts are claimed for
+  this attempt. Round-13 results remain historical evidence for 9492d98.
+- Commits pushed in Round 14: **none**. Only this report is modified, uncommitted.
+  Existing untracked capture output was preserved. Cold review, harness/vault
+  bookkeeping, disposition and final acceptance remain with the integration owner.
+
+
+## Round 15 — implemented candidate; STOP on unchanged 1024px contract
+
+Attempt: `opps-landing-RN5a-15`. The integration owner accepted Round 14's
+recommended disposition: keep the 1500px page maximum and existing padding;
+use **60rem** for the one-row threshold; keep 200% text stacked; test only
+reachable enlarged-text boundaries and prove the production width cap.
+This supersedes the Round-14 blocking disposition without discarding its
+measurements. Source base remains `9492d98`.
+
+### Candidate implementation
+
+- Below 60rem, editor actions have their own row. From 60rem through 64rem,
+  the editor uses the three-column row with its fixed 6rem status track. At
+  exactly 60rem the later compact query wins, consistently with min-width.
+  Transfer retains its dedicated actions row and full visible status sentence.
+- The existing status region contains the full sentence exactly once. In the
+  compact band its full-text span is visually clipped; an empty aria-hidden
+  span renders the short label via CSS `content: attr(data-label)`. Its DOM
+  text remains empty, preserving all existing full-text assertions. There is
+  no additional live region or duplicate accessible announcement in the new
+  boundary ARIA snapshots.
+- Mappings: Checking saved work… -> Checking…; Saving… -> Saving…;
+  Saved in this browser -> Saved; Unsaved changes -> Unsaved;
+  Ready to edit -> Ready; Save failed · Retry -> Save failed. Unknown future
+  labels retain their full text. The separate error alert is unchanged,
+  including another-tab conflicts and Retry behavior.
+- Removed the superseded 52rem query and its desktop-media wrapper. All touched
+  toolbar queries use min-width/max-width syntax, including the existing 32rem,
+  12rem and phone rules, for the installed Safari 16 build target.
+- The original layout spec's clock pause now uses browser `Date.now()`.
+  No existing assertion was changed, removed or weakened.
+
+The derivation remains Round 14's arithmetic: 942.71px with 10% name slack at
+100%, or 58.919375rem; 1594.3559375px at 200%, or 49.823623rem. The explicitly
+accepted conservative threshold is 60rem (960px / 1920px). At 200%, the 1370px
+production maximum remains below that threshold, so no <=64px height assertion
+is added for enlarged text.
+
+### Added tests and first failing reproduction
+
+Before source changes, the new real-container **60rem - 1px at 100%** test
+failed as intended: actions y=177.5625 while the name ended at y=216.5625.
+This demonstrates the prior one-row layout below the accepted threshold.
+It is intentional red-test evidence, not a second final-verification failure.
+
+Added 52 cases per project: drum/multisample and editor/Transfer, at real
+container +/-1px around 12rem, 32rem, 60rem and 64rem at 100%, around 12rem
+and 32rem at 200%, plus the maximum reachable enlarged-text width for each
+route. Runtime offset measurement sets the viewport; each test asserts the
+actual container width and breakpoint side. Checks cover name minimum,
+non-overlap, action rows, compact height, short-label fit and the full-text
+ARIA snapshot. Maximum-width tests compare 3000px and 4000px viewports to
+prove that the container stopped growing below 60rem.
+
+Also added two real-save-state compact-band tests at the inclusive 60rem and
+64rem boundaries; they cover checking, ready, unsaved, saving, saved, quota
+failure, Retry and another-tab conflict. **Those two tests have not yet run**:
+the required combined verification was stopped before reaching them.
+A seven-case unit test covers every compact mapping and unknown-label fallback.
+
+### Fresh verification and stop
+
+| Command / selection | Result |
+| --- | --- |
+| `npm run lint` | PASS, exit 0 |
+| `npm run test` | PASS, 157 files / 1622 tests, 32.67s |
+| `npm run build` | PASS, exit 0; build 9.85s; PWA verification: 89 unique URLs / 10 revisioned stable assets |
+| Focused mapping + existing toolbar component Vitest files | PASS, 2 files / 18 tests, 2.35s |
+| Chromium real-container boundaries / maximum-width cases, 2 workers, zero retries | PASS, 52/52, 12.5s |
+| `npm run test:visual -- --update-snapshots=none` | PASS, 12/12, 39.6s; no baseline changes |
+| Required combined layout + design-contract, Chromium + Mobile Chrome, repeat-each=3, 2 workers, zero retries | STOPPED: 33 passed / 1 failed / 2 interrupted / 936 not run, 27.6s |
+| Full production Chromium suite | NOT RUN after stop |
+| New fork CI run | NOT REQUESTED; no push |
+| `git diff --check` | PASS |
+
+The combined command failed the **unchanged** assertion in
+`tests/e2e/studio-design-contract.spec.ts:411`, the 1024px desktop drum test:
+**100.5625px measured**, expected **<=64px**. At 1024px viewport, the toolbar
+container is 958px (1024 - 66). The accepted 60rem/960px boundary therefore
+requires stacked actions there. The old compact-at-1024px assertion and the
+new fixed threshold cannot both hold with the explicitly preserved page padding.
+
+Stopped the repeated run with SIGINT after the first reported contract failure;
+no second attempt or repair was made. The two in-flight layout cases were
+interrupted by that stop, not classified as independent application failures.
+The original design-contract spec and every existing assertion remain untouched.
+This triggers the explicit stop condition: an existing assertion would need to
+change, or the newly pinned 60rem threshold/preserved padding would need a new
+disposition. No special-case CSS, test setup workaround or lower threshold was
+substituted.
+
+### Adjacent status truncation, as requested
+
+The completed original drum-editor 390px / 200% case records the full
+**Saved in this browser** span as **298px text width versus 292px available**.
+It retains the full sentence in the DOM/live region and the existing visual
+ellipsis outside the compact band. No short label was introduced on that
+stacked phone layout. This is 6px of existing visual truncation, reported rather
+than changing the accepted stacked-label behavior.
+
+### Handoff state
+
+All candidate changes are **uncommitted**. No Round-15 commit, fork push or new
+CI acceptance is claimed. The six active jobs of historical run 48499641641 at
+9492d98 remain green as recorded above; they do not cover this candidate.
+The untracked capture folder, protected files and visual PNGs were preserved.
+Only the allowed report, toolbar component/helper, toolbar CSS, layout spec and
+new unit test changed. Cold review and harness/vault bookkeeping remain with
+the integration owner.
+
+The next disposition is narrow: resolve the 1024px/958px compact assertion
+against the pinned 60rem/960px boundary. Resume implementation verification only
+after the integration owner supplies that disposition. Full production checks,
+Mobile Chrome repeated completion, compact save-state tests, push and fresh CI
+are still required afterwards.
+
+
+## Round 16 — 59.75rem fit threshold and verification
+
+Attempt: `opps-landing-RN5a-16`. The integration owner retained the original
+1024px compact-height assertion and clarified that the 60rem value was a
+conservative rounding choice, not an independent requirement. Authorized range:
+measured 942.71px requirement plus at least 4px margin, strictly below the
+958px container at that existing contract's viewport. Round-14/15 stops and
+measurements are preserved above; this disposition enables their continuation.
+
+### Final threshold: 59.75rem (956px at 100%, 1912px at 200%)
+
+Selected 59.75rem rather than 59.5rem to retain more allowance for Linux font
+metrics while still respecting the 1024px contract. At the measured macOS
+100% metrics:
+
+- Name minimum: `109.6875 label + 9.6 gap + 260 input = 379.2875px`.
+- Name with 10% slack: `379.2875 * 1.1 = 417.21625px`.
+- Total: `417.21625 + 96 status + 2 * 11.2 grid gaps + 407.09375 actions
+  = 942.71px`.
+- Chosen threshold: `59.75 * 16 = 956px`; margin above that total is
+  **13.29px**, exceeding the required 4px. It is **2px below** the 958px
+  container reached at the unchanged 1024px viewport.
+- At exactly 956px, the name track is
+  `956 - 96 - 22.4 - 407.09375 = 430.50625px` before grid rounding,
+  about **13.50% slack** over 379.2875px. The inclusive-edge real-save-state
+  tests assert at least 10% directly.
+
+Linux re-check: Round 13's captured Linux screenshot estimates the label at
+about 110px (about **0.3125px wider** than macOS) and the actions at about
+416px (about **8.90625px wider**). Applying these estimates:
+`(110 + 9.6 + 260) * 1.1 + 96 + 22.4 + 416 = 951.96px`, leaving about
+**4.04px** below 956px. These are estimates from the previously captured
+Linux frame, with approximately +/-2px image-measurement uncertainty; they
+are not a claim of fresh exact Linux DOM measurements. The older green
+48499641641 run has no retained Chromium geometry artifact; its Mobile Chrome
+artifact contains slicer screenshots, not toolbar metrics. Fresh fork CI must
+therefore establish the actual Linux fit and at-least-10% threshold slack.
+
+At 200%, 59.75rem is 1912px, above the measured 1370px production container
+maximum. The toolbar remains stacked, the page cap/padding stay unchanged,
+and the 200% tests assert the unreachable boundary instead of imposing a 64px
+height limit.
+
+### Implementation and test scope
+
+The Round-15 candidate's toolbar behavior remains; only its derived threshold
+changes to **59.75rem**, and compact visible status labels apply on
+**[59.75rem, 64rem]** for the one-row editor. Below it, above 64rem, and in
+Transfer's separate-actions layout, the visible sentence remains full length.
+The accessible sentence is retained once in the same status live region.
+All touched queries use min-width/max-width syntax. The obsolete 52rem query
+and desktop wrapper were removed. The existing browser-clock procedure now
+uses browser time, and the mapping helper has seven unit cases. The reported
+390px/200% status ellipsis remains unchanged and out of scope by disposition.
+
+New tests use the final threshold at both +/-1px and its inclusive edge,
+with runtime offset measurement and explicit actual container-side checks.
+The at-least-10% name-slack check is scoped to the lower one-row edge as
+required. Wider-band/full-sentence checks retain compact height, input minimum,
+row alignment and non-overlap checks. Original layout assertions and the
+entire design-contract spec remain unchanged; a TypeScript-AST comparison
+confirmed all 14 original direct `expect` calls in the layout spec match the
+base in order. No absolute home paths were added to any scoped file.
+
+An intentional red check at the new 59.75rem+1px lower edge failed against the
+Round-15 60rem CSS, showing a 46.1875px vertical action/name-center difference.
+After updating the query, all 55 focused Chromium cases passed, including the
+unchanged 1024px compact contract and the inclusive compact save-state tests.
+At 957px measured container width, both editor routes report **431.53125px**
+name width, **312.25px** input, **13.774%** name slack, and **55.375px** toolbar
+height. The 12 macOS visual checks pass without baseline updates.
+
+An initial repeated run was intentionally interrupted (142 passed, 2 interrupted,
+828 not run, no completed failures) while refining the new threshold-slack check
+to its required lower-edge scope. A fresh complete run is the required evidence;
+this interrupted run is not counted as a stability pass. No base assertion was
+changed during that refinement.
+
+### Final local verification
+
+All commands completed with exit 0 on the final application source; no retries
+were used in the local Playwright runs. The original assertions remain intact.
+The only later edits are this evidence record.
+
+| Command | Fresh result |
+| --- | --- |
+| `npm run lint` | PASS; repeated after final new-test refinement, exit 0 |
+| `npm run test` | PASS: **157 files / 1622 tests**, 29.05s |
+| `npm run build` | PASS: TypeScript, Vite and PWA verification; **89 unique precache URLs / 10 revisioned stable public assets** |
+| `npx playwright test tests/e2e/toolbar-layout-stability.spec.ts tests/e2e/studio-design-contract.spec.ts --project=chromium --project="Mobile Chrome" --repeat-each=3 --workers=2 --retries=0 --reporter=list,json` | PASS: **951 passed / 21 skipped**, 426.213s; zero failures/flaky results |
+| `npm run test:e2e:production -- --project=chromium --workers=2 --retries=0 --reporter=list,json` | PASS: **439 passed / 6 skipped**, 317.855s; zero failures/flaky results |
+| `npm run test:visual -- --update-snapshots=none` | PASS: **12/12**, 38.9s; no baseline changes |
+| `git diff --check` and scoped home-path scan | PASS |
+
+The three repeated focused runs give Chromium **486 passed** and Mobile Chrome
+**465 passed / 21 skipped**. The 21 skips are the existing seven desktop-only
+design-contract cases per Mobile Chrome repetition. All **900 toolbar cases**
+(150 per project per repetition) passed. The 576 original save-state geometry
+attachments show **0px maximum absolute name/control movement or resize**.
+Every new lower-edge sample measures 957px container width, 55.375px toolbar
+height and at least 13.774% name slack. Both inclusive-edge compact save-state
+tests also pass on all three repetitions of both projects.
+
+The full production suite's six skips are its existing explicit synthetic
+audio/MIDI-device cases: one exact-range capture, four guided hardware paths,
+and the stem worklet capture/ZIP case. The dedicated synthetic recording checks
+remain in the unchanged fork Quality workflow; the broad local command does
+not claim those six device-gated cases ran.
+
+Raw command logs and JSON reports are in scratch under the `rn5a-16` prefix.
+The existing Sass deprecation and Vite chunk-size notices did not fail lint,
+unit tests, build or browser checks. No application dependency/configuration,
+page width/padding, storage state machine or baseline was changed.
+
+### Fork CI and integration handoff
+
+This is the pre-push evidence record. The authorized push contains exactly the
+six scoped files listed below, including the preserved Round-14/15 stop records.
+A fresh Quality run on that pushed commit must finish successfully; its run id,
+per-job conclusions and exact head will be supplied in the worker handoff after
+completion, rather than claiming CI success before execution.
+
+- `src/components/common/ProjectToolbar.tsx`
+- `src/components/common/toolbarSaveStatus.ts`
+- `src/styles/studio.css`
+- `tests/e2e/toolbar-layout-stability.spec.ts`
+- `src/test/toolbarSaveStatus.test.ts`
+- `docs/landing/R-N5a-report.md`
+
+The pre-existing untracked capture output is not staged. The required full
+production suite writes screenshots directly into that existing directory,
+so its generated capture files were refreshed by the test run. No snapshot of
+its old untracked contents was taken; their previous bytes cannot be verified
+or restored from Git. The same suite refreshed five tracked library/collection
+screenshots outside the delivery scope; those known test-generated changes were
+restored to their initially clean HEAD versions. Visual baseline PNGs were not
+changed. No output files are included in the commit. No upstream action,
+main-branch commit, force-push, protected-file or baseline edit is authorized
+or performed. The integration owner retains cold review, harness/vault
+bookkeeping and acceptance; this implementation worker starts no delegates.

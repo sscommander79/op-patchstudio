@@ -54,6 +54,7 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-name-field input { width: 100%; box-sizing: border-box; padding: 0 .75rem; color: var(--studio-text); background: var(--studio-recess); border: 1px solid var(--studio-border); border-radius: 4px; font-size: 1rem; }
 .studio-save-state { min-width: 0; max-width: 100%; min-height: 44px; display: flex; align-items: center; color: var(--studio-muted); font-size: .85rem; }
 .studio-save-state > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.studio-save-state-short { display: none; }
 .studio-toolbar-actions { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
 .studio-button-primary, .studio-button-secondary, .studio-project-menu summary, .studio-icon-button { min-height: 44px; border-radius: 5px; padding: 0 .85rem; cursor: pointer; }
 .studio-button-primary { color: var(--studio-panel); background: var(--studio-text); border: 1px solid var(--studio-text); font-weight: 650; }
@@ -870,25 +871,30 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-shell .studio-shell-header-meta:has(.studio-appearance-switch) .studio-theme-picker { flex: 1 1 max-content; width: auto; }
 .studio-shell .studio-shell-header-meta:has(.studio-appearance-switch) .studio-theme-picker select { min-width: 8em; }
 .studio-shell .studio-toolbar { container: studio-toolbar / inline-size; }
-/* Reserve font-metric slack for the label and 260px input in the compact row. */
-@container studio-toolbar (width > 52rem) and (width <= 64rem) {
+/* Below the measured row budget, actions have their own stable row. */
+@container studio-toolbar (max-width: 59.75rem) {
+  .studio-toolbar-main { grid-template-columns: minmax(260px, 1fr) minmax(0, 11rem); }
+  .studio-toolbar-actions { grid-column: 1 / -1; justify-self: start; }
+}
+/* 59.75rem covers label + 260px input with 10% slack, 6rem status, gaps and actions. */
+@container studio-toolbar (min-width: 59.75rem) and (max-width: 64rem) {
   .studio-toolbar-main { grid-template-columns: minmax(260px, 1fr) minmax(0, 6rem) auto; }
+  .studio-toolbar-actions { grid-column: auto; justify-self: auto; }
+  .studio-toolbar:not(.studio-toolbar--file-actions) .studio-save-state-full {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  }
+  .studio-toolbar:not(.studio-toolbar--file-actions) .studio-save-state-short { display: block; }
+  .studio-save-state-short::before { content: attr(data-label); }
 }
 /* File actions need a dedicated row across the bounded studio content width. */
 .studio-toolbar--file-actions .studio-toolbar-main { grid-template-columns: minmax(260px, 1fr) minmax(0, 11rem); }
 .studio-toolbar--file-actions .studio-toolbar-actions { grid-column: 1 / -1; justify-self: start; }
-/* Scale the action-row breakpoint with text size, preserving the compact desktop row. */
-@media (width > 640px) {
-  @container studio-toolbar (width <= 52rem) {
-    .studio-toolbar-main { grid-template-columns: minmax(260px, 1fr) minmax(0, 11rem); }
-    .studio-toolbar-actions { grid-column: 1 / -1; justify-self: start; }
-  }
-}
 /* Stack name and status before either can squeeze the editable input. */
-@container studio-toolbar (width <= 32rem) {
+@container studio-toolbar (max-width: 32rem) {
   .studio-toolbar-main, .studio-toolbar--file-actions .studio-toolbar-main { grid-template-columns: minmax(0, 1fr); }
 }
-@container studio-toolbar (width <= 12rem) {
+@container studio-toolbar (max-width: 12rem) {
   .studio-shell .studio-toolbar-actions { grid-template-columns: minmax(0, 1fr); }
   .studio-shell .studio-toolbar-actions > button { overflow-wrap: anywhere; }
 }
@@ -1033,7 +1039,7 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 /* N1: keep visible phone drum-key status labels at the 10px readability floor. */
 .studio-mobile-pad-grid .studio-drum-pad .studio-drum-pad-status { font-size: max(10px, .625rem); }
 
-@media (width <= 640px) {
+@media (max-width: 640px) {
   .studio-toolbar { position: static; padding: .5rem; }
   .studio-toolbar-main, .studio-toolbar--file-actions .studio-toolbar-main { grid-template-columns: minmax(0, 1fr); }
   .studio-toolbar-actions { width: 100%; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }

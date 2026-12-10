@@ -16,6 +16,7 @@ import {
   projectEditIdentityMatches,
 } from '../../utils/projectEditIdentity';
 import { ExportPreflight } from './ExportPreflight';
+import { getCompactSaveStatus } from './toolbarSaveStatus';
 
 interface ProjectToolbarProps {
   onRetrySave?: () => void | Promise<void>;
@@ -221,7 +222,13 @@ export function ProjectToolbar({
             state.sessionSaveStatus === 'error' ? (state.sessionSaveError ?? saveStatus) : undefined
           }
         >
-          <span>{saveStatus}</span>
+          <span className="studio-save-state-full">{saveStatus}</span>
+          {/* CSS-generated short text keeps DOM/live-region text identical at every width. */}
+          <span
+            className="studio-save-state-short"
+            aria-hidden="true"
+            data-label={getCompactSaveStatus(saveStatus)}
+          />
         </div>
         <div className="studio-toolbar-actions">
           {showFileActions && (
