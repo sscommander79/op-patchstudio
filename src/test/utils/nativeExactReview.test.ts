@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import {
   decodeAudioAtSourceRate,
   nativeRateFailure,
+  NativeRateDecodeError,
   parseNativeAudioHeader,
 } from '../../utils/nativeAudioDecoder';
 import { reviewAiff, reviewWav } from '../fixtures/nativeReviewAudio';
@@ -208,9 +209,13 @@ it('exports a fractional-rate native multisample without a false legacy mismatch
     .async('arraybuffer');
   expect(Math.fround(parseNativeAudioHeader(bytes).sampleRate)).toBe(Math.fround(rate));
 });
-it('admits usable low-rate AIFF through metadata without a parser-only rejection', async () => {
+it('parses a positive sub-8 kHz AIFF rate then reports its native-rate limitation', async () => {
   const bytes = reviewAiff([16384], 16, undefined, 4000);
-  const metadata = await readAudioMetadataFromArrayBuffer(bytes, 'low.aiff', bytes.byteLength);
-  expect(metadata.audioBuffer.sampleRate).toBe(4000);
-  expect(metadata.sourceSampleRate).toBe(4000);
+  expect(parseNativeAudioHeader(bytes).sampleRate).toBe(4000);
+  const failure = await readAudioMetadataFromArrayBuffer(bytes, 'low.aiff', bytes.byteLength).then(
+    () => undefined,
+    (error: unknown) => nativeRateFailure(error),
+  );
+  expect(failure).toBeInstanceOf(NativeRateDecodeError);
+  expect(failure?.sourceRate).toBe(4000);
 });
