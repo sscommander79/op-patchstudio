@@ -14,6 +14,7 @@ export interface NativeAudioHeader {
   unsigned8: boolean;
   encoding: 'pcm' | 'float' | 'browser';
   estimatedFrames?: boolean;
+  blockAlign?: number;
 }
 export interface NativeDecodedAudio {
   sampleRate: number;
@@ -83,6 +84,7 @@ export function parseNativeAudioHeader(bytes: ArrayBuffer): NativeAudioHeader {
       unsigned8: true,
       encoding: wavHeader.isFloat ? 'float' : wavHeader.format === 'PCM' ? 'pcm' : 'browser',
       estimatedFrames: !wavHeader.isFloat && wavHeader.format !== 'PCM',
+      blockAlign,
       dataOffset: 0,
       dataLength: 0,
     };
@@ -91,6 +93,12 @@ export function parseNativeAudioHeader(bytes: ArrayBuffer): NativeAudioHeader {
     throw new Error('Audio decode failed: missing audio dimensions or sound data');
   Object.assign(header, { dataOffset: soundOffset, dataLength: soundSize });
   const { channels, frames, sampleRate, bitDepth, encoding } = header;
+  if (
+    encoding !== 'browser' &&
+    blockAlign !== undefined &&
+    blockAlign < channels * Math.ceil(bitDepth / 8)
+  )
+    throw new Error('Invalid WAV PCM block alignment');
   if (
     !Number.isInteger(channels) ||
     channels < 1 ||
@@ -141,7 +149,7 @@ async function decodePcm(
   const channelData = Array.from({ length: channels }, () => new Float32Array(frames));
   for (let ch = 0; ch < channels; ch++)
     for (let frame = 0; frame < frames; frame++) {
-      const offset = dataOffset + (frame * channels + ch) * width;
+      const offset = dataOffset + frame * (header.blockAlign ?? channels * width) + ch * width;
       let sample: number;
       if (encoding === 'float')
         sample =
