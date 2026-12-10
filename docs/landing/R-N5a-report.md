@@ -1432,3 +1432,181 @@ Protected `.github/**`, STATUS, GRAPH and visual baselines were not edited.
 The untracked capture folder was left alone. No upstream operation, amend,
 force-push or external publication occurred. Vault/harness handoff bookkeeping
 remains with the integration owner, as in the narrow Round-10 handoff.
+
+## Round 12
+
+### Authority and final repair
+
+The owner approved the changed toolbar look in the Round-12 handoff: a reserved
+status slot on desktop and a separate name/status layout on phones, including
+the resulting **+27px** narrow-page height. This explicitly disposes of the
+Round-10 and Round-11 visual stop; their historical sections remain unchanged.
+Round 11 was committed as-is in `f9414e7`.
+
+The fixed status track now applies to editor and Transfer routes alike. It does
+not derive its width from save-state text. Names keep a 260px usable minimum,
+bounded by available width; narrow containers stack name and status, and actions
+get a separate row below the text-scaled width boundary. The file-actions modifier
+keeps Transfer's longer action group on its own row. Transfer's selected-name
+caption has a separate, single-line instrument/name row with ellipsis, so editing
+that echoed name cannot change the preceding caption's height and move controls.
+
+Retry has a 2px vertical scroll margin. Native Chromium scrolling otherwise
+rounded its required 11.421875px scroll to 11px in a 641px Transfer case, leaving
+its bottom at 720.421875px in a 720px viewport (ratio 0.9904118776). The margin
+scrolls it to 718.421875px, ratio 1. This is an app repair; the full-viewport
+assertion remains unchanged, including drum 390px/200%.
+
+The error-only status title, mapped `satisfies` typing, `defaults` reset parameter,
+comment/test-name cleanup and ineffective name-flex-rule removal from Round 11
+are retained. Autosave timing and status dispatches are unchanged.
+
+### Test procedure: preserve every assertion
+
+Old steps: open Project for the baseline and leave its popover open throughout
+all save states, including while scrolling to and clicking Retry. At 640px the
+popover opened by the test's measurement step intercepted Retry.
+
+New steps: keep Project open through the quota-error geometry sample, close it
+before the existing Retry checks/click, then reopen it before the remaining
+saved/conflict geometry samples. Every menu action is still measured in every
+sample. The exact expected action list, 260px name minimum, 0.5px movement limit,
+full-viewport ratio 1, native save-attempt increase, conflict alert and absent
+conflict Retry checks are intact. This procedure change is a separate commit,
+`24aefd3`, whose message records the old and new steps.
+
+An initial diagnostic procedure that opened/closed Project for every sample
+passed 11/12 focused enlarged-text cases but raced the short Unsaved changes
+state in one case. It was replaced with the minimal Retry-only dismissal above;
+no assertion, delay, timeout or retry policy changed.
+
+### Production layout evidence
+
+Command (final source, zero retries):
+
+```sh
+PLAYWRIGHT_PRODUCTION=1 npx playwright test tests/e2e/toolbar-layout-stability.spec.ts --workers=2 --reporter=json
+```
+
+The first complete run was **476 passed / 4 failed**, 324.98s. Only drum and
+multisample Transfer 641px/100% on Chromium and Mobile Chrome failed, all at the
+unchanged full-viewport Retry assertion. This led to the measured scroll-margin
+repair above. The repaired complete run was **480 passed / 0 failed / 0 skipped /
+0 flaky**, 315.55s. Its 480 geometry attachments have maximum absolute delta
+**0.0001220703125 CSS px**, below the unchanged 0.5px limit.
+
+| Production project | Passed | Failed | Skipped | Retries |
+| --- | ---: | ---: | ---: | ---: |
+| chromium | 96 | 0 | 0 | 0 |
+| firefox | 96 | 0 | 0 | 0 |
+| webkit | 96 | 0 | 0 | 0 |
+| Mobile Chrome | 96 | 0 | 0 | 0 |
+| Mobile Safari | 96 | 0 | 0 | 0 |
+
+Every project covers both workspaces, editor and file-actions variants,
+100%/200% root font, phone and intermediate widths, and the 52rem boundaries.
+The previously reported Transfer timeouts, 700px/200% movement, 640px Retry
+obstruction and drum 390px/200% viewport check all pass in the final run.
+
+### Reviewed macOS visual baselines
+
+Ran the required updates-disabled command first: **4 passed / 8 expected
+mismatches**, 47.4s. All launch screenshots passed. Viewed the eight old/actual/diff
+toolbar crops and all four complete narrow old/new page pairs before updating.
+Desktop changed pixels are confined to toolbar rows y=134–171. Above the narrow
+toolbar, pixels are identical; below it the existing workbench and footer move
+with the approved taller toolbar. No content, style or layout change outside the
+toolbar, apart from that authorized downstream translation, was found.
+
+Updated only the eight drum cases using:
+
+```sh
+npm run test:visual -- --update-snapshots -g 'drum workbench'
+npm run test:visual -- --update-snapshots=none
+```
+
+Update run: **8/8 passed**, 39.0s. Final complete updates-disabled run:
+**12/12 passed**, 39.3s. Baselines were generated on this Mac with the repository's
+macOS Chromium configuration, matching the platform of `macos-visual`.
+All files below are under `tests/visual/studio-visual.spec.ts-snapshots/`:
+
+| Updated snapshot | Old dimensions → new dimensions |
+| --- | --- |
+| `drum-desktop-light-chromium-darwin.png` | 1440×1520 → 1440×1520 |
+| `drum-desktop-dark-chromium-darwin.png` | 1440×1520 → 1440×1520 |
+| `drum-empty-desktop-light-chromium-darwin.png` | 1440×1520 → 1440×1520 |
+| `drum-empty-desktop-dark-chromium-darwin.png` | 1440×1520 → 1440×1520 |
+| `drum-narrow-light-chromium-darwin.png` | 390×2332 → 390×2359 |
+| `drum-narrow-dark-chromium-darwin.png` | 390×2332 → 390×2359 |
+| `drum-empty-narrow-light-chromium-darwin.png` | 390×2181 → 390×2208 |
+| `drum-empty-narrow-dark-chromium-darwin.png` | 390×2181 → 390×2208 |
+
+The four launch baselines and every screenshot assertion are unchanged.
+The eight baseline PNGs are part of fix commit `a2693df`.
+
+### Base comparison for the 26 earlier failures
+
+Created a detached temporary scratch worktree at `cf25224`, using the identical
+installed dependency lock and dev-mode Playwright configuration. Ran each spec
+separately on Firefox and WebKit for the base and committed candidate `f9414e7`,
+with two workers and zero retries. The source and tests at that candidate are the
+same as the final Round-12 report commit; subsequent edits are report-only.
+Comparison uses full suite/test identities and the failing assertion, not just
+aggregate counts. No assertions or application behavior were changed for these
+runs. Table entries are **passed / failed**.
+
+| Dev-mode spec | Base Firefox | Final Firefox | Base WebKit | Final WebKit | New failures |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| exhaustive-surfaces | 19 / 18 | 19 / 18 | 34 / 3 | 34 / 3 | 0 |
+| remaining-surfaces | 6 / 4 | 6 / 4 | 10 / 0 | 10 / 0 | 0 |
+| export-workflow | 13 / 1 | 13 / 1 | 14 / 0 | 14 / 0 | 0 |
+
+All **26 earlier failures reproduce at the same test and assertion on cf25224**:
+22 Firefox finite-animation-settling failures, the Firefox resample-NaN precision
+failure, and three WebKit keyboard-focus failures. The six runs each retained
+zero retries; their expected exit 1 results are comparison evidence, not passing
+suites. There are **no new failures** in these three specs. The temporary base
+worktree was removed after collecting the comparison, without changing sibling
+worktrees or their registrations.
+
+### Remaining verification
+
+- `npm run pre-commit`: PASS, exit 0; TypeScript, ESLint, **156 files / 1,615
+  tests** (17.34s), production build and PWA verification.
+- Final guard mutation: removing only `settings[key] === value` fails **6/6**
+  selected controlled-value-echo-after-Undo tests (18 other cases filtered out),
+  expected exit 1, 2.27s. Restored the file byte-for-byte, then the complete
+  hardening file passed **24/24**, exit 0, 2.95s. This preceded the passing full
+  pre-commit gate. No mutated source was committed.
+
+- Full Mobile Chrome settings audit, dev mode, `--repeat-each=30 --workers=2
+  --retries=0`: **180/180 passed**, zero skips/flaky results, exit 0,
+  176.46s. This includes all 30 drum and 30 multisample
+  keyboard/Undo repetitions, not a filtered subset.
+
+### CI disposition, residual risk and handoff
+
+CI coverage remains the every-push **quality-and-chromium** production all-spec
+run plus the manual/scheduled all-browser matrix. Adding this layout spec to the
+browser-regressions explicit list remains an **owner item**. No workflow file
+was edited. The fork push's Quality run ID, every job conclusion (including the
+self-hosted `macos-visual` job) and production layout-spec log evidence will be
+reported in the worker handoff after the run completes; they are not claimed
+before the push in this report commit.
+
+Residual risks are unchanged:
+
+- The error row pushes content below the toolbar, even though the name and actions
+  themselves remain fixed.
+- **Save failed · Retry** remains the status text during an another-tab conflict,
+  where the actual Retry button is intentionally absent.
+- The toolbar reflow root cause is **proven locally on macOS** and **inferred for
+  the original Linux CI failure**. Passing Linux checks does not substitute for
+  the missing original Linux event/geometry trace.
+
+The integration owner retains cold review, harness handoff bookkeeping, vault
+updates and final acceptance. This implementation worker launched no delegates.
+Protected `.github/**`, `docs/landing/STATUS.md`, `docs/landing/GRAPH.md` and the
+untracked capture folder were left alone. No upstream operation, assertion
+weakening, debounce/status suppression, amend, force-push or raw-log commit was
+performed. The only binary changes are the eight reviewed toolbar baselines.
