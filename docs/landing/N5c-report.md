@@ -522,7 +522,7 @@ Owner disposition required: authorize how the original sub-8-kHz rate is represe
 
 | Item | Red evidence | Fix / status |
 | --- | --- | --- |
-| G1 — low-rate consent and persistence | `c40da322d24dc407fe6d341c6286886928b5bd25`; `npx vitest run src/test/utils/nativeLowRatePersistenceReview.test.ts`: **1 failed / 1 total**, specifically archive `Invalid sample rate`; session round-trip assertions passed first. Log: `/tmp/n5c5-g1-persistence-red.log`. | No fix; STOP for owner disposition. Intake consent tests and decoder floor remain unimplemented. |
+| G1 — low-rate consent and persistence | `c40da322d24dc407fe6d341c6286886928b5bd25`; `npx vitest run src/test/utils/nativeLowRatePersistenceReview.test.ts`: **1 failed / 1 total**, specifically archive `Invalid sample rate`; session round-trip assertions passed first. The historical temporary log was deleted after transcription. | No fix; STOP for owner disposition. Intake consent tests and decoder floor remain unimplemented. |
 | G2 — central fallback cap | Not run | Not started after G1 STOP. |
 | G3 — WAV frame stride | Not run | Not started after G1 STOP. |
 | G4 — browser AIFC estimated frames | Not run | Not started after G1 STOP. |
@@ -548,7 +548,7 @@ G5 old/new and ordering justification are not available because its authorized i
 
 ### Custody and scope
 
-No Playwright invocation occurred in this round, so there were no test-written outputs to restore. The complete existing output inventory still contains **62 files**, including the unrelated untracked `opxy-light-20260930/` tree; a SHA256 inventory is recorded at `/tmp/n5c5-stop-output.json`. No output was staged or committed. No baseline, snapshot, `.github/`, GRAPH, STATUS, N6+, push, child delegation or other-model CLI was changed or used. Vault and cold-review coordination remain with the lead. The required Max reference lookup was attempted; its generated answer was withheld, so no implementation claim relies on it.
+No Playwright invocation occurred in this round, so there were no test-written outputs to restore. The complete existing output inventory still contains **62 files**, including the unrelated untracked `opxy-light-20260930/` tree; the SHA256 inventory was transcribed into the custody results before the temporary receipt was deleted. No output was staged or committed. No baseline, snapshot, `.github/`, GRAPH, STATUS, N6+, push, child delegation or other-model CLI was changed or used. Vault and cold-review coordination remain with the lead. The required Max reference lookup was attempted; its generated answer was withheld, so no implementation claim relies on it.
 
 
 ### Continuation after lead disposition — second assertion STOP
@@ -618,7 +618,7 @@ Slicer inspection retains its 8000-Hz payload floor. For accepted low-rate fallb
 | Never-start case and bound | Resolves false after 5000 ms. | Still resolves false after 5000 ms; a false witness fails the required object assertions. No timeout increase. |
 | Cleanup | Disconnect observer/clear timer on finish; dispose handle after normal resolution. | Finish disconnects observer and clears both timers. `try/finally` also explicitly cancels the observation and disposes the handle if selection, evaluation or an assertion fails. |
 
-Firefox did flush the stop state by the next zero-delay task, including the initial hit-test failure and all final successful repetitions. No alternative ordering scheme was needed. The first hardened run's hit-test failure was preserved at `/tmp/n5c5-g5-fix.log`; adding instantaneous scroll-into-view was an actionability repair rather than an assertion relaxation. The exact baseline and final file prefixes/suffixes were compared: **every byte outside the approved observer block matches `994aa4f`**. No other line in `slicing.spec.ts` changed.
+Firefox did flush the stop state by the next zero-delay task, including the initial hit-test failure and all final successful repetitions. No alternative ordering scheme was needed. The first hardened run's hit-test failure was transcribed above before its temporary log was deleted; adding instantaneous scroll-into-view was an actionability repair rather than an assertion relaxation. The exact baseline and final file prefixes/suffixes were compared: **every byte outside the approved observer block matches `994aa4f`**. No other line in `slicing.spec.ts` changed.
 
 #### Final gate totals
 
@@ -634,7 +634,7 @@ Firefox did flush the stop state by the next zero-delay task, including the init
 
 The accepted Firefox failure is unchanged: `decoded non-finite audio stays audible through real browser processing: resample NaN`, `expect(value(1500)).toBeCloseTo(0.5, 4)` receives **0.5003302693760716**. The existing skip is Firefox's 1440px keyboard-audition-while-clock-advances case. No tolerance, source, expected value or skip policy was changed.
 
-**Unexpected matrix failure for the owner:** Mobile Safari `decoded non-finite audio stays audible through real browser processing: normalise Infinity`, `export-workflow.spec.ts:534`, timed out at 30000 ms selecting `#bit-depth`. The control resolved but remained not visible. The saved failure snapshot shows `hazard.wav` loaded in the focused editor; `openAdvanced` had returned after its disclosure click. The source rate in this test is 44100 Hz, so the new low-rate consent branch is not involved. Root cause and baseline attribution are **not established**; it is not labeled a known failure or flake. The worker made no disclosure/helper/assertion change and did not rerun this case or the matrix to obtain a greener result. The full failure and exact counts remain in `/tmp/n5c5-matrix.log`; the error context was preserved before subsequent Playwright runs at `/tmp/n5c5-mobile-safari-error-context.md`. Repair or test changes for this disclosure failure require a separate owner/lead scope disposition. The remaining independent gates were run on the frozen candidate.
+**Unexpected matrix failure for the owner:** Mobile Safari `decoded non-finite audio stays audible through real browser processing: normalise Infinity`, `export-workflow.spec.ts:534`, timed out at 30000 ms selecting `#bit-depth`. The control resolved but remained not visible. The saved failure snapshot shows `hazard.wav` loaded in the focused editor; `openAdvanced` had returned after its disclosure click. The source rate in this test is 44100 Hz, so the new low-rate consent branch is not involved. Root cause and baseline attribution are **not established**; it is not labeled a known failure or flake. The worker made no disclosure/helper/assertion change and did not rerun this case or the matrix to obtain a greener result. The full failure, exact counts and saved error-context facts were transcribed above before their temporary files were deleted. Repair or test changes for this disclosure failure require a separate owner/lead scope disposition. The remaining independent gates were run on the frozen candidate.
 
 #### Final custody and scope
 
@@ -665,3 +665,44 @@ The HEAD run used the final Round-3 production build: source and tests were unch
 The original matrix result remains **252 passed, 2 failed, 1 existing skipped**; it has not been replaced or represented as a freshly green matrix. No full matrix rerun or fix was attempted in this diagnosis-only step.
 
 **Custody:** before each diagnostic invocation, the entire output/playwright tree was backed up. The base comparison received an exact temporary copy of the same 62-file inventory, including the unrelated untracked appearance folder. After both invocations, each complete before/after map matched **62 / 62 original SHA256 hashes** with no extra or missing paths. The landing worktree's final map also matched the original map after the base run. The temporary base worktree was then removed. All worker-created Round-3 temporary logs, custody receipts, manifests and evidence folders were deleted after the required counts, failure facts and custody results were transcribed into this report. Earlier temporary-file references in the Round-3 history are no longer live evidence locations; this section and the preceding report tables retain the results in prose. No output or evidence file was committed, and no push occurred.
+
+
+## Round 4 (N5c-10)
+
+The lead authorized a final delta-only round on base `c776f71f9747a44d56a29f3d5ccc7f26a089cc46`, limited to H1–H4. The production/test candidate is `f409152`; subsequent changes in this round are report-only. Cold review, integration, STATUS/GRAPH/vault changes and device acceptance remain lead-owned. This worker dispatched no child or reviewer.
+
+### H1–H4 changes and evidence
+
+| Item | Commit(s) | Result |
+| --- | --- | --- |
+| H1 — restore original-rate AIFF metadata coverage | `f409152` | Added an explicit allowResampled metadata leg with an injected 48000-Hz factory and `C3` mapping. It asserts `sourceSampleRate === 4000`, buffer rate 48000 and `resampled === true`. The existing exact header assertion and native-rejection leg are unchanged. |
+| H2 — accepted sub-8-kHz slicer path | `f409152` | Added a modal case importing 4000-Hz WAV via Import resampled, reaching Sound 1 of 1, observing analysis at 48000 Hz and the persistent notice, then applying a slice with original rate 4000, decoded rate 48000, the resampled marker and provenance sourceSampleRate 48000. Added strict inspection cases: no decoded rate rejects; 48000 passes while preserving header rate 4000; 7999 rejects. These test existing behavior and required no production fix. |
+| H3 — bounded decode-only context | Red `c899560`; fix `80d8ae8` | The independent AIFC ima4 and ulaw fixtures declare 0xFFFFFFFF frames. Both red cases failed because the context constructor received 4294967295 rather than a bounded length: **2 failed, 1 passed / 3 total**. The fix changes only the decode-only context length to 1, retaining its rate and all rate/output-cap checks. The same suite then passed **3 / 3**; neither huge-estimate case produces NativeRateDecodeError, the consent-offer classification. Each returns the actual 128-frame native 44100-Hz buffer. |
+| H4 — prove Stop was initially disabled | `f409152` | Added exactly one line immediately before evaluateHandle installs the observer. No other byte in slicing.spec.ts changed from the round-3 base. |
+
+**H1 meaningfulness check:** temporarily removing only the AIFF `sampleRate = header.sampleRate` override in audioFormats.ts made the new fallback test fail: expected original rate **4000**, received parser-clamped **44100**. The focused mutation run had **1 failed, 21 filtered-out tests**. The override was restored in a finally block and is not part of the committed delta. The restored combined H1–H3 suites passed **52 / 52 tests across 4 files**. No existing assertion was deleted, skipped, replaced or weakened; H4 adds its single approved assertion.
+
+**H3 boundary detail:** an initial uncommitted test attempted the huge AIFC count through ordinary metadata import; the metadata parser's separate existing capacity check rejected it before reaching the offline constructor. The committed regression therefore exercises the real parseNativeAudioHeader → decodeAudioAtSourceRate boundary, whose estimated count bypasses the exact-frame cap. A constructor double refuses lengths above 128, independently exposing the allocation error without attempting a real huge allocation. The final cases assert no native-rate failure (the resample-offer predicate), no other failure, and the actual native output dimensions. The metadata parser's separate check was left unchanged.
+
+| H4 old | H4 new |
+| --- | --- |
+| Visible Stop assertion → evaluateHandle installs observer → Select sound 2 starts playback. | Same visible assertion → **await expect(stopButton).toBeDisabled()** → same observer installation → same Select sound 2 click. All downstream actionability, click-order, cleanup and final disabled assertions remain unchanged. |
+
+### Round-4 gate totals
+
+| Gate | Actual result |
+| --- | --- |
+| `npm run check` | **PASS: 1591 / 1591 tests, 155 / 155 files**; typecheck, lint, production build and PWA verification pass (89 unique precache URLs). |
+| `npm run format:check` | **PASS**; all matched source/test files use Prettier style. |
+| `PLAYWRIGHT_PRODUCTION=1 npx playwright test tests/e2e/slicing.spec.ts tests/e2e/file-entry-audit.spec.ts --workers=1 --retries=0` | **120 passed, 0 failed, 0 skipped, 0 flaky**, 120 total, 3.1 minutes; exit 0. Chromium, Firefox, WebKit, Mobile Chrome and Mobile Safari each pass 24 / 24. |
+| `PLAYWRIGHT_PRODUCTION=1 npx playwright test tests/e2e/slicing.spec.ts --project=firefox --repeat-each=10 --workers=1 --retries=0` | **50 passed, 0 failed, 0 skipped, 0 flaky**, 50 total, 2.8 minutes; exit 0. |
+| `PLAYWRIGHT_PRODUCTION=1 npx playwright test --project=chromium --workers=1 --retries=0` | **289 passed, 6 existing skipped, 0 failed, 0 flaky**, 295 total, 8.4 minutes; exit 0. Launch one-minute load **7.93115234375** (<20), so the full gate ran. |
+| `CI=1 npm run test:visual` | **12 passed, 0 failed, 0 skipped, 0 flaky**, 39.4 seconds; exit 0. All 13 tracked baseline/snapshot hashes are unchanged; no baseline was created or updated. |
+
+### Round-4 custody and scope
+
+Before each of the **4 Playwright invocations** (five-profile matrix, ten-repeat Firefox, full Chromium and CI visual), the entire output/playwright tree was backed up with its relative-path/SHA256 map. After every outcome it was restored and verified **62 / 62**, with no missing, changed or added paths. The untracked opxy-light-20260930 tree was included and verified file by file. The final aggregate map also matches 62 / 62; the original inventory JSON has SHA256 `f5b0fc4c72e95fa742562a12eab12274e819d07c5720635557cc409ef01f1301`. All 19 protected-file hashes, including the 13 baseline/snapshot paths, GRAPH, STATUS and the tracked .github files, remain unchanged.
+
+The 79 obsolete n5c-prefixed temporary files and the leftover n5c3 temporary folder were deleted. Four historical report citations to deleted temporary files were replaced with their already-transcribed results; no temporary path is cited for this round. Round-4 temporary logs, backups and custody receipts were deleted after transcription and final verification. No output file was staged or committed.
+
+All assigned round-4 gates pass on the frozen source/test candidate. The scoped delta consists only of H1–H4 and this report. No existing assertion was replaced or removed, and the only change to an existing e2e test is the H4 addition documented above. No timeout, tolerance, skip, baseline, snapshot, .github, STATUS, GRAPH, N6+, push, child delegation or other-model CLI was changed or used. All owner-list exclusions remain untouched, including the known Firefox resample-NaN and intermittent Mobile Safari normalise-Infinity failures; the narrower required matrix does not execute those export-workflow cases and does not replace the historical round-3 failure record. Cold review and final N5(c) acceptance remain with the lead.
