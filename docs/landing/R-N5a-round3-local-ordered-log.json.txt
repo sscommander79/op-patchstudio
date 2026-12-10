@@ -1,0 +1,6003 @@
+{
+  "completed": 1000,
+  "log": [
+    {
+      "seq": 27709,
+      "time": 75218.29999995232,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27710,
+      "time": 75218.39999997616,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27711,
+      "time": 75224.39999997616,
+      "event": "probe-step",
+      "detail": {
+        "repeat": 99,
+        "i": 0
+      }
+    },
+    {
+      "seq": 27712,
+      "time": 75227.29999995232,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "multisample-transpose",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27713,
+      "time": 75230.89999997616,
+      "event": "DOM:keydown",
+      "detail": {
+        "id": "multisample-transpose",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "ArrowRight",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27714,
+      "time": 75231,
+      "event": "dispatch",
+      "detail": {
+        "type": "BEGIN_EDIT",
+        "payload": "multisample-preset-transpose"
+      }
+    },
+    {
+      "seq": 27715,
+      "time": 75232.69999992847,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27716,
+      "time": 75233,
+      "event": "updateSetting",
+      "detail": {
+        "key": "transpose",
+        "value": 1,
+        "mirror": {
+          "playmode": "poly",
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "context": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        }
+      }
+    },
+    {
+      "seq": 27717,
+      "time": 75233,
+      "event": "dispatch",
+      "detail": {
+        "type": "BATCH_EDIT",
+        "payload": [
+          {
+            "type": "SET_MULTISAMPLE_PLAYMODE",
+            "payload": "poly"
+          },
+          {
+            "type": "SET_MULTISAMPLE_TRANSPOSE",
+            "payload": 1
+          },
+          {
+            "type": "SET_MULTISAMPLE_VELOCITY_SENSITIVITY",
+            "payload": 20
+          },
+          {
+            "type": "SET_MULTISAMPLE_VOLUME",
+            "payload": 69
+          },
+          {
+            "type": "SET_MULTISAMPLE_WIDTH",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_HIGHPASS",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_PORTAMENTO_TYPE",
+            "payload": "linear"
+          },
+          {
+            "type": "SET_MULTISAMPLE_PORTAMENTO_AMOUNT",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_TUNING_ROOT",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_AMP_ENVELOPE",
+            "payload": {
+              "attack": 500,
+              "decay": 6000,
+              "sustain": 22000,
+              "release": 12000
+            }
+          },
+          {
+            "type": "SET_MULTISAMPLE_FILTER_ENVELOPE",
+            "payload": {
+              "attack": 0,
+              "decay": 5000,
+              "sustain": 18000,
+              "release": 10000
+            }
+          },
+          {
+            "type": "SET_MULTISAMPLE_LOOP_ENABLED",
+            "payload": true
+          },
+          {
+            "type": "SET_MULTISAMPLE_LOOP_ON_RELEASE",
+            "payload": true
+          }
+        ]
+      }
+    },
+    {
+      "seq": 27718,
+      "time": 75234.69999992847,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 1,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27719,
+      "time": 75236.19999992847,
+      "event": "DOM:keyup",
+      "detail": {
+        "id": "multisample-transpose",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "ArrowRight",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27720,
+      "time": 75236.29999995232,
+      "event": "dispatch",
+      "detail": {
+        "type": "END_EDIT",
+        "payload": "multisample-preset-transpose"
+      }
+    },
+    {
+      "seq": 27721,
+      "time": 75237.79999995232,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 1,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 1,
+        "future": 0
+      }
+    },
+    {
+      "seq": 27722,
+      "time": 75242.5,
+      "event": "DOM:keydown",
+      "detail": {
+        "id": "multisample-transpose",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "Tab",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27723,
+      "time": 75242.69999992847,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "multisample-transpose",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27724,
+      "time": 75242.69999992847,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "multisample-transpose",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27725,
+      "time": 75243.29999995232,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "multisample-width",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27726,
+      "time": 75243.79999995232,
+      "event": "DOM:keyup",
+      "detail": {
+        "id": "multisample-width",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "Tab",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27727,
+      "time": 75285.59999990463,
+      "event": "DOM:pointerdown",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27728,
+      "time": 75285.59999990463,
+      "event": "DOM:mousedown",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27729,
+      "time": 75285.59999990463,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "multisample-width",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27730,
+      "time": 75285.59999990463,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "multisample-width",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27731,
+      "time": 75286.19999992847,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27732,
+      "time": 75286.29999995232,
+      "event": "DOM:pointerup",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27733,
+      "time": 75286.39999997616,
+      "event": "DOM:mouseup",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27734,
+      "time": 75286.39999997616,
+      "event": "DOM:click",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27735,
+      "time": 75286.39999997616,
+      "event": "dispatch",
+      "detail": {
+        "type": "UNDO"
+      }
+    },
+    {
+      "seq": 27736,
+      "time": 75288.29999995232,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27737,
+      "time": 75289.29999995232,
+      "event": "updateSetting",
+      "detail": {
+        "key": "transpose",
+        "value": 0,
+        "mirror": {
+          "playmode": "poly",
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "context": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        }
+      }
+    },
+    {
+      "seq": 27738,
+      "time": 75289.29999995232,
+      "event": "dispatch",
+      "detail": {
+        "type": "BATCH_EDIT",
+        "payload": [
+          {
+            "type": "SET_MULTISAMPLE_PLAYMODE",
+            "payload": "poly"
+          },
+          {
+            "type": "SET_MULTISAMPLE_TRANSPOSE",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_VELOCITY_SENSITIVITY",
+            "payload": 20
+          },
+          {
+            "type": "SET_MULTISAMPLE_VOLUME",
+            "payload": 69
+          },
+          {
+            "type": "SET_MULTISAMPLE_WIDTH",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_HIGHPASS",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_PORTAMENTO_TYPE",
+            "payload": "linear"
+          },
+          {
+            "type": "SET_MULTISAMPLE_PORTAMENTO_AMOUNT",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_TUNING_ROOT",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_AMP_ENVELOPE",
+            "payload": {
+              "attack": 500,
+              "decay": 6000,
+              "sustain": 22000,
+              "release": 12000
+            }
+          },
+          {
+            "type": "SET_MULTISAMPLE_FILTER_ENVELOPE",
+            "payload": {
+              "attack": 0,
+              "decay": 5000,
+              "sustain": 18000,
+              "release": 10000
+            }
+          },
+          {
+            "type": "SET_MULTISAMPLE_LOOP_ENABLED",
+            "payload": true
+          },
+          {
+            "type": "SET_MULTISAMPLE_LOOP_ON_RELEASE",
+            "payload": true
+          }
+        ]
+      }
+    },
+    {
+      "seq": 27739,
+      "time": 75290.69999992847,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27740,
+      "time": 75299.69999992847,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27741,
+      "time": 75299.69999992847,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27742,
+      "time": 75311.09999990463,
+      "event": "probe-step",
+      "detail": {
+        "repeat": 99,
+        "i": 1
+      }
+    },
+    {
+      "seq": 27743,
+      "time": 75314.69999992847,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "multisample-width",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27744,
+      "time": 75319,
+      "event": "DOM:keydown",
+      "detail": {
+        "id": "multisample-width",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "ArrowRight",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27745,
+      "time": 75319.09999990463,
+      "event": "dispatch",
+      "detail": {
+        "type": "BEGIN_EDIT",
+        "payload": "multisample-preset-width"
+      }
+    },
+    {
+      "seq": 27746,
+      "time": 75320.79999995232,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27747,
+      "time": 75321.19999992847,
+      "event": "updateSetting",
+      "detail": {
+        "key": "width",
+        "value": 1,
+        "mirror": {
+          "playmode": "poly",
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "context": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        }
+      }
+    },
+    {
+      "seq": 27748,
+      "time": 75321.19999992847,
+      "event": "dispatch",
+      "detail": {
+        "type": "BATCH_EDIT",
+        "payload": [
+          {
+            "type": "SET_MULTISAMPLE_PLAYMODE",
+            "payload": "poly"
+          },
+          {
+            "type": "SET_MULTISAMPLE_TRANSPOSE",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_VELOCITY_SENSITIVITY",
+            "payload": 20
+          },
+          {
+            "type": "SET_MULTISAMPLE_VOLUME",
+            "payload": 69
+          },
+          {
+            "type": "SET_MULTISAMPLE_WIDTH",
+            "payload": 1
+          },
+          {
+            "type": "SET_MULTISAMPLE_HIGHPASS",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_PORTAMENTO_TYPE",
+            "payload": "linear"
+          },
+          {
+            "type": "SET_MULTISAMPLE_PORTAMENTO_AMOUNT",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_TUNING_ROOT",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_AMP_ENVELOPE",
+            "payload": {
+              "attack": 500,
+              "decay": 6000,
+              "sustain": 22000,
+              "release": 12000
+            }
+          },
+          {
+            "type": "SET_MULTISAMPLE_FILTER_ENVELOPE",
+            "payload": {
+              "attack": 0,
+              "decay": 5000,
+              "sustain": 18000,
+              "release": 10000
+            }
+          },
+          {
+            "type": "SET_MULTISAMPLE_LOOP_ENABLED",
+            "payload": true
+          },
+          {
+            "type": "SET_MULTISAMPLE_LOOP_ON_RELEASE",
+            "payload": true
+          }
+        ]
+      }
+    },
+    {
+      "seq": 27749,
+      "time": 75323,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 1,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27750,
+      "time": 75323.59999990463,
+      "event": "DOM:keyup",
+      "detail": {
+        "id": "multisample-width",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "ArrowRight",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27751,
+      "time": 75323.59999990463,
+      "event": "dispatch",
+      "detail": {
+        "type": "END_EDIT",
+        "payload": "multisample-preset-width"
+      }
+    },
+    {
+      "seq": 27752,
+      "time": 75324.89999997616,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 1,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 1,
+        "future": 0
+      }
+    },
+    {
+      "seq": 27753,
+      "time": 75329.5,
+      "event": "DOM:keydown",
+      "detail": {
+        "id": "multisample-width",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "Tab",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27754,
+      "time": 75329.79999995232,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "multisample-width",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27755,
+      "time": 75329.79999995232,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "multisample-width",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27756,
+      "time": 75330.29999995232,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "multisample-highpass",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27757,
+      "time": 75330.79999995232,
+      "event": "DOM:keyup",
+      "detail": {
+        "id": "multisample-highpass",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "Tab",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27758,
+      "time": 75368.89999997616,
+      "event": "DOM:pointerdown",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27759,
+      "time": 75368.89999997616,
+      "event": "DOM:mousedown",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27760,
+      "time": 75369,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "multisample-highpass",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27761,
+      "time": 75369,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "multisample-highpass",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27762,
+      "time": 75369.5,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27763,
+      "time": 75369.69999992847,
+      "event": "DOM:pointerup",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27764,
+      "time": 75369.69999992847,
+      "event": "DOM:mouseup",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27765,
+      "time": 75369.69999992847,
+      "event": "DOM:click",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27766,
+      "time": 75369.79999995232,
+      "event": "dispatch",
+      "detail": {
+        "type": "UNDO"
+      }
+    },
+    {
+      "seq": 27767,
+      "time": 75371.5,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27768,
+      "time": 75372.59999990463,
+      "event": "updateSetting",
+      "detail": {
+        "key": "width",
+        "value": 0,
+        "mirror": {
+          "playmode": "poly",
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "context": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        }
+      }
+    },
+    {
+      "seq": 27769,
+      "time": 75372.59999990463,
+      "event": "dispatch",
+      "detail": {
+        "type": "BATCH_EDIT",
+        "payload": [
+          {
+            "type": "SET_MULTISAMPLE_PLAYMODE",
+            "payload": "poly"
+          },
+          {
+            "type": "SET_MULTISAMPLE_TRANSPOSE",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_VELOCITY_SENSITIVITY",
+            "payload": 20
+          },
+          {
+            "type": "SET_MULTISAMPLE_VOLUME",
+            "payload": 69
+          },
+          {
+            "type": "SET_MULTISAMPLE_WIDTH",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_HIGHPASS",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_PORTAMENTO_TYPE",
+            "payload": "linear"
+          },
+          {
+            "type": "SET_MULTISAMPLE_PORTAMENTO_AMOUNT",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_TUNING_ROOT",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_AMP_ENVELOPE",
+            "payload": {
+              "attack": 500,
+              "decay": 6000,
+              "sustain": 22000,
+              "release": 12000
+            }
+          },
+          {
+            "type": "SET_MULTISAMPLE_FILTER_ENVELOPE",
+            "payload": {
+              "attack": 0,
+              "decay": 5000,
+              "sustain": 18000,
+              "release": 10000
+            }
+          },
+          {
+            "type": "SET_MULTISAMPLE_LOOP_ENABLED",
+            "payload": true
+          },
+          {
+            "type": "SET_MULTISAMPLE_LOOP_ON_RELEASE",
+            "payload": true
+          }
+        ]
+      }
+    },
+    {
+      "seq": 27770,
+      "time": 75374.19999992847,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27771,
+      "time": 75383.5,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27772,
+      "time": 75383.5,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27773,
+      "time": 75395.19999992847,
+      "event": "probe-step",
+      "detail": {
+        "repeat": 99,
+        "i": 2
+      }
+    },
+    {
+      "seq": 27774,
+      "time": 75399.19999992847,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "multisample-highpass",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27775,
+      "time": 75403.59999990463,
+      "event": "DOM:keydown",
+      "detail": {
+        "id": "multisample-highpass",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "ArrowRight",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27776,
+      "time": 75403.69999992847,
+      "event": "dispatch",
+      "detail": {
+        "type": "BEGIN_EDIT",
+        "payload": "multisample-preset-highpass"
+      }
+    },
+    {
+      "seq": 27777,
+      "time": 75405.59999990463,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27778,
+      "time": 75406,
+      "event": "updateSetting",
+      "detail": {
+        "key": "highpass",
+        "value": 1,
+        "mirror": {
+          "playmode": "poly",
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "context": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        }
+      }
+    },
+    {
+      "seq": 27779,
+      "time": 75406,
+      "event": "dispatch",
+      "detail": {
+        "type": "BATCH_EDIT",
+        "payload": [
+          {
+            "type": "SET_MULTISAMPLE_PLAYMODE",
+            "payload": "poly"
+          },
+          {
+            "type": "SET_MULTISAMPLE_TRANSPOSE",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_VELOCITY_SENSITIVITY",
+            "payload": 20
+          },
+          {
+            "type": "SET_MULTISAMPLE_VOLUME",
+            "payload": 69
+          },
+          {
+            "type": "SET_MULTISAMPLE_WIDTH",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_HIGHPASS",
+            "payload": 1
+          },
+          {
+            "type": "SET_MULTISAMPLE_PORTAMENTO_TYPE",
+            "payload": "linear"
+          },
+          {
+            "type": "SET_MULTISAMPLE_PORTAMENTO_AMOUNT",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_TUNING_ROOT",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_AMP_ENVELOPE",
+            "payload": {
+              "attack": 500,
+              "decay": 6000,
+              "sustain": 22000,
+              "release": 12000
+            }
+          },
+          {
+            "type": "SET_MULTISAMPLE_FILTER_ENVELOPE",
+            "payload": {
+              "attack": 0,
+              "decay": 5000,
+              "sustain": 18000,
+              "release": 10000
+            }
+          },
+          {
+            "type": "SET_MULTISAMPLE_LOOP_ENABLED",
+            "payload": true
+          },
+          {
+            "type": "SET_MULTISAMPLE_LOOP_ON_RELEASE",
+            "payload": true
+          }
+        ]
+      }
+    },
+    {
+      "seq": 27780,
+      "time": 75408.19999992847,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 1,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27781,
+      "time": 75409.09999990463,
+      "event": "DOM:keyup",
+      "detail": {
+        "id": "multisample-highpass",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "ArrowRight",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27782,
+      "time": 75409.09999990463,
+      "event": "dispatch",
+      "detail": {
+        "type": "END_EDIT",
+        "payload": "multisample-preset-highpass"
+      }
+    },
+    {
+      "seq": 27783,
+      "time": 75410.69999992847,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 1,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 1,
+        "future": 0
+      }
+    },
+    {
+      "seq": 27784,
+      "time": 75415.29999995232,
+      "event": "DOM:keydown",
+      "detail": {
+        "id": "multisample-highpass",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "Tab",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27785,
+      "time": 75415.5,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "multisample-highpass",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27786,
+      "time": 75415.5,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "multisample-highpass",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27787,
+      "time": 75416,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "multisample-velocity-sensitivity",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27788,
+      "time": 75416.39999997616,
+      "event": "DOM:keyup",
+      "detail": {
+        "id": "multisample-velocity-sensitivity",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "Tab",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27789,
+      "time": 75450.89999997616,
+      "event": "DOM:pointerdown",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27790,
+      "time": 75451,
+      "event": "DOM:mousedown",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27791,
+      "time": 75451,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "multisample-velocity-sensitivity",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27792,
+      "time": 75451,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "multisample-velocity-sensitivity",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27793,
+      "time": 75451.39999997616,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27794,
+      "time": 75451.59999990463,
+      "event": "DOM:pointerup",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27795,
+      "time": 75451.59999990463,
+      "event": "DOM:mouseup",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27796,
+      "time": 75451.59999990463,
+      "event": "DOM:click",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27797,
+      "time": 75451.59999990463,
+      "event": "dispatch",
+      "detail": {
+        "type": "UNDO"
+      }
+    },
+    {
+      "seq": 27798,
+      "time": 75453.19999992847,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27799,
+      "time": 75454.59999990463,
+      "event": "updateSetting",
+      "detail": {
+        "key": "highpass",
+        "value": 0,
+        "mirror": {
+          "playmode": "poly",
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "context": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        }
+      }
+    },
+    {
+      "seq": 27800,
+      "time": 75454.59999990463,
+      "event": "dispatch",
+      "detail": {
+        "type": "BATCH_EDIT",
+        "payload": [
+          {
+            "type": "SET_MULTISAMPLE_PLAYMODE",
+            "payload": "poly"
+          },
+          {
+            "type": "SET_MULTISAMPLE_TRANSPOSE",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_VELOCITY_SENSITIVITY",
+            "payload": 20
+          },
+          {
+            "type": "SET_MULTISAMPLE_VOLUME",
+            "payload": 69
+          },
+          {
+            "type": "SET_MULTISAMPLE_WIDTH",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_HIGHPASS",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_PORTAMENTO_TYPE",
+            "payload": "linear"
+          },
+          {
+            "type": "SET_MULTISAMPLE_PORTAMENTO_AMOUNT",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_TUNING_ROOT",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_AMP_ENVELOPE",
+            "payload": {
+              "attack": 500,
+              "decay": 6000,
+              "sustain": 22000,
+              "release": 12000
+            }
+          },
+          {
+            "type": "SET_MULTISAMPLE_FILTER_ENVELOPE",
+            "payload": {
+              "attack": 0,
+              "decay": 5000,
+              "sustain": 18000,
+              "release": 10000
+            }
+          },
+          {
+            "type": "SET_MULTISAMPLE_LOOP_ENABLED",
+            "payload": true
+          },
+          {
+            "type": "SET_MULTISAMPLE_LOOP_ON_RELEASE",
+            "payload": true
+          }
+        ]
+      }
+    },
+    {
+      "seq": 27801,
+      "time": 75456,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27802,
+      "time": 75467.39999997616,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27803,
+      "time": 75467.39999997616,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27804,
+      "time": 75477.59999990463,
+      "event": "probe-step",
+      "detail": {
+        "repeat": 99,
+        "i": 3
+      }
+    },
+    {
+      "seq": 27805,
+      "time": 75481.09999990463,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "multisample-velocity-sensitivity",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27806,
+      "time": 75486.39999997616,
+      "event": "DOM:keydown",
+      "detail": {
+        "id": "multisample-velocity-sensitivity",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "ArrowRight",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27807,
+      "time": 75486.5,
+      "event": "dispatch",
+      "detail": {
+        "type": "BEGIN_EDIT",
+        "payload": "multisample-preset-velocity"
+      }
+    },
+    {
+      "seq": 27808,
+      "time": 75488.29999995232,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27809,
+      "time": 75488.59999990463,
+      "event": "updateSetting",
+      "detail": {
+        "key": "velocitySensitivity",
+        "value": 21,
+        "mirror": {
+          "playmode": "poly",
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "context": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        }
+      }
+    },
+    {
+      "seq": 27810,
+      "time": 75488.59999990463,
+      "event": "dispatch",
+      "detail": {
+        "type": "BATCH_EDIT",
+        "payload": [
+          {
+            "type": "SET_MULTISAMPLE_PLAYMODE",
+            "payload": "poly"
+          },
+          {
+            "type": "SET_MULTISAMPLE_TRANSPOSE",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_VELOCITY_SENSITIVITY",
+            "payload": 21
+          },
+          {
+            "type": "SET_MULTISAMPLE_VOLUME",
+            "payload": 69
+          },
+          {
+            "type": "SET_MULTISAMPLE_WIDTH",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_HIGHPASS",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_PORTAMENTO_TYPE",
+            "payload": "linear"
+          },
+          {
+            "type": "SET_MULTISAMPLE_PORTAMENTO_AMOUNT",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_TUNING_ROOT",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_AMP_ENVELOPE",
+            "payload": {
+              "attack": 500,
+              "decay": 6000,
+              "sustain": 22000,
+              "release": 12000
+            }
+          },
+          {
+            "type": "SET_MULTISAMPLE_FILTER_ENVELOPE",
+            "payload": {
+              "attack": 0,
+              "decay": 5000,
+              "sustain": 18000,
+              "release": 10000
+            }
+          },
+          {
+            "type": "SET_MULTISAMPLE_LOOP_ENABLED",
+            "payload": true
+          },
+          {
+            "type": "SET_MULTISAMPLE_LOOP_ON_RELEASE",
+            "payload": true
+          }
+        ]
+      }
+    },
+    {
+      "seq": 27811,
+      "time": 75490.59999990463,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 21,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27812,
+      "time": 75491.19999992847,
+      "event": "DOM:keyup",
+      "detail": {
+        "id": "multisample-velocity-sensitivity",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "ArrowRight",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27813,
+      "time": 75491.19999992847,
+      "event": "dispatch",
+      "detail": {
+        "type": "END_EDIT",
+        "payload": "multisample-preset-velocity"
+      }
+    },
+    {
+      "seq": 27814,
+      "time": 75492.59999990463,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 21,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 1,
+        "future": 0
+      }
+    },
+    {
+      "seq": 27815,
+      "time": 75497.39999997616,
+      "event": "DOM:keydown",
+      "detail": {
+        "id": "multisample-velocity-sensitivity",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "Tab",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27816,
+      "time": 75497.59999990463,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "multisample-velocity-sensitivity",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27817,
+      "time": 75497.59999990463,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "multisample-velocity-sensitivity",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27818,
+      "time": 75498.19999992847,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "multisample-volume",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27819,
+      "time": 75498.69999992847,
+      "event": "DOM:keyup",
+      "detail": {
+        "id": "multisample-volume",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "Tab",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27820,
+      "time": 75535,
+      "event": "DOM:pointerdown",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27821,
+      "time": 75535,
+      "event": "DOM:mousedown",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27822,
+      "time": 75535,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "multisample-volume",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27823,
+      "time": 75535,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "multisample-volume",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27824,
+      "time": 75535.5,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27825,
+      "time": 75535.69999992847,
+      "event": "DOM:pointerup",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27826,
+      "time": 75535.69999992847,
+      "event": "DOM:mouseup",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27827,
+      "time": 75535.69999992847,
+      "event": "DOM:click",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27828,
+      "time": 75535.79999995232,
+      "event": "dispatch",
+      "detail": {
+        "type": "UNDO"
+      }
+    },
+    {
+      "seq": 27829,
+      "time": 75537.5,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27830,
+      "time": 75538.5,
+      "event": "updateSetting",
+      "detail": {
+        "key": "velocitySensitivity",
+        "value": 20,
+        "mirror": {
+          "playmode": "poly",
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "context": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        }
+      }
+    },
+    {
+      "seq": 27831,
+      "time": 75538.5,
+      "event": "dispatch",
+      "detail": {
+        "type": "BATCH_EDIT",
+        "payload": [
+          {
+            "type": "SET_MULTISAMPLE_PLAYMODE",
+            "payload": "poly"
+          },
+          {
+            "type": "SET_MULTISAMPLE_TRANSPOSE",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_VELOCITY_SENSITIVITY",
+            "payload": 20
+          },
+          {
+            "type": "SET_MULTISAMPLE_VOLUME",
+            "payload": 69
+          },
+          {
+            "type": "SET_MULTISAMPLE_WIDTH",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_HIGHPASS",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_PORTAMENTO_TYPE",
+            "payload": "linear"
+          },
+          {
+            "type": "SET_MULTISAMPLE_PORTAMENTO_AMOUNT",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_TUNING_ROOT",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_AMP_ENVELOPE",
+            "payload": {
+              "attack": 500,
+              "decay": 6000,
+              "sustain": 22000,
+              "release": 12000
+            }
+          },
+          {
+            "type": "SET_MULTISAMPLE_FILTER_ENVELOPE",
+            "payload": {
+              "attack": 0,
+              "decay": 5000,
+              "sustain": 18000,
+              "release": 10000
+            }
+          },
+          {
+            "type": "SET_MULTISAMPLE_LOOP_ENABLED",
+            "payload": true
+          },
+          {
+            "type": "SET_MULTISAMPLE_LOOP_ON_RELEASE",
+            "payload": true
+          }
+        ]
+      }
+    },
+    {
+      "seq": 27832,
+      "time": 75539.79999995232,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27833,
+      "time": 75550.59999990463,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27834,
+      "time": 75550.59999990463,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27835,
+      "time": 75560.69999992847,
+      "event": "probe-step",
+      "detail": {
+        "repeat": 99,
+        "i": 4
+      }
+    },
+    {
+      "seq": 27836,
+      "time": 75564.19999992847,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "multisample-volume",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27837,
+      "time": 75569.29999995232,
+      "event": "DOM:keydown",
+      "detail": {
+        "id": "multisample-volume",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "ArrowRight",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27838,
+      "time": 75569.39999997616,
+      "event": "dispatch",
+      "detail": {
+        "type": "BEGIN_EDIT",
+        "payload": "multisample-preset-volume"
+      }
+    },
+    {
+      "seq": 27839,
+      "time": 75571.19999992847,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27840,
+      "time": 75571.59999990463,
+      "event": "updateSetting",
+      "detail": {
+        "key": "volume",
+        "value": 70,
+        "mirror": {
+          "playmode": "poly",
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "context": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        }
+      }
+    },
+    {
+      "seq": 27841,
+      "time": 75571.59999990463,
+      "event": "dispatch",
+      "detail": {
+        "type": "BATCH_EDIT",
+        "payload": [
+          {
+            "type": "SET_MULTISAMPLE_PLAYMODE",
+            "payload": "poly"
+          },
+          {
+            "type": "SET_MULTISAMPLE_TRANSPOSE",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_VELOCITY_SENSITIVITY",
+            "payload": 20
+          },
+          {
+            "type": "SET_MULTISAMPLE_VOLUME",
+            "payload": 70
+          },
+          {
+            "type": "SET_MULTISAMPLE_WIDTH",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_HIGHPASS",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_PORTAMENTO_TYPE",
+            "payload": "linear"
+          },
+          {
+            "type": "SET_MULTISAMPLE_PORTAMENTO_AMOUNT",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_TUNING_ROOT",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_AMP_ENVELOPE",
+            "payload": {
+              "attack": 500,
+              "decay": 6000,
+              "sustain": 22000,
+              "release": 12000
+            }
+          },
+          {
+            "type": "SET_MULTISAMPLE_FILTER_ENVELOPE",
+            "payload": {
+              "attack": 0,
+              "decay": 5000,
+              "sustain": 18000,
+              "release": 10000
+            }
+          },
+          {
+            "type": "SET_MULTISAMPLE_LOOP_ENABLED",
+            "payload": true
+          },
+          {
+            "type": "SET_MULTISAMPLE_LOOP_ON_RELEASE",
+            "payload": true
+          }
+        ]
+      }
+    },
+    {
+      "seq": 27842,
+      "time": 75573.5,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 70,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27843,
+      "time": 75574.09999990463,
+      "event": "DOM:keyup",
+      "detail": {
+        "id": "multisample-volume",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "ArrowRight",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27844,
+      "time": 75574.09999990463,
+      "event": "dispatch",
+      "detail": {
+        "type": "END_EDIT",
+        "payload": "multisample-preset-volume"
+      }
+    },
+    {
+      "seq": 27845,
+      "time": 75575.59999990463,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 70,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 1,
+        "future": 0
+      }
+    },
+    {
+      "seq": 27846,
+      "time": 75580.59999990463,
+      "event": "DOM:keydown",
+      "detail": {
+        "id": "multisample-volume",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "Tab",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27847,
+      "time": 75580.69999992847,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "multisample-volume",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27848,
+      "time": 75580.69999992847,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "multisample-volume",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27849,
+      "time": 75581.29999995232,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "portamento-type",
+        "tag": "SELECT",
+        "role": null,
+        "text": "linearexponential",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27850,
+      "time": 75581.69999992847,
+      "event": "DOM:keyup",
+      "detail": {
+        "id": "portamento-type",
+        "tag": "SELECT",
+        "role": null,
+        "text": "linearexponential",
+        "key": "Tab",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27851,
+      "time": 75620,
+      "event": "DOM:pointerdown",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27852,
+      "time": 75620,
+      "event": "DOM:mousedown",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27853,
+      "time": 75620.09999990463,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "portamento-type",
+        "tag": "SELECT",
+        "role": null,
+        "text": "linearexponential",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27854,
+      "time": 75620.19999992847,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "portamento-type",
+        "tag": "SELECT",
+        "role": null,
+        "text": "linearexponential",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27855,
+      "time": 75620.29999995232,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27856,
+      "time": 75620.5,
+      "event": "DOM:pointerup",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27857,
+      "time": 75620.5,
+      "event": "DOM:mouseup",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27858,
+      "time": 75620.5,
+      "event": "DOM:click",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27859,
+      "time": 75620.5,
+      "event": "dispatch",
+      "detail": {
+        "type": "UNDO"
+      }
+    },
+    {
+      "seq": 27860,
+      "time": 75622.29999995232,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27861,
+      "time": 75623.5,
+      "event": "updateSetting",
+      "detail": {
+        "key": "volume",
+        "value": 69,
+        "mirror": {
+          "playmode": "poly",
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "context": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        }
+      }
+    },
+    {
+      "seq": 27862,
+      "time": 75623.5,
+      "event": "dispatch",
+      "detail": {
+        "type": "BATCH_EDIT",
+        "payload": [
+          {
+            "type": "SET_MULTISAMPLE_PLAYMODE",
+            "payload": "poly"
+          },
+          {
+            "type": "SET_MULTISAMPLE_TRANSPOSE",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_VELOCITY_SENSITIVITY",
+            "payload": 20
+          },
+          {
+            "type": "SET_MULTISAMPLE_VOLUME",
+            "payload": 69
+          },
+          {
+            "type": "SET_MULTISAMPLE_WIDTH",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_HIGHPASS",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_PORTAMENTO_TYPE",
+            "payload": "linear"
+          },
+          {
+            "type": "SET_MULTISAMPLE_PORTAMENTO_AMOUNT",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_TUNING_ROOT",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_AMP_ENVELOPE",
+            "payload": {
+              "attack": 500,
+              "decay": 6000,
+              "sustain": 22000,
+              "release": 12000
+            }
+          },
+          {
+            "type": "SET_MULTISAMPLE_FILTER_ENVELOPE",
+            "payload": {
+              "attack": 0,
+              "decay": 5000,
+              "sustain": 18000,
+              "release": 10000
+            }
+          },
+          {
+            "type": "SET_MULTISAMPLE_LOOP_ENABLED",
+            "payload": true
+          },
+          {
+            "type": "SET_MULTISAMPLE_LOOP_ON_RELEASE",
+            "payload": true
+          }
+        ]
+      }
+    },
+    {
+      "seq": 27863,
+      "time": 75624.79999995232,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27864,
+      "time": 75635.09999990463,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27865,
+      "time": 75635.09999990463,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27866,
+      "time": 75649.69999992847,
+      "event": "probe-step",
+      "detail": {
+        "repeat": 99,
+        "i": 5
+      }
+    },
+    {
+      "seq": 27867,
+      "time": 75653.79999995232,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "multisample-portamento-amount",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27868,
+      "time": 75658.89999997616,
+      "event": "DOM:keydown",
+      "detail": {
+        "id": "multisample-portamento-amount",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "ArrowRight",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27869,
+      "time": 75659,
+      "event": "dispatch",
+      "detail": {
+        "type": "BEGIN_EDIT",
+        "payload": "multisample-preset-portamento"
+      }
+    },
+    {
+      "seq": 27870,
+      "time": 75660.79999995232,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27871,
+      "time": 75661.19999992847,
+      "event": "updateSetting",
+      "detail": {
+        "key": "portamentoAmount",
+        "value": 1,
+        "mirror": {
+          "playmode": "poly",
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "context": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        }
+      }
+    },
+    {
+      "seq": 27872,
+      "time": 75661.19999992847,
+      "event": "dispatch",
+      "detail": {
+        "type": "BATCH_EDIT",
+        "payload": [
+          {
+            "type": "SET_MULTISAMPLE_PLAYMODE",
+            "payload": "poly"
+          },
+          {
+            "type": "SET_MULTISAMPLE_TRANSPOSE",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_VELOCITY_SENSITIVITY",
+            "payload": 20
+          },
+          {
+            "type": "SET_MULTISAMPLE_VOLUME",
+            "payload": 69
+          },
+          {
+            "type": "SET_MULTISAMPLE_WIDTH",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_HIGHPASS",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_PORTAMENTO_TYPE",
+            "payload": "linear"
+          },
+          {
+            "type": "SET_MULTISAMPLE_PORTAMENTO_AMOUNT",
+            "payload": 1
+          },
+          {
+            "type": "SET_MULTISAMPLE_TUNING_ROOT",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_AMP_ENVELOPE",
+            "payload": {
+              "attack": 500,
+              "decay": 6000,
+              "sustain": 22000,
+              "release": 12000
+            }
+          },
+          {
+            "type": "SET_MULTISAMPLE_FILTER_ENVELOPE",
+            "payload": {
+              "attack": 0,
+              "decay": 5000,
+              "sustain": 18000,
+              "release": 10000
+            }
+          },
+          {
+            "type": "SET_MULTISAMPLE_LOOP_ENABLED",
+            "payload": true
+          },
+          {
+            "type": "SET_MULTISAMPLE_LOOP_ON_RELEASE",
+            "payload": true
+          }
+        ]
+      }
+    },
+    {
+      "seq": 27873,
+      "time": 75662.89999997616,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 1,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27874,
+      "time": 75663.79999995232,
+      "event": "DOM:keyup",
+      "detail": {
+        "id": "multisample-portamento-amount",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "ArrowRight",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27875,
+      "time": 75663.79999995232,
+      "event": "dispatch",
+      "detail": {
+        "type": "END_EDIT",
+        "payload": "multisample-preset-portamento"
+      }
+    },
+    {
+      "seq": 27876,
+      "time": 75665.09999990463,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 1,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 1,
+        "future": 0
+      }
+    },
+    {
+      "seq": 27877,
+      "time": 75671.5,
+      "event": "DOM:keydown",
+      "detail": {
+        "id": "multisample-portamento-amount",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "Tab",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27878,
+      "time": 75671.69999992847,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "multisample-portamento-amount",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27879,
+      "time": 75671.69999992847,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "multisample-portamento-amount",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27880,
+      "time": 75672.29999995232,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "button",
+        "text": "envelopes and filters",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27881,
+      "time": 75672.5,
+      "event": "DOM:keyup",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "button",
+        "text": "envelopes and filters",
+        "key": "Tab",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27882,
+      "time": 75701.59999990463,
+      "event": "DOM:pointerdown",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27883,
+      "time": 75701.59999990463,
+      "event": "DOM:mousedown",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27884,
+      "time": 75701.69999992847,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "button",
+        "text": "envelopes and filters",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27885,
+      "time": 75701.69999992847,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "button",
+        "text": "envelopes and filters",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27886,
+      "time": 75701.69999992847,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27887,
+      "time": 75701.79999995232,
+      "event": "DOM:pointerup",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27888,
+      "time": 75701.79999995232,
+      "event": "DOM:mouseup",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27889,
+      "time": 75701.79999995232,
+      "event": "DOM:click",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27890,
+      "time": 75701.89999997616,
+      "event": "dispatch",
+      "detail": {
+        "type": "UNDO"
+      }
+    },
+    {
+      "seq": 27891,
+      "time": 75703.69999992847,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27892,
+      "time": 75705.09999990463,
+      "event": "updateSetting",
+      "detail": {
+        "key": "portamentoAmount",
+        "value": 0,
+        "mirror": {
+          "playmode": "poly",
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "context": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        }
+      }
+    },
+    {
+      "seq": 27893,
+      "time": 75705.09999990463,
+      "event": "dispatch",
+      "detail": {
+        "type": "BATCH_EDIT",
+        "payload": [
+          {
+            "type": "SET_MULTISAMPLE_PLAYMODE",
+            "payload": "poly"
+          },
+          {
+            "type": "SET_MULTISAMPLE_TRANSPOSE",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_VELOCITY_SENSITIVITY",
+            "payload": 20
+          },
+          {
+            "type": "SET_MULTISAMPLE_VOLUME",
+            "payload": 69
+          },
+          {
+            "type": "SET_MULTISAMPLE_WIDTH",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_HIGHPASS",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_PORTAMENTO_TYPE",
+            "payload": "linear"
+          },
+          {
+            "type": "SET_MULTISAMPLE_PORTAMENTO_AMOUNT",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_TUNING_ROOT",
+            "payload": 0
+          },
+          {
+            "type": "SET_MULTISAMPLE_AMP_ENVELOPE",
+            "payload": {
+              "attack": 500,
+              "decay": 6000,
+              "sustain": 22000,
+              "release": 12000
+            }
+          },
+          {
+            "type": "SET_MULTISAMPLE_FILTER_ENVELOPE",
+            "payload": {
+              "attack": 0,
+              "decay": 5000,
+              "sustain": 18000,
+              "release": 10000
+            }
+          },
+          {
+            "type": "SET_MULTISAMPLE_LOOP_ENABLED",
+            "payload": true
+          },
+          {
+            "type": "SET_MULTISAMPLE_LOOP_ON_RELEASE",
+            "payload": true
+          }
+        ]
+      }
+    },
+    {
+      "seq": 27894,
+      "time": 75706.59999990463,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27895,
+      "time": 75717,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27896,
+      "time": 75717,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27897,
+      "time": 75729.29999995232,
+      "event": "probe-step",
+      "detail": {
+        "repeat": 99,
+        "i": 6
+      }
+    },
+    {
+      "seq": 27898,
+      "time": 75732.89999997616,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27899,
+      "time": 75736.5,
+      "event": "DOM:keydown",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "ArrowRight",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27900,
+      "time": 75736.59999990463,
+      "event": "dispatch",
+      "detail": {
+        "type": "SET_MULTISAMPLE_AMP_ENVELOPE",
+        "payload": {
+          "attack": 983,
+          "decay": 6000,
+          "sustain": 22000,
+          "release": 12000
+        }
+      }
+    },
+    {
+      "seq": 27901,
+      "time": 75738.79999995232,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 983,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 1,
+        "future": 0
+      }
+    },
+    {
+      "seq": 27902,
+      "time": 75739.59999990463,
+      "event": "DOM:keyup",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "ArrowRight",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27903,
+      "time": 75743.5,
+      "event": "DOM:keydown",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "Tab",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27904,
+      "time": 75743.69999992847,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27905,
+      "time": 75743.69999992847,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27906,
+      "time": 75743.79999995232,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27907,
+      "time": 75744.09999990463,
+      "event": "DOM:keyup",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "Tab",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27908,
+      "time": 75784.5,
+      "event": "DOM:pointerdown",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27909,
+      "time": 75784.5,
+      "event": "DOM:mousedown",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27910,
+      "time": 75784.59999990463,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27911,
+      "time": 75784.59999990463,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27912,
+      "time": 75784.59999990463,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27913,
+      "time": 75784.79999995232,
+      "event": "DOM:pointerup",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27914,
+      "time": 75784.79999995232,
+      "event": "DOM:mouseup",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27915,
+      "time": 75784.79999995232,
+      "event": "DOM:click",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27916,
+      "time": 75784.79999995232,
+      "event": "dispatch",
+      "detail": {
+        "type": "UNDO"
+      }
+    },
+    {
+      "seq": 27917,
+      "time": 75786.59999990463,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27918,
+      "time": 75800.39999997616,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27919,
+      "time": 75800.39999997616,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27920,
+      "time": 75807.29999995232,
+      "event": "probe-step",
+      "detail": {
+        "repeat": 99,
+        "i": 7
+      }
+    },
+    {
+      "seq": 27921,
+      "time": 75810.29999995232,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27922,
+      "time": 75813.69999992847,
+      "event": "DOM:keydown",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "ArrowRight",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27923,
+      "time": 75813.79999995232,
+      "event": "dispatch",
+      "detail": {
+        "type": "SET_MULTISAMPLE_AMP_ENVELOPE",
+        "payload": {
+          "attack": 500,
+          "decay": 6226,
+          "sustain": 22000,
+          "release": 12000
+        }
+      }
+    },
+    {
+      "seq": 27924,
+      "time": 75816,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6226,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 1,
+        "future": 0
+      }
+    },
+    {
+      "seq": 27925,
+      "time": 75816.79999995232,
+      "event": "DOM:keyup",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "ArrowRight",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27926,
+      "time": 75825.89999997616,
+      "event": "DOM:keydown",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "Tab",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27927,
+      "time": 75826,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27928,
+      "time": 75826,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27929,
+      "time": 75826.09999990463,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27930,
+      "time": 75826.29999995232,
+      "event": "DOM:keyup",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "Tab",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27931,
+      "time": 75852.09999990463,
+      "event": "DOM:pointerdown",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27932,
+      "time": 75852.09999990463,
+      "event": "DOM:mousedown",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27933,
+      "time": 75852.09999990463,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27934,
+      "time": 75852.09999990463,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27935,
+      "time": 75852.19999992847,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27936,
+      "time": 75852.29999995232,
+      "event": "DOM:pointerup",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27937,
+      "time": 75852.29999995232,
+      "event": "DOM:mouseup",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27938,
+      "time": 75852.29999995232,
+      "event": "DOM:click",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27939,
+      "time": 75852.29999995232,
+      "event": "dispatch",
+      "detail": {
+        "type": "UNDO"
+      }
+    },
+    {
+      "seq": 27940,
+      "time": 75854.19999992847,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27941,
+      "time": 75867.79999995232,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27942,
+      "time": 75867.79999995232,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27943,
+      "time": 75874.79999995232,
+      "event": "probe-step",
+      "detail": {
+        "repeat": 99,
+        "i": 8
+      }
+    },
+    {
+      "seq": 27944,
+      "time": 75877.69999992847,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27945,
+      "time": 75881.09999990463,
+      "event": "DOM:keydown",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "ArrowRight",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27946,
+      "time": 75881.19999992847,
+      "event": "dispatch",
+      "detail": {
+        "type": "SET_MULTISAMPLE_AMP_ENVELOPE",
+        "payload": {
+          "attack": 500,
+          "decay": 6000,
+          "sustain": 22282,
+          "release": 12000
+        }
+      }
+    },
+    {
+      "seq": 27947,
+      "time": 75883.29999995232,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22282,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 1,
+        "future": 0
+      }
+    },
+    {
+      "seq": 27948,
+      "time": 75883.79999995232,
+      "event": "DOM:keyup",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "ArrowRight",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27949,
+      "time": 75889.09999990463,
+      "event": "DOM:keydown",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "Tab",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27950,
+      "time": 75889.29999995232,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27951,
+      "time": 75889.29999995232,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27952,
+      "time": 75889.29999995232,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27953,
+      "time": 75889.59999990463,
+      "event": "DOM:keyup",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "Tab",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27954,
+      "time": 75916.59999990463,
+      "event": "DOM:pointerdown",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27955,
+      "time": 75916.59999990463,
+      "event": "DOM:mousedown",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27956,
+      "time": 75916.69999992847,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27957,
+      "time": 75916.69999992847,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27958,
+      "time": 75916.69999992847,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27959,
+      "time": 75916.79999995232,
+      "event": "DOM:pointerup",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27960,
+      "time": 75916.79999995232,
+      "event": "DOM:mouseup",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27961,
+      "time": 75916.79999995232,
+      "event": "DOM:click",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27962,
+      "time": 75916.89999997616,
+      "event": "dispatch",
+      "detail": {
+        "type": "UNDO"
+      }
+    },
+    {
+      "seq": 27963,
+      "time": 75918.59999990463,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    },
+    {
+      "seq": 27964,
+      "time": 75934.59999990463,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27965,
+      "time": 75934.59999990463,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27966,
+      "time": 75939.5,
+      "event": "probe-step",
+      "detail": {
+        "repeat": 99,
+        "i": 9
+      }
+    },
+    {
+      "seq": 27967,
+      "time": 75942.69999992847,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27968,
+      "time": 75946.09999990463,
+      "event": "DOM:keydown",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "ArrowRight",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27969,
+      "time": 75946.19999992847,
+      "event": "dispatch",
+      "detail": {
+        "type": "SET_MULTISAMPLE_AMP_ENVELOPE",
+        "payload": {
+          "attack": 500,
+          "decay": 6000,
+          "sustain": 22000,
+          "release": 12451
+        }
+      }
+    },
+    {
+      "seq": 27970,
+      "time": 75948.29999995232,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12451
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 1,
+        "future": 0
+      }
+    },
+    {
+      "seq": 27971,
+      "time": 75949,
+      "event": "DOM:keyup",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "ArrowRight",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27972,
+      "time": 75953.19999992847,
+      "event": "DOM:keydown",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "key": "Tab",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27973,
+      "time": 75953.39999997616,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27974,
+      "time": 75953.39999997616,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "",
+        "tag": "DIV",
+        "role": "slider",
+        "text": "",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27975,
+      "time": 75953.69999992847,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "reset settings",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27976,
+      "time": 75953.79999995232,
+      "event": "DOM:keyup",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "reset settings",
+        "key": "Tab",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27977,
+      "time": 75985.29999995232,
+      "event": "DOM:pointerdown",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27978,
+      "time": 75985.29999995232,
+      "event": "DOM:mousedown",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27979,
+      "time": 75985.39999997616,
+      "event": "DOM:blur",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "reset settings",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27980,
+      "time": 75985.39999997616,
+      "event": "DOM:focusout",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "reset settings",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27981,
+      "time": 75985.5,
+      "event": "DOM:focusin",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27982,
+      "time": 75985.69999992847,
+      "event": "DOM:pointerup",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27983,
+      "time": 75985.69999992847,
+      "event": "DOM:mouseup",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27984,
+      "time": 75985.69999992847,
+      "event": "DOM:click",
+      "detail": {
+        "id": "",
+        "tag": "BUTTON",
+        "role": null,
+        "text": "Undo",
+        "trusted": true
+      }
+    },
+    {
+      "seq": 27985,
+      "time": 75985.69999992847,
+      "event": "dispatch",
+      "detail": {
+        "type": "UNDO"
+      }
+    },
+    {
+      "seq": 27986,
+      "time": 75987.39999997616,
+      "event": "commit",
+      "detail": {
+        "settings": {
+          "sampleRate": 44100,
+          "bitDepth": 16,
+          "channels": 2,
+          "presetName": "",
+          "normalize": false,
+          "normalizeLevel": 0,
+          "autoZeroCrossing": false,
+          "cutAtLoopEnd": false,
+          "gain": 0,
+          "loopEnabled": true,
+          "loopOnRelease": true,
+          "renameFiles": false,
+          "filenameSeparator": " ",
+          "audioFormat": "wav",
+          "playmode": "poly",
+          "transpose": 0,
+          "velocitySensitivity": 20,
+          "volume": 69,
+          "width": 0,
+          "highpass": 0,
+          "portamentoType": "linear",
+          "portamentoAmount": 0,
+          "tuningRoot": 0,
+          "ampEnvelope": {
+            "attack": 500,
+            "decay": 6000,
+            "sustain": 22000,
+            "release": 12000
+          },
+          "filterEnvelope": {
+            "attack": 0,
+            "decay": 5000,
+            "sustain": 18000,
+            "release": 10000
+          }
+        },
+        "past": 0,
+        "future": 1
+      }
+    }
+  ]
+}

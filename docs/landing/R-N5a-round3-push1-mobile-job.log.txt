@@ -1,0 +1,858 @@
+﻿2026-12-10T03:06:24.2372316Z Current runner version: '2.338.2'
+2026-12-10T03:06:24.2394219Z ##[group]Runner Image Provisioner
+2026-12-10T03:06:24.2394990Z Hosted Compute Agent
+2026-12-10T03:06:24.2395476Z Version: 20261111.635
+2026-12-10T03:06:24.2395985Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-10T03:06:24.2396878Z Build Date: 2026-11-11T01:49:01Z
+2026-12-10T03:06:24.2397446Z Worker ID: {462e71c6-e38a-425b-9df5-f677f0675544}
+2026-12-10T03:06:24.2398088Z Region: westus2
+2026-12-10T03:06:24.2398554Z Cloud: Azure
+2026-12-10T03:06:24.2398992Z ##[endgroup]
+2026-12-10T03:06:24.2400568Z ##[group]Operating System
+2026-12-10T03:06:24.2401099Z Ubuntu
+2026-12-10T03:06:24.2401580Z 26.04.1
+2026-12-10T03:06:24.2402058Z LTS
+2026-12-10T03:06:24.2402494Z ##[endgroup]
+2026-12-10T03:06:24.2403018Z ##[group]Runner Image
+2026-12-10T03:06:24.2403516Z Image: ubuntu-26.04
+2026-12-10T03:06:24.2404046Z Version: 20261129.15.1
+2026-12-10T03:06:24.2405057Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-10T03:06:24.2406361Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261129.15
+2026-12-10T03:06:24.2407418Z ##[endgroup]
+2026-12-10T03:06:24.2408385Z ##[group]GITHUB_TOKEN Permissions
+2026-12-10T03:06:24.2410138Z Contents: read
+2026-12-10T03:06:24.2410710Z Metadata: read
+2026-12-10T03:06:24.2411186Z ##[endgroup]
+2026-12-10T03:06:24.2413260Z Secret source: Actions
+2026-12-10T03:06:24.2414086Z Cache mode: write
+2026-12-10T03:06:24.2414725Z Prepare workflow directory
+2026-12-10T03:06:24.2677552Z Prepare all required actions
+2026-12-10T03:06:24.2732949Z Getting action download info
+2026-12-10T03:06:24.7081739Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-10T03:06:24.7913332Z Download action repository 'actions/setup-node@v4' (SHA:49933ea5288caeca8642d1e84afbd3f7d6820020)
+2026-12-10T03:06:24.8723113Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-12-10T03:06:25.2634218Z Complete job name: browser-regressions (Mobile Chrome, chromium)
+2026-12-10T03:06:25.3436288Z ##[group]Run actions/checkout@v4
+2026-12-10T03:06:25.3437597Z with:
+2026-12-10T03:06:25.3438357Z   repository: sscommander79/op-patchstudio
+2026-12-10T03:06:25.3446269Z   token: ***
+2026-12-10T03:06:25.3447077Z   ssh-strict: true
+2026-12-10T03:06:25.3447804Z   ssh-user: git
+2026-12-10T03:06:25.3448537Z   persist-credentials: true
+2026-12-10T03:06:25.3449340Z   clean: true
+2026-12-10T03:06:25.3450075Z   sparse-checkout-cone-mode: true
+2026-12-10T03:06:25.3450947Z   fetch-depth: 1
+2026-12-10T03:06:25.3451670Z   fetch-tags: false
+2026-12-10T03:06:25.3452461Z   show-progress: true
+2026-12-10T03:06:25.3453208Z   lfs: false
+2026-12-10T03:06:25.3453916Z   submodules: false
+2026-12-10T03:06:25.3454656Z   set-safe-directory: true
+2026-12-10T03:06:25.3455497Z   allow-unsafe-pr-checkout: false
+2026-12-10T03:06:25.3456654Z ##[endgroup]
+2026-12-10T03:06:25.6262072Z Syncing repository: sscommander79/op-patchstudio
+2026-12-10T03:06:25.6265691Z ##[group]Getting Git version info
+2026-12-10T03:06:25.6268048Z Working directory is '/home/runner/work/op-patchstudio/op-patchstudio'
+2026-12-10T03:06:25.6270910Z [command]/usr/bin/git version
+2026-12-10T03:06:25.6272381Z git version 2.56.1
+2026-12-10T03:06:25.6287384Z ##[endgroup]
+2026-12-10T03:06:25.6305756Z Temporarily overriding HOME='/home/runner/work/_temp/b502b650-eb52-44b5-a96d-93188aff2f88' before making global git config changes
+2026-12-10T03:06:25.6309175Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-10T03:06:25.6312197Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/op-patchstudio/op-patchstudio
+2026-12-10T03:06:25.6371447Z Deleting the contents of '/home/runner/work/op-patchstudio/op-patchstudio'
+2026-12-10T03:06:25.6375262Z ##[group]Initializing the repository
+2026-12-10T03:06:25.6379618Z [command]/usr/bin/git init /home/runner/work/op-patchstudio/op-patchstudio
+2026-12-10T03:06:25.6497399Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-10T03:06:25.6499229Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-10T03:06:25.6500790Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-10T03:06:25.6502056Z hint: call:
+2026-12-10T03:06:25.6502739Z hint:
+2026-12-10T03:06:25.6503995Z hint: 	git config --global init.defaultBranch <name>
+2026-12-10T03:06:25.6505493Z hint:
+2026-12-10T03:06:25.6506962Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-10T03:06:25.6509154Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-10T03:06:25.6511021Z hint:
+2026-12-10T03:06:25.6511967Z hint: 	git branch -m <name>
+2026-12-10T03:06:25.6512777Z hint:
+2026-12-10T03:06:25.6513819Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-10T03:06:25.6520481Z Initialized empty Git repository in /home/runner/work/op-patchstudio/op-patchstudio/.git/
+2026-12-10T03:06:25.6544144Z [command]/usr/bin/git remote add origin https://github.com/sscommander79/op-patchstudio
+2026-12-10T03:06:25.6599103Z ##[endgroup]
+2026-12-10T03:06:25.6600546Z ##[group]Disabling automatic garbage collection
+2026-12-10T03:06:25.6601949Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-10T03:06:25.6631088Z ##[endgroup]
+2026-12-10T03:06:25.6632925Z ##[group]Setting up auth
+2026-12-10T03:06:25.6635212Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-10T03:06:25.6674868Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-10T03:06:25.7119680Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-10T03:06:25.7150281Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-10T03:06:25.7388020Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-10T03:06:25.7421136Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-10T03:06:25.7658280Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-10T03:06:25.7695441Z ##[endgroup]
+2026-12-10T03:06:25.7697663Z ##[group]Fetching the repository
+2026-12-10T03:06:25.7705780Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +f0d6c3df225317c88049e65c5c62c260c30c3eaf:refs/remotes/origin/harness/rn5a-probe
+2026-12-10T03:06:26.6083362Z From https://github.com/sscommander79/op-patchstudio
+2026-12-10T03:06:26.6086311Z  * [new ref]         f0d6c3df225317c88049e65c5c62c260c30c3eaf -> origin/harness/rn5a-probe
+2026-12-10T03:06:26.6098156Z ##[endgroup]
+2026-12-10T03:06:26.6099483Z ##[group]Determining the checkout info
+2026-12-10T03:06:26.6100805Z ##[endgroup]
+2026-12-10T03:06:26.6101850Z [command]/usr/bin/git sparse-checkout disable
+2026-12-10T03:06:26.6154116Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-10T03:06:26.6213780Z ##[group]Checking out the ref
+2026-12-10T03:06:26.6219007Z [command]/usr/bin/git checkout --progress --force -B harness/rn5a-probe refs/remotes/origin/harness/rn5a-probe
+2026-12-10T03:06:26.6869779Z Switched to a new branch 'harness/rn5a-probe'
+2026-12-10T03:06:26.6872985Z branch 'harness/rn5a-probe' set up to track 'origin/harness/rn5a-probe'.
+2026-12-10T03:06:26.6882327Z ##[endgroup]
+2026-12-10T03:06:26.6923937Z [command]/usr/bin/git log -1 --format=%H
+2026-12-10T03:06:26.6945585Z f0d6c3df225317c88049e65c5c62c260c30c3eaf
+2026-12-10T03:06:26.7324823Z ##[group]Run actions/setup-node@v4
+2026-12-10T03:06:26.7325908Z with:
+2026-12-10T03:06:26.7326813Z   node-version: 22
+2026-12-10T03:06:26.7327505Z   cache: npm
+2026-12-10T03:06:26.7328164Z   always-auth: false
+2026-12-10T03:06:26.7328870Z   check-latest: false
+2026-12-10T03:06:26.7336943Z   token: ***
+2026-12-10T03:06:26.7337669Z ##[endgroup]
+2026-12-10T03:06:26.8594230Z Found in cache @ /opt/hostedtoolcache/node/22.23.5/x64
+2026-12-10T03:06:26.8597958Z (node:2194) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-10T03:06:26.8600145Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-10T03:06:26.8601828Z ##[group]Environment details
+2026-12-10T03:06:27.2680314Z node: v22.23.5
+2026-12-10T03:06:27.2680809Z npm: 10.9.9
+2026-12-10T03:06:27.2681154Z yarn: 1.22.22
+2026-12-10T03:06:27.2681943Z ##[endgroup]
+2026-12-10T03:06:27.2702919Z [command]/opt/hostedtoolcache/node/22.23.5/x64/bin/npm config get cache
+2026-12-10T03:06:27.3824014Z /home/runner/.npm
+2026-12-10T03:06:27.6495841Z npm cache is not found
+2026-12-10T03:06:27.6631861Z ##[group]Run npm ci
+2026-12-10T03:06:27.6632166Z [36;1mnpm ci[0m
+2026-12-10T03:06:27.6671868Z shell: /usr/bin/bash -e {0}
+2026-12-10T03:06:27.6672123Z ##[endgroup]
+2026-12-10T03:06:29.6479474Z npm warn deprecated sourcemap-codec@1.4.8: Please use @jridgewell/sourcemap-codec instead
+2026-12-10T03:06:29.8770645Z npm warn deprecated inflight@1.0.6: This module is not supported, and leaks memory. Do not use it. Check out lru-cache if you want a good and tested way to coalesce async requests by a key value, which is much more comprehensive and powerful.
+2026-12-10T03:06:31.2817290Z npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+2026-12-10T03:07:14.6179295Z 
+2026-12-10T03:07:14.6267894Z added 665 packages, and audited 666 packages in 47s
+2026-12-10T03:07:14.6407270Z 
+2026-12-10T03:07:14.6527808Z 158 packages are looking for funding
+2026-12-10T03:07:14.6617741Z   run `npm fund` for details
+2026-12-10T03:07:15.1741626Z 
+2026-12-10T03:07:15.1767985Z 27 vulnerabilities (19 moderate, 7 high, 1 critical)
+2026-12-10T03:07:15.1874819Z 
+2026-12-10T03:07:15.1918151Z To address issues that do not require attention, run:
+2026-12-10T03:07:15.1977549Z   npm audit fix
+2026-12-10T03:07:15.2016999Z 
+2026-12-10T03:07:15.2075754Z To address all issues (including breaking changes), run:
+2026-12-10T03:07:15.2167602Z   npm audit fix --force
+2026-12-10T03:07:15.2287045Z 
+2026-12-10T03:07:15.2337509Z Run `npm audit` for details.
+2026-12-10T03:07:15.3440616Z ##[group]Run npm run build
+2026-12-10T03:07:15.3440975Z [36;1mnpm run build[0m
+2026-12-10T03:07:15.3477905Z shell: /usr/bin/bash -e {0}
+2026-12-10T03:07:15.3478242Z ##[endgroup]
+2026-12-10T03:07:15.5124095Z 
+2026-12-10T03:07:15.5124809Z > op-patchstudio@0.16.0 build
+2026-12-10T03:07:15.5125431Z > tsc -b && vite build && npm run verify:pwa
+2026-12-10T03:07:15.5125776Z 
+2026-12-10T03:07:27.5598459Z [36mvite v7.3.6 [32mbuilding client environment for production...[36m[39m
+2026-12-10T03:07:27.6418006Z transforming...
+2026-12-10T03:07:30.3452883Z DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+2026-12-10T03:07:30.3467349Z 
+2026-12-10T03:07:30.3476932Z Suggestion: if(sass($is-number-lower): $lower; else: map.get($breakpoints, $lower))
+2026-12-10T03:07:30.3477632Z 
+2026-12-10T03:07:30.3478178Z More info: https://sass-lang.com/d/if-function
+2026-12-10T03:07:30.3478848Z 
+2026-12-10T03:07:30.3479425Z     ╷
+2026-12-10T03:07:30.3480352Z 155 │   $min: if($is-number-lower, $lower, map.get($breakpoints, $lower));
+2026-12-10T03:07:30.3481215Z     │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-10T03:07:30.3481839Z     ╵
+2026-12-10T03:07:30.3482460Z     node_modules/@carbon/grid/scss/_breakpoint.scss 155:9   @use
+2026-12-10T03:07:30.3483705Z     node_modules/@carbon/type/scss/_styles.scss 13:1        @forward
+2026-12-10T03:07:30.3484470Z     node_modules/@carbon/type/index.scss 12:1               @forward
+2026-12-10T03:07:30.3485254Z     node_modules/@carbon/styles/scss/type/_index.scss 14:1  @use
+2026-12-10T03:07:30.3486064Z     node_modules/@carbon/styles/scss/_reset.scss 9:1        @use
+2026-12-10T03:07:30.3487064Z     src/styles/carbon.scss 1:1                              root stylesheet
+2026-12-10T03:07:30.3487578Z 
+2026-12-10T03:07:30.3488379Z DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+2026-12-10T03:07:30.3546980Z 
+2026-12-10T03:07:30.3562917Z Suggestion: if(sass($is-number-upper): $upper; else: map.get($breakpoints, $upper))
+2026-12-10T03:07:30.3586980Z 
+2026-12-10T03:07:30.3591494Z More info: https://sass-lang.com/d/if-function
+2026-12-10T03:07:30.3591993Z 
+2026-12-10T03:07:30.3592423Z     ╷
+2026-12-10T03:07:30.3593214Z 156 │   $max: if($is-number-upper, $upper, map.get($breakpoints, $upper));
+2026-12-10T03:07:30.3594130Z     │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-10T03:07:30.3594827Z     ╵
+2026-12-10T03:07:30.3595425Z     node_modules/@carbon/grid/scss/_breakpoint.scss 156:9   @use
+2026-12-10T03:07:30.3596216Z     node_modules/@carbon/type/scss/_styles.scss 13:1        @forward
+2026-12-10T03:07:30.3597163Z     node_modules/@carbon/type/index.scss 12:1               @forward
+2026-12-10T03:07:30.3597921Z     node_modules/@carbon/styles/scss/type/_index.scss 14:1  @use
+2026-12-10T03:07:30.3598666Z     node_modules/@carbon/styles/scss/_reset.scss 9:1        @use
+2026-12-10T03:07:30.3599446Z     src/styles/carbon.scss 1:1                              root stylesheet
+2026-12-10T03:07:30.3599974Z 
+2026-12-10T03:07:30.3600740Z DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+2026-12-10T03:07:30.3601398Z 
+2026-12-10T03:07:30.3601992Z Suggestion: if(sass(not $is-number-lower and $min): map.get($min, width); else: $min)
+2026-12-10T03:07:30.3602570Z 
+2026-12-10T03:07:30.3602998Z More info: https://sass-lang.com/d/if-function
+2026-12-10T03:07:30.3603455Z 
+2026-12-10T03:07:30.3603751Z     ╷
+2026-12-10T03:07:30.3604449Z 159 │     $min-width: if(not $is-number-lower and $min, map.get($min, width), $min);
+2026-12-10T03:07:30.3605289Z     │                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-10T03:07:30.3605868Z     ╵
+2026-12-10T03:07:30.3606452Z     node_modules/@carbon/grid/scss/_breakpoint.scss 159:17  @use
+2026-12-10T03:07:30.3607390Z     node_modules/@carbon/type/scss/_styles.scss 13:1        @forward
+2026-12-10T03:07:30.3608544Z     node_modules/@carbon/type/index.scss 12:1               @forward
+2026-12-10T03:07:30.3609339Z     node_modules/@carbon/styles/scss/type/_index.scss 14:1  @use
+2026-12-10T03:07:30.3610062Z     node_modules/@carbon/styles/scss/_reset.scss 9:1        @use
+2026-12-10T03:07:30.3610818Z     src/styles/carbon.scss 1:1                              root stylesheet
+2026-12-10T03:07:30.3611333Z 
+2026-12-10T03:07:30.3612018Z DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+2026-12-10T03:07:30.3612658Z 
+2026-12-10T03:07:30.3613235Z Suggestion: if(sass(not $is-number-upper and $max): map.get($max, width); else: $max)
+2026-12-10T03:07:30.3613799Z 
+2026-12-10T03:07:30.3614184Z More info: https://sass-lang.com/d/if-function
+2026-12-10T03:07:30.3614625Z 
+2026-12-10T03:07:30.3614935Z     ╷
+2026-12-10T03:07:30.3615699Z 160 │     $max-width: if(not $is-number-upper and $max, map.get($max, width), $max);
+2026-12-10T03:07:30.3616695Z     │                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-10T03:07:30.3617255Z     ╵
+2026-12-10T03:07:30.3617787Z     node_modules/@carbon/grid/scss/_breakpoint.scss 160:17  @use
+2026-12-10T03:07:30.3618519Z     node_modules/@carbon/type/scss/_styles.scss 13:1        @forward
+2026-12-10T03:07:30.3619232Z     node_modules/@carbon/type/index.scss 12:1               @forward
+2026-12-10T03:07:30.3620146Z     node_modules/@carbon/styles/scss/type/_index.scss 14:1  @use
+2026-12-10T03:07:30.3620887Z     node_modules/@carbon/styles/scss/_reset.scss 9:1        @use
+2026-12-10T03:07:30.3621650Z     src/styles/carbon.scss 1:1                              root stylesheet
+2026-12-10T03:07:30.3622171Z 
+2026-12-10T03:07:30.4719060Z DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+2026-12-10T03:07:30.4719566Z 
+2026-12-10T03:07:30.4719845Z Suggestion: if(sass($is-number-lower): $lower; else: map.get($breakpoints, $lower))
+2026-12-10T03:07:30.4720106Z 
+2026-12-10T03:07:30.4720311Z More info: https://sass-lang.com/d/if-function
+2026-12-10T03:07:30.4720492Z 
+2026-12-10T03:07:30.4720771Z     ╷
+2026-12-10T03:07:30.4721160Z 155 │   $min: if($is-number-lower, $lower, map.get($breakpoints, $lower));
+2026-12-10T03:07:30.4721574Z     │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-10T03:07:30.4721835Z     ╵
+2026-12-10T03:07:30.4722105Z     node_modules/@carbon/grid/scss/_breakpoint.scss 155:9         @use
+2026-12-10T03:07:30.4722499Z     node_modules/@carbon/type/scss/_styles.scss 13:1              @forward
+2026-12-10T03:07:30.4722868Z     node_modules/@carbon/type/index.scss 12:1                     @use
+2026-12-10T03:07:30.4723236Z     node_modules/@carbon/themes/scss/generated/_themes.scss 11:1  @forward
+2026-12-10T03:07:30.4723609Z     node_modules/@carbon/themes/scss/_themes.scss 8:1             @forward
+2026-12-10T03:07:30.4723975Z     node_modules/@carbon/styles/scss/_themes.scss 9:1             @use
+2026-12-10T03:07:30.4724388Z     node_modules/@carbon/styles/scss/compat/_themes.scss 10:1     @use
+2026-12-10T03:07:30.4724797Z     node_modules/@carbon/styles/scss/theme/_theme.scss 12:1       @forward
+2026-12-10T03:07:30.4725196Z     node_modules/@carbon/styles/scss/_theme.scss 8:1              @use
+2026-12-10T03:07:30.4725584Z     src/theme/device-themes.scss 5:1                              root stylesheet
+2026-12-10T03:07:30.4725814Z 
+2026-12-10T03:07:30.4726128Z DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+2026-12-10T03:07:30.4726418Z 
+2026-12-10T03:07:30.4726957Z Suggestion: if(sass($is-number-upper): $upper; else: map.get($breakpoints, $upper))
+2026-12-10T03:07:30.4727372Z 
+2026-12-10T03:07:30.4727619Z More info: https://sass-lang.com/d/if-function
+2026-12-10T03:07:30.4727893Z 
+2026-12-10T03:07:30.4728044Z     ╷
+2026-12-10T03:07:30.4728614Z 156 │   $max: if($is-number-upper, $upper, map.get($breakpoints, $upper));
+2026-12-10T03:07:30.4729636Z     │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-10T03:07:30.4730055Z     ╵
+2026-12-10T03:07:30.4730473Z     node_modules/@carbon/grid/scss/_breakpoint.scss 156:9         @use
+2026-12-10T03:07:30.4731117Z     node_modules/@carbon/type/scss/_styles.scss 13:1              @forward
+2026-12-10T03:07:30.4731732Z     node_modules/@carbon/type/index.scss 12:1                     @use
+2026-12-10T03:07:30.4732377Z     node_modules/@carbon/themes/scss/generated/_themes.scss 11:1  @forward
+2026-12-10T03:07:30.4733032Z     node_modules/@carbon/themes/scss/_themes.scss 8:1             @forward
+2026-12-10T03:07:30.4733731Z     node_modules/@carbon/styles/scss/_themes.scss 9:1             @use
+2026-12-10T03:07:30.4734343Z     node_modules/@carbon/styles/scss/compat/_themes.scss 10:1     @use
+2026-12-10T03:07:30.4734968Z     node_modules/@carbon/styles/scss/theme/_theme.scss 12:1       @forward
+2026-12-10T03:07:30.4735586Z     node_modules/@carbon/styles/scss/_theme.scss 8:1              @use
+2026-12-10T03:07:30.4736258Z     src/theme/device-themes.scss 5:1                              root stylesheet
+2026-12-10T03:07:30.4736834Z 
+2026-12-10T03:07:30.4767594Z DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+2026-12-10T03:07:30.4789721Z 
+2026-12-10T03:07:30.4797816Z Suggestion: if(sass(not $is-number-lower and $min): map.get($min, width); else: $min)
+2026-12-10T03:07:30.4798697Z 
+2026-12-10T03:07:30.4799137Z More info: https://sass-lang.com/d/if-function
+2026-12-10T03:07:30.4799621Z 
+2026-12-10T03:07:30.4799984Z     ╷
+2026-12-10T03:07:30.4800778Z 159 │     $min-width: if(not $is-number-lower and $min, map.get($min, width), $min);
+2026-12-10T03:07:30.4801661Z     │                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-10T03:07:30.4802237Z     ╵
+2026-12-10T03:07:30.4802810Z     node_modules/@carbon/grid/scss/_breakpoint.scss 159:17        @use
+2026-12-10T03:07:30.4803429Z     node_modules/@carbon/type/scss/_styles.scss 13:1              @forward
+2026-12-10T03:07:30.4803955Z     node_modules/@carbon/type/index.scss 12:1                     @use
+2026-12-10T03:07:30.4804464Z     node_modules/@carbon/themes/scss/generated/_themes.scss 11:1  @forward
+2026-12-10T03:07:30.4805236Z     node_modules/@carbon/themes/scss/_themes.scss 8:1             @forward
+2026-12-10T03:07:30.4806022Z     node_modules/@carbon/styles/scss/_themes.scss 9:1             @use
+2026-12-10T03:07:30.4806986Z     node_modules/@carbon/styles/scss/compat/_themes.scss 10:1     @use
+2026-12-10T03:07:30.4807837Z     node_modules/@carbon/styles/scss/theme/_theme.scss 12:1       @forward
+2026-12-10T03:07:30.4808623Z     node_modules/@carbon/styles/scss/_theme.scss 8:1              @use
+2026-12-10T03:07:30.4809440Z     src/theme/device-themes.scss 5:1                              root stylesheet
+2026-12-10T03:07:30.4820169Z 
+2026-12-10T03:07:30.4821036Z DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+2026-12-10T03:07:30.4821735Z 
+2026-12-10T03:07:30.4822356Z Suggestion: if(sass(not $is-number-upper and $max): map.get($max, width); else: $max)
+2026-12-10T03:07:30.4822939Z 
+2026-12-10T03:07:30.4823354Z More info: https://sass-lang.com/d/if-function
+2026-12-10T03:07:30.4823804Z 
+2026-12-10T03:07:30.4824138Z     ╷
+2026-12-10T03:07:30.4824931Z 160 │     $max-width: if(not $is-number-upper and $max, map.get($max, width), $max);
+2026-12-10T03:07:30.4825804Z     │                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-10T03:07:30.4826368Z     ╵
+2026-12-10T03:07:30.4827123Z     node_modules/@carbon/grid/scss/_breakpoint.scss 160:17        @use
+2026-12-10T03:07:30.4827917Z     node_modules/@carbon/type/scss/_styles.scss 13:1              @forward
+2026-12-10T03:07:30.4828668Z     node_modules/@carbon/type/index.scss 12:1                     @use
+2026-12-10T03:07:30.4829428Z     node_modules/@carbon/themes/scss/generated/_themes.scss 11:1  @forward
+2026-12-10T03:07:30.4830404Z     node_modules/@carbon/themes/scss/_themes.scss 8:1             @forward
+2026-12-10T03:07:30.4831085Z     node_modules/@carbon/styles/scss/_themes.scss 9:1             @use
+2026-12-10T03:07:30.4831841Z     node_modules/@carbon/styles/scss/compat/_themes.scss 10:1     @use
+2026-12-10T03:07:30.4832463Z     node_modules/@carbon/styles/scss/theme/_theme.scss 12:1       @forward
+2026-12-10T03:07:30.4833067Z     node_modules/@carbon/styles/scss/_theme.scss 8:1              @use
+2026-12-10T03:07:30.4833695Z     src/theme/device-themes.scss 5:1                              root stylesheet
+2026-12-10T03:07:30.4834055Z 
+2026-12-10T03:07:30.9523205Z DEPRECATION WARNING [if-function]: The Sass if() syntax is deprecated in favor of the modern CSS syntax.
+2026-12-10T03:07:30.9529650Z 
+2026-12-10T03:07:30.9530571Z Suggestion: if(sass($tooltip-type == "definition"): convert.to-rem(8px) convert.to-rem(16px); else: convert.to-rem(3px) convert.to-rem(16px))
+2026-12-10T03:07:30.9531042Z 
+2026-12-10T03:07:30.9531203Z More info: https://sass-lang.com/d/if-function
+2026-12-10T03:07:30.9531424Z 
+2026-12-10T03:07:30.9531707Z    ╷
+2026-12-10T03:07:30.9531936Z 39 │     padding: if(
+2026-12-10T03:07:30.9532157Z    │ ┌────────────^
+2026-12-10T03:07:30.9532424Z 40 │ │     $tooltip-type == 'definition',
+2026-12-10T03:07:30.9532773Z 41 │ │     convert.to-rem(8px) convert.to-rem(16px),
+2026-12-10T03:07:30.9533112Z 42 │ │     convert.to-rem(3px) convert.to-rem(16px)
+2026-12-10T03:07:30.9533696Z 43 │ │   );
+2026-12-10T03:07:30.9533875Z    │ └───^
+2026-12-10T03:07:31.2947832Z    ╵
+2026-12-10T03:07:31.2948441Z     node_modules/@carbon/styles/scss/utilities/_tooltip.scss 39:12          @forward
+2026-12-10T03:07:31.2949132Z     node_modules/@carbon/styles/scss/utilities/_index.scss 23:1             @use
+2026-12-10T03:07:31.2949836Z     node_modules/@carbon/styles/scss/components/popover/_popover.scss 16:1  @forward
+2026-12-10T03:07:31.2950460Z     node_modules/@carbon/styles/scss/components/popover/_index.scss 8:1     @use
+2026-12-10T03:07:31.2951158Z     node_modules/@carbon/styles/scss/components/tooltip/_tooltip.scss 8:1   @forward
+2026-12-10T03:07:31.2951784Z     node_modules/@carbon/styles/scss/components/tooltip/_index.scss 8:1     @use
+2026-12-10T03:07:31.2952432Z     node_modules/@carbon/styles/scss/components/button/_button.scss 11:1    @forward
+2026-12-10T03:07:31.2953066Z     node_modules/@carbon/styles/scss/components/button/_index.scss 9:1      @use
+2026-12-10T03:07:31.2953695Z     src/styles/carbon.scss 2:1                                              root stylesheet
+2026-12-10T03:07:31.2954016Z 
+2026-12-10T03:07:31.2954196Z WARNING: 1 repetitive deprecation warnings omitted.
+2026-12-10T03:07:31.2954529Z Run in verbose mode to see all warnings.
+2026-12-10T03:07:31.2954696Z 
+2026-12-10T03:07:33.0051115Z [32m✓[39m 618 modules transformed.
+2026-12-10T03:07:33.2361127Z rendering chunks...
+2026-12-10T03:07:33.4979472Z [33m[plugin vite:reporter] 
+2026-12-10T03:07:33.4983526Z (!) /home/runner/work/op-patchstudio/op-patchstudio/src/utils/wavExport.ts is dynamically imported by /home/runner/work/op-patchstudio/op-patchstudio/src/utils/audioFormats.ts but also statically imported by /home/runner/work/op-patchstudio/op-patchstudio/src/components/common/StemRecordingModal.tsx, /home/runner/work/op-patchstudio/op-patchstudio/src/components/drum/DrumTool.tsx, /home/runner/work/op-patchstudio/op-patchstudio/src/utils/audio.ts, /home/runner/work/op-patchstudio/op-patchstudio/src/utils/audioExport.ts, /home/runner/work/op-patchstudio/op-patchstudio/src/utils/libraryUtils.ts, dynamic import will not move module into another chunk.
+2026-12-10T03:07:33.4986825Z [39m
+2026-12-10T03:07:33.4987172Z [33m[plugin vite:reporter] 
+2026-12-10T03:07:33.4997112Z (!) /home/runner/work/op-patchstudio/op-patchstudio/src/utils/audio.ts is dynamically imported by /home/runner/work/op-patchstudio/op-patchstudio/src/utils/audioFormats.ts, /home/runner/work/op-patchstudio/op-patchstudio/src/utils/audioFormats.ts but also statically imported by /home/runner/work/op-patchstudio/op-patchstudio/src/components/common/AudioImportProvider.tsx, /home/runner/work/op-patchstudio/op-patchstudio/src/components/common/FileDetailsBadges.tsx, /home/runner/work/op-patchstudio/op-patchstudio/src/components/common/RecordingModal.tsx, /home/runner/work/op-patchstudio/op-patchstudio/src/components/drum/DrumSampleSettingsModal.tsx, /home/runner/work/op-patchstudio/op-patchstudio/src/components/library/LibraryPage.tsx, /home/runner/work/op-patchstudio/op-patchstudio/src/components/multisample/MultisampleSampleTable.tsx, /home/runner/work/op-patchstudio/op-patchstudio/src/components/multisample/MultisampleTool.tsx, /home/runner/work/op-patchstudio/op-patchstudio/src/context/AppContext.tsx, /home/runner/work/op-patchstudio/op-patchstudio/src/utils/audioFormats.ts, /home/runner/work/op-patchstudio/op-patchstudio/src/utils/audioImport.ts, /home/runner/work/op-patchstudio/op-patchstudio/src/utils/deviceExportPreflight.ts, /home/runner/work/op-patchstudio/op-patchstudio/src/utils/libraryBatchExport.ts, /home/runner/work/op-patchstudio/op-patchstudio/src/utils/patchGeneration.ts, /home/runner/work/op-patchstudio/op-patchstudio/src/utils/recordingApplication.ts, dynamic import will not move module into another chunk.
+2026-12-10T03:07:33.5004659Z [39m
+2026-12-10T03:07:33.5005026Z [33m[plugin vite:reporter] 
+2026-12-10T03:07:33.5011717Z (!) /home/runner/work/op-patchstudio/op-patchstudio/src/utils/audioFormats.ts is dynamically imported by /home/runner/work/op-patchstudio/op-patchstudio/src/utils/audio.ts but also statically imported by /home/runner/work/op-patchstudio/op-patchstudio/src/components/drum/DrumFocusWorkspace.tsx, /home/runner/work/op-patchstudio/op-patchstudio/src/components/drum/DrumKeyboard.tsx, /home/runner/work/op-patchstudio/op-patchstudio/src/components/drum/DrumSampleTable.tsx, /home/runner/work/op-patchstudio/op-patchstudio/src/components/drum/DrumTool.tsx, /home/runner/work/op-patchstudio/op-patchstudio/src/components/drum/SliceAudioModal.tsx, /home/runner/work/op-patchstudio/op-patchstudio/src/components/multisample/MultisampleSampleTable.tsx, /home/runner/work/op-patchstudio/op-patchstudio/src/components/multisample/MultisampleTool.tsx, /home/runner/work/op-patchstudio/op-patchstudio/src/hooks/useFileUpload.ts, /home/runner/work/op-patchstudio/op-patchstudio/src/utils/audioImport.ts, dynamic import will not move module into another chunk.
+2026-12-10T03:07:33.5017590Z [39m
+2026-12-10T03:07:33.5184053Z computing gzip size...
+2026-12-10T03:07:33.5473085Z [2mdist/[22m[32mmanifest.webmanifest                                                                                                  [39m[1m[2m  0.83 kB[22m[1m[22m
+2026-12-10T03:07:33.5476794Z [2mdist/[22m[32mindex.html                                                                                                            [39m[1m[2m  3.28 kB[22m[1m[22m[2m │ gzip:   1.01 kB[22m
+2026-12-10T03:07:33.5478127Z [2mdist/[22m[2massets/[22m[32mpwa-cache-lifecycle-f0d6c3df225317c88049e65c5c62c260c30c3eaf-mxgz81be-7f35147f-9f47-449b-a481-611659913d35.js  [39m[1m[2m  7.12 kB[22m[1m[22m
+2026-12-10T03:07:33.5479246Z [2mdist/[22m[2massets/[22m[32mcaptureProcessor-BldZOCrQ.js                                                                                   [39m[1m[2m  9.25 kB[22m[1m[22m
+2026-12-10T03:07:33.5480147Z [2mdist/[22m[2massets/[22m[32mfa-regular-400-BjRzuEpd.woff2                                                                                  [39m[1m[2m 25.47 kB[22m[1m[22m
+2026-12-10T03:07:33.5481036Z [2mdist/[22m[2massets/[22m[32mfa-regular-400-DZaxPHgR.ttf                                                                                    [39m[1m[2m 68.06 kB[22m[1m[22m
+2026-12-10T03:07:33.5481880Z [2mdist/[22m[2massets/[22m[32mfa-brands-400-D_cYUPeE.woff2                                                                                   [39m[1m[2m118.68 kB[22m[1m[22m
+2026-12-10T03:07:33.5483077Z [2mdist/[22m[2massets/[22m[32mfa-solid-900-CTAAxXor.woff2                                                                                    [39m[1m[2m158.22 kB[22m[1m[22m
+2026-12-10T03:07:33.5483913Z [2mdist/[22m[2massets/[22m[32mfa-brands-400-D1LuMI3I.ttf                                                                                     [39m[1m[2m210.79 kB[22m[1m[22m
+2026-12-10T03:07:33.5484743Z [2mdist/[22m[2massets/[22m[32mfa-solid-900-D0aA9rwL.ttf                                                                                      [39m[1m[2m426.11 kB[22m[1m[22m
+2026-12-10T03:07:33.5485655Z [2mdist/[22m[2massets/[22m[35mDrumTool-Co8N82c6.css                                                                                          [39m[1m[2m 12.81 kB[22m[1m[22m[2m │ gzip:   3.06 kB[22m
+2026-12-10T03:07:33.5486734Z [2mdist/[22m[2massets/[22m[35mindex-DUuRPuiN.css                                                                                             [39m[1m[2m360.29 kB[22m[1m[22m[2m │ gzip:  62.26 kB[22m
+2026-12-10T03:07:33.5487696Z [2mdist/[22m[2massets/[22m[36mIconButton-COUlHRDr.js                                                                                         [39m[1m[2m  0.67 kB[22m[1m[22m[2m │ gzip:   0.42 kB[22m
+2026-12-10T03:07:33.5488653Z [2mdist/[22m[2massets/[22m[36mFeedbackPage-C1bU31kK.js                                                                                       [39m[1m[2m  2.71 kB[22m[1m[22m[2m │ gzip:   1.30 kB[22m
+2026-12-10T03:07:33.5489599Z [33m
+2026-12-10T03:07:33.5490569Z [2mdist/[22m[2massets/[22m[36mEnhancedTooltip-WUu_-uM4.js                                                                                    [39m[1m[2m  5.29 kB[22m[1m[22m[2m │ gzip:   1.91 kB[22m
+2026-12-10T03:07:33.5491448Z (!) Some chunks are larger than 500 kB after minification. Consider:
+2026-12-10T03:07:33.5492721Z [2mdist/[22m[2massets/[22m[36mworkbox-window.prod.es5-CwtvwXb3.js                                                                            [39m[1m[2m  5.76 kB[22m[1m[22m[2m │ gzip:   2.37 kB[22m
+2026-12-10T03:07:33.5493830Z - Using dynamic import() to code-split the application
+2026-12-10T03:07:33.5495113Z [2mdist/[22m[2massets/[22m[36mDonatePage-Cn8SDYfx.js                                                                                         [39m[1m[2m  7.25 kB[22m[1m[22m[2m │ gzip:   2.87 kB[22m
+2026-12-10T03:07:33.5496639Z - Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+2026-12-10T03:07:33.5497775Z [2mdist/[22m[2massets/[22m[36mrouteLease-Cm2mxIEP.js                                                                                         [39m[1m[2m 12.08 kB[22m[1m[22m[2m │ gzip:   3.96 kB[22m
+2026-12-10T03:07:33.5498468Z - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.[39m
+2026-12-10T03:07:33.5499295Z [2mdist/[22m[2massets/[22m[36mSliceAudioModal-XyJq-nGg.js                                                                                    [39m[1m[2m 28.89 kB[22m[1m[22m[2m │ gzip:   9.78 kB[22m
+2026-12-10T03:07:33.5500264Z [2mdist/[22m[2massets/[22m[36mStemRecordingModal-DaBkazi0.js                                                                                 [39m[1m[2m 31.23 kB[22m[1m[22m[2m │ gzip:  10.72 kB[22m
+2026-12-10T03:07:33.5501200Z [2mdist/[22m[2massets/[22m[36mLibraryPage-VFs6IMBW.js                                                                                        [39m[1m[2m 46.41 kB[22m[1m[22m[2m │ gzip:  12.38 kB[22m
+2026-12-10T03:07:33.5502146Z [2mdist/[22m[2massets/[22m[36mMultisampleTool-wnbht-Sb.js                                                                                    [39m[1m[2m115.44 kB[22m[1m[22m[2m │ gzip:  28.96 kB[22m
+2026-12-10T03:07:33.5503072Z [2mdist/[22m[2massets/[22m[36mDrumTool-CR8dVWcP.js                                                                                           [39m[1m[2m116.16 kB[22m[1m[22m[2m │ gzip:  29.90 kB[22m
+2026-12-10T03:07:33.5504173Z [2mdist/[22m[2massets/[22m[36minstrumentReset-D1CwGFFI.js                                                                                    [39m[1m[2m230.24 kB[22m[1m[22m[2m │ gzip:  61.64 kB[22m
+2026-12-10T03:07:33.5505113Z [2mdist/[22m[2massets/[22m[36mindex-B1XzjCrH.js                                                                                              [39m[1m[33m678.93 kB[39m[22m[2m │ gzip: 209.23 kB[22m
+2026-12-10T03:07:33.5505634Z [32m✓ built in 5.96s[39m
+2026-12-10T03:07:35.0797597Z 
+2026-12-10T03:07:35.0798388Z [36mPWA v1.3.0[39m
+2026-12-10T03:07:35.0798879Z mode      [35mgenerateSW[39m
+2026-12-10T03:07:35.0799415Z precache  [32m89 entries[39m [2m(2557.43 KiB)[22m
+2026-12-10T03:07:35.0799823Z files generated
+2026-12-10T03:07:35.0800147Z   [2mdist/sw.js[22m
+2026-12-10T03:07:35.0800527Z   [2mdist/workbox-a4e4e354.js[22m
+2026-12-10T03:07:35.3231393Z 
+2026-12-10T03:07:35.3231946Z > op-patchstudio@0.16.0 verify:pwa
+2026-12-10T03:07:35.3232503Z > node scripts/verify-pwa-build.mjs
+2026-12-10T03:07:35.3232755Z 
+2026-12-10T03:07:35.3499601Z Verified 89 unique precache URLs; 10 stable public assets have content revisions; lifecycle f0d6c3df225317c88049e65c5c62c260c30c3eaf-mxgz81be-7f35147f-9f47-449b-a481-611659913d35 owns its cache identity.
+2026-12-10T03:07:35.3666831Z ##[group]Run npx playwright install --with-deps chromium
+2026-12-10T03:07:35.3667388Z [36;1mnpx playwright install --with-deps chromium[0m
+2026-12-10T03:07:35.3696822Z shell: /usr/bin/bash -e {0}
+2026-12-10T03:07:35.3697039Z ##[endgroup]
+2026-12-10T03:07:36.0583548Z Installing dependencies...
+2026-12-10T03:07:36.0645939Z Switching to root user to install dependencies...
+2026-12-10T03:07:36.1975148Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+2026-12-10T03:07:36.2407893Z Hit:2 http://azure.archive.ubuntu.com/ubuntu resolute InRelease
+2026-12-10T03:07:36.2438144Z Get:6 https://packages.microsoft.com/ubuntu/26.04/prod resolute InRelease [3964 B]
+2026-12-10T03:07:36.2439685Z Get:3 http://azure.archive.ubuntu.com/ubuntu resolute-updates InRelease [137 kB]
+2026-12-10T03:07:36.2516742Z Get:4 http://azure.archive.ubuntu.com/ubuntu resolute-backports InRelease [137 kB]
+2026-12-10T03:07:36.2544542Z Get:5 http://azure.archive.ubuntu.com/ubuntu resolute-security InRelease [137 kB]
+2026-12-10T03:07:36.2865447Z Get:7 https://packages.microsoft.com/ubuntu/26.04/prod resolute/main arm64 Packages [190 kB]
+2026-12-10T03:07:36.2953649Z Get:8 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 Packages [988 kB]
+2026-12-10T03:07:36.3289497Z Get:9 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main Translation-en [219 kB]
+2026-12-10T03:07:36.3371711Z Get:10 http://azure.archive.ubuntu.com/ubuntu resolute-updates/universe amd64v3 Packages [473 kB]
+2026-12-10T03:07:36.3372878Z Get:16 https://packages.microsoft.com/ubuntu/26.04/prod resolute/main armhf Packages [1186 B]
+2026-12-10T03:07:36.3374093Z Get:17 https://packages.microsoft.com/ubuntu/26.04/prod resolute/main amd64 Packages [205 kB]
+2026-12-10T03:07:36.3467785Z Get:11 http://azure.archive.ubuntu.com/ubuntu resolute-updates/universe Translation-en [159 kB]
+2026-12-10T03:07:36.3477565Z Get:12 http://azure.archive.ubuntu.com/ubuntu resolute-updates/restricted amd64v3 Packages [708 kB]
+2026-12-10T03:07:36.3527901Z Get:13 http://azure.archive.ubuntu.com/ubuntu resolute-updates/restricted Translation-en [145 kB]
+2026-12-10T03:07:36.3548421Z Get:14 http://azure.archive.ubuntu.com/ubuntu resolute-updates/multiverse amd64v3 Packages [18.5 kB]
+2026-12-10T03:07:36.3571639Z Get:15 http://azure.archive.ubuntu.com/ubuntu resolute-updates/multiverse Translation-en [2512 B]
+2026-12-10T03:07:36.3587596Z Get:18 http://azure.archive.ubuntu.com/ubuntu resolute-security/main amd64v3 Packages [828 kB]
+2026-12-10T03:07:36.3588964Z Get:19 http://azure.archive.ubuntu.com/ubuntu resolute-security/main Translation-en [181 kB]
+2026-12-10T03:07:36.4043404Z Get:20 http://azure.archive.ubuntu.com/ubuntu resolute-security/universe amd64v3 Packages [286 kB]
+2026-12-10T03:07:36.4112675Z Get:21 http://azure.archive.ubuntu.com/ubuntu resolute-security/universe Translation-en [102 kB]
+2026-12-10T03:07:36.4191501Z Get:22 http://azure.archive.ubuntu.com/ubuntu resolute-security/restricted amd64v3 Packages [680 kB]
+2026-12-10T03:07:36.4213187Z Get:23 http://azure.archive.ubuntu.com/ubuntu resolute-security/restricted Translation-en [141 kB]
+2026-12-10T03:07:36.4214508Z Get:24 http://azure.archive.ubuntu.com/ubuntu resolute-security/multiverse amd64v3 Packages [28.7 kB]
+2026-12-10T03:07:36.4215745Z Get:25 http://azure.archive.ubuntu.com/ubuntu resolute-security/multiverse Translation-en [4024 B]
+2026-12-10T03:07:40.7329430Z Fetched 5778 kB in 0s (12.4 MB/s)
+2026-12-10T03:07:41.3957019Z Reading package lists...
+2026-12-10T03:07:41.4202437Z Reading package lists...
+2026-12-10T03:07:41.5987471Z Building dependency tree...
+2026-12-10T03:07:41.5994656Z Reading state information...
+2026-12-10T03:07:41.6315870Z libatk-bridge2.0-0t64 is already the newest version (2.60.4-0ubuntu0.1).
+2026-12-10T03:07:41.6316731Z libatk-bridge2.0-0t64 set to manually installed.
+2026-12-10T03:07:41.6317266Z libatk1.0-0t64 is already the newest version (2.60.4-0ubuntu0.1).
+2026-12-10T03:07:41.6347489Z libatk1.0-0t64 set to manually installed.
+2026-12-10T03:07:41.6358601Z libatspi2.0-0t64 is already the newest version (2.60.4-0ubuntu0.1).
+2026-12-10T03:07:41.6359490Z libatspi2.0-0t64 set to manually installed.
+2026-12-10T03:07:41.6359910Z libcairo2 is already the newest version (1.18.4-3).
+2026-12-10T03:07:41.6360297Z libcairo2 set to manually installed.
+2026-12-10T03:07:41.6360860Z libglib2.0-0t64 is already the newest version (2.88.0-1ubuntu0.1).
+2026-12-10T03:07:41.6361372Z libglib2.0-0t64 set to manually installed.
+2026-12-10T03:07:41.6382196Z libnspr4 is already the newest version (2:4.38.2-1ubuntu1).
+2026-12-10T03:07:41.6382663Z libnspr4 set to manually installed.
+2026-12-10T03:07:41.6383097Z libnss3 is already the newest version (2:3.120-1ubuntu2.2).
+2026-12-10T03:07:41.6383509Z libnss3 set to manually installed.
+2026-12-10T03:07:41.6383936Z libpango-1.0-0 is already the newest version (1.57.0-1).
+2026-12-10T03:07:41.6384362Z libpango-1.0-0 set to manually installed.
+2026-12-10T03:07:41.6384864Z libx11-6 is already the newest version (2:1.8.13-1ubuntu0.1).
+2026-12-10T03:07:41.6385342Z libx11-6 set to manually installed.
+2026-12-10T03:07:41.6385782Z libxcb1 is already the newest version (1.17.0-2ubuntu1).
+2026-12-10T03:07:41.6386185Z libxcb1 set to manually installed.
+2026-12-10T03:07:41.6388406Z libxcomposite1 is already the newest version (1:0.4.6-1build1).
+2026-12-10T03:07:41.6388870Z libxcomposite1 set to manually installed.
+2026-12-10T03:07:41.6389290Z libxdamage1 is already the newest version (1:1.1.7-1).
+2026-12-10T03:07:41.6389687Z libxdamage1 set to manually installed.
+2026-12-10T03:07:41.6390111Z libxext6 is already the newest version (2:1.3.4-1build3).
+2026-12-10T03:07:41.6390519Z libxext6 set to manually installed.
+2026-12-10T03:07:41.6390938Z libxfixes3 is already the newest version (1:6.0.0-2build2).
+2026-12-10T03:07:41.6391351Z libxfixes3 set to manually installed.
+2026-12-10T03:07:41.6391762Z libxkbcommon0 is already the newest version (1.13.1-1).
+2026-12-10T03:07:41.6392173Z libxkbcommon0 set to manually installed.
+2026-12-10T03:07:41.6392612Z libxrandr2 is already the newest version (2:1.5.4-1build1).
+2026-12-10T03:07:41.6393027Z libxrandr2 set to manually installed.
+2026-12-10T03:07:41.6393453Z xvfb is already the newest version (2:21.1.22-1ubuntu1.3).
+2026-12-10T03:07:41.6393994Z fonts-noto-color-emoji is already the newest version (2.051-1build1).
+2026-12-10T03:07:41.6394551Z libfontconfig1 is already the newest version (2.17.1-3ubuntu1).
+2026-12-10T03:07:41.6395000Z libfontconfig1 set to manually installed.
+2026-12-10T03:07:41.6395488Z libfreetype6 is already the newest version (2.14.2+dfsg-1ubuntu0.2).
+2026-12-10T03:07:41.6395961Z libfreetype6 set to manually installed.
+2026-12-10T03:07:41.6396426Z fonts-liberation is already the newest version (1:2.1.5-3build1).
+2026-12-10T03:07:41.6397065Z fonts-liberation set to manually installed.
+2026-12-10T03:07:41.6918504Z Solving dependencies...
+2026-12-10T03:07:41.7670938Z The following additional packages will be installed:
+2026-12-10T03:07:41.7671637Z   dbus dbus-bin dbus-broker dbus-daemon dbus-session-bus-common
+2026-12-10T03:07:41.7672399Z   dbus-system-bus-common libasound2-data libdrm-amdgpu1 libdrm-common
+2026-12-10T03:07:41.7679800Z   libdrm-intel1 libgl1-mesa-dri libglx-mesa0 mesa-libgallium xfonts-encodings
+2026-12-10T03:07:41.7680347Z   xfonts-utils
+2026-12-10T03:07:41.7684995Z Recommended packages:
+2026-12-10T03:07:41.7685368Z   fonts-ipafont-mincho fonts-tlwg-loma
+2026-12-10T03:07:41.8645359Z The following NEW packages will be installed:
+2026-12-10T03:07:41.8646031Z   dbus-broker fonts-freefont-ttf fonts-ipafont-gothic fonts-tlwg-loma-otf
+2026-12-10T03:07:41.8653711Z   fonts-unifont fonts-wqy-zenhei xfonts-cyrillic xfonts-encodings
+2026-12-10T03:07:41.8654268Z   xfonts-scalable xfonts-utils
+2026-12-10T03:07:41.8657138Z The following packages will be upgraded:
+2026-12-10T03:07:41.8658226Z   dbus dbus-bin dbus-daemon dbus-session-bus-common dbus-system-bus-common
+2026-12-10T03:07:41.8658911Z   libasound2-data libasound2t64 libcups2t64 libdbus-1-3 libdrm-amdgpu1
+2026-12-10T03:07:41.8663169Z   libdrm-common libdrm-intel1 libdrm2 libgbm1 libgl1-mesa-dri libglx-mesa0
+2026-12-10T03:07:41.8663870Z   mesa-libgallium
+2026-12-10T03:07:41.8858009Z 17 upgraded, 10 newly installed, 0 to remove and 127 not upgraded.
+2026-12-10T03:07:41.8858408Z Need to get 36.0 MB of archives.
+2026-12-10T03:07:41.8858754Z After this operation, 84.9 MB of additional disk space will be used.
+2026-12-10T03:07:41.8859154Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+2026-12-10T03:07:41.9064764Z Get:2 http://azure.archive.ubuntu.com/ubuntu resolute/universe amd64v3 fonts-ipafont-gothic all 00303-23ubuntu1 [3703 kB]
+2026-12-10T03:07:41.9573432Z Get:3 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 dbus-session-bus-common all 1.16.2-2ubuntu4.1 [49.7 kB]
+2026-12-10T03:07:41.9588308Z Get:4 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 dbus-daemon amd64 1.16.2-2ubuntu4.1 [120 kB]
+2026-12-10T03:07:41.9610040Z Get:5 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 dbus-bin amd64 1.16.2-2ubuntu4.1 [40.1 kB]
+2026-12-10T03:07:41.9622586Z Get:6 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 dbus-system-bus-common all 1.16.2-2ubuntu4.1 [51.1 kB]
+2026-12-10T03:07:41.9634808Z Get:7 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 dbus amd64 1.16.2-2ubuntu4.1 [24.2 kB]
+2026-12-10T03:07:41.9646853Z Get:8 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 libdbus-1-3 amd64 1.16.2-2ubuntu4.1 [181 kB]
+2026-12-10T03:07:41.9676236Z Get:9 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 libdrm-common all 2.4.134-3~ubuntu0.26.04.1 [8438 B]
+2026-12-10T03:07:41.9684584Z Get:10 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 libdrm2 amd64 2.4.134-3~ubuntu0.26.04.1 [41.1 kB]
+2026-12-10T03:07:41.9695551Z Get:11 http://azure.archive.ubuntu.com/ubuntu resolute/universe amd64v3 dbus-broker amd64 37-5 [155 kB]
+2026-12-10T03:07:41.9719837Z Get:12 http://azure.archive.ubuntu.com/ubuntu resolute/main amd64v3 fonts-freefont-ttf all 20211204+svn4273-4build1 [5656 kB]
+2026-12-10T03:07:42.0357675Z Get:13 http://azure.archive.ubuntu.com/ubuntu resolute/universe amd64v3 fonts-tlwg-loma-otf all 1:0.7.3-1build1 [106 kB]
+2026-12-10T03:07:42.0390884Z Get:14 http://azure.archive.ubuntu.com/ubuntu resolute/universe amd64v3 fonts-unifont all 1:16.0.04-1build1 [3169 kB]
+2026-12-10T03:07:42.0940561Z Get:15 http://azure.archive.ubuntu.com/ubuntu resolute/universe amd64v3 fonts-wqy-zenhei all 0.9.45-8build1 [7863 kB]
+2026-12-10T03:07:42.1598273Z Get:16 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 libasound2t64 amd64 1.2.15.3-1ubuntu1.3 [418 kB]
+2026-12-10T03:07:42.1627196Z Get:17 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 libasound2-data all 1.2.15.3-1ubuntu1.3 [19.9 kB]
+2026-12-10T03:07:42.1634827Z Get:18 http://azure.archive.ubuntu.com/ubuntu resolute-security/main amd64v3 libcups2t64 amd64 2.4.16-1ubuntu1.5 [272 kB]
+2026-12-10T03:07:42.1658424Z Get:19 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 libdrm-amdgpu1 amd64 2.4.134-3~ubuntu0.26.04.1 [23.6 kB]
+2026-12-10T03:07:42.2128979Z Get:20 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 libdrm-intel1 amd64 2.4.134-3~ubuntu0.26.04.1 [67.5 kB]
+2026-12-10T03:07:42.2140687Z Get:21 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 libgl1-mesa-dri amd64 26.2.4-1ubuntu1~26.04.1 [31.5 kB]
+2026-12-10T03:07:42.2149971Z Get:22 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 libglx-mesa0 amd64 26.2.4-1ubuntu1~26.04.1 [127 kB]
+2026-12-10T03:07:42.2171288Z Get:23 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 libgbm1 amd64 26.2.4-1ubuntu1~26.04.1 [50.4 kB]
+2026-12-10T03:07:42.2190486Z Get:24 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 mesa-libgallium amd64 26.2.4-1ubuntu1~26.04.1 [12.4 MB]
+2026-12-10T03:07:42.4494383Z Get:25 http://azure.archive.ubuntu.com/ubuntu resolute/main amd64v3 xfonts-encodings all 1:1.0.5-0ubuntu3 [576 kB]
+2026-12-10T03:07:42.4604654Z Get:26 http://azure.archive.ubuntu.com/ubuntu resolute/main amd64v3 xfonts-utils amd64 1:7.7+7build1 [97.3 kB]
+2026-12-10T03:07:42.4636674Z Get:27 http://azure.archive.ubuntu.com/ubuntu resolute/universe amd64v3 xfonts-cyrillic all 1:1.0.5+nmu1build1 [384 kB]
+2026-12-10T03:07:42.4725321Z Get:28 http://azure.archive.ubuntu.com/ubuntu resolute/universe amd64v3 xfonts-scalable all 1:1.0.3-1.3build1 [304 kB]
+2026-12-10T03:07:43.2354554Z Fetched 36.0 MB in 1s (59.6 MB/s)
+2026-12-10T03:07:43.4141097Z Selecting previously unselected package fonts-ipafont-gothic.
+2026-12-10T03:07:43.4484031Z (Reading database ... 
+2026-12-10T03:07:43.4484426Z (Reading database ... 5%
+2026-12-10T03:07:43.4484801Z (Reading database ... 10%
+2026-12-10T03:07:43.4485136Z (Reading database ... 15%
+2026-12-10T03:07:43.4485449Z (Reading database ... 20%
+2026-12-10T03:07:43.4485890Z (Reading database ... 25%
+2026-12-10T03:07:43.4486325Z (Reading database ... 30%
+2026-12-10T03:07:43.4486838Z (Reading database ... 35%
+2026-12-10T03:07:43.4487187Z (Reading database ... 40%
+2026-12-10T03:07:43.4487509Z (Reading database ... 45%
+2026-12-10T03:07:43.4487836Z (Reading database ... 50%
+2026-12-10T03:07:43.4822135Z (Reading database ... 55%
+2026-12-10T03:07:43.8402582Z (Reading database ... 60%
+2026-12-10T03:07:44.1148949Z (Reading database ... 65%
+2026-12-10T03:07:44.1540458Z (Reading database ... 70%
+2026-12-10T03:07:44.3095364Z (Reading database ... 75%
+2026-12-10T03:07:44.4715238Z (Reading database ... 80%
+2026-12-10T03:07:44.6455257Z (Reading database ... 85%
+2026-12-10T03:07:45.0122595Z (Reading database ... 90%
+2026-12-10T03:07:45.4582646Z (Reading database ... 95%
+2026-12-10T03:07:45.4582934Z (Reading database ... 100%
+2026-12-10T03:07:45.4583292Z (Reading database ... 214387 files and directories currently installed.)
+2026-12-10T03:07:45.4647901Z Preparing to unpack .../00-fonts-ipafont-gothic_00303-23ubuntu1_all.deb ...
+2026-12-10T03:07:45.5196741Z Unpacking fonts-ipafont-gothic (00303-23ubuntu1) ...
+2026-12-10T03:07:45.7233635Z Preparing to unpack .../01-dbus-session-bus-common_1.16.2-2ubuntu4.1_all.deb ...
+2026-12-10T03:07:46.0363431Z Unpacking dbus-session-bus-common (1.16.2-2ubuntu4.1) over (1.16.2-2ubuntu4) ...
+2026-12-10T03:07:46.0791833Z Preparing to unpack .../02-dbus-daemon_1.16.2-2ubuntu4.1_amd64v3.deb ...
+2026-12-10T03:07:46.0867110Z Unpacking dbus-daemon (1.16.2-2ubuntu4.1) over (1.16.2-2ubuntu4) ...
+2026-12-10T03:07:46.1313600Z Preparing to unpack .../03-dbus-bin_1.16.2-2ubuntu4.1_amd64v3.deb ...
+2026-12-10T03:07:46.1803994Z Unpacking dbus-bin (1.16.2-2ubuntu4.1) over (1.16.2-2ubuntu4) ...
+2026-12-10T03:07:46.2290218Z Preparing to unpack .../04-dbus-system-bus-common_1.16.2-2ubuntu4.1_all.deb ...
+2026-12-10T03:07:46.2306459Z Unpacking dbus-system-bus-common (1.16.2-2ubuntu4.1) over (1.16.2-2ubuntu4) ...
+2026-12-10T03:07:46.2869886Z Preparing to unpack .../05-dbus_1.16.2-2ubuntu4.1_amd64v3.deb ...
+2026-12-10T03:07:46.5202567Z Unpacking dbus (1.16.2-2ubuntu4.1) over (1.16.2-2ubuntu4) ...
+2026-12-10T03:07:46.5623438Z Preparing to unpack .../06-libdbus-1-3_1.16.2-2ubuntu4.1_amd64v3.deb ...
+2026-12-10T03:07:46.5656345Z Unpacking libdbus-1-3:amd64 (1.16.2-2ubuntu4.1) over (1.16.2-2ubuntu4) ...
+2026-12-10T03:07:46.6057410Z Preparing to unpack .../07-libdrm-common_2.4.134-3~ubuntu0.26.04.1_all.deb ...
+2026-12-10T03:07:46.6091325Z Unpacking libdrm-common (2.4.134-3~ubuntu0.26.04.1) over (2.4.131-1) ...
+2026-12-10T03:07:46.6645410Z Preparing to unpack .../08-libdrm2_2.4.134-3~ubuntu0.26.04.1_amd64v3.deb ...
+2026-12-10T03:07:46.6661343Z Unpacking libdrm2:amd64 (2.4.134-3~ubuntu0.26.04.1) over (2.4.131-1) ...
+2026-12-10T03:07:46.6883581Z Selecting previously unselected package dbus-broker.
+2026-12-10T03:07:46.7006460Z Preparing to unpack .../09-dbus-broker_37-5_amd64v3.deb ...
+2026-12-10T03:07:46.7012329Z Unpacking dbus-broker (37-5) ...
+2026-12-10T03:07:46.7403521Z Selecting previously unselected package fonts-freefont-ttf.
+2026-12-10T03:07:46.7527260Z Preparing to unpack .../10-fonts-freefont-ttf_20211204+svn4273-4build1_all.deb ...
+2026-12-10T03:07:46.7532930Z Unpacking fonts-freefont-ttf (20211204+svn4273-4build1) ...
+2026-12-10T03:07:46.8579081Z Selecting previously unselected package fonts-tlwg-loma-otf.
+2026-12-10T03:07:46.8702008Z Preparing to unpack .../11-fonts-tlwg-loma-otf_1%3a0.7.3-1build1_all.deb ...
+2026-12-10T03:07:46.8707670Z Unpacking fonts-tlwg-loma-otf (1:0.7.3-1build1) ...
+2026-12-10T03:07:46.8932391Z Selecting previously unselected package fonts-unifont.
+2026-12-10T03:07:46.9058545Z Preparing to unpack .../12-fonts-unifont_1%3a16.0.04-1build1_all.deb ...
+2026-12-10T03:07:46.9064782Z Unpacking fonts-unifont (1:16.0.04-1build1) ...
+2026-12-10T03:07:47.1158609Z Selecting previously unselected package fonts-wqy-zenhei.
+2026-12-10T03:07:47.1280199Z Preparing to unpack .../13-fonts-wqy-zenhei_0.9.45-8build1_all.deb ...
+2026-12-10T03:07:47.1558164Z Unpacking fonts-wqy-zenhei (0.9.45-8build1) ...
+2026-12-10T03:07:47.4803994Z Preparing to unpack .../14-libasound2t64_1.2.15.3-1ubuntu1.3_amd64v3.deb ...
+2026-12-10T03:07:47.4828462Z Unpacking libasound2t64:amd64 (1.2.15.3-1ubuntu1.3) over (1.2.15.3-1ubuntu1.2) ...
+2026-12-10T03:07:47.5198699Z Preparing to unpack .../15-libasound2-data_1.2.15.3-1ubuntu1.3_all.deb ...
+2026-12-10T03:07:47.7591983Z Unpacking libasound2-data (1.2.15.3-1ubuntu1.3) over (1.2.15.3-1ubuntu1.2) ...
+2026-12-10T03:07:47.8127294Z Preparing to unpack .../16-libcups2t64_2.4.16-1ubuntu1.5_amd64v3.deb ...
+2026-12-10T03:07:47.8151899Z Unpacking libcups2t64:amd64 (2.4.16-1ubuntu1.5) over (2.4.16-1ubuntu1.3) ...
+2026-12-10T03:07:47.8579177Z Preparing to unpack .../17-libdrm-amdgpu1_2.4.134-3~ubuntu0.26.04.1_amd64v3.deb ...
+2026-12-10T03:07:47.8595908Z Unpacking libdrm-amdgpu1:amd64 (2.4.134-3~ubuntu0.26.04.1) over (2.4.131-1) ...
+2026-12-10T03:07:48.0176833Z Preparing to unpack .../18-libdrm-intel1_2.4.134-3~ubuntu0.26.04.1_amd64v3.deb ...
+2026-12-10T03:07:48.0474654Z Unpacking libdrm-intel1:amd64 (2.4.134-3~ubuntu0.26.04.1) over (2.4.131-1) ...
+2026-12-10T03:07:48.1354771Z Preparing to unpack .../19-libgl1-mesa-dri_26.2.4-1ubuntu1~26.04.1_amd64v3.deb ...
+2026-12-10T03:07:48.1530750Z Unpacking libgl1-mesa-dri:amd64 (26.2.4-1ubuntu1~26.04.1) over (26.0.8-1ubuntu0.3) ...
+2026-12-10T03:07:48.2002427Z Preparing to unpack .../20-libglx-mesa0_26.2.4-1ubuntu1~26.04.1_amd64v3.deb ...
+2026-12-10T03:07:48.2150542Z Unpacking libglx-mesa0:amd64 (26.2.4-1ubuntu1~26.04.1) over (26.0.8-1ubuntu0.3) ...
+2026-12-10T03:07:48.2999416Z Preparing to unpack .../21-libgbm1_26.2.4-1ubuntu1~26.04.1_amd64v3.deb ...
+2026-12-10T03:07:48.3018792Z Unpacking libgbm1:amd64 (26.2.4-1ubuntu1~26.04.1) over (26.0.8-1ubuntu0.3) ...
+2026-12-10T03:07:48.3366179Z Preparing to unpack .../22-mesa-libgallium_26.2.4-1ubuntu1~26.04.1_amd64v3.deb ...
+2026-12-10T03:07:48.3383946Z Unpacking mesa-libgallium:amd64 (26.2.4-1ubuntu1~26.04.1) over (26.0.8-1ubuntu0.3) ...
+2026-12-10T03:07:48.9833808Z Selecting previously unselected package xfonts-encodings.
+2026-12-10T03:07:48.9957572Z Preparing to unpack .../23-xfonts-encodings_1%3a1.0.5-0ubuntu3_all.deb ...
+2026-12-10T03:07:48.9963262Z Unpacking xfonts-encodings (1:1.0.5-0ubuntu3) ...
+2026-12-10T03:07:49.0217651Z Selecting previously unselected package xfonts-utils.
+2026-12-10T03:07:49.0337818Z Preparing to unpack .../24-xfonts-utils_1%3a7.7+7build1_amd64v3.deb ...
+2026-12-10T03:07:49.0343827Z Unpacking xfonts-utils (1:7.7+7build1) ...
+2026-12-10T03:07:49.0633974Z Selecting previously unselected package xfonts-cyrillic.
+2026-12-10T03:07:49.0755903Z Preparing to unpack .../25-xfonts-cyrillic_1%3a1.0.5+nmu1build1_all.deb ...
+2026-12-10T03:07:49.0774478Z Unpacking xfonts-cyrillic (1:1.0.5+nmu1build1) ...
+2026-12-10T03:07:49.2149020Z Selecting previously unselected package xfonts-scalable.
+2026-12-10T03:07:49.2270011Z Preparing to unpack .../26-xfonts-scalable_1%3a1.0.3-1.3build1_all.deb ...
+2026-12-10T03:07:49.2279661Z Unpacking xfonts-scalable (1:1.0.3-1.3build1) ...
+2026-12-10T03:07:49.2827049Z Setting up fonts-wqy-zenhei (0.9.45-8build1) ...
+2026-12-10T03:07:49.4802565Z Setting up fonts-freefont-ttf (20211204+svn4273-4build1) ...
+2026-12-10T03:07:49.4815106Z Setting up libasound2-data (1.2.15.3-1ubuntu1.3) ...
+2026-12-10T03:07:49.4830940Z Setting up libasound2t64:amd64 (1.2.15.3-1ubuntu1.3) ...
+2026-12-10T03:07:49.4845316Z Setting up fonts-tlwg-loma-otf (1:0.7.3-1build1) ...
+2026-12-10T03:07:49.4860936Z Setting up libdbus-1-3:amd64 (1.16.2-2ubuntu4.1) ...
+2026-12-10T03:07:49.4883757Z Setting up xfonts-encodings (1:1.0.5-0ubuntu3) ...
+2026-12-10T03:07:49.4896797Z Setting up fonts-ipafont-gothic (00303-23ubuntu1) ...
+2026-12-10T03:07:49.4948650Z update-alternatives: using /usr/share/fonts/opentype/ipafont-gothic/ipag.ttf to provide /usr/share/fonts/truetype/fonts-japanese-gothic.ttf (fonts-japanese-gothic.ttf) in auto mode
+2026-12-10T03:07:49.4959808Z Setting up dbus-session-bus-common (1.16.2-2ubuntu4.1) ...
+2026-12-10T03:07:49.4973094Z Setting up dbus-system-bus-common (1.16.2-2ubuntu4.1) ...
+2026-12-10T03:07:49.6012367Z Setting up libdrm-common (2.4.134-3~ubuntu0.26.04.1) ...
+2026-12-10T03:07:49.6052951Z Setting up libcups2t64:amd64 (2.4.16-1ubuntu1.5) ...
+2026-12-10T03:07:49.6078517Z Setting up dbus-bin (1.16.2-2ubuntu4.1) ...
+2026-12-10T03:07:49.6111675Z Setting up fonts-unifont (1:16.0.04-1build1) ...
+2026-12-10T03:07:49.6139874Z Setting up dbus-daemon (1.16.2-2ubuntu4.1) ...
+2026-12-10T03:07:49.6243540Z Setting up xfonts-utils (1:7.7+7build1) ...
+2026-12-10T03:07:49.6289732Z Setting up dbus (1.16.2-2ubuntu4.1) ...
+2026-12-10T03:07:49.6395906Z A reboot is required to replace the running dbus-daemon.
+2026-12-10T03:07:49.6396416Z Please reboot the system when convenient.
+2026-12-10T03:07:49.9317885Z Setting up libdrm2:amd64 (2.4.134-3~ubuntu0.26.04.1) ...
+2026-12-10T03:07:49.9435771Z Setting up xfonts-cyrillic (1:1.0.5+nmu1build1) ...
+2026-12-10T03:07:50.0554136Z Setting up dbus-broker (37-5) ...
+2026-12-10T03:07:50.0630457Z Replacing the running dbus-daemon with dbus-broker requires a reboot:
+2026-12-10T03:07:50.0631046Z please reboot the system when convenient.
+2026-12-10T03:07:50.5428635Z Created symlink '/etc/systemd/user/dbus.service' → '/usr/lib/systemd/user/dbus-broker.service'.
+2026-12-10T03:07:50.5428991Z 
+2026-12-10T03:07:50.6259759Z Created symlink '/etc/systemd/system/dbus.service' → '/usr/lib/systemd/system/dbus-broker.service'.
+2026-12-10T03:07:50.6260113Z 
+2026-12-10T03:07:50.6287762Z Setting up xfonts-scalable (1:1.0.3-1.3build1) ...
+2026-12-10T03:07:50.8583350Z Setting up libdrm-amdgpu1:amd64 (2.4.134-3~ubuntu0.26.04.1) ...
+2026-12-10T03:07:50.8597746Z Setting up libdrm-intel1:amd64 (2.4.134-3~ubuntu0.26.04.1) ...
+2026-12-10T03:07:50.8612040Z Setting up mesa-libgallium:amd64 (26.2.4-1ubuntu1~26.04.1) ...
+2026-12-10T03:07:50.8626947Z Setting up libgbm1:amd64 (26.2.4-1ubuntu1~26.04.1) ...
+2026-12-10T03:07:50.8644220Z Setting up libgl1-mesa-dri:amd64 (26.2.4-1ubuntu1~26.04.1) ...
+2026-12-10T03:07:50.8720151Z Setting up libglx-mesa0:amd64 (26.2.4-1ubuntu1~26.04.1) ...
+2026-12-10T03:07:50.8746350Z Processing triggers for systemd (259.9-0ubuntu0.1) ...
+2026-12-10T03:07:50.9188261Z Processing triggers for man-db (2.13.1-1build1) ...
+2026-12-10T03:07:50.9326721Z Not building database; man-db/auto-update is not 'true'.
+2026-12-10T03:07:50.9338202Z Processing triggers for fontconfig (2.17.1-3ubuntu1) ...
+2026-12-10T03:07:51.0222903Z Processing triggers for libc-bin (2.43-2ubuntu2.7) ...
+2026-12-10T03:07:53.9009209Z 
+2026-12-10T03:07:53.9009740Z Running kernel seems to be up-to-date.
+2026-12-10T03:07:53.9009972Z 
+2026-12-10T03:07:53.9010081Z Restarting services...
+2026-12-10T03:07:53.9228113Z 
+2026-12-10T03:07:53.9228655Z Service restarts being deferred:
+2026-12-10T03:07:53.9232804Z  /etc/needrestart/restart.d/dbus.service
+2026-12-10T03:07:53.9233295Z  systemctl restart hosted-compute-agent.service
+2026-12-10T03:07:53.9233617Z  systemctl restart networkd-dispatcher.service
+2026-12-10T03:07:53.9233806Z 
+2026-12-10T03:07:53.9234109Z No containers need to be restarted.
+2026-12-10T03:07:53.9234343Z 
+2026-12-10T03:07:53.9234499Z No user sessions are running outdated binaries.
+2026-12-10T03:07:53.9234669Z 
+2026-12-10T03:07:53.9257677Z No VM guests are running outdated hypervisor (qemu) binaries on this host.
+2026-12-10T03:07:54.9848760Z Downloading Chrome for Testing 153.0.8010.12 (playwright chromium v1243) from https://cdn.playwright.dev/builds/cft/153.0.8010.12/linux64/chrome-linux64.zip
+2026-12-10T03:07:55.3307616Z |                                                                                |   0% of 186.8 MiB
+2026-12-10T03:07:55.5901468Z |■■■■■■■■                                                                        |  10% of 186.8 MiB
+2026-12-10T03:07:55.7316457Z |■■■■■■■■■■■■■■■■                                                                |  20% of 186.8 MiB
+2026-12-10T03:07:55.8953937Z |■■■■■■■■■■■■■■■■■■■■■■■■                                                        |  30% of 186.8 MiB
+2026-12-10T03:07:56.0111800Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                                |  40% of 186.8 MiB
+2026-12-10T03:07:56.1289302Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                        |  50% of 186.8 MiB
+2026-12-10T03:07:56.2326471Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                |  60% of 186.8 MiB
+2026-12-10T03:07:56.3432826Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                        |  70% of 186.8 MiB
+2026-12-10T03:07:56.4744718Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                |  80% of 186.8 MiB
+2026-12-10T03:07:56.5945776Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■        |  90% of 186.8 MiB
+2026-12-10T03:07:56.7039256Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■| 100% of 186.8 MiB
+2026-12-10T03:07:58.5970172Z Chrome for Testing 153.0.8010.12 (playwright chromium v1243) downloaded to /home/runner/.cache/ms-playwright/chromium-1243
+2026-12-10T03:07:58.5972659Z Downloading FFmpeg (playwright ffmpeg v1011) from https://cdn.playwright.dev/dbazure/download/playwright/builds/ffmpeg/1011/ffmpeg-linux.zip
+2026-12-10T03:07:58.8900295Z |                                                                                |   0% of 2.3 MiB
+2026-12-10T03:07:58.8996745Z |■■■■■■■■                                                                        |  10% of 2.3 MiB
+2026-12-10T03:07:58.9048298Z |■■■■■■■■■■■■■■■■                                                                |  20% of 2.3 MiB
+2026-12-10T03:07:58.9082902Z |■■■■■■■■■■■■■■■■■■■■■■■■                                                        |  30% of 2.3 MiB
+2026-12-10T03:07:58.9101269Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                                |  40% of 2.3 MiB
+2026-12-10T03:07:58.9112949Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                        |  50% of 2.3 MiB
+2026-12-10T03:07:58.9125522Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                |  60% of 2.3 MiB
+2026-12-10T03:07:58.9146093Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                        |  70% of 2.3 MiB
+2026-12-10T03:07:58.9154352Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                |  80% of 2.3 MiB
+2026-12-10T03:07:58.9164375Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■        |  90% of 2.3 MiB
+2026-12-10T03:07:58.9183653Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■| 100% of 2.3 MiB
+2026-12-10T03:07:58.9708960Z FFmpeg (playwright ffmpeg v1011) downloaded to /home/runner/.cache/ms-playwright/ffmpeg-1011
+2026-12-10T03:07:58.9711094Z Downloading Chrome Headless Shell 153.0.8010.12 (playwright chromium-headless-shell v1243) from https://cdn.playwright.dev/builds/cft/153.0.8010.12/linux64/chrome-headless-shell-linux64.zip
+2026-12-10T03:07:59.3125616Z |                                                                                |   0% of 114.3 MiB
+2026-12-10T03:07:59.4564653Z |■■■■■■■■                                                                        |  10% of 114.3 MiB
+2026-12-10T03:07:59.5050843Z |■■■■■■■■■■■■■■■■                                                                |  20% of 114.3 MiB
+2026-12-10T03:07:59.5442623Z |■■■■■■■■■■■■■■■■■■■■■■■■                                                        |  30% of 114.3 MiB
+2026-12-10T03:07:59.5842283Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                                |  40% of 114.3 MiB
+2026-12-10T03:07:59.6170630Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                        |  50% of 114.3 MiB
+2026-12-10T03:07:59.6450955Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                |  60% of 114.3 MiB
+2026-12-10T03:07:59.6712300Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                        |  70% of 114.3 MiB
+2026-12-10T03:07:59.7101771Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                |  80% of 114.3 MiB
+2026-12-10T03:07:59.7436208Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■        |  90% of 114.3 MiB
+2026-12-10T03:07:59.7695060Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■| 100% of 114.3 MiB
+2026-12-10T03:08:01.0923379Z Chrome Headless Shell 153.0.8010.12 (playwright chromium-headless-shell v1243) downloaded to /home/runner/.cache/ms-playwright/chromium_headless_shell-1243
+2026-12-10T03:08:01.1176035Z ##[group]Run npx playwright test tests/e2e/audio-settings-audit.spec.ts tests/e2e/settings-control-audit.spec.ts tests/e2e/slicing.spec.ts tests/e2e/keyboard-platform.spec.ts tests/e2e/studio-design-contract.spec.ts tests/e2e/table-control-audit.spec.ts tests/e2e/multisample-table-audit.spec.ts tests/e2e/focus-control-audit.spec.ts tests/e2e/library-control-audit.spec.ts tests/e2e/instrument-utility-audit.spec.ts tests/e2e/shell-utility-audit.spec.ts tests/e2e/library-order-audit.spec.ts tests/e2e/drum-row-actions-audit.spec.ts tests/e2e/focus-entry-audit.spec.ts tests/e2e/envelope-control-audit.spec.ts tests/e2e/marker-actions-audit.spec.ts tests/e2e/guide-control-audit.spec.ts tests/e2e/demo-control-audit.spec.ts tests/e2e/file-entry-audit.spec.ts tests/e2e/directory-upload-helper.spec.ts tests/e2e/modal-cancellation-audit.spec.ts tests/e2e/mobile-row-drop-audit.spec.ts --project="Mobile Chrome" --reporter=github,list --global-timeout=900000 --max-failures=15
+2026-12-10T03:08:01.1181622Z [36;1mnpx playwright test tests/e2e/audio-settings-audit.spec.ts tests/e2e/settings-control-audit.spec.ts tests/e2e/slicing.spec.ts tests/e2e/keyboard-platform.spec.ts tests/e2e/studio-design-contract.spec.ts tests/e2e/table-control-audit.spec.ts tests/e2e/multisample-table-audit.spec.ts tests/e2e/focus-control-audit.spec.ts tests/e2e/library-control-audit.spec.ts tests/e2e/instrument-utility-audit.spec.ts tests/e2e/shell-utility-audit.spec.ts tests/e2e/library-order-audit.spec.ts tests/e2e/drum-row-actions-audit.spec.ts tests/e2e/focus-entry-audit.spec.ts tests/e2e/envelope-control-audit.spec.ts tests/e2e/marker-actions-audit.spec.ts tests/e2e/guide-control-audit.spec.ts tests/e2e/demo-control-audit.spec.ts tests/e2e/file-entry-audit.spec.ts tests/e2e/directory-upload-helper.spec.ts tests/e2e/modal-cancellation-audit.spec.ts tests/e2e/mobile-row-drop-audit.spec.ts --project="Mobile Chrome" --reporter=github,list --global-timeout=900000 --max-failures=15[0m
+2026-12-10T03:08:01.1213591Z shell: /usr/bin/bash -e {0}
+2026-12-10T03:08:01.1213808Z env:
+2026-12-10T03:08:01.1213992Z   PLAYWRIGHT_PRODUCTION: 1
+2026-12-10T03:08:01.1214195Z ##[endgroup]
+2026-12-10T03:08:02.6695311Z 
+2026-12-10T03:08:02.6695917Z Running 99 tests using 1 worker
+2026-12-10T03:08:02.6696211Z 
+2026-12-10T03:08:05.6214116Z   ✓   1 [Mobile Chrome] › tests/e2e/audio-settings-audit.spec.ts:4:3 › drum audio output controls and normalization retain Undo behavior (2.3s)
+2026-12-10T03:08:07.9068402Z   ✓   2 [Mobile Chrome] › tests/e2e/audio-settings-audit.spec.ts:4:3 › multisample audio output controls and normalization retain Undo behavior (2.3s)
+2026-12-10T03:08:09.5189552Z   ✓   3 [Mobile Chrome] › tests/e2e/demo-control-audit.spec.ts:4:1 › demo add replace cancel and Undo preserve the existing instrument (1.6s)
+2026-12-10T03:08:10.7391065Z   ✓   4 [Mobile Chrome] › tests/e2e/demo-control-audit.spec.ts:46:1 › first preset guide exports through preflight and remembers dismissal (1.2s)
+2026-12-10T03:08:10.8535001Z Playwright directory wait timed out; exact native input/change events verified.
+2026-12-10T03:08:10.8661715Z   ✓   5 [Mobile Chrome] › tests/e2e/directory-upload-helper.spec.ts:13:3 › directory wait recovery verifies completed selection (113ms)
+2026-12-10T03:08:11.0029428Z   ✓   6 [Mobile Chrome] › tests/e2e/directory-upload-helper.spec.ts:13:3 › directory wait recovery verifies wrong files (129ms)
+2026-12-10T03:08:11.1202086Z   ✓   7 [Mobile Chrome] › tests/e2e/directory-upload-helper.spec.ts:13:3 › directory wait recovery verifies missing events (110ms)
+2026-12-10T03:08:11.2337787Z   ✓   8 [Mobile Chrome] › tests/e2e/directory-upload-helper.spec.ts:13:3 › directory wait recovery verifies transport error (105ms)
+2026-12-10T03:08:13.3805292Z   ✓   9 [Mobile Chrome] › tests/e2e/drum-row-actions-audit.spec.ts:4:3 › drum 1440px row Play Record Slice and settings preview retain the instrument (2.1s)
+2026-12-10T03:08:19.9811429Z   ✓  10 [Mobile Chrome] › tests/e2e/drum-row-actions-audit.spec.ts:4:3 › drum 390px row Play Record Slice and settings preview retain the instrument (6.6s)
+2026-12-10T03:08:21.7167625Z   ✓  11 [Mobile Chrome] › tests/e2e/envelope-control-audit.spec.ts:3:1 › envelope knobs keyboard edit Undo and preset randomization remain coherent (1.7s)
+2026-12-10T03:08:23.0218721Z   ✓  12 [Mobile Chrome] › tests/e2e/envelope-control-audit.spec.ts:35:1 › multisample disclosures and loop controls support keyboard edits and Undo (1.3s)
+2026-12-10T03:08:23.2783159Z   ✓  13 [Mobile Chrome] › tests/e2e/file-entry-audit.spec.ts:13:1 › native sample rate prerequisite creates 48000 Hz playback and 44100 Hz offline contexts (223ms)
+2026-12-10T03:08:24.2884536Z   ✓  14 [Mobile Chrome] › tests/e2e/file-entry-audit.spec.ts:50:3 › drum Add a folder reviews files and Cancel keeps the empty instrument (1.0s)
+2026-12-10T03:08:25.2496026Z   ✓  15 [Mobile Chrome] › tests/e2e/file-entry-audit.spec.ts:50:3 › multisample Add a folder reviews files and Cancel keeps the empty instrument (952ms)
+2026-12-10T03:08:26.3095134Z   ✓  16 [Mobile Chrome] › tests/e2e/file-entry-audit.spec.ts:83:1 › multisample patch settings chooser imports atomically and supports Undo (1.1s)
+2026-12-10T03:08:28.0184278Z   ✓  17 [Mobile Chrome] › tests/e2e/file-entry-audit.spec.ts:112:1 › drum import rejects malformed OP-1 files, auditions unassigned audio, and opens setup help (1.7s)
+2026-12-10T03:08:29.1147283Z   ✓  18 [Mobile Chrome] › tests/e2e/file-entry-audit.spec.ts:152:1 › mobile empty drum table browse loads the chosen pad (1.1s)
+2026-12-10T03:08:30.4567498Z   ✓  19 [Mobile Chrome] › tests/e2e/file-entry-audit.spec.ts:169:1 › multisample import inclusion and root edits commit together and Undo (1.3s)
+2026-12-10T03:08:32.0341415Z   ✓  20 [Mobile Chrome] › tests/e2e/file-entry-audit.spec.ts:198:1 › export preflight edits name and includes unassigned sound only when requested (1.6s)
+2026-12-10T03:08:33.6387050Z   ✓  21 [Mobile Chrome] › tests/e2e/file-entry-audit.spec.ts:250:1 › multisample zone selection and note naming do not change roots (1.6s)
+2026-12-10T03:08:35.4503214Z   ✓  22 [Mobile Chrome] › tests/e2e/file-entry-audit.spec.ts:273:3 › multisample empty table 1440px browse and waveform draft cancellation (1.8s)
+2026-12-10T03:08:37.7095033Z   ✓  23 [Mobile Chrome] › tests/e2e/file-entry-audit.spec.ts:273:3 › multisample empty table 390px browse and waveform draft cancellation (2.3s)
+2026-12-10T03:08:39.3914727Z   ✓  24 [Mobile Chrome] › tests/e2e/file-entry-audit.spec.ts:305:1 › organize row drops choose the intended empty pads (1.7s)
+2026-12-10T03:08:40.4306304Z   ✓  25 [Mobile Chrome] › tests/e2e/file-entry-audit.spec.ts:339:1 › wide drum MIDI audition channel persists with an isolated MIDI stub (1.0s)
+2026-12-10T03:08:43.1862148Z   ✓  26 [Mobile Chrome] › tests/e2e/file-entry-audit.spec.ts:364:3 › an empty multisample key selects the root for the nearby Add sounds chooser (2.7s)
+2026-12-10T03:08:45.8932759Z   ✓  27 [Mobile Chrome] › tests/e2e/file-entry-audit.spec.ts:364:3 › an empty multisample key 73 selects the root for the nearby Add sounds chooser (2.7s)
+2026-12-10T03:08:47.7664582Z   ✓  28 [Mobile Chrome] › tests/e2e/file-entry-audit.spec.ts:389:1 › sample settings waveform drag is saved once and Undo restores markers (1.9s)
+2026-12-10T03:08:49.0905192Z   ✓  29 [Mobile Chrome] › tests/e2e/file-entry-audit.spec.ts:418:1 › filename note suggestion is accepted without replacing it with the helper default (1.3s)
+2026-12-10T03:08:50.5745231Z   ✓  30 [Mobile Chrome] › tests/e2e/file-entry-audit.spec.ts:436:3 › N5c native import preserves rate, duration, pitch and persistence with a 48 kHz device (1.5s)
+2026-12-10T03:08:52.9063416Z   ✓  31 [Mobile Chrome] › tests/e2e/file-entry-audit.spec.ts:436:3 › N5c fallback import preserves rate, duration, pitch and persistence with a 48 kHz device (2.3s)
+2026-12-10T03:08:56.8204938Z   ✓  32 [Mobile Chrome] › tests/e2e/focus-control-audit.spec.ts:6:1 › focused drum controls persist modes trim and slider gestures with Undo (3.9s)
+2026-12-10T03:08:58.2253703Z   ✓  33 [Mobile Chrome] › tests/e2e/focus-control-audit.spec.ts:73:1 › focused drum moves a sound to an empty pad then Undo restores its position (1.4s)
+2026-12-10T03:08:59.6316914Z   ✓  34 [Mobile Chrome] › tests/e2e/focus-control-audit.spec.ts:98:1 › focused drum clear cancellation preserves sound and confirmation is undoable (1.4s)
+2026-12-10T03:09:01.8426453Z   ✓  35 [Mobile Chrome] › tests/e2e/focus-control-audit.spec.ts:125:1 › multisample focus changes keep Replace sample stationary at 390px (2.2s)
+2026-12-10T03:09:02.9346891Z   ✓  36 [Mobile Chrome] › tests/e2e/focus-control-audit.spec.ts:203:1 › drum detailed editor transfers focus and resets when selecting another pad (1.1s)
+2026-12-10T03:09:04.3253905Z   ✓  37 [Mobile Chrome] › tests/e2e/focus-control-audit.spec.ts:226:1 › selection from the detailed drum editor restores focus to its compact entry (1.4s)
+2026-12-10T03:09:05.8470837Z   ✓  38 [Mobile Chrome] › tests/e2e/focus-control-audit.spec.ts:255:1 › OP-XY light drum table has a visible Tab focus indicator (1.5s)
+2026-12-10T03:09:07.7435642Z   ✓  39 [Mobile Chrome] › tests/e2e/focus-entry-audit.spec.ts:23:3 › drum focus import record and clear entry points preserve reviewed audio (1.9s)
+2026-12-10T03:09:09.5980428Z   ✓  40 [Mobile Chrome] › tests/e2e/focus-entry-audit.spec.ts:23:3 › multisample focus import record and clear entry points preserve reviewed audio (1.8s)
+2026-12-10T03:09:10.5261007Z   ✓  41 [Mobile Chrome] › tests/e2e/guide-control-audit.spec.ts:4:3 › guided A software instrument reaches source-specific connection help (918ms)
+2026-12-10T03:09:11.4572212Z   ✓  42 [Mobile Chrome] › tests/e2e/guide-control-audit.spec.ts:4:3 › guided A hardware instrument reaches source-specific connection help (923ms)
+2026-12-10T03:09:11.9587340Z   ✓  43 [Mobile Chrome] › tests/e2e/guide-control-audit.spec.ts:17:1 › drum setup help and import entry reach the drum editor (494ms)
+2026-12-10T03:09:12.5264571Z   ✓  44 [Mobile Chrome] › tests/e2e/guide-control-audit.spec.ts:27:1 › transfer actions open the selected editor or library (558ms)
+2026-12-10T03:09:12.9258689Z   ✓  45 [Mobile Chrome] › tests/e2e/guide-control-audit.spec.ts:35:1 › source Back returns to Overview without opening a recorder (391ms)
+2026-12-10T03:09:16.1987336Z   ✓  46 [Mobile Chrome] › tests/e2e/instrument-utility-audit.spec.ts:23:3 › drum clear reset defaults and pin controls preserve Undo and persistence (3.3s)
+2026-12-10T03:09:19.7958213Z   ✓  47 [Mobile Chrome] › tests/e2e/instrument-utility-audit.spec.ts:23:3 › multisample clear reset defaults and pin controls preserve Undo and persistence (3.6s)
+2026-12-10T03:09:20.8102827Z   ✓  48 [Mobile Chrome] › tests/e2e/instrument-utility-audit.spec.ts:98:1 › drum organize control reveals both row drop zones and returns to playing (1.0s)
+2026-12-10T03:09:20.9262194Z   ✓  49 [Mobile Chrome] › tests/e2e/keyboard-platform.spec.ts:4:1 › native full-control keyboard navigation reaches buttons after heading focus (107ms)
+2026-12-10T03:09:23.6019789Z   ✓  50 [Mobile Chrome] › tests/e2e/library-control-audit.spec.ts:7:3 › library 1440px cancel details collections download and confirmed deletion (2.7s)
+2026-12-10T03:09:31.3545380Z   ✓  51 [Mobile Chrome] › tests/e2e/library-control-audit.spec.ts:7:3 › library 390px cancel details collections download and confirmed deletion (7.7s)
+2026-12-10T03:09:34.5724842Z   ✓  52 [Mobile Chrome] › tests/e2e/library-order-audit.spec.ts:4:3 › library 1440px favorites and collection down/remove retain saved presets (3.2s)
+2026-12-10T03:09:37.4030931Z   ✓  53 [Mobile Chrome] › tests/e2e/library-order-audit.spec.ts:4:3 › library 390px favorites and collection down/remove retain saved presets (2.8s)
+2026-12-10T03:09:39.6538676Z   ✓  54 [Mobile Chrome] › tests/e2e/marker-actions-audit.spec.ts:23:3 › drum zero-crossing action changes markers atomically and Undo restores them (2.2s)
+2026-12-10T03:09:41.2801156Z   ✓  55 [Mobile Chrome] › tests/e2e/marker-actions-audit.spec.ts:23:3 › multisample zero-crossing action changes markers atomically and Undo restores them (1.6s)
+2026-12-10T03:09:42.7752739Z   ✓  56 [Mobile Chrome] › tests/e2e/mobile-row-drop-audit.spec.ts:21:1 › dropping onto an occupied mobile multisample row requires review and Cancel preserves it (1.5s)
+2026-12-10T03:09:45.2051951Z   ✓  57 [Mobile Chrome] › tests/e2e/modal-cancellation-audit.spec.ts:4:1 › Escape discards demo and library dialog drafts without changing saved content (2.4s)
+2026-12-10T03:09:47.2370764Z   ✓  58 [Mobile Chrome] › tests/e2e/modal-cancellation-audit.spec.ts:52:1 › recording connection checklist and official track links are reachable without hardware (2.0s)
+2026-12-10T03:09:50.2015181Z   ✓  59 [Mobile Chrome] › tests/e2e/modal-cancellation-audit.spec.ts:88:1 › instrument and library help tooltips reveal explanations and dismiss on pointer exit (3.0s)
+2026-12-10T03:09:52.7858493Z   ✓  60 [Mobile Chrome] › tests/e2e/multisample-table-audit.spec.ts:29:3 › multisample table 1440px root editing replace clear and Undo (2.6s)
+2026-12-10T03:09:55.6162604Z   ✓  61 [Mobile Chrome] › tests/e2e/multisample-table-audit.spec.ts:29:3 › multisample table 390px root editing replace clear and Undo (2.8s)
+2026-12-10T03:09:56.9744894Z   ✓  62 [Mobile Chrome] › tests/e2e/multisample-table-audit.spec.ts:85:3 › multisample table 1440px supports keyboard audition (1.3s)
+2026-12-10T03:09:58.3468385Z   ✓  63 [Mobile Chrome] › tests/e2e/multisample-table-audit.spec.ts:85:3 › multisample table 390px supports keyboard audition (1.4s)
+2026-12-10T03:09:59.7391396Z   ✓  64 [Mobile Chrome] › tests/e2e/multisample-table-audit.spec.ts:85:3 › multisample table 1440px supports keyboard audition while the audio clock advances (1.4s)
+2026-12-10T03:10:01.3801226Z   ✓  65 [Mobile Chrome] › tests/e2e/multisample-table-audit.spec.ts:162:1 › root edit collision offers replace nearest and cancel without changing the cancelled assignment (1.6s)
+2026-12-10T03:10:02.9607707Z   ✓  66 [Mobile Chrome] › tests/e2e/multisample-table-audit.spec.ts:192:1 › legacy duplicate session loads flagged and blocks export until a zone is excluded (1.6s)
+2026-12-10T03:10:04.3065814Z   ✓  67 [Mobile Chrome] › tests/e2e/multisample-table-audit.spec.ts:338:1 › production focus file replacement route asks before replacing an occupied root (1.3s)
+2026-12-10T03:10:06.0078690Z   ✓  68 [Mobile Chrome] › tests/e2e/multisample-table-audit.spec.ts:366:1 › table edit collision cancels back to its root and re-inclusion asks before occupying a root (1.7s)
+2026-12-10T03:13:00.2359821Z   ✓  69 [Mobile Chrome] › tests/e2e/rn5a-probe.ts:7:3 › R-N5a ordered Linux probe › multisample repeated keyboard Tab Undo (2.9m)
+2026-12-10T03:13:01.5740618Z   ✓  70 [Mobile Chrome] › tests/e2e/settings-control-audit.spec.ts:8:3 › drum: every persisted preset select option is editable and undoable (1.3s)
+2026-12-10T03:13:03.0830578Z   ✓  71 [Mobile Chrome] › tests/e2e/settings-control-audit.spec.ts:44:3 › drum: every visible preset slider supports keyboard change and undo (1.5s)
+2026-12-10T03:13:06.9922640Z   ✓  72 [Mobile Chrome] › tests/e2e/settings-control-audit.spec.ts:8:3 › multisample: every persisted preset select option is editable and undoable (3.9s)
+2026-12-10T03:13:09.6312549Z   ✓  73 [Mobile Chrome] › tests/e2e/settings-control-audit.spec.ts:44:3 › multisample: every visible preset slider supports keyboard change and undo (2.6s)
+2026-12-10T03:13:11.4057007Z   ✓  74 [Mobile Chrome] › tests/e2e/settings-control-audit.spec.ts:73:1 › Project menu Open library synchronizes the route and survives reload (1.8s)
+2026-12-10T03:13:12.2979349Z   ✓  75 [Mobile Chrome] › tests/e2e/settings-control-audit.spec.ts:82:1 › repeated Back while recording does not grow browser history (884ms)
+2026-12-10T03:13:12.8439351Z   ✓  76 [Mobile Chrome] › tests/e2e/shell-utility-audit.spec.ts:4:1 › theme picker persists explicit choices and follows system changes (532ms)
+2026-12-10T03:13:15.3471999Z   ✓  77 [Mobile Chrome] › tests/e2e/shell-utility-audit.spec.ts:21:1 › start new discards the offered session while retaining library presets (2.5s)
+2026-12-10T03:13:19.8659848Z   ✓  78 [Mobile Chrome] › tests/e2e/slicing.spec.ts:145:1 › direct slice replacement and existing-pad unassignment preserve originals, cancel, and atomic Undo/Redo (4.5s)
+2026-12-10T03:13:25.4908141Z   ✓  79 [Mobile Chrome] › tests/e2e/slicing.spec.ts:288:1 › slice source, live clock mark, apply, export, undo, and portable provenance round trip (5.6s)
+2026-12-10T03:13:26.7272172Z   ✓  80 [Mobile Chrome] › tests/e2e/slicing.spec.ts:569:1 › edited slicing session survives browser Back until explicitly discarded (1.2s)
+2026-12-10T03:13:28.5925416Z   ✓  81 [Mobile Chrome] › tests/e2e/slicing.spec.ts:604:3 › slicer groups, disclosure keyboard access and fixed footer at 1280x720 (1.9s)
+2026-12-10T03:13:30.0558036Z   ✓  82 [Mobile Chrome] › tests/e2e/slicing.spec.ts:604:3 › slicer groups, disclosure keyboard access and fixed footer at 390x640 (1.5s)
+2026-12-10T03:13:30.0830290Z   -  83 [Mobile Chrome] › tests/e2e/studio-design-contract.spec.ts:79:3 › unified launch surface › desktop: one horizontal header, one launch row, then secondary shortcuts
+2026-12-10T03:13:30.0998848Z   -  84 [Mobile Chrome] › tests/e2e/studio-design-contract.spec.ts:171:3 › unified launch surface › keyboard order follows the launch hierarchy and every target is operable
+2026-12-10T03:13:30.1136443Z   -  85 [Mobile Chrome] › tests/e2e/studio-design-contract.spec.ts:209:3 › unified launch surface › task calls to action open their tools directly; setup guidance stays optional
+2026-12-10T03:13:30.1266293Z   -  86 [Mobile Chrome] › tests/e2e/studio-design-contract.spec.ts:272:3 › unified launch surface › semantic colour: neutral actions, cyan loaded, orange selected, red destructive
+2026-12-10T03:13:30.1391614Z   -  87 [Mobile Chrome] › tests/e2e/studio-design-contract.spec.ts:337:3 › unified launch surface › build identity is exposed and matches the server that delivered it
+2026-12-10T03:13:30.4575096Z   ✓  88 [Mobile Chrome] › tests/e2e/studio-design-contract.spec.ts:361:3 › narrow launch and drum workbench › medium launch uses two equal rows with aligned actions (310ms)
+2026-12-10T03:13:30.8881853Z   ✓  89 [Mobile Chrome] › tests/e2e/studio-design-contract.spec.ts:378:3 › narrow launch and drum workbench › narrow launch stacks modules without overflow and keeps 44px targets (421ms)
+2026-12-10T03:13:30.9350472Z   -  90 [Mobile Chrome] › tests/e2e/studio-design-contract.spec.ts:401:5 › narrow launch and drum workbench › desktop drum workbench at 1440px: compact header zone, keyboard above editor, bounded keys, quiet EMPTY labels
+2026-12-10T03:13:30.9831118Z   -  91 [Mobile Chrome] › tests/e2e/studio-design-contract.spec.ts:401:5 › narrow launch and drum workbench › desktop drum workbench at 1024px: compact header zone, keyboard above editor, bounded keys, quiet EMPTY labels
+2026-12-10T03:13:31.5202938Z   ✓  92 [Mobile Chrome] › tests/e2e/studio-design-contract.spec.ts:491:5 › narrow launch and drum workbench › drum workbench collapses to one column without overflow at 900px (528ms)
+2026-12-10T03:13:31.9838939Z   ✓  93 [Mobile Chrome] › tests/e2e/studio-design-contract.spec.ts:491:5 › narrow launch and drum workbench › drum workbench collapses to one column without overflow at 390px (453ms)
+2026-12-10T03:13:32.3815845Z   ✓  94 [Mobile Chrome] › tests/e2e/studio-design-contract.spec.ts:511:1 › legacy Devices URLs normalize to Overview and Back returns to Transfer (387ms)
+2026-12-10T03:13:34.7592918Z   ✓  95 [Mobile Chrome] › tests/e2e/table-control-audit.spec.ts:5:3 › drum table 1440px settings Save Cancel and Undo preserve edits (2.4s)
+2026-12-10T03:13:36.3817412Z   ✓  96 [Mobile Chrome] › tests/e2e/table-control-audit.spec.ts:52:3 › drum table 1440px clear and undo restore a loaded pad (1.6s)
+2026-12-10T03:13:38.3628712Z   ✓  97 [Mobile Chrome] › tests/e2e/table-control-audit.spec.ts:5:3 › drum table 390px settings Save Cancel and Undo preserve edits (2.0s)
+2026-12-10T03:13:39.7243380Z   ✓  98 [Mobile Chrome] › tests/e2e/table-control-audit.spec.ts:52:3 › drum table 390px clear and undo restore a loaded pad (1.4s)
+2026-12-10T03:13:41.2958778Z   ✓  99 [Mobile Chrome] › tests/e2e/table-control-audit.spec.ts:71:1 › bulk editing all ten demo sounds is one undoable operation (1.6s)
+2026-12-10T03:13:41.8756405Z ##[notice]  7 skipped
+  92 passed (5.7m)
+2026-12-10T03:13:41.8762528Z 
+2026-12-10T03:13:41.8762684Z   7 skipped
+2026-12-10T03:13:41.8762903Z   92 passed (5.7m)
+2026-12-10T03:13:41.9086939Z ##[group]Run actions/upload-artifact@v4
+2026-12-10T03:13:41.9087192Z with:
+2026-12-10T03:13:41.9087402Z   name: browser-regression-failures-Mobile Chrome
+2026-12-10T03:13:41.9087651Z   path: test-results
+2026-12-10T03:13:41.9087844Z   retention-days: 14
+2026-12-10T03:13:41.9088029Z   if-no-files-found: warn
+2026-12-10T03:13:41.9088218Z   compression-level: 6
+2026-12-10T03:13:41.9088399Z   overwrite: false
+2026-12-10T03:13:41.9088579Z   include-hidden-files: false
+2026-12-10T03:13:41.9088782Z ##[endgroup]
+2026-12-10T03:13:42.0445627Z (node:5667) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-10T03:13:42.0446323Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-10T03:13:42.0525545Z With the provided path, there will be 2 files uploaded
+2026-12-10T03:13:42.0530017Z Artifact name is valid!
+2026-12-10T03:13:42.0530409Z Root directory input is valid!
+2026-12-10T03:13:42.4392654Z Beginning upload of artifact content to blob storage
+2026-12-10T03:13:42.4924084Z (node:5667) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-10T03:13:43.0647440Z Uploaded bytes 392341
+2026-12-10T03:13:43.1514853Z Finished uploading artifact content to blob storage!
+2026-12-10T03:13:43.1515564Z SHA256 digest of uploaded artifact zip is 2d56748c91f04a79719f7a9ae4cea5722722f5bf4a5225ee0f72bae4c9121bc0
+2026-12-10T03:13:43.1517315Z Finalizing artifact upload
+2026-12-10T03:13:44.1592761Z Artifact browser-regression-failures-Mobile Chrome.zip successfully finalized. Artifact ID 16361841540
+2026-12-10T03:13:44.1594061Z Artifact browser-regression-failures-Mobile Chrome has been successfully uploaded! Final size is 392341 bytes. Artifact ID is 16361841540
+2026-12-10T03:13:44.1598960Z Artifact download URL: https://github.com/sscommander79/op-patchstudio/actions/runs/48461754819/artifacts/16361841540
+2026-12-10T03:13:44.1790659Z Post job cleanup.
+2026-12-10T03:13:44.2784258Z (node:5680) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-10T03:13:44.2787295Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-10T03:13:44.2977156Z [command]/usr/bin/tar --posix -cf cache.tzst --exclude cache.tzst -P -C /home/runner/work/op-patchstudio/op-patchstudio --files-from manifest.txt --use-compress-program zstdmt
+2026-12-10T03:13:44.8725141Z Failed to save: Unable to reserve cache with key node-cache-Linux-x64-npm-b04399f46a42fb7085735f9e49de6b82f5a4bebf2bcc368d1d69464aae187c21, another job may be creating this cache.
+2026-12-10T03:13:44.8985405Z Post job cleanup.
+2026-12-10T03:13:44.9758817Z [command]/usr/bin/git version
+2026-12-10T03:13:44.9789125Z git version 2.56.1
+2026-12-10T03:13:44.9823373Z Temporarily overriding HOME='/home/runner/work/_temp/21a9e306-0cf5-48d9-84e9-b963c5b8791d' before making global git config changes
+2026-12-10T03:13:44.9824183Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-10T03:13:44.9828716Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/op-patchstudio/op-patchstudio
+2026-12-10T03:13:44.9869359Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-10T03:13:44.9905556Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-10T03:13:45.0251500Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-10T03:13:45.0300515Z http.https://github.com/.extraheader
+2026-12-10T03:13:45.0306337Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-10T03:13:45.0408817Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-10T03:13:45.0657097Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-10T03:13:45.0690469Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-10T03:13:45.1066175Z Cleaning up orphan processes
+2026-12-10T03:13:45.1374778Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-node@v4, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

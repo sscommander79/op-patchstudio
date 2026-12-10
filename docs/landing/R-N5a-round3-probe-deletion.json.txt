@@ -1,0 +1,45 @@
+[
+  {
+    "command": [
+      "git",
+      "ls-remote",
+      "--heads",
+      "origin",
+      "harness/rn5a-probe"
+    ],
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "git",
+      "branch",
+      "--list",
+      "harness/rn5a-probe"
+    ],
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "git",
+      "branch",
+      "--show-current"
+    ],
+    "exit": 0,
+    "stdout": "harness/studio-landing\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "git",
+      "rev-parse",
+      "HEAD"
+    ],
+    "exit": 0,
+    "stdout": "e41f1b328d5ae31e1c6ad25e1abf816cb22e1083\n",
+    "stderr": ""
+  }
+]

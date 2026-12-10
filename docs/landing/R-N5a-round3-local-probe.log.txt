@@ -1,0 +1,10 @@
+[WebServer] (node:89021) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 1 test using 1 worker
+
+(node:89023) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 [Mobile Chrome] › tests/e2e/rn5a-probe.ts:7:3 › R-N5a ordered Linux probe › multisample repeated keyboard Tab Undo (1.3m)
+
+  1 passed (1.3m)

@@ -281,3 +281,151 @@ draft; first verify that draft's lint/typecheck, then collect native Linux
 click/dispatch/history evidence within the remaining probe-push allowance.
 Cold review and vault navigation updates remain with the integration owner,
 consistent with this worker's narrow implementation scope.
+
+
+## Round 3
+
+**STOP: the two-push probe allowance is exhausted; mechanism unproven.**
+One native Linux probe passed. The adjusted second probe failed during
+Playwright collection, before executing any slider sequence. This is a
+diagnostic configuration error, not a reproduction of the app failure.
+No production repair or deterministic red-test/fix pair is claimed.
+
+### Authority, source and preserved round-two work
+
+The integration owner explicitly authorized continuation, including fixing
+ordinary temporary diagnostic lint/type errors. Started at
+`c9b627cd187d09f15ceecd6b08f5376041e75a9f` in the assigned landing worktree.
+Read `CLAUDE.md` and this entire report before proceeding. The initial landing
+`npm run pre-commit` passed (155 files / 1,591 tests, typecheck, lint, build and
+PWA verification). Committed the round-two report and text evidence, plus that
+fresh verification log, as
+`e41f1b328d5ae31e1c6ad25e1abf816cb22e1083`
+(`docs: record R-N5a round-two diagnostic stop and evidence`) and pushed only
+to `sscommander79/op-patchstudio`.
+
+Created `harness/rn5a-probe` from that commit and applied the retained patch
+and probe source. Contrary to the earlier draft's lint failures, the retained
+final draft passed both `npm run lint` and `npm run typecheck` without further
+source corrections. All probe code remained on the temporary branch.
+
+### Probe runs and evidence limits
+
+| Attempt | Revision / run / Mobile Chrome job | Actual outcome |
+| --- | --- | --- |
+| Local macOS production probe | First diagnostic draft, `PLAYWRIGHT_PRODUCTION=1 npx playwright test tests/e2e/settings-control-audit.spec.ts --project="Mobile Chrome" -g "R-N5a ordered Linux probe" --workers=1` | PASS: 1 test, 1.3 minutes; attached counter proves **1,000** completed edit/Tab/Undo sequences (100 sweeps of 10 sliders). |
+| Probe push 1 of 2 | `f0d6c3df225317c88049e65c5c62c260c30c3eaf`; [Quality run 48461754819](https://github.com/sscommander79/op-patchstudio/actions/runs/48461754819); [Mobile Chrome job 148863569716](https://github.com/sscommander79/op-patchstudio/actions/runs/48461754819/job/148863569716) | Job **success**: 92 passed, 7 skipped, 5.7 minutes. Probe passed in 2.9 minutes, completing its 100-sweep loop. The native per-control counter was not retained; do not treat the local counter as a measured Linux count. |
+| Probe push 2 of 2 | `cc80a093390cb9981aabc322b61210e24ae8c7b0`; [Quality run 48462911617](https://github.com/sscommander79/op-patchstudio/actions/runs/48462911617); [Mobile Chrome job 148867523222](https://github.com/sscommander79/op-patchstudio/actions/runs/48462911617/job/148867523222) | Job **failure before test execution**: Playwright rejected `test.use({ trace: 'on' })` inside the imported describe group. **0** of the intended 200 sweeps ran. No app failure ordering was captured. |
+
+These are Mobile Chrome job outcomes, not claims that the entire Quality
+workflow passed. The workflow also contains other browser jobs and a queued
+self-hosted visual job; their overall disposition is outside this probe verdict.
+All `gh run` commands explicitly selected `-R sscommander79/op-patchstudio`;
+all API paths explicitly selected the same fork. No upstream operation occurred.
+
+Native push-1 log excerpt:
+
+```text
+2026-12-10T03:13:00.2359821Z  ✓ 69 [Mobile Chrome] ... R-N5a ordered Linux probe ... (2.9m)
+2026-12-10T03:13:41.8762684Z  7 skipped
+2026-12-10T03:13:41.8762903Z  92 passed (5.7m)
+```
+
+Downloaded and inspected push 1's
+[Mobile Chrome artifact 16361841540](https://github.com/sscommander79/op-patchstudio/actions/runs/48461754819/artifacts/16361841540).
+It contains only two slicing screenshots, now preserved in
+`docs/landing/R-N5a-round3-push1-artifact/`; its inventory is
+`R-N5a-round3-push1-artifact-files.txt`. The prepared probe used a body-only
+`info.attach`; the local HTML reporter retained that body, but CI's
+`--reporter=github,list` did not save a passing JSON attachment into
+`test-results` for the existing artifact upload. Thus **there is no retained
+native ordered event log from push 1**. Its passing loop is not causal evidence.
+
+Extracted the local attachment from the HTML report and preserved it as
+`R-N5a-round3-local-ordered-log.json.txt`: `completed: 1000`, 278 events for
+sweep 99, monotonically ordered through sequence 27986. Its final Undo is:
+
+```text
+seq 27984  DOM:click  BUTTON "Undo", trusted: true
+seq 27985  dispatch   { type: "UNDO" }
+seq 27986  commit     velocitySensitivity: 20, volume: 69, past: 0, future: 1
+```
+
+This is a successful **local** ordering, not a decisive failing Linux excerpt.
+
+The sole adjusted variant doubled the sweep count to 200, wrote the JSON to
+`info.outputPath` and attached that file, and attempted always-on tracing.
+It passed the full pre-commit pipeline before push. I placed the trace setting
+inside the imported describe block and did not validate Playwright collection
+for that adjusted variant before pushing. Playwright then rejected it:
+
+```text
+2026-12-10T03:16:05.6234501Z ##[error]Cannot use({ trace }) in a describe group, because it forces a new worker.
+Make it top-level in the test file or put in the configuration file.
+   at rn5a-probe.ts:8
+2026-12-10T03:16:05.6590972Z ##[error]Process completed with exit code 1.
+```
+
+The pre-commit pipeline does not collect Playwright tests, so its passing result
+did not cover this configuration. This avoidable probe error consumed the final
+push. There was no third push, rerun, timeout adjustment or assertion change.
+Push 2 published no Mobile Chrome artifact; the attempted download returned
+`no valid artifacts found to download`, retained in
+`R-N5a-round3-push2-download.log.txt`.
+
+### Mechanism, fix and verification
+
+**Mechanism: unproven.** No failing native event/dispatch/history log exists
+from these attempts. The full-mirror-write hypothesis remains supported only
+as a source possibility: the passive mirror synchronization at
+`src/components/multisample/MultisamplePresetSettings.tsx:141`, updater-side
+dispatch at `:182–185`, and full settings batch at `:189–209`. The gesture hook
+at `src/hooks/useProjectEditGesture.ts:9`, Undo handler at
+`src/components/common/ProjectToolbar.tsx:271`, and history reduction at
+`src/utils/projectHistory.ts:143` remain alternative investigation boundaries.
+No captured sequence proves a missing native Undo, an extra history entry, or
+a settings write after Undo. Those alternatives remain unresolved.
+
+**Fix: none.** No deterministic failing test was invented and no production
+source was changed on the landing branch. The requested post-fix browser
+matrix is conditional on a proved mechanism and fix, so it was not run.
+
+| Verification | Result |
+| --- | --- |
+| Initial landing `npm run pre-commit` | PASS: 155 files / 1,591 tests; typecheck, lint, build, PWA verification passed. |
+| Probe draft `npm run lint` / `npm run typecheck` | Both PASS; retained separately. |
+| Probe push-1 `npm run pre-commit` | PASS: 155 files / 1,591 tests; build and PWA verification passed. |
+| Local production Mobile Chrome probe | PASS: 1 test / 1,000 completed sequences. |
+| Probe push-2 `npm run pre-commit` | PASS: 155 files / 1,591 tests; build and PWA verification passed; Playwright collection was not covered. |
+| Final landing `npm run pre-commit` after cleanup | PASS: 155 files / 1,591 tests; typecheck, lint, build and PWA verification passed; log `R-N5a-round3-final-landing-pre-commit.log.txt`. |
+| Landing full settings audit Mobile Chrome repeat 30; Chromium/Firefox repeat 10 | NOT RUN: no proved mechanism or app fix. |
+| Five requested settings-related specs on Chromium/Firefox/WebKit | NOT RUN: same condition. |
+| Deterministic red-test / production fix commits | None: no failing ordering to reproduce deterministically. |
+
+Logs, job/API metadata, both probe variants and the final diagnostic patch are
+retained under `docs/landing/R-N5a-round3-*`. The first variant is also fully
+represented by the round-two retained sources and temporary commit `f0d6c3d`;
+the second by `R-N5a-round3-probe2.ts.txt` and
+`R-N5a-round3-probe2.patch.txt`. The ordered JSON, native job logs and artifact
+metadata remain text evidence in the landing branch.
+
+### Probe deletion, scope and handoff
+
+Probing ended at **2/2 pushes**. Ran the required
+`git push origin --delete harness/rn5a-probe`, returned to
+`harness/studio-landing`, and deleted the local probe branch (last head
+`cc80a09`). Verified both `git ls-remote --heads origin harness/rn5a-probe`
+and `git branch --list harness/rn5a-probe` returned no refs, exit 0;
+receipt: `R-N5a-round3-probe-deletion.json.txt`.
+No probe commit was merged or cherry-picked to the landing branch.
+
+No existing assertion, retry policy, timeout, `.github` file, STATUS, GRAPH or
+visual baseline changed. The existing untracked
+`output/playwright/opxy-light-20260930/` remains untouched. No subagents or
+other model CLIs were run. Cold review and vault updates remain with the
+integration owner under this implementation handoff.
+
+R-N5a remains unresolved. Further probing requires a new owner-authorized
+allowance. A follow-up should validate Playwright collection before pushing
+and retain a file-backed ordered log; the first native pass does not justify
+a speculative app repair.

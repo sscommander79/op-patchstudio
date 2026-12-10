@@ -1,0 +1,124 @@
+{
+  "id": 148863569716,
+  "run_id": 48461754819,
+  "workflow_name": "Quality",
+  "head_branch": "harness/rn5a-probe",
+  "run_url": "https://api.github.com/repos/sscommander79/op-patchstudio/actions/runs/48461754819",
+  "run_attempt": 1,
+  "node_id": "CR_kwDOUOwWVM8AAAAiqPXPNA",
+  "head_sha": "f0d6c3df225317c88049e65c5c62c260c30c3eaf",
+  "url": "https://api.github.com/repos/sscommander79/op-patchstudio/actions/jobs/148863569716",
+  "html_url": "https://github.com/sscommander79/op-patchstudio/actions/runs/48461754819/job/148863569716",
+  "status": "completed",
+  "conclusion": "success",
+  "created_at": "2026-12-10T03:06:21Z",
+  "started_at": "2026-12-10T03:06:23Z",
+  "completed_at": "2026-12-10T03:13:47Z",
+  "name": "browser-regressions (Mobile Chrome, chromium)",
+  "steps": [
+    {
+      "name": "Set up job",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 1,
+      "started_at": "2026-12-10T03:06:24Z",
+      "completed_at": "2026-12-10T03:06:25Z"
+    },
+    {
+      "name": "Run actions/checkout@v4",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 2,
+      "started_at": "2026-12-10T03:06:25Z",
+      "completed_at": "2026-12-10T03:06:26Z"
+    },
+    {
+      "name": "Run actions/setup-node@v4",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 3,
+      "started_at": "2026-12-10T03:06:26Z",
+      "completed_at": "2026-12-10T03:06:27Z"
+    },
+    {
+      "name": "Run npm ci",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 4,
+      "started_at": "2026-12-10T03:06:27Z",
+      "completed_at": "2026-12-10T03:07:15Z"
+    },
+    {
+      "name": "Run npm run build",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 5,
+      "started_at": "2026-12-10T03:07:15Z",
+      "completed_at": "2026-12-10T03:07:35Z"
+    },
+    {
+      "name": "Run npx playwright install --with-deps chromium",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 6,
+      "started_at": "2026-12-10T03:07:35Z",
+      "completed_at": "2026-12-10T03:08:01Z"
+    },
+    {
+      "name": "Start virtual audio output for Firefox",
+      "status": "completed",
+      "conclusion": "skipped",
+      "number": 7,
+      "started_at": "2026-12-10T03:08:01Z",
+      "completed_at": "2026-12-10T03:08:01Z"
+    },
+    {
+      "name": "Functional regressions across desktop and mobile browser profiles",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 8,
+      "started_at": "2026-12-10T03:08:01Z",
+      "completed_at": "2026-12-10T03:13:41Z"
+    },
+    {
+      "name": "Upload failure evidence",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 9,
+      "started_at": "2026-12-10T03:13:41Z",
+      "completed_at": "2026-12-10T03:13:44Z"
+    },
+    {
+      "name": "Post Run actions/setup-node@v4",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 17,
+      "started_at": "2026-12-10T03:13:44Z",
+      "completed_at": "2026-12-10T03:13:44Z"
+    },
+    {
+      "name": "Post Run actions/checkout@v4",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 18,
+      "started_at": "2026-12-10T03:13:44Z",
+      "completed_at": "2026-12-10T03:13:45Z"
+    },
+    {
+      "name": "Complete job",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 19,
+      "started_at": "2026-12-10T03:13:45Z",
+      "completed_at": "2026-12-10T03:13:45Z"
+    }
+  ],
+  "check_run_url": "https://api.github.com/repos/sscommander79/op-patchstudio/check-runs/148863569716",
+  "labels": [
+    "ubuntu-latest"
+  ],
+  "runner_id": 1000000543,
+  "runner_name": "GitHub Actions 1000000543",
+  "runner_group_id": 0,
+  "runner_group_name": "GitHub Actions"
+}
