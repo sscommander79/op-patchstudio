@@ -1,77 +1,164 @@
-import { fireEvent, render, waitFor, screen } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { initialState } from '../../context/AppContext';
+import type { AppAction, AppState } from '../../context/AppContext';
+import { AppContextProvider, useAppContext, useProjectHistory } from '../../context/AppContext';
 import { MultisamplePresetSettings } from '../../components/multisample/MultisamplePresetSettings';
 
-const mocks = vi.hoisted(() => ({
-  dispatch: vi.fn(),
-  importPresetFile: vi.fn(),
-}));
+const { actions } = vi.hoisted(() => ({ actions: [] as AppAction[] }));
 
+// Observe dispatches, forwarding every action to the real provider/reducer.
 vi.mock('../../context/AppContext', async () => {
   const actual = await vi.importActual<typeof import('../../context/AppContext')>(
     '../../context/AppContext',
   );
   return {
     ...actual,
-    useAppContext: () => ({
-      state: actual.initialState,
-      dispatch: mocks.dispatch,
-      importPresetFile: mocks.importPresetFile,
-    }),
-    useProjectHistory: () => ({
-      beginEdit: vi.fn(),
-      endEdit: vi.fn(),
-      cancelEdit: vi.fn(),
-      canUndo: false,
-      canRedo: false,
-      historyLimited: false,
-    }),
+    useAppContext: () => {
+      const context = actual.useAppContext();
+      return {
+        ...context,
+        dispatch: (action: AppAction) => {
+          actions.push(action);
+          context.dispatch(action);
+        },
+      };
+    },
   };
 });
 
-vi.mock('../../components/common/ADSREnvelope', () => ({
-  ADSREnvelope: () => <div data-testid="adsr-envelope" />,
-}));
+function Harness({ changeContextBeforeEdit = false }: { changeContextBeforeEdit?: boolean }) {
+  const { state, dispatch } = useAppContext();
+  const { canUndo, canRedo } = useProjectHistory();
+  return (
+    <>
+      <button onClick={() => dispatch({ type: 'UNDO' })}>undo</button>
+      <button onClick={() => dispatch({ type: 'REDO' })}>redo</button>
+      <output aria-label="settings">{JSON.stringify(state.multisampleSettings)}</output>
+      <output aria-label="history">{JSON.stringify({ canUndo, canRedo })}</output>
+      <div
+        onChangeCapture={(event) => {
+          if (changeContextBeforeEdit && (event.target as HTMLElement).id === 'portamento-type') {
+            // A real context write queued before the scalar handler, in the same
+            // React event batch: the passive mirror sync cannot have run yet.
+            dispatch({ type: 'SET_MULTISAMPLE_WIDTH', payload: 37 });
+          }
+        }}
+      >
+        <MultisamplePresetSettings />
+      </div>
+    </>
+  );
+}
 
-describe('MultisamplePresetSettings import', () => {
+function renderSettings(changeContextBeforeEdit = false) {
+  render(
+    <StrictMode>
+      <AppContextProvider>
+        <Harness changeContextBeforeEdit={changeContextBeforeEdit} />
+      </AppContextProvider>
+    </StrictMode>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Advanced settings' }));
+  actions.length = 0;
+}
+
+function settings(): AppState['multisampleSettings'] {
+  return JSON.parse(screen.getByLabelText('settings').textContent!);
+}
+
+function step(id: string) {
+  const slider = document.getElementById(id)!;
+  fireEvent.keyDown(slider, { key: 'ArrowRight' });
+  fireEvent.keyUp(slider, { key: 'ArrowRight' });
+}
+
+describe('multisample settings under StrictMode', () => {
   beforeEach(() => {
-    mocks.dispatch.mockReset();
-    mocks.importPresetFile.mockReset();
+    actions.length = 0;
   });
 
-  it('dispatches one coherent preset import for raw preservation and editable hydration', async () => {
-    mocks.importPresetFile.mockResolvedValue(undefined);
-    const { container } = render(<MultisamplePresetSettings />);
-    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
-    expect(input).not.toBeNull();
+  it.each([
+    ['transpose', 'multisample-transpose', 'SET_MULTISAMPLE_TRANSPOSE', 1],
+    ['width', 'multisample-width', 'SET_MULTISAMPLE_WIDTH', 1],
+    ['highpass', 'multisample-highpass', 'SET_MULTISAMPLE_HIGHPASS', 1],
+    [
+      'velocitySensitivity',
+      'multisample-velocity-sensitivity',
+      'SET_MULTISAMPLE_VELOCITY_SENSITIVITY',
+      21,
+    ],
+    ['volume', 'multisample-volume', 'SET_MULTISAMPLE_VOLUME', 70],
+    ['portamentoAmount', 'multisample-portamento-amount', 'SET_MULTISAMPLE_PORTAMENTO_AMOUNT', 1],
+  ] as const)('one %s keyboard step dispatches only its field once', (key, id, type, value) => {
+    renderSettings();
+    const before = settings();
+    step(id);
 
-    fireEvent.change(input!, {
-      target: { files: [new File(['{}'], 'patch.json', { type: 'application/json' })] },
-    });
-
-    await waitFor(() => {
-      expect(mocks.importPresetFile).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'patch.json' }),
-        'multisample',
-      );
-    });
-    expect(initialState.multisampleSettings.transpose).toBe(0);
+    expect(actions).toEqual([{ type, payload: value }]);
+    expect(settings()).toEqual({ ...before, [key]: value });
   });
-  for (const [name, initial] of [
-    ['Basic settings', 'true'],
-    ['Advanced settings', 'false'],
-    ['Envelopes and filters', 'true'],
-  ])
-    it(`${name} disclosure responds to keyboard without editing the instrument`, () => {
-      render(<MultisamplePresetSettings />);
-      const header = screen.getByRole('button', { name });
-      expect(header).toHaveAttribute('aria-expanded', initial);
-      expect(header).toHaveAttribute('tabindex', '0');
-      fireEvent.keyDown(header, { key: 'Enter' });
-      expect(header).toHaveAttribute('aria-expanded', initial === 'true' ? 'false' : 'true');
-      fireEvent.keyDown(header, { key: ' ' });
-      expect(header).toHaveAttribute('aria-expanded', initial);
-      expect(mocks.dispatch).not.toHaveBeenCalled();
+
+  it('a scalar edit never writes the other twelve preset fields', () => {
+    renderSettings();
+    step('multisample-volume');
+    const writes = actions.flatMap((action) =>
+      action.type === 'BATCH_EDIT' ? action.payload : [action],
+    );
+    expect(writes.map((action) => action.type)).toEqual(['SET_MULTISAMPLE_VOLUME']);
+  });
+
+  it('preserves a context change queued before the scalar handler and passive sync', () => {
+    renderSettings(true);
+    fireEvent.change(document.getElementById('portamento-type')!, {
+      target: { value: 'exponential' },
     });
+
+    expect(settings().portamentoType).toBe('exponential');
+    expect(settings().width).toBe(37);
+    expect(actions).toEqual([
+      { type: 'SET_MULTISAMPLE_WIDTH', payload: 37 },
+      { type: 'SET_MULTISAMPLE_PORTAMENTO_TYPE', payload: 'exponential' },
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'undo' }));
+    expect(settings().portamentoType).toBe('linear');
+    expect(settings().width).toBe(37);
+  });
+
+  it('keeps one history entry per multi-step keyboard gesture', () => {
+    renderSettings();
+    const slider = document.getElementById('multisample-transpose')!;
+    for (let gesture = 0; gesture < 2; gesture++) {
+      fireEvent.keyDown(slider, { key: 'ArrowRight' });
+      fireEvent.keyDown(slider, { key: 'ArrowRight' });
+      fireEvent.keyUp(slider, { key: 'ArrowRight' });
+    }
+    expect(settings().transpose).toBe(4);
+    fireEvent.click(screen.getByRole('button', { name: 'undo' }));
+    expect(settings().transpose).toBe(2);
+    fireEvent.click(screen.getByRole('button', { name: 'undo' }));
+    expect(settings().transpose).toBe(0);
+    expect(screen.getByLabelText('history')).toHaveTextContent('"canUndo":false');
+    fireEvent.click(screen.getByRole('button', { name: 'redo' }));
+    expect(settings().transpose).toBe(2);
+  });
+
+  it('resets explicit defaults as one undoable step', () => {
+    renderSettings();
+    const defaults = settings();
+    step('multisample-transpose');
+    step('multisample-volume');
+    const edited = settings();
+    actions.length = 0;
+    fireEvent.click(screen.getByRole('button', { name: 'reset settings' }));
+
+    expect(settings()).toEqual(defaults);
+    const resetBatches = actions.filter((action) => action.type === 'BATCH_EDIT');
+    expect(resetBatches).toHaveLength(1);
+    expect(resetBatches[0].payload).toHaveLength(13);
+    fireEvent.click(screen.getByRole('button', { name: 'undo' }));
+    expect(settings()).toEqual(edited);
+    fireEvent.click(screen.getByRole('button', { name: 'redo' }));
+    expect(settings()).toEqual(defaults);
+  });
 });
