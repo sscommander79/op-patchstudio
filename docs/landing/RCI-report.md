@@ -1,6 +1,10 @@
 # RCI: self-hosted macOS visual runner
 
-Evidence collected on 2026-12-10 UTC. **STOP: visual acceptance is not established.**
+Evidence collected on 2026-12-10 UTC. **PASS: RCI-3 visual acceptance is established; 12/12 visual tests passed on the authorized rerun.**
+
+The following opening checkpoint and earlier evidence are retained as history;
+the RCI-3 repair and verification section below supersedes their STOP disposition.
+
 The runner is installed and online, but the first Mac job timed out during Chromium
 installation before any visual tests ran. The lead-selected verification run is still
 in progress. No tests or baselines were changed, no cache was removed, and no local
@@ -171,7 +175,7 @@ That Mac job had queued behind the first job, then was picked up automatically
 by `opps-visual-mac`. It is not a verified visual pass. The failed first run remains
 part of the evidence; it was not rerun or replaced by the implementation agent.
 
-## Handoff
+## Handoff (before RCI-3; superseded below)
 
 Runner registration, service startup, fork protection, and the AC awake assertion
 are verified. End-to-end visual acceptance remains **NOT VERIFIED**. The first Mac
@@ -185,3 +189,130 @@ diagnosis or changes. Independent security review remains with the lead; no chil
 delegation was started. The pre-existing untracked
 `output/playwright/opxy-light-20260930/` directory was preserved. No STATUS, GRAPH,
 product, test, baseline, or output files were changed by this implementation task.
+
+## Repair: isolated Playwright browser cache (RCI-3)
+
+### Root cause and bounded repair
+
+The lead's diagnosis identified a TCC-blocked filesystem read, rather than a
+missing Chromium revision. Playwright's default shared browser cache at
+`<home>/Library/Caches/ms-playwright` already contained Chromium revision `1243`
+for `playwright-core` `1.63.0`. During installation, Playwright scans its `.links/`
+entries and opens the linked project paths to determine which browser revisions
+remain in use. Two entries referenced projects under `<home>/Documents/...` and
+`<home>/Desktop/...`. The background user LaunchAgent could not answer the macOS
+TCC prompt. The lead's process sample showed the installer's main thread blocked
+in a synchronous `open()`; the process had 0% CPU, no sockets, and held the cache's
+`__dirlock`.
+
+The implementation agent confirmed the supplied branch and starting HEAD
+`8f168d8ec1b600af4ec0423f96e46aac71aa5873`, the still-running installer, the blocked
+job step, and the existing `LANG=C.UTF-8` runner environment line. It cancelled
+[run 48454835017, attempt 1](https://github.com/sscommander79/op-patchstudio/actions/runs/48454835017/attempts/1),
+whose visual job was `148840050324`. GitHub confirmed **cancelled**. A targeted
+`kill -TERM` for installer PID `74324` found that the process had already exited;
+no process was killed by that command.
+
+Only the runner-host `<home>/actions-runner-opps/.env` configuration was changed:
+`LANG=C.UTF-8` was retained and `PLAYWRIGHT_BROWSERS_PATH` was added, pointing to
+the actual absolute path of `<home>/actions-runner-opps/_playwright-browsers`.
+The cache's relative location under the runner directory is `_playwright-browsers`.
+The file contains exactly those two non-secret lines. No repository configuration
+was changed. `./svc.sh stop && ./svc.sh start` succeeded; `./svc.sh status` reported
+**Started**, PID `76028`, exit status `0`.
+
+The running installer's process environment confirmed
+`PLAYWRIGHT_BROWSERS_PATH=<home>/actions-runner-opps/_playwright-browsers`.
+No file in the shared cache or its `.links/` directory was edited, deleted, or
+moved. Its stale `__dirlock` remained present after cancellation and after
+verification; it is irrelevant to the isolated path. No Full Disk Access or
+Documents/Desktop permission was granted, and no sudo was used.
+
+### First download and queue ordering
+
+The earlier report push at `8f168d8` had already created
+[run 48457295484](https://github.com/sscommander79/op-patchstudio/actions/runs/48457295484).
+Its [visual job 148848509155](https://github.com/sscommander79/op-patchstudio/actions/runs/48457295484/job/148848509155)
+was ahead of the authorized rerun in the runner queue. After the service restart,
+that job populated the new cache, passed its visual step, and concluded
+**success**. It was neither manually rerun nor cancelled by this repair.
+
+Its job log records the first download (home path redacted only):
+
+```text
+2026-12-10T02:36:06.0571780Z Downloading Chrome for Testing 153.0.8010.12 (playwright chromium v1243) from https://cdn.playwright.dev/builds/cft/153.0.8010.12/mac-arm64/chrome-mac-arm64.zip
+2026-12-10T02:36:11.5809230Z Chrome for Testing 153.0.8010.12 (playwright chromium v1243) downloaded to <home>/actions-runner-opps/_playwright-browsers/chromium-1243
+2026-12-10T02:36:12.1838750Z FFmpeg (playwright ffmpeg v1011) downloaded to <home>/actions-runner-opps/_playwright-browsers/ffmpeg-1011
+2026-12-10T02:36:12.2382220Z Downloading Chrome Headless Shell 153.0.8010.12 (playwright chromium-headless-shell v1243) from https://cdn.playwright.dev/builds/cft/153.0.8010.12/mac-arm64/chrome-headless-shell-mac-arm64.zip
+2026-12-10T02:36:23.3851170Z Chrome Headless Shell 153.0.8010.12 (playwright chromium-headless-shell v1243) downloaded to <home>/actions-runner-opps/_playwright-browsers/chromium_headless_shell-1243
+2026-12-10T02:37:04.4158570Z   12 passed (40.5s)
+```
+
+Chromium's download took **5.524 seconds** between the two log timestamps.
+The headless-shell download took **11.147 seconds**. The full install step ran
+from `02:36:05` to `02:36:23 UTC`, **18 seconds** at the job API's timestamp
+precision. The authorized rerun consequently reused this new isolated cache.
+
+### Authorized rerun and visual acceptance
+
+Exactly one manual rerun was requested:
+
+```sh
+gh run rerun 48454835017 --job 148840050324 -R sscommander79/op-patchstudio
+```
+
+It succeeded without the `--failed` fallback. The rerun retained run ID
+`48454835017`, became **attempt 2**, and created
+[macos-visual job 148850154054](https://github.com/sscommander79/op-patchstudio/actions/runs/48454835017/job/148850154054).
+It tested commit `6e883f74c94ea86b71579a8ee0f3118a1a688cbe` on
+`opps-visual-mac`. The job started at `02:38:32 UTC` and completed at
+`02:40:56 UTC` on 2026-12-10. Both the job and run concluded **success**.
+
+The job API's step conclusions are copied below:
+
+| Step                                | Conclusion |
+| ----------------------------------- | ---------- |
+| Set up job                          | success    |
+| Run actions/checkout@v4             | success    |
+| Run actions/setup-node@v4           | success    |
+| Run npm ci                          | success    |
+| Run npx playwright install chromium | success    |
+| Run npm run test:visual             | success    |
+| Upload visual diffs for review      | skipped    |
+| Post Run actions/setup-node@v4      | success    |
+| Post Run actions/checkout@v4        | success    |
+| Complete job                        | success    |
+
+The Chromium install step started and completed at `02:40:12 UTC` at the API's
+one-second precision. The test step ran from `02:40:12` to `02:40:52 UTC`.
+The following count is copied from that rerun's job log:
+
+```text
+2026-12-10T02:40:14.4802510Z Running 12 tests using 1 worker
+2026-12-10T02:40:52.4919590Z   12 passed (38.9s)
+```
+
+All three cases (launch, empty drum workbench, and Studio Seed kit workbench)
+passed in desktop light, narrow light, desktop dark, and narrow dark profiles.
+No test, baseline, workflow, or product file was changed. The runner checkout's
+tracked diff was empty after the job. Only this report is committed by the repair;
+the pre-existing untracked output directory is preserved.
+
+At the post-verification checkpoint,
+`gh api repos/sscommander79/op-patchstudio/actions/runners` returned runner ID
+`21`, name `opps-visual-mac`, **status `online`, busy `false`**, with labels
+`self-hosted`, `macOS`, `ARM64`, and `opps-visual`.
+
+### Undo
+
+With the runner idle, remove only the `PLAYWRIGHT_BROWSERS_PATH` line from
+`<home>/actions-runner-opps/.env`, retain `LANG=C.UTF-8`, and run
+`./svc.sh stop && ./svc.sh start`, then `./svc.sh status` from the runner directory.
+The isolated cache can remain on disk. Reverting the environment line restores
+the shared-cache behavior and can reintroduce the TCC stall; it does not require
+modifying either cache or granting additional permissions.
+
+The earlier STOP evidence remains above. The repair's acceptance is the successful
+attempt-2 visual job, not the normal Quality run triggered by this report push;
+that subsequent run is intentionally not awaited. Lead-owned integration and
+independent security review remain with the lead.
