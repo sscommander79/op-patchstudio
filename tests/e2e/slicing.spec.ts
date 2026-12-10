@@ -297,33 +297,79 @@ test('slice source, live clock mark, apply, export, undo, and portable provenanc
   let dialog = await openExternalSlicer(page);
   const stopButton = dialog.getByRole('button', { name: 'Stop', exact: true });
   await expect(stopButton).toBeVisible();
-  const auditionStopped = await stopButton.evaluateHandle((button) => ({
-    witness: new Promise<boolean>((resolve) => {
-      const finish = (witness: boolean) => {
+  const auditionStopped = await stopButton.evaluateHandle((button) => {
+    type Witness = {
+      connected: boolean;
+      visible: boolean;
+      ariaEnabled: boolean;
+      uncovered: boolean;
+      disabledAfterClick: boolean;
+    };
+    let cancel = () => {};
+    const witness = new Promise<Witness | false>((resolve) => {
+      let settled = false;
+      let clicked = false;
+      let clickTask: ReturnType<typeof setTimeout> | undefined;
+      const finish = (value: Witness | false) => {
+        if (settled) return;
+        settled = true;
         observer.disconnect();
         clearTimeout(timer);
-        if (witness) button.click();
-        resolve(witness);
+        clearTimeout(clickTask);
+        resolve(value);
       };
-      const observer = new MutationObserver(() => {
-        if (!button.disabled) finish(true);
-      });
+      const observeEnabled = () => {
+        if (button.disabled || clicked || settled) return;
+        clicked = true;
+        try {
+          // Match the automatic scrolling performed by the original Playwright click.
+          button.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+          const bounds = button.getBoundingClientRect();
+          const target = document.elementFromPoint(
+            bounds.x + bounds.width / 2,
+            bounds.y + bounds.height / 2,
+          );
+          const actionability = {
+            connected: button.isConnected,
+            visible: button.checkVisibility(),
+            ariaEnabled: button.getAttribute('aria-disabled') !== 'true',
+            uncovered: target === button || button.contains(target),
+          };
+          button.click();
+          clickTask = setTimeout(
+            () => finish({ ...actionability, disabledAfterClick: button.disabled }),
+            0,
+          );
+        } catch {
+          finish(false);
+        }
+      };
+      const observer = new MutationObserver(observeEnabled);
       const timer = setTimeout(() => finish(false), 5000);
+      cancel = () => finish(false);
       observer.observe(button, { attributes: true, attributeFilter: ['disabled'] });
-      if (!button.disabled) finish(true);
-    }),
-  }));
-  await dialog.getByRole('button', { name: 'Select sound 2' }).click();
-  const witness = await auditionStopped.evaluate((observation) => observation.witness);
-  await auditionStopped.dispose();
-  expect(witness).toMatchObject({
-    connected: true,
-    visible: true,
-    ariaEnabled: true,
-    uncovered: true,
-    disabledAfterClick: true,
+      observeEnabled();
+    });
+    return { witness, cancel: () => cancel() };
   });
-  await expect(stopButton).toBeDisabled();
+  try {
+    await dialog.getByRole('button', { name: 'Select sound 2' }).click();
+    const witness = await auditionStopped.evaluate((observation) => observation.witness);
+    expect(witness).toMatchObject({
+      connected: true,
+      visible: true,
+      ariaEnabled: true,
+      uncovered: true,
+      disabledAfterClick: true,
+    });
+    await expect(stopButton).toBeDisabled();
+  } finally {
+    try {
+      await auditionStopped.evaluate((observation) => observation.cancel());
+    } finally {
+      await auditionStopped.dispose();
+    }
+  }
   // Selection and playback are not draft changes, so Cancel closes without a discard prompt.
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(dialog).not.toBeVisible();
