@@ -1443,8 +1443,10 @@ the resulting **+27px** narrow-page height. This explicitly disposes of the
 Round-10 and Round-11 visual stop; their historical sections remain unchanged.
 Round 11 was committed as-is in `f9414e7`.
 
-The fixed status track now applies to editor and Transfer routes alike. It does
-not derive its width from save-state text. Names keep a 260px usable minimum,
+The fixed status track now applies to editor and Transfer routes alike. The
+intermediate 52–64rem desktop range reserves 9rem; wider editors and Transfer
+reserve 11rem. These widths depend only on the container and font size, never
+on save-state text. Names keep a 260px usable minimum,
 bounded by available width; narrow containers stack name and status, and actions
 get a separate row below the text-scaled width boundary. The file-actions modifier
 keeps Transfer's longer action group on its own row. Transfer's selected-name
@@ -1492,7 +1494,8 @@ The first complete run was **476 passed / 4 failed**, 324.98s. Only drum and
 multisample Transfer 641px/100% on Chromium and Mobile Chrome failed, all at the
 unchanged full-viewport Retry assertion. This led to the measured scroll-margin
 repair above. The repaired complete run was **480 passed / 0 failed / 0 skipped /
-0 flaky**, 315.55s. Its 480 geometry attachments have maximum absolute delta
+0 flaky**, 313.52s after the compact-row follow-up below (the pre-CI candidate passed
+480/480 in 315.55s). Its 480 geometry attachments have maximum absolute delta
 **0.0001220703125 CSS px**, below the unchanged 0.5px limit.
 
 | Production project | Passed | Failed | Skipped | Retries |
@@ -1526,7 +1529,8 @@ npm run test:visual -- --update-snapshots=none
 ```
 
 Update run: **8/8 passed**, 39.0s. Final complete updates-disabled run:
-**12/12 passed**, 39.3s. Baselines were generated on this Mac with the repository's
+**12/12 passed**, 39.4s after the compact-row follow-up (39.3s before it).
+Baselines were generated on this Mac with the repository's
 macOS Chromium configuration, matching the platform of `macos-visual`.
 All files below are under `tests/visual/studio-visual.spec.ts-snapshots/`:
 
@@ -1548,8 +1552,10 @@ The eight baseline PNGs are part of fix commit `a2693df`.
 
 Created a detached temporary scratch worktree at `cf25224`, using the identical
 installed dependency lock and dev-mode Playwright configuration. Ran each spec
-separately on Firefox and WebKit for the base and committed candidate `f9414e7`,
-with two workers and zero retries. The source and tests at that candidate are the
+separately on Firefox and WebKit for the base and committed candidate `dc0d9db`,
+with two workers and zero retries. Reused the unchanged cf25224 base evidence
+and repeated all three candidate runs after the compact-row follow-up; the base
+worktree had already been removed. The source and tests at that candidate are the
 same as the final Round-12 report commit; subsequent edits are report-only.
 Comparison uses full suite/test identities and the failing assertion, not just
 aggregate counts. No assertions or application behavior were changed for these
@@ -1572,17 +1578,67 @@ worktrees or their registrations.
 ### Remaining verification
 
 - `npm run pre-commit`: PASS, exit 0; TypeScript, ESLint, **156 files / 1,615
-  tests** (17.34s), production build and PWA verification.
+  tests** (17.17s), production build and PWA verification.
 - Final guard mutation: removing only `settings[key] === value` fails **6/6**
   selected controlled-value-echo-after-Undo tests (18 other cases filtered out),
-  expected exit 1, 2.27s. Restored the file byte-for-byte, then the complete
-  hardening file passed **24/24**, exit 0, 2.95s. This preceded the passing full
+  expected exit 1, 2.07s. Restored the file byte-for-byte, then the complete
+  hardening file passed **24/24**, exit 0, 2.75s. This preceded the passing full
   pre-commit gate. No mutated source was committed.
 
 - Full Mobile Chrome settings audit, dev mode, `--repeat-each=30 --workers=2
   --retries=0`: **180/180 passed**, zero skips/flaky results, exit 0,
-  176.46s. This includes all 30 drum and 30 multisample
+  166.73s in the final serial run. This includes all 30 drum and 30 multisample
   keyboard/Undo repetitions, not a filtered subset.
+
+An additional audit used a temporary port-only driver at 5198 while the
+comparison used the normal dev server at 5187. It finished **178 passed / 2
+failed**, 226.14s: a multisample slider/Undo check lost its element during an
+unexpected navigation, and a drum select/Undo click timed out. This failed run
+is retained. Its cause is not proven; no product defect or false-positive
+classification is asserted from it. Removed the temporary driver and repeated
+the unchanged full audit once, sequentially on the normal port, with zero retries.
+The 180/180 serial result recorded above is the final audit gate; the failed
+concurrent result is not hidden or counted as a pass.
+
+### CI follow-up: preserve the existing compact desktop contract
+
+The first push at `7c4348f` started
+[Quality run 48489443621](https://github.com/sscommander79/op-patchstudio/actions/runs/48489443621).
+Its production
+layout spec passed all **96/96** Chromium cases, and `macos-visual` passed all
+12 screenshots on `opps-visual-mac`. However, the existing design-contract test
+at 1024px found a separate layout regression: the 11rem fixed status track left
+352.5px for the name label and input, forcing the label onto another line. Toolbar
+height was 81.1875px (Firefox: 81.2167px) against the unchanged **64px maximum**.
+This assertion was correct and was not edited.
+
+`dc0d9db` reserves a fixed **9rem** status track only for 52–64rem containers.
+At 1024px it keeps the name input above 260px and the toolbar at approximately
+55.4px. Transfer's modifier still preserves its own dedicated actions row.
+The original approved 1440px/390px baselines are unchanged. A focused production
+run covering 1024px geometry and both desktop compact-height cases on every
+project passed **46 cases**, with four existing desktop-contract mobile skips,
+zero failures/retries, 33.18s. The complete 480-case production layout matrix,
+visual suite, guard check and pre-commit gate were then repeated, as recorded
+above. All three base-comparison candidate specs and the 30-repeat settings audit
+were also repeated against this final source before the follow-up push.
+
+The first run's complete job conclusions were:
+
+| Job | First-push conclusion | Evidence/disposition |
+| --- | --- | --- |
+| quality-and-chromium | failure | 384 E2E cases passed, including 96 layout cases; only the 1024px compact-height assertion failed |
+| macos-visual | success | 12/12 on the self-hosted Mac, new baselines |
+| browser-regressions (firefox, firefox) | failure | only the same compact-height assertion; 96 passed |
+| browser-regressions (webkit, webkit) | failure | only the same compact-height assertion; 97 passed |
+| browser-regressions (Mobile Safari, webkit) | success | complete job passed |
+| browser-regressions (Mobile Chrome, chromium) | failure | browser dependency installation failed before tests: Ubuntu font packages missing from that runner's apt sources |
+| scheduled-browser-matrix | skipped | push event, as configured |
+
+No old-job assertion retry was requested. The source repair and follow-up push
+start a fresh Quality run for every job, also giving Mobile Chrome a fresh runner
+without editing the protected workflow. Its conclusions and final layout log
+proof belong in the worker handoff after completion.
 
 ### CI disposition, residual risk and handoff
 
