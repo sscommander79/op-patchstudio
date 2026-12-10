@@ -641,3 +641,27 @@ The accepted Firefox failure is unchanged: `decoded non-finite audio stays audib
 Before every Playwright invocation, the entire output tree was privately backed up and its relative-path/SHA256 inventory captured. After every outcome (the intentional red, the initial actionability failure, successful focused test, failed matrix, ten-repeat Firefox gate, full Chromium and visual gate), original output files were restored and all 62 hashes verified. The untracked `opxy-light-20260930/` directory was preserved in place; appearance-test writes to original PNGs were restored individually. The final whole-tree map is identical to the initial pre-round map, with no extra files. All seven receipts have that same original map before and after. The aggregate custody proof, baseline hash maps, launch-load receipt and copies of the command logs are retained privately in `/var/folders/n_/kgk37h094z16p5wjwdyv1qpr0000gn/T/n5c5-evidence-awg1rfx8`. No backup restoration failed in this round. The accepted Firefox failure and unexpected Mobile Safari failure are preserved rather than replaced with subsequent greener matrix results.
 
 No baseline/snapshot, `.github/`, STATUS, GRAPH, N6+, push, child delegation or other-model CLI was changed or used. No test was deleted or skipped, no timeout or numerical tolerance was loosened, and all pre-existing assertions other than the two explicitly approved sub-8-kHz cases and G5's approved observer block remain unchanged. The native-rate error's bare stored-audio catch, DrumTool items, slicer focus return and implicit metadata type, sampleRateStatus import, OP-1 bypass, missing twos24/DrumTool-message cases, known Firefox SRC failure and earlier owner-list items were left untouched. The output tree was never staged.
+
+
+## Round 3 Mobile Safari classification
+
+The lead authorized diagnosis only, without product or test changes, and prescribed two ten-repeat production runs of the unchanged `normalise Infinity` export case on Mobile Safari. This is classification evidence, not a rerun to replace the failed five-profile matrix.
+
+| Revision | Outcome | Duration |
+| --- | --- | --- |
+| Round-3 tested HEAD `49b805074f114ebc60c743fb627b1e0bdc3befae` | **10 passed, 0 failed, 0 skipped, 0 flaky; retries 0; exit 0** | 22.2 seconds |
+| Round-2 base `994aa4f318cfc77479321681a183e0f73ecbebf5` | **10 passed, 0 failed, 0 skipped, 0 flaky; retries 0; exit 0** | 23.6 seconds |
+
+Both runs used exactly:
+
+```sh
+PLAYWRIGHT_PRODUCTION=1 npx playwright test tests/e2e/export-workflow.spec.ts -g "normalise Infinity" --project="Mobile Safari" --workers=1 --retries=0 --repeat-each=10
+```
+
+The HEAD run used the final Round-3 production build: source and tests were unchanged between the build and the tested HEAD (only the report had changed). The base run used a newly created detached git worktree outside the repository, with node_modules symlinked to the existing dependency installation and its own fresh `npm run build`. That build passed typechecking, production bundling and PWA verification, including 89 unique precache URLs. Its preview server served that worktree's own production output. No source, test, configuration or baseline change was made at either revision.
+
+**Classification: lead rule (b), passes at both revisions.** Under the lead's prescribed decision rule, the original Mobile Safari failure is classified as a pre-existing intermittent failure for the owner list; the lead owns that owner-list update. The lead reports this spec is CI-gated on Chromium, and no CI configuration was changed. The twenty standalone diagnostic passes do not establish the race mechanism or independently prove baseline causality. Neither diagnostic run failed, so no new failure trace/snapshot was generated and the conditional failure-capture step did not apply. The original matrix evidence remains a 30000-ms timeout with the resolved bit-depth control hidden after the helper returned; it does not establish whether the disclosure was double-toggled or never received the click. No such click-history claim is made here.
+
+The original matrix result remains **252 passed, 2 failed, 1 existing skipped**; it has not been replaced or represented as a freshly green matrix. No full matrix rerun or fix was attempted in this diagnosis-only step.
+
+**Custody:** before each diagnostic invocation, the entire output/playwright tree was backed up. The base comparison received an exact temporary copy of the same 62-file inventory, including the unrelated untracked appearance folder. After both invocations, each complete before/after map matched **62 / 62 original SHA256 hashes** with no extra or missing paths. The landing worktree's final map also matched the original map after the base run. The temporary base worktree was then removed. All worker-created Round-3 temporary logs, custody receipts, manifests and evidence folders were deleted after the required counts, failure facts and custody results were transcribed into this report. Earlier temporary-file references in the Round-3 history are no longer live evidence locations; this section and the preceding report tables retain the results in prose. No output or evidence file was committed, and no push occurred.
