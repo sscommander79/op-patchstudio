@@ -42,7 +42,8 @@ for (const workspace of ['drum', 'multisample'] as const) {
           const status = toolbar.locator('.studio-save-state');
           const name = toolbar.getByRole('textbox', { name: 'Instrument name', exact: true });
           await expect(status).toHaveText('Checking saved work…');
-          await toolbar.locator('.studio-project-menu summary').click();
+          const projectMenu = toolbar.locator('.studio-project-menu summary');
+          await projectMenu.click();
           const controls = toolbar.locator(
             '.studio-toolbar-actions > button, .studio-project-menu summary, .studio-project-menu-popover button',
           );
@@ -113,6 +114,9 @@ for (const workspace of ['drum', 'multisample'] as const) {
           const alert = toolbar.getByRole('alert');
           await expect(alert).toHaveText('Toolbar storage quota exceeded');
           await expect(alert).toBeVisible();
+          // This test opened Project to measure its actions. Dismiss it before
+          // exercising Retry, then reopen it for the remaining geometry samples.
+          await projectMenu.click();
           const retry = toolbar.getByRole('button', { name: 'Retry save', exact: true });
           await retry.scrollIntoViewIfNeeded();
           await expect(retry).toBeVisible();
@@ -126,6 +130,7 @@ for (const workspace of ['drum', 'multisample'] as const) {
             .poll(() => page.evaluate(() => window.toolbarStorage.puts))
             .toBeGreaterThan(attempts);
           await expect(status).toHaveText('Saved in this browser');
+          await projectMenu.click();
           // Reset scrolling before comparing absolute viewport rectangles.
           await page.evaluate(() => window.scrollTo(0, 0));
           await record('Saved in this browser');
