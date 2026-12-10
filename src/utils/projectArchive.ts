@@ -467,8 +467,10 @@ function validateManifestMetadata(raw: unknown): ManifestMetadataValidation {
     if (!isRecord(value.metadata)) throw new Error('Invalid sample metadata');
     if (value.metadata.channels !== undefined)
       requireSafeInteger(value.metadata.channels, 1, 32, 'sample channels');
-    if (value.metadata.sampleRate !== undefined)
-      requireSafeInteger(value.metadata.sampleRate, 8000, 768000, 'sample rate');
+    if (value.metadata.sampleRate !== undefined) {
+      const sourceRate = requireFinite(value.metadata.sampleRate, 'sample rate');
+      if (sourceRate <= 0 || sourceRate > 768000) throw new Error('Invalid sample rate');
+    }
     if (value.metadata.bitDepth !== undefined)
       requireSafeInteger(value.metadata.bitDepth, 1, 64, 'sample bit depth');
     requireFinite(value.metadata.duration, 'sample duration');
