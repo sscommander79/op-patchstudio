@@ -548,3 +548,24 @@ N5 (c) is done.
   - **r2 NH-3** (pre-existing): `MultisampleTool.tsx:516` alerts use `key={message}`, so identical invalid-root messages collide.
   - **r2 NH-4:** the full-tool single-alert test covers duplicate roots only, not invalid roots. The "resize" test title overstates coverage under jsdom.
   - **Format:** `npm run format:check` flags 4 pre-existing files that N7a didn't touch.
+
+## Owner-approved amendment: N7b scope (2026-12-11)
+Discovery (attempt N7b-1, report `docs/landing/N7b-report.md`) found four things:
+- both instruments only support selecting one sample at a time;
+- `RESTORE_SESSION` clears Undo history, and history is not persisted;
+- export preflight estimates the size of complete audio files rather than measuring them;
+- export rate, mono and bit depth are global per instrument.
+
+Owner decisions:
+- **Undo is session-only.** Processed audio is saved and restored exactly through the existing lossless path, and this must be tested. Undo works within the session and resets on reload, as it does today. No change to the saved-session format.
+- **Fit to size makes one plan for all samples.** It picks one rate, mono setting and bit depth for the whole preset by measuring the real export, then applies them as a single undoable settings change. The plan's "per-sample plan" wording is amended to match. No export-generator or save-format change.
+
+Lead decisions (reversible):
+- **Where the controls go.**
+  - Batch cleanup: a Processing dialog opened from each instrument's Advanced settings. It lists the loaded samples as Carbon checkboxes, with the focused sample checked at first and a Select all option.
+  - Fit to size: inside the existing export preflight dialog.
+- **Budget and unit.**
+  - The budget stays at 8,388,608 bytes.
+  - The measured size is the sum of the encoded audio files from the real generator path: complete WAV/AIFF files, including headers and metadata chunks, but not `patch.json` or ZIP overhead.
+  - This is a conservative superset of the raw sample data. It matches preflight's "complete audio files" basis, so if the measured size is within budget, the sample data is too.
+  - The preflight display itself stays an estimate and is unchanged.
