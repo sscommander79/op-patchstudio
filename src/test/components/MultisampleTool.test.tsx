@@ -5,6 +5,7 @@ import { useAppContext } from '../../context/AppContext';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 import { createCompleteMultisampleSettings } from '../utils/testHelpers';
 import { zoneConflictMessages } from '../../utils/multisampleZones';
+import { midiNoteToString } from '../../utils/audio';
 import type { AppState } from '../../context/AppContext';
 
 // Mock dependencies
@@ -299,7 +300,9 @@ describe('MultisampleTool ADSR Integration', () => {
       dispatch: vi.fn(),
     });
     render(<MultisampleTool />);
-    const messages = zoneConflictMessages(zones, (root) => (root === 60 ? 'C3' : String(root)));
+    const messages = zoneConflictMessages(zones, (root) =>
+      midiNoteToString(root, defaultState.midiNoteMapping),
+    );
     const alerts = screen.getAllByRole('alert');
     for (const message of messages)
       expect(alerts.filter((alert) => alert.textContent === message)).toHaveLength(1);
