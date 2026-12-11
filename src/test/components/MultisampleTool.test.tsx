@@ -16,10 +16,14 @@ vi.mock('../../hooks/useAudioPlayer');
 const mockUseAudioPlayer = vi.mocked(useAudioPlayer) as unknown as {
   mockReturnValue(value: unknown): void;
 };
-vi.mock('../../utils/audio', () => ({
-  audioBufferToWav: vi.fn(() => new ArrayBuffer(8)),
-  getPatchSizeWarning: vi.fn(() => ({ warning: false, percentage: 0 })),
-}));
+vi.mock('../../utils/audio', async (importOriginal) => {
+  const { midiNoteToString } = await importOriginal<typeof import('../../utils/audio')>();
+  return {
+    midiNoteToString,
+    audioBufferToWav: vi.fn(() => new ArrayBuffer(8)),
+    getPatchSizeWarning: vi.fn(() => ({ warning: false, percentage: 0 })),
+  };
+});
 vi.mock('../../hooks/useFileUpload', () => ({
   useFileUpload: () => ({
     handleMultisampleUpload: vi.fn(),
