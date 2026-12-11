@@ -7,6 +7,8 @@ import { initialState } from '../../context/AppContext';
 import { duplicateZone } from '../fixtures/n5aLegacyDuplicates';
 
 // Full ZIP hashes captured from base 9ed3cce with real encoders and a pinned ZIP timestamp.
+// To regenerate: run these fixtures against the chosen base generator at the same pinned Date,
+// capture SHA-256 of each complete ZIP, and compare base/head bytes before replacing hashes.
 const fixtures = [
   {
     name: 'gaps',

@@ -13,7 +13,8 @@ const musicalKeys = [
 ] as const;
 export type EditableProjectSnapshot = Pick<AppState, (typeof musicalKeys)[number]>;
 
-/** AudioBuffer and File are immutable assets. Editing audio must replace the asset. */
+/** AudioBuffer and File are immutable assets. Editing audio must replace the asset;
+ * the waveform peak cache also depends on this buffer-identity immutability contract. */
 export function selectEditableProject(state: EditableProjectSnapshot): EditableProjectSnapshot {
   const cloneSample = <T extends { audioBuffer: AudioBuffer | null; file: File | null }>(
     s: T,
