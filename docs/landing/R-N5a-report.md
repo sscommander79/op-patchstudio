@@ -1,5 +1,8 @@
 # R-N5a — reproduction stop, no repair claimed
 
+Historical scratch paths below use `scratch-evidence/` as a neutral relative
+placeholder for an ephemeral scratch directory, including code snippets.
+
 ## Outcome and authority
 
 **STOP: the reported one-step keyboard/Undo failure was not reproduced locally,
@@ -80,10 +83,10 @@ test.beforeEach(async ({ page, context }) => {
 });
 ```
 
-Logs: `/tmp/r-n5a-before-mobile.log`,
-`/tmp/r-n5a-before-production-mobile.log`,
-`/tmp/r-n5a-before-throttled-mobile.log`.
-Temporary spec retained at `/tmp/r-n5a-throttled-probe.spec.ts`; removed from the
+Logs: `scratch-evidence/r-n5a-before-mobile.log`,
+`scratch-evidence/r-n5a-before-production-mobile.log`,
+`scratch-evidence/r-n5a-before-throttled-mobile.log`.
+Temporary spec retained at `scratch-evidence/r-n5a-throttled-probe.spec.ts`; removed from the
 repository after the run.
 
 Real-Carbon component probes also passed: one keyboard step, keyup and blur,
@@ -93,16 +96,16 @@ velocity together; Undo dispatched from a layout effect before passive settings
 synchronization, both during an active gesture and after its history entry
 became available. Final probe run: **4 passed**, 2.72 s. The harness checked both
 the real context values and slider ARIA values, plus Undo/Redo availability.
-Source is retained at `/tmp/r-n5a-component-probes.tsx`, and logs at
-`/tmp/r-n5a-probe-keyboard.log`, `/tmp/r-n5a-probe-layout.log`,
-`/tmp/r-n5a-probe-layout-active.log`. These passing probes are not committed as
+Source is retained at `scratch-evidence/r-n5a-component-probes.tsx`, and logs at
+`scratch-evidence/r-n5a-probe-keyboard.log`, `scratch-evidence/r-n5a-probe-layout.log`,
+`scratch-evidence/r-n5a-probe-layout-active.log`. These passing probes are not committed as
 regressions that caught this bug.
 
 One additional exploratory probe put key events for two different sliders into
 one unflushed React `act` batch. It entered a CPU-bound render loop and was
 terminated after approximately 28 seconds. That synthetic ordering does not
 establish the reported sequential one-step/Tab/Undo mechanism, and was removed.
-Log: `/tmp/r-n5a-probe-batch.log`.
+Log: `scratch-evidence/r-n5a-probe-batch.log`.
 
 ## Original CI evidence
 
@@ -118,7 +121,7 @@ sensitivity, expected `20`, received `21` throughout 14 assertion polls. Retry
 1 passed. This is one observed failing first attempt, not an estimated recurring
 failure rate.
 
-Downloaded the artifact only into `/tmp/r-n5a-ci-mobile-chrome/`. Parsed the
+Downloaded the artifact only into `scratch-evidence/r-n5a-ci-mobile-chrome/`. Parsed the
 original failed `trace.zip` as JSON, including resolving its snapshot references.
 At trace time 163110.102 the slider is `21`, Undo enabled and Redo disabled.
 Undo click `call@6555` starts at 163150.073; its actionability log reports the
@@ -141,12 +144,12 @@ by a new edit between snapshots. The only console error is a 404 for
 | `npm test` within that pipeline (`vitest --run`, equivalent to `npx vitest run`) | PASS: 155 files, 1,591 tests, 28.15 s |
 | `npm run build` within that pipeline | PASS: TypeScript, Vite, PWA verification; Sass deprecation and chunk-size warnings |
 | `npx vitest run src/test/context/projectHistory.test.tsx src/test/components/ProjectCarbonSliderHistory.test.tsx` | PASS: 2 files, 10 tests, 1.13 s |
-| Fresh build before production reproduction | PASS; log `/tmp/r-n5a-build-before.log` |
+| Fresh build before production reproduction | PASS; log `scratch-evidence/r-n5a-build-before.log` |
 | Full settings audit, Mobile Chrome, 30 repeats, without `-g` | NOT RUN; reproduction stop reached before post-fix verification |
 | Full settings audit, Chromium and Firefox, 10 repeats each | NOT RUN; same stop condition |
 | Settings-related specs once on Chromium/Firefox/WebKit | NOT RUN; same stop condition. Relevant existing specs include `settings-control-audit`, `audio-settings-audit`, `envelope-control-audit`, `instrument-utility-audit`, and preset import/Undo cases in `file-entry-audit` |
 
-Pre-commit log: `/tmp/r-n5a-pre-commit.log`. During scratch-test development,
+Pre-commit log: `scratch-evidence/r-n5a-pre-commit.log`. During scratch-test development,
 one initial build failed because Testing Library `getByRole` does not accept the
 Playwright-style `exact` option. Removed that option from the scratch test; the
 next build passed. No production change was involved. No verification command
@@ -535,8 +538,8 @@ The tests are unchanged from the corrected red commit.
 ### Verification results
 
 Historical round-4 failures remain recorded here rather than erased by the
-successful continuation. Logs remain ephemeral under `/tmp/r-n5a-round4-*` and
-`/tmp/r-n5a-round5-*`; none is committed in this round. Round 5 had zero
+successful continuation. Logs remain ephemeral under `scratch-evidence/r-n5a-round4-*` and
+`scratch-evidence/r-n5a-round5-*`; none is committed in this round. Round 5 had zero
 verification command failures. No retries, assertion changes, timeout changes,
 workflow changes or visual-baseline updates were used.
 
@@ -797,7 +800,7 @@ try:
         loads.append(subprocess.Popen(['yes'], stdout=subprocess.DEVNULL))
     env = os.environ.copy()
     env['RN7_RUN'] = 'yes8'
-    with open('/tmp/rn5a-r7/yes8-mobile.log', 'w') as output:
+    with open('scratch-evidence/rn5a-r7/yes8-mobile.log', 'w') as output:
         result = subprocess.run([
             'npx', 'playwright', 'test', 'tests/e2e/rn7-probe.spec.ts',
             '--project=Mobile Chrome', '-g', 'keyboard change and undo',
@@ -822,7 +825,7 @@ Undo/Redo disabled state. The probe saved one local JSON per test and attached
 the failing JSON to the Playwright result.
 
 Diagnostic source and the temporary spec remain only in ephemeral
-`/tmp/rn5a-r7/diagnostic.patch` and `/tmp/rn5a-r7/probe.ts`; neither lands in
+`scratch-evidence/rn5a-r7/diagnostic.patch` and `scratch-evidence/rn5a-r7/probe.ts`; neither lands in
 this branch. All eight load processes were terminated and reaped. No CDP
 throttling was enabled in either measured run.
 
@@ -1217,7 +1220,7 @@ change from 390×2181 to 390×2208; narrow seeded snapshots change from 390×233
 not missing images or baseline updates. The wider input minimum and fixed status
 track are candidate causes; no post-stop repair or rerun was attempted.
 
-Scratch evidence is retained under `/tmp/rn5a-r10/`: `layout-red.log`,
+Scratch evidence is retained under `scratch-evidence/rn5a-r10/`: `layout-red.log`,
 `precommit-tests.log`, `precommit-fix.log`, `visual.log`, `visual-artifacts/`
 (expected/actual/diff PNGs and error contexts), and `stopped-candidate.patch`.
 No raw logs or generated screenshots are committed.
@@ -1380,7 +1383,7 @@ page-height change and 124,696 differing pixels. The rule wraps the name row;
 accepting that change needs the owner's baseline disposition. The rule is no
 longer in the source. No alternate layout or test workaround was attempted.
 
-Scratch evidence is under `/tmp/rn5a-r11/`: `visual-initial.log`,
+Scratch evidence is under `scratch-evidence/rn5a-r11/`: `visual-initial.log`,
 `layout-initial.json`, `layout-failures.json`, `layout-artifacts/`,
 `minimum-visual.log`, `minimum-width-diagnostic.css`, and
 `minimum-visual-artifacts/studio-visual-narrow-light-empty-drum-workbench-chromium/`
@@ -2071,10 +2074,10 @@ substituted.
 
 The completed original drum-editor 390px / 200% case records the full
 **Saved in this browser** span as **298px text width versus 292px available**.
-It retains the full sentence in the DOM/live region and the existing visual
-ellipsis outside the compact band. No short label was introduced on that
-stacked phone layout. This is 6px of existing visual truncation, reported rather
-than changing the accepted stacked-label behavior.
+It retains the full sentence in the DOM/live region, but this branch introduced
+the nowrap/ellipsis span rule that causes the 6px visual truncation. No short
+label was introduced on that stacked phone layout. The lead deferred the issue
+pending owner acceptance; Round 18 records the owner's two-line decision and fix.
 
 ### Handoff state
 
@@ -2147,8 +2150,9 @@ The accessible sentence is retained once in the same status live region.
 All touched queries use min-width/max-width syntax. The obsolete 52rem query
 and desktop wrapper were removed. The existing browser-clock procedure now
 uses browser time, and the mapping helper has seven unit cases. The reported
-390px/200% status ellipsis remains unchanged and out of scope by **lead
-disposition, pending owner acceptance**.
+390px/200% status ellipsis was **introduced by this branch**, and remained
+unchanged in this round by **lead disposition, pending owner acceptance**.
+Round 18 supersedes that disposition with the owner's two-line decision.
 
 New tests use the final threshold at both +/-1px and its inclusive edge,
 with runtime offset measurement and explicit actual container-side checks.
@@ -2385,7 +2389,8 @@ The mappings **Ready to edit -> Ready** and **Save failed · Retry -> Save faile
 are **pending owner confirmation**; they remain as previously implemented while
 the lead takes them to the owner. The owner-listed four labels are unchanged.
 The 390px/200% Saved sentence truncation (298px text / 292px available) is a
-**lead disposition, pre-existing/out of scope, pending owner acceptance**.
+**branch-introduced regression deferred by the lead, pending owner acceptance**
+at this round. Round 18 implements the owner's subsequent two-line decision.
 
 The 1024px-viewport compact contract has only **2px headroom** at a 16px root:
 958px content versus the 956px floor. It assumes overlay scrollbars. A classic
@@ -2519,3 +2524,145 @@ another report commit for that report-only validation. Source-validation and
 prior-round CI closure are complete above. Final cold review, harness/vault
 bookkeeping, mapping confirmations and acceptance remain with the integration
 owner.
+
+
+## Round 18 — full-row margin, two-line status, and CI split
+
+Attempt `opps-landing-RN5a-18` starts at `6e37eed`. The owner accepted a full-row
+floor of **65rem AND 1040px**, with compact labels through
+**max(65rem, 1040px)** inclusive. The lower compact floor stays
+**59.75rem AND 956px**.
+
+### Floor arithmetic and preserved contracts
+
+At a 16px root the conservative Linux dimensions are a 110px name label,
+9.6px name gap, fixed 260px input, 418px actions (the larger end of the measured
+416–418px Linux range, versus 407.09375px on macOS), two 11.2px column gaps,
+and an 11rem = 176px full-status track:
+
+`1.1 * (110 + 9.6 + 260) + 418 + 2 * 11.2 + 176 = 1033.96px`.
+
+The compact Linux budget is 80px less, **953.96px**, below its unchanged
+956px floor. The 1040px full-row floor adds **6.04px**, exceeding the required 4px. Its matching
+65rem guard scales with larger roots; the px guard covers smaller roots.
+With the fixed input allowance and action borders separated, the conservative
+budget is `291 + 46.435 * rootFont` px. Below 16px, the 1040px floor bounds
+that budget; at and above 16px, `65 * rootFont - budget` starts at 6.04px
+and increases. The old 1023px floor had insufficient Linux name slack. The 1024px viewport
+contract remains compact: **958px container >= 956px**, retaining its 2px
+headroom with overlay scrollbars. Classic scrollbars correctly cause stacking.
+The 1440px viewport still uses the full row and retains the <=64px contract.
+At 200% the maximum reachable 1370px container remains below the 1912px lower
+rem floor, so actions remain stacked.
+
+Every one-row sample now asserts >=10% name-group slack, including all save
+states in the original 96-case matrix as well as boundary/state samples.
+The layout decision uses `max(59.75 * rootFont, 956)`, including the 75% case
+where the px guard decides. Added 125% samples exercise the rem guards;
+retained 64rem and 1023px samples are explicitly documented as masked historical
+edges. At 75%, equality samples at 1023px and 1040px verify bounding-box width
+within 0.01px; save-state checks also verify exact equality, including a new
+956px/75% state cycle.
+
+### Owner decision: reserve two lines in one-column stacks
+
+The 390px/200% truncation was introduced by this branch's nowrap/ellipsis span
+rule; it was not pre-existing. Earlier wording is corrected above. The owner
+chose a two-line reserve in the <=32rem container and <=640px phone layouts.
+Their full status span wraps with a two-line height cap, and the status box has
+a minimum of `max(38px, 3.4em)` at line-height 1.7. At 100%, two lines use
+36.448px, so the existing 38px minimum is retained; at 200%, the reserve grows
+to 72.896px. Other layouts retain nowrap/ellipsis and short labels are unchanged.
+One live region still exposes the full sentence once.
+
+All original 390px/100% and 200% save-state cases now additionally check full
+visibility, no CSS ellipsis, no horizontal or vertical clipping, and at most two
+lines. Their original action/name geometry comparisons remain intact across
+every save state. The future-status unit assertion has its own test with
+`@ts-expect-error`; `tsconfig.app.json` includes all `src`, so both `npm run
+build` and `npm run typecheck` type-check `src/test`. ESLint is separate.
+
+Historical `scratch-evidence/` references are neutral relative placeholders for
+an ephemeral scratch directory; developer absolute evidence paths were removed.
+The lead confirmed that existing CI runner audio-fixture paths are exempt and
+must remain unchanged.
+
+### Verification and CI split
+
+Initial targeted verification: **21 passed (18.0s)**. Lint passed; Vitest
+**157 files / 1623 tests passed (22.98s)**; build and PWA verification passed
+(89 unique precache URLs, 10 stable public assets). macOS visual:
+**12 passed (38.5s)** with `--update-snapshots=none`. **No baseline PNG changed**:
+the 100% reserve remains 38px, including narrow/phone captures.
+
+The pre-split production collection has **412 tests** (407 in Round 17 plus
+four 125% matrices and one 75% save-state cycle). The proposed split collects
+**295 main + 117 toolbar = 412**, with exact project/spec-ID set equality and
+zero intersection. Thus every existing and new production test belongs to
+exactly one step; no storage/recovery/recording command changes are needed.
+Focused toolbar/design verification, both Chromium and Mobile Chrome with
+`--repeat-each=3`: **753 passed, 21 existing desktop-only skips**,
+**420.839s**, zero unexpected/flaky results. Chromium: **387 passed**;
+Mobile Chrome: **366 passed, 21 skipped**. All existing assertions and original
+viewport samples remain; additions raise coverage by five tests per project.
+
+The main production step retains its 900000ms global and 18-minute step limits,
+excluding only the toolbar filename. Its new following toolbar-only step has a
+360000ms global timeout and an 8-minute outer step limit. The prior Linux
+112-test toolbar span was about 169.2s; six minutes provides over 2x that
+measurement before the small additions. A new isolated local measurement and
+actual CI step timings will be recorded below. Downstream storage, dev-origin,
+guided-recording and stem-recording steps retain their prior commands and gates;
+workflow triggers, runners, permissions and macOS visual behavior are unchanged.
+
+The initial unfiltered production Chromium run passed **406 tests, 6 existing
+device skips**, **322.552s**, zero unexpected/flaky results. An isolated
+one-worker production toolbar run passed **117 tests in 126.067s**. The six-minute timeout is >2x the prior
+169.2s Linux span and >2.8x the local isolated run, leaving >190s headroom even
+against the slower prior Linux measurement.
+
+A final additive assertion extends the >=10% name-slack check into every real
+save state of the original 96-case matrix. Its first verification launch stopped
+before collecting/running tests because the isolated timing run still owned the
+shared preview port. That startup log is preserved; no assertion failed and no
+configuration was loosened. The timing run completed, then verification was
+restarted sequentially. Final repeated/full results follow below.
+
+The full suite changed 36 capture files during execution; all 62 pre-run files,
+including the pre-existing untracked captures, were restored byte-for-byte from
+the private snapshot. Generated output is excluded from staging.
+
+
+Final repeated verification after the original-matrix slack addition:
+**753 passed, 21 expected desktop-only skips, 416.632s**, zero unexpected or
+flaky results. Chromium: 387 passed; Mobile Chrome: 366 passed / 21 skipped.
+The final lint run also passed. The final source is being rebuilt for the
+unfiltered production rerun; the earlier successful full run and isolated
+measurement remain recorded above.
+
+The final focused attachments show **0 CSS px maximum observed action/name
+rectangle change** across all 576 original-matrix executions (including 48 phone
+executions). The existing 0.5px assertion tolerance was retained.
+
+
+### Final local verification
+
+| Check | Result |
+| --- | --- |
+| Lint, final source | PASS |
+| Vitest | 157 files, 1623 tests passed; 22.98s |
+| Build, final source | PASS; TypeScript + 89 precache URLs / 10 revisioned assets |
+| Focused Chromium + Mobile Chrome, repeat each 3 | 753 passed, 21 existing skips; 416.632s; zero flakes |
+| Unfiltered production Chromium, final assertions | 406 passed, 6 expected device skips; 319.786s; zero flakes |
+| Isolated one-worker production toolbar timing | 117 passed; 126.067s |
+| macOS visual, baseline updates disabled | 12 passed; 38.5s; no PNG changes |
+
+The final full production run again restored all 62 pre-run capture hashes;
+36 test-written captures were restored. No `output/` file is staged. The final
+workflow selection is a disjoint 295 + 117 = 412 test partition, matching the
+unfiltered final run. All cheap Round-18 additions were completed; none skipped.
+
+### Fork CI
+
+The source candidate is ready for push. Fresh fork CI, including both production
+steps and macOS visual, remains required before this implementation handoff.

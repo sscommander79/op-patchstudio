@@ -55,6 +55,7 @@ for (const workspace of ['drum', 'multisample'] as const) {
           const measure = async (intended: string) => {
             const result = await controls.evaluateAll((elements) => {
               const root = elements[0].closest('.studio-toolbar')!;
+              const nameGroup = root.querySelector('.studio-name-field')!;
               const rect = (element: Element) => {
                 const { x, y, width, height } = element.getBoundingClientRect();
                 return {
@@ -67,6 +68,10 @@ for (const workspace of ['drum', 'multisample'] as const) {
               };
               return {
                 status: root.querySelector('.studio-save-state')!.textContent,
+                nameGroupWidth: nameGroup.getBoundingClientRect().width,
+                nameLabelWidth: nameGroup.querySelector('span')!.getBoundingClientRect().width,
+                nameGap: parseFloat(getComputedStyle(nameGroup).columnGap),
+                rootFont: parseFloat(getComputedStyle(document.documentElement).fontSize),
                 name: rect(root.querySelector('input')!),
                 controls: elements.map(rect),
               };
@@ -78,6 +83,37 @@ for (const workspace of ['drum', 'multisample'] as const) {
               .locator('.studio-toolbar-main')
               .evaluate((el) => el.clientWidth);
             expect(result.name.width).toBeGreaterThanOrEqual(Math.min(260, available) - 1);
+            if (!fileActions && available >= Math.max(59.75 * result.rootFont, 956)) {
+              expect(
+                result.nameGroupWidth,
+                `${workspace}/${width}px/${fontPercent}%/${intended}: >=10% one-row name slack`,
+              ).toBeGreaterThanOrEqual((result.nameLabelWidth + result.nameGap + 260) * 1.1);
+            }
+            if (width === 390) {
+              const full = status.locator('.studio-save-state-full');
+              await expect(full, `${fontPercent}%/${intended}: full phone sentence`).toBeVisible();
+              const text = await full.evaluate((element) => {
+                const style = getComputedStyle(element);
+                return {
+                  whiteSpace: style.whiteSpace,
+                  textOverflow: style.textOverflow,
+                  lineHeight: parseFloat(style.lineHeight),
+                  height: element.getBoundingClientRect().height,
+                  scrollWidth: element.scrollWidth,
+                  clientWidth: element.clientWidth,
+                  scrollHeight: element.scrollHeight,
+                  clientHeight: element.clientHeight,
+                };
+              });
+              const label = `${workspace}/${fileActions}/${fontPercent}%/${intended}`;
+              expect(text.whiteSpace, label).not.toBe('nowrap');
+              expect(text.textOverflow, label).not.toBe('ellipsis');
+              expect(text.scrollWidth, label).toBeLessThanOrEqual(text.clientWidth);
+              expect(text.scrollHeight, label).toBeLessThanOrEqual(text.clientHeight);
+              expect(text.height, `${label}: at most two lines`).toBeLessThanOrEqual(
+                2 * text.lineHeight + 1,
+              );
+            }
             return result;
           };
           const baseline = await measure('Checking saved work…');
@@ -293,7 +329,7 @@ function expectStableToolbarControls(
 
 for (const workspace of ['drum', 'multisample'] as const) {
   for (const fileActions of [false, true]) {
-    for (const fontPercent of [75, 100, 200]) {
+    for (const fontPercent of [75, 100, 125, 200]) {
       test(`${workspace}: ${fileActions ? 'file actions' : 'editor'} consolidated real container edges ${fontPercent}%`, async ({
         page,
       }, testInfo) => {
@@ -315,19 +351,34 @@ for (const workspace of ['drum', 'multisample'] as const) {
           parseFloat(getComputedStyle(document.documentElement).fontSize),
         );
         // The 1500px page cap leaves at most 1370px at 200% after the measured
-        // offset: the 59.75rem/64rem edges are unreachable, not test-only widened.
+        // offset: the 59.75rem/65rem edges are unreachable, not test-only widened.
         const boundaries = [
-          { label: '12rem', pixels: 12 * rootFont },
-          { label: '32rem', pixels: 32 * rootFont },
+          ...(fontPercent === 125
+            ? []
+            : [
+                { label: '12rem', pixels: 12 * rootFont },
+                { label: '32rem', pixels: 32 * rootFont },
+              ]),
           ...(fontPercent === 200
             ? []
             : [
                 { label: '59.75rem', pixels: 59.75 * rootFont },
+                // The old 64rem edge is masked; the transition is at 65rem/1040px.
                 { label: '64rem', pixels: 64 * rootFont },
+                { label: '65rem', pixels: 65 * rootFont },
               ]),
-          { label: '956px', pixels: 956 },
-          { label: '1023px', pixels: 1023 },
+          ...(fontPercent === 125
+            ? []
+            : [
+                { label: '956px', pixels: 956 },
+                // Retain the old full-row floor as a masked regression sample.
+                { label: '1023px', pixels: 1023 },
+                { label: '1040px', pixels: 1040 },
+              ]),
         ];
+        // At 75% the pixel floors mask the rem edges; at 125% rem guards decide.
+        // At 100% 59.75rem/956px and 65rem/1040px coincide. At 200% the
+        // unreachable rem floors keep both sides of every px sample stacked.
         for (const boundary of boundaries) {
           for (const side of [-1, 1]) {
             const context = `${workspace}/${fileActions ? 'transfer' : 'editor'} ${fontPercent}% ${boundary.label}${side < 0 ? '-1' : '+1'}px`;
@@ -341,7 +392,7 @@ for (const workspace of ['drum', 'multisample'] as const) {
               );
               expectNoToolbarOverlap(layout, context);
               const oneRow = !fileActions && layout.container >= Math.max(59.75 * rootFont, 956);
-              const compact = oneRow && layout.container <= Math.max(64 * rootFont, 1023);
+              const compact = oneRow && layout.container <= Math.max(65 * rootFont, 1040);
               if (oneRow) {
                 expect(
                   Math.abs(
@@ -360,12 +411,16 @@ for (const workspace of ['drum', 'multisample'] as const) {
                   context,
                 ).toBeLessThanOrEqual(1);
                 expect(layout.toolbar.height, context).toBeLessThanOrEqual(64);
-                if (boundary.label === '59.75rem' || boundary.label === '956px') {
-                  expect(
-                    layout.name.width,
-                    `${context}: >=10% name slack at the threshold`,
-                  ).toBeGreaterThanOrEqual((layout.label.width + layout.nameGap + 260) * 1.1);
-                }
+                expect(
+                  layout.name.width,
+                  `${context}: >=10% name slack in every one-row sample`,
+                ).toBeGreaterThanOrEqual((layout.label.width + layout.nameGap + 260) * 1.1);
+                const lineHeight = await status.evaluate((element) =>
+                  parseFloat(getComputedStyle(element).lineHeight),
+                );
+                expect((compact ? layout.short : layout.full).height, context).toBeLessThanOrEqual(
+                  lineHeight + 1,
+                );
               } else {
                 expect(layout.actions.y, context).toBeGreaterThanOrEqual(
                   Math.max(layout.name.bottom, layout.status.bottom),
@@ -435,6 +490,48 @@ for (const workspace of ['drum', 'multisample'] as const) {
             });
           }
         }
+        if (fontPercent === 100 && !fileActions) {
+          for (const viewport of [1024, 1440]) {
+            await test.step(`${workspace}: ${viewport}px viewport contract`, async () => {
+              await page.setViewportSize({ width: viewport, height: 900 });
+              const layout = await toolbarLayout(toolbar);
+              expect(layout.toolbar.height).toBeLessThanOrEqual(64);
+              expect(layout.container).toBeGreaterThanOrEqual(Math.max(59.75 * rootFont, 956));
+              expect(layout.name.width).toBeGreaterThanOrEqual(
+                (layout.label.width + layout.nameGap + 260) * 1.1,
+              );
+              if (viewport === 1024) {
+                expect(layout.container).toBe(958);
+                expect(layout.short.display).not.toBe('none');
+              }
+            });
+          }
+        }
+        if (fontPercent === 75) {
+          for (const edge of [1023, 1040]) {
+            await test.step(`${workspace}/${fileActions}: 75% equality at ${edge}px`, async () => {
+              await resizeToolbarContainer(page, main, edge);
+              const layout = await toolbarLayout(toolbar);
+              expect(
+                Math.abs(layout.main.width - edge),
+                'exact bounding-box equality',
+              ).toBeLessThan(0.01);
+              expectNoToolbarOverlap(layout, `${edge}px equality`);
+              if (!fileActions) {
+                expect(layout.name.width).toBeGreaterThanOrEqual(
+                  (layout.label.width + layout.nameGap + 260) * 1.1,
+                );
+                expect(layout.short.display).not.toBe('none');
+                expect(layout.toolbar.height).toBeLessThanOrEqual(64);
+              } else {
+                expect(layout.actions.y).toBeGreaterThanOrEqual(
+                  Math.max(layout.name.bottom, layout.status.bottom),
+                );
+                expect(layout.short.display).toBe('none');
+              }
+            });
+          }
+        }
         if (fontPercent === 200) {
           const context = `${workspace}/${fileActions ? 'transfer' : 'editor'} 200% maximum container`;
           await page.setViewportSize({ width: 3000, height: 900 });
@@ -479,14 +576,19 @@ for (const workspace of ['drum', 'multisample'] as const) {
 }
 
 for (const workspace of ['drum', 'multisample'] as const) {
-  for (const edge of [956, 1024]) {
-    test(`${workspace}: compact labels and stable controls across real save states at ${edge}px container`, async ({
+  for (const { edge, fontPercent } of [
+    { edge: 956, fontPercent: 100 },
+    { edge: 1024, fontPercent: 100 },
+    ...(workspace === 'drum' ? [{ edge: 956, fontPercent: 75 }] : []),
+  ]) {
+    test(`${workspace}: compact labels and stable controls across real save states at ${edge}px container${fontPercent === 100 ? '' : ` ${fontPercent}%`}`, async ({
       page,
       context,
     }, testInfo) => {
       await page.clock.install();
       await installToolbarStorageControl(page);
       await page.goto(`/#/studio/${workspace}`);
+      await page.addStyleTag({ content: `html { font-size: ${fontPercent}% !important; }` });
       const toolbar = page.getByRole('region', {
         name: 'Instrument project controls',
         exact: true,
@@ -519,12 +621,12 @@ for (const workspace of ['drum', 'multisample'] as const) {
         expect(layout.short.display, label).not.toBe('none');
         expect(layout.short.scrollWidth, label).toBeLessThanOrEqual(layout.short.clientWidth);
         expect(layout.full.clipped, label).toBe(true);
-        if (layout.container === 59.75 * rootFont) {
-          expect(
-            layout.name.width,
-            `${label}: name slack at inclusive lower edge`,
-          ).toBeGreaterThanOrEqual((layout.label.width + layout.nameGap + 260) * 1.1);
-        }
+        expect(layout.container, label).toBeGreaterThanOrEqual(Math.max(59.75 * rootFont, 956));
+        expect(Math.abs(layout.main.width - edge), `${label}: exact equality`).toBeLessThan(0.01);
+        expect(
+          layout.name.width,
+          `${label}: >=10% name slack in every one-row state`,
+        ).toBeGreaterThanOrEqual((layout.label.width + layout.nameGap + 260) * 1.1);
         expectNoToolbarOverlap(layout, label);
         if (measurements.length) expectStableToolbarControls(measurements[0].layout, layout, label);
         measurements.push({ status: full, layout });

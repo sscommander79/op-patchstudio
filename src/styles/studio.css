@@ -871,16 +871,17 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-shell .studio-shell-header-meta:has(.studio-appearance-switch) .studio-theme-picker { flex: 1 1 max-content; width: auto; }
 .studio-shell .studio-shell-header-meta:has(.studio-appearance-switch) .studio-theme-picker select { min-width: 8em; }
 .studio-shell .studio-toolbar { container: studio-toolbar / inline-size; }
-/* The default actions row covers widths below either rem/px floor. At a 16px
- * root, 942.71px buys 10% name slack with 6rem status; 956px adds 13.29px.
- * Full 11rem status needs 1022.71px, rounded up to 1023px. Fixed floors prevent
- * the absolute 260px input from being squeezed when the root is below 16px. */
-@container studio-toolbar (min-width: 64rem) and (min-width: 1023px) {
+/* The default actions row covers widths below either rem/px floor. At 16px,
+ * compact budgets are 942.71px (macOS) / 953.96px (Linux), below the 956px floor.
+ * Conservative Linux full-row budget: 1.1*(110 + 9.6 + 260) name + 176
+ * status + 22.4 gaps + 418 actions = 1033.96px. 65rem/1040px leaves 6.04px
+ * at 16px; the px floor protects smaller roots and the rem floor larger roots. */
+@container studio-toolbar (min-width: 65rem) and (min-width: 1040px) {
   .studio-toolbar-main { grid-template-columns: minmax(260px, 1fr) minmax(0, 11rem) auto; }
   .studio-toolbar-actions { grid-column: auto; justify-self: auto; }
 }
-/* Compact through max(64rem, 1023px), inclusive; this later rule owns equality. */
-@container studio-toolbar (min-width: 59.75rem) and (min-width: 956px) and ((max-width: 64rem) or (max-width: 1023px)) {
+/* Compact through max(65rem, 1040px), inclusive; this later rule owns equality. */
+@container studio-toolbar (min-width: 59.75rem) and (min-width: 956px) and ((max-width: 65rem) or (max-width: 1040px)) {
   .studio-toolbar-main { grid-template-columns: minmax(260px, 1fr) minmax(0, 6rem) auto; }
   .studio-toolbar-actions { grid-column: auto; justify-self: auto; }
   .studio-toolbar:not(.studio-toolbar--file-actions) .studio-save-state-full {
@@ -896,6 +897,9 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 /* Stack name and status before either can squeeze the editable input. */
 @container studio-toolbar (max-width: 32rem) {
   .studio-toolbar-main, .studio-toolbar--file-actions .studio-toolbar-main { grid-template-columns: minmax(0, 1fr); }
+  /* Reserve two lines without moving actions as full save sentences change. */
+  .studio-shell .studio-save-state { min-height: max(38px, 3.4em); line-height: 1.7; }
+  .studio-save-state > .studio-save-state-full { white-space: normal; text-overflow: clip; max-height: 3.4em; }
 }
 @container studio-toolbar (max-width: 12rem) {
   .studio-shell .studio-toolbar-actions { grid-template-columns: minmax(0, 1fr); }
@@ -1045,6 +1049,9 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 @media (max-width: 640px) {
   .studio-toolbar { position: static; padding: .5rem; }
   .studio-toolbar-main, .studio-toolbar--file-actions .studio-toolbar-main { grid-template-columns: minmax(0, 1fr); }
+  /* Reserve two lines without moving actions as full save sentences change. */
+  .studio-shell .studio-save-state { min-height: max(38px, 3.4em); line-height: 1.7; }
+  .studio-save-state > .studio-save-state-full { white-space: normal; text-overflow: clip; max-height: 3.4em; }
   .studio-toolbar-actions { width: 100%; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
   .studio-toolbar-actions > * { width: 100%; box-sizing: border-box; }
   .studio-project-menu-popover { left: 0; right: auto; }

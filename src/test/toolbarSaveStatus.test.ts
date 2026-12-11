@@ -9,14 +9,12 @@ describe('compact toolbar save labels', () => {
     ['Save failed · Retry', 'Save failed'],
     ['Unsaved changes', 'Unsaved'],
     ['Ready to edit', 'Ready'],
-    ['A future status', 'A future status'],
   ] as const)('renders %s as %s without dropping unfamiliar status information', (full, short) => {
-    if (full === 'A future status') {
-      // @ts-expect-error Future labels require a union/mapping update in production.
-      expect(getCompactSaveStatus(full)).toBe(short);
-    } else {
-      expect(getCompactSaveStatus(full)).toBe(short);
-    }
+    expect(getCompactSaveStatus(full)).toBe(short);
+  });
+  it('preserves an unfamiliar future status', () => {
+    // @ts-expect-error Future labels require a union/mapping update in production.
+    expect(getCompactSaveStatus('A future status')).toBe('A future status');
   });
   it('does not resolve prototype keys as short labels', () => {
     // @ts-expect-error Prototype keys are outside the save-status label union.
