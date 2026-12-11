@@ -291,6 +291,8 @@ describe('MultisampleTool ADSR Integration', () => {
     const zones = [
       { ...zone, name: 'first.wav', rootNote: 60 },
       { ...zone, name: 'second.wav', rootNote: 60 },
+      { ...zone, name: 'third.wav', rootNote: 72 },
+      { ...zone, name: 'fourth.wav', rootNote: 72 },
     ];
     mockUseAppContext.mockReturnValue({
       state: { ...defaultState, multisampleFiles: zones },
