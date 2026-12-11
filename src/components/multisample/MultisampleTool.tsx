@@ -1,3 +1,4 @@
+import { ProcessingButton } from '../common/ProcessingDialog';
 import {
   validateMultisampleZones,
   multisampleAuditionRanges,
@@ -711,6 +712,7 @@ export function MultisampleTool({
           </span>
         </summary>
         <div>
+          <ProcessingButton instrument="multisample" focusedIndex={selectedIndex} />
           <AudioProcessingSection
             type="multisample"
             sampleRate={state.multisampleSettings.sampleRate}

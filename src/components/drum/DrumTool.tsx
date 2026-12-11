@@ -1,3 +1,4 @@
+import { ProcessingButton } from '../common/ProcessingDialog';
 import { useState, useEffect, useRef } from 'react';
 import { DrumFunctionButton, DrumMachine, DrumIcon } from './DrumDesignPrimitives';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
@@ -993,6 +994,7 @@ export function DrumTool({
               </span>
             </summary>
             <div>
+              <ProcessingButton instrument="drum" focusedIndex={selectedSampleIndex} />
               <AudioProcessingSection
                 type="drum"
                 sampleRate={state.drumSettings.sampleRate}
