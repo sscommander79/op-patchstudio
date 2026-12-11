@@ -32,6 +32,7 @@ const missing: MultisampleFile = {
 };
 beforeEach(() => {
   vi.mocked(useAppContext).mockReturnValue({
+    importPresetFile: vi.fn(async () => {}),
     state: { ...initialState, multisampleFiles: [missing] },
     dispatch: vi.fn(),
   });

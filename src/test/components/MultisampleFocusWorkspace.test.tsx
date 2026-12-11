@@ -59,7 +59,7 @@ function renderFocus(files = [makeSample()], selectedIndex = 0) {
       ampEnvelope: { attack: 100, decay: 200, sustain: 20_000, release: 400 },
     },
   } as AppState;
-  vi.mocked(useAppContext).mockReturnValue({ state, dispatch } as ReturnType<typeof useAppContext>);
+  vi.mocked(useAppContext).mockReturnValue({ importPresetFile: vi.fn(async () => {}), state, dispatch } as ReturnType<typeof useAppContext>);
   return render(
     <MultisampleFocusWorkspace
       selectedIndex={selectedIndex}

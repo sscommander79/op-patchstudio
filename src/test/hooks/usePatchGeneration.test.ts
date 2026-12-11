@@ -48,6 +48,7 @@ describe('usePatchGeneration', () => {
 
   // Create a default mock state with complete multisample settings
   const defaultMockState = {
+    importPresetFile: vi.fn(async () => {}),
     state: {
       currentTab: 'drum' as const,
       drumSamples: [
@@ -224,6 +225,7 @@ describe('usePatchGeneration', () => {
   it('should handle no samples loaded error', async () => {
     // Override mock for this test
     vi.mocked(useAppContext).mockReturnValue({
+      importPresetFile: vi.fn(async () => {}),
       state: {
         currentTab: 'drum' as const,
         drumSamples: [], // No loaded samples

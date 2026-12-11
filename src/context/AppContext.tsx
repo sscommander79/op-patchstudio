@@ -2225,7 +2225,7 @@ export function AppContextProvider({ children }: { children: ReactNode }) {
 export function useAppContext(): {
   state: AppState;
   dispatch: React.Dispatch<AppAction>;
-  importPresetFile?: AppContextValue['importPresetFile'];
+  importPresetFile: AppContextValue['importPresetFile'];
 } {
   const context = useContext(AppContext);
   if (!context) {

@@ -32,6 +32,7 @@ beforeEach(() => {
     outPoint: 0.09,
   };
   vi.mocked(useAppContext).mockReturnValue({
+    importPresetFile: vi.fn(async () => {}),
     state: {
       ...initialState,
       drumSettings: { ...initialState.drumSettings, autoZeroCrossing: true },

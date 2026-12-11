@@ -52,7 +52,7 @@ vi.mock('../../context/AppContext', async (importOriginal) => {
 
 const dispatch = vi.fn();
 function provideState(state: AppState) {
-  vi.mocked(useAppContext).mockReturnValue({ state, dispatch } as ReturnType<typeof useAppContext>);
+  vi.mocked(useAppContext).mockReturnValue({ importPresetFile: vi.fn(async () => {}), state, dispatch } as ReturnType<typeof useAppContext>);
 }
 function buffer(frames = 1000, sampleRate = 10_000) {
   const value = new AudioContext().createBuffer(1, frames, sampleRate);

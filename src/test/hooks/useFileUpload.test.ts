@@ -41,6 +41,7 @@ describe('useFileUpload', () => {
 
     // Mock the AppContext with complete multisample settings
     vi.mocked(useAppContext).mockReturnValue({
+      importPresetFile: vi.fn(async () => {}),
       state: {
         currentTab: 'multisample',
         drumSamples: [],

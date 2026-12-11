@@ -123,7 +123,7 @@ it.each(['mouse', 'touch', 'pen'])(
 it('reserves touch gestures on pads only, leaving the group at its default', () => {
   keyboard();
   expect(pad().style.touchAction).toBe('none');
-  expect(screen.getByRole('group', { name: 'Drum keyboard' }).style.touchAction).toBe('');
+  expect(screen.getByRole('group', { name: 'Drum keyboard' }).getAttribute('style')).toBeNull();
 });
 it.each(['touch', 'pen'])('plays a long %s hold exactly once without a time window', (kind) => {
   vi.useFakeTimers();

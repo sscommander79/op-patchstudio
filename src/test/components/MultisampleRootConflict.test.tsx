@@ -51,6 +51,7 @@ function focus() {
 beforeEach(() => {
   dispatch.mockClear();
   vi.mocked(useAppContext).mockReturnValue({
+    importPresetFile: vi.fn(async () => {}),
     state: legacyDuplicateState(),
     dispatch,
   } as unknown as ReturnType<typeof useAppContext>);
@@ -77,7 +78,7 @@ describe('visible multisample root conflicts', () => {
       ...legacyDuplicateState(),
       multisampleFiles: [duplicateZone('a.wav', 48), duplicateZone('b.wav', 60)],
     };
-    vi.mocked(useAppContext).mockReturnValue({ state, dispatch } as unknown as ReturnType<
+    vi.mocked(useAppContext).mockReturnValue({ importPresetFile: vi.fn(async () => {}), state, dispatch } as unknown as ReturnType<
       typeof useAppContext
     >);
     render(focus());
@@ -131,7 +132,7 @@ it.each([null, NaN, 60.5, -1, 128])(
   (rootNote) => {
     const state = legacyDuplicateState();
     state.multisampleFiles = [{ ...duplicateZone('invalid.wav'), rootNote: rootNote as number }];
-    vi.mocked(useAppContext).mockReturnValue({ state, dispatch } as ReturnType<
+    vi.mocked(useAppContext).mockReturnValue({ importPresetFile: vi.fn(async () => {}), state, dispatch } as ReturnType<
       typeof useAppContext
     >);
     function EditInvalid() {
@@ -166,7 +167,7 @@ it('table Enter commits through blur once, so one Cancel closes the only queued 
     ...legacyDuplicateState(),
     multisampleFiles: [duplicateZone('high.wav', 72), duplicateZone('low.wav', 60)],
   };
-  vi.mocked(useAppContext).mockReturnValue({ state, dispatch } as ReturnType<typeof useAppContext>);
+  vi.mocked(useAppContext).mockReturnValue({ importPresetFile: vi.fn(async () => {}), state, dispatch } as ReturnType<typeof useAppContext>);
   render(
     <MultisampleSampleTable
       onFileUpload={vi.fn()}

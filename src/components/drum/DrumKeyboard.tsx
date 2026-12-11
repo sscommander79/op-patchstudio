@@ -166,7 +166,23 @@ export function DrumKeyboard({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const keyboardRef = useRef<HTMLDivElement>(null);
   const pendingArrowFocus = useRef<number | null>(null);
-  const recentPointerActivation = useRef<{ key: string; at: number } | null>(null);
+  const pointerActivations = useRef(new Map<number, string>());
+  const heldPointers = useRef(new Map<number, string>());
+  const releasePointer = (pointerId: number) => {
+    const key = heldPointers.current.get(pointerId);
+    heldPointers.current.delete(pointerId);
+    if (key && ![...heldPointers.current.values()].includes(key)) {
+      setPressedKeys((previous) => {
+        const next = new Set(previous);
+        next.delete(key);
+        return next;
+      });
+    }
+  };
+  const cancelPointer = (pointerId: number) => {
+    pointerActivations.current.delete(pointerId);
+    releasePointer(pointerId);
+  };
   const [pendingUploadIndex, setPendingUploadIndex] = useState<number | null>(null);
   const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
   const { play } = useAudioPlayer();
@@ -325,7 +341,11 @@ export function DrumKeyboard({
   }, [currentOctave, getDrumIdxForKey, playSample, state.drumSamples]);
 
   useEffect(() => {
-    const clearPressed = () => setPressedKeys(new Set());
+    const clearPressed = () => {
+      pointerActivations.current.clear();
+      heldPointers.current.clear();
+      setPressedKeys(new Set());
+    };
     window.addEventListener('blur', clearPressed);
     return () => window.removeEventListener('blur', clearPressed);
   }, []);
@@ -476,48 +496,44 @@ export function DrumKeyboard({
         {/* Key button */}
         <button
           type="button"
-          // data attributes are used by the mobile touch handler
+          // Stable pad identity for the keyboard surface and import targets.
           data-keychar={keyChar}
           data-octave={octave}
-          onClick={() => {
+          style={{ touchAction: 'none' }}
+          onClick={(event) => {
+            if ((event.button ?? 0) !== 0) return;
             const key = `${keyChar}:${octave}`;
-            const recent = recentPointerActivation.current;
-            recentPointerActivation.current = null;
-            if (recent?.key === key && Date.now() - recent.at < 500) return;
+            for (const [pointerId, activatedKey] of pointerActivations.current) {
+              if (activatedKey === key) {
+                pointerActivations.current.delete(pointerId);
+                return;
+              }
+            }
             handleActivate();
           }}
           // --- POINTER EVENTS ---
-          onPointerDown={() => {
-            handleActivate();
-            recentPointerActivation.current = { key: `${keyChar}:${octave}`, at: Date.now() };
-            setPressedKeys((prev) => new Set(prev).add(`${keyChar}:${octave}`));
-          }}
-          onPointerUp={() => {
-            setPressedKeys((prev) => {
-              const newSet = new Set(prev);
-              newSet.delete(`${keyChar}:${octave}`);
-              return newSet;
-            });
-          }}
-          onPointerCancel={() => {
-            recentPointerActivation.current = null;
-            setPressedKeys((prev) => {
-              const next = new Set(prev);
-              next.delete(`${keyChar}:${octave}`);
-              return next;
-            });
-          }}
-          onMouseLeave={(e) => {
-            // Also clear visual state if mouse leaves while pressed down
-            if (e.buttons === 1) {
-              // 1 means left mouse button is down
-              recentPointerActivation.current = null;
-              setPressedKeys((prev) => {
-                const newSet = new Set(prev);
-                newSet.delete(`${keyChar}:${octave}`);
-                return newSet;
-              });
+          onPointerDown={(event) => {
+            if ((event.button ?? 0) !== 0) return;
+            const key = `${keyChar}:${octave}`;
+            // Retire abandoned clicks on this pad without affecting held pointers.
+            for (const [pointerId, activatedKey] of pointerActivations.current) {
+              if (activatedKey === key && !heldPointers.current.has(pointerId))
+                pointerActivations.current.delete(pointerId);
             }
+            pointerActivations.current.set(event.pointerId, key);
+            heldPointers.current.set(event.pointerId, key);
+            setPressedKeys((previous) => new Set(previous).add(key));
+            handleActivate();
+          }}
+          onPointerUp={(event) => releasePointer(event.pointerId)}
+          onPointerCancel={(event) => cancelPointer(event.pointerId)}
+          onLostPointerCapture={(event) => {
+            // Normal pointerup also loses implicit touch capture, before its click.
+            if (heldPointers.current.has(event.pointerId)) cancelPointer(event.pointerId);
+          }}
+          onPointerLeave={(event) => {
+            if (event.pointerType === 'mouse' && heldPointers.current.has(event.pointerId))
+              cancelPointer(event.pointerId);
           }}
           // --- KEYBOARD EVENTS ---
           onKeyDown={(e) => {
@@ -669,13 +685,7 @@ export function DrumKeyboard({
     ));
 
   return (
-    <div
-      ref={keyboardRef}
-      role="group"
-      aria-label="Drum keyboard"
-      className="studio-drum-keyboard"
-      style={{ touchAction: 'none' }}
-    >
+    <div ref={keyboardRef} role="group" aria-label="Drum keyboard" className="studio-drum-keyboard">
       {/* Hidden file input for browsing files */}
       <input
         ref={fileInputRef}

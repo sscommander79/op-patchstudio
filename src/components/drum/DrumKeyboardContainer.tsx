@@ -18,9 +18,7 @@ interface DrumKeyboardContainerProps {
 }
 
 /**
- * DrumKeyboardContainer – visually matches the VirtualMidiKeyboard container and
- * provides identical pin / sticky behaviour while keeping the existing
- * DrumKeyboard component unchanged.
+ * Drum keyboard controls, MIDI connection and persistent native sticky pinning.
  */
 export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({
   onFileUpload,
