@@ -60,6 +60,34 @@ afterEach(() => {
 });
 
 describe('inline stereo waveforms and immutable-buffer peak cache', () => {
+  it('redraws identical peaks after previously returned channel views are detached', () => {
+    const pcm = audio(1024).getChannelData(0).slice();
+    const returned: Float32Array[] = [];
+    const buffer = {
+      length: pcm.length,
+      numberOfChannels: 1,
+      sampleRate: 8000,
+      duration: pcm.length / 8000,
+      getChannelData: () => {
+        const fresh = pcm.slice();
+        returned.push(fresh);
+        return fresh;
+      },
+    } as unknown as AudioBuffer;
+    const summary = getPeakSummary(buffer);
+    const view = render(<SmallWaveform audioBuffer={buffer} />);
+    const before = [...rect.mock.calls];
+    expect(before.some((call) => call[3] > 1)).toBe(true);
+    for (const data of returned) {
+      structuredClone(data.buffer, { transfer: [data.buffer] });
+      expect(data.length).toBe(0);
+    }
+    rect.mockClear();
+    view.rerender(<SmallWaveform audioBuffer={buffer} inPoint={1} />);
+    expect(getPeakSummary(buffer)).toBe(summary);
+    expect(rect.mock.calls).toEqual(before);
+  });
+
   it('draws distinct left sine and right silence peaks in separate channel lanes', () => {
     const buffer = audio(1024, 2);
     const summary = getPeakSummary(buffer);
