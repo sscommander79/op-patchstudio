@@ -1,0 +1,106 @@
+import { useEffect, useRef, useState } from 'react';
+import { Button } from '@carbon/react';
+import { useAppContext } from '../../context/AppContext';
+import {
+  findFitPlan,
+  fitAction,
+  fitSourceIsCurrent,
+  type FitResult,
+  type Instrument,
+} from '../../utils/fitToSize';
+import { AUDIO_CONSTANTS } from '../../utils/constants';
+
+export function FitToSize({
+  instrument,
+  includeUnassigned,
+  disabled = false,
+}: {
+  instrument: Instrument;
+  includeUnassigned: boolean;
+  disabled?: boolean;
+}) {
+  const { state, dispatch } = useAppContext();
+  const [result, setResult] = useState<FitResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [applied, setApplied] = useState(false);
+  const controller = useRef<AbortController | null>(null);
+  useEffect(() => () => controller.current?.abort(), []);
+  const current =
+    result &&
+    fitSourceIsCurrent(state, result) &&
+    result.source.includeUnassigned === includeUnassigned;
+  const measure = async () => {
+    controller.current?.abort();
+    const request = new AbortController();
+    controller.current = request;
+    setBusy(true);
+    setError(null);
+    setResult(null);
+    setApplied(false);
+    try {
+      const proposal = await findFitPlan(state, instrument, includeUnassigned, {
+        signal: request.signal,
+      });
+      if (!request.signal.aborted) setResult(proposal);
+    } catch (failure) {
+      if (!request.signal.aborted)
+        setError(failure instanceof Error ? failure.message : 'Could not measure export.');
+    } finally {
+      if (!request.signal.aborted) setBusy(false);
+    }
+  };
+  return (
+    <section aria-labelledby="fit-size-title" aria-busy={busy}>
+      <h3 id="fit-size-title">Fit to size</h3>
+      <p>
+        Find one export plan for all included samples. Budget:{' '}
+        {AUDIO_CONSTANTS.PATCH_SIZE_LIMIT.toLocaleString('en-US')} bytes of complete audio files,
+        including metadata.
+      </p>
+      <Button size="sm" kind="secondary" disabled={busy || disabled} onClick={() => void measure()}>
+        {busy ? 'Measuring export…' : 'Find fit plan'}
+      </Button>
+      {busy && <p role="status">Measuring encoded audio files…</p>}
+      {result && !applied && (
+        <>
+          <p role="status" aria-label="Fit plan">
+            {result.status === 'fits'
+              ? `${result.plan.sampleRate / 1000} kHz / ${result.plan.channels === 1 ? 'mono' : result.plan.channels === 2 ? 'source channels (stereo retained)' : 'source channels'} / ${result.plan.bitDepth || 'source'}-bit. ${result.bytes.toLocaleString('en-US')} / ${result.budget.toLocaleString('en-US')} bytes.`
+              : `Cannot fit. Shortfall: ${result.shortfall.toLocaleString('en-US')} bytes (${result.bytes.toLocaleString('en-US')} / ${result.budget.toLocaleString('en-US')} bytes at the minimum settings).`}
+          </p>
+          {!current && (
+            <p role="status">Samples or settings changed. Find a new fit plan before applying.</p>
+          )}
+          {result.status === 'fits' && (
+            <Button
+              size="sm"
+              disabled={!current || busy || disabled}
+              onClick={() => {
+                try {
+                  if (result.source.includeUnassigned !== includeUnassigned)
+                    throw new Error('Export membership changed. Find a new fit plan.');
+                  const action = fitAction(state, result);
+                  if (action) {
+                    dispatch(action);
+                    setApplied(true);
+                  }
+                } catch (failure) {
+                  setError(failure instanceof Error ? failure.message : 'Could not apply fit.');
+                }
+              }}
+            >
+              Apply fit plan
+            </Button>
+          )}
+        </>
+      )}
+      {applied && (
+        <p role="status">
+          Fit plan applied. Undo restores the previous export settings during this session.
+        </p>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </section>
+  );
+}

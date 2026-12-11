@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Blob as NodeBlob, File as NodeFile } from 'node:buffer';
 import JSZip from 'jszip';
 import { appReducer, initialState, type AppState } from '../../context/AppContext';
 import { createHistory, reduceHistory } from '../../utils/projectHistory';
@@ -57,8 +56,6 @@ function fixture(frames = 4410): AppState {
 // Only the browser renderer boundary is substituted. The conversion graph, encoders,
 // generator, ZIP and byte measurement are real. Browser e2e uses the real renderer.
 beforeEach(async () => {
-  vi.stubGlobal('Blob', NodeBlob);
-  vi.stubGlobal('File', NodeFile);
   await audioContextManager.closeAudioContext();
   audioContextManager.setFactory({
     createContext: () => new AudioContext(),
@@ -119,12 +116,13 @@ describe('measured global fit to size', () => {
     async (instrument) => {
       for (const format of ['wav', 'aiff'] as const) {
         const state = fixture();
-        const key = instrument === 'drum' ? 'drumSettings' : 'multisampleSettings';
-        state[key] = { ...state[key], audioFormat: format };
+        if (instrument === 'drum')
+          state.drumSettings = { ...state.drumSettings, audioFormat: format };
+        else state.multisampleSettings = { ...state.multisampleSettings, audioFormat: format };
         const blob =
           instrument === 'drum'
             ? await generateDrumPatch(state, 'Fit kit', 44100, 24, 'keep', format)
-            : await generateMultisamplePatch(state, 'Fit instrument', 44100, 24, 'keep', format);
+            : await generateMultisamplePatch(state, 'Fit instrument', 44100, 24, 'keep', 0, format);
         const zip = await JSZip.loadAsync(await blob.arrayBuffer());
         let expected = 0;
         for (const entry of Object.values(zip.files))

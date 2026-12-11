@@ -1,3 +1,4 @@
+import { FitToSize } from './FitToSize';
 import { useEffect, useMemo, useState } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { usePatchGeneration } from '../../hooks/usePatchGeneration';
@@ -255,6 +256,11 @@ export function ExportPreflight({ instrument, onClose, returnFocus }: ExportPref
           {plan.unassignedCount === 1 ? 'sample' : 'samples'} in this device preset
         </label>
       )}
+      <FitToSize
+        instrument={instrument}
+        includeUnassigned={includeUnassigned}
+        disabled={busy || plan.includedCount === 0}
+      />
       {plan.errors.length > 0 && (
         <div role="alert" className="studio-message studio-message-error">
           <strong>Fix before download</strong>
