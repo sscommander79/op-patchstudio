@@ -5,7 +5,7 @@ import {
   zoneConflictMessages,
   type RootResolution,
 } from '../utils/multisampleZones';
-import { createContext, useContext, useReducer, useCallback } from 'react';
+import { createContext, useContext, useReducer, useCallback, useMemo } from 'react';
 import { createHistory, reduceHistory } from '../utils/projectHistory';
 import type { ReactNode } from 'react';
 import type { AudioMetadata } from '../utils/audioFormats';
@@ -2186,20 +2186,36 @@ export function AppContextProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'COMMIT_PRESET_IMPORT', payload: { operationId, instrument, result } });
   }, []);
 
+  const canUndo = history.past.length > 0;
+  const canRedo = history.future.length > 0;
+  const historyLimited = history.limited;
+  const value = useMemo<AppContextValue>(
+    () => ({
+      state,
+      dispatch,
+      canUndo,
+      canRedo,
+      historyLimited,
+      beginEdit,
+      endEdit,
+      cancelEdit,
+      importPresetFile,
+    }),
+    [
+      state,
+      dispatch,
+      canUndo,
+      canRedo,
+      historyLimited,
+      beginEdit,
+      endEdit,
+      cancelEdit,
+      importPresetFile,
+    ],
+  );
+
   return (
-    <AppContext.Provider
-      value={{
-        state,
-        dispatch,
-        canUndo: history.past.length > 0,
-        canRedo: history.future.length > 0,
-        historyLimited: history.limited,
-        beginEdit,
-        endEdit,
-        cancelEdit,
-        importPresetFile,
-      }}
-    >
+    <AppContext.Provider value={value}>
       <MultisampleRootChoiceProvider>{children}</MultisampleRootChoiceProvider>
     </AppContext.Provider>
   );
