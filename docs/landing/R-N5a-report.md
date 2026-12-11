@@ -2664,5 +2664,52 @@ unfiltered final run. All cheap Round-18 additions were completed; none skipped.
 
 ### Fork CI
 
-The source candidate is ready for push. Fresh fork CI, including both production
-steps and macOS visual, remains required before this implementation handoff.
+Source commit **373bd9b609c7b10341dd76220e44fd87efc11d94** was pushed to the
+fork's `harness/studio-landing`. [Quality run 48707156970](https://github.com/sscommander79/op-patchstudio/actions/runs/48707156970)
+completed **green on attempt 1**. No failed CI attempt or rerun was needed.
+
+| Job | Status / evidence |
+| --- | --- |
+| quality-and-chromium | PASS; all executed steps succeeded |
+| macos-visual | PASS; 12 tests, 39.3s reported / 40s step; unchanged baselines |
+| browser-regressions: WebKit | PASS; 98 tests |
+| browser-regressions: Firefox | PASS; 97 tests, 1 expected skip |
+| browser-regressions: Mobile Chrome | PASS; 91 tests, 7 expected skips |
+| browser-regressions: Mobile Safari | PASS; 91 tests, 7 expected skips |
+| scheduled-browser-matrix | SKIPPED by the existing push-event condition |
+
+Quality job `149721112360` ran the following verification steps:
+
+| Step | Status | GitHub step duration / count |
+| --- | --- | --- |
+| Typecheck | PASS | 12s |
+| Lint | PASS | 9s |
+| Vitest | PASS | 78s step; 157 files / 1623 tests, 77.14s reported |
+| Build / PWA verification | PASS | 16s |
+| Chromium install | PASS | 16s |
+| Main production Chromium, toolbar excluded | PASS | **660s; 289 passed / 6 expected device skips** |
+| Toolbar layout stability, production Chromium | PASS | **201s; 117 passed** |
+| Storage integration | PASS | 6s; 5 passed |
+| Dev-origin stale service worker recovery | PASS | 12s; 1 passed |
+| Synthetic recording and guided multisampling | PASS | 33s; 5 passed |
+| Synthetic OP-XY stem recording | PASS | 18s; 1 passed |
+| Artifact upload and executed setup/post steps | PASS | all succeeded |
+
+The CI log explicitly collects **295 tests** in the main step and **117** in
+the toolbar step. **289 + 6 skipped + 117 = 412**, matching the unfiltered
+local collection and disjoint project/spec-ID set comparison. Every production
+test is selected once. The combined production step time is **861s**;
+individual timeout headroom is **240s main** and **159s toolbar**. Prior unsplit
+Round-17 durations were 853s and 789s; these are observed runs, not a controlled
+speed benchmark. Splitting gives each cohort its own timeout budget.
+
+The Linux toolbar step exercised the 956/957/958px compact cases, the new
+1040px floor and adjacent full-row samples, 75%/125% roots, equality checks,
+and >=10% name slack at every one-row sample/state. All passed with Linux font
+metrics. The 1024px and 1440px compact-height contracts passed. The owner-approved
+phone reserve passed without any baseline update; **no desktop or narrow PNG
+was modified**.
+
+This report-only closure commit retains exactly the source/test/workflow files
+validated at 373bd9b. Its own fork CI run will be watched to completion and
+reported in the final handoff, following Round 17's closure procedure.
