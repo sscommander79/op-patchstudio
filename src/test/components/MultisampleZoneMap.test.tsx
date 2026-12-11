@@ -1,5 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as audioUtils from '../../utils/audio';
+import * as zonePolicy from '../../utils/multisampleZones';
 import { MultisampleZoneMap } from '../../components/multisample/MultisampleZoneMap';
 import { multisampleExportRanges } from '../../utils/multisampleZones';
 import { midiNoteToString } from '../../utils/audio';
@@ -51,10 +53,9 @@ describe('Export key ranges map', () => {
       'Export blocked',
     );
     expect(region.querySelectorAll('[data-lokey]')).toHaveLength(0);
-    expect(within(region).getByRole('alert')).toHaveTextContent(
-      'Root-note conflict at C3 (MIDI 60)',
-    );
-    expect(within(region).getByRole('alert')).toHaveTextContent('source-1.wav, source-2.wav');
+    expect(within(region).queryByRole('alert')).not.toBeInTheDocument();
+    const message = within(region).getByText(/Root-note conflict at C3 \(MIDI 60\)/);
+    expect(message).toHaveTextContent('source-1.wav, source-2.wav');
   });
 
   it('omits excluded and audio-less sources and derives the remaining coverage from export', () => {
@@ -69,6 +70,66 @@ describe('Export key ranges map', () => {
     expect(screen.queryByText('source-1.wav')).not.toBeInTheDocument();
     expect(screen.queryByText('source-2.wav')).not.toBeInTheDocument();
     expect(multisampleExportRanges(zones)[0]).toMatchObject({ lokey: 0, hikey: 127 });
+  });
+
+  it.each([NaN, -1, 128, 60.5, Infinity, -Infinity])(
+    'prints invalid root %s without note-name conversion',
+    (root) => {
+      const zones = [source(root, 0)];
+      const note = vi.spyOn(audioUtils, 'midiNoteToString');
+      try {
+        render(<MultisampleZoneMap zones={zones} mapping="C3" />);
+        expect(screen.getByRole('listitem')).toHaveTextContent(`Conflict · Root ${String(root)}`);
+        expect(note).not.toHaveBeenCalled();
+        expect(
+          screen
+            .getByRole('region', { name: 'Export key ranges' })
+            .querySelectorAll('[data-lokey]'),
+        ).toHaveLength(0);
+      } finally {
+        note.mockRestore();
+      }
+    },
+  );
+
+  it('sorts numeric roots before NaN and preserves source order for ties', () => {
+    const zones = [NaN, 72, NaN, 60, Infinity, Infinity].map(source);
+    render(<MultisampleZoneMap zones={zones} mapping="C3" />);
+    expect(
+      screen.getAllByRole('listitem').map((row) => row.querySelector('span')!.textContent),
+    ).toEqual([3, 1, 4, 5, 0, 2].map((index) => `source-${index}.wav: `));
+  });
+
+  it('keeps duplicate invalid-root messages without colliding React keys', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      render(<MultisampleZoneMap zones={[source(NaN, 0), source(NaN, 0)]} mapping="C3" />);
+      expect(screen.getAllByText(/Invalid root note for source-0.wav/)).toHaveLength(2);
+      expect(error).not.toHaveBeenCalled();
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it('memoizes export derivation until zones or note mapping change', () => {
+    const zones = [source(60, 0)];
+    const ranges = vi.spyOn(zonePolicy, 'multisampleExportRanges');
+    try {
+      const view = render(<MultisampleZoneMap zones={zones} mapping="C3" />);
+      expect(ranges).toHaveBeenCalledTimes(1);
+      view.rerender(<MultisampleZoneMap zones={zones} mapping="C3" />);
+      expect(ranges).toHaveBeenCalledTimes(1);
+      view.rerender(<MultisampleZoneMap zones={zones} mapping="C4" />);
+      expect(ranges).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole('listitem')).toHaveTextContent('C-1 (MIDI 0) – G9 (MIDI 127)');
+      const updated = [...zones, source(72, 1)];
+      view.rerender(<MultisampleZoneMap zones={updated} mapping="C4" />);
+      expect(ranges).toHaveBeenCalledTimes(3);
+      expect(screen.getAllByRole('listitem')).toHaveLength(2);
+      expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('C-1 (MIDI 0) – C4 (MIDI 60)');
+    } finally {
+      ranges.mockRestore();
+    }
   });
 
   it('shows an explicit empty state', () => {

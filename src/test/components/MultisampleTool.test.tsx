@@ -4,6 +4,7 @@ import { MultisampleTool } from '../../components/multisample/MultisampleTool';
 import { useAppContext } from '../../context/AppContext';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 import { createCompleteMultisampleSettings } from '../utils/testHelpers';
+import { zoneConflictMessages } from '../../utils/multisampleZones';
 import type { AppState } from '../../context/AppContext';
 
 // Mock dependencies
@@ -283,6 +284,27 @@ describe('MultisampleTool ADSR Integration', () => {
 
     // Mock global active notes array
     window.opPatchstudioActiveNotes = [];
+  });
+
+  it('announces each conflict exactly once in the full tool while keeping map text visible', () => {
+    const zone = defaultState.multisampleFiles[0];
+    const zones = [
+      { ...zone, name: 'first.wav', rootNote: 60 },
+      { ...zone, name: 'second.wav', rootNote: 60 },
+    ];
+    mockUseAppContext.mockReturnValue({
+      state: { ...defaultState, multisampleFiles: zones },
+      dispatch: vi.fn(),
+    });
+    render(<MultisampleTool />);
+    const messages = zoneConflictMessages(zones, (root) => (root === 60 ? 'C3' : String(root)));
+    const alerts = screen.getAllByRole('alert');
+    for (const message of messages)
+      expect(alerts.filter((alert) => alert.textContent === message)).toHaveLength(1);
+    expect(alerts).toHaveLength(messages.length);
+    expect(screen.getByRole('region', { name: 'Export key ranges' })).toHaveTextContent(
+      messages[0],
+    );
   });
 
   it('should render multisample tool with keyboard', () => {
