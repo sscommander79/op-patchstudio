@@ -16,6 +16,7 @@ Plan: `GRAPH.md`. Updated by the lead as nodes complete.
 | N5c | **done** | 75c443f..c0ce99d (build 75c443f..0d8a22a; r1 fixes 1b70999..994aa4f; r2 fixes c40da32..c776f71; r3 fixes c899560..c0ce99d) | SPEC r1 0B/2S/5N, STD r1 0B/4S/9N → r2 SPEC 1B/2S/3N, STD 1B/3S/6N → r3 (delta) SPEC 0B/2S/3N, STD 0B/2S/9N → r4 (delta, final) SPEC 0B/0S/4N, STD 0B/0S/2N (final manifest f0980eaa…), rung 1 claude-opus-5-5 | CI on c0ce99d (run 48452682647): quality-and-chromium, firefox, webkit, Mobile Safari green; **macos-visual green** (first hosted pass since ca25dc5); Mobile Chrome 1 flaky in an N5a-owned test → R-N5a below |
 | R-N5a | **done** | cf25224..b4baffc (26 commits; final code 373bd9b, report b4baffc; baselines a2693df) | cycle 1: r1 SPEC 0B/3S/4N, STD 0B/1S/5N → r2 SPEC 1B, STD 1B → r3 SPEC 1B/2S/3N, STD 0B/3S/9N → owner started cycle 2: r1 SPEC 0B/3S/4N, STD 0B/3S/5N → r2 (final) SPEC 0B/2S/5N, STD 0B/1S/6N → owner authorised cycle 3: r1 SPEC 0B/0S/9N, STD 0B/1S/9N (final manifest c6ee0f4b…), rung 1 claude-opus-5-5 | Root cause: save-status text change reflowed the flex-wrap toolbar between pointerdown and pointerup on Undo. CI on b4baffc (run 48709632412) green on attempt 1, every job incl. self-hosted macos-visual. Closeout below |
 | RCI | **done, owner review pending** | 9f43d6c (workflow), 8f168d8, 194a88a (report) | security-related; Claude in contribution set → owner review (SPEC + STANDARDS) pending | Self-hosted macOS ARM64 runner `opps-visual-mac` for `macos-visual`; 12/12 visual tests on it; see RCI notes below |
+| N6 | **done** | 9203e5e..3f23724 (build 9203e5e..180c182; r1 fixes 39853c0..23d0fe3; r2 fixes 7b8d9fe..3f23724) | STANDARDS r1 0B/4S/6N → r2 0B/2S/9N → r3 (delta, final) 0B/1S/7N (final manifest e8a7cd1c…), rung 1 claude-opus-5-5 | CI on 3f23724 (run 48727898246) green on attempt 1, every job incl. macos-visual; notes below |
 | plan | **approved** | GRAPH v6 sha256 6b547867… | cycle 1: v1 r1 SPEC 1B/4S, STD 6B/1S; v2 r2 SPEC 2B/2S, STD 3B/4S → owner started cycle 2. Cycle 2: v3 r1 SPEC 1B/1S, STD 1B/4S; v4 r2 0B (2S+2S); v5 r3 0B (1S+3S); **v6 r4 SPEC 0/0/0, STD 0B/1S** (rung 1, codex gpt-6-astra) | final manifest 16f09b29… |
 
 ## Baseline chromium e2e at 428eefe (2026-12-07, local, PLAYWRIGHT_PRODUCTION=1, line reporter)
@@ -472,3 +473,43 @@ N5 (c) is done.
 - **Before N9:**
   - Prune the R-N5a evidence bulk (27 files including PNG artifacts under `docs/landing/R-N5a-round3-push1-artifact`).
   - Redact absolute home paths already pushed in N1/N3/N3b/N4/N5bd reports and R-N5a log evidence (rewriting history needs owner OK).
+
+## N6 notes and closeout (2026-12-11)
+- **Delivered:**
+  - **AppContext:** the provider value is memoised over all nine values. Each of the 4 memo assertions fails on its own when `useMemo` is removed. Unchanged-value consumer renders went from 2 to 1.
+  - **Drum keyboard:**
+    - `touch-action: none` is set on the pad buttons only; tabs, header and gaps still scroll.
+    - Pointer activations are tracked per pointer, with no time window.
+    - Non-primary buttons are ignored.
+    - Pointer state resets on bank switch, breakpoint change, phase change and window blur. A window-level `pointerup`/`pointercancel` fallback catches off-pad lifts.
+    - The pin is CSS `sticky`, lifted to the drum workspace root. It holds through Advanced settings.
+  - **Tests:** unit tests, plus a Mobile Chrome/Mobile Safari e2e covering scroll targets, a different pad per pass, exact play counts, hidden in the Try/Export phases, and pinned again in Prepare.
+- **Lead dispositions:**
+  - **r1 S4 rejected on evidence.** The reviewer said the pinned keyboard covers a sticky toolbar. In fact `.studio-shell .studio-toolbar` is `position: static`; the reviewer didn't have `studio.css`.
+  - **Footer outside the pin.** The 428px footer is outside the pin boundary: the 321px keyboard can't stick past it. IntersectionObserver + fixed was rejected to avoid placeholder and layout-shift complexity.
+  - **Approved test-setup completions** (no expectation changed):
+    - `importPresetFile: vi.fn(async () => {})` added to 7 pre-existing context mocks after the field became required;
+    - `button: 0` and `pointerId` added to 2 pre-existing pointer fixtures, because jsdom has no `PointerEvent`;
+    - `?? ''` on one new N6 assertion only.
+  - **e2e procedure:** phase navigation uses real, hit-tested taps; keyboard Enter was rejected. A late PWA notice may be dismissed only through its own control, and only when it is the measured blocker.
+  - **Round 3** was a narrow delta-only exception, the same class as N5bd/N5c r4: r2 S1 was a regression introduced by the r1 fixes.
+- **r3 final SHOULD-FIX, not fixed (test-only; owner list):** the unit test's "pen leave" step sends a raw `pointerleave`, which React never sees, so the mouse-only leave guard has no coverage. Behaviour is correct per the reviewer. Fix: use `fireEvent.pointerLeave` with `pointerType: 'pen'`, assert the pad is still pressed, then do the window pointerup.
+- **Owner list from N6:**
+  - **CI coverage:** add `tests/e2e/drum-keyboard-pin.spec.ts` to the browser-regressions list; per push it runs only in the Chromium job today.
+  - **Device sheet (N8):** check native iOS swipe and scroll over the drum keyboard. Playwright's Mobile Safari is WebKit emulation, and the swipe is skipped there.
+  - **r3 nice-to-haves:**
+    - **NH-1:** `useLayoutEffect` for the breakpoint reset, which closes a double-play window when the device rotates mid-tap.
+    - **NH-2:** pointerup off the original pad leaves a guard that can swallow one assistive-technology click.
+    - **NH-3:** the window fallback uses the bubble phase, so `stopPropagation` defeats it.
+    - **NH-4:** arrow, computer-key and MIDI bank changes on mobile skip `resetPointers`.
+    - **NH-5:** one bank test passes via the fallback, and a test title is wrong.
+    - **NH-6:** the e2e hit-test checks only the button's centre.
+    - **NH-7:** a lazy ref is read during render; a `useState` initialiser would avoid that.
+  - **r2 nice-to-haves:**
+    - assistive-technology click swallowed after an abandoned activation;
+    - mouse leave and re-enter plays twice (pre-existing);
+    - memo tests depend on a one-off mutation run (suggest a Profiler-based assertion);
+    - ancestor `touch-action` and iPad landscape aren't checked;
+    - the swipe precondition is fragile;
+    - report wording for the mock edits, and line width.
+- **Watch (R-N5a):** one local timeout in `toolbar-layout-stability` "Retry save" (`scrollIntoViewIfNeeded`) during N6-2. It passed in isolation and on a fresh full run, and hasn't recurred in CI. If it recurs, open a repair node owned by R-N5a.
