@@ -1,7 +1,7 @@
-import { test, expect } from './control-audit-test';
+import { test, expect, type Page } from './control-audit-test';
 import { gotoWorkspace, openDrumAdvanced } from './workspace-actions';
 
-test('pinned drum keyboard stays visible and plays after scrolling', async ({ page }, testInfo) => {
+async function loadKeyboard(page: Page) {
   await gotoWorkspace(page, 'drum');
   await openDrumAdvanced(page);
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
@@ -11,16 +11,29 @@ test('pinned drum keyboard stays visible and plays after scrolling', async ({ pa
   });
   await expect(instrument).toBeVisible();
   await page.getByRole('button', { name: 'Table', exact: true }).click();
+  return instrument;
+}
+
+test('pinned drum keyboard stays visible and plays through Advanced settings and the page bottom', async ({
+  page,
+}, testInfo) => {
+  const instrument = await loadKeyboard(page);
+  const origin = await instrument.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
   const pin = instrument.getByRole('button', { name: 'Pin drum pads to the top of the screen' });
-  if ((await pin.getAttribute('aria-pressed')) !== 'true') await pin.click();
+  await expect(pin).toHaveAttribute('aria-pressed', 'false');
+  await pin.click();
   await expect(pin).toHaveAttribute('aria-pressed', 'true');
   await expect(instrument).toHaveCSS('position', 'sticky');
-  const origin = await instrument.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
-  const pad = instrument.getByRole('button', { name: /^(KD1 drum key A|Pad 1, KD1)/ });
-  await expect(instrument.getByRole('group', { name: 'Drum keyboard' })).toHaveCSS(
-    'touch-action',
-    'none',
-  );
+  const group = instrument.getByRole('group', { name: 'Drum keyboard', exact: true });
+  await expect(group).not.toHaveCSS('touch-action', 'none');
+  if (testInfo.project.use.hasTouch) {
+    const nonPads = group.locator(
+      '.studio-mobile-bank, .studio-mobile-bank-tabs, .studio-mobile-bank-tabs button, .studio-mobile-pad-grid, .studio-pad-row, .studio-desktop-pad-slot',
+    );
+    expect(await nonPads.count()).toBeGreaterThan(0);
+    for (const area of await nonPads.all())
+      await expect(area).not.toHaveCSS('touch-action', 'none');
+  }
   await page.evaluate(() => {
     document.documentElement.dataset.n6Played = '0';
     window.addEventListener('opstudio-sample-played', () => {
@@ -29,21 +42,35 @@ test('pinned drum keyboard stays visible and plays after scrolling', async ({ pa
       );
     });
   });
-  for (const [index, distance] of [150, 350].entries()) {
-    await page.evaluate((top) => window.scrollTo(0, top), origin + distance);
-    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(origin + 100);
+  const keys = [
+    /^(SD1 drum key S|Pad 3, SD1)/,
+    /^(RIM drum key D|Pad 5, RIM)/,
+    /^(KD1 drum key A|Pad 1, KD1)/,
+  ];
+  for (const [index, requested] of [origin + 150, origin + 350, 'bottom'].entries()) {
+    const maximum = await page.evaluate(
+      () => document.documentElement.scrollHeight - window.innerHeight,
+    );
+    const target = requested === 'bottom' ? maximum : Math.min(Number(requested), maximum);
+    await page.evaluate((top) => window.scrollTo(0, top), target);
+    await expect
+      .poll(() => page.evaluate((top) => Math.abs(window.scrollY - top), target))
+      .toBeLessThanOrEqual(2);
     await expect
       .poll(() => instrument.evaluate((el) => Math.round(el.getBoundingClientRect().top)))
       .toBe(10);
+    const pad = instrument.getByRole('button', { name: keys[index] });
+    await expect(pad).toHaveCSS('touch-action', 'none');
+    await expect(pad).not.toHaveAttribute('aria-current', 'true');
     expect(
       await pad.evaluate((el) => {
         const rect = el.getBoundingClientRect();
-        const x = rect.left + rect.width / 2,
-          y = rect.top + rect.height / 2;
         return (
           rect.top >= 0 &&
           rect.bottom <= window.innerHeight &&
-          el.contains(document.elementFromPoint(x, y))
+          el.contains(
+            document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2),
+          )
         );
       }),
     ).toBe(true);
@@ -57,5 +84,59 @@ test('pinned drum keyboard stays visible and plays after scrolling', async ({ pa
     await expect
       .poll(() => instrument.evaluate((el) => Math.round(el.getBoundingClientRect().top)))
       .toBe(10);
+    await expect
+      .poll(() => page.evaluate((top) => Math.abs(window.scrollY - top), target))
+      .toBeLessThanOrEqual(2);
   }
+});
+
+test.describe('browser-native touch scrolling', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test('a real touch swipe over the bank-tab gap scrolls the page', async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(
+      browserName !== 'chromium',
+      'Native swipe requires Chromium CDP Input.dispatchTouchEvent; Playwright Touchscreen is tap-only and WebKit has no CDP session. Native iOS swipe remains an owner device check.',
+    );
+    const instrument = await loadKeyboard(page);
+    const tabs = instrument.getByRole('group', { name: 'Drum pad bank' });
+    await tabs.scrollIntoViewIfNeeded();
+    const gap = await tabs.evaluate((el) => {
+      const buttons = el.querySelectorAll('button');
+      const left = buttons[0]?.getBoundingClientRect(),
+        right = buttons[1]?.getBoundingClientRect();
+      if (!left || !right) throw new Error('Both bank tabs are required');
+      return { x: (left.right + right.left) / 2, y: left.top + left.height / 2 };
+    });
+    expect(
+      await page.evaluate(
+        ({ x, y }) =>
+          document.elementFromPoint(x, y)?.classList.contains('studio-mobile-bank-tabs'),
+        gap,
+      ),
+    ).toBe(true);
+    await expect(tabs).not.toHaveCSS('touch-action', 'none');
+    const before = await page.evaluate(() => window.scrollY);
+    const session = await page.context().newCDPSession(page);
+    try {
+      await session.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ ...gap, id: 1 }],
+      });
+      const distance = Math.min(180, gap.y - 20);
+      expect(distance).toBeGreaterThan(40);
+      for (let step = 1; step <= 12; step++) {
+        await session.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x: gap.x, y: gap.y - (distance * step) / 12, id: 1 }],
+        });
+      }
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(before + 30);
+    } finally {
+      await session.detach();
+    }
+  });
 });
