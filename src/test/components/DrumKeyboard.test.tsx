@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { DrumKeyboard } from '../../components/drum/DrumKeyboard';
 import { DrumKeyboardContainer } from '../../components/drum/DrumKeyboardContainer';
 import { AppContextProvider, useAppContext } from '../../context/AppContext';
@@ -115,6 +115,7 @@ describe('DrumKeyboard', () => {
 
     const pointerDown = new Event('pointerdown', { bubbles: true });
     Object.defineProperty(pointerDown, 'pointerType', { value: 'mouse' });
+    Object.defineProperties(pointerDown, { button: { value: 0 }, pointerId: { value: 1 } });
     fireEvent(before, pointerDown);
 
     const after = container.querySelector<HTMLButtonElement>('[data-drum-pad="0"]')!;
@@ -123,6 +124,7 @@ describe('DrumKeyboard', () => {
     expect(after).toHaveAttribute('aria-pressed', 'true');
     const pointerUp = new Event('pointerup', { bubbles: true });
     Object.defineProperty(pointerUp, 'pointerType', { value: 'mouse' });
+    Object.defineProperties(pointerUp, { button: { value: 0 }, pointerId: { value: 1 } });
     fireEvent(after, pointerUp);
     expect(after).toHaveAttribute('aria-pressed', 'false');
   });
@@ -484,7 +486,9 @@ describe('DrumKeyboard', () => {
     const pad = screen.getByRole('button', { name: /KD1 drum key A/i });
     fireEvent.click(pad);
     expect(onSelectSample).toHaveBeenCalledTimes(1);
-    fireEvent.pointerDown(pad, { pointerType: 'mouse' });
+    const pointerDown = createEvent.pointerDown(pad, { pointerType: 'mouse' });
+    Object.defineProperties(pointerDown, { button: { value: 0 }, pointerId: { value: 1 } });
+    fireEvent(pad, pointerDown);
     fireEvent.click(pad);
     expect(onSelectSample).toHaveBeenCalledTimes(2);
   });

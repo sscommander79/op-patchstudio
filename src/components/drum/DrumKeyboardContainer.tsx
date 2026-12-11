@@ -361,6 +361,7 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({
 
       {/* Keyboard */}
       <DrumKeyboard
+        hidden={hidden}
         onFileUpload={onFileUpload}
         selectedMidiChannel={selectedMidiChannel}
         midiState={midiState}

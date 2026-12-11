@@ -139,6 +139,7 @@ const getOrganizeModeLabelFull = (idx: number): string => {
 export { getOrganizeModeLabel, getOrganizeModeLabelFull };
 
 interface DrumKeyboardProps {
+  hidden?: boolean;
   onFileUpload?: (index: number, file: File) => void;
   selectedMidiChannel?: number;
   midiState?: WebMidiState;
@@ -151,6 +152,7 @@ interface DrumKeyboardProps {
 
 export function DrumKeyboard({
   onFileUpload,
+  hidden = false,
   selectedMidiChannel,
   midiState: externalMidiState,
   onMidiEventExternal,
@@ -166,23 +168,40 @@ export function DrumKeyboard({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const keyboardRef = useRef<HTMLDivElement>(null);
   const pendingArrowFocus = useRef<number | null>(null);
-  const pointerActivations = useRef(new Map<number, string>());
-  const heldPointers = useRef(new Map<number, string>());
-  const releasePointer = (pointerId: number) => {
-    const key = heldPointers.current.get(pointerId);
-    heldPointers.current.delete(pointerId);
-    if (key && ![...heldPointers.current.values()].includes(key)) {
-      setPressedKeys((previous) => {
-        const next = new Set(previous);
-        next.delete(key);
-        return next;
-      });
-    }
-  };
-  const cancelPointer = (pointerId: number) => {
-    pointerActivations.current.delete(pointerId);
-    releasePointer(pointerId);
-  };
+  const pointerMaps = useRef<{
+    activations: Map<number, string>;
+    held: Map<number, string>;
+  } | null>(null);
+  if (pointerMaps.current === null) {
+    pointerMaps.current = { activations: new Map(), held: new Map() };
+  }
+  const { activations: pointerActivations, held: heldPointers } = pointerMaps.current;
+  const releasePointer = useCallback(
+    (pointerId: number) => {
+      const key = heldPointers.get(pointerId);
+      heldPointers.delete(pointerId);
+      if (key && ![...heldPointers.values()].includes(key)) {
+        setPressedKeys((previous) => {
+          const next = new Set(previous);
+          next.delete(key);
+          return next;
+        });
+      }
+    },
+    [heldPointers],
+  );
+  const cancelPointer = useCallback(
+    (pointerId: number) => {
+      pointerActivations.delete(pointerId);
+      releasePointer(pointerId);
+    },
+    [pointerActivations, releasePointer],
+  );
+  const resetPointers = useCallback(() => {
+    pointerActivations.clear();
+    heldPointers.clear();
+    setPressedKeys(new Set());
+  }, [pointerActivations, heldPointers]);
   const [pendingUploadIndex, setPendingUploadIndex] = useState<number | null>(null);
   const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
   const { play } = useAudioPlayer();
@@ -341,14 +360,23 @@ export function DrumKeyboard({
   }, [currentOctave, getDrumIdxForKey, playSample, state.drumSamples]);
 
   useEffect(() => {
-    const clearPressed = () => {
-      pointerActivations.current.clear();
-      heldPointers.current.clear();
-      setPressedKeys(new Set());
+    resetPointers();
+  }, [isMobile, hidden, resetPointers]);
+
+  useEffect(() => {
+    const endPointer = (event: PointerEvent) => {
+      // Pad handlers already released normal pointerup; only off-pad holds remain.
+      if (heldPointers.has(event.pointerId)) cancelPointer(event.pointerId);
     };
-    window.addEventListener('blur', clearPressed);
-    return () => window.removeEventListener('blur', clearPressed);
-  }, []);
+    window.addEventListener('blur', resetPointers);
+    window.addEventListener('pointerup', endPointer);
+    window.addEventListener('pointercancel', endPointer);
+    return () => {
+      window.removeEventListener('blur', resetPointers);
+      window.removeEventListener('pointerup', endPointer);
+      window.removeEventListener('pointercancel', endPointer);
+    };
+  }, [heldPointers, cancelPointer, resetPointers]);
 
   // MIDI event handling
   const handleMidiEvent = useCallback(
@@ -501,11 +529,11 @@ export function DrumKeyboard({
           data-octave={octave}
           style={{ touchAction: 'none' }}
           onClick={(event) => {
-            if ((event.button ?? 0) !== 0) return;
+            if (event.button !== 0) return;
             const key = `${keyChar}:${octave}`;
-            for (const [pointerId, activatedKey] of pointerActivations.current) {
+            for (const [pointerId, activatedKey] of pointerActivations) {
               if (activatedKey === key) {
-                pointerActivations.current.delete(pointerId);
+                pointerActivations.delete(pointerId);
                 return;
               }
             }
@@ -513,15 +541,16 @@ export function DrumKeyboard({
           }}
           // --- POINTER EVENTS ---
           onPointerDown={(event) => {
-            if ((event.button ?? 0) !== 0) return;
+            if (event.button !== 0) return;
+            releasePointer(event.pointerId);
             const key = `${keyChar}:${octave}`;
             // Retire abandoned clicks on this pad without affecting held pointers.
-            for (const [pointerId, activatedKey] of pointerActivations.current) {
-              if (activatedKey === key && !heldPointers.current.has(pointerId))
-                pointerActivations.current.delete(pointerId);
+            for (const [pointerId, activatedKey] of pointerActivations) {
+              if (activatedKey === key && !heldPointers.has(pointerId))
+                pointerActivations.delete(pointerId);
             }
-            pointerActivations.current.set(event.pointerId, key);
-            heldPointers.current.set(event.pointerId, key);
+            pointerActivations.set(event.pointerId, key);
+            heldPointers.set(event.pointerId, key);
             setPressedKeys((previous) => new Set(previous).add(key));
             handleActivate();
           }}
@@ -529,10 +558,10 @@ export function DrumKeyboard({
           onPointerCancel={(event) => cancelPointer(event.pointerId)}
           onLostPointerCapture={(event) => {
             // Normal pointerup also loses implicit touch capture, before its click.
-            if (heldPointers.current.has(event.pointerId)) cancelPointer(event.pointerId);
+            if (heldPointers.has(event.pointerId)) cancelPointer(event.pointerId);
           }}
           onPointerLeave={(event) => {
-            if (event.pointerType === 'mouse' && heldPointers.current.has(event.pointerId))
+            if (event.pointerType === 'mouse' && heldPointers.has(event.pointerId))
               cancelPointer(event.pointerId);
           }}
           // --- KEYBOARD EVENTS ---
@@ -706,7 +735,7 @@ export function DrumKeyboard({
                 aria-pressed={currentOctave === bank}
                 onClick={() => {
                   setCurrentOctave(bank);
-                  setPressedKeys(new Set());
+                  resetPointers();
                 }}
               >
                 {bank === 0 ? 'Lower pads 1–12' : 'Upper pads 13–24'}
