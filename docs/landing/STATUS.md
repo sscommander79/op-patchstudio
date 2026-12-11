@@ -14,7 +14,8 @@ Plan: `GRAPH.md`. Updated by the lead as nodes complete.
 | N5bd | **done** | 88fb5e7..31a46b1 (final code 31a46b1; build 88fb5e7..c56b384, r1 fixes 09d4464..a3eef2d, r2 fixes 13fce2e..6573190, r3 fixes 955dc47, 31a46b1) | SPEC r1 1B/2S/5N, STD r1 1B/4S/4N → r2 SPEC 0B/1S/6N, STD 0B/5S/10N → r3 SPEC 0B/2S/3N, STD 0B/3S/3N → r4 delta (final) SPEC 0B/1S/3N, STD 0B/1S/6N (final manifest f1eb5d09…), rung 1 claude-opus-5-5 | CI on 31a46b1 (run 48391722348): quality-and-chromium (1,394 units; Chromium 282 passed / 6 skipped) and webkit, Mobile Chrome, Mobile Safari green; firefox 1 flaky (rerun authorised below); macos-visual capacity → owner list |
 | N5a | **done** | 8a775a5..17c2ad3 (build 8a775a5..94b89a8; r1 fixes 94ca4ad..ca25dc5; drum regression 8670189→129c287; WebKit seed 17c2ad3) | SPEC r1 0B/3S/6N, STD r1 0B/6S/8N → r2 (final) SPEC 0B/0S/4N, STD 0B/1S/9N (final manifest 31660840…), rung 1 claude-opus-5-5 | CI on 17c2ad3 (run 48416365648): quality-and-chromium (1,484 units; Chromium 286 passed), firefox, webkit, Mobile Safari green; Mobile Chrome 1 flaky (rerun authorised below); macos-visual capacity |
 | N5c | **done** | 75c443f..c0ce99d (build 75c443f..0d8a22a; r1 fixes 1b70999..994aa4f; r2 fixes c40da32..c776f71; r3 fixes c899560..c0ce99d) | SPEC r1 0B/2S/5N, STD r1 0B/4S/9N → r2 SPEC 1B/2S/3N, STD 1B/3S/6N → r3 (delta) SPEC 0B/2S/3N, STD 0B/2S/9N → r4 (delta, final) SPEC 0B/0S/4N, STD 0B/0S/2N (final manifest f0980eaa…), rung 1 claude-opus-5-5 | CI on c0ce99d (run 48452682647): quality-and-chromium, firefox, webkit, Mobile Safari green; **macos-visual green** (first hosted pass since ca25dc5); Mobile Chrome 1 flaky in an N5a-owned test → R-N5a below |
-| R-N5a | **open** | — | — | Recurring Mobile Chrome flake `settings-control-audit.spec.ts:43` (multisample slider keyboard change + Undo leaves the value one step off) on 17c2ad3 and c0ce99d; owned by N5a (reducer/history). Repair node, not a rerun |
+| R-N5a | **done** | cf25224..b4baffc (26 commits; final code 373bd9b, report b4baffc; baselines a2693df) | cycle 1: r1 SPEC 0B/3S/4N, STD 0B/1S/5N → r2 SPEC 1B, STD 1B → r3 SPEC 1B/2S/3N, STD 0B/3S/9N → owner started cycle 2: r1 SPEC 0B/3S/4N, STD 0B/3S/5N → r2 (final) SPEC 0B/2S/5N, STD 0B/1S/6N → owner authorised cycle 3: r1 SPEC 0B/0S/9N, STD 0B/1S/9N (final manifest c6ee0f4b…), rung 1 claude-opus-5-5 | Root cause: save-status text change reflowed the flex-wrap toolbar between pointerdown and pointerup on Undo. CI on b4baffc (run 48709632412) green on attempt 1, every job incl. self-hosted macos-visual. Closeout below |
+| RCI | **done, owner review pending** | 9f43d6c (workflow), 8f168d8, 194a88a (report) | security-related; Claude in contribution set → owner review (SPEC + STANDARDS) pending | Self-hosted macOS ARM64 runner `opps-visual-mac` for `macos-visual`; 12/12 visual tests on it; see RCI notes below |
 | plan | **approved** | GRAPH v6 sha256 6b547867… | cycle 1: v1 r1 SPEC 1B/4S, STD 6B/1S; v2 r2 SPEC 2B/2S, STD 3B/4S → owner started cycle 2. Cycle 2: v3 r1 SPEC 1B/1S, STD 1B/4S; v4 r2 0B (2S+2S); v5 r3 0B (1S+3S); **v6 r4 SPEC 0/0/0, STD 0B/1S** (rung 1, codex gpt-6-astra) | final manifest 16f09b29… |
 
 ## Baseline chromium e2e at 428eefe (2026-12-07, local, PLAYWRIGHT_PRODUCTION=1, line reporter)
@@ -416,3 +417,58 @@ N5 (c) is done.
   - no real-engine e2e for browser-decoded compressed AIFC/WAV;
   - the e2e 48 kHz setup patches `window.AudioContext` instead of going through the factory;
   - the harness writes `textContent` into a React-owned node.
+
+## RCI notes (2026-12-10)
+- **Owner approval:** the owner chose the lead's suggestion of a self-hosted macOS runner, and authorised Codex to set it up and to edit the `macos-visual` job in `.github/workflows/quality.yml`.
+- **Workflow change (9f43d6c):** `macos-visual` now runs on `[self-hosted, macOS, ARM64, opps-visual]`, and never runs for scheduled runs or pull requests from external forks. Fork PR approval policy: `all_external_contributors`.
+- **Runner setup:** runner `opps-visual-mac` uses an isolated Playwright browser cache. Chromium install had hung on a privacy-blocked file read; the isolated cache fixed it. A per-user LaunchAgent keeps the Mac awake on AC power.
+- **Verification:** 12/12 visual tests passed on the runner (`RCI-report.md`), and every later head ran `macos-visual` there successfully.
+- **Review:** this is security-related work. The lead's brief dictated workflow lines, so Claude is in the contribution set and the owner must review it (SPEC + STANDARDS). That review is pending.
+
+## CI triage (2026-12-10)
+- **recovery-integrity flake (run 48465618725, 93a06dc):** `quality-and-chromium` failed under fail-on-flaky. Storage-integration `recovery-integrity.spec.ts:157` ("stale storage owner detects another revision") threw `SessionRevisionConflictError` and passed on retry #1. It was the first occurrence; the likely cause is a race between the test and the live app writing to the same store. It has not recurred in any later run. A recurrence becomes a repair node owned by the storage node.
+- **Correction (lead):** the per-push `browser-regressions` jobs run an explicit spec list (`quality.yml`, browser-regressions step). A green CI therefore did not cover 26 local Firefox/WebKit dev-mode failures, and the lead's first not-a-regression disposition was withdrawn. A base comparison at cf25224 then matched HEAD spec for spec, so all 26 predate this work.
+
+## R-N5a closeout (2026-12-11)
+- **Root cause** (proven locally, inferred for Linux CI; `R-N5a-report.md`, round 7 failure log):
+  - An autosave status text change committed between pointerdown and pointerup on Undo.
+  - The flex-wrap toolbar reflowed, so pointerup landed on the "Project" summary and the click went to the parent, and no UNDO was dispatched.
+  - Local reproduction needed CPU contention (about 1 in 50).
+- **Fixes:**
+  - **Toolbar:** a grid with a fixed, state-independent status track. The base layout is stacked.
+  - **One-row floors:** both a rem and a px floor (compact: 59.75rem and 956px; full: 65rem and 1040px), derived from measured content with ≥10% name slack on both macOS and Linux fonts.
+  - **Short labels** in the compact band, with the full sentence kept for assistive technology.
+  - **Phone status:** a fixed two-line reserve in stacked phone layouts.
+  - **Error/Retry** sits on its own row.
+  - **Multisample settings hardening** (independent of the root cause; kept): the panel reads context directly, dispatches one field per change outside state updaters, ignores same-value changes, and resets in one batch.
+- **Owner decisions:**
+  - new toolbar look and 8 macOS baselines (a2693df);
+  - two new review cycles (c2, c3);
+  - short labels in the compact band;
+  - two-line phone status;
+  - CI step split.
+- **CI step split (owner-approved `.github` edit, 373bd9b):**
+  - The toolbar layout spec runs in its own step: 182s against a 360s global timeout.
+  - The main production step dropped from 853s to 631s; its timeout of 900s is unchanged.
+  - Test count parity: 295 + 117 = 412.
+- **Final round dispositions (cycle 3, manifest c6ee0f4b…):**
+  - **STD S1, not fixed; owner item:** if the main production step fails, the toolbar step is skipped (implicit `success()`), so its 117 tests don't run in that red run. The fix (`if: ${{ !cancelled() }}` plus a separate `--output`) changes workflow behaviour beyond the owner's allowance. The SPEC reviewer classed the same point as report-only.
+  - All other findings are nice-to-haves and go on the owner list below.
+- **Lead error, corrected:** the lead first called the 390px/200%-text status ellipsis "pre-existing". This branch introduced it. The SPEC reviewer caught the error; the owner then chose the two-line reserve.
+- **Owner list from R-N5a:**
+  - **CI step behaviour:** let the toolbar step run after a main-step failure.
+  - **Labels:** confirm the extra short labels "Ready" and "Save failed".
+  - **Coverage:** add the toolbar spec to the per-browser list. Note there is no WebKit runtime evidence yet for the two-line reserve or the nested container-query `or`, and the computed `::before` content check may not be portable to WebKit.
+  - **Stale widths:** retarget the stale 52rem save-state widths.
+  - **Status clipping:** a silent third-line clip above 200% text; consider `-webkit-line-clamp`.
+  - **Test gaps:** the 32rem two-line rule copy is untested in isolation; the "≤2 lines" height check is vacuous (scrollHeight is the real guard); there is no exact 1040px sample at 100%; 1440 isn't asserted as full row; there is duplicate line-height assertion and boundary-sample redundancy.
+  - **CI filter:** anchor the `--grep-invert` pattern.
+  - **Compact floor margin:** 2.04px on Linux at a 16px root, kept because the 1024px contract needs it.
+  - **Short labels:** they come from CSS `attr()`, so page translators don't translate them.
+  - **Undo stability:** a web-font swap still moves Undo by 10.77px (the tests wait for `document.fonts.ready`).
+  - **Pre-existing:** the error row pushes content below the toolbar; "Save failed · Retry" text appears in the another-tab conflict without a Retry button.
+  - **Earlier rounds:** mock dispatch identity, drum guard parity, import clamp echo.
+  - **Local captures:** untracked captures under `output/playwright` were overwritten by full local runs (not committed).
+- **Before N9:**
+  - Prune the R-N5a evidence bulk (27 files including PNG artifacts under `docs/landing/R-N5a-round3-push1-artifact`).
+  - Redact absolute home paths already pushed in N1/N3/N3b/N4/N5bd reports and R-N5a log evidence (rewriting history needs owner OK).
