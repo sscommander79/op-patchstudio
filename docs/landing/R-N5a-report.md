@@ -2396,9 +2396,8 @@ claim otherwise.
 ### Verification and CI closure
 
 Focused Chromium checks passed **17/17**, 8.6s, including the unchanged 1024px
-contract. Focused unit/component checks passed **19/19**. Full checks and the
-new run's per-attempt/job closure will be recorded after completion. No passing
-CI claim is made before execution.
+contract. Focused unit/component checks passed **19/19**. The full local checks and new run's
+per-attempt/job closure are recorded below; both gates are now closed.
 
 
 ### Font-readiness procedure correction during verification
@@ -2452,8 +2451,8 @@ failures/flaky results, **320.709s**, two workers and zero retries. This is
 from 426.213s to 395.806s, but these single whole-suite runs do not establish a
 production speedup. The procedural requirement is met by reducing full
 application navigations from 54 to 16 while retaining every prior boundary
-sample and adding the requested coverage. The new CI production duration will
-be recorded explicitly; no workflow limit was changed.
+sample and adding the requested coverage. The measured source CI production step was **853s**, recorded in the closure
+below; no workflow limit was changed.
 
 The six production skips are the unchanged synthetic-device-gated tests;
 CI's dedicated recording steps still cover those paths. Before verification,
@@ -2471,3 +2470,52 @@ be added in a report-only closure commit after source CI completes. That
 follow-up head will also receive unchanged Quality verification. The source
 candidate stays frozen while CI runs. Cold review, harness/vault bookkeeping
 and final acceptance remain with the integration owner.
+
+
+### Round-17 source CI closure — 6041b3b
+
+[Quality run 48681711337](https://github.com/sscommander79/op-patchstudio/actions/runs/48681711337)
+completed successfully at **6041b3b652d6abc8217674004bf3df6933cb09b9**.
+
+| Attempt | Result / cause |
+| --- | --- |
+| 1 | **Success on all six active jobs.** No rerun and no failure cause. Main production: **401 passed / 6 existing device skips**, reporter 14.2m. GitHub step duration **853s**, 00:30:38–00:44:51 UTC on 2026-12-11. Type checking, lint, **157 files / 1623 unit tests** (81.83s), build and PWA verification passed. Storage integration **5 passed**, stale-worker recovery **1 passed**, synthetic recording/guided multisampling **5 passed**, and stem recording **1 passed**. |
+
+| Job | Final conclusion |
+| --- | --- |
+| browser-regressions (webkit, webkit) | success |
+| browser-regressions (firefox, firefox) | success |
+| browser-regressions (Mobile Chrome, chromium) | success |
+| browser-regressions (Mobile Safari, webkit) | success |
+| macos-visual | success |
+| quality-and-chromium | success |
+| scheduled-browser-matrix | skipped (push event) |
+
+**Linux coverage:** production job 149634001506 passed all four 75% root
+matrix tests, all four 956px/1024px compact real-save-state geometry tests,
+and the consolidated 100%/200% matrices. Those include the 957px lower-edge
+slack assertions, the unchanged 958px-container/1024px-viewport slack contract,
+the 12rem/32rem side-dependent effects, both fixed pixel floors, and hidden
+short labels in measured stacked layouts. No threshold or assertion was
+changed after local verification. `macos-visual` passed with unchanged baselines.
+
+**Time-budget outcome:** fewer full application loads and complete retained
+assertion coverage are verified. A whole-suite wall-time improvement is **not**
+verified: local production was **320.709s** versus **317.855s** previously, and
+source CI was **853s** versus the prior passing **785s** step. The latter leaves
+approximately **47s** under the unchanged 900s limit. Different runner timings
+and the added root/geometry coverage prevent attributing this single-run delta
+to consolidation alone. The timeout value and any broader suite/runner budget
+change remain owner items. No run was repeated to select a faster sample.
+
+### Report-only follow-up
+
+This closure is committed separately after the source run has finished. It
+changes only this report; application source and tests remain those verified
+at 6041b3b. The report-only pushed head receives the same unchanged Quality
+workflow. Its run id, attempt count, job results and production duration are
+supplied in the worker handoff after completion, without recursively creating
+another report commit for that report-only validation. Source-validation and
+prior-round CI closure are complete above. Final cold review, harness/vault
+bookkeeping, mapping confirmations and acceptance remain with the integration
+owner.
