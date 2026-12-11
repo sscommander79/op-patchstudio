@@ -17,6 +17,7 @@ Plan: `GRAPH.md`. Updated by the lead as nodes complete.
 | R-N5a | **done** | cf25224..b4baffc (26 commits; final code 373bd9b, report b4baffc; baselines a2693df) | cycle 1: r1 SPEC 0B/3S/4N, STD 0B/1S/5N → r2 SPEC 1B, STD 1B → r3 SPEC 1B/2S/3N, STD 0B/3S/9N → owner started cycle 2: r1 SPEC 0B/3S/4N, STD 0B/3S/5N → r2 (final) SPEC 0B/2S/5N, STD 0B/1S/6N → owner authorised cycle 3: r1 SPEC 0B/0S/9N, STD 0B/1S/9N (final manifest c6ee0f4b…), rung 1 claude-opus-5-5 | Root cause: save-status text change reflowed the flex-wrap toolbar between pointerdown and pointerup on Undo. CI on b4baffc (run 48709632412) green on attempt 1, every job incl. self-hosted macos-visual. Closeout below |
 | RCI | **done, owner review pending** | 9f43d6c (workflow), 8f168d8, 194a88a (report) | security-related; Claude in contribution set → owner review (SPEC + STANDARDS) pending | Self-hosted macOS ARM64 runner `opps-visual-mac` for `macos-visual`; 12/12 visual tests on it; see RCI notes below |
 | N6 | **done** | 9203e5e..3f23724 (build 9203e5e..180c182; r1 fixes 39853c0..23d0fe3; r2 fixes 7b8d9fe..3f23724) | STANDARDS r1 0B/4S/6N → r2 0B/2S/9N → r3 (delta, final) 0B/1S/7N (final manifest e8a7cd1c…), rung 1 claude-opus-5-5 | CI on 3f23724 (run 48727898246) green on attempt 1, every job incl. macos-visual; notes below |
+| N7a | **done** | b77f2a5..65d8e1f (build b77f2a5..ec10280; r1 fixes 7b495fa..65d8e1f) | STANDARDS r1 1B/2S/5N → r2 (final) 0B/0S/4N (final manifest d982054f…), rung 1 claude-opus-5-5 | CI on 65d8e1f (run 48741913388) green on attempt 1, every job incl. macos-visual; notes below |
 | plan | **approved** | GRAPH v6 sha256 6b547867… | cycle 1: v1 r1 SPEC 1B/4S, STD 6B/1S; v2 r2 SPEC 2B/2S, STD 3B/4S → owner started cycle 2. Cycle 2: v3 r1 SPEC 1B/1S, STD 1B/4S; v4 r2 0B (2S+2S); v5 r3 0B (1S+3S); **v6 r4 SPEC 0/0/0, STD 0B/1S** (rung 1, codex gpt-6-astra) | final manifest 16f09b29… |
 
 ## Baseline chromium e2e at 428eefe (2026-12-07, local, PLAYWRIGHT_PRODUCTION=1, line reporter)
@@ -513,3 +514,37 @@ N5 (c) is done.
     - the swipe precondition is fragile;
     - report wording for the mock edits, and line width.
 - **Watch (R-N5a):** one local timeout in `toolbar-layout-stability` "Retry save" (`scrollIntoViewIfNeeded`) during N6-2. It passed in isolation and on a fresh full run, and hasn't recurred in CI. If it recurs, open a repair node owned by R-N5a.
+
+## N7a notes and closeout (2026-12-11)
+- **Delivered:**
+  - **Export key ranges** (`MultisampleZoneMap.tsx`): a read-only region below the multisample keyboard.
+    - One row per included source: a decorative bar on a MIDI 0–127 scale, plus a text range.
+    - Bars come straight from `multisampleExportRanges()`, the export's own function.
+    - On a conflict, rows are marked, no bars are drawn, and the conflict text is shown as plain text (the parent keeps the only `role="alert"`).
+    - Excluded and no-audio sources are omitted. There is an explicit empty state.
+  - **Peak cache** (`waveformPeakSummary.ts`, `waveformPeaks.ts`): a `WeakMap<AudioBuffer, summary>` holding only frame lengths and min/max trees (64-frame blocks).
+    - Fresh channel data is read once per channel per draw.
+    - Trim and processing build new summaries. Undo reuses the original buffer's summary.
+  - **Stereo `SmallWaveform`:** both channels are drawn. Mono is pixel-identical: 12/12 macOS baselines byte-identical, and an exact-pixel probe found zero changed pixels.
+  - **Export unchanged:** three complete ZIP archives are byte-identical to the base, with a permanent hash test.
+- **Lead decisions** (2026-12-11; owner-visible, reversible):
+  - **Zone map:** no visible zone bars existed, so the minimal read-only region above was accepted.
+  - **Cache semantics:** a WeakMap keyed by buffer identity. The plan's "invalidated on undo" is read as "no stale peaks after undo", because Undo restores the original buffer object by design.
+- **r1 B1, verified and fixed:**
+  - The first cache kept `getChannelData()` views.
+  - `useAudioPlayer.ts:880` plays the state-held buffer directly when there is no range and no reverse. The Web Audio "acquire the content" step then detaches earlier views (Firefox implements this), which would blank the waveform after an audition.
+  - The regression test detaches all earlier views with `structuredClone` transfer. It was red on ec10280 and is green now.
+- **Approved test corrections (node-owned only):**
+  - Three getter-count assertions in `SmallWaveformPeaks.test.tsx` changed to per-draw counts (10/2/2), with an independent `buildPeakSummary` spy in all three tests: one build per buffer, none on Undo.
+  - One map role assertion was changed for S1.
+  - A fixture in the new full-tool alert test now uses the real `midiNoteToString`.
+  - One pre-existing mock gained the real `midiNoteToString` via `importOriginal`, with assertions unchanged.
+- **Worker process note:** at N7a-4, G-local was started before a focused failure was inspected. This triggered the two-failure stop. It had no consequence.
+- **Owner list from N7a:**
+  - **r1 N1:** `N7aExportIdentity.test.ts` pins whole-ZIP SHA-256s. A JSZip/pako bump or a legitimate generator change fails it; there is a regeneration comment. Consider hashing `patch.json` plus the sample bytes.
+  - **r1 N4:** mono keeps its legacy ceil-step scaling, which leaves a right-edge gap on some lengths; stereo fills the full width. Align them once the baselines may move.
+  - **r2 NH-1:** `queryPeaks` assumes whole-number start/end. Round or document it.
+  - **r2 NH-2:** the map sort is not total for `null`/`undefined` roots (JSON round-trip of NaN).
+  - **r2 NH-3** (pre-existing): `MultisampleTool.tsx:516` alerts use `key={message}`, so identical invalid-root messages collide.
+  - **r2 NH-4:** the full-tool single-alert test covers duplicate roots only, not invalid roots. The "resize" test title overstates coverage under jsdom.
+  - **Format:** `npm run format:check` flags 4 pre-existing files that N7a didn't touch.
