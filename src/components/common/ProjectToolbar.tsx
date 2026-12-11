@@ -16,7 +16,7 @@ import {
   projectEditIdentityMatches,
 } from '../../utils/projectEditIdentity';
 import { ExportPreflight } from './ExportPreflight';
-import { getCompactSaveStatus } from './toolbarSaveStatus';
+import { getCompactSaveStatus, type SaveStatusLabel } from './toolbarSaveStatus';
 
 interface ProjectToolbarProps {
   onRetrySave?: () => void | Promise<void>;
@@ -170,7 +170,7 @@ export function ProjectToolbar({
     );
   };
 
-  const saveStatus =
+  const saveStatus: SaveStatusLabel =
     state.sessionSaveStatus === 'checking'
       ? 'Checking saved work…'
       : state.sessionSaveStatus === 'saving'

@@ -4,7 +4,8 @@ import { installToolbarStorageControl, writeCompetingRevision } from './toolbar-
 for (const workspace of ['drum', 'multisample'] as const) {
   for (const fileActions of [false, true]) {
     for (const fontPercent of [100, 200]) {
-      // Both sides of the phone boundary and 52rem at the actual root font size.
+      // Preserve the original viewport samples, including the legacy 52rem-based
+      // widths. These are not container edges; retargeting them is an owner item.
       const boundary = (52 * 16 * fontPercent) / 100;
       const widths = [
         ...new Set([
@@ -48,6 +49,9 @@ for (const workspace of ['drum', 'multisample'] as const) {
           const controls = toolbar.locator(
             '.studio-toolbar-actions > button, .studio-project-menu summary, .studio-project-menu-popover button',
           );
+          // Hold Checking until the rendered toolbar/menu webfonts have loaded.
+          // Otherwise a fallback-font swap can look like save-state movement.
+          await page.evaluate(() => document.fonts.ready);
           const measure = async (intended: string) => {
             const result = await controls.evaluateAll((elements) => {
               const root = elements[0].closest('.studio-toolbar')!;
@@ -63,10 +67,6 @@ for (const workspace of ['drum', 'multisample'] as const) {
               };
               return {
                 status: root.querySelector('.studio-save-state')!.textContent,
-                fullStatusWidth: (() => {
-                  const full = root.querySelector('.studio-save-state-full')!;
-                  return { available: full.clientWidth, text: full.scrollWidth };
-                })(),
                 name: rect(root.querySelector('input')!),
                 controls: elements.map(rect),
               };
@@ -183,13 +183,20 @@ for (const workspace of ['drum', 'multisample'] as const) {
 
 // A viewport breakpoint is not a container breakpoint: measure the real offset
 // each time, including font-scaled padding and any surrounding content constraints.
-async function resizeToolbarContainer(page: Page, main: Locator, target: number) {
+async function resizeToolbarContainer(
+  page: Page,
+  main: Locator,
+  target: number,
+  context = `${target}px container`,
+) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const offset = await main.evaluate((element) => window.innerWidth - element.clientWidth);
     await page.setViewportSize({ width: target + offset, height: 900 });
     if ((await main.evaluate((element) => element.clientWidth)) === target) break;
   }
-  await expect.poll(() => main.evaluate((element) => element.clientWidth)).toBe(target);
+  await expect
+    .poll(() => main.evaluate((element) => element.clientWidth), { message: context })
+    .toBe(target);
 }
 
 async function toolbarLayout(toolbar: Locator) {
@@ -197,7 +204,14 @@ async function toolbarLayout(toolbar: Locator) {
     const main = root.querySelector('.studio-toolbar-main')!;
     const bounds = (element: Element) => {
       const { x, y, width, height, right, bottom } = element.getBoundingClientRect();
-      return { x, y, width, height, right, bottom };
+      return {
+        x: x + scrollX,
+        y: y + scrollY,
+        width,
+        height,
+        right: right + scrollX,
+        bottom: bottom + scrollY,
+      };
     };
     const status = main.querySelector('.studio-save-state')!;
     const full = status.querySelector('.studio-save-state-full')!;
@@ -207,6 +221,7 @@ async function toolbarLayout(toolbar: Locator) {
     const fullStyle = getComputedStyle(full);
     return {
       container: main.clientWidth,
+      viewport: innerWidth,
       rootFont: parseFloat(getComputedStyle(document.documentElement).fontSize),
       toolbar: bounds(root),
       main: bounds(main),
@@ -236,240 +251,327 @@ async function toolbarLayout(toolbar: Locator) {
   });
 }
 
-function expectNoToolbarOverlap(layout: Awaited<ReturnType<typeof toolbarLayout>>) {
+type ToolbarLayout = Awaited<ReturnType<typeof toolbarLayout>>;
+
+function expectNoToolbarOverlap(layout: ToolbarLayout, context: string) {
   const groups = [layout.name, layout.status, layout.actions];
   for (let i = 0; i < groups.length; i++) {
     const a = groups[i];
-    expect(a.x).toBeGreaterThanOrEqual(layout.main.x - 1);
-    expect(a.right).toBeLessThanOrEqual(layout.main.right + 1);
+    expect(a.x, context).toBeGreaterThanOrEqual(layout.main.x - 1);
+    expect(a.right, context).toBeLessThanOrEqual(layout.main.right + 1);
     for (const b of groups.slice(i + 1)) {
       const horizontal = Math.min(a.right, b.right) - Math.max(a.x, b.x);
       const vertical = Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y);
-      expect(horizontal <= 1 || vertical <= 1, 'toolbar groups do not overlap').toBe(true);
+      expect(horizontal <= 1 || vertical <= 1, `${context}: toolbar groups do not overlap`).toBe(
+        true,
+      );
     }
   }
   for (const control of layout.controls) {
-    expect(control.x).toBeGreaterThanOrEqual(layout.actions.x - 1);
-    expect(control.right).toBeLessThanOrEqual(layout.actions.right + 1);
+    expect(control.x, context).toBeGreaterThanOrEqual(layout.actions.x - 1);
+    expect(control.right, context).toBeLessThanOrEqual(layout.actions.right + 1);
+  }
+}
+
+function expectStableToolbarControls(
+  baseline: ToolbarLayout,
+  current: ToolbarLayout,
+  context: string,
+) {
+  const old = [baseline.name, baseline.input, ...baseline.controls];
+  const next = [current.name, current.input, ...current.controls];
+  expect(next.length, context).toBe(old.length);
+  for (let index = 0; index < next.length; index++) {
+    for (const axis of ['x', 'y', 'width', 'height'] as const) {
+      expect(
+        Math.abs(next[index][axis] - old[index][axis]),
+        `${context}: control ${index} ${axis} movement`,
+      ).toBeLessThanOrEqual(0.5);
+    }
   }
 }
 
 for (const workspace of ['drum', 'multisample'] as const) {
   for (const fileActions of [false, true]) {
-    for (const fontPercent of [100, 200]) {
-      // max-width:1500px caps the 200% container at 1370px after the measured
-      // offset. 59.75rem (1912px) and 64rem (2048px) cannot be reached by resizing.
-      const breakpoints = fontPercent === 100 ? [12, 32, 59.75, 64] : [12, 32];
-      for (const breakpoint of breakpoints) {
-        for (const side of [-1, 1]) {
-          test(`${workspace}: ${fileActions ? 'file actions' : 'editor'} real container ${breakpoint}rem${side < 0 ? '-1' : '+1'}px ${fontPercent}%`, async ({
-            page,
-          }, testInfo) => {
-            await page.setViewportSize({ width: 1280, height: 900 });
-            await installToolbarStorageControl(page);
-            await page.goto(`/#/studio/${fileActions ? 'transfer' : workspace}`);
-            if (fileActions)
-              await page.getByLabel('Instrument to save or download').selectOption(workspace);
-            await page.addStyleTag({ content: `html { font-size: ${fontPercent}% !important; }` });
-            await page.evaluate(() => document.fonts.ready);
-            const toolbar = page.getByRole('region', {
-              name: 'Instrument project controls',
-              exact: true,
-            });
-            const main = toolbar.locator('.studio-toolbar-main');
-            const status = toolbar.getByRole('status');
-            const rootFont = await page.evaluate(() =>
-              parseFloat(getComputedStyle(document.documentElement).fontSize),
-            );
-            const boundary = breakpoint * rootFont;
-            await resizeToolbarContainer(page, main, boundary + side);
-            if (!fileActions && fontPercent === 100 && breakpoint === 59.75 && side === -1) {
-              const actions = (await toolbar.locator('.studio-toolbar-actions').boundingBox())!;
-              const name = (await toolbar.locator('.studio-name-field').boundingBox())!;
-              expect(
-                actions.y,
-                'actions stack below the name before the one-row threshold',
-              ).toBeGreaterThanOrEqual(name.y + name.height);
-            }
-            const layout = await toolbarLayout(toolbar);
-            if (side < 0) expect(layout.container).toBeLessThan(boundary);
-            else expect(layout.container).toBeGreaterThan(boundary);
-            expect(layout.input.width).toBeGreaterThanOrEqual(Math.min(260, layout.container) - 1);
-            expectNoToolbarOverlap(layout);
-            const compact =
-              !fileActions &&
-              fontPercent === 100 &&
-              layout.container >= 59.75 * rootFont &&
-              layout.container <= 64 * rootFont;
-            if (!fileActions && fontPercent === 100 && layout.container > 59.75 * rootFont) {
-              expect(
-                Math.abs(
-                  layout.name.y +
-                    layout.name.height / 2 -
-                    (layout.status.y + layout.status.height / 2),
-                ),
-              ).toBeLessThanOrEqual(1);
-              expect(
-                Math.abs(
-                  layout.name.y +
-                    layout.name.height / 2 -
-                    (layout.actions.y + layout.actions.height / 2),
-                ),
-              ).toBeLessThanOrEqual(1);
-              expect(layout.toolbar.height).toBeLessThanOrEqual(64);
-              if (breakpoint === 59.75) {
+    for (const fontPercent of [75, 100, 200]) {
+      test(`${workspace}: ${fileActions ? 'file actions' : 'editor'} consolidated real container edges ${fontPercent}%`, async ({
+        page,
+      }, testInfo) => {
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await installToolbarStorageControl(page);
+        await page.goto(`/#/studio/${fileActions ? 'transfer' : workspace}`);
+        if (fileActions)
+          await page.getByLabel('Instrument to save or download').selectOption(workspace);
+        await page.addStyleTag({ content: `html { font-size: ${fontPercent}% !important; }` });
+        const toolbar = page.getByRole('region', {
+          name: 'Instrument project controls',
+          exact: true,
+        });
+        const main = toolbar.locator('.studio-toolbar-main');
+        const status = toolbar.getByRole('status');
+        await expect(status).toHaveText('Checking saved work…');
+        await page.evaluate(() => document.fonts.ready);
+        const rootFont = await page.evaluate(() =>
+          parseFloat(getComputedStyle(document.documentElement).fontSize),
+        );
+        // The 1500px page cap leaves at most 1370px at 200% after the measured
+        // offset: the 59.75rem/64rem edges are unreachable, not test-only widened.
+        const boundaries = [
+          { label: '12rem', pixels: 12 * rootFont },
+          { label: '32rem', pixels: 32 * rootFont },
+          ...(fontPercent === 200
+            ? []
+            : [
+                { label: '59.75rem', pixels: 59.75 * rootFont },
+                { label: '64rem', pixels: 64 * rootFont },
+              ]),
+          { label: '956px', pixels: 956 },
+          { label: '1023px', pixels: 1023 },
+        ];
+        for (const boundary of boundaries) {
+          for (const side of [-1, 1]) {
+            const context = `${workspace}/${fileActions ? 'transfer' : 'editor'} ${fontPercent}% ${boundary.label}${side < 0 ? '-1' : '+1'}px`;
+            await test.step(context, async () => {
+              await resizeToolbarContainer(page, main, boundary.pixels + side, context);
+              const layout = await toolbarLayout(toolbar);
+              if (side < 0) expect(layout.container, context).toBeLessThan(boundary.pixels);
+              else expect(layout.container, context).toBeGreaterThan(boundary.pixels);
+              expect(layout.input.width, context).toBeGreaterThanOrEqual(
+                Math.min(260, layout.container) - 1,
+              );
+              expectNoToolbarOverlap(layout, context);
+              const oneRow = !fileActions && layout.container >= Math.max(59.75 * rootFont, 956);
+              const compact = oneRow && layout.container <= Math.max(64 * rootFont, 1023);
+              if (oneRow) {
                 expect(
-                  layout.name.width,
-                  'one-row name group retains at least 10% slack at the threshold',
-                ).toBeGreaterThanOrEqual((layout.label.width + layout.nameGap + 260) * 1.1);
+                  Math.abs(
+                    layout.name.y +
+                      layout.name.height / 2 -
+                      (layout.status.y + layout.status.height / 2),
+                  ),
+                  context,
+                ).toBeLessThanOrEqual(1);
+                expect(
+                  Math.abs(
+                    layout.name.y +
+                      layout.name.height / 2 -
+                      (layout.actions.y + layout.actions.height / 2),
+                  ),
+                  context,
+                ).toBeLessThanOrEqual(1);
+                expect(layout.toolbar.height, context).toBeLessThanOrEqual(64);
+                if (boundary.label === '59.75rem' || boundary.label === '956px') {
+                  expect(
+                    layout.name.width,
+                    `${context}: >=10% name slack at the threshold`,
+                  ).toBeGreaterThanOrEqual((layout.label.width + layout.nameGap + 260) * 1.1);
+                }
+              } else {
+                expect(layout.actions.y, context).toBeGreaterThanOrEqual(
+                  Math.max(layout.name.bottom, layout.status.bottom),
+                );
               }
-            } else {
-              expect(layout.actions.y).toBeGreaterThanOrEqual(
-                Math.max(layout.name.bottom, layout.status.bottom),
-              );
-            }
-            await expect(status).toMatchAriaSnapshot('- status: Checking saved work…');
-            await expect(status).toHaveText('Checking saved work…');
-            if (compact) {
-              expect(layout.short.display).not.toBe('none');
-              expect(layout.short.text).toBe('"Checking…"');
-              expect(layout.short.width).toBeGreaterThan(0);
-              expect(layout.short.scrollWidth).toBeLessThanOrEqual(layout.short.clientWidth);
-              expect(layout.full.clipped).toBe(true);
-              const lineHeight = await status.evaluate((element) =>
-                parseFloat(getComputedStyle(element).lineHeight),
-              );
-              expect(layout.short.height).toBeLessThanOrEqual(lineHeight + 1);
-            } else {
-              expect(layout.short.display).toBe('none');
-              expect(layout.full.clipped).toBe(false);
-              await expect(status.locator('.studio-save-state-full')).toBeVisible();
-            }
-            await testInfo.attach('toolbar-container-boundary', {
-              body: JSON.stringify({ breakpoint, side, fontPercent, fileActions, layout }),
-              contentType: 'application/json',
+              // The phone media rule masks both 32rem edges at 75% and 100%.
+              // Its name/status transition is independently observable at 200%.
+              // Both 12rem action-column edges are below 640px and observable.
+              if (boundary.label === '32rem') {
+                if (side < 0)
+                  expect(layout.status.y, context).toBeGreaterThanOrEqual(layout.name.bottom);
+                else if (layout.viewport > 640) {
+                  expect(
+                    Math.abs(
+                      layout.name.y +
+                        layout.name.height / 2 -
+                        (layout.status.y + layout.status.height / 2),
+                    ),
+                    context,
+                  ).toBeLessThanOrEqual(1);
+                }
+              }
+              if (boundary.label === '12rem') {
+                const columns = new Set(layout.controls.map((control) => Math.round(control.x)));
+                if (side < 0) expect(columns.size, `${context}: one action column`).toBe(1);
+                else
+                  expect(
+                    columns.size,
+                    `${context}: multiple action columns`,
+                  ).toBeGreaterThanOrEqual(2);
+              }
+              if (layout.actions.y >= Math.max(layout.name.bottom, layout.status.bottom)) {
+                expect(
+                  layout.short.display,
+                  `${context}: stacked actions never show short labels`,
+                ).toBe('none');
+              }
+              await expect(status, context).toMatchAriaSnapshot('- status: Checking saved work…');
+              await expect(status, context).toHaveText('Checking saved work…');
+              if (compact) {
+                expect(layout.short.display, context).not.toBe('none');
+                expect(layout.short.text, context).toBe('"Checking…"');
+                expect(layout.short.width, context).toBeGreaterThan(0);
+                expect(layout.short.scrollWidth, context).toBeLessThanOrEqual(
+                  layout.short.clientWidth,
+                );
+                expect(layout.full.clipped, context).toBe(true);
+                const lineHeight = await status.evaluate((element) =>
+                  parseFloat(getComputedStyle(element).lineHeight),
+                );
+                expect(layout.short.height, context).toBeLessThanOrEqual(lineHeight + 1);
+              } else {
+                expect(layout.short.display, context).toBe('none');
+                expect(layout.full.clipped, context).toBe(false);
+                await expect(status.locator('.studio-save-state-full'), context).toBeVisible();
+              }
+              await testInfo.attach(`toolbar-container-boundary-${boundary.label}-${side}`, {
+                body: JSON.stringify({
+                  breakpoint: boundary.label,
+                  side,
+                  fontPercent,
+                  fileActions,
+                  layout,
+                }),
+                contentType: 'application/json',
+              });
             });
-          });
+          }
         }
-      }
-      if (fontPercent === 200) {
-        test(`${workspace}: ${fileActions ? 'file actions' : 'editor'} 200% maximum container stays stacked below 59.75rem`, async ({
-          page,
-        }, testInfo) => {
+        if (fontPercent === 200) {
+          const context = `${workspace}/${fileActions ? 'transfer' : 'editor'} 200% maximum container`;
           await page.setViewportSize({ width: 3000, height: 900 });
-          await installToolbarStorageControl(page);
-          await page.goto(`/#/studio/${fileActions ? 'transfer' : workspace}`);
-          if (fileActions)
-            await page.getByLabel('Instrument to save or download').selectOption(workspace);
-          await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
-          await page.evaluate(() => document.fonts.ready);
-          const toolbar = page.getByRole('region', {
-            name: 'Instrument project controls',
-            exact: true,
-          });
-          const main = toolbar.locator('.studio-toolbar-main');
           const at3000 = await main.evaluate((element) => element.clientWidth);
           await page.setViewportSize({ width: 4000, height: 900 });
           const layout = await toolbarLayout(toolbar);
-          expect(layout.container, 'container has reached its production width cap').toBe(at3000);
-          expect(layout.container).toBeLessThan(59.75 * layout.rootFont);
-          expect(layout.actions.y).toBeGreaterThanOrEqual(
+          expect(layout.container, `${context}: production width cap`).toBe(at3000);
+          expect(layout.container, context).toBeLessThan(59.75 * layout.rootFont);
+          expect(layout.actions.y, context).toBeGreaterThanOrEqual(
             Math.max(layout.name.bottom, layout.status.bottom),
           );
-          expectNoToolbarOverlap(layout);
-          await expect(toolbar.getByRole('status')).toMatchAriaSnapshot(
-            '- status: Checking saved work…',
-          );
-          expect(layout.short.display).toBe('none');
-          expect(layout.full.clipped).toBe(false);
+          expectNoToolbarOverlap(layout, context);
+          await expect(status, context).toMatchAriaSnapshot('- status: Checking saved work…');
+          expect(layout.short.display, context).toBe('none');
+          expect(layout.full.clipped, context).toBe(false);
           await testInfo.attach('toolbar-maximum-container', {
             body: JSON.stringify({ viewport: 4000, offset: 4000 - layout.container, layout }),
             contentType: 'application/json',
           });
-        });
-      }
+        }
+        if (fontPercent === 75) {
+          // At an 8px root, 62rem would sit inside the old rem-only compact band
+          // and the <=640px phone layout. The pixel floor must keep labels full.
+          await page.addStyleTag({ content: 'html { font-size: 50% !important; }' });
+          const smallRoot = await page.evaluate(() =>
+            parseFloat(getComputedStyle(document.documentElement).fontSize),
+          );
+          const context = `${workspace}/${fileActions ? 'transfer' : 'editor'} 8px root, 62rem phone container`;
+          await resizeToolbarContainer(page, main, 62 * smallRoot, context);
+          const layout = await toolbarLayout(toolbar);
+          expect(layout.viewport, context).toBeLessThanOrEqual(640);
+          expect(layout.actions.y, context).toBeGreaterThanOrEqual(
+            Math.max(layout.name.bottom, layout.status.bottom),
+          );
+          expect(layout.short.display, context).toBe('none');
+          expect(layout.full.clipped, context).toBe(false);
+          expectNoToolbarOverlap(layout, context);
+        }
+      });
     }
   }
 }
 
 for (const workspace of ['drum', 'multisample'] as const) {
-  test(`${workspace}: compact labels retain one full-text live region across real save states`, async ({
-    page,
-    context,
-  }) => {
-    await page.clock.install();
-    await installToolbarStorageControl(page);
-    await page.goto(`/#/studio/${workspace}`);
-    await page.evaluate(() => document.fonts.ready);
-    const toolbar = page.getByRole('region', { name: 'Instrument project controls', exact: true });
-    const main = toolbar.locator('.studio-toolbar-main');
-    const rootFont = await page.evaluate(() =>
-      parseFloat(getComputedStyle(document.documentElement).fontSize),
-    );
-    await resizeToolbarContainer(page, main, 59.75 * rootFont);
-    const status = toolbar.getByRole('status');
-    const name = toolbar.getByRole('textbox', { name: 'Instrument name', exact: true });
-    const check = async (full: string, short: string) => {
-      await expect(status).toHaveCount(1);
-      await expect(status).toHaveText(full);
-      await expect(status).toMatchAriaSnapshot(`- status: ${full}`);
-      await expect(status.locator('.studio-save-state-short')).toHaveAttribute(
-        'aria-hidden',
-        'true',
+  for (const edge of [956, 1024]) {
+    test(`${workspace}: compact labels and stable controls across real save states at ${edge}px container`, async ({
+      page,
+      context,
+    }, testInfo) => {
+      await page.clock.install();
+      await installToolbarStorageControl(page);
+      await page.goto(`/#/studio/${workspace}`);
+      const toolbar = page.getByRole('region', {
+        name: 'Instrument project controls',
+        exact: true,
+      });
+      const main = toolbar.locator('.studio-toolbar-main');
+      const rootFont = await page.evaluate(() =>
+        parseFloat(getComputedStyle(document.documentElement).fontSize),
       );
-      await expect(status.locator('.studio-save-state-short')).toHaveAttribute('data-label', short);
-      const layout = await toolbarLayout(toolbar);
-      expect(layout.short.text).toBe(JSON.stringify(short));
-      expect(layout.short.display).not.toBe('none');
-      expect(layout.short.scrollWidth).toBeLessThanOrEqual(layout.short.clientWidth);
-      expect(layout.full.clipped).toBe(true);
-      if (layout.container === 59.75 * rootFont) {
-        expect(
-          layout.name.width,
-          'name slack at the inclusive lower compact-band edge',
-        ).toBeGreaterThanOrEqual((layout.label.width + layout.nameGap + 260) * 1.1);
-      }
-    };
-    await check('Checking saved work…', 'Checking…');
-    await page.evaluate(() => window.toolbarStorage.release());
-    await check('Ready to edit', 'Ready');
-    const browserNow = await page.evaluate(() => Date.now());
-    await page.clock.pauseAt(new Date(browserNow + 60_000));
-    await page.evaluate(() => {
-      window.toolbarStorage.saving = true;
+      const status = toolbar.getByRole('status');
+      const name = toolbar.getByRole('textbox', { name: 'Instrument name', exact: true });
+      await expect(status).toHaveText('Checking saved work…');
+      await page.evaluate(() => document.fonts.ready);
+      await resizeToolbarContainer(page, main, edge);
+      const measurements: Array<{ status: string; layout: ToolbarLayout }> = [];
+      const check = async (full: string, short: string) => {
+        const label = `${workspace}/${edge}px/${full}`;
+        await expect(status, label).toHaveCount(1);
+        await expect(status, label).toHaveText(full);
+        await expect(status, label).toMatchAriaSnapshot(`- status: ${full}`);
+        await expect(status.locator('.studio-save-state-short'), label).toHaveAttribute(
+          'aria-hidden',
+          'true',
+        );
+        await expect(status.locator('.studio-save-state-short'), label).toHaveAttribute(
+          'data-label',
+          short,
+        );
+        const layout = await toolbarLayout(toolbar);
+        expect(layout.short.text, label).toBe(JSON.stringify(short));
+        expect(layout.short.display, label).not.toBe('none');
+        expect(layout.short.scrollWidth, label).toBeLessThanOrEqual(layout.short.clientWidth);
+        expect(layout.full.clipped, label).toBe(true);
+        if (layout.container === 59.75 * rootFont) {
+          expect(
+            layout.name.width,
+            `${label}: name slack at inclusive lower edge`,
+          ).toBeGreaterThanOrEqual((layout.label.width + layout.nameGap + 260) * 1.1);
+        }
+        expectNoToolbarOverlap(layout, label);
+        if (measurements.length) expectStableToolbarControls(measurements[0].layout, layout, label);
+        measurements.push({ status: full, layout });
+      };
+      await check('Checking saved work…', 'Checking…');
+      await page.evaluate(() => window.toolbarStorage.release());
+      await check('Ready to edit', 'Ready');
+      const browserNow = await page.evaluate(() => Date.now());
+      await page.clock.pauseAt(new Date(browserNow + 60_000));
+      await page.evaluate(() => {
+        window.toolbarStorage.saving = true;
+      });
+      await name.fill('Compact status');
+      await check('Unsaved changes', 'Unsaved');
+      await page.clock.resume();
+      await check('Saving…', 'Saving…');
+      await expect
+        .poll(() => page.evaluate(() => window.toolbarStorage.pending.length))
+        .toBeGreaterThan(0);
+      await page.evaluate(() => window.toolbarStorage.release());
+      await check('Saved in this browser', 'Saved');
+      await page.evaluate(() => {
+        window.toolbarStorage.fail = true;
+      });
+      await name.fill('Compact quota');
+      await check('Save failed · Retry', 'Save failed');
+      await expect(toolbar.getByRole('alert')).toHaveText('Toolbar storage quota exceeded');
+      await page.evaluate(() => {
+        window.toolbarStorage.fail = false;
+      });
+      await toolbar.getByRole('button', { name: 'Retry save', exact: true }).click();
+      await check('Saved in this browser', 'Saved');
+      const other = await context.newPage();
+      await other.route('**/*', (route) =>
+        route.fulfill({ contentType: 'text/html', body: '<title>Competing tab</title>' }),
+      );
+      await other.goto('/');
+      await writeCompetingRevision(other);
+      await other.close();
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await check('Save failed · Retry', 'Save failed');
+      await expect(toolbar.getByRole('alert')).toContainText('another tab');
+      await expect(toolbar.getByRole('button', { name: 'Retry save', exact: true })).toHaveCount(0);
+      await testInfo.attach('compact-toolbar-save-state-geometry', {
+        body: JSON.stringify({ edge, workspace, measurements }),
+        contentType: 'application/json',
+      });
     });
-    await name.fill('Compact status');
-    await check('Unsaved changes', 'Unsaved');
-    await page.clock.resume();
-    await check('Saving…', 'Saving…');
-    await expect
-      .poll(() => page.evaluate(() => window.toolbarStorage.pending.length))
-      .toBeGreaterThan(0);
-    await page.evaluate(() => window.toolbarStorage.release());
-    await check('Saved in this browser', 'Saved');
-    await page.evaluate(() => {
-      window.toolbarStorage.fail = true;
-    });
-    await name.fill('Compact quota');
-    await check('Save failed · Retry', 'Save failed');
-    await expect(toolbar.getByRole('alert')).toHaveText('Toolbar storage quota exceeded');
-    await page.evaluate(() => {
-      window.toolbarStorage.fail = false;
-    });
-    await toolbar.getByRole('button', { name: 'Retry save', exact: true }).click();
-    await check('Saved in this browser', 'Saved');
-    const other = await context.newPage();
-    await other.route('**/*', (route) =>
-      route.fulfill({ contentType: 'text/html', body: '<title>Competing tab</title>' }),
-    );
-    await other.goto('/');
-    await writeCompetingRevision(other);
-    await other.close();
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await check('Save failed · Retry', 'Save failed');
-    await expect(toolbar.getByRole('alert')).toContainText('another tab');
-    await expect(toolbar.getByRole('button', { name: 'Retry save', exact: true })).toHaveCount(0);
-    await resizeToolbarContainer(page, main, 64 * rootFont);
-    await check('Save failed · Retry', 'Save failed');
-  });
+  }
 }

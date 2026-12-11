@@ -1,4 +1,12 @@
-const compactLabels: Record<string, string> = {
+export type SaveStatusLabel =
+  | 'Checking saved work…'
+  | 'Saving…'
+  | 'Saved in this browser'
+  | 'Save failed · Retry'
+  | 'Unsaved changes'
+  | 'Ready to edit';
+
+const compactLabels: Record<SaveStatusLabel, string> = {
   'Checking saved work…': 'Checking…',
   'Saving…': 'Saving…',
   'Saved in this browser': 'Saved',
@@ -7,6 +15,7 @@ const compactLabels: Record<string, string> = {
   'Ready to edit': 'Ready',
 };
 
-export function getCompactSaveStatus(fullStatus: string): string {
-  return compactLabels[fullStatus] ?? fullStatus;
+export function getCompactSaveStatus(fullStatus: SaveStatusLabel): string {
+  // Preserve a safe runtime fallback for untyped callers without prototype lookup.
+  return Object.hasOwn(compactLabels, fullStatus) ? compactLabels[fullStatus] : fullStatus;
 }

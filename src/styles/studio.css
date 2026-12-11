@@ -46,7 +46,7 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-theme-picker select { min-width: 110px; color: var(--studio-text); background: var(--studio-panel); border: 1px solid var(--studio-border); padding: 0 .75rem; }
 .studio-toolbar { position: sticky; top: .5rem; z-index: 30; margin-bottom: .75rem; padding: .75rem; background: var(--studio-panel); border: 1px solid var(--studio-border); border-radius: 10px; box-shadow: 0 2px 12px var(--studio-shadow); }
 /* Save metadata must never decide whether project actions wrap during a tap. */
-.studio-toolbar-main { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 11rem) auto; align-items: end; gap: .75rem; }
+.studio-toolbar-main { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 11rem); align-items: end; gap: .75rem; }
 .studio-save-feedback { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
 /* Leave room for integer scroll offsets around fractionally positioned Retry. */
 .studio-save-feedback button { scroll-margin-block: 2px; }
@@ -55,7 +55,7 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-save-state { min-width: 0; max-width: 100%; min-height: 44px; display: flex; align-items: center; color: var(--studio-muted); font-size: .85rem; }
 .studio-save-state > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .studio-save-state-short { display: none; }
-.studio-toolbar-actions { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.studio-toolbar-actions { grid-column: 1 / -1; justify-self: start; display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
 .studio-button-primary, .studio-button-secondary, .studio-project-menu summary, .studio-icon-button { min-height: 44px; border-radius: 5px; padding: 0 .85rem; cursor: pointer; }
 .studio-button-primary { color: var(--studio-panel); background: var(--studio-text); border: 1px solid var(--studio-text); font-weight: 650; }
 .studio-button-secondary, .studio-project-menu summary, .studio-icon-button { color: var(--studio-text); background: var(--studio-panel); border: 1px solid var(--studio-border); }
@@ -871,13 +871,16 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-shell .studio-shell-header-meta:has(.studio-appearance-switch) .studio-theme-picker { flex: 1 1 max-content; width: auto; }
 .studio-shell .studio-shell-header-meta:has(.studio-appearance-switch) .studio-theme-picker select { min-width: 8em; }
 .studio-shell .studio-toolbar { container: studio-toolbar / inline-size; }
-/* Below the measured row budget, actions have their own stable row. */
-@container studio-toolbar (max-width: 59.75rem) {
-  .studio-toolbar-main { grid-template-columns: minmax(260px, 1fr) minmax(0, 11rem); }
-  .studio-toolbar-actions { grid-column: 1 / -1; justify-self: start; }
+/* The default actions row covers widths below either rem/px floor. At a 16px
+ * root, 942.71px buys 10% name slack with 6rem status; 956px adds 13.29px.
+ * Full 11rem status needs 1022.71px, rounded up to 1023px. Fixed floors prevent
+ * the absolute 260px input from being squeezed when the root is below 16px. */
+@container studio-toolbar (min-width: 64rem) and (min-width: 1023px) {
+  .studio-toolbar-main { grid-template-columns: minmax(260px, 1fr) minmax(0, 11rem) auto; }
+  .studio-toolbar-actions { grid-column: auto; justify-self: auto; }
 }
-/* 59.75rem covers label + 260px input with 10% slack, 6rem status, gaps and actions. */
-@container studio-toolbar (min-width: 59.75rem) and (max-width: 64rem) {
+/* Compact through max(64rem, 1023px), inclusive; this later rule owns equality. */
+@container studio-toolbar (min-width: 59.75rem) and (min-width: 956px) and ((max-width: 64rem) or (max-width: 1023px)) {
   .studio-toolbar-main { grid-template-columns: minmax(260px, 1fr) minmax(0, 6rem) auto; }
   .studio-toolbar-actions { grid-column: auto; justify-self: auto; }
   .studio-toolbar:not(.studio-toolbar--file-actions) .studio-save-state-full {

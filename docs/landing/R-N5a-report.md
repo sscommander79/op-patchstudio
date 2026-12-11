@@ -2128,8 +2128,9 @@ about 110px (about **0.3125px wider** than macOS) and the actions at about
 Linux frame, with approximately +/-2px image-measurement uncertainty; they
 are not a claim of fresh exact Linux DOM measurements. The older green
 48499641641 run has no retained Chromium geometry artifact; its Mobile Chrome
-artifact contains slicer screenshots, not toolbar metrics. Fresh fork CI must
-therefore establish the actual Linux fit and at-least-10% threshold slack.
+artifact contains slicer screenshots, not toolbar metrics. **Closed:** Quality
+run 48666672097, attempt 3, established the Linux fit and at-least-10% slack
+at 957px and 958px, as detailed in the CI closure below.
 
 At 200%, 59.75rem is 1912px, above the measured 1370px production container
 maximum. The toolbar remains stacked, the page cap/padding stay unchanged,
@@ -2146,7 +2147,8 @@ The accessible sentence is retained once in the same status live region.
 All touched queries use min-width/max-width syntax. The obsolete 52rem query
 and desktop wrapper were removed. The existing browser-clock procedure now
 uses browser time, and the mapping helper has seven unit cases. The reported
-390px/200% status ellipsis remains unchanged and out of scope by disposition.
+390px/200% status ellipsis remains unchanged and out of scope by **lead
+disposition, pending owner acceptance**.
 
 New tests use the final threshold at both +/-1px and its inclusive edge,
 with runtime offset measurement and explicit actual container-side checks.
@@ -2233,3 +2235,239 @@ changed. No output files are included in the commit. No upstream action,
 main-branch commit, force-push, protected-file or baseline edit is authorized
 or performed. The integration owner retains cold review, harness/vault
 bookkeeping and acceptance; this implementation worker starts no delegates.
+
+
+### Round-16 CI closure — c6acd39
+
+The pre-push CI gate recorded above is **closed** by
+[Quality run 48666672097](https://github.com/sscommander79/op-patchstudio/actions/runs/48666672097),
+head `c6acd397b9fe2465a8bd45e31f6d349069586171`, final conclusion **success**.
+The source did not change between these attempts; failed executions remain in
+the run history and are not substituted with local results.
+
+| Attempt | Main job result and cause |
+| --- | --- |
+| 1 | Failed before browser tests: `playwright install --with-deps chromium` could not locate Ubuntu font packages, exit 100. Apt listed only Microsoft's index. Type checking, lint, 157 files / 1622 unit tests and build passed. The same Ubuntu image in Mobile Chrome successfully fetched the font packages from Ubuntu's archive. |
+| 2 | Installer passed; production suite hit its 900s global limit. The GitHub step elapsed **902s** (23:10:16–23:25:18 UTC): **360 passed / 6 skipped / 79 not run**, no assertion failure reported. Unit tests took 109.85s versus 73.55s on attempt 1. Downstream storage/recovery/recording steps were skipped. |
+| 3 | Main job passed: production **439 passed / 6 skipped**, **785s step duration** (23:30:13–23:43:18 UTC; test reporter 13.1m). Downstream storage integration **5 passed**, stale-worker recovery **1 passed**, guided/synthetic recording **5 passed**, stem recording **1 passed**. No source, timeout or assertion change was made for the reruns. |
+
+| Job | Final conclusion |
+| --- | --- |
+| quality-and-chromium | success (attempt 3) |
+| macos-visual | success |
+| browser-regressions (firefox, firefox) | success |
+| browser-regressions (webkit, webkit) | success |
+| browser-regressions (Mobile Chrome, chromium) | success |
+| browser-regressions (Mobile Safari, webkit) | success |
+| scheduled-browser-matrix | skipped (push event) |
+
+**Linux slack coverage:** `quality-and-chromium`, production step in job
+149602140931, exercised the two 957px lower-edge tests and the unchanged
+1024px-viewport design contract, whose measured container is 958px. These
+assert >=10% name slack. It also passed the inclusive 956px compact save-state
+slack checks and both maximum-width 200% checks. The other browser-regression
+jobs ran their selected regression suites; they are not claimed to have run
+these toolbar slack assertions. `macos-visual` covers baseline pixels, not Linux
+font geometry.
+
+## Round 17 — fixed pixel floors, stronger query tests, fewer navigations
+
+Attempt: `opps-landing-RN5a-17`; source base `c6acd39`. Two cold reviews reported
+zero blockers and the integration owner supplied the verified should-fix
+findings. This round addresses F1–F4 and the specifically approved inexpensive
+items. It leaves the workflow deadline, Firefox/WebKit pseudo-content check
+policy and legacy 52rem viewport samples to the owner.
+
+### Fit arithmetic and conditional layouts
+
+The fixed 260px input minimum prevents a rem-only row threshold from scaling
+safely below a 16px root. The actions also include 5 fixed pixels: two outer
+borders and three 1px gaps. Using the same measured macOS metrics and 10% name
+slack as Round 16, the nominal scaling budget for root size `r` in CSS pixels
+(apart from subpixel glyph rounding) is:
+
+- Name requirement: `260 + (109.6875 / 16 + 0.6) * r`.
+- Compact row: `1.1 * name + 6r + 2 * 0.7r + 5 + ((407.09375 - 5) / 16) * r`
+  = **`291 + 40.731875r`**.
+- Full 11rem status row: compact requirement + `5r`
+  = **`291 + 45.731875r`**.
+- At r=16, these are **942.71px** and **1022.71px**. The compact floor stays
+  **956px**, giving 13.29px margin above the 10%-slack budget. The full-status
+  floor is **ceil(1022.71) = 1023px**. At a 16px root, the 64rem guard is 1024px,
+  so the full row begins above that inclusive compact edge, keeping every
+  existing 16px-root band assertion at the same width and state.
+- At r=12, the budgets are **779.7825px** and **839.7825px**. Direct measurement
+  gives 779.7278125px / 839.7278125px (label 82.265625px, gap 7.2px, actions
+  306.515625px); the ~0.055px difference is glyph rounding. Both fixed floors
+  conservatively cover these budgets; the 717–745px/768–805px failure windows
+  now use the stacked actions layout.
+- For r<=16, both budgets increase monotonically with r, so the floors cover
+  their maximum at 16. For r>=16, the rem guards grow faster than the budgets:
+  `59.75r - compact = 19.018125r - 291` (>=13.29px at 16), and
+  `64r - full = 18.268125r - 291` (>=1.29px at 16).
+
+The default row puts actions below name/status. The guarded one-row rules are:
+
+- Compact lower edge **max(59.75rem, 956px)**.
+- Compact upper edge **max(64rem, 1023px)**, inclusive. Nested Boolean conditions
+  express the two upper alternatives with min/max terms, following the
+  [CSS Containment 3 condition grammar](https://www.w3.org/TR/css-contain-3/#container-rule).
+- Full 11rem row requires **both 64rem and 1023px**; the later compact rule wins
+  at shared inclusive edges. Above the upper edge the full sentence is visible.
+- At r=16, the compact band remains **956–1024px**, nonempty and unchanged.
+  At r=12, it extends **956–1023px**, bridging the unsafe old 64rem transition.
+  At r=32, the 1912px lower bound remains unreachable under the 1370px page cap,
+  so 200% text stays stacked.
+
+Short labels therefore require an actual one-row fit. The 956px floor also
+keeps them outside every <=640px stacked phone layout, including very small
+root fonts. Transfer retains its own actions row and full visible status.
+All production uses of ProjectToolbar are within StudioShell; the default
+stacked grid and explicit guarded one-row queries cover both call sites.
+No page maximum, padding, save state machine or baseline was changed.
+
+### Assertions retained; query effects now detectable
+
+The original 96-case viewport matrix and all of its assertions remain. Its
+comment now identifies the old 52rem-based values as preserved viewport samples,
+not container edges. The unasserted `fullStatusWidth` instrumentation and the
+reviewer-approved duplicated lower-edge bounding-box branch were removed.
+
+The 52 separate boundary/maximum-width tests became **12 tests per project**:
+one application load per workspace x editor/Transfer x 75%/100%/200%, followed by
+resizing through the cases. All former rem +/-1px cases and 200% width-cap
+assertions remain at their original widths and Checking state. New 956px and
+1023px +/-1px cases, 75% roots, and an 8px-root phone regression are additive.
+Every assertion carries its font/boundary/side context. The body still asserts
+actual container width/side, input minimum, no overlap, row alignment, compact
+height, lower-edge name slack, label visibility/fit, and full-text ARIA content.
+
+New side-dependent checks assert status below the name at 32rem-1px, and on
+its row at the unmasked 200% 32rem+1px edge. A comment explains that the phone
+media rule masks both 32rem edges at 75%/100%. The 12rem checks require one
+shared control x below and multiple x positions above. Every measured stacked
+actions row explicitly requires hidden short labels. The 8px/62rem phone case
+also checks the pixel floor prevents the old short-label/stacked mismatch.
+
+The compact real-save-state tests now run all states at **both 956px and
+1024px** for drum and multisample, adding <=0.5px name/input/control movement
+checks against Checking. Coordinates include scroll offsets. These are **four**
+application-load tests instead of two. Together, the added matrix uses **16 full
+application navigations per project instead of 54**, a reduction of 38 (70.4%), with more edge coverage.
+The original 96 page loads are deliberately retained.
+
+Intentional red evidence before final verification:
+
+- With c6acd39's CSS, the new 75% 59.75rem+1px case failed: actions y=225.8125,
+  expected below the name/status bottom at 275.25px.
+- Removing only the 12rem query made the new below-edge assertion fail with
+  **2 action columns, expected 1**.
+- Removing only the 32rem query made the 200% below-edge assertion fail:
+  status y=355.09375, expected >=402.296875px.
+- The prototype-key unit test failed against the prior helper, receiving the
+  inherited `toString` function instead of the input sentence.
+
+The mutation probes restore the exact CSS in `finally`; no mutated source is
+part of final verification. These intentional red/mutation runs are regression
+proof, not failed final gates.
+
+### Typed labels and owner notes
+
+`SaveStatusLabel` is the union of the six existing full sentences. The toolbar's
+`saveStatus` is explicitly typed, and the mapping is
+`Record<SaveStatusLabel, string>`, so adding a sentence requires a corresponding
+short label. An own-property check preserves the prior untyped future-label
+fallback without resolving Object.prototype keys. The existing future-label
+assertion remains, with an expected compile error for its out-of-contract call;
+a new prototype-key case is additive.
+
+The mappings **Ready to edit -> Ready** and **Save failed · Retry -> Save failed**
+are **pending owner confirmation**; they remain as previously implemented while
+the lead takes them to the owner. The owner-listed four labels are unchanged.
+The 390px/200% Saved sentence truncation (298px text / 292px available) is a
+**lead disposition, pre-existing/out of scope, pending owner acceptance**.
+
+The 1024px-viewport compact contract has only **2px headroom** at a 16px root:
+958px content versus the 956px floor. It assumes overlay scrollbars. A classic
+15–17px scrollbar leaves approximately 943–941px content, below the floor;
+stacking is the correct fallback. The existing assertion was not changed to
+claim otherwise.
+
+### Verification and CI closure
+
+Focused Chromium checks passed **17/17**, 8.6s, including the unchanged 1024px
+contract. Focused unit/component checks passed **19/19**. Full checks and the
+new run's per-attempt/job closure will be recorded after completion. No passing
+CI claim is made before execution.
+
+
+### Font-readiness procedure correction during verification
+
+The first repeated run was stopped after one original drum-editor 1280px/100%
+case failed the unchanged <=0.5px geometry limit. It recorded 476 completed
+passes, one failure, two interrupted cases, seven existing skips and 258 not
+run. The Checking baseline had Undo x=830.140625 and input width=478.484375;
+Ready had Undo x=840.90625 and input width=489.25, a **10.765625px** change.
+
+A separate browser probe held IndexedDB in Checking throughout and delayed
+font requests. With `document.fonts.status=loading`, the NimbusSansL action
+track was **417.859375px**, input **478.484375px**. Releasing only the fonts
+and awaiting `document.fonts.ready`, still in Checking, yielded **407.09375px**
+and **489.25px**. This reproduces the exact failure without a save-state change.
+
+The original matrix now waits for fonts after rendering the toolbar and opening
+Project, before its Checking geometry baseline. New matrix/state checks also
+wait after observing the rendered Checking region. Native storage holds, every
+width/state, clock procedure and the <=0.5px assertion remain unchanged. Global
+font loading behavior was not changed. The final repeated run is separate from
+this failed/interrupted one; its counts will be recorded after it completes.
+A TypeScript-AST comparison confirms all **14 original direct expect calls**
+in the viewport matrix still match c6acd39 in order.
+
+
+### Final repeated focused evidence
+
+The font-settled repeated command completed with zero retries, failures or
+flaky results: **723 passed / 21 existing desktop-only skips**, **395.806s**.
+Chromium passed **372**, Mobile Chrome **351**, with its original seven desktop
+skips per repetition. All original 96-case save-state matrices remain.
+A comparison of the old/new JSON attachments confirms all **288** former
+boundary-side samples and **24** maximum-width samples (including all project
+repetitions) remain at the same measured widths. The consolidated run adds
+coverage for **768 boundary samples** in total. Measured font/root pairs are
+75%/12px, 100%/16px and 200%/32px.
+
+All **576 original** save-state geometry attachments and **24 compact-edge**
+state matrices show **0px maximum movement or resize** for the checked name,
+input and action controls. The added compact checks use the original <=0.5px
+limit; they do not introduce a different tolerance.
+
+`npm run lint` passes (including after the font-readiness procedure change).
+`npm run test` passes **157 files / 1623 tests**, 36.93s. Build and PWA
+verification pass (**89 unique URLs / 10 revisioned stable public assets**).
+`npm run test:visual -- --update-snapshots=none` passes **12/12**, 45.6s,
+with no baseline changes. Full production completed: **401 passed / 6 existing device skips**, zero
+failures/flaky results, **320.709s**, two workers and zero retries. This is
++2.854s (about 0.9%) versus Round 16's local 317.855s. The focused run improved
+from 426.213s to 395.806s, but these single whole-suite runs do not establish a
+production speedup. The procedural requirement is met by reducing full
+application navigations from 54 to 16 while retaining every prior boundary
+sample and adding the requested coverage. The new CI production duration will
+be recorded explicitly; no workflow limit was changed.
+
+The six production skips are the unchanged synthetic-device-gated tests;
+CI's dedicated recording steps still cover those paths. Before verification,
+all 62 existing output files were snapshotted. Afterwards, 36 changed files
+were restored and **all 62 original SHA-256 hashes matched**. New test captures
+were retained privately in scratch; no output file is staged or committed.
+This preserves the pre-Round-17 artifacts, without claiming recovery of any
+pre-Round-16 bytes already described in the historical record.
+
+### Source validation push
+
+This record is written before the Round-17 source push. The new run's exact
+head, per-attempt causes, production duration and final per-job results will
+be added in a report-only closure commit after source CI completes. That
+follow-up head will also receive unchanged Quality verification. The source
+candidate stays frozen while CI runs. Cold review, harness/vault bookkeeping
+and final acceptance remain with the integration owner.
