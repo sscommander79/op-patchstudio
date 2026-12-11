@@ -66,11 +66,12 @@ export function SmallWaveform({
     width: number,
     height: number,
     channel: PeakSummary['channels'][number],
+    data: Float32Array,
     color: string,
     offset: number,
     channelCount: number,
   ) => {
-    const step = Math.ceil(channel.data.length / width);
+    const step = Math.ceil(channel.length / width);
     const amp = height / 2;
 
     ctx.fillStyle = color;
@@ -78,12 +79,12 @@ export function SmallWaveform({
 
     for (let i = 0; i < width; i++) {
       // Stereo lanes cover the full clip; mono retains its existing ceil-step pixels.
-      const start = channelCount === 1 ? i * step : Math.floor((i * channel.data.length) / width);
+      const start = channelCount === 1 ? i * step : Math.floor((i * channel.length) / width);
       const end =
         channelCount === 1
           ? (i + 1) * step
-          : Math.max(start + 1, Math.floor(((i + 1) * channel.data.length) / width));
-      const { min, max } = queryPeaks(channel, start, end);
+          : Math.max(start + 1, Math.floor(((i + 1) * channel.length) / width));
+      const { min, max } = queryPeaks(channel, start, end, data);
       // Keep the original mono geometry; stereo channels have independent vertical lanes.
       ctx.rect(i, offset + (1 + min) * amp, 1, Math.max(1, (max - min) * amp));
     }
@@ -165,6 +166,7 @@ export function SmallWaveform({
         width,
         laneHeight,
         channel,
+        audioBuffer.getChannelData(index),
         canvasColors.waveform,
         index * laneHeight,
         summary.channels.length,
