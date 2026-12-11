@@ -1,7 +1,9 @@
 # N6 UI correctness
 
-Final implementation: attempt `opps-landing-N6-5`, continuing the review fixes from
-attempt 4; review-fix base `180c182`, original N6 base `9fbb34f`. The parent owns the
+Current implementation: attempt `opps-landing-N6-6`, delta-only round 3 based on
+`23d0fe3`. Current results are in the round-3 section below. Earlier round-2
+implementation/evidence (attempt 5, base `180c182`, original N6 base `9fbb34f`)
+remain recorded here as history. The parent owns the
 fresh cold STANDARDS review. Final pushed SHA and Quality job results accompany the
 handoff; no changes follow that push.
 
@@ -118,11 +120,12 @@ other mock behaviour or type-hiding cast changed.
 | `src/test/hooks/useFileUpload.test.ts` | required callback mock |
 | `src/test/hooks/usePatchGeneration.test.ts` | callback in defaultMockState and no-samples mock; spread fixture inherits it |
 
-The original `DrumKeyboard.test.tsx` and `presetImportApplication.test.tsx` are
-byte-identical to `180c182`. No pre-N6 assertion was changed, deleted, skipped or
+At the round-2 candidate, `DrumKeyboard.test.tsx` and
+`presetImportApplication.test.tsx` were byte-identical to `180c182`. The separately
+approved round-3 pointer-field completions are listed below. No pre-N6 assertion was changed, deleted, skipped or
 weakened. The only new skip is the owner-approved native WebKit swipe limitation.
 
-## Verification
+## Round-2 verification — historical candidate 23d0fe3
 
 | Command | Result |
 | --- | --- |
@@ -138,3 +141,80 @@ were backed up, restored after e2e and verified byte-for-byte. No output is stag
 The new keyboard spec remains absent from Quality's explicit browser-regressions
 list; the lead owns taking that inclusion gap to the owner. No workflow edit,
 upstream/main action, additional delegate or hardware acceptance is claimed.
+
+
+## Round 3 — delta based on 23d0fe3
+
+**S1:** one stable resetPointers helper clears both maps and pressedKeys on blur,
+bank-tab changes, isMobile changes and hidden changes. The existing hidden prop
+is forwarded to DrumKeyboard for that effect. Pointerdown releases its previous
+key before reusing an ID. Window pointerup/pointercancel fallbacks clear off-pad
+holds/guards; normal pad releases retain their pending compatibility-click guard.
+Listeners are installed and removed symmetrically and covered under StrictMode.
+Maps now initialise lazily in a ref, and production uses strict primary-button
+checks without the dead nullish button fallback. No audio behaviour changes.
+
+New unit regressions cover bank/off-pad release, another pointer tapping the same
+pad, pen leave/up off-pad, both global release events, pointerId reuse, both
+breakpoint directions, hidden transitions and StrictMode listener balance.
+Test-first result: **10 failed / 16 passed**; final pointer suite **26/26**;
+focused context/pointer/existing keyboard result **63/63**.
+
+**S2:** `pinned drum keyboard hides in Try and Export and returns pinned in Prepare`
+retains one region in the DOM and asserts toBeHidden in both non-prepare phases,
+then visible, aria-pressed true, sticky and top 10px after returning. It passed
+five times per mobile profile. The return scroll uses the recorded pre-pin origin,
+not the potentially clamped sticky rectangle. The existing pin/play e2e now waits
+**350ms** after its loop and asserts the exact final play count again.
+
+**Approved fixture adaptations (expectations/event types/other values unchanged):**
+jsdom has no PointerEvent constructor, so these legacy Event fixtures lacked
+button and pointerId. Both existing fixtures in DrumKeyboard.test.tsx now carry
+only those two missing primary-pointer fields. createEvent is imported solely to
+attach them before Testing Library fires its existing fallback Event.
+
+| Existing fixture | Old | New |
+| --- | --- | --- |
+| Focused-pad press/release | `new Event('pointerdown', { bubbles: true })` and `new Event('pointerup', { bubbles: true })`; explicit pointerType mouse; button/pointerId absent | Same Event types/options and pointerType; add `Object.defineProperties(event, { button: { value: 0 }, pointerId: { value: 1 } })` to each |
+| Direct-click/pointer-click de-dup | `fireEvent.pointerDown(pad, { pointerType: 'mouse' })` | `const pointerDown = createEvent.pointerDown(pad, { pointerType: 'mouse' }); Object.defineProperties(pointerDown, { button: { value: 0 }, pointerId: { value: 1 } }); fireEvent(pad, pointerDown)` |
+
+A direct jsdom probe confirmed constructor Event and type pointerdown are identical
+before/after the second adaptation; only button 0 and pointerId 1 are added. Reversing
+only those additions and the equivalent event-creation helper/import reproduces
+the prior test file byte-for-byte. Every expectation, locator and timeout is intact.
+Only the node's new style assertion normalises jsdom's missing touchAction property:
+`expect(group.style.touchAction ?? '').toBe('')`, as explicitly approved.
+
+**Phase-test procedure:** locator auto-scrolling could centre a phase control under
+the pinned keyboard. The test now scrolls it below the keyboard, waits for scrollY
+to reach that position and two animation frames, then requires elementFromPoint at
+the centre to hit the actual button before a native touch/mouse tap. No forced click,
+keyboard bypass, product/layout change or timeout increase is used.
+
+The allowlisted notice is `aside.studio-pwa-notice[role="status"]`: offline-ready
+uses Got it, while update/blocked uses Later. Service-worker onOfflineReady,
+onNeedRefresh and message callbacks are asynchronous and can announce a notice
+between phase steps. Only a measured centre hit inside this exact notice allows
+its own visible Got it/Later control to be hit-tested and natively tapped; the test
+then remeasures and keeps the exact phase-button hit assertion. A keyboard or other
+blocker fails. At most two observed notices are acknowledged; there is no arbitrary
+obstruction dismissal. The owner approved this procedure and counter resets.
+
+Trial evidence is preserved: three **10 failed / 15 passed / 5 skipped** runs,
+then two **1 failed / 24 passed / 5 skipped** runs while refining navigation,
+notice handling and settled-scroll input. These are not passing evidence. The final
+traced mobile run below passed without retries; no assertion was weakened.
+
+| Round-3 command | Fresh result |
+| --- | --- |
+| `npm run check` | Exit 0; **159 files / 1,657 tests passed**; typecheck, lint, build and PWA verification passed; repeated on final report commit |
+| `PLAYWRIGHT_PRODUCTION=1 npx playwright test --project=chromium` | Exit 0; **409 passed / 6 existing skips / 0 failed / 0 flaky**, 2.4m |
+| Keyboard spec, both mobile projects, `--repeat-each=5 --trace=on` | Exit 0; **25 passed / 5 approved native-WebKit-swipe skips / 0 failed / 0 flaky**, 19.7s; Chrome 15 passed, Safari 10 passed plus 5 skips |
+| `npx playwright test --config=playwright.visual.config.ts --project=chromium --update-snapshots=none` | Exit 0; **12 passed**, 38.5s; **12 baseline PNG hashes unchanged** |
+
+All **62 output files** are restored and hash-verified. This delta touches only
+DrumKeyboard.tsx, DrumKeyboardContainer.tsx, the two keyboard unit files, the keyboard
+e2e and this report. Other r2 owner-list items, workflow inclusion and native iOS
+swipe acceptance remain deferred as already recorded. No baseline, workflow,
+package, GRAPH, STATUS or main/upstream change is made. The final pushed SHA and
+Quality job statuses accompany the handoff for the parent's delta-only review.
