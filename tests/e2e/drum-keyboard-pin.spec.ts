@@ -111,8 +111,9 @@ test('pinned drum keyboard stays visible and plays through the last Advanced set
 
 test('pinned drum keyboard hides in Try and Export and returns pinned in Prepare', async ({
   page,
-}) => {
+}, testInfo) => {
   const instrument = await loadKeyboard(page);
+  const origin = await instrument.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
   const pin = instrument.getByRole('button', { name: 'Pin drum pads to the top of the screen' });
   await expect(pin).toHaveAttribute('aria-pressed', 'false');
   await pin.click();
@@ -123,19 +124,84 @@ test('pinned drum keyboard hides in Try and Export and returns pinned in Prepare
     includeHidden: true,
   });
   const workflow = page.getByRole('navigation', { name: 'Drum workflow' });
-  await workflow.getByRole('button', { name: /Try the kit/ }).click();
+  const nativeTap = async (point: { x: number; y: number }) => {
+    if (testInfo.project.use.hasTouch) await page.touchscreen.tap(point.x, point.y);
+    else await page.mouse.click(point.x, point.y);
+  };
+  const choosePhase = async (name: RegExp) => {
+    const notice = page.locator('aside.studio-pwa-notice[role="status"]');
+    const dismissNotice = notice.getByRole('button', { name: /^(Later|Got it)$/ });
+    const button = workflow.getByRole('button', { name });
+    const measure = async () => {
+      // Keep the real control below the pinned keyboard instead of centring it under it.
+      const top = await button.evaluate((el) =>
+        Math.max(0, el.getBoundingClientRect().bottom + window.scrollY - window.innerHeight + 48),
+      );
+      await page.evaluate((target) => window.scrollTo(0, target), top);
+      await expect
+        .poll(() => page.evaluate((target) => Math.abs(window.scrollY - target), top))
+        .toBeLessThanOrEqual(1);
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+          }),
+      );
+      await expect(button).toBeInViewport({ ratio: 1 });
+      return button.evaluate((el) => {
+        const bounds = el.getBoundingClientRect();
+        const x = bounds.left + bounds.width / 2,
+          y = bounds.top + bounds.height / 2;
+        const hit = document.elementFromPoint(x, y);
+        const keyboard = document.querySelector('.studio-drum-surface');
+        return {
+          x,
+          y,
+          reachable: el.contains(hit),
+          coveredByNotice: Boolean(hit?.closest('aside.studio-pwa-notice[role="status"]')),
+          button: bounds.toJSON(),
+          keyboard: keyboard?.getBoundingClientRect().toJSON(),
+          hit: hit ? `${hit.tagName}.${hit.className}` : null,
+          scrollY: window.scrollY,
+        };
+      });
+    };
+    let target = await measure();
+    // The service worker can asynchronously announce offline-ready or an update.
+    // Only those allowlisted app notices may be acknowledged, and only on a measured obstruction.
+    for (
+      let acknowledged = 0;
+      acknowledged < 2 && !target.reachable && target.coveredByNotice;
+      acknowledged++
+    ) {
+      await expect(dismissNotice).toBeVisible();
+      await expect(dismissNotice).toBeInViewport({ ratio: 1 });
+      const dismiss = await dismissNotice.evaluate((el) => {
+        const bounds = el.getBoundingClientRect();
+        const x = bounds.left + bounds.width / 2,
+          y = bounds.top + bounds.height / 2;
+        return { x, y, reachable: el.contains(document.elementFromPoint(x, y)) };
+      });
+      expect(dismiss.reachable).toBe(true);
+      await nativeTap(dismiss);
+      await expect(notice).toBeHidden();
+      target = await measure();
+    }
+    expect(target.reachable, JSON.stringify(target)).toBe(true);
+    // Native coordinate input preserves the measured position; no forced click or keyboard bypass.
+    await nativeTap(target);
+  };
+  await choosePhase(/Try the kit/);
   await expect(region).toHaveCount(1);
   await expect(region).toBeHidden();
-  await workflow.getByRole('button', { name: /Export/ }).click();
+  await choosePhase(/Export/);
   await expect(region).toHaveCount(1);
   await expect(region).toBeHidden();
-  await workflow.getByRole('button', { name: /Prepare/ }).click();
+  await choosePhase(/Prepare/);
   await expect(region).toBeVisible();
   await expect(pin).toHaveAttribute('aria-pressed', 'true');
   await expect(region).toHaveCSS('position', 'sticky');
-  const target = await region.evaluate(
-    (el) => el.getBoundingClientRect().top + window.scrollY + 150,
-  );
+  const target = origin + 150;
   await page.evaluate((top) => window.scrollTo(0, top), target);
   await expect
     .poll(() => region.evaluate((el) => Math.round(el.getBoundingClientRect().top)))
