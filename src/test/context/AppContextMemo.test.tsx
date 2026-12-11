@@ -12,7 +12,9 @@ vi.mock('../../utils/presetImport', async (importOriginal) => ({
 }));
 
 function observeContext() {
-  let current!: ReturnType<typeof useAppContext> & ReturnType<typeof useProjectHistory>;
+  let current:
+    | (ReturnType<typeof useAppContext> & ReturnType<typeof useProjectHistory>)
+    | undefined;
   let renders = 0;
   const Consumer = memo(function Consumer() {
     current = { ...useAppContext(), ...useProjectHistory() };
@@ -27,6 +29,7 @@ function observeContext() {
   const view = render(tree());
   return {
     get current() {
+      if (!current) throw new Error('Context consumer did not render');
       return current;
     },
     get renders() {
@@ -36,17 +39,46 @@ function observeContext() {
   };
 }
 
-describe('AppContext value memoisation', () => {
-  it('does not render consumers for parent rerenders, no-op dispatches or history-only grouping', () => {
+describe('AppContext identity and update contract', () => {
+  it('memoises a parent rerender with unchanged exposed values', () => {
     const probe = observeContext();
     expect(probe.renders).toBe(1);
     probe.rerender();
     expect(probe.renders).toBe(1);
-    act(() => probe.current.dispatch({ type: 'UNDO' }));
+  });
+
+  it('memoises a no-op state dispatch that still creates a history wrapper', () => {
+    const probe = observeContext();
+    expect(probe.renders).toBe(1);
+    act(() =>
+      probe.current.dispatch({
+        type: 'UPDATE_MULTISAMPLE_FILE',
+        payload: { index: 999, updates: { name: 'no such zone' } },
+      }),
+    );
+    expect(probe.renders).toBe(1);
+  });
+
+  it('memoises BEGIN_EDIT with unchanged exposed values', () => {
+    const probe = observeContext();
     expect(probe.renders).toBe(1);
     act(() => probe.current.beginEdit('unchanged'));
     expect(probe.renders).toBe(1);
+  });
+
+  it('memoises END_EDIT with unchanged exposed values', () => {
+    const probe = observeContext();
+    expect(probe.renders).toBe(1);
+    act(() => probe.current.beginEdit('unchanged'));
+    const beforeEnd = probe.renders;
     act(() => probe.current.endEdit('unchanged'));
+    expect(probe.renders).toBe(beforeEnd);
+  });
+
+  it('does not notify consumers when Undo returns the identical history', () => {
+    const probe = observeContext();
+    expect(probe.renders).toBe(1);
+    act(() => probe.current.dispatch({ type: 'UNDO' }));
     expect(probe.renders).toBe(1);
   });
 
@@ -142,21 +174,23 @@ describe('AppContext value memoisation', () => {
   });
 
   it('publishes N5 async preset-import pending and completion state through the stable callback', async () => {
-    let finish!: (result: { success: false; error: string }) => void;
+    let finish: ((result: { success: false; error: string }) => void) | undefined;
     importPresetFromFile.mockReturnValueOnce(
       new Promise((resolve) => {
         finish = resolve;
       }),
     );
     const probe = observeContext();
-    const callback = probe.current.importPresetFile!;
-    let pending!: Promise<void>;
+    const callback = probe.current.importPresetFile;
+    if (!callback) throw new Error('Provider must supply importPresetFile');
+    let pending: Promise<void> | undefined;
     act(() => {
       pending = callback(new File(['bad'], 'bad.json'), 'multisample');
     });
     expect(probe.current.state.pendingPresetImport).toMatchObject({ expectedProjectGeneration: 0 });
     expect(probe.renders).toBe(2);
     await act(async () => {
+      if (!finish || !pending) throw new Error('Preset import did not start');
       finish({ success: false, error: 'invalid preset' });
       await pending;
     });
