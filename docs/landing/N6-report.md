@@ -1,155 +1,140 @@
-# N6 UI correctness — attempt 4 handoff
+# N6 UI correctness
 
-Attempt: `opps-landing-N6-4`, based on `180c182`. **STOPPED under the two-failure
-verification rule; not accepted and not pushed.**
+Final implementation: attempt `opps-landing-N6-5`, continuing the review fixes from
+attempt 4; review-fix base `180c182`, original N6 base `9fbb34f`. The parent owns the
+fresh cold STANDARDS review. Final pushed SHA and Quality job results accompany the
+handoff; no changes follow that push.
 
-## Current changes and evidence
+## AppContext correctness and mutation evidence
 
-- S1: touch-action is now on pad buttons only; root/tabs/gaps retain their default.
-  Trade-off: neither page scrolling nor pinch zoom starts on a pad. Native gestures
-  can start on the surrounding non-pad surface.
-- S2: per-pointer activation and held-press maps replace the shared 500ms guard.
-  Cancellation and unexpected capture loss clear only that pointer; normal capture
-  loss after pointerup preserves its pending compatibility-click guard. Non-primary
-  buttons are ignored. Keyboard/assistive clicks continue to activate.
-- Pointercancel already existed before N6; this work extends pointer handling across
-  mouse/touch/pen and isolates each pointer's cleanup.
-- Pointer tests first reproduced **8 failed / 8 passed**. Focused restored-source run:
-  **53 passed** across context, pointer and existing keyboard tests.
-- N1 mutation: removing provider useMemo made each of the four independently named
-  memoisation tests fail: parent render, no-op dispatch creating a history wrapper,
-  BEGIN_EDIT, END_EDIT. The four correctly named update/reducer-identity tests
-  survived. Exact production source was restored. Mutation result: **4 failed /
-  4 passed**, intentionally.
-- N2: spies on both window and document addEventListener are restored in afterEach.
-  The check covers scroll listeners installed by these isolated keyboard components,
-  not all listeners in the full application.
-- N3: both stale source comments were corrected.
-- N4: new N6 tests no longer use non-null/definite-assignment assertions.
-  useAppContext now requires importPresetFile, matching its actual provider value.
-  Typed context mocks are being completed without casts or assertion changes.
-- Existing keyboard assertions are unchanged. Mouse pointer fixtures now supply a
-  primary button and pointer identity; pointer-following click fixtures have detail 1,
-  distinct from assistive clicks with detail 0.
-- S3 restructuring and stronger e2e, and N5 e2e refinements, are still pending.
-- S4 rejected on live evidence: no toolbar code/test change is made. The pinned
-  keyboard at `top: 10px` overlaps nothing sticky, because the studio toolbar is static.
+All nine exposed provider values have complete useMemo dependencies: state,
+dispatch, canUndo, canRedo, historyLimited, beginEdit, endEdit, cancelEdit and
+importPresetFile. N5 fields are included through state. Real state changes still
+notify the single context's consumers; unchanged exposed values keep identity.
+The original parent-rerender result was **2 renders**, reduced to **1** with memo.
 
-## Stop and exact continuation
+`AppContextMemo.test.tsx` now isolates each memoisation claim so an earlier failing
+assertion cannot hide a later one. Removing only useMemo produced:
 
-Making importPresetFile required exposed missing fields in typed context mocks.
-The first typecheck failed for that reason; the second still fails for the same
-reason at `src/test/hooks/usePatchGeneration.test.ts:132`. The missed shape is the
-named `defaultMockState` fixture, not a direct mockReturnValue object literal.
-The brief requires a stop after two same-reason verification failures.
+| Independent test | Without memo |
+| --- | --- |
+| `memoises a parent rerender with unchanged exposed values` | FAIL: 2 instead of 1 |
+| `memoises a no-op state dispatch that still creates a history wrapper` | FAIL: 2 instead of 1 |
+| `memoises BEGIN_EDIT with unchanged exposed values` | FAIL: 2 instead of 1 |
+| `memoises END_EDIT with unchanged exposed values` | FAIL: 3 instead of pre-END count 2 |
 
-Required next edit, not applied:
+The other four tests passed without memo, correctly: `does not notify consumers
+when Undo returns the identical history`, `publishes state and every history flag
+while keeping all callbacks stable`, `publishes N5 zone inclusion, root changes,
+float and native-rate metadata updates`, and `publishes N5 async preset-import
+pending and completion state through the stable callback`. Their names and suite
+identify reducer/update contracts, rather than claiming to prove memoisation.
+Mutation result: **4 failed / 4 passed**, intentionally. The exact production source
+was restored; the real context suite passes **8/8**. N5 state changes and Undo reach
+consumers at counts **2, 3, 4**; async pending/completion reach counts **2 and 3**.
 
-```tsx
-// In defaultMockState, alongside dispatch: mockDispatch
-importPresetFile: vi.fn(async () => {}),
-```
+## Review fixes
 
-No pre-N6 assertion was changed, deleted, skipped or weakened. G-local, full
-Chromium, mobile repetitions, macOS visual and CI have not run on attempt 4.
-Only the new test-first commit `39853c0` exists so far; production and fixture
-updates remain uncommitted for continuation. No output or baseline files changed.
+- **S1:** touch-action is `none` on pad buttons only. Root, bank tabs, header and
+  gaps retain their default. Deliberate trade-off: no page scroll or pinch starts
+  on a pad, which is an immediate pointerdown instrument surface. Non-pad areas
+  allow page gestures. Unit and real-browser computed-style checks cover placement.
+- **S2:** per-pointer activation and held-press maps replace the shared 500ms ref.
+  Compatibility clicks consume the matching pad's unconsumed activation with no
+  timeout. Cancellation/unexpected capture loss removes only its pointer's entry
+  and held state. Ordinary implicit capture loss after pointerup preserves the
+  pending click guard. Non-primary buttons are ignored. Keyboard/assistive clicks
+  without a preceding pointerdown still activate once. Pointercancel already
+  existed before N6; this extends and isolates handling across mouse, touch and pen.
+- **S3:** the keyboard is lifted from the prepare-only block to the drum workspace
+  root, so its sticky containing block includes Advanced settings. A hidden prop
+  preserves phase visibility. All 12 approved unpinned visual baselines are unchanged.
+- **S4 rejected on evidence:** no toolbar code or test change. The pinned keyboard
+  at `top: 10px` overlaps nothing sticky, because the studio toolbar is static.
+- **N2/N3:** window and document addEventListener spies are restored in afterEach;
+  both stale comments are corrected. The listener test covers scroll listeners
+  installed by the isolated keyboard components, not the whole application.
+- **N4:** new N6 tests use explicit guards instead of non-null/definite-assignment
+  assertions. useAppContext requires importPresetFile, matching its provider value.
+- **N5:** the pin test starts with aria-pressed false and clicks deterministically.
+  Each scroll iteration presses a different loaded pad, checks it was not selected,
+  then verifies selection, release state and exactly one new sample-play event.
 
-## Approved mobile coverage for continuation
+`DrumKeyboardPointer.test.tsx` covers cancelled mouse/touch/pen presses and reuse,
+pad-only touch-action, 1.5-second touch/pen holds under a fake clock, two pointers,
+cancel/lost-capture isolation, normal capture-loss/click ordering, non-primary
+buttons, Enter/Space, assistive clicks and persistent sticky pinning without scroll
+listeners. Test-first result: **8 failed / 8 passed**; final pointer suite **16/16**.
+Focused context + pointer + existing keyboard tests: **53/53 passed**.
 
-A separate trusted CDP swipe test will run on Chromium, with an explicit WebKit
-skip naming the API limitation. Both mobile profiles retain bottom-of-page pin,
-visibility and playback repetitions. Mobile Safari also checks computed touch-action
-on root, bank tabs and gaps (not none), and on pads (none). This division and the
-explicit skip were approved by the owner. Native WebKit/iOS swipe behaviour remains
-unverified. Playwright Mobile Safari is WebKit emulation, not iOS; the owner's
-physical device check covers real iOS.
+## Workspace boundary and mobile evidence
 
-API evidence: [Playwright Touchscreen](https://playwright.dev/docs/api/class-touchscreen)
-exposes tap only; [CDP sessions](https://playwright.dev/docs/api/class-browsercontext#browser-context-new-cdp-session)
-are Chromium-only. Context7 lookup succeeded and the installed types confirm both.
+`pinned drum keyboard stays visible and plays through the last Advanced settings
+control` checks three measured scroll targets (within **2px**), including the fully
+visible Dismiss guide button at the end of Advanced settings. At each target the
+keyboard remains at **top 10px**, its pad passes a viewport/hit test, and a real tap
+or click selects and plays the next pad. It runs five times on each mobile profile.
 
-## Earlier candidate 180c182 — historical evidence
+The footer is deliberately outside the pin contract. On the measured 390x844
+layout the footer is **428px** high and the keyboard **321px** high; at document
+bottom the remaining workspace cannot contain the keyboard at 10px. The owner
+explicitly narrowed the earlier document-bottom requirement to the last Advanced
+settings control. Old target: document scrollHeight bottom; new target: last
+Advanced-settings control fully in view. The top, hit-test, playback and measured
+scroll assertions remain. The keyboard may scroll away as the footer enters view;
+no fixed positioning, placeholder or IntersectionObserver was introduced.
 
-Attempt: `opps-landing-N6-2` (continues `opps-landing-N6-1`). Base: `9fbb34f`.
-The earlier candidate completed local verification and Quality run 48715295662.
-Those results do not verify the current uncommitted source.
+An intentional pre-fix S3 test observed **top -1221px**, proving the prepare-only
+boundary failure. An earlier broader document-bottom run after lifting produced
+**10 failed / 5 passed / 5 skipped**; its evidence is preserved, and that scenario
+was superseded by the owner's explicit footer-boundary disposition.
 
-## Provider identity and update correctness
+`a real touch swipe over the bank-tab gap scrolls the page` sends trusted Chromium
+CDP Input.dispatchTouchEvent gestures and proves scrollY changes. Its WebKit skip
+explicitly names the API limit. Mobile Safari instead checks computed touch-action
+on root, bank tabs/buttons, tray, rows and gaps (not none), and on pads (none), plus
+all pin/play checks. This division and its skip were explicitly approved.
 
-`AppContextProvider` memoises all nine exposed values with all nine dependencies:
-state, dispatch, canUndo, canRedo, historyLimited, beginEdit, endEdit, cancelEdit and
-importPresetFile. N5 fields are inside state, including zone inclusion, float and
-native-rate metadata and pending preset import. No context splitting was needed:
-unchanged exposed values preserve identity; real state changes notify consumers.
+Native WebKit/iOS swipe behaviour is **unverified**. Playwright Mobile Safari is
+WebKit emulation, **not iOS**; the owner's physical device check covers real iOS.
+[Playwright Touchscreen](https://playwright.dev/docs/api/class-touchscreen) is tap-only;
+[CDP sessions](https://playwright.dev/docs/api/class-browsercontext#browser-context-new-cdp-session)
+are Chromium-only. Context7 and installed types confirmed these API limits.
 
-`AppContextMemo.test.tsx` proves:
+## Existing-test fixture completion audit
 
-- `does not render consumers for parent rerenders, no-op dispatches or history-only grouping`:
-  before memoisation a parent rerender increased consumer renders from **1 to 2**;
-  afterward the count stays **1** across the parent rerender, no-op Undo and
-  unchanged BEGIN_EDIT/END_EDIT dispatches.
-- `publishes state and every history flag while keeping all callbacks stable`:
-  state, Undo/Redo availability and historyLimited update; dispatch, all three
-  edit callbacks and importPresetFile retain identity.
-- `publishes N5 zone inclusion, root changes, float and native-rate metadata updates`:
-  restore, edit and Undo each reach the consumer, with render counts **2, 3, 4**.
-- `publishes N5 async preset-import pending and completion state through the stable callback`:
-  pending and completion state reach consumers at render counts **2 and 3**.
+Against `180c182`, each listed pre-N6 test file changes only by adding
+`importPresetFile: vi.fn(async () => {})`. Removing that exact field addition
+reproduces each original file byte-for-byte. No expectation, locator, timeout,
+other mock behaviour or type-hiding cast changed.
 
-Test-first evidence: `9203e5e`, **1 failed / 3 passed**, followed by memoisation
-in `7bd9652` and **4/4 passed**.
+| Existing file | Addition |
+| --- | --- |
+| `src/test/components/DrumSettingsLegacyControls.test.tsx` | required callback mock |
+| `src/test/components/MultisampleFocusWorkspace.test.tsx` | required callback mock |
+| `src/test/components/MultisampleRootConflict.test.tsx` | required callback in four mocks |
+| `src/test/components/MultisampleTableLegacyRows.test.tsx` | required callback mock |
+| `src/test/components/UXEditing.test.tsx` | required callback mock |
+| `src/test/hooks/useFileUpload.test.ts` | required callback mock |
+| `src/test/hooks/usePatchGeneration.test.ts` | callback in defaultMockState and no-samples mock; spread fixture inherits it |
 
-## Keyboard correctness
-
-`DrumKeyboardContainer` now uses native sticky positioning when pinned. The window
-scroll listener, fixed positioning, dynamic geometry and placeholder are removed.
-Pin persistence and the unpinned layout are retained. `DrumKeyboard` sets
-`touch-action: none` on the pad area and handles mouse, touch and pen press/release;
-pointercancel clears the held visual state and permits the next press. Preview
-audio is one-shot here; this component has no held-note audio lifecycle.
-
-`DrumKeyboardPointer.test.tsx` proves cancellation/reuse for each pointer type,
-touch-action, sticky pin/unpin, cookie persistence and absence of a scroll listener.
-The new e2e `pinned drum keyboard stays visible and plays after scrolling` loads
-a kit, scrolls twice, checks viewport and hit-test geometry, presses a pad and
-verifies selection and the sample-play event. The real browser also checks computed
-touch-action. Test-first commit `d29af42`: **4 failed / 1 passed**; keyboard fix
-`07050ca`; focused integrated result: **38/38 passed**.
-
-## Approved correction
-
-In `3dae2a0`, the lead-approved correction changes only this node's new unit
-assertion from `expect(group).toHaveStyle({ touchAction: 'none' })` to
-`expect(group.style.touchAction).toBe('none')`: jsdom does not compute touch-action.
-The real-browser computed-style assertion remains. The new RESTORE_SESSION fixture
-now supplies each drum sample's required originalIndex using the real payload type,
-without a cast. No pre-N6 assertion was changed, deleted, skipped or weakened.
+The original `DrumKeyboard.test.tsx` and `presetImportApplication.test.tsx` are
+byte-identical to `180c182`. No pre-N6 assertion was changed, deleted, skipped or
+weakened. The only new skip is the owner-approved native WebKit swipe limitation.
 
 ## Verification
 
 | Command | Result |
 | --- | --- |
-| `npm run check` | Exit 0: **159 files / 1,632 unit tests passed**; typecheck, lint, build and PWA verification passed |
-| `PLAYWRIGHT_PRODUCTION=1 npx playwright test --project=chromium` | Exit 0: **407 passed / 6 existing skips / 0 failed / 0 flaky**, 2.3m |
-| `PLAYWRIGHT_PRODUCTION=1 npx playwright test tests/e2e/drum-keyboard-pin.spec.ts --project="Mobile Chrome" --project="Mobile Safari" --repeat-each=5` | Exit 0: **10 passed**, five per profile; 0 failed/flaky |
-| `npx playwright test --config=playwright.visual.config.ts --project=chromium --update-snapshots=none` | Exit 0: **12 passed**, 38.3s; all **12 baseline PNG hashes unchanged** |
+| `npm run check` | Exit 0; **159 files / 1,647 tests passed**; typecheck, lint, build and PWA verification passed |
+| `PLAYWRIGHT_PRODUCTION=1 npx playwright test --project=chromium` | Exit 0; **408 passed / 6 existing skips / 0 failed / 0 flaky**, 2.2m |
+| `PLAYWRIGHT_PRODUCTION=1 npx playwright test tests/e2e/drum-keyboard-pin.spec.ts --project="Mobile Chrome" --project="Mobile Safari" --repeat-each=5` | Exit 0; **15 passed / 5 approved skips / 0 failed / 0 flaky**, 10.2s. Chrome: 10 passed; Safari: 5 passed, 5 native-swipe skips |
+| `npx playwright test --config=playwright.visual.config.ts --project=chromium --update-snapshots=none` | Exit 0; **12 passed**, 38.4s; all **12 baseline PNG hashes unchanged** |
 
-The first full Chromium run was **406 passed / 6 skipped / 1 failed** (2.4m): the
-unchanged toolbar case `drum: editor 700px 200%: actions stay fixed across real save states`
-timed out waiting for Retry save to become stable in scrollIntoViewIfNeeded. The
-same case passed unchanged in isolation with tracing (**1 passed**, 1.6s), then the
-full original command passed without source/assertion/timeout/retry/worker changes.
-The cause of the first timeout remains unestablished; the failure evidence is
-preserved locally. An initial diagnostic grep selected no tests because it was
-anchored to the case name instead of Playwright's composite title; it was corrected.
-
-## Boundaries and remaining integration work
-
-The new keyboard spec is absent from Quality's explicit browser-regressions list;
-the lead has taken workflow inclusion to the owner. The workflow was not edited.
-GRAPH, STATUS, packages and baseline PNGs are unchanged. All **62 output files**
-were backed up before e2e, restored afterward and verified byte-for-byte; none are
-staged. No upstream/main actions or additional delegates were used. Vault navigation
-updates remain with the parent because this brief restricts writes to the assigned
-worktree. No hardware acceptance is claimed.
+The earlier fixture-completion type failures are resolved without changing existing
+assertions or casts. The final local gate is repeated after the report commit.
+GRAPH, STATUS, workflow files and packages are unchanged. All **62 output files**
+were backed up, restored after e2e and verified byte-for-byte. No output is staged.
+The new keyboard spec remains absent from Quality's explicit browser-regressions
+list; the lead owns taking that inclusion gap to the owner. No workflow edit,
+upstream/main action, additional delegate or hardware acceptance is claimed.
