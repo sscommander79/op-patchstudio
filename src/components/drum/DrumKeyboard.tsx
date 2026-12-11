@@ -486,17 +486,13 @@ export function DrumKeyboard({
             if (recent?.key === key && Date.now() - recent.at < 500) return;
             handleActivate();
           }}
-          // --- MOUSE & PEN EVENTS ---
-          onPointerDown={(e) => {
-            // This handler is for MOUSE ONLY to preserve press-and-hold.
-            // Touch is handled by the container.
-            if (e.pointerType !== 'mouse') return;
+          // --- POINTER EVENTS ---
+          onPointerDown={() => {
             handleActivate();
             recentPointerActivation.current = { key: `${keyChar}:${octave}`, at: Date.now() };
             setPressedKeys((prev) => new Set(prev).add(`${keyChar}:${octave}`));
           }}
-          onPointerUp={(e) => {
-            if (e.pointerType !== 'mouse') return;
+          onPointerUp={() => {
             setPressedKeys((prev) => {
               const newSet = new Set(prev);
               newSet.delete(`${keyChar}:${octave}`);
@@ -673,7 +669,13 @@ export function DrumKeyboard({
     ));
 
   return (
-    <div ref={keyboardRef} role="group" aria-label="Drum keyboard" className="studio-drum-keyboard">
+    <div
+      ref={keyboardRef}
+      role="group"
+      aria-label="Drum keyboard"
+      className="studio-drum-keyboard"
+      style={{ touchAction: 'none' }}
+    >
       {/* Hidden file input for browsing files */}
       <input
         ref={fileInputRef}
