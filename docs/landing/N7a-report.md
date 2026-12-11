@@ -93,7 +93,7 @@ Existing `patchGeneration.test.ts` and `multisampleZones.test.ts` also pass unch
 - The Max/MSP reference query was attempted as instructed; the tool withheld its generated answer because it could not verify several object names. No Max objects or DSP algorithm were implemented. Display behavior is evidenced by source inspection and tests.
 - The lead owns the one cold STANDARDS review and harness handoff logging; this implementation worker started no additional delegate. Vault writes are deferred to the integration owner because the worker is restricted to this worktree and there is no matching project page in the vault.
 
-## Verification
+## Verification — initial candidate `ec10280`
 
 | Gate | Fresh result |
 | --- | --- |
@@ -205,3 +205,36 @@ npx vitest run src/test/components/MultisampleTool.test.tsx src/test/components/
 | N1 / N4 | Only the allowed hash-regeneration comment changed; hash values and mono/stereo scaling remain unchanged. |
 
 Full gates and CI for the final review-fix candidate follow this checkpoint. Earlier gate counts above remain evidence for the earlier candidate until the fresh results below are recorded.
+
+
+### Review round 1 fixes — final verification receipt
+
+**All requested B1, S1, S2, N2, N3 and N5 fixes are implemented and verified.** The earlier assertion stop and fixture stop are superseded by the lead's recorded dispositions and this green evidence. N1 has only the permitted regeneration comment; N4 scaling is unchanged. Cold STANDARDS re-review remains the integration lead's next step; acceptance is not claimed here.
+
+Final verified **implementation head SHA**: `8094c899d994b6e7011a84d120dfcccec6ea7859`.
+
+This report-only closeout records that implementation candidate. Its subsequent documentation commit does not alter implementation or tests; the final branch SHA and its CI receipt are supplied in the handoff, avoiding a self-referential commit hash in this file.
+
+| Gate | Result on the implementation candidate |
+| --- | --- |
+| Required three-file focused run | Exit 0: 3 files, 45 tests passed |
+| `npm run check` | Exit 0: 162 test files, 1688 tests passed; typecheck, lint, build and PWA verification passed |
+| `PLAYWRIGHT_PRODUCTION=1 npx playwright test --project=chromium` | Exit 0: 410 passed, 6 skipped, 0 failed, 0 flaky (2.3m) |
+| `npm run test:visual -- --update-snapshots=none` | Exit 0: 12 passed (38.7s); all 12 baseline file hashes unchanged |
+| Exact-pixel probe | Exit 0: 12 passed (38.3s), threshold 0 and maxDiffPixels 0, including all four mono Studio Seed captures; zero changed pixels. Temporary configuration removed. |
+| Output preservation | All 62 pre-existing paths and SHA-256 hashes restored exactly; output remains unstaged |
+| Export identity | All three original full-ZIP hashes still pass within G-local; generator and export-range policy unchanged |
+
+CI: [Quality run 48739369909](https://github.com/sscommander79/op-patchstudio/actions/runs/48739369909), **completed / success / attempt 1**, bound to the full implementation SHA above. No CI rerun was used.
+
+| CI job | Result |
+| --- | --- |
+| `quality-and-chromium` | Success, including production Chromium, toolbar stability, storage integration, dev-origin recovery, synthetic recording, guided multisampling and OP-XY stem recording |
+| `macos-visual` (self-hosted) | Success |
+| `browser-regressions (firefox, firefox)` | Success |
+| `browser-regressions (webkit, webkit)` | Success |
+| `browser-regressions (Mobile Chrome, chromium)` | Success |
+| `browser-regressions (Mobile Safari, webkit)` | Success |
+| `scheduled-browser-matrix` | Skipped as designed for a push |
+
+Green evidence per finding is in the preceding table and remains covered by the full gates. The approved fixture correction has no changed assertion and no production consequence. Source changes are restricted to the waveform cache/renderer, map, immutable-assets comment, associated node tests and this report. No baseline, workflow, dependency, GRAPH or STATUS changes were made.
