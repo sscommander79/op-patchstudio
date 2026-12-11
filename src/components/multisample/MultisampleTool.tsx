@@ -16,6 +16,7 @@ import { ErrorDisplay } from '../common/ErrorDisplay';
 import { MultisampleSampleTable } from './MultisampleSampleTable';
 import { MultisamplePresetSettings } from './MultisamplePresetSettings';
 import { VirtualMidiKeyboard } from './VirtualMidiKeyboard';
+import { MultisampleZoneMap } from './MultisampleZoneMap';
 import { useFileUpload } from '../../hooks/useFileUpload';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 import { midiNoteToString } from '../../utils/audio';
@@ -536,6 +537,7 @@ export function MultisampleTool({
                 isActive={state.currentTab === 'multisample' && !recordingModal.isOpen}
               />
             </div>
+            <MultisampleZoneMap zones={state.multisampleFiles} mapping={state.midiNoteMapping} />
             <div className="studio-creative-actions studio-editor-command-bar">
               <button
                 type="button"
