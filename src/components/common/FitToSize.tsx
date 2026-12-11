@@ -58,7 +58,17 @@ export function FitToSize({
         {AUDIO_CONSTANTS.PATCH_SIZE_LIMIT.toLocaleString('en-US')} bytes of complete audio files,
         including metadata.
       </p>
-      <Button size="sm" kind="secondary" disabled={busy || disabled} onClick={() => void measure()}>
+      <Button
+        style={{
+          color: 'var(--studio-text)',
+          backgroundColor: 'var(--studio-panel)',
+          border: '1px solid var(--studio-text)',
+        }}
+        size="sm"
+        kind="secondary"
+        disabled={busy || disabled}
+        onClick={() => void measure()}
+      >
         {busy ? 'Measuring export…' : 'Find fit plan'}
       </Button>
       {busy && <p role="status">Measuring encoded audio files…</p>}
@@ -74,6 +84,11 @@ export function FitToSize({
           )}
           {result.status === 'fits' && (
             <Button
+              style={{
+                color: 'var(--studio-text)',
+                backgroundColor: 'var(--studio-panel)',
+                border: '1px solid var(--studio-text)',
+              }}
               size="sm"
               disabled={!current || busy || disabled}
               onClick={() => {

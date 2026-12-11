@@ -19,6 +19,11 @@ export function ProcessingButton({ instrument, focusedIndex }: ProcessingProps) 
   return (
     <>
       <Button
+        style={{
+          color: 'var(--studio-text)',
+          backgroundColor: 'var(--studio-panel)',
+          border: '1px solid var(--studio-text)',
+        }}
         kind="secondary"
         size="sm"
         onClick={(event) => {
@@ -177,10 +182,27 @@ export function ProcessingDialog({
         </p>
         {error && <p role="alert">{error}</p>}
         <div className="studio-utility-actions">
-          <Button type="submit" disabled={!selected.size || !valid}>
+          <Button
+            style={{
+              color: 'var(--studio-text)',
+              backgroundColor: 'var(--studio-panel)',
+              border: '1px solid var(--studio-text)',
+            }}
+            type="submit"
+            disabled={!selected.size || !valid}
+          >
             Apply cleanup
           </Button>
-          <Button type="button" kind="secondary" onClick={onClose}>
+          <Button
+            style={{
+              color: 'var(--studio-text)',
+              backgroundColor: 'var(--studio-panel)',
+              border: '1px solid var(--studio-text)',
+            }}
+            type="button"
+            kind="secondary"
+            onClick={onClose}
+          >
             Cancel
           </Button>
         </div>

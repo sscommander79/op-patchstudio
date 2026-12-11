@@ -161,9 +161,9 @@ describe('measured global fit to size', () => {
 
   it('fits a genuinely over-budget preset using the unchanged 8 MiB device budget and real exported bytes', async () => {
     const state = fixture(1_500_000);
-    expect(await measureExportAudioBytes(state, 'drum')).toBeGreaterThan(
-      AUDIO_CONSTANTS.PATCH_SIZE_LIMIT,
-    );
+    const beforeBytes = await measureExportAudioBytes(state, 'drum');
+    expect(beforeBytes).toBe(9_000_088);
+    expect(beforeBytes).toBeGreaterThan(AUDIO_CONSTANTS.PATCH_SIZE_LIMIT);
     const result = await findFitPlan(state, 'drum');
     expect(result.status).toBe('fits');
     if (result.status !== 'fits') throw new Error('Expected fit');
