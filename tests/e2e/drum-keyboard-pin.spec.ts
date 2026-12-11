@@ -11,10 +11,14 @@ async function loadKeyboard(page: Page) {
   });
   await expect(instrument).toBeVisible();
   await page.getByRole('button', { name: 'Table', exact: true }).click();
+  const guide = page.locator('details[aria-label="First preset guide"]');
+  await expect(guide).not.toHaveAttribute('open', '');
+  await guide.locator('summary').click();
+  await expect(guide.getByRole('button', { name: 'Dismiss guide', exact: true })).toBeVisible();
   return instrument;
 }
 
-test('pinned drum keyboard stays visible and plays through Advanced settings and the page bottom', async ({
+test('pinned drum keyboard stays visible and plays through the last Advanced settings control', async ({
   page,
 }, testInfo) => {
   const instrument = await loadKeyboard(page);
@@ -47,11 +51,20 @@ test('pinned drum keyboard stays visible and plays through Advanced settings and
     /^(RIM drum key D|Pad 5, RIM)/,
     /^(KD1 drum key A|Pad 1, KD1)/,
   ];
-  for (const [index, requested] of [origin + 150, origin + 350, 'bottom'].entries()) {
+  const lastControl = page
+    .locator('details[aria-label="First preset guide"]')
+    .getByRole('button', { name: 'Dismiss guide', exact: true });
+  for (const [index, requested] of [origin + 150, origin + 350, 'last-control'].entries()) {
     const maximum = await page.evaluate(
       () => document.documentElement.scrollHeight - window.innerHeight,
     );
-    const target = requested === 'bottom' ? maximum : Math.min(Number(requested), maximum);
+    const requestedTop =
+      requested === 'last-control'
+        ? await lastControl.evaluate(
+            (el) => el.getBoundingClientRect().bottom + window.scrollY - window.innerHeight + 24,
+          )
+        : Number(requested);
+    const target = Math.max(0, Math.min(requestedTop, maximum));
     await page.evaluate((top) => window.scrollTo(0, top), target);
     await expect
       .poll(() => page.evaluate((top) => Math.abs(window.scrollY - top), target))
@@ -59,6 +72,7 @@ test('pinned drum keyboard stays visible and plays through Advanced settings and
     await expect
       .poll(() => instrument.evaluate((el) => Math.round(el.getBoundingClientRect().top)))
       .toBe(10);
+    if (requested === 'last-control') await expect(lastControl).toBeInViewport({ ratio: 1 });
     const pad = instrument.getByRole('button', { name: keys[index] });
     await expect(pad).toHaveCSS('touch-action', 'none');
     await expect(pad).not.toHaveAttribute('aria-current', 'true');
