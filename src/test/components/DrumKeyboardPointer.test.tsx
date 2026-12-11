@@ -60,7 +60,7 @@ it.each(['mouse', 'touch', 'pen'])(
 
 it('reserves touch gestures on the pad area', () => {
   keyboard();
-  expect(screen.getByRole('group', { name: 'Drum keyboard' })).toHaveStyle({ touchAction: 'none' });
+  expect(screen.getByRole('group', { name: 'Drum keyboard' }).style.touchAction).toBe('none');
 });
 
 it('pins with sticky positioning, persists the choice and installs no scroll listener', () => {

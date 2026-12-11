@@ -97,7 +97,14 @@ describe('AppContext value memoisation', () => {
     act(() =>
       probe.current.dispatch({
         type: 'RESTORE_SESSION',
-        payload: { ...probe.current.state, multisampleFiles: [zone] },
+        payload: {
+          ...probe.current.state,
+          drumSamples: probe.current.state.drumSamples.map((sample, originalIndex) => ({
+            ...sample,
+            originalIndex,
+          })),
+          multisampleFiles: [zone],
+        },
       }),
     );
     expect(probe.current.state.multisampleFiles[0]).toMatchObject(zone);
