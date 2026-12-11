@@ -1,5 +1,6 @@
 import { useRef, useEffect, useState, useCallback } from 'react';
 import { useStudioCanvasColors } from '../../hooks/useStudioCanvasTheme';
+import { getPeakSummary, queryPeaks, type PeakSummary } from '../../utils/waveformPeaks';
 
 const darkWaveformColors = {
   outside: '#171717',
@@ -64,30 +65,27 @@ export function SmallWaveform({
     ctx: CanvasRenderingContext2D,
     width: number,
     height: number,
-    data: Float32Array,
+    channel: PeakSummary['channels'][number],
     color: string,
+    offset: number,
+    channelCount: number,
   ) => {
-    const step = Math.ceil(data.length / width);
+    const step = Math.ceil(channel.data.length / width);
     const amp = height / 2;
 
     ctx.fillStyle = color;
     ctx.beginPath();
 
     for (let i = 0; i < width; i++) {
-      let min = 1.0;
-      let max = -1.0;
-
-      for (let j = 0; j < step; j++) {
-        const datum = data[i * step + j];
-        if (datum < min) {
-          min = datum;
-        }
-        if (datum > max) {
-          max = datum;
-        }
-      }
-      // Draw a vertical line from min to max for each pixel column
-      ctx.rect(i, (1 + min) * amp, 1, Math.max(1, (max - min) * amp));
+      // Stereo lanes cover the full clip; mono retains its existing ceil-step pixels.
+      const start = channelCount === 1 ? i * step : Math.floor((i * channel.data.length) / width);
+      const end =
+        channelCount === 1
+          ? (i + 1) * step
+          : Math.max(start + 1, Math.floor(((i + 1) * channel.data.length) / width));
+      const { min, max } = queryPeaks(channel, start, end);
+      // Keep the original mono geometry; stereo channels have independent vertical lanes.
+      ctx.rect(i, offset + (1 + min) * amp, 1, Math.max(1, (max - min) * amp));
     }
     ctx.fill();
   };
@@ -159,8 +157,19 @@ export function SmallWaveform({
     ctx.fillStyle = canvasColors.inside;
     ctx.fillRect(inX, 0, outX - inX, height);
 
-    const data = audioBuffer.getChannelData(0);
-    drawWaveformPath(ctx, width, height, data, canvasColors.waveform);
+    const summary = getPeakSummary(audioBuffer);
+    const laneHeight = height / summary.channels.length;
+    summary.channels.forEach((channel, index) => {
+      drawWaveformPath(
+        ctx,
+        width,
+        laneHeight,
+        channel,
+        canvasColors.waveform,
+        index * laneHeight,
+        summary.channels.length,
+      );
+    });
     drawMarkers(ctx, width, height, audioBuffer.length);
   }, [audioBuffer, canvasColors, drawMarkers, finalOutPoint, inPoint]);
 
