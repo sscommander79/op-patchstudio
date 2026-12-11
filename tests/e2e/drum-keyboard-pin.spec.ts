@@ -102,6 +102,44 @@ test('pinned drum keyboard stays visible and plays through the last Advanced set
       .poll(() => page.evaluate((top) => Math.abs(window.scrollY - top), target))
       .toBeLessThanOrEqual(2);
   }
+  // Observe the final count after the usual delayed compatibility-click window.
+  await page.waitForTimeout(350);
+  expect(await page.evaluate(() => document.documentElement.dataset.n6Played)).toBe(
+    String(keys.length),
+  );
+});
+
+test('pinned drum keyboard hides in Try and Export and returns pinned in Prepare', async ({
+  page,
+}) => {
+  const instrument = await loadKeyboard(page);
+  const pin = instrument.getByRole('button', { name: 'Pin drum pads to the top of the screen' });
+  await expect(pin).toHaveAttribute('aria-pressed', 'false');
+  await pin.click();
+  await expect(pin).toHaveAttribute('aria-pressed', 'true');
+  const region = page.getByRole('region', {
+    name: 'Drum pad instrument, 10 of 24 loaded',
+    exact: true,
+    includeHidden: true,
+  });
+  const workflow = page.getByRole('navigation', { name: 'Drum workflow' });
+  await workflow.getByRole('button', { name: /Try the kit/ }).click();
+  await expect(region).toHaveCount(1);
+  await expect(region).toBeHidden();
+  await workflow.getByRole('button', { name: /Export/ }).click();
+  await expect(region).toHaveCount(1);
+  await expect(region).toBeHidden();
+  await workflow.getByRole('button', { name: /Prepare/ }).click();
+  await expect(region).toBeVisible();
+  await expect(pin).toHaveAttribute('aria-pressed', 'true');
+  await expect(region).toHaveCSS('position', 'sticky');
+  const target = await region.evaluate(
+    (el) => el.getBoundingClientRect().top + window.scrollY + 150,
+  );
+  await page.evaluate((top) => window.scrollTo(0, top), target);
+  await expect
+    .poll(() => region.evaluate((el) => Math.round(el.getBoundingClientRect().top)))
+    .toBe(10);
 });
 
 test.describe('browser-native touch scrolling', () => {

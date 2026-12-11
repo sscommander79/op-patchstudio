@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -20,6 +21,7 @@ vi.mock('../../hooks/useWebMidi', () => ({
     },
   }),
 }));
+const initialWidth = window.innerWidth;
 beforeEach(() => {
   cookieUtils.setCookie(COOKIE_KEYS.DRUM_KEYBOARD_PINNED, 'false', 365);
   play.mockClear();
@@ -27,6 +29,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: initialWidth });
 });
 function LoadPads() {
   const { dispatch } = useAppContext();
@@ -65,24 +68,28 @@ function LoadPads() {
   );
 }
 function keyboard(onSelectSample = vi.fn()) {
-  const view = render(
+  const tree = (hidden = false) => (
     <AppContextProvider>
       <LoadPads />
       <DrumKeyboardContainer
+        hidden={hidden}
         isOrganizeMode={false}
         setIsOrganizeMode={vi.fn()}
         onSelectSample={onSelectSample}
       />
-    </AppContextProvider>,
+    </AppContextProvider>
   );
+  const view = render(tree());
   fireEvent.click(screen.getByRole('button', { name: 'Load test pads' }));
-  return view;
+  return { ...view, setHidden: (hidden: boolean) => view.rerender(tree(hidden)) };
 }
 function pad(name = 'KD1') {
-  return screen.getByRole('button', { name: new RegExp(`^${name} drum key`) });
+  return screen.getByRole('button', {
+    name: new RegExp(`^(?:${name} drum key|Pad [0-9]+, ${name}(?:,|$))`),
+  });
 }
 function pointer(
-  element: HTMLElement,
+  element: HTMLElement | Window,
   type: string,
   pointerType = 'touch',
   pointerId = 1,
@@ -123,7 +130,8 @@ it.each(['mouse', 'touch', 'pen'])(
 it('reserves touch gestures on pads only, leaving the group at its default', () => {
   keyboard();
   expect(pad().style.touchAction).toBe('none');
-  expect(screen.getByRole('group', { name: 'Drum keyboard' }).getAttribute('style')).toBeNull();
+  const group = screen.getByRole('group', { name: 'Drum keyboard' });
+  expect(group.style.touchAction ?? '').toBe('');
 });
 it.each(['touch', 'pen'])('plays a long %s hold exactly once without a time window', (kind) => {
   vi.useFakeTimers();
@@ -221,4 +229,134 @@ it('pins with sticky positioning, persists the choice and installs no window or 
     position: 'relative',
   });
   expect(cookieUtils.getCookie(COOKIE_KEYS.DRUM_KEYBOARD_PINNED)).toBe('false');
+});
+
+function width(value: number) {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value });
+  fireEvent(window, new Event('resize'));
+}
+function tap(key: HTMLElement, pointerId: number) {
+  pointer(key, 'pointerdown', 'touch', pointerId);
+  pointer(key, 'pointerup', 'touch', pointerId);
+  click(key);
+}
+it('switching banks resets a held pad before its off-pad release', () => {
+  width(390);
+  keyboard();
+  pointer(pad(), 'pointerdown', 'touch', 11);
+  fireEvent.click(screen.getByRole('button', { name: 'Upper pads 13–24' }));
+  pointer(window, 'pointerup', 'touch', 11);
+  fireEvent.click(screen.getByRole('button', { name: 'Lower pads 1–12' }));
+  expect(pad()).toHaveAttribute('aria-pressed', 'false');
+  tap(pad(), 22);
+  expect(pad()).toHaveAttribute('aria-pressed', 'false');
+  expect(play).toHaveBeenCalledTimes(2);
+});
+it('another pointer can release the same pad after a bank switch before the old pointer ends', () => {
+  width(390);
+  keyboard();
+  pointer(pad(), 'pointerdown', 'touch', 11);
+  fireEvent.click(screen.getByRole('button', { name: 'Upper pads 13–24' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lower pads 1–12' }));
+  fireEvent.click(pad());
+  expect(play).toHaveBeenCalledTimes(2);
+  tap(pad(), 22);
+  expect(pad()).toHaveAttribute('aria-pressed', 'false');
+  expect(play).toHaveBeenCalledTimes(3);
+});
+it('pen pointerleave followed by pointerup off-pad releases the held pad', () => {
+  keyboard();
+  const key = pad();
+  pointer(key, 'pointerdown', 'pen', 11);
+  pointer(key, 'pointerleave', 'pen', 11);
+  pointer(window, 'pointerup', 'pen', 11);
+  expect(key).toHaveAttribute('aria-pressed', 'false');
+  expect(key).not.toHaveAttribute('data-pad-pressed');
+  fireEvent.click(key);
+  expect(play).toHaveBeenCalledTimes(2);
+});
+it.each(['pointerup', 'pointercancel'])(
+  'window %s releases an off-pad pointer and clears its guard',
+  (event) => {
+    keyboard();
+    const key = pad();
+    pointer(key, 'pointerdown', 'touch', 11);
+    pointer(window, event, 'touch', 11);
+    expect(key).toHaveAttribute('aria-pressed', 'false');
+    expect(key).not.toHaveAttribute('data-pad-pressed');
+    fireEvent.click(key);
+    expect(play).toHaveBeenCalledTimes(2);
+    tap(key, 22);
+    expect(key).toHaveAttribute('aria-pressed', 'false');
+    expect(play).toHaveBeenCalledTimes(3);
+  },
+);
+it('reusing a pointerId on another pad releases its previous key', () => {
+  keyboard();
+  const first = pad(),
+    second = pad('SD1');
+  pointer(first, 'pointerdown', 'pen', 11);
+  pointer(second, 'pointerdown', 'pen', 11);
+  expect(first).toHaveAttribute('aria-pressed', 'false');
+  expect(first).not.toHaveAttribute('data-pad-pressed');
+  expect(second).toHaveAttribute('aria-pressed', 'true');
+  pointer(second, 'pointerup', 'pen', 11);
+  click(second);
+  expect(second).toHaveAttribute('aria-pressed', 'false');
+  expect(play).toHaveBeenCalledTimes(2);
+});
+it.each([
+  [1024, 390],
+  [390, 1024],
+])('resizing from %s to %s resets held pointers and pending activations', (from, to) => {
+  width(from);
+  keyboard();
+  pointer(pad(), 'pointerdown', 'touch', 11);
+  width(to);
+  expect(pad()).toHaveAttribute('aria-pressed', 'false');
+  fireEvent.click(pad());
+  expect(play).toHaveBeenCalledTimes(2);
+  tap(pad(), 22);
+  expect(pad()).toHaveAttribute('aria-pressed', 'false');
+  expect(play).toHaveBeenCalledTimes(3);
+});
+it('hidden transitions reset held pointers and pending activations', () => {
+  const view = keyboard(),
+    key = pad();
+  pointer(key, 'pointerdown', 'touch', 11);
+  view.setHidden(true);
+  expect(key).toHaveAttribute('aria-pressed', 'false');
+  expect(key).not.toHaveAttribute('data-pad-pressed');
+  view.setHidden(false);
+  expect(pad()).toHaveAttribute('aria-pressed', 'false');
+  fireEvent.click(pad());
+  expect(play).toHaveBeenCalledTimes(2);
+  tap(pad(), 22);
+  expect(pad()).toHaveAttribute('aria-pressed', 'false');
+  expect(play).toHaveBeenCalledTimes(3);
+});
+it('StrictMode installs and removes pointer fallbacks symmetrically', () => {
+  const add = vi.spyOn(window, 'addEventListener'),
+    remove = vi.spyOn(window, 'removeEventListener');
+  const view = render(
+    <StrictMode>
+      <AppContextProvider>
+        <DrumKeyboardContainer isOrganizeMode={false} setIsOrganizeMode={vi.fn()} />
+      </AppContextProvider>
+    </StrictMode>,
+  );
+  const active = (type: string) => {
+    const counts = new Map<unknown, number>();
+    for (const [event, listener] of add.mock.calls)
+      if (event === type) counts.set(listener, (counts.get(listener) ?? 0) + 1);
+    for (const [event, listener] of remove.mock.calls)
+      if (event === type) counts.set(listener, (counts.get(listener) ?? 0) - 1);
+    return [...counts.values()].reduce((total, count) => total + count, 0);
+  };
+  for (const event of ['pointerup', 'pointercancel', 'blur']) expect(active(event)).toBe(1);
+  pointer(pad(), 'pointerdown', 'pen', 11);
+  pointer(window, 'pointerup', 'pen', 11);
+  expect(pad()).toHaveAttribute('aria-pressed', 'false');
+  view.unmount();
+  for (const event of ['pointerup', 'pointercancel', 'blur']) expect(active(event)).toBe(0);
 });
