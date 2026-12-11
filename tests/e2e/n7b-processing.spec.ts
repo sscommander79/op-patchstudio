@@ -37,8 +37,10 @@ for (const instrument of ['drum', 'multisample'] as const) {
     if (instrument === 'drum') {
       const chooser = await chooseDrumPadFile(page, 'KD1 drum key A');
       await chooser.setFiles(sourceWav());
-    } else await page.getByLabel('choose multisample audio files').setInputFiles(sourceWav());
-    await applyAudioImport(page);
+    } else {
+      await page.getByLabel('choose multisample audio files').setInputFiles(sourceWav());
+      await applyAudioImport(page);
+    }
     await expect(page.getByText('cleanup-C4.wav', { exact: true }).first()).toBeVisible();
     await page.getByRole('textbox', { name: 'Instrument name', exact: true }).fill('N7b smoke');
     const output = await openAdvanced(page, /Audio output and processing/);
@@ -99,7 +101,7 @@ for (const instrument of ['drum', 'multisample'] as const) {
     await expect(preflight.getByText(/Fit plan applied/)).toBeVisible();
     await preflight.getByRole('button', { name: 'Close', exact: true }).click();
     if (instrument === 'drum')
-      await page.getByRole('button', { name: 'Back to keys', exact: true }).click();
+      await expect(page.locator('.drum-design')).toHaveAttribute('data-phase', 'prepare');
     await openAdvanced(page, /Audio output and processing/);
     await expect(page.locator('#sample-rate')).toHaveValue('44100');
     await page

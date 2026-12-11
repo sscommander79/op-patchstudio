@@ -169,6 +169,7 @@ describe('measured global fit to size', () => {
     if (result.status !== 'fits') throw new Error('Expected fit');
     expect(result.budget).toBe(8_388_608);
     expect(result.plan.sampleRate).toBe(22050);
+    expect(result.bytes).toBe(4_500_088);
     const next = reduceHistory(createHistory(state), fitAction(state, result)!, appReducer).present;
     expect(await measureExportAudioBytes(next, 'drum')).toBe(result.bytes);
     expect(result.bytes).toBeLessThanOrEqual(8_388_608);
@@ -185,6 +186,7 @@ describe('measured global fit to size', () => {
       drumSettings: { ...state.drumSettings, sampleRate: 11025, channels: 1, bitDepth: 8 },
     };
     const bytes = await measureExportAudioBytes(minimum, 'drum');
+    expect(bytes).toBe(1192);
     const result = await findFitPlan(state, 'drum', false, { budget: 1 });
     expect(result).toMatchObject({ status: 'cannot-fit', bytes, shortfall: bytes - 1 });
     expect(fitAction(state, result)).toBeNull();
