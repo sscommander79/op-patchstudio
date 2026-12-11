@@ -1,8 +1,79 @@
-# N6 UI correctness
+# N6 UI correctness — attempt 4 handoff
+
+Attempt: `opps-landing-N6-4`, based on `180c182`. **STOPPED under the two-failure
+verification rule; not accepted and not pushed.**
+
+## Current changes and evidence
+
+- S1: touch-action is now on pad buttons only; root/tabs/gaps retain their default.
+  Trade-off: neither page scrolling nor pinch zoom starts on a pad. Native gestures
+  can start on the surrounding non-pad surface.
+- S2: per-pointer activation and held-press maps replace the shared 500ms guard.
+  Cancellation and unexpected capture loss clear only that pointer; normal capture
+  loss after pointerup preserves its pending compatibility-click guard. Non-primary
+  buttons are ignored. Keyboard/assistive clicks continue to activate.
+- Pointercancel already existed before N6; this work extends pointer handling across
+  mouse/touch/pen and isolates each pointer's cleanup.
+- Pointer tests first reproduced **8 failed / 8 passed**. Focused restored-source run:
+  **53 passed** across context, pointer and existing keyboard tests.
+- N1 mutation: removing provider useMemo made each of the four independently named
+  memoisation tests fail: parent render, no-op dispatch creating a history wrapper,
+  BEGIN_EDIT, END_EDIT. The four correctly named update/reducer-identity tests
+  survived. Exact production source was restored. Mutation result: **4 failed /
+  4 passed**, intentionally.
+- N2: spies on both window and document addEventListener are restored in afterEach.
+  The check covers scroll listeners installed by these isolated keyboard components,
+  not all listeners in the full application.
+- N3: both stale source comments were corrected.
+- N4: new N6 tests no longer use non-null/definite-assignment assertions.
+  useAppContext now requires importPresetFile, matching its actual provider value.
+  Typed context mocks are being completed without casts or assertion changes.
+- Existing keyboard assertions are unchanged. Mouse pointer fixtures now supply a
+  primary button and pointer identity; pointer-following click fixtures have detail 1,
+  distinct from assistive clicks with detail 0.
+- S3 restructuring and stronger e2e, and N5 e2e refinements, are still pending.
+- S4 rejected on live evidence: no toolbar code/test change is made. The pinned
+  keyboard at `top: 10px` overlaps nothing sticky, because the studio toolbar is static.
+
+## Stop and exact continuation
+
+Making importPresetFile required exposed missing fields in typed context mocks.
+The first typecheck failed for that reason; the second still fails for the same
+reason at `src/test/hooks/usePatchGeneration.test.ts:132`. The missed shape is the
+named `defaultMockState` fixture, not a direct mockReturnValue object literal.
+The brief requires a stop after two same-reason verification failures.
+
+Required next edit, not applied:
+
+```tsx
+// In defaultMockState, alongside dispatch: mockDispatch
+importPresetFile: vi.fn(async () => {}),
+```
+
+No pre-N6 assertion was changed, deleted, skipped or weakened. G-local, full
+Chromium, mobile repetitions, macOS visual and CI have not run on attempt 4.
+Only the new test-first commit `39853c0` exists so far; production and fixture
+updates remain uncommitted for continuation. No output or baseline files changed.
+
+## Approved mobile coverage for continuation
+
+A separate trusted CDP swipe test will run on Chromium, with an explicit WebKit
+skip naming the API limitation. Both mobile profiles retain bottom-of-page pin,
+visibility and playback repetitions. Mobile Safari also checks computed touch-action
+on root, bank tabs and gaps (not none), and on pads (none). This division and the
+explicit skip were approved by the owner. Native WebKit/iOS swipe behaviour remains
+unverified. Playwright Mobile Safari is WebKit emulation, not iOS; the owner's
+physical device check covers real iOS.
+
+API evidence: [Playwright Touchscreen](https://playwright.dev/docs/api/class-touchscreen)
+exposes tap only; [CDP sessions](https://playwright.dev/docs/api/class-browsercontext#browser-context-new-cdp-session)
+are Chromium-only. Context7 lookup succeeded and the installed types confirm both.
+
+## Earlier candidate 180c182 — historical evidence
 
 Attempt: `opps-landing-N6-2` (continues `opps-landing-N6-1`). Base: `9fbb34f`.
-Implementation and local verification are complete. Cold STANDARDS review belongs
-to the parent; the pushed SHA and final Quality run/job results accompany the handoff.
+The earlier candidate completed local verification and Quality run 48715295662.
+Those results do not verify the current uncommitted source.
 
 ## Provider identity and update correctness
 
