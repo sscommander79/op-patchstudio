@@ -637,15 +637,16 @@ export function DrumTool({
           </div>
         </>
       )}
+      <DrumKeyboardContainer
+        hidden={phase !== 'prepare'}
+        onFileUpload={handleFileUpload}
+        isOrganizeMode={isOrganizeMode}
+        setIsOrganizeMode={setIsOrganizeMode}
+        selectedSampleIndex={selectedSampleIndex}
+        onSelectSample={selectSample}
+        onPlaySample={() => window.dispatchEvent(new CustomEvent('opstudio-sample-played'))}
+      />
       <div hidden={phase !== 'prepare'} className="drum-prepare-screen">
-        <DrumKeyboardContainer
-          onFileUpload={handleFileUpload}
-          isOrganizeMode={isOrganizeMode}
-          setIsOrganizeMode={setIsOrganizeMode}
-          selectedSampleIndex={selectedSampleIndex}
-          onSelectSample={selectSample}
-          onPlaySample={() => window.dispatchEvent(new CustomEvent('opstudio-sample-played'))}
-        />
         {workspaceView === 'focus' ? (
           <DrumFocusWorkspace
             compact

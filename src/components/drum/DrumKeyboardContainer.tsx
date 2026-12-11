@@ -9,6 +9,7 @@ import { useWebMidi } from '../../hooks/useWebMidi';
 import type { MidiEvent } from '../../utils/midi';
 
 interface DrumKeyboardContainerProps {
+  hidden?: boolean;
   onFileUpload?: (index: number, file: File) => void;
   isOrganizeMode: boolean;
   setIsOrganizeMode: (value: boolean) => void;
@@ -22,6 +23,7 @@ interface DrumKeyboardContainerProps {
  */
 export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({
   onFileUpload,
+  hidden = false,
   isOrganizeMode,
   setIsOrganizeMode,
   selectedSampleIndex,
@@ -167,6 +169,7 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({
 
   return (
     <div
+      hidden={hidden}
       className={`virtual-midi-keyboard studio-performance-surface studio-drum-surface ${isDrumKeyboardPinned ? 'pinned' : ''}`}
       role="region"
       aria-label={`Drum pad instrument, ${loadedSamplesCount} of 24 loaded`}
