@@ -8,6 +8,7 @@ import {
   type CleanupOptions,
 } from '../../utils/audioCleanup';
 import { AccessibleDialog } from './AccessibleDialog';
+import { processingButtonStyle } from './processingButtonStyle';
 
 interface ProcessingProps {
   instrument: 'drum' | 'multisample';
@@ -20,11 +21,7 @@ export function ProcessingButton({ instrument, focusedIndex }: ProcessingProps) 
   return (
     <>
       <Button
-        style={{
-          color: 'var(--studio-text)',
-          backgroundColor: 'var(--studio-panel)',
-          border: '1px solid var(--studio-text)',
-        }}
+        style={processingButtonStyle}
         kind="secondary"
         size="sm"
         onClick={(event) => {
@@ -125,85 +122,87 @@ export function ProcessingDialog({
           apply();
         }}
       >
-        <fieldset disabled={Boolean(pending)} style={{ border: 0, padding: 0 }}>
-          <legend className="studio-visually-hidden">Cleanup selection and options</legend>
-          <fieldset>
-            <legend>Samples to process</legend>
+        <fieldset>
+          <legend>Samples to process</legend>
+          <Checkbox
+            id="processing-select-all"
+            labelText="Select all"
+            checked={all}
+            indeterminate={selected.size > 0 && !all}
+            disabled={!loaded.length || Boolean(pending)}
+            onChange={(_event, { checked }) =>
+              setSelected(new Set(checked ? loaded.map(({ index }) => index) : []))
+            }
+          />
+          {loaded.map(({ sample, index }) => (
             <Checkbox
-              id="processing-select-all"
-              labelText="Select all"
-              checked={all}
-              indeterminate={selected.size > 0 && !all}
-              disabled={!loaded.length}
+              key={index}
+              disabled={Boolean(pending)}
+              id={`processing-sample-${index}`}
+              labelText={`${index + 1}. ${sample.name}`}
+              checked={selected.has(index)}
               onChange={(_event, { checked }) =>
-                setSelected(new Set(checked ? loaded.map(({ index }) => index) : []))
+                setSelected((previous) => {
+                  const next = new Set(previous);
+                  if (checked) next.add(index);
+                  else next.delete(index);
+                  return next;
+                })
               }
             />
-            {loaded.map(({ sample, index }) => (
-              <Checkbox
-                key={index}
-                id={`processing-sample-${index}`}
-                labelText={`${index + 1}. ${sample.name}`}
-                checked={selected.has(index)}
-                onChange={(_event, { checked }) =>
-                  setSelected((previous) => {
-                    const next = new Set(previous);
-                    if (checked) next.add(index);
-                    else next.delete(index);
-                    return next;
-                  })
-                }
-              />
-            ))}
-            {!loaded.length && <p>No loaded samples.</p>}
-          </fieldset>
-          <Checkbox
-            id="processing-trim"
-            labelText="Trim silence"
-            checked={options.trim}
-            onChange={(_event, { checked }) => setOptions({ ...options, trim: checked })}
-          />
-          <div style={{ display: 'grid', gap: '1rem', marginBlock: '1rem' }}>
-            {numericControls.map(([key, label, min, max]) => (
-              <NumberInput
-                key={key}
-                id={`processing-${key}`}
-                label={label}
-                value={Number.isNaN(options[key]) ? '' : options[key]}
-                min={min}
-                max={max}
-                step={key === 'thresholdDb' ? 1 : 0.1}
-                allowEmpty
-                invalid={
-                  !Number.isFinite(options[key]) ||
-                  options[key] < min ||
-                  (max !== undefined && options[key] > max)
-                }
-                invalidText="Enter a value within the allowed range."
-                onChange={(_event, { value }) =>
-                  setOptions({ ...options, [key]: value === '' ? Number.NaN : Number(value) })
-                }
-              />
-            ))}
-            <Select
-              id="processing-curve"
-              labelText="Fade curve"
-              value={options.curve}
-              onChange={(event) =>
-                setOptions({ ...options, curve: event.target.value as CleanupOptions['curve'] })
-              }
-            >
-              <SelectItem value="linear" text="Linear" />
-              <SelectItem value="equal-power" text="Equal-power" />
-            </Select>
-          </div>
-          <Checkbox
-            id="processing-dc"
-            labelText="Remove DC offset"
-            checked={options.removeDc}
-            onChange={(_event, { checked }) => setOptions({ ...options, removeDc: checked })}
-          />
+          ))}
+          {!loaded.length && <p>No loaded samples.</p>}
         </fieldset>
+        <Checkbox
+          disabled={Boolean(pending)}
+          id="processing-trim"
+          labelText="Trim silence"
+          checked={options.trim}
+          onChange={(_event, { checked }) => setOptions({ ...options, trim: checked })}
+        />
+        <div style={{ display: 'grid', gap: '1rem', marginBlock: '1rem' }}>
+          {numericControls.map(([key, label, min, max]) => (
+            <NumberInput
+              key={key}
+              disabled={Boolean(pending)}
+              id={`processing-${key}`}
+              label={label}
+              value={Number.isNaN(options[key]) ? '' : options[key]}
+              min={min}
+              max={max}
+              step={key === 'thresholdDb' ? 1 : 0.1}
+              allowEmpty
+              invalid={
+                !Number.isFinite(options[key]) ||
+                options[key] < min ||
+                (max !== undefined && options[key] > max)
+              }
+              invalidText="Enter a value within the allowed range."
+              onChange={(_event, { value }) =>
+                setOptions({ ...options, [key]: value === '' ? Number.NaN : Number(value) })
+              }
+            />
+          ))}
+          <Select
+            disabled={Boolean(pending)}
+            id="processing-curve"
+            labelText="Fade curve"
+            value={options.curve}
+            onChange={(event) =>
+              setOptions({ ...options, curve: event.target.value as CleanupOptions['curve'] })
+            }
+          >
+            <SelectItem value="linear" text="Linear" />
+            <SelectItem value="equal-power" text="Equal-power" />
+          </Select>
+        </div>
+        <Checkbox
+          disabled={Boolean(pending)}
+          id="processing-dc"
+          labelText="Remove DC offset"
+          checked={options.removeDc}
+          onChange={(_event, { checked }) => setOptions({ ...options, removeDc: checked })}
+        />
         <p>
           Trim keeps the pre-roll before the first signal in either channel. Entirely quiet clips
           keep their length. DC removal runs last and can shift fade endpoint levels.
@@ -214,10 +213,15 @@ export function ProcessingDialog({
               This change is too large to undo in this session. Apply only if you accept losing Undo
               for this change.
             </p>
-            <Button type="button" onClick={() => apply(true)}>
+            <Button style={processingButtonStyle} type="button" onClick={() => apply(true)}>
               Apply without Undo
             </Button>
-            <Button type="button" kind="secondary" onClick={() => setPending(null)}>
+            <Button
+              style={processingButtonStyle}
+              type="button"
+              kind="secondary"
+              onClick={() => setPending(null)}
+            >
               Back to cleanup
             </Button>
           </div>
@@ -226,26 +230,13 @@ export function ProcessingDialog({
         {error && <p role="alert">{error}</p>}
         <div className="studio-utility-actions">
           <Button
-            style={{
-              color: 'var(--studio-text)',
-              backgroundColor: 'var(--studio-panel)',
-              border: '1px solid var(--studio-text)',
-            }}
+            style={processingButtonStyle}
             type="submit"
             disabled={!selected.size || !valid || !hasOperations || Boolean(pending)}
           >
             Apply cleanup
           </Button>
-          <Button
-            style={{
-              color: 'var(--studio-text)',
-              backgroundColor: 'var(--studio-panel)',
-              border: '1px solid var(--studio-text)',
-            }}
-            type="button"
-            kind="secondary"
-            onClick={onClose}
-          >
+          <Button style={processingButtonStyle} type="button" kind="secondary" onClick={onClose}>
             Cancel
           </Button>
         </div>
