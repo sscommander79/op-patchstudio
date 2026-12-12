@@ -86,7 +86,7 @@ export function FitToSize({
         <>
           <p role="status" aria-label="Fit plan">
             {result.status !== 'cannot-fit'
-              ? `${result.status === 'already-fits' ? 'Already fits. ' : ''}${result.plan.sampleRate ? `${result.plan.sampleRate / 1000} kHz` : 'original sample rate (unchanged)'} / ${result.plan.channels === 1 ? 'mono' : result.plan.channels === 2 ? 'stereo retained' : 'original channels (unchanged)'} / ${result.plan.bitDepth ? `${result.plan.bitDepth}-bit` : 'original bit depth (unchanged)'}. ${result.bytes.toLocaleString('en-US')} / ${result.budget.toLocaleString('en-US')} bytes.`
+              ? `${result.status === 'already-fits' ? 'Already fits. ' : ''}${result.plan.sampleRate ? `${result.plan.sampleRate / 1000} kHz` : 'original sample rate (unchanged)'} / ${result.plan.channels === 1 ? 'mono' : 'original channels (unchanged)'} / ${result.plan.bitDepth ? `${result.plan.bitDepth}-bit` : 'original bit depth (unchanged)'}. ${result.bytes.toLocaleString('en-US')} / ${result.budget.toLocaleString('en-US')} bytes.`
               : `Cannot fit. Shortfall: ${result.shortfall.toLocaleString('en-US')} bytes (${result.bytes.toLocaleString('en-US')} / ${result.budget.toLocaleString('en-US')} bytes at the minimum settings).`}
           </p>
           {!current && (

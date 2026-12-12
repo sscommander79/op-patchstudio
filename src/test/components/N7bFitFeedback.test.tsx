@@ -50,24 +50,27 @@ it('cannot fit displays the byte shortfall with no Apply button or dispatch', as
   expect(mock.dispatch).not.toHaveBeenCalled();
 });
 
-it('Original depth and channels have concrete unchanged wording and an already-fitting plan cannot apply', async () => {
-  mock.state = {
-    ...mock.state,
-    drumSettings: { ...mock.state.drumSettings, sampleRate: 0, channels: 0, bitDepth: 0 },
-  };
-  const proposal = await find(mock.state, 'drum', false, { measure: async () => 100 });
-  vi.spyOn(fit, 'findFitPlan').mockResolvedValue(proposal);
-  const user = userEvent.setup();
-  render(<FitToSize instrument="drum" includeUnassigned={false} />);
-  await user.click(screen.getByRole('button', { name: 'Find fit plan' }));
-  const status = await screen.findByRole('status', { name: 'Fit plan' });
-  expect(status).toHaveTextContent('original channels (unchanged)');
-  expect(status).toHaveTextContent('original bit depth (unchanged)');
-  expect(status).not.toHaveTextContent('source-bit');
-  expect(status).not.toHaveTextContent('source channels');
-  expect(screen.queryByRole('button', { name: 'Apply fit plan' })).not.toBeInTheDocument();
-  expect(mock.dispatch).not.toHaveBeenCalled();
-});
+it.each([0, 2])(
+  'Original depth and keep-channel policy %s have concrete unchanged wording and cannot apply',
+  async (channels) => {
+    mock.state = {
+      ...mock.state,
+      drumSettings: { ...mock.state.drumSettings, sampleRate: 0, channels, bitDepth: 0 },
+    };
+    const proposal = await find(mock.state, 'drum', false, { measure: async () => 100 });
+    vi.spyOn(fit, 'findFitPlan').mockResolvedValue(proposal);
+    const user = userEvent.setup();
+    render(<FitToSize instrument="drum" includeUnassigned={false} />);
+    await user.click(screen.getByRole('button', { name: 'Find fit plan' }));
+    const status = await screen.findByRole('status', { name: 'Fit plan' });
+    expect(status).toHaveTextContent('original channels (unchanged)');
+    expect(status).toHaveTextContent('original bit depth (unchanged)');
+    expect(status).not.toHaveTextContent('source-bit');
+    expect(status).not.toHaveTextContent('source channels');
+    expect(screen.queryByRole('button', { name: 'Apply fit plan' })).not.toBeInTheDocument();
+    expect(mock.dispatch).not.toHaveBeenCalled();
+  },
+);
 
 it('a changed fit applies once, blocks stale proposals and clears its applied message after Undo', async () => {
   const before = mock.state;
