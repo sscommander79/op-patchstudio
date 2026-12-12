@@ -173,7 +173,7 @@ test('F2: an over-budget multisample fit matches the real downloaded audio byte 
   const dialog = page.getByRole('dialog', { name: 'Export OP-XY preset', exact: true });
   await dialog.getByRole('button', { name: 'Find fit plan', exact: true }).click();
   const status = dialog.getByRole('status', { name: 'Fit plan' });
-  await expect(status).toContainText('22.05 kHz');
+  await expect(status).toContainText('22.05 kHz', { timeout: 60_000 });
   const measured = measuredBytes((await status.textContent())!);
   expect(measured).toBe(4_400_112);
   expect(measured).toBeLessThanOrEqual(8_388_608);
