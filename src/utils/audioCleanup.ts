@@ -152,7 +152,18 @@ export function buildCleanupAction(
               ...('loopCrossfade' in sample &&
               sample.loopCrossfade &&
               trimmed.buffer.length !== original.length
-                ? { loopCrossfade: { fraction: sample.loopCrossfade.fraction } }
+                ? {
+                    loopCrossfade: {
+                      // Normal editable crossfades use 0..0.75, as UPDATE_ALL_MULTI_SAMPLES does.
+                      fraction: Math.min(
+                        0.75,
+                        Math.max(
+                          0,
+                          (sample.loopCrossfade.fraction * original.length) / trimmed.buffer.length,
+                        ),
+                      ),
+                    },
+                  }
                 : {}),
             },
           },

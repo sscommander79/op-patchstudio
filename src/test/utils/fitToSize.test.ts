@@ -350,3 +350,28 @@ it.each(['drum', 'multisample'] as const)(
     expect(sizes.reduce((sum, size) => sum + size, 0)).toBe(measured);
   },
 );
+
+it('F4: rescaled crossfade uses the existing 75 percent editable clamp', () => {
+  const audioBuffer = new AudioBuffer({ numberOfChannels: 1, length: 100000, sampleRate: 44100 });
+  audioBuffer.getChannelData(0).fill(0.5, 50000);
+  const state = fixture();
+  state.multisampleFiles = [
+    {
+      ...state.multisampleFiles[0],
+      audioBuffer,
+      outPoint: audioBuffer.duration,
+      loopEnd: audioBuffer.duration,
+      loopCrossfade: { fraction: 0.7 },
+    },
+  ];
+  const next = appReducer(
+    state,
+    (
+      buildCleanupAction(state, 'multisample', [0], {
+        ...DEFAULT_CLEANUP_OPTIONS,
+        preRollMs: 0,
+      }) as Extract<import('../../context/AppContext').AppAction, { type: 'BATCH_EDIT' }>
+    ).payload[0],
+  );
+  expect(next.multisampleFiles[0].loopCrossfade!.fraction).toBe(0.75);
+});
