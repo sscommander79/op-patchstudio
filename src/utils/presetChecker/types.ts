@@ -16,5 +16,15 @@ export interface CheckerEntry {
   flags: number;
   method: number;
   declaredSize: number;
+  centralHeader?: Uint8Array;
+  extra?: Uint8Array;
+  comment?: Uint8Array;
+  localHeader?: Uint8Array;
+  localExtra?: Uint8Array;
   chunks: (budget: ByteBudget) => AsyncGenerator<Uint8Array>;
+}
+export function countBytes(budget: ByteBudget, length: number) {
+  budget.signal?.throwIfAborted();
+  budget.bytes += length;
+  if (budget.bytes > MAX_BYTES) throw new CheckerError('byte-limit', 'Preset exceeds the 256 MiB streamed-byte limit.');
 }
