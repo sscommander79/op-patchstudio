@@ -115,6 +115,14 @@ describe('preset problem classes', () => {
       'inverted keys',
       'key-range',
       (p: ReturnType<typeof preset>) => {
+        p.regions[0].lokey = 60;
+        p.regions[0].hikey = 50;
+      },
+    ],
+    [
+      'out-of-range keys',
+      'key-range',
+      (p: ReturnType<typeof preset>) => {
         p.regions[0].lokey = 128;
       },
     ],
@@ -419,4 +427,14 @@ it('explains that drum export drops regions beyond 24 while retaining the error 
   expect(problem?.message).toMatch(/export writes at most 24/);
   expect(problem?.message).toMatch(/extras are dropped/);
   expect(problem?.message).toMatch(/device behaviour is unverified/);
+});
+
+
+it('reports inversion with both MIDI keys in range', async () => {
+  const patch = preset();
+  patch.regions[0].lokey = 60;
+  patch.regions[0].hikey = 50;
+  expect((await check(entries(patch))).problems).toContainEqual(
+    expect.objectContaining({ severity: 'error', code: 'key-range' }),
+  );
 });
