@@ -1,3 +1,4 @@
+import { PresetCheckerAction } from '../common/PresetCheckerAction';
 import React, { useState, useEffect, useRef } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import type { AppAction, AppState } from '../../context/AppContext';
@@ -1075,6 +1076,7 @@ export function MultisamplePresetSettings({
             <i className="fas fa-upload" style={{ fontSize: '1rem' }}></i>
             import patch.json
           </button>
+            <PresetCheckerAction />
         </div>
 
         <input

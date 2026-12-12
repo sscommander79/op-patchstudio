@@ -1,11 +1,22 @@
 export const MAX_BYTES = 268_435_456;
 export const MAX_ENTRIES = 512;
 export const CHUNK_BYTES = 65_536;
-export interface ByteBudget { bytes: number; signal?: AbortSignal }
-export interface Problem { severity: 'error' | 'warning'; code: string; path?: string; message: string }
+export interface ByteBudget {
+  bytes: number;
+  signal?: AbortSignal;
+}
+export interface Problem {
+  severity: 'error' | 'warning';
+  code: string;
+  path?: string;
+  message: string;
+}
 export class CheckerError extends Error {
   readonly code: string;
-  constructor(code: string, message: string) { super(message); this.code = code; }
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
 }
 export interface CheckerEntry {
   name: string;
@@ -26,5 +37,6 @@ export interface CheckerEntry {
 export function countBytes(budget: ByteBudget, length: number) {
   budget.signal?.throwIfAborted();
   budget.bytes += length;
-  if (budget.bytes > MAX_BYTES) throw new CheckerError('byte-limit', 'Preset exceeds the 256 MiB streamed-byte limit.');
+  if (budget.bytes > MAX_BYTES)
+    throw new CheckerError('byte-limit', 'Preset exceeds the 256 MiB streamed-byte limit.');
 }

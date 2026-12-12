@@ -362,24 +362,43 @@ describe('hostile headers, namespace and folder bounds', () => {
 
 describe('metadata boundary regressions', () => {
   it('warns when a region references an audio format this header checker cannot verify', async () => {
-    const patch = preset(); patch.regions[0].sample = 'Kick.mp3';
-    const files = entries(patch); files[1] = { name: 'Kick.mp3', data: new Uint8Array([1, 2, 3]) };
-    expect((await check(files)).problems).toContainEqual(expect.objectContaining({ code: 'audio-encoding', severity: 'warning', path: 'Kick.mp3' }));
+    const patch = preset();
+    patch.regions[0].sample = 'Kick.mp3';
+    const files = entries(patch);
+    files[1] = { name: 'Kick.mp3', data: new Uint8Array([1, 2, 3]) };
+    expect((await check(files)).problems).toContainEqual(
+      expect.objectContaining({ code: 'audio-encoding', severity: 'warning', path: 'Kick.mp3' }),
+    );
   });
   it('rejects a start marker at the exclusive frame endpoint even without an end marker', async () => {
     const patch = preset();
-    const r: Record<string, unknown> = patch.regions[0]; r['sample.start'] = 4; delete r['sample.end'];
+    const r: Record<string, unknown> = patch.regions[0];
+    r['sample.start'] = 4;
+    delete r['sample.end'];
     expect(codes(await check(entries(patch)))).toContain('marker-bounds');
   });
   it('reports the entries and real bytes checked for a valid preset', async () => {
-    const result = await check(entries()); expect(result.entries).toBe(2); expect(result.bytesRead).toBeGreaterThan(52); expect(result.problems).toEqual([]);
+    const result = await check(entries());
+    expect(result.entries).toBe(2);
+    expect(result.bytesRead).toBeGreaterThan(52);
+    expect(result.problems).toEqual([]);
   });
   it('rejects a truncated deflate stream without throwing from the public API', async () => {
     const compressed = deflateRawSync(enc.encode('untrusted')).slice(0, -2);
-    expect((await check([{ name: 'patch.json', compressed, method: 8, declaredSize: 9 }])).problems.some(problem => problem.severity === 'error')).toBe(true);
+    expect(
+      (await check([{ name: 'patch.json', compressed, method: 8, declaredSize: 9 }])).problems.some(
+        (problem) => problem.severity === 'error',
+      ),
+    ).toBe(true);
   });
   it('rejects already aborted checks before reading input', async () => {
-    const controller = new AbortController(); controller.abort(); const input = asBlob(zipFixture(entries())); const read = vi.spyOn(input, 'slice');
-    await expect(checkZip(input, { signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' }); expect(read).not.toHaveBeenCalled();
+    const controller = new AbortController();
+    controller.abort();
+    const input = asBlob(zipFixture(entries()));
+    const read = vi.spyOn(input, 'slice');
+    await expect(checkZip(input, { signal: controller.signal })).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(read).not.toHaveBeenCalled();
   });
 });

@@ -1,3 +1,4 @@
+import { PresetCheckerAction } from '../common/PresetCheckerAction';
 import { useRef, useState, useEffect } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { Select, SelectItem, Slider } from '@carbon/react';
@@ -398,6 +399,7 @@ export function DrumPresetSettings() {
               <i className="fas fa-upload" style={{ fontSize: '1rem' }} />
               import patch.json
             </button>
+            <PresetCheckerAction />
           </div>
 
           <input
