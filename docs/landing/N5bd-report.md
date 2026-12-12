@@ -169,7 +169,7 @@ Earlier attempts, excluded from final gate totals:
 - The timing follow-up initially exposed a TypeScript compatibility error because an internal container-depth field became required on public decoded metadata mocks. Kept the internal parser field and preserved the public metadata contract with `Omit`; fresh build passed.
 - The next full check found two no-console errors only in Playwright-generated trace-viewer JS (`playwright-report/trace/sw.bundle.js`, `uiMode.CU5KtEkS.js`). Moved that generated report intact to the private gate directory; no lint policy/assertion change. Final full check then passed.
 
-Evidence directory: `/var/folders/n_/kgk37h094z16p5wjwdyv1qpr0000gn/T/n5bd-r2-gates-4e5znzry/`, including raw red/green/check/build/format logs, per-profile browser logs, the interrupted report/log, original Playwright-output backup, output hash manifest and source manifest. Source/test/config manifest:22 paths relative to `a3eef2d`, excluding this report and generated output, sorted `path<TAB>sha256`; digest `696915ce809e594deaac74b1b54330ff5e93a1212312038c024c1189a75a5ddd`.
+Evidence directory: `<tmp>/`, including raw red/green/check/build/format logs, per-profile browser logs, the interrupted report/log, original Playwright-output backup, output hash manifest and source manifest. Source/test/config manifest:22 paths relative to `a3eef2d`, excluding this report and generated output, sorted `path<TAB>sha256`; digest `696915ce809e594deaac74b1b54330ff5e93a1212312038c024c1189a75a5ddd`.
 
 Output preservation completed after stopping: the complete original `output/playwright/` tree was backed up before all browser work and verified against per-path entry types/link targets/file SHA256s. The post-gate tree and failed reports/traces were preserved separately, then the original tree restored. **63 entries; identical original/backup/restored manifest digest `ecd01a930642357d79c1b98758f8c3edf9f9a6ddbad4fe6ed644ebaef6f2b4f2`.** All five overwritten tracked screenshots were restored; pre-existing untracked `opxy-light-20260930/` remains. Git has no tracked output changes. No output was staged or committed. Visual gate was not reached, so no baseline change is claimed.
 
@@ -396,7 +396,7 @@ The newly requested pure conversion module was absent, so its suite could not lo
 > vitest --run src/test/utils/audio.test.ts src/test/utils/floatPcmExport.test.ts
 
 
- RUN  v4.1.6 /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing
+ RUN  v4.1.6 <landing-worktree>
 
  ❯ src/test/utils/floatPcmExport.test.ts (0 test)
  ❯ src/test/utils/audio.test.ts (69 tests | 1 failed) 17ms
@@ -407,7 +407,7 @@ The newly requested pure conversion module was absent, so its suite could not lo
  FAIL  src/test/utils/floatPcmExport.test.ts [ src/test/utils/floatPcmExport.test.ts ]
 Error: Failed to resolve import "../../utils/pcmQuantisation" from "src/test/utils/floatPcmExport.test.ts". Does the file exist?
   Plugin: vite:import-analysis
-  File: /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing/src/test/utils/floatPcmExport.test.ts:3:30
+  File: <landing-worktree>/src/test/utils/floatPcmExport.test.ts:3:30
   1  |  import { afterEach, describe, expect, it, vi } from "vitest";
   2  |  import JSZip from "jszip";
   3  |  import { quantisePcm24 } from "../../utils/pcmQuantisation";
@@ -478,7 +478,7 @@ An initial fixture attempt used NaN in stored audio and was rejected by the exis
 > vitest --run src/test/utils/libraryBatchExport.test.ts
 
 
- RUN  v4.1.6 /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing
+ RUN  v4.1.6 <landing-worktree>
 
  ❯ src/test/utils/libraryBatchExport.test.ts (6 tests | 1 failed) 18ms
      × reports float conversion preflight warnings before returning every batch archive 4ms
@@ -516,7 +516,7 @@ Command: `npm test -- src/test/utils/floatPcmExport.test.ts` (exit 1).
 > vitest --run src/test/utils/floatPcmExport.test.ts
 
 
- RUN  v4.1.6 /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing
+ RUN  v4.1.6 <landing-worktree>
 
  ❯ src/test/utils/floatPcmExport.test.ts (14 tests | 1 failed) 16ms
      × quantises -5.960464477539062e-8 exactly 4ms

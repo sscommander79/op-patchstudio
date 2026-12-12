@@ -8,7 +8,7 @@
 **Spec:** docs/superpowers/specs/2026-09-04-studio-upgrade-design.md
 
 ## Global Constraints
-- Work only in /Users/stevencommander/Desktop/AI/op-patchstudio-improved on codex/studio-upgrade.
+- Work only in ~/Desktop/AI/op-patchstudio-improved on codex/studio-upgrade.
 - No commits, pushes, merges, publication or external account changes.
 - Preserve source/license attribution and current working import/export capabilities.
 - Write meaningful failing regressions before production changes.

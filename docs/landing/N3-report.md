@@ -48,7 +48,7 @@ Exported-symbol inventory: `DevicesWorkspaceProps`, `DevicesWorkspace`, `Devices
 | `docs/superpowers/plans/2026-09-21-nina-devices-workspace.md:1` | Delete with removed subject | `# NINA Devices Workspace Implementation Plan` |
 | `docs/superpowers/plans/2026-09-21-nina-devices-workspace.md:5` | Delete with removed subject | `**Goal:** Add a NINA-first Devices workspace that sends a deliberately chosen, validated CC message to exactly one selected MIDI output and stores only computer-side setups.` |
 | `docs/superpowers/plans/2026-09-21-nina-devices-workspace.md:7` | Delete with removed subject | `**Architecture:** Keep Web MIDI transport in a small framework-neutral native browser service, with a separate route-lease registry shared by Devices, autosampling, and OP-XY stem capture. Keep NINA’s CC map and setup parsing pure and typed; the React workspace consumes those interfaces and persists only its own versioned local-storage record. No device state is inferred from input monitoring or a saved port ID.` |
-| `docs/superpowers/plans/2026-09-21-nina-devices-workspace.md:11` | Delete with removed subject | `**Spec:** &#96;/Users/stevencommander/Documents/ChatGPT/OPXY/outputs/patchstudio-devices-design-2026-09-21.md&#96;` |
+| `docs/superpowers/plans/2026-09-21-nina-devices-workspace.md:11` | Delete with removed subject | `**Spec:** &#96;~/Documents/ChatGPT/OPXY/outputs/patchstudio-devices-design-2026-09-21.md&#96;` |
 | `docs/superpowers/plans/2026-09-21-nina-devices-workspace.md:17` | Delete with removed subject | `- Devices sends only validated channel-voice CC messages to one explicit, connected selected output. Never broadcast, infer a destination, send while loading/saving/importing, or silently retarget after a reconnect.` |
 | `docs/superpowers/plans/2026-09-21-nina-devices-workspace.md:18` | Delete with removed subject | `- Scope is NINA CC 7, 28, 29, and 30 on a user-selected layer channel 1–16. Do not add SysEx, OP-XY writable settings, Moonwind, profiles from third parties, a desktop wrapper, or a backend.` |
 | `docs/superpowers/plans/2026-09-21-nina-devices-workspace.md:19` | Delete with removed subject | `- NINA inbound MIDI is observational only: never relay it to an output. The physical check requires the user to set NINA MIDI Echo Filter to **Echo Filter**, not **Filter All**, before sending.` |
@@ -1019,7 +1019,7 @@ Before closeout, rejected the intermediate `libraryBox.height < moduleBoxes[0].h
 
 ## Visual gate — failure inventory; no baselines updated
 
-`CI=1 npm run test:visual -- --reporter=list,json`, exit 1: **0 passed / 12 failed / 0 flaky / 0 skipped**. Existing config has retries 0 and `updateSnapshots: none`. Log `/tmp/n3-final-gates/visual.log`, JSON `/tmp/n3-final-gates/visual.json`. Preserved actual/diff/context files: `/var/folders/n_/kgk37h094z16p5wjwdyv1qpr0000gn/T/n3-visual-evidence-lzniiync/visual/`. Existing expected files remain unchanged in tests/visual. No refresh was attempted.
+`CI=1 npm run test:visual -- --reporter=list,json`, exit 1: **0 passed / 12 failed / 0 flaky / 0 skipped**. Existing config has retries 0 and `updateSnapshots: none`. Log `/tmp/n3-final-gates/visual.log`, JSON `/tmp/n3-final-gates/visual.json`. Preserved actual/diff/context files: `<tmp>/visual/`. Existing expected files remain unchanged in tests/visual. No refresh was attempted.
 
 | Failed baseline | Observed difference and N3 cause |
 | --- | --- |

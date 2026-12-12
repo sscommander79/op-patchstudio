@@ -4,7 +4,7 @@ Status: **STOPPED; NOT ACCEPTED**. No implementation was ported and G-node is un
 
 ## Inspected candidate and requested change
 
-- Worktree: `/Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing`.
+- Worktree: `<landing-worktree>`.
 - Branch: `harness/studio-landing`.
 - Starting HEAD: `14c949eccabd9e2bc53e94b84e659d607b4467dc`.
 - Source commit: `0566700ff96736593a2ef7d4ef22fab716b1fc7f`.

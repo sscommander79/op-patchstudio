@@ -945,7 +945,7 @@ Formatting audit: every pre-existing declaration in `studio-opxy.css` is byte-id
 
 ### Final N1-8 gates — implementation eb84ad7
 
-All gates ran from `/Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing`, sequentially, after `npm run check` produced the fresh build. No build ran while a browser suite was serving it. Final source is `eb84ad727fd8e7b65ed4c5f71f66001d2c07e365`; the closeout commit changes only this report. The complete command/exit manifest is `/tmp/n1-8-final-gates.json`. Non-visual gates have CI unset, local retries zero, no added skip, wait, timeout or retry. Every final browser profile reports zero flaky tests. Existing profile skips are retained.
+All gates ran from `<landing-worktree>`, sequentially, after `npm run check` produced the fresh build. No build ran while a browser suite was serving it. Final source is `eb84ad727fd8e7b65ed4c5f71f66001d2c07e365`; the closeout commit changes only this report. The complete command/exit manifest is `/tmp/n1-8-final-gates.json`. Non-visual gates have CI unset, local retries zero, no added skip, wait, timeout or retry. Every final browser profile reports zero flaky tests. Existing profile skips are retained.
 
 | Gate / profile                      | Passed | Failed | Skipped | Flaky | Exit | Evidence                                       |
 | ----------------------------------- | ------ | ------ | ------- | ----- | ---- | ---------------------------------------------- |

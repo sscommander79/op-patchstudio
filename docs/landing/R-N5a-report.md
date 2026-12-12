@@ -199,8 +199,8 @@ All **3 tests passed**, covering **15 one-step/Tab/Undo sequences**; no test
 caught the Linux failure. Names: `restores each keyboard edit after Tab and
 mouse Undo`, the corresponding `touch Undo`, and `blur-change Undo`.
 
-Source retained in `docs/landing/R-N5a-round2-component-probe.tsx.txt`;
-actual output in `docs/landing/R-N5a-round2-component.log.txt` (3 passed,
+Source retained in `docs/landing/R-N5a-round2-component-probe.tsx.txt` (pruned before the landing PR; see commit 11a2296);
+actual output in `docs/landing/R-N5a-round2-component.log.txt` (pruned before the landing PR; see commit 11a2296) (3 passed,
 3.17s). It was run as `src/test/components/RN5aOrdering.test.tsx` with
 `npx vitest run src/test/components/RN5aOrdering.test.tsx`, exit 0, then moved
 into this evidence directory. This is passing diagnostic evidence, **not a
@@ -236,8 +236,8 @@ no existing assertions or `.github` files were edited. Quality's browser matrix
 explicitly uses `PLAYWRIGHT_PRODUCTION=1`; the probe would therefore have
 exercised production React, while the deterministic probes used StrictMode.
 
-Retained source: `docs/landing/R-N5a-round2-linux-probe.ts.txt` and
-`docs/landing/R-N5a-round2-diagnostic.patch.txt`. The latter is the final,
+Retained source: `docs/landing/R-N5a-round2-linux-probe.ts.txt` (pruned before the landing PR; see commit 11a2296) and
+`docs/landing/R-N5a-round2-diagnostic.patch.txt` (pruned before the landing PR; see commit 11a2296). The latter is the final,
 **unverified** diagnostic draft after lint corrections; it is not app repair
 code and must never be merged into the landing branch.
 
@@ -252,8 +252,8 @@ code and must never be merged into the landing branch.
 | Five settings-related specs on Chromium/Firefox/WebKit | NOT RUN: same stop |
 | Landing push / Quality run ID | NOT RUN / none: no fix and stop reached |
 
-Logs are `R-N5a-probe-typecheck.log.txt`, `R-N5a-probe-lint.log.txt`, and
-`R-N5a-probe-pre-commit.log.txt`, all under `docs/landing/`.
+Logs are `R-N5a-probe-typecheck.log.txt` (pruned before the landing PR; see commit 11a2296), `R-N5a-probe-lint.log.txt` (pruned before the landing PR; see commit 11a2296), and
+`R-N5a-probe-pre-commit.log.txt` (pruned before the landing PR; see commit 11a2296), all under `docs/landing/`.
 The six errors were a Fast Refresh export warning for the diagnostic helper,
 a Fast Refresh warning for the retained probe's original `.tsx` evidence
 extension, and four missing dispatch dependencies after wrapping dispatch.
@@ -337,15 +337,15 @@ Native push-1 log excerpt:
 Downloaded and inspected push 1's
 [Mobile Chrome artifact 16361841540](https://github.com/sscommander79/op-patchstudio/actions/runs/48461754819/artifacts/16361841540).
 It contains only two slicing screenshots, now preserved in
-`docs/landing/R-N5a-round3-push1-artifact/`; its inventory is
-`R-N5a-round3-push1-artifact-files.txt`. The prepared probe used a body-only
+`docs/landing/R-N5a-round3-push1-artifact/` (pruned before the landing PR; see commit 11a2296); its inventory is
+`R-N5a-round3-push1-artifact-files.txt` (pruned before the landing PR; see commit 11a2296). The prepared probe used a body-only
 `info.attach`; the local HTML reporter retained that body, but CI's
 `--reporter=github,list` did not save a passing JSON attachment into
 `test-results` for the existing artifact upload. Thus **there is no retained
 native ordered event log from push 1**. Its passing loop is not causal evidence.
 
 Extracted the local attachment from the HTML report and preserved it as
-`R-N5a-round3-local-ordered-log.json.txt`: `completed: 1000`, 278 events for
+`R-N5a-round3-local-ordered-log.json.txt` (pruned before the landing PR; see commit 11a2296): `completed: 1000`, 278 events for
 sweep 99, monotonically ordered through sequence 27986. Its final Undo is:
 
 ```text
@@ -374,7 +374,7 @@ did not cover this configuration. This avoidable probe error consumed the final
 push. There was no third push, rerun, timeout adjustment or assertion change.
 Push 2 published no Mobile Chrome artifact; the attempted download returned
 `no valid artifacts found to download`, retained in
-`R-N5a-round3-push2-download.log.txt`.
+`R-N5a-round3-push2-download.log.txt` (pruned before the landing PR; see commit 11a2296).
 
 ### Mechanism, fix and verification
 
@@ -400,16 +400,16 @@ matrix is conditional on a proved mechanism and fix, so it was not run.
 | Probe push-1 `npm run pre-commit` | PASS: 155 files / 1,591 tests; build and PWA verification passed. |
 | Local production Mobile Chrome probe | PASS: 1 test / 1,000 completed sequences. |
 | Probe push-2 `npm run pre-commit` | PASS: 155 files / 1,591 tests; build and PWA verification passed; Playwright collection was not covered. |
-| Final landing `npm run pre-commit` after cleanup | PASS: 155 files / 1,591 tests; typecheck, lint, build and PWA verification passed; log `R-N5a-round3-final-landing-pre-commit.log.txt`. |
+| Final landing `npm run pre-commit` after cleanup | PASS: 155 files / 1,591 tests; typecheck, lint, build and PWA verification passed; log `R-N5a-round3-final-landing-pre-commit.log.txt` (pruned before the landing PR; see commit 11a2296). |
 | Landing full settings audit Mobile Chrome repeat 30; Chromium/Firefox repeat 10 | NOT RUN: no proved mechanism or app fix. |
 | Five requested settings-related specs on Chromium/Firefox/WebKit | NOT RUN: same condition. |
 | Deterministic red-test / production fix commits | None: no failing ordering to reproduce deterministically. |
 
 Logs, job/API metadata, both probe variants and the final diagnostic patch are
-retained under `docs/landing/R-N5a-round3-*`. The first variant is also fully
+retained under `docs/landing/R-N5a-round3-*` (pruned before the landing PR; see commit 11a2296). The first variant is also fully
 represented by the round-two retained sources and temporary commit `f0d6c3d`;
-the second by `R-N5a-round3-probe2.ts.txt` and
-`R-N5a-round3-probe2.patch.txt`. The ordered JSON, native job logs and artifact
+the second by `R-N5a-round3-probe2.ts.txt` (pruned before the landing PR; see commit 11a2296) and
+`R-N5a-round3-probe2.patch.txt` (pruned before the landing PR; see commit 11a2296). The ordered JSON, native job logs and artifact
 metadata remain text evidence in the landing branch.
 
 ### Probe deletion, scope and handoff
@@ -419,7 +419,7 @@ Probing ended at **2/2 pushes**. Ran the required
 `harness/studio-landing`, and deleted the local probe branch (last head
 `cc80a09`). Verified both `git ls-remote --heads origin harness/rn5a-probe`
 and `git branch --list harness/rn5a-probe` returned no refs, exit 0;
-receipt: `R-N5a-round3-probe-deletion.json.txt`.
+receipt: `R-N5a-round3-probe-deletion.json.txt` (pruned before the landing PR; see commit 11a2296).
 No probe commit was merged or cherry-picked to the landing branch.
 
 No existing assertion, retry policy, timeout, `.github` file, STATUS, GRAPH or

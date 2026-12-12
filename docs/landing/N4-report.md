@@ -341,7 +341,7 @@ The Chromium and functional comparisons cover **649 test identities**, not only 
 
 Before any gate, copied the entire `output/playwright/` tree, including tracked and untracked content, to a private temporary directory and compared every path/SHA-256: **62/62 files identical**. After all gates, replaced the generated tree with that backup and independently rehashed the on-disk tree: **62/62 original paths and byte hashes restored; zero missing, extra or differing files**. This preserves the bytes at this repair run's start; the earlier 31-image loss disclosure remains historical and is not claimed recovered.
 
-Before/after canonical path-to-SHA-256 manifest digest: `50af44fdc4c36fc1337832fe7037dd47c3b0787a4d438ea4c03386a403a71c76` (both identical). Temporary receipts and backup: `/var/folders/n_/kgk37h094z16p5wjwdyv1qpr0000gn/T/n4-round1-re940ald` (ephemeral local receipt, not retained); its `check.log`, `format.log`, three browser logs/JSON, `results.json`, `summary.json`, `doc-sweep.json` and hash manifests are not committed. Key totals and conclusions are fully recorded here.
+Before/after canonical path-to-SHA-256 manifest digest: `50af44fdc4c36fc1337832fe7037dd47c3b0787a4d438ea4c03386a403a71c76` (both identical). Temporary receipts and backup: `<tmp>` (ephemeral local receipt, not retained); its `check.log`, `format.log`, three browser logs/JSON, `results.json`, `summary.json`, `doc-sweep.json` and hash manifests are not committed. Key totals and conclusions are fully recorded here.
 
 Final boundary check: `git diff --name-only 96086ec -- output src tests scripts .github docs/landing/STATUS.md docs/landing/GRAPH.md` is empty after restoration. Both tracked and on-disk verification file enumerations contain **only `docs/verification/README.md`**. Changes are confined to the five allowed docs; no receipt/output, snapshot, test code, workflow or lead-owned record is staged. No push occurred. All assigned round-1 findings are addressed; **STANDARDS SF-2 remains lead-owned by explicit scope**. Lead next action: fresh cold SPEC/STANDARDS re-review of `96086ec..HEAD`, then integration disposition. This is an implementation handoff, not final N4 acceptance.
 
@@ -363,7 +363,7 @@ Repair base: `b10df04015fec302f1ff88a645cbff3183850837`, branch `harness/studio-
 Ran the documented fetch, single-file extraction and detached-worktree add/remove from the root of a throwaway clone at the repair base. The assigned landing checkout and its Git worktree registration were not used for extraction. All commands exited 0. All **549/549** historical verification paths matched their tag blob IDs; the clone stayed clean and its tracked archive README bytes stayed identical. The temporary clone, extracted file and worktree were removed. Actual output follows (the temporary receipt `/tmp/n4-r2-recovery.txt` is an ephemeral local receipt, not retained):
 
 ```text
-$ git clone --quiet --no-hardlinks --no-checkout /Users/stevencommander/Developer/AI/OP Patch Studio/op-patchstudio-landing /var/folders/n_/kgk37h094z16p5wjwdyv1qpr0000gn/T/n4-r2-recovery-l25_l12z/repo
+$ git clone --quiet --no-hardlinks --no-checkout <landing-worktree> <tmp>/repo
 
 exit 0
 
