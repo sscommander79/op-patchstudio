@@ -2,7 +2,7 @@ import JSZip from 'jszip';
 import type { AppAction, AppState } from '../context/AppContext';
 import { AUDIO_CONSTANTS } from './constants';
 import { generateDrumPatch, generateMultisamplePatch } from './patchGeneration';
-import { isMappedDrumSample } from './deviceExportPreflight';
+import { prepareDeviceExport } from './deviceExportRequest';
 import { exportBitDepth } from './exportPlanning';
 import { exportableMultisampleZones } from './multisampleZones';
 
@@ -79,38 +79,25 @@ export async function measureExportAudioBytes(
   includeUnassigned = false,
 ): Promise<number> {
   const settings = settingsFor(state, instrument);
-  const exportedState =
-    instrument === 'drum' && !includeUnassigned
-      ? {
-          ...state,
-          drumSamples: state.drumSamples.map((sample, index) =>
-            sample?.isLoaded && isMappedDrumSample(sample, index)
-              ? sample
-              : { ...sample, isLoaded: false },
-          ),
-        }
-      : state;
-  const rate = settings.sampleRate || undefined,
-    depth = settings.bitDepth || undefined,
-    channels = settings.channels === 1 ? 'mono' : 'keep';
+  const request = prepareDeviceExport(state, instrument, includeUnassigned);
   const blob =
     instrument === 'drum'
       ? await generateDrumPatch(
-          exportedState,
+          request.state,
           settings.presetName,
-          rate,
-          depth,
-          channels,
-          settings.audioFormat,
+          request.sampleRate,
+          request.bitDepth,
+          request.channels,
+          request.audioFormat,
         )
       : await generateMultisamplePatch(
-          exportedState,
+          request.state,
           settings.presetName,
-          rate,
-          depth,
-          channels,
-          state.multisampleSettings.gain,
-          settings.audioFormat,
+          request.sampleRate,
+          request.bitDepth,
+          request.channels,
+          state.multisampleSettings.gain || 0,
+          request.audioFormat,
         );
   const zip = await JSZip.loadAsync(await blob.arrayBuffer());
   let bytes = 0;

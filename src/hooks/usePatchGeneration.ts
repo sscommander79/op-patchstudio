@@ -5,7 +5,7 @@ import {
   generateMultisamplePatch,
   downloadBlob,
 } from '../utils/patchGeneration';
-import { isMappedDrumSample } from '../utils/deviceExportPreflight';
+import { prepareDeviceExport } from '../utils/deviceExportRequest';
 
 export function usePatchGeneration() {
   const { state, dispatch } = useAppContext();
@@ -24,28 +24,14 @@ export function usePatchGeneration() {
         const finalPatchName =
           patchName || state.drumSettings.presetName || `drum_patch_${Date.now()}`;
 
-        // Get audio format settings from drum settings
-        const targetSampleRate = state.drumSettings.sampleRate || undefined;
-        const targetBitDepth = state.drumSettings.bitDepth || undefined;
-        const targetChannels = state.drumSettings.channels === 1 ? 'mono' : 'keep';
-
-        const exportState =
-          options.includeUnassigned === false
-            ? {
-                ...state,
-                drumSamples: state.drumSamples.map((sample, index) => {
-                  const mapped = sample.isLoaded && isMappedDrumSample(sample, index);
-                  return mapped ? sample : { ...sample, isLoaded: false };
-                }),
-              }
-            : state;
+        const request = prepareDeviceExport(state, 'drum', options.includeUnassigned !== false);
         const patchBlob = await generateDrumPatch(
-          exportState,
+          request.state,
           finalPatchName,
-          targetSampleRate,
-          targetBitDepth,
-          targetChannels,
-          state.drumSettings.audioFormat,
+          request.sampleRate,
+          request.bitDepth,
+          request.channels,
+          request.audioFormat,
         );
 
         const filename = `${finalPatchName}.preset.zip`;
@@ -81,20 +67,15 @@ export function usePatchGeneration() {
         const finalPatchName =
           patchName || state.multisampleSettings.presetName || `multisample_patch_${Date.now()}`;
 
-        // Get audio format settings from multisample settings
-        const targetSampleRate = state.multisampleSettings.sampleRate || undefined;
-        const targetBitDepth = state.multisampleSettings.bitDepth || undefined;
-        const targetChannels = state.multisampleSettings.channels === 1 ? 'mono' : 'keep';
-        const multisampleGain = state.multisampleSettings.gain || 0; // Get gain from UI settings
-
+        const request = prepareDeviceExport(state, 'multisample');
         const patchBlob = await generateMultisamplePatch(
-          state,
+          request.state,
           finalPatchName,
-          targetSampleRate,
-          targetBitDepth,
-          targetChannels,
-          multisampleGain,
-          state.multisampleSettings.audioFormat,
+          request.sampleRate,
+          request.bitDepth,
+          request.channels,
+          state.multisampleSettings.gain || 0,
+          request.audioFormat,
         );
 
         const filename = `${finalPatchName}.preset.zip`;
