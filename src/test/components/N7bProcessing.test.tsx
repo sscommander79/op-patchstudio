@@ -1,6 +1,7 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import * as projectHistory from '../../utils/projectHistory';
 import {
   AppContextProvider,
   initialState,
@@ -62,7 +63,10 @@ const pcm = (buffer: AudioBuffer) =>
     Array.from(buffer.getChannelData(channel)),
   );
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 it('Processing starts with the focused sample, names every control, supports Select all and one exact Undo', async () => {
   const user = userEvent.setup();
   setup(<ProcessingButton instrument="drum" focusedIndex={1} />);
@@ -126,4 +130,35 @@ it('fit displays measured bytes asynchronously, applies once and blocks a stale 
   act(() => context.dispatch({ type: 'SET_DRUM_NORMALIZE', payload: true }));
   expect(screen.getByRole('button', { name: 'Apply fit plan' })).toBeDisabled();
   expect(screen.getByText(/Samples or settings changed/)).toBeVisible();
+});
+
+it('F3: a cleanup over the Undo cap waits for explicit Apply without Undo confirmation', async () => {
+  vi.spyOn(projectHistory, 'canRetainUndoSnapshot').mockReturnValue(false);
+  const user = userEvent.setup();
+  setup(<ProcessingButton instrument="drum" focusedIndex={0} />);
+  const original = context.state.drumSamples[0].audioBuffer;
+  await user.click(screen.getByRole('button', { name: /^Processing$/ }));
+  await user.click(screen.getByRole('checkbox', { name: 'Select all' }));
+  await user.click(screen.getByRole('button', { name: 'Apply cleanup' }));
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'This change is too large to undo in this session',
+  );
+  expect(context.state.drumSamples[0].audioBuffer).toBe(original);
+  expect(context.canUndo).toBe(false);
+  expect(screen.getByRole('button', { name: 'Apply cleanup' })).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Apply without Undo' }));
+  expect(screen.queryByRole('dialog', { name: 'Processing' })).not.toBeInTheDocument();
+  expect(context.state.drumSamples[0].audioBuffer).not.toBe(original);
+});
+
+it('all cleanup operations off disables Apply with no dispatch or history entry', async () => {
+  const user = userEvent.setup();
+  setup(<ProcessingButton instrument="drum" focusedIndex={0} />);
+  const original = context.state.drumSamples[0].audioBuffer;
+  await user.click(screen.getByRole('button', { name: /^Processing$/ }));
+  await user.click(screen.getByRole('checkbox', { name: 'Trim silence' }));
+  expect(screen.getByRole('button', { name: 'Apply cleanup' })).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Apply cleanup' }));
+  expect(context.state.drumSamples[0].audioBuffer).toBe(original);
+  expect(context.canUndo).toBe(false);
 });

@@ -1,10 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import JSZip from 'jszip';
+import { act, renderHook } from '@testing-library/react';
+import { createElement, type ReactNode } from 'react';
+import { AppContextProvider, useAppContext } from '../../context/AppContext';
+import { usePatchGeneration } from '../../hooks/usePatchGeneration';
+import * as requests from '../../utils/deviceExportRequest';
+import * as generator from '../../utils/patchGeneration';
 import { appReducer, initialState, type AppState } from '../../context/AppContext';
 import { createHistory, reduceHistory } from '../../utils/projectHistory';
 import { audioContextManager } from '../../utils/audioContext';
 import { generateDrumPatch, generateMultisamplePatch } from '../../utils/patchGeneration';
 import { AUDIO_CONSTANTS } from '../../utils/constants';
+import { buildCleanupAction, DEFAULT_CLEANUP_OPTIONS } from '../../utils/audioCleanup';
 import {
   findFitPlan,
   fitAction,
@@ -12,8 +19,12 @@ import {
   measureExportAudioBytes,
 } from '../../utils/fitToSize';
 
-function fixture(frames = 4410): AppState {
-  const audioBuffer = new AudioBuffer({ numberOfChannels: 2, length: frames, sampleRate: 44100 });
+function fixture(frames = 4410, sourceRate = 44100): AppState {
+  const audioBuffer = new AudioBuffer({
+    numberOfChannels: 2,
+    length: frames,
+    sampleRate: sourceRate,
+  });
   for (let channel = 0; channel < 2; channel++)
     audioBuffer.copyToChannel(
       Float32Array.from(
@@ -30,7 +41,7 @@ function fixture(frames = 4410): AppState {
     name: 'source.wav',
     inPoint: 0,
     outPoint: audioBuffer.duration,
-    originalSampleRate: 44100,
+    originalSampleRate: sourceRate,
     originalBitDepth: 24,
     originalChannels: 2,
   };
@@ -88,6 +99,7 @@ afterEach(async () => {
   await audioContextManager.closeAudioContext();
   audioContextManager.setFactory();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('measured global fit to size', () => {
@@ -223,3 +235,118 @@ describe('measured global fit to size', () => {
     );
   });
 });
+
+it('F1: keeps an already-fitting 22.05 kHz Original preset unchanged with no apply action', async () => {
+  const state = fixture(4410, 22050);
+  state.drumSettings = { ...state.drumSettings, sampleRate: 0 };
+  const result = await findFitPlan(state, 'drum');
+  expect(result.status).toBe('already-fits');
+  expect(result.bytes).toBe(await measureExportAudioBytes(state, 'drum'));
+  expect(fitAction(state, result)).toBeNull();
+  const history = createHistory(state);
+  const action = fitAction(state, result);
+  const after = action ? reduceHistory(history, action, appReducer) : history;
+  expect(after).toBe(history);
+  expect(after.past).toHaveLength(0);
+});
+
+it('F1: over-budget Original sources never receive a rate above the highest included source', async () => {
+  const state = fixture(4410, 22050);
+  state.drumSettings = { ...state.drumSettings, sampleRate: 0 };
+  expect(fitCandidates(state, 'drum').every((candidate) => candidate.sampleRate <= 22050)).toBe(
+    true,
+  );
+  const lower = { ...state, drumSettings: { ...state.drumSettings, sampleRate: 11025 } };
+  const budget = await measureExportAudioBytes(lower, 'drum');
+  const result = await findFitPlan(state, 'drum', false, { budget });
+  expect(result.status).toBe('fits');
+  if (result.status !== 'fits') throw new Error('Expected reduction');
+  expect(result.plan.sampleRate).toBe(11025);
+});
+
+it('F4: trim preserves 10000 exported crossfade frames when 50000 leading frames are removed', async () => {
+  const audioBuffer = new AudioBuffer({ numberOfChannels: 1, length: 100000, sampleRate: 44100 });
+  audioBuffer.getChannelData(0).fill(0.5, 50000);
+  const state = fixture();
+  state.multisampleFiles = [
+    {
+      ...state.multisampleFiles[0],
+      audioBuffer,
+      inPoint: 0,
+      outPoint: audioBuffer.duration,
+      loopStart: 0,
+      loopEnd: audioBuffer.duration,
+      loopCrossfade: {
+        fraction: 0.1,
+        importedRaw: 10000,
+        importedFramecount: 100000,
+        sourceIdentity: 'source.wav',
+      },
+    },
+  ];
+  const next = reduceHistory(
+    createHistory(state),
+    buildCleanupAction(state, 'multisample', [0], { ...DEFAULT_CLEANUP_OPTIONS, preRollMs: 0 }),
+    appReducer,
+  ).present;
+  expect(next.multisampleFiles[0].audioBuffer!.length).toBe(50000);
+  const blob = await generateMultisamplePatch(next, 'crossfade', 44100, 16, 'keep');
+  const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+  const patch = JSON.parse(await zip.file('patch.json')!.async('string')) as {
+    regions: Array<{ 'loop.crossfade': number }>;
+  };
+  expect(patch.regions[0]['loop.crossfade']).toBe(10000);
+  expect(next.multisampleFiles[0].loopCrossfade).toEqual({ fraction: 0.2 });
+  expect(state.multisampleFiles[0].loopCrossfade!.fraction).toBe(0.1);
+});
+
+it.each(['drum', 'multisample'] as const)(
+  'F2: %s measurement and the actual download hook share membership and arguments',
+  async (instrument) => {
+    const state = fixture();
+    state.drumSamples.push({
+      ...state.drumSamples[0],
+      isAssigned: false,
+      assignedKey: undefined,
+      name: 'unassigned.wav',
+    });
+    state.multisampleFiles.push({ ...state.multisampleFiles[0], rootNote: 61, included: false });
+    expect(requests.prepareDeviceExport(state, 'drum', false).samples).toHaveLength(1);
+    expect(requests.prepareDeviceExport(state, 'drum', true).samples).toHaveLength(2);
+    expect(requests.prepareDeviceExport(state, 'multisample').samples).toHaveLength(1);
+    const helper = vi.spyOn(requests, 'prepareDeviceExport');
+    const download = vi.spyOn(generator, 'downloadBlob').mockImplementation(() => {});
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(AppContextProvider, null, children);
+    const { result } = renderHook(() => ({ ...useAppContext(), ...usePatchGeneration() }), {
+      wrapper,
+    });
+    act(() =>
+      result.current.dispatch({
+        type: 'RESTORE_SESSION',
+        payload: {
+          ...state,
+          drumSamples: state.drumSamples.map((sample, originalIndex) => ({
+            ...sample,
+            originalIndex,
+          })),
+        },
+      }),
+    );
+    const measured = await measureExportAudioBytes(result.current.state, instrument, true);
+    await act(async () => {
+      if (instrument === 'drum')
+        await result.current.generateDrumPatchFile('real download', { includeUnassigned: true });
+      else await result.current.generateMultisamplePatchFile('real download');
+    });
+    expect(helper).toHaveBeenCalledTimes(2);
+    const blob = download.mock.calls[0][0];
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+    const sizes = await Promise.all(
+      Object.values(zip.files)
+        .filter((entry) => /\.(wav|aif|aiff)$/i.test(entry.name))
+        .map(async (entry) => (await entry.async('uint8array')).byteLength),
+    );
+    expect(sizes.reduce((sum, size) => sum + size, 0)).toBe(measured);
+  },
+);
