@@ -20,6 +20,9 @@ Plan: `GRAPH.md`. Updated by the lead as nodes complete.
 | N7a | **done** | b77f2a5..65d8e1f (build b77f2a5..ec10280; r1 fixes 7b495fa..65d8e1f) | STANDARDS r1 1B/2S/5N → r2 (final) 0B/0S/4N (final manifest d982054f…), rung 1 claude-opus-5-5 | CI on 65d8e1f (run 48741913388) green on attempt 1, every job incl. macos-visual; notes below |
 | N7b | **done** | cf270fd..631e57a (build cf270fd..8b2dcf3; r1 fixes 3795498..2aae22d; r2 fixes 3c9a8e9..631e57a) | SPEC r1 0B/2S/3N, STD r1 0B/4S/8N → r2 SPEC 0B/2S/3N, STD 0B/3S/5N → r3 (delta, final) SPEC 0B/0S/3N, STD 0B/2S/5N (final manifest 40048656…), rung 1 claude-opus-5-5 | CI on 631e57a (run 48914325364) green on attempt 1, every job incl. macos-visual; owner scope amendment above; notes below |
 | N7c | **done** | 1cc3164..70a43ec (build 1cc3164..3212375; r1 fixes 040567d..70a43ec; final app code 9c2388a) | security-related → C-OPUS48-SECREVIEW: SPEC r1 0B/2S/2N, STD r1 0B/0S/3N → r2 (final) SPEC 0B/0S/0N, STD 0B/0S/3N (final manifest 93a1f3d7…), rung 1 claude-opus-4-8 | CI on 70a43ec (run 48925183652) green on attempt 1, every job incl. macos-visual; notes below |
+| N8 | **done** | 7b0d5dc, 11a2296, 50e5723 | Claude-built doc → X-ASTRA-REVIEW: STANDARDS r1 0B/8S/1N → r2 0B/3S/1N → r3 (delta, final) 0B/1S/0N (final manifest 3252c268…), rung 1 codex gpt-6-astra | docs-only; sheet `docs/landing/OWNER-DEVICE-TEST.md`; notes below |
+| N9 prep | **done** | 73c0830, ed96b3b | codex-built → C-OPUS-REVIEW: STANDARDS r1 0B/4S/5N → r2 (final) 0B/0S/2N (final manifest 0c9ca19c…), rung 1 claude-opus-5-5 | 28 R-N5a evidence files pruned (in history at 11a2296); local paths redacted at the tip only |
+| N9 | **awaiting device** | candidate = the commit that adds this row (named in the landing PR) | n/a (PR assembly) | landing PR open on the fork; merge only after the owner passes `OWNER-DEVICE-TEST.md` on the candidate |
 | plan | **approved** | GRAPH v6 sha256 6b547867… | cycle 1: v1 r1 SPEC 1B/4S, STD 6B/1S; v2 r2 SPEC 2B/2S, STD 3B/4S → owner started cycle 2. Cycle 2: v3 r1 SPEC 1B/1S, STD 1B/4S; v4 r2 0B (2S+2S); v5 r3 0B (1S+3S); **v6 r4 SPEC 0/0/0, STD 0B/1S** (rung 1, codex gpt-6-astra) | final manifest 16f09b29… |
 
 ## Baseline chromium e2e at 428eefe (2026-12-07, local, PLAYWRIGHT_PRODUCTION=1, line reporter)
@@ -473,9 +476,7 @@ N5 (c) is done.
   - **Pre-existing:** the error row pushes content below the toolbar; "Save failed · Retry" text appears in the another-tab conflict without a Retry button.
   - **Earlier rounds:** mock dispatch identity, drum guard parity, import clamp echo.
   - **Local captures:** untracked captures under `output/playwright` were overwritten by full local runs (not committed).
-- **Before N9:**
-  - Prune the R-N5a evidence bulk (27 files including PNG artifacts under `docs/landing/R-N5a-round3-push1-artifact`).
-  - Redact absolute home paths already pushed in N1/N3/N3b/N4/N5bd reports and R-N5a log evidence (rewriting history needs owner OK).
+- **Before N9:** done at 73c0830 (see "N9 preparation" below). Rewriting history to remove the paths from earlier commits still needs owner OK.
 
 ## N6 notes and closeout (2026-12-11)
 - **Delivered:**
@@ -665,3 +666,28 @@ Lead decisions (reversible):
     - malformed regions (non-object or missing sample) are not keyed per region;
     - index-based React keys in the problem list (safe while the list is static).
   - **Device sheet (N8):** use the checks in `docs/landing/N7c-report.md`: open a real device-exported preset, expecting zero errors, and a known-bad one.
+
+## N8 notes and closeout (2026-12-12)
+- **Delivered:** `docs/landing/OWNER-DEVICE-TEST.md`, the owner's on-device sheet. 16 required checks and 7 optional checks, each with ☐P ☐F ☐N. All required checks must pass on the candidate SHA named in the landing PR. The sheet holds no SHAs or paths; the PR binds it to the candidate.
+- **Build and review:** drafted and revised by a Claude Sonnet 5.5 subagent (C-SONNET-BUILD) from lead briefs that stated objectives and findings, not wording. Reviewed cold by Codex gpt-6-astra (X-ASTRA-REVIEW), rung 1.
+  - r1: 8 should-fixes (wiring, controlled native-rate comparison, processing cases, fit fixtures and size measure, visual appearance and viewports, VoiceOver triggers and focus targets, checker coverage, classification) and 1 nice-to-have (Pass/Fail/Not run recording). All accepted.
+  - r2 (final by the stop rule): 3 should-fixes and 1 nice-to-have, all introduced by the r1 revision (silence-padded fade fixture, ambiguous single Undo, no enabled operation in the oversized-Undo trigger plus a loose cap description, baseline preparation steps). Lead verified the cap claim against `projectHistory.ts` (`assets` counts distinct AudioBuffers at 4 bytes per sample per channel plus replaced Files) and the enable rule against `ProcessingDialog.tsx`.
+  - r3 (delta-only exception, same precedent as N5bd/N5c/N6/N7b): all four resolved; 7 × 60 × 44,100 × 8 = 148,176,000 > 134,217,728 confirmed.
+- **Owner list from N8:**
+  - **r3 S1 (not fixed, final round):** in check 6, the DC-removal-only case on the sustained fixture can click at its endpoints whatever the processing does (a zero-mean tone with non-zero endpoints). Judge that case against the untouched copy: fail only if processing adds a click or thump the untouched copy lacks.
+  - **r2 limit:** the reviewer could not independently confirm the fit dialog's byte display or its focus targets (fit code was not in the packet). The N7b reviews covered that code.
+  - **"One page":** the plan says one page; the sheet is one document of about two printed sides. Lead interpretation; confirm or ask for a cut.
+
+## N9 preparation and landing PR (2026-12-12)
+- **Evidence prune and redaction:** Codex (X-SOL-BUILD, then X-SOL-MECH for the fix round) deleted 28 bulky R-N5a evidence files. It kept `R-N5a-report.md` and `R-N5a-round7-failure-log.txt`, and added a "pruned before the landing PR; see commit 11a2296" note wherever the report names a deleted file. It replaced local absolute and per-user temp paths in nine committed docs with `<landing-worktree>`, `~/…` and `<tmp>/<descriptive-prefix>-<random>/`. Lead scans found no remaining matches, including in STATUS.md and GRAPH.md.
+- **Reviews:** cold STANDARDS by Claude Opus 5.5, rung 1.
+  - r1 0B/4S/5N. S1 (distinct temp dirs collapsed) and S2 (a sentence still claiming the evidence is in the branch) were fixed. S4 (scan STATUS/GRAPH) was checked by the lead: 0 matches. N2 (file count) fixed here.
+  - r2 (final) 0B/0S/2N.
+- **Owner list from N9 prep:**
+  - **r1 S3:** redaction covers the branch tip only. Earlier commits on the public fork still hold the paths and the deleted evidence. Removing them needs a history rewrite (owner OK). The plan's merge is a merge commit into the fork's `main`; nothing goes upstream.
+  - **Nice-to-haves:**
+    - quoted lines in N3/N4 are no longer verbatim (paths redacted);
+    - the scans don't record their patterns;
+    - the R-N5a sentence "remain text evidence … (pruned …)" reads awkwardly;
+    - numbered `<random-n>` placeholders would separate same-prefix dirs.
+- **Coverage note for the PR:** `b669b7c..428eefe` is inherited (PR #1 lineage, not re-reviewed). PR #2's extra Serum commit (`0566700`, head 93efd54) is **not** in the landing: its native-host parts are omitted by plan, and its one browser-side part was void at N3b.
