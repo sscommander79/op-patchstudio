@@ -17,7 +17,7 @@ vi.mock('../../utils/sessionStorageIndexedDB', () => ({
     resetSavedToLibraryFlag: vi.fn(),
     clearAllSessionData: vi.fn(),
     loadSampleFromSession: vi.fn(),
-  }
+  },
 }));
 
 describe('useSessionManagement', () => {
@@ -55,7 +55,7 @@ describe('useSessionManagement', () => {
     it('should handle errors when clearing session data', async () => {
       const mockClearCurrentSession = vi.mocked(sessionStorageIndexedDB.clearCurrentSession);
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      
+
       mockClearCurrentSession.mockRejectedValue(new Error('Database error'));
 
       const { result } = renderHook(() => useSessionManagement(), {
@@ -69,14 +69,14 @@ describe('useSessionManagement', () => {
 
       // Verify that clearCurrentSession was called
       expect(mockClearCurrentSession).toHaveBeenCalledTimes(1);
-      
+
       // Verify that error was logged
       expect(consoleErrorSpy).toHaveBeenCalledWith(
         'Failed to clear session data when declining restoration:',
-        expect.any(Error)
+        expect.any(Error),
       );
 
       consoleErrorSpy.mockRestore();
     });
   });
-}); 
+});

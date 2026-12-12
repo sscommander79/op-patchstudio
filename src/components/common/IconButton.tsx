@@ -8,7 +8,13 @@ interface IconButtonProps {
   color?: string; // CSS color value, defaults to var(--color-text-secondary)
 }
 
-export const IconButton: React.FC<IconButtonProps> = ({ icon, onClick, title, disabled, color }) => (
+export const IconButton: React.FC<IconButtonProps> = ({
+  icon,
+  onClick,
+  title,
+  disabled,
+  color,
+}) => (
   <button
     type="button"
     onClick={onClick}
@@ -38,4 +44,4 @@ export const IconButton: React.FC<IconButtonProps> = ({ icon, onClick, title, di
   >
     <i className={icon} style={{ fontSize: '18px', pointerEvents: 'none' }}></i>
   </button>
-); 
+);

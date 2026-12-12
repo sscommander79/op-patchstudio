@@ -1,10 +1,12 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useAppContext, type DrumSample } from '../../context/AppContext';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 import { EnhancedWaveformEditor } from '../common/EnhancedWaveformEditor';
 import { Slider } from '@carbon/react';
 import React from 'react';
 import { WaveformZoomModal } from '../common/WaveformZoomModal';
+import { useOwnedDialog } from '../../hooks/useOwnedDialog';
+import { applyZeroCrossingToMarkers } from '../../utils/audio';
 
 interface DrumSampleSettingsModalProps {
   isOpen: boolean;
@@ -20,17 +22,22 @@ interface SampleSettings {
   pan: number; // -100 to +100
 }
 
-export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSampleSettingsModalProps) {
+export function DrumSampleSettingsModal({
+  isOpen,
+  onClose,
+  sampleIndex,
+}: DrumSampleSettingsModalProps) {
   const { state, dispatch } = useAppContext();
   const { play, stopCurrentPlayback } = useAudioPlayer();
+  const dialogRef = useRef<HTMLDivElement>(null);
   const sample = state.drumSamples[sampleIndex];
-  
+
   const [settings, setSettings] = useState<SampleSettings>({
     playmode: 'oneshot',
     reverse: false,
     transpose: 0,
     gain: 0,
-    pan: 0
+    pan: 0,
   });
 
   // Add local state for marker positions
@@ -48,41 +55,34 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
         reverse: sample.reverse || false,
         transpose: sample.transpose || 0,
         gain: sample.gain || 0,
-        pan: sample.pan || 0
+        pan: sample.pan || 0,
       });
-      
+
       // Set local marker state to actual sample marker positions
       const actualInPoint = sample.inPoint !== undefined ? sample.inPoint : 0;
-      const actualOutPoint = sample.outPoint !== undefined ? sample.outPoint : (sample.audioBuffer?.duration || 0);
-      
+      const actualOutPoint =
+        sample.outPoint !== undefined ? sample.outPoint : (sample.audioBuffer?.duration ?? 0);
+
       setLocalInPoint(actualInPoint);
       setLocalOutPoint(actualOutPoint);
-      
-      // Set default marker positions if not already set
-      if ((sample.inPoint === undefined || sample.outPoint === undefined) && sample.audioBuffer) {
-        dispatch({
-          type: 'UPDATE_DRUM_SAMPLE',
-          payload: {
-            index: sampleIndex,
-            updates: {
-              inPoint: 0,
-              outPoint: sample.audioBuffer.duration
-            }
-          }
-        });
-      }
     }
-  }, [isOpen, sample, sampleIndex, dispatch]);
+  }, [isOpen, sample]);
 
   // Use local marker state for sample index calculations
   const getInPointSampleIndex = () => {
     if (!sample?.audioBuffer) return 0;
-    return Math.floor(((localInPoint !== null ? localInPoint : sample.inPoint || 0) * sample.audioBuffer.sampleRate));
+    return Math.round(
+      (localInPoint !== null ? localInPoint : (sample.inPoint ?? 0)) *
+        sample.audioBuffer.sampleRate,
+    );
   };
 
   const getOutPointSampleIndex = () => {
     if (!sample?.audioBuffer) return 0;
-    return Math.floor(((localOutPoint !== null ? localOutPoint : sample.outPoint || sample.audioBuffer.duration) * sample.audioBuffer.sampleRate));
+    return Math.round(
+      (localOutPoint !== null ? localOutPoint : (sample.outPoint ?? sample.audioBuffer.duration)) *
+        sample.audioBuffer.sampleRate,
+    );
   };
 
   // Convert sample indices back to time values
@@ -90,8 +90,6 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
     if (!sample?.audioBuffer) return 0;
     return sampleIndex / sample.audioBuffer.sampleRate;
   };
-
-
 
   // Save local marker state to global state on save
   const handleSave = () => {
@@ -102,26 +100,36 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
         reverse: sample.reverse || false,
         transpose: sample.transpose || 0,
         gain: sample.gain || 0,
-        pan: sample.pan || 0
+        pan: sample.pan || 0,
       };
+      const markersChanged =
+        (localInPoint !== null && localInPoint !== (sample.inPoint ?? 0)) ||
+        (localOutPoint !== null &&
+          localOutPoint !== (sample.outPoint ?? sample.audioBuffer?.duration ?? 0));
       const valuesChanged =
         settings.playmode !== originalValues.playmode ||
         settings.reverse !== originalValues.reverse ||
         settings.transpose !== originalValues.transpose ||
         settings.gain !== originalValues.gain ||
         settings.pan !== originalValues.pan;
-      dispatch({
-        type: 'UPDATE_DRUM_SAMPLE',
-        payload: {
-          index: sampleIndex,
-          updates: {
-            ...settings,
-            inPoint: localInPoint !== null ? localInPoint : sample.inPoint,
-            outPoint: localOutPoint !== null ? localOutPoint : sample.outPoint,
-            hasBeenEdited: sample.hasBeenEdited || valuesChanged
-          }
-        }
-      });
+      if (
+        valuesChanged ||
+        markersChanged ||
+        sample.inPoint === undefined ||
+        sample.outPoint === undefined
+      )
+        dispatch({
+          type: 'UPDATE_DRUM_SAMPLE',
+          payload: {
+            index: sampleIndex,
+            updates: {
+              ...settings,
+              inPoint: localInPoint !== null ? localInPoint : sample.inPoint,
+              outPoint: localOutPoint !== null ? localOutPoint : sample.outPoint,
+              hasBeenEdited: sample.hasBeenEdited || valuesChanged || markersChanged,
+            },
+          },
+        });
     }
     onClose();
   };
@@ -133,12 +141,17 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
     onClose();
   };
 
+  // Matches the reducer: only loaded samples with audio receive the shared markers.
+  const loadedSamplesCount = state.drumSamples.filter(
+    (item) => item?.isLoaded && item.audioBuffer,
+  ).length;
+
   const handleSaveForAll = (payload: Partial<DrumSample>) => {
     dispatch({
       type: 'UPDATE_ALL_DRUM_SAMPLES',
       payload,
     });
-  }
+  };
 
   const handlePlaySample = async () => {
     if (!sample?.audioBuffer) return;
@@ -149,30 +162,24 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
     try {
       if (settings.playmode === 'gate') {
         // For gate mode, we'll start playback and let the key up handler stop it
-        await play(
-          sample.audioBuffer,
-          {
-            inFrame,
-            outFrame,
-            playbackRate: Math.pow(2, settings.transpose / 12),
-            gain: settings.gain,
-            pan: settings.pan,
-            reverse: settings.reverse,
-          }
-        );
+        await play(sample.audioBuffer, {
+          inFrame,
+          outFrame,
+          playbackRate: Math.pow(2, settings.transpose / 12),
+          gain: settings.gain,
+          pan: settings.pan,
+          reverse: settings.reverse,
+        });
       } else {
         // For oneshot mode, play the selection normally
-        await play(
-          sample.audioBuffer,
-          {
-            inFrame,
-            outFrame,
-            playbackRate: Math.pow(2, settings.transpose / 12),
-            gain: settings.gain,
-            pan: settings.pan,
-            reverse: settings.reverse,
-          }
-        );
+        await play(sample.audioBuffer, {
+          inFrame,
+          outFrame,
+          playbackRate: Math.pow(2, settings.transpose / 12),
+          gain: settings.gain,
+          pan: settings.pan,
+          reverse: settings.reverse,
+        });
       }
     } catch (error) {
       console.error('Error playing sample:', error);
@@ -187,6 +194,7 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
 
   // Add keyboard handler for 'p' key
   useDrumSampleSettingsKeyboard(isOpen, handlePlaySample, handleStopSample, settings.playmode);
+  useOwnedDialog({ active: isOpen, dialogRef, onClose: handleCancel });
 
   if (!isOpen) return null;
 
@@ -200,7 +208,7 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
     textSecondary: 'var(--color-text-secondary)',
     action: 'var(--color-interactive-focus)',
     shadow: 'var(--color-shadow-primary, rgba(0,0,0,0.15))',
-    white: 'var(--color-white, #fff)'
+    white: 'var(--color-white, #fff)',
   };
 
   return (
@@ -224,7 +232,13 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
         if (e.target === e.currentTarget) handleCancel();
       }}
     >
-      <div 
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="drum-sample-options-title"
+        aria-describedby={sample?.isLoaded ? 'drum-sample-options-sound' : undefined}
+        tabIndex={-1}
         className="drum-sample-settings-modal"
         style={{
           background: c.bg,
@@ -243,49 +257,83 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
         }}
       >
         {/* Header */}
-        <div style={{
-          padding: '1rem 1rem 0.75rem 1rem',
-          borderBottom: `1px solid ${c.border}`,
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.5rem',
-          flexShrink: 0,
-        }}>
-          <i className="fas fa-cog" style={{ color: c.textSecondary, fontSize: '1.25rem' }}></i>
-          <h3 style={{
-            margin: 0,
-            fontSize: '1.1rem',
-            fontWeight: 500,
-            color: c.text,
-            textTransform: 'lowercase',
-            letterSpacing: 0,
-          }}>
-            sample options
-          </h3>
-        </div>
-        {/* Body - Make scrollable */}
-        <div style={{ 
-          padding: '1rem', 
-          background: c.bg,
-          overflowY: 'auto',
-          flex: 1,
-          minHeight: 0,
-          maxHeight: 'calc(100vh - 200px)', // Ensure it doesn't overflow on mobile
-          WebkitOverflowScrolling: 'touch', // Smooth scrolling on iOS
-        }}>
-          {/* Playmode */}
-          <div style={{ marginBottom: '1rem', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-            <label style={{
-              minWidth: '80px',
+        <div
+          style={{
+            padding: '1rem 1rem 0.75rem 1rem',
+            borderBottom: `1px solid ${c.border}`,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            flexShrink: 0,
+          }}
+        >
+          <i
+            aria-hidden="true"
+            className="fas fa-cog"
+            style={{ color: c.textSecondary, fontSize: '1.25rem' }}
+          ></i>
+          <h3
+            id="drum-sample-options-title"
+            style={{
               margin: 0,
-              fontSize: '0.9rem',
+              fontSize: '1.1rem',
               fontWeight: 500,
               color: c.text,
-              textTransform: 'lowercase',
-            }}>
-              playmode
+              letterSpacing: 0,
+            }}
+          >
+            Sample options
+          </h3>
+          {sample?.isLoaded && (
+            <p
+              id="drum-sample-options-sound"
+              style={{
+                margin: 0,
+                fontSize: '0.9rem',
+                color: c.textSecondary,
+                overflowWrap: 'anywhere',
+              }}
+            >
+              {sample.name}
+            </p>
+          )}
+        </div>
+        {/* Body - Make scrollable */}
+        <div
+          style={{
+            padding: '1rem',
+            background: c.bg,
+            overflowY: 'auto',
+            flex: 1,
+            minHeight: 0,
+            maxHeight: 'calc(100vh - 200px)', // Ensure it doesn't overflow on mobile
+            WebkitOverflowScrolling: 'touch', // Smooth scrolling on iOS
+          }}
+        >
+          {/* Playmode */}
+          <div
+            style={{
+              marginBottom: '1rem',
+              display: 'flex',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '0.5rem',
+            }}
+          >
+            <label
+              htmlFor="drum-sample-playmode"
+              style={{
+                minWidth: '80px',
+                margin: 0,
+                fontSize: '0.9rem',
+                fontWeight: 500,
+                color: c.text,
+              }}
+            >
+              Play mode
             </label>
             <select
+              id="drum-sample-playmode"
               style={{
                 flex: 1,
                 minWidth: '180px',
@@ -299,32 +347,45 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
                 minHeight: '44px',
               }}
               value={settings.playmode}
-              onChange={(e) => setSettings({ ...settings, playmode: e.target.value as any })}
+              onChange={(e) =>
+                setSettings({ ...settings, playmode: e.target.value as DrumSample['playmode'] })
+              }
             >
-              <option value="oneshot">oneshot - play whole sample</option>
-              <option value="group">mute group - choke when another sample plays</option>
-              <option value="loop">loop - loop at sample end</option>
-              <option value="gate">key - play while held</option>
+              <option value="oneshot">One shot – play the whole sample</option>
+              <option value="group">Mute group – choke when another sample plays</option>
+              <option value="loop">Loop – loop at sample end</option>
+              <option value="gate">Hold to play (Gate) – play while held</option>
             </select>
           </div>
           {/* Direction */}
-          <div style={{ marginBottom: '1rem', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-            <label style={{
-              minWidth: '80px',
-              margin: 0,
-              fontSize: '0.9rem',
-              fontWeight: 500,
-              color: c.text,
-              textTransform: 'lowercase',
-            }}>
-              direction
-            </label>
+          <div
+            style={{
+              marginBottom: '1rem',
+              display: 'flex',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '0.5rem',
+            }}
+          >
+            <span
+              aria-hidden="true"
+              style={{
+                minWidth: '80px',
+                margin: 0,
+                fontSize: '0.9rem',
+                fontWeight: 500,
+                color: c.text,
+              }}
+            >
+              Direction
+            </span>
             <button
               type="button"
+              aria-label={`Direction: ${settings.reverse ? 'Reverse' : 'Forward'}. Switch to ${settings.reverse ? 'forward' : 'reverse'}`}
               style={{
-                background: c.textSecondary,
-                color: c.white,
-                border: 'none',
+                background: c.bgAlt,
+                color: c.text,
+                border: `1px solid ${c.border}`,
                 minWidth: '90px',
                 padding: '0.5rem',
                 borderRadius: '6px',
@@ -340,22 +401,27 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
               onClick={() => setSettings({ ...settings, reverse: !settings.reverse })}
             >
               <i
+                aria-hidden="true"
                 className="fa fa-play"
-                style={{ transform: settings.reverse ? 'scaleX(-1)' : '', color: c.white }}
+                style={{ transform: settings.reverse ? 'scaleX(-1)' : '', color: c.text }}
               ></i>
-              <span style={{ marginLeft: '0.5rem', textTransform: 'lowercase' }}>{settings.reverse ? 'reverse' : 'forward'}</span>
+              <span style={{ marginLeft: '0.5rem' }}>
+                {settings.reverse ? 'Reverse' : 'Forward'}
+              </span>
             </button>
           </div>
           {/* Enhanced Waveform Display */}
           {sample?.audioBuffer && (
-            <div style={{ 
-              position: 'relative', 
-              marginBottom: '1rem', 
-              padding: '0.5rem',
-              width: '100%',
-              minHeight: '60px',
-              overflow: 'hidden'
-            }}>
+            <div
+              style={{
+                position: 'relative',
+                marginBottom: '1rem',
+                padding: '0.5rem',
+                width: '100%',
+                minHeight: '60px',
+                overflow: 'hidden',
+              }}
+            >
               <EnhancedWaveformEditor
                 audioBuffer={sample.audioBuffer}
                 inPoint={getInPointSampleIndex()}
@@ -374,7 +440,8 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
               />
               <button
                 type="button"
-                aria-label="zoom waveform"
+                aria-label="Zoom waveform"
+                title="Zoom and edit playback start and end"
                 style={{
                   position: 'absolute',
                   top: 8,
@@ -386,11 +453,11 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
                   cursor: 'pointer',
                   zIndex: 2,
                   padding: 0,
-                  lineHeight: 1
+                  lineHeight: 1,
                 }}
                 onClick={() => setShowZoomModal(true)}
               >
-                <i className="fa fa-search-plus" />
+                <i aria-hidden="true" className="fa fa-search-plus" />
               </button>
               {state.drumSettings.autoZeroCrossing && (
                 <button
@@ -401,7 +468,7 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
                     border: 'none',
                     borderRadius: '6px',
                     background: c.action,
-                    color: c.white,
+                    color: 'var(--studio-accent-text)',
                     fontSize: '0.9rem',
                     fontWeight: 500,
                     cursor: 'pointer',
@@ -410,10 +477,25 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
                     alignItems: 'center',
                     gap: '0.5rem',
                   }}
-                  onClick={() => dispatch({ type: 'APPLY_ZERO_CROSSING_TO_DRUM_SAMPLE', payload: sampleIndex })}
+                  onClick={() => {
+                    if (!sample.audioBuffer) return;
+                    const snapped = applyZeroCrossingToMarkers(
+                      sample.audioBuffer,
+                      localInPoint ?? sample.inPoint,
+                      localOutPoint ?? sample.outPoint,
+                    );
+                    // Keep the draft intact when no positive-length snapped range exists.
+                    if (snapped.outPoint <= snapped.inPoint) return;
+                    setLocalInPoint(snapped.inPoint);
+                    setLocalOutPoint(snapped.outPoint);
+                  }}
                 >
-                  <i className="fas fa-wave-square" style={{ fontSize: '1rem' }}></i>
-                  apply zero crossing
+                  <i
+                    aria-hidden="true"
+                    className="fas fa-wave-square"
+                    style={{ fontSize: '1rem' }}
+                  ></i>
+                  Apply zero crossing
                 </button>
               )}
               {showZoomModal && (
@@ -421,32 +503,52 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
                   isOpen={showZoomModal}
                   onClose={() => setShowZoomModal(false)}
                   audioBuffer={sample.audioBuffer}
-                  initialInPoint={localInPoint !== null ? localInPoint : sample.inPoint || 0}
-                  initialOutPoint={localOutPoint !== null ? localOutPoint : sample.outPoint || (sample.audioBuffer.duration || 0)}
+                  initialInPoint={localInPoint !== null ? localInPoint : (sample.inPoint ?? 0)}
+                  initialOutPoint={
+                    localOutPoint !== null
+                      ? localOutPoint
+                      : (sample.outPoint ?? sample.audioBuffer.duration)
+                  }
+                  reverse={settings.reverse}
+                  playbackRate={2 ** (settings.transpose / 12)}
+                  gain={settings.gain}
                   onSave={(inPoint, outPoint) => {
                     setLocalInPoint(inPoint);
                     setLocalOutPoint(outPoint);
                     setShowZoomModal(false);
                   }}
                   onSaveForAll={handleSaveForAll}
+                  saveForAllCount={loadedSamplesCount}
+                  saveForAllScope="loaded drum samples"
                 />
               )}
             </div>
           )}
           {/* Transpose */}
           <div style={{ marginBottom: '1rem' }}>
-            <div style={{
-              fontSize: '0.9rem',
-              fontWeight: 500,
-              color: c.text,
-              marginBottom: '0.5rem',
-              textTransform: 'lowercase',
-            }}>
-              transpose: {settings.transpose} semitones
+            <div
+              style={{
+                fontSize: '0.9rem',
+                fontWeight: 500,
+                color: c.text,
+                marginBottom: '0.5rem',
+              }}
+            >
+              Transpose: {settings.transpose} semitones
             </div>
-            <div style={{ width: '100%', display: 'flex', flexDirection: 'column', padding: 0, margin: 0 }}>
+            <div
+              style={{
+                width: '100%',
+                display: 'flex',
+                flexDirection: 'column',
+                padding: 0,
+                margin: 0,
+              }}
+            >
               <Slider
                 id="sample-transpose"
+                labelText="Transpose (semitones)"
+                hideLabel
                 min={-48}
                 max={48}
                 step={1}
@@ -460,18 +562,29 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
           </div>
           {/* Gain */}
           <div style={{ marginBottom: '1rem' }}>
-            <div style={{
-              fontSize: '0.9rem',
-              fontWeight: 500,
-              color: c.text,
-              marginBottom: '0.5rem',
-              textTransform: 'lowercase',
-            }}>
-              gain: {settings.gain} dbfs
+            <div
+              style={{
+                fontSize: '0.9rem',
+                fontWeight: 500,
+                color: c.text,
+                marginBottom: '0.5rem',
+              }}
+            >
+              Gain: {settings.gain} dB
             </div>
-            <div style={{ width: '100%', display: 'flex', flexDirection: 'column', padding: 0, margin: 0 }}>
+            <div
+              style={{
+                width: '100%',
+                display: 'flex',
+                flexDirection: 'column',
+                padding: 0,
+                margin: 0,
+              }}
+            >
               <Slider
                 id="sample-gain"
+                labelText="Gain (dB)"
+                hideLabel
                 min={-30}
                 max={20}
                 step={1}
@@ -485,17 +598,28 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
           </div>
           {/* Pan */}
           <div>
-            <div style={{
-              fontSize: '0.9rem',
-              fontWeight: 500,
-              color: c.text,
-              textTransform: 'lowercase',
-            }}>
-              pan: {settings.pan}
+            <div
+              style={{
+                fontSize: '0.9rem',
+                fontWeight: 500,
+                color: c.text,
+              }}
+            >
+              Pan: {settings.pan}
             </div>
-            <div style={{ width: '100%', display: 'flex', flexDirection: 'column', padding: 0, margin: 0 }}>
+            <div
+              style={{
+                width: '100%',
+                display: 'flex',
+                flexDirection: 'column',
+                padding: 0,
+                margin: 0,
+              }}
+            >
               <Slider
                 id="sample-pan"
+                labelText="Pan (−100 left to 100 right)"
+                hideLabel
                 min={-100}
                 max={100}
                 step={1}
@@ -509,17 +633,20 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
           </div>
         </div>
         {/* Footer/Actions */}
-        <div style={{
-          padding: '0.75rem 1rem 1rem 1rem',
-          display: 'flex',
-          gap: '0.5rem',
-          justifyContent: 'flex-end',
-          borderTop: `1px solid ${c.border}`,
-          background: c.bg,
-          flexShrink: 0,
-          flexWrap: 'wrap',
-        }}>
+        <div
+          style={{
+            padding: '0.75rem 1rem 1rem 1rem',
+            display: 'flex',
+            gap: '0.5rem',
+            justifyContent: 'flex-end',
+            borderTop: `1px solid ${c.border}`,
+            background: c.bg,
+            flexShrink: 0,
+            flexWrap: 'wrap',
+          }}
+        >
           <button
+            data-initial-focus="true"
             type="button"
             style={{
               padding: '0.625rem 1rem',
@@ -539,28 +666,28 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
               gap: '0.5rem',
             }}
             onClick={handleCancel}
-            onMouseEnter={e => {
+            onMouseEnter={(e) => {
               e.currentTarget.style.backgroundColor = c.bgAlt;
               e.currentTarget.style.borderColor = c.borderMedium;
               e.currentTarget.style.color = c.text;
             }}
-            onMouseLeave={e => {
+            onMouseLeave={(e) => {
               e.currentTarget.style.backgroundColor = c.bg;
               e.currentTarget.style.borderColor = c.border;
               e.currentTarget.style.color = c.textSecondary;
             }}
           >
-            <i className="fas fa-times" style={{ marginRight: '0.25rem' }}></i>
-            cancel
+            <i aria-hidden="true" className="fas fa-times" style={{ marginRight: '0.25rem' }}></i>
+            Cancel
           </button>
           <button
             type="button"
             style={{
               padding: '0.625rem 1rem',
-              border: 'none',
+              border: `1px solid ${c.border}`,
               borderRadius: '6px',
-              backgroundColor: c.text,
-              color: c.white,
+              backgroundColor: c.bgAlt,
+              color: c.text,
               fontSize: '0.875rem',
               fontWeight: '500',
               cursor: 'pointer',
@@ -574,7 +701,7 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
             }}
             onMouseDown={() => {
               if (settings.playmode === 'gate') {
-                handlePlaySample().catch(error => {
+                handlePlaySample().catch((error) => {
                   console.error('Error playing sample:', error);
                 });
               }
@@ -586,18 +713,17 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
             }}
             onClick={() => {
               if (settings.playmode !== 'gate') {
-                handlePlaySample().catch(error => {
+                handlePlaySample().catch((error) => {
                   console.error('Error playing sample:', error);
                 });
               }
             }}
-            onMouseEnter={e => {
-              e.currentTarget.style.backgroundColor = c.textSecondary;
+            onMouseEnter={(e) => {
               e.currentTarget.style.transform = 'translateY(-1px)';
               e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.3)';
             }}
-            onMouseLeave={e => {
-              e.currentTarget.style.backgroundColor = c.text;
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = c.bgAlt;
               e.currentTarget.style.transform = 'translateY(0)';
               e.currentTarget.style.boxShadow = 'none';
               // Stop playback if mouse leaves button in gate mode
@@ -606,8 +732,8 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
               }
             }}
           >
-            <i className="fa fa-play" style={{ marginRight: '0.25rem' }}></i>
-            play (P)
+            <i aria-hidden="true" className="fa fa-play" style={{ marginRight: '0.25rem' }}></i>
+            {settings.playmode === 'gate' ? 'Hold to play (P)' : 'Play (P)'}
           </button>
           <button
             type="button"
@@ -616,7 +742,7 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
               border: 'none',
               borderRadius: '6px',
               backgroundColor: c.action,
-              color: c.white,
+              color: 'var(--studio-accent-text)',
               fontSize: '0.875rem',
               fontWeight: 500,
               cursor: 'pointer',
@@ -629,19 +755,19 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
               gap: '0.5rem',
             }}
             onClick={handleSave}
-            onMouseEnter={e => {
+            onMouseEnter={(e) => {
               e.currentTarget.style.backgroundColor = c.text;
               e.currentTarget.style.transform = 'translateY(-1px)';
               e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.3)';
             }}
-            onMouseLeave={e => {
+            onMouseLeave={(e) => {
               e.currentTarget.style.backgroundColor = c.action;
               e.currentTarget.style.transform = 'translateY(0)';
               e.currentTarget.style.boxShadow = 'none';
             }}
           >
-            <i className="fa fa-save" style={{ marginRight: '0.25rem' }}></i>
-            save
+            <i aria-hidden="true" className="fa fa-save" style={{ marginRight: '0.25rem' }}></i>
+            Save
           </button>
         </div>
       </div>
@@ -650,7 +776,12 @@ export function DrumSampleSettingsModal({ isOpen, onClose, sampleIndex }: DrumSa
 }
 
 // Add keyboard event handler for 'p' key
-export function useDrumSampleSettingsKeyboard(isOpen: boolean, onPlay: () => void, onStop?: () => void, playmode?: string) {
+export function useDrumSampleSettingsKeyboard(
+  isOpen: boolean,
+  onPlay: () => void,
+  onStop?: () => void,
+  playmode?: string,
+) {
   const isPHeld = React.useRef(false);
   useEffect(() => {
     if (!isOpen) return;
@@ -683,7 +814,7 @@ export function useDrumSampleSettingsKeyboard(isOpen: boolean, onPlay: () => voi
     if (playmode === 'gate') {
       document.addEventListener('keyup', handleKeyUp);
     }
-    
+
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
       if (playmode === 'gate') {
@@ -691,4 +822,4 @@ export function useDrumSampleSettingsKeyboard(isOpen: boolean, onPlay: () => voi
       }
     };
   }, [isOpen, onPlay, onStop, playmode]);
-} 
+}

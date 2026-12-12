@@ -1,4 +1,5 @@
-import { renderHook, act } from '@testing-library/react';
+import { MultisampleRootChoiceProvider } from '../../components/multisample/MultisampleRootChoiceProvider';
+import { renderHook as rtlRenderHook, act } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { useFileUpload } from '../../hooks/useFileUpload';
 import { useAppContext } from '../../context/AppContext';
@@ -14,7 +15,7 @@ vi.mock('../../utils/audio', () => ({
   audioBufferToWav: vi.fn(),
   createAudioBuffer: vi.fn(),
   extractAudioMetadata: vi.fn(),
-  readWavMetadata: vi.fn()
+  readWavMetadata: vi.fn(),
 }));
 
 // Mock the session storage
@@ -25,18 +26,22 @@ vi.mock('../../utils/sessionStorageIndexedDB', () => ({
     clearSession: vi.fn(),
     hasSession: vi.fn(),
     getSessionInfo: vi.fn(),
-    resetSavedToLibraryFlag: vi.fn()
-  }
+    resetSavedToLibraryFlag: vi.fn(),
+  },
 }));
+
+const renderHook = <T>(callback: () => T) =>
+  rtlRenderHook(callback, { wrapper: MultisampleRootChoiceProvider });
 
 describe('useFileUpload', () => {
   const mockDispatch = vi.fn();
 
   beforeEach(() => {
     vi.clearAllMocks();
-    
+
     // Mock the AppContext with complete multisample settings
-    (useAppContext as any).mockReturnValue({
+    vi.mocked(useAppContext).mockReturnValue({
+      importPresetFile: vi.fn(async () => {}),
       state: {
         currentTab: 'multisample',
         drumSamples: [],
@@ -59,93 +64,94 @@ describe('useFileUpload', () => {
           presetName: '',
           normalize: false,
           normalizeLevel: 0,
+          autoZeroCrossing: false,
           presetSettings: {
             playmode: 'poly' as const,
             transpose: 0,
             velocity: 100,
             volume: 100,
-            width: 100
+            width: 100,
           },
           renameFiles: false,
           filenameSeparator: ' ' as const,
-        audioFormat: 'wav' as const
+          audioFormat: 'wav' as const,
         },
-        multisampleSettings: createCompleteMultisampleSettings()
+        multisampleSettings: createCompleteMultisampleSettings(),
       },
-      dispatch: mockDispatch
+      dispatch: mockDispatch,
     });
   });
 
   it('should provide expected functions', () => {
-    const { result } = renderHook(() => useFileUpload())
-    
-    expect(typeof result.current.handleDrumSampleUpload).toBe('function')
-    expect(typeof result.current.handleMultisampleUpload).toBe('function')
-    expect(typeof result.current.clearDrumSample).toBe('function')
-    expect(typeof result.current.clearMultisampleFile).toBe('function')
-  })
+    const { result } = renderHook(() => useFileUpload());
+
+    expect(typeof result.current.handleDrumSampleUpload).toBe('function');
+    expect(typeof result.current.handleMultisampleUpload).toBe('function');
+    expect(typeof result.current.clearDrumSample).toBe('function');
+    expect(typeof result.current.clearMultisampleFile).toBe('function');
+  });
 
   it('should handle drum sample upload calls', async () => {
-    const { result } = renderHook(() => useFileUpload())
-    const mockFile = new File(['mock audio data'], 'test.wav', { type: 'audio/wav' })
-    
+    const { result } = renderHook(() => useFileUpload());
+    const mockFile = new File(['mock audio data'], 'test.wav', { type: 'audio/wav' });
+
     await act(async () => {
-      await result.current.handleDrumSampleUpload(mockFile, 0)
-    })
-    
+      await result.current.handleDrumSampleUpload(mockFile, 0);
+    });
+
     // Should have called dispatch at least once
-    expect(mockDispatch).toHaveBeenCalled()
-  })
+    expect(mockDispatch).toHaveBeenCalled();
+  });
 
   it('should handle multisample upload calls', async () => {
-    const { result } = renderHook(() => useFileUpload())
-    const mockFile = new File(['mock audio data'], 'C4.wav', { type: 'audio/wav' })
-    
+    const { result } = renderHook(() => useFileUpload());
+    const mockFile = new File(['mock audio data'], 'C4.wav', { type: 'audio/wav' });
+
     await act(async () => {
-      await result.current.handleMultisampleUpload(mockFile, 60)
-    })
-    
+      await result.current.handleMultisampleUpload(mockFile, 60);
+    });
+
     // Should have called dispatch at least once
-    expect(mockDispatch).toHaveBeenCalled()
-  })
+    expect(mockDispatch).toHaveBeenCalled();
+  });
 
   it('should handle errors during upload', async () => {
     // Mock readWavMetadata to throw an error
     const { readWavMetadata } = await import('../../utils/audio');
-    vi.mocked(readWavMetadata).mockRejectedValueOnce(new Error('Invalid audio file'))
+    vi.mocked(readWavMetadata).mockRejectedValueOnce(new Error('Invalid audio file'));
 
-    const { result } = renderHook(() => useFileUpload())
-    const mockFile = new File(['invalid data'], 'test.txt', { type: 'text/plain' })
-    
+    const { result } = renderHook(() => useFileUpload());
+    const mockFile = new File(['invalid data'], 'test.txt', { type: 'text/plain' });
+
     await act(async () => {
-      await result.current.handleDrumSampleUpload(mockFile, 0)
-    })
-    
+      await result.current.handleDrumSampleUpload(mockFile, 0);
+    });
+
     // Should have called dispatch to set error state
     expect(mockDispatch).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: 'SET_ERROR'
-      })
-    )
-  })
+        type: 'SET_ERROR',
+      }),
+    );
+  });
 
   it('should provide clear functions that call dispatch', () => {
-    const { result } = renderHook(() => useFileUpload())
-    
+    const { result } = renderHook(() => useFileUpload());
+
     act(() => {
-      result.current.clearDrumSample(0)
-      result.current.clearMultisampleFile(0)
-    })
-    
+      result.current.clearDrumSample(0);
+      result.current.clearMultisampleFile(0);
+    });
+
     expect(mockDispatch).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: 'CLEAR_DRUM_SAMPLE'
-      })
-    )
+        type: 'CLEAR_DRUM_SAMPLE',
+      }),
+    );
     expect(mockDispatch).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: 'CLEAR_MULTISAMPLE_FILE'
-      })
-    )
-  })
-})
+        type: 'CLEAR_MULTISAMPLE_FILE',
+      }),
+    );
+  });
+});

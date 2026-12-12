@@ -3,6 +3,7 @@ import { Toggle, Slider } from '@carbon/react';
 import { AudioFormatControls } from './AudioFormatControls';
 import { EnhancedTooltip } from './EnhancedTooltip';
 import { AUDIO_CONSTANTS } from '../../utils/constants';
+import { useProjectEditGesture } from '../../hooks/useProjectEditGesture';
 
 interface AudioProcessingSectionProps {
   type: 'drum' | 'multisample';
@@ -12,7 +13,7 @@ interface AudioProcessingSectionProps {
   onSampleRateChange: (value: string) => void;
   onBitDepthChange: (value: string) => void;
   onChannelsChange: (value: string) => void;
-  samples: any[];
+  samples: Array<{ isLoaded: boolean }>;
   normalize: boolean;
   normalizeLevel: number;
   onNormalizeChange: (enabled: boolean) => void;
@@ -45,8 +46,10 @@ export function AudioProcessingSection({
   onCutAtLoopEndChange,
   onResetAudioSettingsConfirm,
   gain = 0,
-  onGainChange
+  onGainChange,
 }: AudioProcessingSectionProps) {
+  const normalizeGesture = useProjectEditGesture(`${type}-normalize-level`);
+  const gainGesture = useProjectEditGesture(`${type}-gain`);
   const [isMobile, setIsMobile] = useState(false);
   const [isZeroCrossingTooltipVisible, setIsZeroCrossingTooltipVisible] = useState(false);
   const [isZeroCrossingClicked, setIsZeroCrossingClicked] = useState(false);
@@ -55,45 +58,56 @@ export function AudioProcessingSection({
     const checkMobile = () => {
       setIsMobile(window.innerWidth < 768);
     };
-    
+
     checkMobile();
     window.addEventListener('resize', checkMobile);
     return () => window.removeEventListener('resize', checkMobile);
   }, []);
 
   // Check if audio processing settings have been modified from defaults
-  const hasAudioSettingsChanged = (
+  const hasAudioSettingsChanged =
     sampleRate !== 0 || // 0 = original
     bitDepth !== 0 ||
     channels !== 0 ||
     normalize !== false ||
-    normalizeLevel !== (type === 'drum' ? AUDIO_CONSTANTS.DRUM_NORMALIZATION_LEVEL : AUDIO_CONSTANTS.MULTISAMPLE_NORMALIZATION_LEVEL) ||
+    normalizeLevel !==
+      (type === 'drum'
+        ? AUDIO_CONSTANTS.DRUM_NORMALIZATION_LEVEL
+        : AUDIO_CONSTANTS.MULTISAMPLE_NORMALIZATION_LEVEL) ||
     autoZeroCrossing !== false || // Default is false
     (type === 'multisample' && cutAtLoopEnd !== false) ||
-    (type === 'multisample' && gain !== 0)
-  );
+    (type === 'multisample' && gain !== 0);
 
   // Check if there are any loaded samples to enable the zero crossing button
-  const hasLoadedSamples = samples.some(sample => sample.isLoaded);
+  const hasLoadedSamples = samples.some((sample) => sample.isLoaded);
 
   return (
-    <div style={{
-      backgroundColor: 'var(--color-bg-primary)',
-      border: '1px solid var(--color-border-light)',
-      borderRadius: '15px',
-      padding: isMobile ? '1rem' : '1.5rem',
-      marginBottom: '1rem',
-    }}>
-      <div style={{
-        fontSize: '1rem',
-        fontWeight: '600',
-        color: 'var(--color-text-primary)',
+    <div
+      className="studio-settings-panel"
+      style={{
+        backgroundColor: 'var(--color-bg-primary)',
+        border: '1px solid var(--color-border-light)',
+        borderRadius: '15px',
+        padding: isMobile ? '1rem' : '1.5rem',
         marginBottom: '1rem',
-        display: 'flex',
-        alignItems: 'center',
-        gap: '0.5rem',
-      }}>
-        <i className="fas fa-cog" style={{ fontSize: '1rem', color: 'var(--color-text-secondary)' }} />
+      }}
+    >
+      <div
+        style={{
+          fontSize: '1rem',
+          fontWeight: '600',
+          color: 'var(--color-text-primary)',
+          marginBottom: '1rem',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '0.5rem',
+        }}
+      >
+        <i
+          aria-hidden="true"
+          className="fas fa-cog"
+          style={{ fontSize: '1rem', color: 'var(--color-text-secondary)' }}
+        />
         audio processing
       </div>
 
@@ -119,8 +133,17 @@ export function AudioProcessingSection({
         }}
       >
         {/* Normalization Row */}
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.25rem' }}>
-          <div style={{ fontSize: '0.875rem', fontWeight: '500', color: 'var(--color-text-primary)' }}>
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'flex-start',
+            gap: '0.25rem',
+          }}
+        >
+          <div
+            style={{ fontSize: '0.875rem', fontWeight: '500', color: 'var(--color-text-primary)' }}
+          >
             normalization
           </div>
           <div style={{ padding: '4px' }}>
@@ -134,18 +157,44 @@ export function AudioProcessingSection({
             />
           </div>
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', width: '100%' }}>
-          <div style={{ fontSize: '0.875rem', fontWeight: '500', color: 'var(--color-text-primary)', marginBottom: '0.5rem', textAlign: isMobile ? 'center' : 'left', width: '100%' }}>
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'flex-start',
+            width: '100%',
+          }}
+        >
+          <div
+            style={{
+              fontSize: '0.875rem',
+              fontWeight: '500',
+              color: 'var(--color-text-primary)',
+              marginBottom: '0.5rem',
+              textAlign: isMobile ? 'center' : 'left',
+              width: '100%',
+            }}
+          >
             normalization level: {normalizeLevel.toFixed(1)} dbfs
           </div>
-          <div style={{ width: isMobile ? '90%' : '100%', margin: isMobile ? '0 auto' : undefined }}>
+          <div
+            style={{ width: isMobile ? '90%' : '100%', margin: isMobile ? '0 auto' : undefined }}
+          >
             <Slider
               id="normalize-level"
-              min={-6.0}
-              max={0.0}
-              step={0.1}
-              value={normalizeLevel}
-              onChange={({ value }) => onNormalizeLevelChange(value)}
+              // Use integer tenths: Carbon's floating-step calculation skips -0.1 at the upper bound.
+              min={-60}
+              max={0}
+              step={1}
+              value={Math.round(normalizeLevel * 10)}
+              formatLabel={(value) => `${(value / 10).toFixed(1)} dB`}
+              onChange={({ value }) => {
+                onNormalizeLevelChange(value / 10);
+              }}
+              onRelease={normalizeGesture.end}
+              onKeyUp={normalizeGesture.end}
+              onBlur={normalizeGesture.end}
+              {...normalizeGesture.sliderProps}
               hideTextInput
               style={{ width: '100%' }}
             />
@@ -171,8 +220,21 @@ export function AudioProcessingSection({
         {/* Trim to Loop End + Gain Row (multisample only) */}
         {type === 'multisample' && (
           <>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.25rem' }}>
-              <div style={{ fontSize: '0.875rem', fontWeight: '500', color: 'var(--color-text-primary)' }}>
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'flex-start',
+                gap: '0.25rem',
+              }}
+            >
+              <div
+                style={{
+                  fontSize: '0.875rem',
+                  fontWeight: '500',
+                  color: 'var(--color-text-primary)',
+                }}
+              >
                 trim to loop end
               </div>
               <div style={{ padding: '4px' }}>
@@ -204,18 +266,45 @@ export function AudioProcessingSection({
                 }
               `}</style>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', width: '100%' }}>
-              <div style={{ fontSize: '0.875rem', fontWeight: '500', color: 'var(--color-text-primary)', marginBottom: '0.5rem', textAlign: isMobile ? 'center' : 'left', width: '100%' }}>
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'flex-start',
+                width: '100%',
+              }}
+            >
+              <div
+                style={{
+                  fontSize: '0.875rem',
+                  fontWeight: '500',
+                  color: 'var(--color-text-primary)',
+                  marginBottom: '0.5rem',
+                  textAlign: isMobile ? 'center' : 'left',
+                  width: '100%',
+                }}
+              >
                 gain: {gain} dbfs
               </div>
-              <div style={{ width: isMobile ? '90%' : '100%', margin: isMobile ? '0 auto' : undefined }}>
+              <div
+                style={{
+                  width: isMobile ? '90%' : '100%',
+                  margin: isMobile ? '0 auto' : undefined,
+                }}
+              >
                 <Slider
                   id="gain-slider"
                   min={-30}
                   max={20}
                   step={1}
                   value={gain}
-                  onChange={({ value }) => onGainChange?.(value)}
+                  onChange={({ value }) => {
+                    onGainChange?.(value);
+                  }}
+                  onRelease={gainGesture.end}
+                  onKeyUp={gainGesture.end}
+                  onBlur={gainGesture.end}
+                  {...gainGesture.sliderProps}
                   hideTextInput
                   style={{ width: '100%' }}
                 />
@@ -242,20 +331,25 @@ export function AudioProcessingSection({
       </div>
 
       {/* Auto Zero Crossing Button - moved to end of audio processing section */}
-      <div style={{ 
-        display: 'flex', 
-        justifyContent: isMobile ? 'center' : 'flex-start',
-        marginBottom: '1rem'
-      }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: isMobile ? 'center' : 'flex-start',
+          marginBottom: '1rem',
+        }}
+      >
         <EnhancedTooltip
           content={
             <div>
-              <p>snap all sample markers to zero crossings for cleaner audio. this does not affect future imports.</p>
+              <p>
+                snap all sample markers to zero crossings for cleaner audio. this does not affect
+                future imports.
+              </p>
             </div>
           }
           isVisible={isZeroCrossingTooltipVisible}
         >
-                               <button
+          <button
             onClick={() => {
               setIsZeroCrossingClicked(true);
               setIsZeroCrossingTooltipVisible(false); // Hide tooltip when clicked
@@ -269,8 +363,14 @@ export function AudioProcessingSection({
               padding: '0.75rem 1.5rem',
               border: '1px solid var(--color-interactive-focus-ring)',
               borderRadius: '6px',
-              backgroundColor: isZeroCrossingClicked ? 'var(--color-interactive-dark)' : 'var(--color-bg-primary)',
-              color: hasLoadedSamples ? (isZeroCrossingClicked ? 'var(--color-bg-primary)' : 'var(--color-interactive-secondary)') : 'var(--color-border-medium)',
+              backgroundColor: isZeroCrossingClicked
+                ? 'var(--color-interactive-dark)'
+                : 'var(--color-bg-primary)',
+              color: hasLoadedSamples
+                ? isZeroCrossingClicked
+                  ? 'var(--color-bg-primary)'
+                  : 'var(--color-interactive-secondary)'
+                : 'var(--color-border-medium)',
               fontSize: '0.9rem',
               fontWeight: '500',
               cursor: hasLoadedSamples ? 'pointer' : 'not-allowed',
@@ -300,23 +400,29 @@ export function AudioProcessingSection({
               }
             }}
           >
-            <i className={`fas ${isZeroCrossingClicked ? 'fa-check' : 'fa-wave-square'}`} style={{ fontSize: '1rem' }} />
+            <i
+              aria-hidden="true"
+              className={`fas ${isZeroCrossingClicked ? 'fa-check' : 'fa-wave-square'}`}
+              style={{ fontSize: '1rem' }}
+            />
             {isZeroCrossingClicked ? 'applied' : 'auto zero crossing'}
           </button>
         </EnhancedTooltip>
       </div>
-      
+
       {/* Action Buttons Below Settings */}
       {onResetAudioSettingsConfirm && (
-        <div style={{
-          display: 'flex',
-          gap: '1rem',
-          justifyContent: isMobile ? 'center' : 'flex-end',
-          flexDirection: isMobile ? 'column' : 'row',
-          marginTop: '2rem',
-          paddingTop: '1.5rem',
-          borderTop: '1px solid var(--color-border-light)',
-        }}>
+        <div
+          style={{
+            display: 'flex',
+            gap: '1rem',
+            justifyContent: isMobile ? 'center' : 'flex-end',
+            flexDirection: isMobile ? 'column' : 'row',
+            marginTop: '2rem',
+            paddingTop: '1.5rem',
+            borderTop: '1px solid var(--color-border-light)',
+          }}
+        >
           <button
             onClick={hasAudioSettingsChanged ? onResetAudioSettingsConfirm : undefined}
             disabled={!hasAudioSettingsChanged}
@@ -327,7 +433,9 @@ export function AudioProcessingSection({
               border: '1px solid var(--color-interactive-focus-ring)',
               borderRadius: '6px',
               backgroundColor: 'var(--color-bg-primary)',
-              color: hasAudioSettingsChanged ? 'var(--color-interactive-secondary)' : 'var(--color-border-medium)',
+              color: hasAudioSettingsChanged
+                ? 'var(--color-interactive-secondary)'
+                : 'var(--color-border-medium)',
               fontSize: '0.9rem',
               fontWeight: '500',
               cursor: hasAudioSettingsChanged ? 'pointer' : 'not-allowed',
@@ -355,11 +463,11 @@ export function AudioProcessingSection({
               }
             }}
           >
-            <i className="fas fa-undo" style={{ fontSize: '1rem' }} />
+            <i aria-hidden="true" className="fas fa-undo" style={{ fontSize: '1rem' }} />
             reset audio settings
           </button>
         </div>
       )}
     </div>
   );
-} 
+}

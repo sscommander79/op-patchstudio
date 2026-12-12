@@ -1,37 +1,37 @@
+import { PresetCheckerAction } from '../common/PresetCheckerAction';
 import React, { useState, useEffect, useRef } from 'react';
 import { useAppContext } from '../../context/AppContext';
+import type { AppAction, AppState } from '../../context/AppContext';
 import { Select, SelectItem, Toggle, Slider } from '@carbon/react';
 import { ADSREnvelope } from '../common/ADSREnvelope';
-import { importPresetFromFile } from '../../utils/presetImport';
-import type { MultisamplePresetJson } from '../../utils/presetImport';
-import { percentToInternal } from '../../utils/valueConversions';
+import { useProjectEditGesture } from '../../hooks/useProjectEditGesture';
 
 // ADSR Presets for different instrument types (copied from ADSREnvelope component)
 const ADSR_PRESETS = {
   bass: {
     amp: { attack: 1000, decay: 12000, sustain: 28000, release: 15000 },
-    filter: { attack: 0, decay: 8000, sustain: 20000, release: 12000 }
+    filter: { attack: 0, decay: 8000, sustain: 20000, release: 12000 },
   },
   pad: {
     amp: { attack: 15000, decay: 20000, sustain: 30000, release: 25000 },
-    filter: { attack: 4000, decay: 15000, sustain: 25000, release: 20000 }
+    filter: { attack: 4000, decay: 15000, sustain: 25000, release: 20000 },
   },
   keys: {
     amp: { attack: 500, decay: 6000, sustain: 22000, release: 12000 },
-    filter: { attack: 0, decay: 5000, sustain: 18000, release: 10000 }
+    filter: { attack: 0, decay: 5000, sustain: 18000, release: 10000 },
   },
   pluck: {
     amp: { attack: 0, decay: 2000, sustain: 8000, release: 5000 },
-    filter: { attack: 0, decay: 3000, sustain: 12000, release: 8000 }
+    filter: { attack: 0, decay: 3000, sustain: 12000, release: 8000 },
   },
   lead: {
     amp: { attack: 800, decay: 8000, sustain: 20000, release: 12000 },
-    filter: { attack: 0, decay: 6000, sustain: 18000, release: 10000 }
+    filter: { attack: 0, decay: 6000, sustain: 18000, release: 10000 },
   },
   sustain: {
     amp: { attack: 0, decay: 0, sustain: 32767, release: 0 },
-    filter: { attack: 0, decay: 0, sustain: 32767, release: 0 }
-  }
+    filter: { attack: 0, decay: 0, sustain: 32767, release: 0 },
+  },
 };
 
 interface MultisampleAdvancedSettings {
@@ -79,96 +79,82 @@ const createTrueDefaultSettings = (): MultisampleAdvancedSettings => {
   };
 };
 
-export function MultisamplePresetSettings() {
-  const { state, dispatch } = useAppContext();
+type ScalarSettingKey = Exclude<
+  keyof MultisampleAdvancedSettings,
+  'ampEnvelope' | 'filterEnvelope'
+>;
+type CompatibleActionType<Value> = AppAction extends infer Action
+  ? Action extends { type: infer Type; payload: infer Payload }
+    ? [Value] extends [Payload]
+      ? [Payload] extends [Value]
+        ? Type
+        : never
+      : never
+    : never
+  : never;
+
+const SETTING_ACTION_TYPES = {
+  playmode: 'SET_MULTISAMPLE_PLAYMODE',
+  loopEnabled: 'SET_MULTISAMPLE_LOOP_ENABLED',
+  loopOnRelease: 'SET_MULTISAMPLE_LOOP_ON_RELEASE',
+  transpose: 'SET_MULTISAMPLE_TRANSPOSE',
+  velocitySensitivity: 'SET_MULTISAMPLE_VELOCITY_SENSITIVITY',
+  volume: 'SET_MULTISAMPLE_VOLUME',
+  width: 'SET_MULTISAMPLE_WIDTH',
+  highpass: 'SET_MULTISAMPLE_HIGHPASS',
+  portamentoType: 'SET_MULTISAMPLE_PORTAMENTO_TYPE',
+  portamentoAmount: 'SET_MULTISAMPLE_PORTAMENTO_AMOUNT',
+  tuningRoot: 'SET_MULTISAMPLE_TUNING_ROOT',
+} as const satisfies {
+  [K in ScalarSettingKey]: CompatibleActionType<MultisampleAdvancedSettings[K]>;
+};
+type ScalarSettingAction<K extends ScalarSettingKey> = Extract<
+  AppAction,
+  { type: (typeof SETTING_ACTION_TYPES)[K] }
+>;
+
+export function MultisamplePresetSettings({
+  showLoopSwitch = true,
+}: { showLoopSwitch?: boolean } = {}) {
+  const { state, dispatch, importPresetFile } = useAppContext();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const transposeGesture = useProjectEditGesture('multisample-preset-transpose');
+  const widthGesture = useProjectEditGesture('multisample-preset-width');
+  const highpassGesture = useProjectEditGesture('multisample-preset-highpass');
+  const velocityGesture = useProjectEditGesture('multisample-preset-velocity');
+  const volumeGesture = useProjectEditGesture('multisample-preset-volume');
+  const portamentoGesture = useProjectEditGesture('multisample-preset-portamento');
   const [isMobile, setIsMobile] = useState(false);
-  
 
+  // Context is the source of truth, including after Undo and preset import.
+  const settings = state.multisampleSettings;
 
-  // Function to convert global state to local settings format
-  const createSettingsFromGlobalState = (): MultisampleAdvancedSettings => {
-    const currentAmpEnvelope = state.multisampleSettings.ampEnvelope;
-    const currentFilterEnvelope = state.multisampleSettings.filterEnvelope;
-    
-
-    
-    // Always use the current envelope values from global state
-    // Don't replace with preset values - preserve user's custom settings
-    const ampEnvelope = currentAmpEnvelope;
-    const filterEnvelope = currentFilterEnvelope;
-    
-    return {
-      playmode: state.multisampleSettings.playmode,
-      loopEnabled: state.multisampleSettings.loopEnabled,
-      loopOnRelease: state.multisampleSettings.loopOnRelease,
-      transpose: state.multisampleSettings.transpose,
-      velocitySensitivity: state.multisampleSettings.velocitySensitivity,
-      volume: state.multisampleSettings.volume,
-      width: state.multisampleSettings.width,
-      highpass: state.multisampleSettings.highpass,
-      portamentoType: state.multisampleSettings.portamentoType,
-      portamentoAmount: state.multisampleSettings.portamentoAmount,
-      tuningRoot: state.multisampleSettings.tuningRoot,
-      ampEnvelope,
-      filterEnvelope,
-    };
-  };
-
-  const [settings, setSettings] = useState<MultisampleAdvancedSettings>(() => {
-    return createSettingsFromGlobalState();
-  });
   const [expandedSections, setExpandedSections] = useState({
     basic: true,
     sound: false,
-    envelopes: true
+    envelopes: true,
   });
 
   useEffect(() => {
     const checkMobile = () => {
       setIsMobile(window.innerWidth < 768);
     };
-    
+
     checkMobile();
     window.addEventListener('resize', checkMobile);
     return () => window.removeEventListener('resize', checkMobile);
   }, []);
 
-  // Sync local settings with global state when global state changes
-  useEffect(() => {
-    const globalSettings = createSettingsFromGlobalState();
-    setSettings(prevSettings => {
-      // Only update if the settings have actually changed to prevent unnecessary re-renders
-      if (JSON.stringify(prevSettings) !== JSON.stringify(globalSettings)) {
-        return globalSettings;
-      }
-      return prevSettings;
-    });
-  }, [
-    state.multisampleSettings.playmode,
-    state.multisampleSettings.loopEnabled,
-    state.multisampleSettings.loopOnRelease,
-    state.multisampleSettings.transpose,
-    state.multisampleSettings.velocitySensitivity,
-    state.multisampleSettings.volume,
-    state.multisampleSettings.width,
-    state.multisampleSettings.highpass,
-    state.multisampleSettings.portamentoType,
-    state.multisampleSettings.portamentoAmount,
-    state.multisampleSettings.tuningRoot,
-    // Include envelope dependencies to prevent stale closures
-    state.multisampleSettings.ampEnvelope.attack,
-    state.multisampleSettings.ampEnvelope.decay,
-    state.multisampleSettings.ampEnvelope.sustain,
-    state.multisampleSettings.ampEnvelope.release,
-    state.multisampleSettings.filterEnvelope.attack,
-    state.multisampleSettings.filterEnvelope.decay,
-    state.multisampleSettings.filterEnvelope.sustain,
-    state.multisampleSettings.filterEnvelope.release,
-  ]);
-
-  // Note: Removed the useEffect that was resetting envelopes to 'keys' preset
-  // This was causing the envelopes to reset every time the user interacted with them
+  // Carbon can echo onChange when a controlled value synchronizes from context.
+  const setSetting = <K extends ScalarSettingKey>(
+    key: K,
+    value: NoInfer<MultisampleAdvancedSettings[K]>,
+  ) => {
+    if (settings[key] === value) return;
+    // The map and key-specific payload preserve the action discriminant;
+    // TypeScript cannot retain that correlation while constructing a generic object.
+    dispatch({ type: SETTING_ACTION_TYPES[key], payload: value } as ScalarSettingAction<K>);
+  };
 
   const noteNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
@@ -183,214 +169,68 @@ export function MultisamplePresetSettings() {
     // Reset the input so the same file can be selected again
     event.target.value = '';
 
-    try {
-      const result = await importPresetFromFile(file, 'multisampler');
-      
-      if (result.success && result.data) {
-        const importedPreset = result.data as MultisamplePresetJson;
-        
-        // Store the complete imported preset for patch generation
-        dispatch({ type: 'SET_IMPORTED_MULTISAMPLE_PRESET', payload: importedPreset });
-        
-        // Show success notification
-        dispatch({
-          type: 'ADD_NOTIFICATION',
-          payload: {
-            id: Date.now().toString(),
-            type: 'success',
-            title: 'settings imported',
-            message: 'successfully imported multisample preset settings'
-          }
-        });
-      } else {
-        // Show error notification
-        dispatch({
-          type: 'ADD_NOTIFICATION',
-          payload: {
-            id: Date.now().toString(),
-            type: 'error',
-            title: 'import failed',
-            message: result.error || 'failed to import preset'
-          }
-        });
-      }
-    } catch (error) {
-      // Show error notification for unexpected errors
-      dispatch({
-        type: 'ADD_NOTIFICATION',
-        payload: {
-          id: Date.now().toString(),
-          type: 'error',
-          title: 'import error',
-          message: `unexpected error: ${error instanceof Error ? error.message : 'Unknown error'}`
-        }
-      });
-    }
+    if (!importPresetFile) throw new Error('Preset import is unavailable');
+    await importPresetFile(file, 'multisample');
   };
 
   const handleReset = () => {
     const resetSettings = createTrueDefaultSettings();
-    setSettings(resetSettings);
-    dispatchSettingsToContext(resetSettings);
+    dispatchResetBatch(resetSettings);
   };
 
-  const updateSetting = <K extends keyof MultisampleAdvancedSettings>(
-    key: K,
-    value: MultisampleAdvancedSettings[K]
-  ) => {
-    setSettings(prev => {
-      const newSettings = { ...prev, [key]: value };
-      dispatchSettingsToContext(newSettings);
-      return newSettings;
-    });
-  };
-
-  // Function to dispatch current settings to app context
-  const dispatchSettingsToContext = (currentSettings: MultisampleAdvancedSettings) => {
-    // Dispatch individual settings to global context for save-as-defaults functionality
-    dispatch({ type: 'SET_MULTISAMPLE_PLAYMODE', payload: currentSettings.playmode });
-    dispatch({ type: 'SET_MULTISAMPLE_TRANSPOSE', payload: currentSettings.transpose });
-    dispatch({ type: 'SET_MULTISAMPLE_VELOCITY_SENSITIVITY', payload: currentSettings.velocitySensitivity });
-    dispatch({ type: 'SET_MULTISAMPLE_VOLUME', payload: currentSettings.volume });
-    dispatch({ type: 'SET_MULTISAMPLE_WIDTH', payload: currentSettings.width });
-    dispatch({ type: 'SET_MULTISAMPLE_HIGHPASS', payload: currentSettings.highpass });
-    dispatch({ type: 'SET_MULTISAMPLE_PORTAMENTO_TYPE', payload: currentSettings.portamentoType });
-    dispatch({ type: 'SET_MULTISAMPLE_PORTAMENTO_AMOUNT', payload: currentSettings.portamentoAmount });
-    dispatch({ type: 'SET_MULTISAMPLE_TUNING_ROOT', payload: currentSettings.tuningRoot });
-    dispatch({ type: 'SET_MULTISAMPLE_AMP_ENVELOPE', payload: currentSettings.ampEnvelope });
-    dispatch({ type: 'SET_MULTISAMPLE_FILTER_ENVELOPE', payload: currentSettings.filterEnvelope });
-    
-    // Dispatch loop settings to global context
-    dispatch({ type: 'SET_MULTISAMPLE_LOOP_ENABLED', payload: currentSettings.loopEnabled });
-    dispatch({ type: 'SET_MULTISAMPLE_LOOP_ON_RELEASE', payload: currentSettings.loopOnRelease });
-    
-    // Also store in the imported preset format for patch generation
-    const payload = {
-      engine: {
-        playmode: currentSettings.playmode,
-        transpose: currentSettings.transpose,
-        'velocity.sensitivity': percentToInternal(currentSettings.velocitySensitivity),
-        volume: percentToInternal(currentSettings.volume),
-        width: percentToInternal(currentSettings.width),
-        highpass: percentToInternal(currentSettings.highpass),
-        'portamento.amount': percentToInternal(currentSettings.portamentoAmount),
-        'portamento.type': currentSettings.portamentoType === 'linear' ? 32767 : 0,
-        'tuning.root': currentSettings.tuningRoot,
+  // Reset is one history entry, built only from explicit defaults.
+  const dispatchResetBatch = (defaults: MultisampleAdvancedSettings) => {
+    const actions: AppAction[] = [
+      { type: 'SET_MULTISAMPLE_PLAYMODE', payload: defaults.playmode },
+      { type: 'SET_MULTISAMPLE_TRANSPOSE', payload: defaults.transpose },
+      {
+        type: 'SET_MULTISAMPLE_VELOCITY_SENSITIVITY',
+        payload: defaults.velocitySensitivity,
       },
-      envelope: {
-        amp: {
-          attack: currentSettings.ampEnvelope.attack,
-          decay: currentSettings.ampEnvelope.decay,
-          sustain: currentSettings.ampEnvelope.sustain,
-          release: currentSettings.ampEnvelope.release,
-        },
-        filter: {
-          attack: currentSettings.filterEnvelope.attack,
-          decay: currentSettings.filterEnvelope.decay,
-          sustain: currentSettings.filterEnvelope.sustain,
-          release: currentSettings.filterEnvelope.release,
-        },
-      },
-      regions: [] // Will be populated during patch generation
-    };
-
-    dispatch({
-      type: 'SET_IMPORTED_MULTISAMPLE_PRESET',
-      payload
-    });
+      { type: 'SET_MULTISAMPLE_VOLUME', payload: defaults.volume },
+      { type: 'SET_MULTISAMPLE_WIDTH', payload: defaults.width },
+      { type: 'SET_MULTISAMPLE_HIGHPASS', payload: defaults.highpass },
+      { type: 'SET_MULTISAMPLE_PORTAMENTO_TYPE', payload: defaults.portamentoType },
+      { type: 'SET_MULTISAMPLE_PORTAMENTO_AMOUNT', payload: defaults.portamentoAmount },
+      { type: 'SET_MULTISAMPLE_TUNING_ROOT', payload: defaults.tuningRoot },
+      { type: 'SET_MULTISAMPLE_AMP_ENVELOPE', payload: defaults.ampEnvelope },
+      { type: 'SET_MULTISAMPLE_FILTER_ENVELOPE', payload: defaults.filterEnvelope },
+      { type: 'SET_MULTISAMPLE_LOOP_ENABLED', payload: defaults.loopEnabled },
+      { type: 'SET_MULTISAMPLE_LOOP_ON_RELEASE', payload: defaults.loopOnRelease },
+    ];
+    dispatch({ type: 'BATCH_EDIT', payload: actions });
   };
 
   const updateAmpEnvelope = (envelope: MultisampleAdvancedSettings['ampEnvelope']) => {
-    setSettings(prev => {
-      const newSettings = { ...prev, ampEnvelope: envelope };
-      // Dispatch envelope changes to global state
-      dispatch({ type: 'SET_MULTISAMPLE_AMP_ENVELOPE', payload: envelope });
-
-      // Also update the imported preset format for patch generation
-      const payload = {
-        engine: {
-          playmode: newSettings.playmode,
-          transpose: newSettings.transpose,
-          'velocity.sensitivity': percentToInternal(newSettings.velocitySensitivity),
-          volume: percentToInternal(newSettings.volume),
-          width: percentToInternal(newSettings.width),
-          highpass: percentToInternal(newSettings.highpass),
-          'portamento.amount': percentToInternal(newSettings.portamentoAmount),
-          'portamento.type': newSettings.portamentoType === 'linear' ? 32767 : 0,
-          'tuning.root': newSettings.tuningRoot,
-        },
-        envelope: {
-          amp: {
-            attack: envelope.attack,
-            decay: envelope.decay,
-            sustain: envelope.sustain,
-            release: envelope.release,
-          },
-          filter: {
-            attack: newSettings.filterEnvelope.attack,
-            decay: newSettings.filterEnvelope.decay,
-            sustain: newSettings.filterEnvelope.sustain,
-            release: newSettings.filterEnvelope.release,
-          },
-        },
-        regions: []
-      };
-      dispatch({ type: 'SET_IMPORTED_MULTISAMPLE_PRESET', payload });
-
-      return newSettings;
-    });
+    dispatch({ type: 'SET_MULTISAMPLE_AMP_ENVELOPE', payload: envelope });
   };
 
   const updateFilterEnvelope = (envelope: MultisampleAdvancedSettings['filterEnvelope']) => {
-    setSettings(prev => {
-      const newSettings = { ...prev, filterEnvelope: envelope };
-      // Dispatch envelope changes to global state
-      dispatch({ type: 'SET_MULTISAMPLE_FILTER_ENVELOPE', payload: envelope });
+    dispatch({ type: 'SET_MULTISAMPLE_FILTER_ENVELOPE', payload: envelope });
+  };
 
-      // Also update the imported preset format for patch generation
-      const payload = {
-        engine: {
-          playmode: newSettings.playmode,
-          transpose: newSettings.transpose,
-          'velocity.sensitivity': percentToInternal(newSettings.velocitySensitivity),
-          volume: percentToInternal(newSettings.volume),
-          width: percentToInternal(newSettings.width),
-          highpass: percentToInternal(newSettings.highpass),
-          'portamento.amount': percentToInternal(newSettings.portamentoAmount),
-          'portamento.type': newSettings.portamentoType === 'linear' ? 32767 : 0,
-          'tuning.root': newSettings.tuningRoot,
-        },
-        envelope: {
-          amp: {
-            attack: newSettings.ampEnvelope.attack,
-            decay: newSettings.ampEnvelope.decay,
-            sustain: newSettings.ampEnvelope.sustain,
-            release: newSettings.ampEnvelope.release,
-          },
-          filter: {
-            attack: envelope.attack,
-            decay: envelope.decay,
-            sustain: envelope.sustain,
-            release: envelope.release,
-          },
-        },
-        regions: []
-      };
-      dispatch({ type: 'SET_IMPORTED_MULTISAMPLE_PRESET', payload });
-
-      return newSettings;
+  const updateEnvelopes = (
+    ampEnvelope: MultisampleAdvancedSettings['ampEnvelope'],
+    filterEnvelope: MultisampleAdvancedSettings['filterEnvelope'],
+  ) => {
+    dispatch({
+      type: 'BATCH_EDIT',
+      payload: [
+        { type: 'SET_MULTISAMPLE_AMP_ENVELOPE', payload: ampEnvelope },
+        { type: 'SET_MULTISAMPLE_FILTER_ENVELOPE', payload: filterEnvelope },
+      ],
     });
   };
 
   const toggleSection = (section: keyof typeof expandedSections) => {
-    setExpandedSections(prev => ({ ...prev, [section]: !prev[section] }));
+    setExpandedSections((prev) => ({ ...prev, [section]: !prev[section] }));
   };
 
   // Get true default settings for comparison
   const trueDefaults = createTrueDefaultSettings();
 
   // Check if any settings have changed from their true default values
-  const hasPresetChanges = (
+  const hasPresetChanges =
     // Check non-envelope settings against true defaults
     settings.playmode !== trueDefaults.playmode ||
     settings.loopEnabled !== trueDefaults.loopEnabled ||
@@ -411,56 +251,77 @@ export function MultisamplePresetSettings() {
     settings.filterEnvelope.attack !== trueDefaults.filterEnvelope.attack ||
     settings.filterEnvelope.decay !== trueDefaults.filterEnvelope.decay ||
     settings.filterEnvelope.sustain !== trueDefaults.filterEnvelope.sustain ||
-    settings.filterEnvelope.release !== trueDefaults.filterEnvelope.release
-  );
+    settings.filterEnvelope.release !== trueDefaults.filterEnvelope.release;
 
   return (
-    <div style={{
-      background: 'var(--color-bg-primary)',
-      borderRadius: '15px',
-      boxShadow: '0 2px 8px var(--color-shadow-primary)',
-      border: '1px solid var(--color-border-subtle)',
-      overflow: 'hidden',
-      marginBottom: '1rem',
-    }}>
+    <div
+      className="studio-settings-panel"
+      style={{
+        background: 'var(--color-bg-primary)',
+        borderRadius: '15px',
+        boxShadow: '0 2px 8px var(--color-shadow-primary)',
+        border: '1px solid var(--color-border-subtle)',
+        overflow: 'hidden',
+        marginBottom: '1rem',
+      }}
+    >
       {/* Header */}
-      <div style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        padding: isMobile ? '0.5rem 1rem 0.5rem 1rem' : '0.7rem 1rem 0.5rem 1rem',
-        borderBottom: '1px solid var(--color-border-medium)',
-        backgroundColor: 'var(--color-bg-secondary)',
-      }}>
+      <div
+        className="studio-settings-panel-header"
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          padding: isMobile ? '0.5rem 1rem 0.5rem 1rem' : '0.7rem 1rem 0.5rem 1rem',
+          borderBottom: '1px solid var(--color-border-medium)',
+          backgroundColor: 'var(--color-bg-secondary)',
+        }}
+      >
         <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem' }}>
-          <h3 style={{
-            margin: 0,
-            color: '#222',
-            fontSize: '1.25rem',
-            fontWeight: 300,
-          }}>
+          <h3
+            style={{
+              margin: 0,
+              color: 'var(--color-text-primary)',
+              fontSize: '1.25rem',
+              fontWeight: 300,
+            }}
+          >
             preset settings
           </h3>
         </div>
       </div>
 
       {/* Content */}
-      <div style={{ 
-        padding: isMobile ? '1rem' : '2rem',
-      }}>
+      <div
+        style={{
+          padding: isMobile ? '1rem' : '2rem',
+        }}
+      >
         {/* Settings Grid */}
         <div style={{ display: 'grid', gap: '1rem' }}>
-          
           {/* Essential Settings */}
-          <section style={{
-            border: '1px solid var(--color-border-light)',
-            borderRadius: '6px',
-            marginBottom: '0.75rem',
-            overflow: 'hidden',
-            background: 'var(--color-bg-primary)'
-          }}>
+          <section
+            className="studio-settings-section"
+            style={{
+              border: '1px solid var(--color-border-light)',
+              borderRadius: '6px',
+              marginBottom: '0.75rem',
+              overflow: 'hidden',
+              background: 'var(--color-bg-primary)',
+            }}
+          >
             {/* Header */}
             <div
+              className="studio-settings-section-header"
+              role="button"
+              tabIndex={0}
+              aria-label="Basic settings"
+              aria-expanded={expandedSections.basic}
+              onKeyDown={(event) => {
+                if (event.key !== ' ' && event.key !== 'Enter') return;
+                event.preventDefault();
+                if (!event.repeat) toggleSection('basic');
+              }}
               onClick={() => toggleSection('basic')}
               style={{
                 display: 'flex',
@@ -470,52 +331,64 @@ export function MultisamplePresetSettings() {
                 background: 'var(--color-bg-secondary)',
                 cursor: 'pointer',
                 userSelect: 'none',
-                borderBottom: expandedSections.basic ? '1px solid var(--color-border-light)' : 'none',
+                borderBottom: expandedSections.basic
+                  ? '1px solid var(--color-border-light)'
+                  : 'none',
                 transition: 'background 0.2s',
                 borderRadius: '6px 6px 0 0',
                 overflow: 'hidden',
               }}
             >
-              <h4 style={{
-                margin: 0,
-                color: 'var(--color-text-primary)',
-                fontWeight: '500',
-                fontSize: '1rem',
-                letterSpacing: '0.01em',
-              }}>basic</h4>
+              <h4
+                style={{
+                  margin: 0,
+                  color: 'var(--color-text-primary)',
+                  fontWeight: '500',
+                  fontSize: '1rem',
+                  letterSpacing: '0.01em',
+                }}
+              >
+                basic
+              </h4>
               <i
                 className="fas fa-chevron-right"
                 style={{
                   color: 'var(--color-text-secondary)',
                   fontSize: '1rem',
                   transition: 'transform 0.2s cubic-bezier(0.4,0,0.2,1)',
-                  transform: expandedSections.basic ? 'rotate(90deg)' : 'rotate(0deg)'
+                  transform: expandedSections.basic ? 'rotate(90deg)' : 'rotate(0deg)',
                 }}
               />
             </div>
             {/* Content */}
             {expandedSections.basic && (
               <div style={{ padding: '1.25rem' }}>
-                <div style={{ 
-                  display: 'grid', 
-                  gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)', 
-                  gap: isMobile ? '1.5rem' : '2rem',
-                  alignItems: 'start',
-                  justifyContent: isMobile ? 'center' : 'start'
-                }}>
-                  <div style={{ 
-                    display: 'flex', 
-                    flexDirection: 'column', 
-                    alignItems: isMobile ? 'center' : 'flex-start',
-                    textAlign: isMobile ? 'center' : 'left'
-                  }}>
-                    <label style={{ 
-                      display: 'block',
-                      marginBottom: '0.5rem',
-                      fontWeight: '500',
-                      fontSize: '0.875rem',
-                      color: 'var(--color-text-primary)'
-                    }}>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)',
+                    gap: isMobile ? '1.5rem' : '2rem',
+                    alignItems: 'start',
+                    justifyContent: isMobile ? 'center' : 'start',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: isMobile ? 'center' : 'flex-start',
+                      textAlign: isMobile ? 'center' : 'left',
+                    }}
+                  >
+                    <label
+                      style={{
+                        display: 'block',
+                        marginBottom: '0.5rem',
+                        fontWeight: '500',
+                        fontSize: '0.875rem',
+                        color: 'var(--color-text-primary)',
+                      }}
+                    >
                       playmode
                     </label>
                     <div style={{ width: '100%', maxWidth: '150px' }}>
@@ -523,7 +396,12 @@ export function MultisamplePresetSettings() {
                         id="playmode"
                         labelText=""
                         value={settings.playmode}
-                        onChange={(e) => updateSetting('playmode', e.target.value as any)}
+                        onChange={(e) =>
+                          setSetting(
+                            'playmode',
+                            e.target.value as AppState['multisampleSettings']['playmode'],
+                          )
+                        }
                         size="sm"
                       >
                         <SelectItem value="poly" text="poly" />
@@ -533,46 +411,56 @@ export function MultisamplePresetSettings() {
                     </div>
                   </div>
 
-                  <div style={{ 
-                    display: 'flex', 
-                    flexDirection: 'column', 
-                    alignItems: isMobile ? 'center' : 'flex-start',
-                    textAlign: isMobile ? 'center' : 'left'
-                  }}>
-                    <label style={{ 
-                      display: 'block',
-                      marginBottom: '0.5rem',
-                      fontWeight: '500',
-                      fontSize: '0.875rem',
-                      color: 'var(--color-text-primary)'
-                    }}>
-                      loop enabled
-                    </label>
-                    <div style={{ padding: '4px' }}>
-                      <Toggle
-                        id="multisample-loop-enabled"
-                        labelA="off"
-                        labelB="on"
-                        toggled={settings.loopEnabled}
-                        onToggle={(checked) => updateSetting('loopEnabled', checked)}
-                        size="sm"
-                      />
+                  {showLoopSwitch && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: isMobile ? 'center' : 'flex-start',
+                        textAlign: isMobile ? 'center' : 'left',
+                      }}
+                    >
+                      <label
+                        style={{
+                          display: 'block',
+                          marginBottom: '0.5rem',
+                          fontWeight: '500',
+                          fontSize: '0.875rem',
+                          color: 'var(--color-text-primary)',
+                        }}
+                      >
+                        loop enabled
+                      </label>
+                      <div style={{ padding: '4px' }}>
+                        <Toggle
+                          id="multisample-loop-enabled"
+                          labelA="off"
+                          labelB="on"
+                          toggled={settings.loopEnabled}
+                          onToggle={(checked) => setSetting('loopEnabled', checked)}
+                          size="sm"
+                        />
+                      </div>
                     </div>
-                  </div>
+                  )}
 
-                  <div style={{ 
-                    display: 'flex', 
-                    flexDirection: 'column', 
-                    alignItems: isMobile ? 'center' : 'flex-start',
-                    textAlign: isMobile ? 'center' : 'left'
-                  }}>
-                    <label style={{ 
-                      display: 'block',
-                      marginBottom: '0.5rem',
-                      fontWeight: '500',
-                      fontSize: '0.875rem',
-                      color: 'var(--color-text-primary)'
-                    }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: isMobile ? 'center' : 'flex-start',
+                      textAlign: isMobile ? 'center' : 'left',
+                    }}
+                  >
+                    <label
+                      style={{
+                        display: 'block',
+                        marginBottom: '0.5rem',
+                        fontWeight: '500',
+                        fontSize: '0.875rem',
+                        color: 'var(--color-text-primary)',
+                      }}
+                    >
                       loop on release
                     </label>
                     <div style={{ padding: '4px' }}>
@@ -581,7 +469,7 @@ export function MultisamplePresetSettings() {
                         labelA="off"
                         labelB="on"
                         toggled={settings.loopOnRelease}
-                        onToggle={(checked) => updateSetting('loopOnRelease', checked)}
+                        onToggle={(checked) => setSetting('loopOnRelease', checked)}
                         size="sm"
                       />
                     </div>
@@ -592,15 +480,28 @@ export function MultisamplePresetSettings() {
           </section>
 
           {/* Advanced Settings */}
-          <section style={{
-            border: '1px solid var(--color-border-light)',
-            borderRadius: '6px',
-            marginBottom: '0.75rem',
-            overflow: 'hidden',
-            background: 'var(--color-bg-primary)'
-          }}>
+          <section
+            className="studio-settings-section"
+            style={{
+              border: '1px solid var(--color-border-light)',
+              borderRadius: '6px',
+              marginBottom: '0.75rem',
+              overflow: 'hidden',
+              background: 'var(--color-bg-primary)',
+            }}
+          >
             {/* Header */}
             <div
+              className="studio-settings-section-header"
+              role="button"
+              tabIndex={0}
+              aria-label="Advanced settings"
+              aria-expanded={expandedSections.sound}
+              onKeyDown={(event) => {
+                if (event.key !== ' ' && event.key !== 'Enter') return;
+                event.preventDefault();
+                if (!event.repeat) toggleSection('sound');
+              }}
               onClick={() => toggleSection('sound')}
               style={{
                 display: 'flex',
@@ -610,26 +511,32 @@ export function MultisamplePresetSettings() {
                 background: 'var(--color-bg-secondary)',
                 cursor: 'pointer',
                 userSelect: 'none',
-                borderBottom: expandedSections.sound ? '1px solid var(--color-border-light)' : 'none',
+                borderBottom: expandedSections.sound
+                  ? '1px solid var(--color-border-light)'
+                  : 'none',
                 transition: 'background 0.2s',
                 borderRadius: '6px 6px 0 0',
                 overflow: 'hidden',
               }}
             >
-              <h4 style={{
-                margin: 0,
-                color: 'var(--color-text-primary)',
-                fontWeight: '500',
-                fontSize: '1rem',
-                letterSpacing: '0.01em',
-              }}>advanced</h4>
+              <h4
+                style={{
+                  margin: 0,
+                  color: 'var(--color-text-primary)',
+                  fontWeight: '500',
+                  fontSize: '1rem',
+                  letterSpacing: '0.01em',
+                }}
+              >
+                advanced
+              </h4>
               <i
                 className="fas fa-chevron-right"
                 style={{
                   color: 'var(--color-text-secondary)',
                   fontSize: '1rem',
                   transition: 'transform 0.2s cubic-bezier(0.4,0,0.2,1)',
-                  transform: expandedSections.sound ? 'rotate(90deg)' : 'rotate(0deg)'
+                  transform: expandedSections.sound ? 'rotate(90deg)' : 'rotate(0deg)',
                 }}
               />
             </div>
@@ -648,15 +555,40 @@ export function MultisamplePresetSettings() {
                 }}
               >
                 {/* Row 1: Tuning root + Transpose */}
-                <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: isMobile ? '0.5rem' : '2rem', alignItems: 'flex-start' }}>
-                  <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
-                    <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', fontSize: '0.875rem', color: 'var(--color-text-primary)' }}>tuning root</label>
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: isMobile ? 'column' : 'row',
+                    gap: isMobile ? '0.5rem' : '2rem',
+                    alignItems: 'flex-start',
+                  }}
+                >
+                  <div
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                    }}
+                  >
+                    <label
+                      style={{
+                        display: 'block',
+                        marginBottom: '0.5rem',
+                        fontWeight: '500',
+                        fontSize: '0.875rem',
+                        color: 'var(--color-text-primary)',
+                      }}
+                    >
+                      tuning root
+                    </label>
                     <div style={{ maxWidth: '150px' }}>
                       <Select
                         id="tuning-root"
                         labelText=""
                         value={settings.tuningRoot.toString()}
-                        onChange={(e) => updateSetting('tuningRoot', parseInt(e.target.value))}
+                        onChange={(e) => setSetting('tuningRoot', parseInt(e.target.value))}
                         size="sm"
                       >
                         {noteNames.map((note, index) => (
@@ -665,86 +597,243 @@ export function MultisamplePresetSettings() {
                       </Select>
                     </div>
                   </div>
-                  <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', paddingLeft: isMobile ? 0 : '0.5rem' }}>
-                    <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', fontSize: '0.875rem', color: 'var(--color-text-primary)' }}>transpose: {settings.transpose}</label>
+                  <div
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      paddingLeft: isMobile ? 0 : '0.5rem',
+                    }}
+                  >
+                    <label
+                      style={{
+                        display: 'block',
+                        marginBottom: '0.5rem',
+                        fontWeight: '500',
+                        fontSize: '0.875rem',
+                        color: 'var(--color-text-primary)',
+                      }}
+                    >
+                      transpose: {settings.transpose}
+                    </label>
                     <Slider
                       id="multisample-transpose"
                       min={-36}
                       max={36}
                       step={1}
                       value={settings.transpose}
-                      onChange={({ value }) => updateSetting('transpose', value)}
+                      onChange={({ value }) => setSetting('transpose', value)}
+                      onRelease={transposeGesture.end}
+                      onKeyUp={transposeGesture.end}
+                      onBlur={transposeGesture.end}
+                      {...transposeGesture.sliderProps}
                       hideTextInput
                     />
                   </div>
                 </div>
 
                 {/* Row 2: Width + Highpass */}
-                <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: isMobile ? '0.5rem' : '2rem', alignItems: 'flex-start' }}>
-                  <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
-                    <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', fontSize: '0.875rem', color: 'var(--color-text-primary)' }}>width: {settings.width}%</label>
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: isMobile ? 'column' : 'row',
+                    gap: isMobile ? '0.5rem' : '2rem',
+                    alignItems: 'flex-start',
+                  }}
+                >
+                  <div
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                    }}
+                  >
+                    <label
+                      style={{
+                        display: 'block',
+                        marginBottom: '0.5rem',
+                        fontWeight: '500',
+                        fontSize: '0.875rem',
+                        color: 'var(--color-text-primary)',
+                      }}
+                    >
+                      width: {settings.width}%
+                    </label>
                     <Slider
                       id="multisample-width"
                       min={0}
                       max={100}
                       step={1}
                       value={settings.width}
-                      onChange={({ value }) => updateSetting('width', value)}
+                      onChange={({ value }) => setSetting('width', value)}
+                      onRelease={widthGesture.end}
+                      onKeyUp={widthGesture.end}
+                      onBlur={widthGesture.end}
+                      {...widthGesture.sliderProps}
                       hideTextInput
                     />
                   </div>
-                  <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', paddingLeft: isMobile ? 0 : '0.5rem' }}>
-                    <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', fontSize: '0.875rem', color: 'var(--color-text-primary)' }}>highpass: {settings.highpass}%</label>
+                  <div
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      paddingLeft: isMobile ? 0 : '0.5rem',
+                    }}
+                  >
+                    <label
+                      style={{
+                        display: 'block',
+                        marginBottom: '0.5rem',
+                        fontWeight: '500',
+                        fontSize: '0.875rem',
+                        color: 'var(--color-text-primary)',
+                      }}
+                    >
+                      highpass: {settings.highpass}%
+                    </label>
                     <Slider
                       id="multisample-highpass"
                       min={0}
                       max={100}
                       step={1}
                       value={settings.highpass}
-                      onChange={({ value }) => updateSetting('highpass', value)}
+                      onChange={({ value }) => setSetting('highpass', value)}
+                      onRelease={highpassGesture.end}
+                      onKeyUp={highpassGesture.end}
+                      onBlur={highpassGesture.end}
+                      {...highpassGesture.sliderProps}
                       hideTextInput
                     />
                   </div>
                 </div>
 
                 {/* Row 3: Velocity Sensitivity + Volume */}
-                <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: isMobile ? '0.5rem' : '2rem', alignItems: 'flex-start' }}>
-                  <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
-                    <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', fontSize: '0.875rem', color: 'var(--color-text-primary)' }}>velocity sensitivity: {settings.velocitySensitivity}%</label>
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: isMobile ? 'column' : 'row',
+                    gap: isMobile ? '0.5rem' : '2rem',
+                    alignItems: 'flex-start',
+                  }}
+                >
+                  <div
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                    }}
+                  >
+                    <label
+                      style={{
+                        display: 'block',
+                        marginBottom: '0.5rem',
+                        fontWeight: '500',
+                        fontSize: '0.875rem',
+                        color: 'var(--color-text-primary)',
+                      }}
+                    >
+                      velocity sensitivity: {settings.velocitySensitivity}%
+                    </label>
                     <Slider
                       id="multisample-velocity-sensitivity"
                       min={0}
                       max={100}
                       step={1}
                       value={settings.velocitySensitivity}
-                      onChange={({ value }) => updateSetting('velocitySensitivity', value)}
+                      onChange={({ value }) => setSetting('velocitySensitivity', value)}
+                      onRelease={velocityGesture.end}
+                      onKeyUp={velocityGesture.end}
+                      onBlur={velocityGesture.end}
+                      {...velocityGesture.sliderProps}
                       hideTextInput
                     />
                   </div>
-                  <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', paddingLeft: isMobile ? 0 : '0.5rem' }}>
-                    <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', fontSize: '0.875rem', color: 'var(--color-text-primary)' }}>volume: {settings.volume}%</label>
+                  <div
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      paddingLeft: isMobile ? 0 : '0.5rem',
+                    }}
+                  >
+                    <label
+                      style={{
+                        display: 'block',
+                        marginBottom: '0.5rem',
+                        fontWeight: '500',
+                        fontSize: '0.875rem',
+                        color: 'var(--color-text-primary)',
+                      }}
+                    >
+                      volume: {settings.volume}%
+                    </label>
                     <Slider
                       id="multisample-volume"
                       min={0}
                       max={100}
                       step={1}
                       value={settings.volume}
-                      onChange={({ value }) => updateSetting('volume', value)}
+                      onChange={({ value }) => setSetting('volume', value)}
+                      onRelease={volumeGesture.end}
+                      onKeyUp={volumeGesture.end}
+                      onBlur={volumeGesture.end}
+                      {...volumeGesture.sliderProps}
                       hideTextInput
                     />
                   </div>
                 </div>
 
                 {/* Row 4: Portamento Type + Amount */}
-                <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: isMobile ? '0.5rem' : '2rem', alignItems: 'flex-start' }}>
-                  <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
-                    <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', fontSize: '0.875rem', color: 'var(--color-text-primary)' }}>portamento type</label>
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: isMobile ? 'column' : 'row',
+                    gap: isMobile ? '0.5rem' : '2rem',
+                    alignItems: 'flex-start',
+                  }}
+                >
+                  <div
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                    }}
+                  >
+                    <label
+                      style={{
+                        display: 'block',
+                        marginBottom: '0.5rem',
+                        fontWeight: '500',
+                        fontSize: '0.875rem',
+                        color: 'var(--color-text-primary)',
+                      }}
+                    >
+                      portamento type
+                    </label>
                     <div style={{ maxWidth: '150px' }}>
                       <Select
                         id="portamento-type"
                         labelText=""
                         value={settings.portamentoType}
-                        onChange={(e) => updateSetting('portamentoType', e.target.value as any)}
+                        onChange={(e) =>
+                          setSetting(
+                            'portamentoType',
+                            e.target.value as AppState['multisampleSettings']['portamentoType'],
+                          )
+                        }
                         size="sm"
                       >
                         <SelectItem value="linear" text="linear" />
@@ -752,15 +841,38 @@ export function MultisamplePresetSettings() {
                       </Select>
                     </div>
                   </div>
-                  <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', paddingLeft: isMobile ? 0 : '0.5rem' }}>
-                    <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', fontSize: '0.875rem', color: 'var(--color-text-primary)' }}>portamento amount: {settings.portamentoAmount}%</label>
+                  <div
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      paddingLeft: isMobile ? 0 : '0.5rem',
+                    }}
+                  >
+                    <label
+                      style={{
+                        display: 'block',
+                        marginBottom: '0.5rem',
+                        fontWeight: '500',
+                        fontSize: '0.875rem',
+                        color: 'var(--color-text-primary)',
+                      }}
+                    >
+                      portamento amount: {settings.portamentoAmount}%
+                    </label>
                     <Slider
                       id="multisample-portamento-amount"
                       min={0}
                       max={100}
                       step={1}
                       value={settings.portamentoAmount}
-                      onChange={({ value }) => updateSetting('portamentoAmount', value)}
+                      onChange={({ value }) => setSetting('portamentoAmount', value)}
+                      onRelease={portamentoGesture.end}
+                      onKeyUp={portamentoGesture.end}
+                      onBlur={portamentoGesture.end}
+                      {...portamentoGesture.sliderProps}
                       hideTextInput
                     />
                   </div>
@@ -770,15 +882,28 @@ export function MultisamplePresetSettings() {
           </section>
 
           {/* Envelopes and Filters */}
-          <section style={{
-            border: '1px solid var(--color-border-light)',
-            borderRadius: '6px',
-            marginBottom: '0.75rem',
-            overflow: 'hidden',
-            background: 'var(--color-bg-primary)'
-          }}>
+          <section
+            className="studio-settings-section"
+            style={{
+              border: '1px solid var(--color-border-light)',
+              borderRadius: '6px',
+              marginBottom: '0.75rem',
+              overflow: 'hidden',
+              background: 'var(--color-bg-primary)',
+            }}
+          >
             {/* Header */}
             <div
+              className="studio-settings-section-header"
+              role="button"
+              tabIndex={0}
+              aria-label="Envelopes and filters"
+              aria-expanded={expandedSections.envelopes}
+              onKeyDown={(event) => {
+                if (event.key !== ' ' && event.key !== 'Enter') return;
+                event.preventDefault();
+                if (!event.repeat) toggleSection('envelopes');
+              }}
               onClick={() => toggleSection('envelopes')}
               style={{
                 display: 'flex',
@@ -788,95 +913,95 @@ export function MultisamplePresetSettings() {
                 background: 'var(--color-bg-secondary)',
                 cursor: 'pointer',
                 userSelect: 'none',
-                borderBottom: expandedSections.envelopes ? '1px solid var(--color-border-light)' : 'none',
+                borderBottom: expandedSections.envelopes
+                  ? '1px solid var(--color-border-light)'
+                  : 'none',
                 transition: 'background 0.2s',
                 borderRadius: '6px 6px 0 0',
                 overflow: 'hidden',
               }}
             >
-              <h4 style={{
-                margin: 0,
-                color: 'var(--color-text-primary)',
-                fontWeight: '500',
-                fontSize: '1rem',
-                letterSpacing: '0.01em',
-              }}>envelopes and filters</h4>
+              <h4
+                style={{
+                  margin: 0,
+                  color: 'var(--color-text-primary)',
+                  fontWeight: '500',
+                  fontSize: '1rem',
+                  letterSpacing: '0.01em',
+                }}
+              >
+                envelopes and filters
+              </h4>
               <i
                 className="fas fa-chevron-right"
                 style={{
                   color: 'var(--color-text-secondary)',
                   fontSize: '1rem',
                   transition: 'transform 0.2s cubic-bezier(0.4,0,0.2,1)',
-                  transform: expandedSections.envelopes ? 'rotate(90deg)' : 'rotate(0deg)'
+                  transform: expandedSections.envelopes ? 'rotate(90deg)' : 'rotate(0deg)',
                 }}
               />
             </div>
             {/* Content */}
             {expandedSections.envelopes && (
-              <div style={{ 
-                display: 'flex',
-                flexDirection: isMobile ? 'column' : 'row',
-                gap: isMobile ? '1.5rem' : '3rem',
-                padding: '1rem',
-                border: '1px solid var(--color-border-light)'
-              }}>
+              <div
+                className="studio-settings-section-body"
+                style={{
+                  display: 'flex',
+                  flexDirection: isMobile ? 'column' : 'row',
+                  gap: isMobile ? '1.5rem' : '3rem',
+                  padding: '1rem',
+                  border: '1px solid var(--color-border-light)',
+                }}
+              >
                 {/* Envelopes */}
-                <div style={{ 
-                  flex: isMobile ? '1' : '1 1 50%',
-                  minWidth: 0
-                }}>
+                <div
+                  style={{
+                    flex: isMobile ? '1' : '1 1 50%',
+                    minWidth: 0,
+                  }}
+                >
                   <ADSREnvelope
                     ampEnvelope={settings.ampEnvelope}
                     filterEnvelope={settings.filterEnvelope}
                     onAmpEnvelopeChange={updateAmpEnvelope}
                     onFilterEnvelopeChange={updateFilterEnvelope}
+                    onEnvelopesChange={updateEnvelopes}
                   />
                 </div>
-                
-                {/* Filters (Coming Soon) */}
-                <div style={{
-                  flex: isMobile ? '1' : '1 1 50%',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                  minHeight: isMobile ? '200px' : '300px',
-                  border: '1px solid var(--color-border-light)',
-                  borderRadius: '6px',
-                  backgroundColor: 'var(--color-bg-panel)',
-                  color: 'var(--color-text-secondary)'
-                }}>
-                  <div style={{
-                    fontSize: '1.1rem',
-                    fontWeight: '500',
-                    marginBottom: '0.5rem',
-                    textAlign: 'center'
-                  }}>
-                    filters
-                  </div>
-                  <div style={{
-                    fontSize: '0.9rem',
-                    opacity: 0.7,
-                    textAlign: 'center'
-                  }}>
-                    coming soon
-                  </div>
-                </div>
+
+                {/* Filter type/cutoff are not editable here; the filter envelope beside this note is exported. */}
+                <p
+                  data-filter-note="true"
+                  style={{
+                    flex: isMobile ? '1' : '1 1 50%',
+                    minWidth: 0,
+                    margin: 0,
+                    fontSize: '0.875rem',
+                    lineHeight: 1.5,
+                    color: 'var(--color-text-secondary)',
+                  }}
+                >
+                  The amp and filter envelopes are saved in the exported preset. Filter type and
+                  cutoff cannot be edited here yet.
+                </p>
               </div>
             )}
           </section>
         </div>
 
         {/* Action Buttons at Bottom */}
-        <div style={{
-          display: 'flex',
-          gap: '1rem',
-          justifyContent: isMobile ? 'center' : 'flex-end',
-          flexDirection: isMobile ? 'column' : 'row',
-          marginTop: '1.5rem',
-          paddingTop: '1.5rem',
-          borderTop: '1px solid var(--color-border-light)',
-        }}>
+        <div
+          style={{
+            display: 'flex',
+            gap: '1rem',
+            justifyContent: isMobile ? 'center' : 'flex-end',
+            flexDirection: isMobile ? 'column' : 'row',
+            marginTop: '1.5rem',
+            paddingTop: '1.5rem',
+            borderTop: '1px solid var(--color-border-light)',
+          }}
+        >
           <button
             onClick={handleReset}
             disabled={!hasPresetChanges}
@@ -887,7 +1012,9 @@ export function MultisamplePresetSettings() {
               border: '1px solid var(--color-interactive-focus-ring)',
               borderRadius: '6px',
               backgroundColor: 'var(--color-bg-primary)',
-              color: hasPresetChanges ? 'var(--color-interactive-secondary)' : 'var(--color-border-medium)',
+              color: hasPresetChanges
+                ? 'var(--color-interactive-secondary)'
+                : 'var(--color-border-medium)',
               fontSize: '0.9rem',
               fontWeight: '500',
               cursor: hasPresetChanges ? 'pointer' : 'not-allowed',
@@ -927,7 +1054,7 @@ export function MultisamplePresetSettings() {
               border: 'none',
               borderRadius: '6px',
               backgroundColor: 'var(--color-interactive-focus)',
-              color: 'var(--color-white)',
+              color: 'var(--studio-accent-text)',
               fontSize: '0.9rem',
               fontWeight: '500',
               cursor: 'pointer',
@@ -949,11 +1076,13 @@ export function MultisamplePresetSettings() {
             <i className="fas fa-upload" style={{ fontSize: '1rem' }}></i>
             import patch.json
           </button>
+            <PresetCheckerAction />
         </div>
 
         <input
           ref={fileInputRef}
           type="file"
+          aria-label="choose multisample patch settings"
           accept=".json"
           onChange={handleFileImport}
           style={{ display: 'none' }}
@@ -962,6 +1091,22 @@ export function MultisamplePresetSettings() {
 
       {/* Slider Styling */}
       <style>{`
+        /* Loop toggles: Carbon's own track tokens are not themed here, so off/on read from studio tokens. */
+        [id^="multisample-loop-"] .cds--toggle__switch {
+          background-color: var(--color-text-secondary) !important;
+        }
+        [id^="multisample-loop-"] .cds--toggle__switch--checked {
+          background-color: var(--color-text-primary) !important;
+        }
+        [id^="multisample-loop-"] .cds--toggle__switch::before {
+          background-color: var(--color-bg-primary) !important;
+        }
+        [id^="multisample-loop-"] .cds--toggle__check {
+          fill: var(--color-text-primary) !important;
+        }
+        [id^="multisample-loop-"] .cds--toggle__text {
+          color: var(--color-text-primary) !important;
+        }
         #multisample-transpose .cds--slider__track,
         #multisample-velocity-sensitivity .cds--slider__track,
         #multisample-volume .cds--slider__track,
@@ -999,4 +1144,4 @@ export function MultisamplePresetSettings() {
       `}</style>
     </div>
   );
-} 
+}

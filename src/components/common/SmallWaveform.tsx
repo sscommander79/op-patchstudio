@@ -1,46 +1,55 @@
 import { useRef, useEffect, useState, useCallback } from 'react';
-import { isMobile, isTablet } from 'react-device-detect';
-import { triggerRotateOverlay } from '../../App';
+import { useStudioCanvasColors } from '../../hooks/useStudioCanvasTheme';
+import { getPeakSummary, queryPeaks, type PeakSummary } from '../../utils/waveformPeaks';
+
+const darkWaveformColors = {
+  outside: '#171717',
+  inside: '#252525',
+  waveform: '#ececec',
+  secondary: '#b8b8b8',
+  accent: '#ff6b26',
+};
 
 interface SmallWaveformProps {
+  darkSurface?: boolean;
   audioBuffer: AudioBuffer | null;
   inPoint?: number;
   outPoint?: number;
   loopStart?: number;
   loopEnd?: number;
-  onMarkersChange?: (markers: { inPoint: number; outPoint: number; loopStart?: number; loopEnd?: number }) => void;
+  onMarkersChange?: (markers: {
+    inPoint: number;
+    outPoint: number;
+    loopStart?: number;
+    loopEnd?: number;
+  }) => void;
   height?: number;
   onZoomEdit?: () => void;
 }
 
 export function SmallWaveform({
   audioBuffer,
+  darkSurface = false,
   inPoint = 0,
   outPoint,
   loopStart,
   loopEnd,
   onMarkersChange,
   height = 44,
-  onZoomEdit
+  onZoomEdit,
 }: SmallWaveformProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const themeColors = useStudioCanvasColors();
+  const canvasColors = darkSurface ? darkWaveformColors : themeColors;
   const [dragState, setDragState] = useState<{
     type: 'inPoint' | 'outPoint' | 'loopStart' | 'loopEnd' | null;
     startX: number;
   }>({ type: null, startX: 0 });
 
-  const finalOutPoint = outPoint ?? (audioBuffer ? audioBuffer.length - 1 : 0);
-  
+  const finalOutPoint = outPoint ?? (audioBuffer ? audioBuffer.length : 0);
+
   // Check if this is a multisample (has loop points)
   const hasLoopPoints = loopStart !== undefined && loopEnd !== undefined;
-
-  // Check if device is mobile/tablet in portrait mode
-  const isMobilePortrait = () => {
-    const mobileOrTablet = isMobile || isTablet;
-    const isPortraitMode = window.innerHeight > window.innerWidth;
-    const isSmallScreen = window.innerWidth < 768; // Additional check for small screens
-    return (mobileOrTablet || isSmallScreen) && isPortraitMode;
-  };
 
   // Theme colors
   const c = {
@@ -48,35 +57,78 @@ export function SmallWaveform({
     bgAlt: 'var(--color-bg-secondary)',
     border: 'var(--color-border-light)',
     text: 'var(--color-text-primary)',
-    textSecondary: 'var(--color-text-secondary)',
+    textSecondary: darkSurface ? '#d4d4d4' : 'var(--color-text-secondary)',
     action: 'var(--color-interactive-focus)',
   };
 
-  const drawWaveformPath = (ctx: CanvasRenderingContext2D, width: number, height: number, data: Float32Array) => {
-    const step = Math.ceil(data.length / width);
+  const drawWaveformPath = (
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    channel: PeakSummary['channels'][number],
+    data: Float32Array,
+    color: string,
+    offset: number,
+    channelCount: number,
+  ) => {
+    const step = Math.ceil(channel.length / width);
     const amp = height / 2;
 
-    ctx.fillStyle = '#333333'; // Waveform color
+    ctx.fillStyle = color;
     ctx.beginPath();
 
     for (let i = 0; i < width; i++) {
-      let min = 1.0;
-      let max = -1.0;
-
-      for (let j = 0; j < step; j++) {
-        const datum = data[(i * step) + j];
-        if (datum < min) {
-          min = datum;
-        }
-        if (datum > max) {
-          max = datum;
-        }
-      }
-      // Draw a vertical line from min to max for each pixel column
-      ctx.rect(i, (1 + min) * amp, 1, Math.max(1, (max - min) * amp));
+      // Stereo lanes cover the full clip; mono retains its existing ceil-step pixels.
+      const start = channelCount === 1 ? i * step : Math.floor((i * channel.length) / width);
+      const end =
+        channelCount === 1
+          ? (i + 1) * step
+          : Math.max(start + 1, Math.floor(((i + 1) * channel.length) / width));
+      const { min, max } = queryPeaks(channel, start, end, data);
+      // Keep the original mono geometry; stereo channels have independent vertical lanes.
+      ctx.rect(i, offset + (1 + min) * amp, 1, Math.max(1, (max - min) * amp));
     }
     ctx.fill();
   };
+
+  const drawMarkers = useCallback(
+    (ctx: CanvasRenderingContext2D, width: number, height: number, samples: number) => {
+      if (!samples) return;
+      const sampleToPixel = (sample: number) => (samples > 1 ? (sample / samples) * width : 0);
+      const halfStroke = 1;
+      const inX = Math.max(halfStroke, Math.min(width - halfStroke, sampleToPixel(inPoint)));
+      const outX = Math.max(halfStroke, Math.min(width - halfStroke, sampleToPixel(finalOutPoint)));
+      ctx.strokeStyle = canvasColors.waveform;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(inX, 0);
+      ctx.lineTo(inX, height);
+      ctx.moveTo(outX, 0);
+      ctx.lineTo(outX, height);
+      ctx.stroke();
+
+      if (hasLoopPoints && loopStart !== undefined && loopEnd !== undefined) {
+        const loopStartX = Math.max(
+          halfStroke,
+          Math.min(width - halfStroke, sampleToPixel(loopStart)),
+        );
+        const loopEndX = Math.max(halfStroke, Math.min(width - halfStroke, sampleToPixel(loopEnd)));
+        ctx.strokeStyle = canvasColors.secondary;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(loopStartX, 0);
+        ctx.lineTo(loopStartX, height);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(loopEndX, 0);
+        ctx.lineTo(loopEndX, height);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    },
+    [canvasColors, finalOutPoint, hasLoopPoints, inPoint, loopEnd, loopStart],
+  );
 
   // Main drawing function
   const drawWaveform = useCallback(() => {
@@ -93,69 +145,35 @@ export function SmallWaveform({
     ctx.clearRect(0, 0, width, height);
 
     // Draw background regions
-    const sampleToPixel = (sample: number) => (audioBuffer.length > 1 ? (sample / audioBuffer.length) * width : 0);
+    const sampleToPixel = (sample: number) =>
+      audioBuffer.length > 1 ? (sample / audioBuffer.length) * width : 0;
     const inX = sampleToPixel(inPoint);
     const outX = sampleToPixel(finalOutPoint);
 
     // Out-of-bounds area (light grey)
-    ctx.fillStyle = '#f0f0f0';
+    ctx.fillStyle = canvasColors.outside;
     ctx.fillRect(0, 0, width, height);
 
     // In-bounds area (white)
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = canvasColors.inside;
     ctx.fillRect(inX, 0, outX - inX, height);
 
-    const data = audioBuffer.getChannelData(0);
-    drawWaveformPath(ctx, width, height, data);
+    const summary = getPeakSummary(audioBuffer);
+    const laneHeight = height / summary.channels.length;
+    summary.channels.forEach((channel, index) => {
+      drawWaveformPath(
+        ctx,
+        width,
+        laneHeight,
+        channel,
+        audioBuffer.getChannelData(index),
+        canvasColors.waveform,
+        index * laneHeight,
+        summary.channels.length,
+      );
+    });
     drawMarkers(ctx, width, height, audioBuffer.length);
-  }, [audioBuffer, height, inPoint, finalOutPoint, loopStart, loopEnd, hasLoopPoints]);
-
-  const drawMarkers = (ctx: CanvasRenderingContext2D, width: number, height: number, samples: number) => {
-    if (!samples) return;
-
-    const sampleToPixel = (sample: number) => (samples > 1 ? (sample / samples) * width : 0);
-    const strokeWidth = 2;
-    const halfStroke = strokeWidth / 2;
-    
-    // Ensure markers stay within canvas bounds
-    const inX = Math.max(halfStroke, Math.min(width - halfStroke, sampleToPixel(inPoint)));
-    const outX = Math.max(halfStroke, Math.min(width - halfStroke, sampleToPixel(finalOutPoint)));
-
-    // Draw sample markers (dark grey) - solid lines
-    ctx.strokeStyle = '#333333';
-    ctx.lineWidth = strokeWidth;
-    ctx.beginPath();
-    ctx.moveTo(inX, 0);
-    ctx.lineTo(inX, height);
-    ctx.moveTo(outX, 0);
-    ctx.lineTo(outX, height);
-    ctx.stroke();
-
-    // Draw loop markers if this is a multisample
-    if (hasLoopPoints && loopStart !== undefined && loopEnd !== undefined) {
-      const loopStartX = Math.max(halfStroke, Math.min(width - halfStroke, sampleToPixel(loopStart)));
-      const loopEndX = Math.max(halfStroke, Math.min(width - halfStroke, sampleToPixel(loopEnd)));
-
-      // Loop markers (medium grey) - dashed lines
-      ctx.strokeStyle = '#555555';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([3, 3]);
-
-      // Loop start
-      ctx.beginPath();
-      ctx.moveTo(loopStartX, 0);
-      ctx.lineTo(loopStartX, height);
-      ctx.stroke();
-
-      // Loop end
-      ctx.beginPath();
-      ctx.moveTo(loopEndX, 0);
-      ctx.lineTo(loopEndX, height);
-      ctx.stroke();
-
-      ctx.setLineDash([]);
-    }
-  };
+  }, [audioBuffer, canvasColors, drawMarkers, finalOutPoint, inPoint]);
 
   // Handle mouse interactions for dragging markers
   const handleMouseDown = (e: React.MouseEvent) => {
@@ -168,11 +186,15 @@ export function SmallWaveform({
     const x = e.clientX - rect.left;
     const samples = audioBuffer.length;
     const canvasWidth = canvas.width / window.devicePixelRatio;
-    
+
     const sampleToPixel = (sample: number) => (samples > 1 ? (sample / samples) * canvasWidth : 0);
 
     // Determine which marker is closest
-    const markers: Array<{ type: 'inPoint' | 'outPoint' | 'loopStart' | 'loopEnd', pos: number, tolerance: number }> = [
+    const markers: Array<{
+      type: 'inPoint' | 'outPoint' | 'loopStart' | 'loopEnd';
+      pos: number;
+      tolerance: number;
+    }> = [
       { type: 'inPoint' as const, pos: inPoint, tolerance: 10 },
       { type: 'outPoint' as const, pos: finalOutPoint, tolerance: 10 },
     ];
@@ -180,7 +202,7 @@ export function SmallWaveform({
     if (hasLoopPoints && loopStart !== undefined && loopEnd !== undefined) {
       markers.push(
         { type: 'loopStart' as const, pos: loopStart, tolerance: 10 },
-        { type: 'loopEnd' as const, pos: loopEnd, tolerance: 10 }
+        { type: 'loopEnd' as const, pos: loopEnd, tolerance: 10 },
       );
     }
 
@@ -211,14 +233,17 @@ export function SmallWaveform({
     const rect = canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const samples = audioBuffer.length;
-    const newSample = Math.max(0, Math.min(samples - 1, Math.floor((x / canvasWidth) * (samples - 1))));
+    const newSample = Math.max(
+      0,
+      Math.min(samples - 1, Math.floor((x / canvasWidth) * (samples - 1))),
+    );
 
     // Update marker position
-    const newMarkers = { 
-      inPoint, 
-      outPoint: finalOutPoint, 
-      loopStart, 
-      loopEnd 
+    const newMarkers = {
+      inPoint,
+      outPoint: finalOutPoint,
+      loopStart,
+      loopEnd,
     };
 
     switch (dragState.type) {
@@ -260,7 +285,7 @@ export function SmallWaveform({
     const resizeCanvas = () => {
       const container = canvas.parentElement;
       if (!container) return;
-      
+
       const rect = container.getBoundingClientRect();
       if (rect.width > 0) {
         canvas.width = rect.width * window.devicePixelRatio;
@@ -273,23 +298,23 @@ export function SmallWaveform({
           ctx.setTransform(1, 0, 0, 1, 0, 0);
           ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
         }
-        
+
         drawWaveform();
       }
     };
 
     const resizeObserver = new ResizeObserver(resizeCanvas);
-    
+
     const container = canvas.parentElement;
     if (container) {
       resizeObserver.observe(container);
     }
-    
+
     window.addEventListener('resize', resizeCanvas);
-    
+
     // Initial resize
     resizeCanvas();
-    
+
     return () => {
       window.removeEventListener('resize', resizeCanvas);
       resizeObserver.disconnect();
@@ -298,22 +323,7 @@ export function SmallWaveform({
 
   const handleZoomClick = () => {
     if (!onZoomEdit) return;
-
-    try {
-      // Check if we're on mobile in portrait mode
-      if (isMobilePortrait()) {
-        // Show rotate overlay instead of zoom modal
-        triggerRotateOverlay(onZoomEdit);
-        return;
-      }
-      
-      // Otherwise, proceed with normal zoom functionality
-      onZoomEdit();
-    } catch (error) {
-      console.error('Error in handleZoomClick:', error);
-      // Fallback to direct zoom modal if overlay fails
-      onZoomEdit();
-    }
+    onZoomEdit();
   };
 
   const handleCanvasClick = (e: React.MouseEvent) => {
@@ -321,7 +331,7 @@ export function SmallWaveform({
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
-    
+
     // Check if click is in top-right corner (zoom icon area)
     if (x > rect.width - 30 && y < 30) {
       return;
@@ -344,7 +354,7 @@ export function SmallWaveform({
     const touch = e.changedTouches[0];
     const x = touch.clientX - rect.left;
     const y = touch.clientY - rect.top;
-    
+
     // Check if touch is in top-right corner (zoom icon area)
     if (x > rect.width - 30 && y < 30) {
       return;
@@ -356,17 +366,19 @@ export function SmallWaveform({
 
   if (!audioBuffer) {
     return (
-      <div style={{ 
-        height, 
-        display: 'flex', 
-        alignItems: 'center', 
-        justifyContent: 'center',
-        backgroundColor: c.bgAlt,
-        borderRadius: '3px',
-        border: `1px solid ${c.border}`,
-        color: c.textSecondary,
-        fontSize: '0.7rem'
-      }}>
+      <div
+        style={{
+          height,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: c.bgAlt,
+          borderRadius: '3px',
+          border: `1px solid ${c.border}`,
+          color: c.textSecondary,
+          fontSize: '0.7rem',
+        }}
+      >
         no sample
       </div>
     );
@@ -403,23 +415,24 @@ export function SmallWaveform({
             color: c.textSecondary,
             fontSize: '14px',
             zIndex: 10,
-            padding: 0
+            padding: 0,
           }}
-          title="zoom and edit"
+          title="Zoom and edit waveform"
+          aria-label="Zoom and edit waveform"
         >
-          <i className="fas fa-search-plus"></i>
+          <i className="fas fa-search-plus" aria-hidden="true"></i>
         </button>
       )}
       <canvas
         ref={canvasRef}
-        style={{ 
-          width: '100%', 
+        style={{
+          width: '100%',
           height: height,
           cursor: dragState.type ? 'grabbing' : onZoomEdit && audioBuffer ? 'pointer' : 'grab',
           border: `1px solid ${c.border}`,
           borderRadius: '3px',
-          backgroundColor: '#ffffff',
-          display: 'block'
+          backgroundColor: c.bg,
+          display: 'block',
         }}
         onMouseDown={!onZoomEdit ? handleMouseDown : undefined}
         onMouseMove={!onZoomEdit ? handleMouseMove : undefined}
@@ -431,4 +444,4 @@ export function SmallWaveform({
       />
     </div>
   );
-} 
+}

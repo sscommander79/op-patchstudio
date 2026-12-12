@@ -11,11 +11,51 @@ vi.mock('../../utils/audioContext', () => ({
 }));
 
 describe('useAudioPlayer', () => {
-  let mockAudioContext: any;
-  let mockSource: any;
-  let mockGainNode: any;
-  let mockPanNode: any;
-  let mockGainParam: any;
+  type MockFunction = ReturnType<typeof vi.fn>;
+  let mockAudioContext: {
+    createBufferSource: MockFunction;
+    createGain: MockFunction;
+    createStereoPanner: MockFunction;
+    destination: object;
+    createBuffer: MockFunction;
+    currentTime: number;
+  };
+  let mockSource: {
+    buffer: AudioBuffer | null;
+    playbackRate: { value: number };
+    onended: (() => void) | null;
+    loop: boolean;
+    loopStart: number;
+    loopEnd: number;
+    connect: MockFunction;
+    disconnect: MockFunction;
+    start: MockFunction;
+    stop: MockFunction;
+  };
+  let mockGainNode: {
+    gain: typeof mockGainParam;
+    connect: MockFunction;
+    disconnect: MockFunction;
+    context: { currentTime: number };
+  };
+  let mockPanNode: { pan: { value: number }; connect: MockFunction; disconnect: MockFunction };
+  let mockGainParam: {
+    value: number;
+    setValueAtTime: MockFunction;
+    linearRampToValueAtTime: MockFunction;
+    exponentialRampToValueAtTime: MockFunction;
+    setTargetAtTime: MockFunction;
+    setValueCurveAtTime: MockFunction;
+    cancelScheduledValues: MockFunction;
+    automationRate: 'a-rate';
+    defaultValue: number;
+    maxValue: number;
+    minValue: number;
+    addEventListener: MockFunction;
+    removeEventListener: MockFunction;
+    dispatchEvent: MockFunction;
+    cancelAndHoldAtTime: MockFunction;
+  };
 
   beforeEach(async () => {
     // Mock timers
@@ -46,7 +86,11 @@ describe('useAudioPlayer', () => {
       buffer: null,
       playbackRate: { value: 1 },
       onended: null,
+      loop: false,
+      loopStart: 0,
+      loopEnd: 0,
       connect: vi.fn(),
+      disconnect: vi.fn(),
       start: vi.fn(),
       stop: vi.fn(),
     };
@@ -77,7 +121,9 @@ describe('useAudioPlayer', () => {
 
     // Mock the audioContextManager to return our mock context
     const { audioContextManager } = await import('../../utils/audioContext');
-    (audioContextManager.getAudioContext as any).mockResolvedValue(mockAudioContext);
+    vi.mocked(audioContextManager.getAudioContext).mockResolvedValue(
+      mockAudioContext as unknown as AudioContext,
+    );
   });
 
   afterEach(() => {
@@ -87,7 +133,7 @@ describe('useAudioPlayer', () => {
 
   it('should initialize with correct default state', () => {
     const { result } = renderHook(() => useAudioPlayer());
-    
+
     expect(result.current.getState()).toEqual({
       isPlaying: false,
       currentTime: 0,
@@ -97,7 +143,7 @@ describe('useAudioPlayer', () => {
 
   it('should play audio buffer successfully', async () => {
     const { result } = renderHook(() => useAudioPlayer());
-    
+
     const mockBuffer = {
       duration: 2.0,
       length: 88200, // 2 seconds at 44.1kHz
@@ -124,7 +170,7 @@ describe('useAudioPlayer', () => {
 
   it('should play selection with correct timing', async () => {
     const { result } = renderHook(() => useAudioPlayer());
-    
+
     const mockBuffer = {
       duration: 2.0,
       length: 88200,
@@ -148,7 +194,7 @@ describe('useAudioPlayer', () => {
 
   it('should stop current playback', async () => {
     const { result } = renderHook(() => useAudioPlayer());
-    
+
     const mockBuffer = {
       duration: 2.0,
       length: 88200,
@@ -174,9 +220,56 @@ describe('useAudioPlayer', () => {
     expect(mockPanNode.disconnect).toHaveBeenCalled();
   });
 
+  it('keeps replacement playback owned when the old source ends late', async () => {
+    const sourceA = {
+      ...mockSource,
+      playbackRate: { value: 1 },
+      connect: vi.fn(),
+      start: vi.fn(),
+      stop: vi.fn(),
+      onended: null,
+    };
+    const sourceB = {
+      ...mockSource,
+      playbackRate: { value: 1 },
+      connect: vi.fn(),
+      start: vi.fn(),
+      stop: vi.fn(),
+      onended: null,
+    };
+    const gainA = { ...mockGainNode, connect: vi.fn(), disconnect: vi.fn() },
+      gainB = { ...mockGainNode, connect: vi.fn(), disconnect: vi.fn() };
+    const panA = { ...mockPanNode, connect: vi.fn(), disconnect: vi.fn() },
+      panB = { ...mockPanNode, connect: vi.fn(), disconnect: vi.fn() };
+    mockAudioContext.createBufferSource.mockReturnValueOnce(sourceA).mockReturnValueOnce(sourceB);
+    mockAudioContext.createGain.mockReturnValueOnce(gainA).mockReturnValueOnce(gainB);
+    mockAudioContext.createStereoPanner.mockReturnValueOnce(panA).mockReturnValueOnce(panB);
+    const buffer = {
+      duration: 1,
+      length: 44_100,
+      sampleRate: 44_100,
+      numberOfChannels: 1,
+      getChannelData: vi.fn(() => new Float32Array(44_100)),
+    } as unknown as AudioBuffer;
+    const { result } = renderHook(() => useAudioPlayer());
+    await act(async () => {
+      await result.current.play(buffer);
+    });
+    const delayedEnd = sourceA.onended as unknown as () => void;
+    await act(async () => {
+      await result.current.play(buffer);
+    });
+    delayedEnd();
+    expect(result.current.getState().isPlaying).toBe(true);
+    act(() => result.current.stop());
+    expect(sourceB.stop).toHaveBeenCalledTimes(1);
+    expect(gainB.disconnect).toHaveBeenCalledTimes(1);
+    expect(panB.disconnect).toHaveBeenCalledTimes(1);
+  });
+
   it('should handle playback options correctly', async () => {
     const { result } = renderHook(() => useAudioPlayer());
-    
+
     const mockBuffer = {
       duration: 2.0,
       length: 88200,
@@ -214,7 +307,7 @@ describe('useAudioPlayer', () => {
 
     const defaultADSR = {
       attack: 16384, // 50% = 7.5 seconds (exponential curve)
-      decay: 16384,  // 50% = 7.5 seconds (exponential curve)
+      decay: 16384, // 50% = 7.5 seconds (exponential curve)
       sustain: 16384, // 50% = 0.5 amplitude
       release: 16384, // 50% = 7.5 seconds (exponential curve)
     };
@@ -224,20 +317,46 @@ describe('useAudioPlayer', () => {
       // We need to access the convertADSRValues function
       // Since it's private, we'll test it indirectly through the public API
       // For now, let's test the expected behavior based on the implementation
-      
+
       // 50% values should map to 7.5 seconds (50%^2 * 30 seconds)
       expect(Math.pow(16384 / 32767, 2) * 30).toBeCloseTo(7.5, 1);
-      
+
       // 100% values should map to 30 seconds
       expect(Math.pow(32767 / 32767, 2) * 30).toBeCloseTo(30, 1);
-      
+
       // 0% values should map to 0 seconds
       expect(Math.pow(0 / 32767, 2) * 30).toBeCloseTo(0, 1);
     });
 
+    it('starts a note when the audio clock advances while scheduling adjacent envelope segments', async () => {
+      const { result } = renderHook(() => useAudioPlayer());
+      let clock = 0;
+      let curveEnd = -1;
+      // Model native start-time clamping after an audio render quantum advances.
+      mockGainParam.setValueAtTime.mockImplementation(() => {
+        clock = 0.02;
+        return mockGainParam;
+      });
+      mockGainParam.setValueCurveAtTime.mockImplementation((_values, start, duration) => {
+        const actualStart = Math.max(start, clock);
+        if (actualStart < curveEnd)
+          throw new DOMException('Overlapping curves', 'NotSupportedError');
+        curveEnd = actualStart + duration;
+        return mockGainParam;
+      });
+      let note: string | null = null;
+      await act(async () => {
+        note = await result.current.playWithADSR(mockBuffer, 'clock-advance', {
+          adsr: { attack: 500, decay: 6000, sustain: 16000, release: 1000 },
+        });
+      });
+      expect(note).toBe('clock-advance');
+      expect(mockSource.start).toHaveBeenCalledTimes(1);
+    });
+
     it('should play with ADSR envelope', async () => {
       const { result } = renderHook(() => useAudioPlayer());
-      
+
       await act(async () => {
         const noteId = await result.current.playWithADSR(mockBuffer, 'test-note-1', {
           adsr: defaultADSR,
@@ -248,15 +367,15 @@ describe('useAudioPlayer', () => {
 
       // Verify ADSR envelope was applied
       expect(mockGainParam.setValueAtTime).toHaveBeenCalledWith(0, 0);
-      expect(mockGainParam.setValueCurveAtTime).toHaveBeenCalled();
-      
+      expect(mockGainParam.linearRampToValueAtTime).toHaveBeenCalled();
+
       // Verify the note is tracked
       expect(result.current.getActiveNotesCount()).toBe(1);
     });
 
     it('should handle polyphonic playback', async () => {
       const { result } = renderHook(() => useAudioPlayer());
-      
+
       // Play first note
       await act(async () => {
         await result.current.playWithADSR(mockBuffer, 'note-1', {
@@ -276,9 +395,80 @@ describe('useAudioPlayer', () => {
       expect(result.current.getActiveNotesCount()).toBe(2);
     });
 
+    it('does not let an old same-id ADSR source clean up its replacement', async () => {
+      const sourceA = {
+        ...mockSource,
+        playbackRate: { value: 1 },
+        connect: vi.fn(),
+        start: vi.fn(),
+        stop: vi.fn(),
+        disconnect: vi.fn(),
+        onended: null,
+      };
+      const sourceB = {
+        ...mockSource,
+        playbackRate: { value: 1 },
+        connect: vi.fn(),
+        start: vi.fn(),
+        stop: vi.fn(),
+        disconnect: vi.fn(),
+        onended: null,
+      };
+      const gainA = { ...mockGainNode, connect: vi.fn(), disconnect: vi.fn() },
+        gainB = { ...mockGainNode, connect: vi.fn(), disconnect: vi.fn() };
+      const panA = { ...mockPanNode, connect: vi.fn(), disconnect: vi.fn() },
+        panB = { ...mockPanNode, connect: vi.fn(), disconnect: vi.fn() };
+      mockAudioContext.createBufferSource.mockReturnValueOnce(sourceA).mockReturnValueOnce(sourceB);
+      mockAudioContext.createGain.mockReturnValueOnce(gainA).mockReturnValueOnce(gainB);
+      mockAudioContext.createStereoPanner.mockReturnValueOnce(panA).mockReturnValueOnce(panB);
+      const { result } = renderHook(() => useAudioPlayer());
+      await act(async () => {
+        await result.current.playWithADSR(mockBuffer, 'same-id');
+      });
+      const delayedEnd = sourceA.onended as unknown as () => void;
+      await act(async () => {
+        await result.current.playWithADSR(mockBuffer, 'same-id');
+      });
+      delayedEnd();
+      expect(result.current.getActiveNotesCount()).toBe(1);
+      act(() => result.current.stopAllNotes());
+      expect(sourceB.stop).toHaveBeenCalledTimes(1);
+      expect(sourceB.disconnect).toHaveBeenCalledTimes(1);
+      expect(gainB.disconnect).toHaveBeenCalledTimes(1);
+      expect(panB.disconnect).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps Firefox fade timers owned by each hook instance', async () => {
+      const originalAgent = navigator.userAgent;
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Firefox' });
+      mockGainParam.setValueCurveAtTime.mockImplementation(() => {
+        throw new Error('unsupported curve');
+      });
+      const first = renderHook(() => useAudioPlayer()),
+        second = renderHook(() => useAudioPlayer());
+      const options = {
+        loopEnabled: true,
+        loopOnRelease: true,
+        adsr: { attack: 0, decay: 0, sustain: 32767, release: 16384 },
+      };
+      await act(async () => {
+        await first.result.current.playWithADSR(mockBuffer, 'first', options);
+        await second.result.current.playWithADSR(mockBuffer, 'second', options);
+      });
+      act(() => {
+        first.result.current.releaseNote('first');
+        second.result.current.releaseNote('second');
+      });
+      first.unmount();
+      act(() => vi.advanceTimersByTime(31_000));
+      expect(second.result.current.getActiveNotesCount()).toBe(0);
+      second.unmount();
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, value: originalAgent });
+    });
+
     it('should handle mono mode correctly', async () => {
       const { result } = renderHook(() => useAudioPlayer());
-      
+
       // Play first note
       await act(async () => {
         await result.current.playWithADSR(mockBuffer, 'note-1', {
@@ -301,7 +491,7 @@ describe('useAudioPlayer', () => {
 
     it('should handle legato mode correctly', async () => {
       const { result } = renderHook(() => useAudioPlayer());
-      
+
       // Play first note
       await act(async () => {
         await result.current.playWithADSR(mockBuffer, 'note-1', {
@@ -326,7 +516,7 @@ describe('useAudioPlayer', () => {
 
     it('should release notes correctly', async () => {
       const { result } = renderHook(() => useAudioPlayer());
-      
+
       // Play a note
       await act(async () => {
         await result.current.playWithADSR(mockBuffer, 'test-note', {
@@ -343,14 +533,14 @@ describe('useAudioPlayer', () => {
 
       // Note should be in release phase (still counted as active during release)
       expect(result.current.getActiveNotesCount()).toBe(1);
-      
+
       // Verify release was called
       expect(mockGainParam.setValueCurveAtTime).toHaveBeenCalled();
     });
 
     it('should release all notes', async () => {
       const { result } = renderHook(() => useAudioPlayer());
-      
+
       // Play multiple notes
       await act(async () => {
         await result.current.playWithADSR(mockBuffer, 'note-1', { adsr: defaultADSR });
@@ -366,17 +556,17 @@ describe('useAudioPlayer', () => {
 
       // All notes should be in release phase (still counted as active)
       expect(result.current.getActiveNotesCount()).toBe(2);
-      
+
       // Verify release was called multiple times
       expect(mockGainParam.setValueCurveAtTime).toHaveBeenCalled();
     });
 
     it('should convert ADSR values to correct time ranges', async () => {
       const { result } = renderHook(() => useAudioPlayer());
-      
+
       const maxADSR = {
         attack: 32767, // 100% = 30 seconds (exponential curve)
-        decay: 32767,  // 100% = 30 seconds (exponential curve)
+        decay: 32767, // 100% = 30 seconds (exponential curve)
         sustain: 32767, // 100% = 1.0 amplitude
         release: 32767, // 100% = 30 seconds (exponential curve)
       };
@@ -387,14 +577,19 @@ describe('useAudioPlayer', () => {
         });
       });
 
-      // Verify ADSR envelope was applied with maximum values
+      // Attack ends at 30 seconds, decay at 60; the existing curve samples remain intact.
       expect(mockGainParam.setValueAtTime).toHaveBeenCalledWith(0, 0);
-      expect(mockGainParam.setValueCurveAtTime).toHaveBeenCalled();
+      expect(mockGainParam.linearRampToValueAtTime.mock.calls[49]).toEqual([
+        Math.fround(1 - Math.exp(-1.5)),
+        30,
+      ]);
+      expect(mockGainParam.linearRampToValueAtTime.mock.calls[99]).toEqual([1, 60]);
+      expect(mockGainParam.setValueAtTime).toHaveBeenCalledWith(1, 60);
     });
 
     it('should handle velocity scaling correctly', async () => {
       const { result } = renderHook(() => useAudioPlayer());
-      
+
       await act(async () => {
         await result.current.playWithADSR(mockBuffer, 'test-note', {
           adsr: defaultADSR,
@@ -402,14 +597,43 @@ describe('useAudioPlayer', () => {
         });
       });
 
-      // Verify ADSR envelope was applied with velocity scaling
-      expect(mockGainParam.setValueAtTime).toHaveBeenCalledWith(0, 0);
-      expect(mockGainParam.setValueCurveAtTime).toHaveBeenCalled();
+      const peak = 64 / 127;
+      const attackEnd = Math.pow(defaultADSR.attack / 32767, 2) * 30;
+      expect(mockGainParam.linearRampToValueAtTime.mock.calls[49]).toEqual([
+        Math.fround(peak * (1 - Math.exp(-1.5))),
+        attackEnd,
+      ]);
+      expect(mockGainParam.setValueAtTime).toHaveBeenCalledWith(
+        (peak * defaultADSR.sustain) / 32767,
+        attackEnd * 2,
+      );
     });
+
+    it.each([-6, 6])(
+      'combines %s dB gain with velocity in the ADSR envelope and release',
+      async (gain) => {
+        const { result } = renderHook(() => useAudioPlayer());
+        const expectedPeak = (64 / 127) * Math.pow(10, gain / 20);
+        await act(async () => {
+          await result.current.playWithADSR(mockBuffer, `gain-${gain}`, {
+            adsr: { attack: 0, decay: 0, sustain: 32767, release: 16384 },
+            velocity: 64,
+            gain,
+          });
+        });
+        expect(mockGainParam.setValueAtTime).toHaveBeenCalledWith(expectedPeak, 0);
+        mockGainParam.value = expectedPeak;
+        act(() => result.current.releaseNote(`gain-${gain}`));
+        const releaseCurve = mockGainParam.setValueCurveAtTime.mock.calls.at(
+          -1,
+        )?.[0] as Float32Array;
+        expect(releaseCurve[0]).toBeCloseTo(expectedPeak, 5);
+      },
+    );
 
     it('should handle zero ADSR values', async () => {
       const { result } = renderHook(() => useAudioPlayer());
-      
+
       const zeroADSR = {
         attack: 0,
         decay: 0,
@@ -430,7 +654,7 @@ describe('useAudioPlayer', () => {
 
     it('should track active notes correctly', async () => {
       const { result } = renderHook(() => useAudioPlayer());
-      
+
       expect(result.current.getActiveNotesCount()).toBe(0);
 
       // Play a note
@@ -461,33 +685,33 @@ describe('useAudioPlayer', () => {
       // We need to access the internal activeNotesRef to simulate notes
       // Since we can't directly access it, we'll test the pattern matching logic
       // by creating a simple test that verifies the pattern matching behavior
-      
+
       // Test pattern matching with wildcard
       const patternWithWildcard = 'multisample-60-*';
       const patternWithoutWildcard = 'multisample-60-';
-      
+
       // These patterns should be detected as pattern matches
       expect(patternWithWildcard.includes('*')).toBe(true);
       expect(patternWithoutWildcard.endsWith('-')).toBe(true);
-      
+
       // Test pattern extraction
       const extractedPattern1 = patternWithWildcard.replace('*', '').replace(/-$/, '');
       const extractedPattern2 = patternWithoutWildcard.replace('*', '').replace(/-$/, '');
-      
+
       expect(extractedPattern1).toBe('multisample-60');
       expect(extractedPattern2).toBe('multisample-60');
-      
+
       // Test that the pattern would match actual noteIds
       const actualNoteId1 = 'multisample-60-1234567890';
       const actualNoteId2 = 'multisample-60-9876543210';
-      
+
       expect(actualNoteId1.startsWith(extractedPattern1)).toBe(true);
       expect(actualNoteId2.startsWith(extractedPattern2)).toBe(true);
-      
+
       // Test that it wouldn't match different patterns
       const differentNoteId = 'multisample-61-1234567890';
       expect(differentNoteId.startsWith(extractedPattern1)).toBe(false);
-      
+
       // Test that the fallback pattern from MultisampleTool would work
       const fallbackPattern = 'multisample-60-';
       const extractedFallbackPattern = fallbackPattern.replace('*', '').replace(/-$/, '');
@@ -504,18 +728,18 @@ describe('useAudioPlayer', () => {
         sustain: 32767,
         release: 0, // 0% = instant release
       };
-      
+
       // Calculate what the release time should be
       const releasePercent = zeroReleaseADSR.release / 32767;
       const expectedReleaseTime = Math.pow(releasePercent, 2) * 30;
-      
+
       expect(expectedReleaseTime).toBe(0);
-      
+
       // Test that the pattern matching would work for instant release
       const instantReleasePattern = 'multisample-60-';
       const extractedPattern = instantReleasePattern.replace('*', '').replace(/-$/, '');
       expect(extractedPattern).toBe('multisample-60');
-      
+
       // This pattern should match actual noteIds
       const actualNoteId = 'multisample-60-1234567890';
       expect(actualNoteId.startsWith(extractedPattern)).toBe(true);
@@ -523,7 +747,7 @@ describe('useAudioPlayer', () => {
 
     it('should handle loop on release correctly with proper cleanup', async () => {
       const { result } = renderHook(() => useAudioPlayer());
-      
+
       const adsrWithRelease = {
         attack: 0,
         decay: 0,
@@ -545,6 +769,10 @@ describe('useAudioPlayer', () => {
         result.current.releaseNote('test-note');
       });
 
+      // "Loop forever" is only meaningful when looping is enabled. The
+      // continuation flag must never create a loop by itself.
+      expect(mockSource.loop).toBe(false);
+
       // The note should remain active during the release phase
       // The gain should fade to zero but the source should continue looping
       expect(result.current.getActiveNotesCount()).toBe(1);
@@ -553,7 +781,7 @@ describe('useAudioPlayer', () => {
       // In test environment, setValueCurveAtTime might not be available, triggering fallback
       const setValueCurveAtTimeCalled = mockGainParam.setValueCurveAtTime.mock.calls.length > 0;
       const setIntervalCalled = vi.mocked(setInterval).mock.calls.length > 0;
-      
+
       expect(setValueCurveAtTimeCalled || setIntervalCalled).toBe(true);
 
       // Verify that a cleanup timer was scheduled
@@ -562,7 +790,7 @@ describe('useAudioPlayer', () => {
 
     it('should handle loop on release with loop enabled correctly', async () => {
       const { result } = renderHook(() => useAudioPlayer());
-      
+
       const adsrWithRelease = {
         attack: 0,
         decay: 0,
@@ -594,11 +822,136 @@ describe('useAudioPlayer', () => {
       // In test environment, setValueCurveAtTime might not be available, triggering fallback
       const setValueCurveAtTimeCalled = mockGainParam.setValueCurveAtTime.mock.calls.length > 0;
       const setIntervalCalled = vi.mocked(setInterval).mock.calls.length > 0;
-      
+
       expect(setValueCurveAtTimeCalled || setIntervalCalled).toBe(true);
 
       // The source should not be stopped for loop on release
       expect(mockSource.stop).not.toHaveBeenCalled();
     });
+
+    it('accepts a one-frame loop instead of imposing a 0.1 second minimum', async () => {
+      const { result } = renderHook(() => useAudioPlayer());
+      const oneFrame = 1 / mockBuffer.sampleRate;
+      await act(async () => {
+        await result.current.playWithADSR(mockBuffer, 'one-frame', {
+          loopEnabled: true,
+          loopStart: 0,
+          loopEnd: oneFrame,
+        });
+      });
+      expect(mockSource.loop).toBe(true);
+      expect(mockSource.loopStart).toBe(0);
+      expect(mockSource.loopEnd).toBe(oneFrame);
+    });
+
+    it('does not start an ADSR source when its owner aborts during context acquisition', async () => {
+      const { audioContextManager } = await import('../../utils/audioContext');
+      let resolveContext: (context: AudioContext) => void = () => {};
+      vi.mocked(audioContextManager.getAudioContext).mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveContext = resolve;
+        }),
+      );
+      const controller = new AbortController();
+      const { result } = renderHook(() => useAudioPlayer());
+      let playback: Promise<string | null>;
+      act(() => {
+        playback = result.current.playWithADSR(mockBuffer, 'owned-preview', {
+          signal: controller.signal,
+        });
+      });
+      controller.abort();
+      resolveContext(mockAudioContext as unknown as AudioContext);
+      await act(async () => {
+        expect(await playback!).toBeNull();
+      });
+      expect(mockAudioContext.createBufferSource).not.toHaveBeenCalled();
+      expect(mockSource.start).not.toHaveBeenCalled();
+    });
+
+    it('reverses a copied buffer and reports natural completion without mutating source', async () => {
+      const { result } = renderHook(() => useAudioPlayer());
+      const original = new Float32Array([1, 2, 3, 4]);
+      const reversedData = new Float32Array(3);
+      const reversed = {
+        duration: 3 / 100,
+        length: 3,
+        sampleRate: 100,
+        numberOfChannels: 1,
+        getChannelData: vi.fn(() => reversedData),
+      } as unknown as AudioBuffer;
+      mockAudioContext.createBuffer.mockReturnValue(reversed);
+      const sourceBuffer = {
+        duration: 4 / 100,
+        length: 4,
+        sampleRate: 100,
+        numberOfChannels: 1,
+        getChannelData: vi.fn(() => original),
+      } as unknown as AudioBuffer;
+      const onEnded = vi.fn();
+
+      await act(async () => {
+        await result.current.playWithADSR(sourceBuffer, 'reverse', {
+          reverse: true,
+          inFrame: 1,
+          outFrame: 4,
+          onEnded,
+        });
+      });
+      expect(Array.from(original)).toEqual([1, 2, 3, 4]);
+      expect(Array.from(reversed.getChannelData(0))).toEqual([4, 3, 2]);
+      expect(mockSource.start).toHaveBeenCalledWith(0, 0, 0.03);
+      mockSource.onended?.();
+      expect(onEnded).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      { reverse: false, expected: [2, 3, 4, 5, 6], loopStart: 0.1, loopEnd: 0.3 },
+      { reverse: true, expected: [6, 5, 4, 3, 2], loopStart: 0.2, loopEnd: 0.4 },
+    ])(
+      'bounds a released trimmed voice to its selected tail with reverse=$reverse',
+      async ({ reverse, expected, loopStart, loopEnd }) => {
+        const { result } = renderHook(() => useAudioPlayer());
+        const original = new Float32Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        mockAudioContext.createBuffer.mockImplementation(
+          (_channels: number, length: number, sampleRate: number) => {
+            const data = new Float32Array(length);
+            return {
+              duration: length / sampleRate,
+              length,
+              sampleRate,
+              numberOfChannels: 1,
+              getChannelData: vi.fn(() => data),
+            } as unknown as AudioBuffer;
+          },
+        );
+        const sourceBuffer = {
+          duration: 1,
+          length: 10,
+          sampleRate: 10,
+          numberOfChannels: 1,
+          getChannelData: vi.fn(() => original),
+        } as unknown as AudioBuffer;
+        await act(async () => {
+          await result.current.playWithADSR(sourceBuffer, 'trimmed', {
+            inFrame: 2,
+            outFrame: 7,
+            loopEnabled: true,
+            loopOnRelease: false,
+            loopStart: 0.3,
+            loopEnd: 0.5,
+            reverse,
+            adsr: { attack: 0, decay: 0, sustain: 32767, release: 32767 },
+          });
+        });
+        expect(Array.from(mockSource.buffer!.getChannelData(0))).toEqual(expected);
+        expect(mockSource.loopStart).toBeCloseTo(loopStart);
+        expect(mockSource.loopEnd).toBeCloseTo(loopEnd);
+        act(() => result.current.releaseNote('trimmed'));
+        expect(mockSource.loop).toBe(false);
+        expect(mockSource.buffer!.length).toBe(5);
+        expect(Array.from(original)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+      },
+    );
   });
-}); 
+});

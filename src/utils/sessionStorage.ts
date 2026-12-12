@@ -1,3 +1,4 @@
+import { decodeStoredAudio } from './storedAudio';
 import { v4 as uuidv4 } from 'uuid';
 import type { AppState } from '../context/AppContext';
 
@@ -45,9 +46,9 @@ const CURRENT_SESSION_KEY = 'op-patchstudio-current-session';
 
 export class SessionStorageManager {
   private static instance: SessionStorageManager;
-  
+
   private constructor() {}
-  
+
   static getInstance(): SessionStorageManager {
     if (!SessionStorageManager.instance) {
       SessionStorageManager.instance = new SessionStorageManager();
@@ -81,21 +82,17 @@ export class SessionStorageManager {
       isMultisampleKeyboardPinned: state.isMultisampleKeyboardPinned,
     };
 
-
-
     // Save session data
     localStorage.setItem(`${SESSION_STORAGE_KEY}/${sessionId}`, JSON.stringify(sessionData));
-    
+
     // Update current session reference
     localStorage.setItem(CURRENT_SESSION_KEY, sessionId);
-    
+
     // Update sessions list
     this.updateSessionsList(sessionId, timestamp);
 
     return sessionId;
   }
-
-
 
   // Load session data
   async loadSession(sessionId: string): Promise<SessionData | null> {
@@ -104,8 +101,6 @@ export class SessionStorageManager {
       if (!sessionData) return null;
 
       const parsedData = JSON.parse(sessionData) as SessionData;
-      
-
 
       return parsedData;
     } catch (error) {
@@ -153,7 +148,7 @@ export class SessionStorageManager {
   deleteSession(sessionId: string): void {
     localStorage.removeItem(`${SESSION_STORAGE_KEY}/${sessionId}`);
     this.removeFromSessionsList(sessionId);
-    
+
     // If this was the current session, clear the current session reference
     if (this.getCurrentSessionId() === sessionId) {
       localStorage.removeItem(CURRENT_SESSION_KEY);
@@ -161,17 +156,19 @@ export class SessionStorageManager {
   }
 
   // Convert drum samples to storable format
-  private async convertDrumSamplesToStorable(samples: AppState['drumSamples']): Promise<SessionData['drumSamples']> {
+  private async convertDrumSamplesToStorable(
+    samples: AppState['drumSamples'],
+  ): Promise<SessionData['drumSamples']> {
     const storableSamples: SessionData['drumSamples'] = [];
-    
+
     for (let i = 0; i < samples.length; i++) {
       const sample = samples[i];
-      
+
       // Only store samples that have been explicitly loaded
       if (sample.isLoaded && sample.file && sample.audioBuffer) {
         // Convert File to base64
         const base64Data = await this.fileToBase64(sample.file);
-        
+
         storableSamples.push({
           originalIndex: i,
           name: sample.file.name,
@@ -187,7 +184,7 @@ export class SessionStorageManager {
             pan: sample.pan,
             gain: sample.gain,
             hasBeenEdited: sample.hasBeenEdited,
-          }
+          },
         });
       }
     }
@@ -196,9 +193,11 @@ export class SessionStorageManager {
   }
 
   // Convert multisample files to storable format
-  private async convertMultisampleFilesToStorable(files: AppState['multisampleFiles']): Promise<SessionData['multisampleFiles']> {
+  private async convertMultisampleFilesToStorable(
+    files: AppState['multisampleFiles'],
+  ): Promise<SessionData['multisampleFiles']> {
     const storableFiles: SessionData['multisampleFiles'] = [];
-    
+
     for (const file of files) {
       if (!file.file || !file.audioBuffer) {
         continue;
@@ -206,7 +205,7 @@ export class SessionStorageManager {
 
       // Convert File to base64
       const base64Data = await this.fileToBase64(file.file);
-      
+
       storableFiles.push({
         name: file.file.name,
         data: base64Data,
@@ -250,30 +249,30 @@ export class SessionStorageManager {
           length: base64?.length,
           isNull: base64 === null,
           isUndefined: base64 === undefined,
-          isEmpty: base64 === ''
+          isEmpty: base64 === '',
         });
         throw new Error('Invalid base64 data: not a string or empty');
       }
-      
+
       // Check if it's a valid base64 string
       if (!/^[A-Za-z0-9+/]*={0,2}$/.test(base64)) {
         console.error('Base64 format validation failed:', {
           base64: base64.substring(0, 50),
-          length: base64.length
+          length: base64.length,
         });
         throw new Error('Invalid base64 data: contains invalid characters');
       }
-      
+
       const byteCharacters = atob(base64);
       const byteNumbers = new Array(byteCharacters.length);
-      
+
       for (let i = 0; i < byteCharacters.length; i++) {
         byteNumbers[i] = byteCharacters.charCodeAt(i);
       }
-      
+
       const byteArray = new Uint8Array(byteNumbers);
       const blob = new Blob([byteArray], { type });
-      
+
       return new File([blob], filename, { type });
     } catch (error) {
       console.error('Failed to convert base64 to File:', error);
@@ -287,44 +286,40 @@ export class SessionStorageManager {
   async base64ToAudioBuffer(base64: string): Promise<AudioBuffer> {
     const byteCharacters = atob(base64);
     const byteNumbers = new Array(byteCharacters.length);
-    
+
     for (let i = 0; i < byteCharacters.length; i++) {
       byteNumbers[i] = byteCharacters.charCodeAt(i);
     }
-    
+
     const byteArray = new Uint8Array(byteNumbers);
     const arrayBuffer = byteArray.buffer;
-    
-    const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
-    return await audioContext.decodeAudioData(arrayBuffer);
+
+    return decodeStoredAudio(new Blob([arrayBuffer]));
   }
 
   // Update sessions list
   private updateSessionsList(sessionId: string, timestamp: number): void {
     const sessions = this.getSessionsList();
     const sessionName = `session ${new Date(timestamp).toLocaleString()}`;
-    
+
     // Remove existing entry if it exists
-    const filteredSessions = sessions.filter(s => s.sessionId !== sessionId);
-    
+    const filteredSessions = sessions.filter((s) => s.sessionId !== sessionId);
+
     // Add new entry at the beginning
-    const updatedSessions = [
-      { sessionId, timestamp, name: sessionName },
-      ...filteredSessions
-    ];
-    
+    const updatedSessions = [{ sessionId, timestamp, name: sessionName }, ...filteredSessions];
+
     // Keep only the last 10 sessions
     const limitedSessions = updatedSessions.slice(0, 10);
-    
+
     localStorage.setItem(`${SESSION_STORAGE_KEY}/list`, JSON.stringify(limitedSessions));
   }
 
   // Remove from sessions list
   private removeFromSessionsList(sessionId: string): void {
     const sessions = this.getSessionsList();
-    const filteredSessions = sessions.filter(s => s.sessionId !== sessionId);
+    const filteredSessions = sessions.filter((s) => s.sessionId !== sessionId);
     localStorage.setItem(`${SESSION_STORAGE_KEY}/list`, JSON.stringify(filteredSessions));
   }
 }
 
-export const sessionStorage = SessionStorageManager.getInstance(); 
+export const sessionStorage = SessionStorageManager.getInstance();

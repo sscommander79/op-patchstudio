@@ -1,0 +1,173 @@
+name: Quality
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 9 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  quality-and-chromium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e:production -- --project=chromium --grep-invert='toolbar-layout-stability\.spec\.ts' --global-timeout=900000
+        timeout-minutes: 18
+      - name: Toolbar layout stability (production Chromium)
+        run: npm run test:e2e:production -- tests/e2e/toolbar-layout-stability.spec.ts --project=chromium --global-timeout=360000
+        timeout-minutes: 8
+      - run: npm run test:e2e:storage-integration -- --project=chromium
+      - name: Dev-origin stale service worker recovery
+        run: npm run test:e2e:dev-origin
+      - name: Synthetic recording and guided multisampling
+        run: npm run test:e2e:recording
+      - name: Synthetic OP-XY stem recording
+        env:
+          PLAYWRIGHT_FAKE_AUDIO_FILE: /tmp/opstudio-ci-stem-audio.wav
+          PLAYWRIGHT_STEM_FAKE_DEVICE: '1'
+        run: npx playwright test --config=playwright.stem-recording.config.ts
+      - name: Upload Chromium failure evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chromium-failures
+          path: test-results
+          retention-days: 14
+
+  # Pixel baselines for the launch surface and drum workbench are recorded on macOS Chromium. A failure
+  # here needs a person to review the uploaded diff images; baselines are never updated automatically.
+  macos-visual:
+    # Use the owner's macOS ARM64 runner for the macOS Chromium baselines.
+    # Exclude scheduled runs and pull requests from external forks from this Mac.
+    if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: [self-hosted, macOS, ARM64, opps-visual]
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install chromium
+      - run: npm run test:visual
+      - name: Upload visual diffs for review
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-diffs
+          path: test-results/visual
+          retention-days: 14
+
+  scheduled-browser-matrix:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - name: Start virtual audio output for Firefox
+        run: |
+          sudo apt-get install -y pulseaudio
+          pulseaudio --start --exit-idle-time=-1
+          pactl list short sinks
+      - run: npm run test:e2e:production
+      - run: npm run test:e2e:storage-integration
+      - name: Synthetic recording and guided multisampling
+        run: npm run test:e2e:recording
+      - name: Synthetic OP-XY stem recording
+        env:
+          PLAYWRIGHT_FAKE_AUDIO_FILE: /tmp/opstudio-ci-stem-audio.wav
+          PLAYWRIGHT_STEM_FAKE_DEVICE: '1'
+        run: npx playwright test --config=playwright.stem-recording.config.ts
+
+      - name: Upload scheduled matrix failure evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scheduled-matrix-failures
+          path: test-results
+          retention-days: 14
+
+  browser-regressions:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: firefox
+            browser: firefox
+          - project: webkit
+            browser: webkit
+          - project: Mobile Chrome
+            browser: chromium
+          - project: Mobile Safari
+            browser: webkit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Start virtual audio output for Firefox
+        if: matrix.browser == 'firefox'
+        run: |
+          sudo apt-get install -y pulseaudio
+          pulseaudio --start --exit-idle-time=-1
+          pactl list short sinks
+      - name: Functional regressions across desktop and mobile browser profiles
+        timeout-minutes: 18
+        env:
+          PLAYWRIGHT_PRODUCTION: '1'
+        run: >-
+          npx playwright test
+          tests/e2e/audio-settings-audit.spec.ts
+          tests/e2e/settings-control-audit.spec.ts
+          tests/e2e/slicing.spec.ts
+          tests/e2e/keyboard-platform.spec.ts
+          tests/e2e/studio-design-contract.spec.ts
+          tests/e2e/table-control-audit.spec.ts
+          tests/e2e/multisample-table-audit.spec.ts
+          tests/e2e/focus-control-audit.spec.ts
+          tests/e2e/library-control-audit.spec.ts tests/e2e/instrument-utility-audit.spec.ts tests/e2e/shell-utility-audit.spec.ts tests/e2e/library-order-audit.spec.ts tests/e2e/drum-row-actions-audit.spec.ts tests/e2e/focus-entry-audit.spec.ts tests/e2e/envelope-control-audit.spec.ts tests/e2e/marker-actions-audit.spec.ts
+          tests/e2e/guide-control-audit.spec.ts
+          tests/e2e/demo-control-audit.spec.ts
+          tests/e2e/file-entry-audit.spec.ts
+          tests/e2e/directory-upload-helper.spec.ts
+          tests/e2e/modal-cancellation-audit.spec.ts
+          tests/e2e/mobile-row-drop-audit.spec.ts
+          --project="${{ matrix.project }}" --reporter=github,list
+          --global-timeout=900000 --max-failures=15
+      - name: Upload failure evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-regression-failures-${{ matrix.project }}
+          path: test-results
+          retention-days: 14

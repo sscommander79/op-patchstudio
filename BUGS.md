@@ -2,6 +2,8 @@
 
 Last updated: 2026-01-17
 
+> Historical upstream tracker snapshot. The statuses below describe the upstream project as of the date above and are not current acceptance results for this fork. See the [archived acceptance matrix](https://github.com/sscommander79/op-patchstudio/blob/archive/drum-foundation-2026-12-07/docs/verification/acceptance-matrix.md) and [device validation checklist](https://github.com/sscommander79/op-patchstudio/blob/archive/drum-foundation-2026-12-07/docs/verification/device-validation-checklist.md) at `archive/drum-foundation-2026-12-07` for the recorded automated evidence and checks that still require browsers, assistive technology, listening, or physical devices. Recovery instructions are in the [verification archive index](docs/verification/README.md). Current automated evidence comes from the [Quality CI workflow](https://github.com/sscommander79/op-patchstudio/actions/workflows/quality.yml).
+
 ## Fixed - Pending User Confirmation
 
 ### 1. Envelope/ADSR Settings Not Written to Preset
