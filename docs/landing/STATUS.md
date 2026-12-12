@@ -19,6 +19,7 @@ Plan: `GRAPH.md`. Updated by the lead as nodes complete.
 | N6 | **done** | 9203e5e..3f23724 (build 9203e5e..180c182; r1 fixes 39853c0..23d0fe3; r2 fixes 7b8d9fe..3f23724) | STANDARDS r1 0B/4S/6N → r2 0B/2S/9N → r3 (delta, final) 0B/1S/7N (final manifest e8a7cd1c…), rung 1 claude-opus-5-5 | CI on 3f23724 (run 48727898246) green on attempt 1, every job incl. macos-visual; notes below |
 | N7a | **done** | b77f2a5..65d8e1f (build b77f2a5..ec10280; r1 fixes 7b495fa..65d8e1f) | STANDARDS r1 1B/2S/5N → r2 (final) 0B/0S/4N (final manifest d982054f…), rung 1 claude-opus-5-5 | CI on 65d8e1f (run 48741913388) green on attempt 1, every job incl. macos-visual; notes below |
 | N7b | **done** | cf270fd..631e57a (build cf270fd..8b2dcf3; r1 fixes 3795498..2aae22d; r2 fixes 3c9a8e9..631e57a) | SPEC r1 0B/2S/3N, STD r1 0B/4S/8N → r2 SPEC 0B/2S/3N, STD 0B/3S/5N → r3 (delta, final) SPEC 0B/0S/3N, STD 0B/2S/5N (final manifest 40048656…), rung 1 claude-opus-5-5 | CI on 631e57a (run 48914325364) green on attempt 1, every job incl. macos-visual; owner scope amendment above; notes below |
+| N7c | **done** | 1cc3164..70a43ec (build 1cc3164..3212375; r1 fixes 040567d..70a43ec; final app code 9c2388a) | security-related → C-OPUS48-SECREVIEW: SPEC r1 0B/2S/2N, STD r1 0B/0S/3N → r2 (final) SPEC 0B/0S/0N, STD 0B/0S/3N (final manifest 93a1f3d7…), rung 1 claude-opus-4-8 | CI on 70a43ec (run 48925183652) green on attempt 1, every job incl. macos-visual; notes below |
 | plan | **approved** | GRAPH v6 sha256 6b547867… | cycle 1: v1 r1 SPEC 1B/4S, STD 6B/1S; v2 r2 SPEC 2B/2S, STD 3B/4S → owner started cycle 2. Cycle 2: v3 r1 SPEC 1B/1S, STD 1B/4S; v4 r2 0B (2S+2S); v5 r3 0B (1S+3S); **v6 r4 SPEC 0/0/0, STD 0B/1S** (rung 1, codex gpt-6-astra) | final manifest 16f09b29… |
 
 ## Baseline chromium e2e at 428eefe (2026-12-07, local, PLAYWRIGHT_PRODUCTION=1, line reporter)
@@ -619,3 +620,48 @@ Lead decisions (reversible):
     - cannot-fit;
     - reload.
     Add a VoiceOver pass over the two dialogs.
+
+## N7c notes and closeout (2026-12-12)
+- **Delivered:** a read-only "Check existing preset" dialog, placed next to "import patch.json" in both instruments. It opens a ZIP or a folder (`webkitdirectory`) and reports Errors, then "Warnings: unverified on device". The status region is always mounted and focus stays inside the dialog.
+  - **Pure modules** in `src/utils/presetChecker/`:
+    - a bounded in-repo ZIP reader;
+    - a WAV/AIFF header scanner that never decodes audio;
+    - canonical paths with collision rejection;
+    - rule checks.
+  - **Tests prove:** no decoder, no AudioContext and no network in the import graph, and input bytes are left unchanged.
+- **Discovery (N7c-1):** JSZip 3.10.1 was rejected for untrusted input:
+  - `pause()` does not interrupt an inflate already running (2 MiB came out of an entry declared as 1 byte);
+  - the central directory is unbounded (513 records under an EOCD that declared 1);
+  - duplicate names collapse to the last one.
+- **Lead decisions (2026-12-11; owner-visible, reversible):**
+  - **ZIP reader:**
+    - The EOCD must end exactly at end-of-file, and the central directory must run up to it.
+    - Reading stops at the 513th record whatever the EOCD declares.
+    - The reader enforces local/central-directory consistency and an overlap sweep.
+    - It rejects ZIP64, encrypted, multi-disk and non-stored/deflate entries.
+    - Inflation uses `DecompressionStream('deflate-raw')` with ≤64 KiB input chunks. The reader cancels and the writer aborts once total output exceeds 268,435,456 bytes. Worst-case overshoot is one output chunk.
+    - The input file is capped at 268,435,456 bytes.
+  - **Error vs warning** follows the plan's rule-source clause:
+    - Errors: drum >24 regions (export writes at most 24, extras dropped); >2 channels or >192 kHz (safety).
+    - Warnings: multisample >24 regions, native rates outside the conversion targets, unknown preset type, unreferenced audio.
+  - **Output** is capped at 128 problems, errors kept ahead of warnings, with an exact "and N more" summary.
+- **Acceptance limitation for owner sign-off:** browsers expose no symlink metadata for folder input. ZIP symlink records are rejected. Folder input inspects the files the browser provides and trusts the browser's filesystem boundary. The plan text says symlinks are rejected; for folders that cannot be literally enforced.
+- **Security reviews:** the Claude Opus 4.8 security reviewer attacked:
+  - EOCD forgery;
+  - record-count lies;
+  - 32-bit overflow and ZIP64 sentinels;
+  - overlapping entries;
+  - decompression bombs and cancellation;
+  - header loops and AIFF 80-bit rates;
+  - path tricks;
+  - hostile JSON (`__proto__`, nesting).
+
+  It found no crash, hang, bypass or unbounded memory in either round.
+- **CI note:** run 48921905964 (on 3212375) failed only in Mobile Chrome, because `packages.microsoft.com` returned 403 during the Playwright apt install. That is infrastructure, not code. The next push's run was fully green.
+- **Owner list from N7c:**
+  - **STD r1 N3:** the whole declared audio data region is streamed just to verify the bytes are present. This is correct and bounded, but slow for large samples.
+  - **STD r2 nice-to-haves:**
+    - several marker problems in one region collapse to one;
+    - malformed regions (non-object or missing sample) are not keyed per region;
+    - index-based React keys in the problem list (safe while the list is static).
+  - **Device sheet (N8):** use the checks in `docs/landing/N7c-report.md`: open a real device-exported preset, expecting zero errors, and a known-bad one.
