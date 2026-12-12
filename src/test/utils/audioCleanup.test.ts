@@ -90,13 +90,22 @@ describe('immutable sample cleanup', () => {
     ['DC no-op', (input: AudioBuffer) => removeDcOffset(input)],
   ] as const)(
     '%s returns a new buffer and preserves every input sample exactly',
-    (_name, operation) => {
-      const input = signal([
-        [0, -0, 0.25, -0.25, 0, 0],
-        [0, 0, -0.5, 0.5, 0, -0],
-      ]);
+    (name, operation) => {
+      const input = signal(
+        name === 'DC'
+          ? [
+              [0.1, 0.2, 0.4],
+              [-0.3, -0.1, 0.2],
+            ]
+          : [
+              [0, -0, 0.25, -0.25, 0, 0],
+              [0, 0, -0.5, 0.5, 0, -0],
+            ],
+      );
       const before = pcm(input);
-      expect(operation(input)).not.toBe(input);
+      const output = operation(input);
+      expect(output).not.toBe(input);
+      if (name === 'DC no-op') expect(pcm(output)).toEqual(before);
       expect(pcm(input)).toEqual(before);
     },
   );
