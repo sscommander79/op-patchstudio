@@ -264,7 +264,7 @@ async function run(
             'region-limit',
             'patch.json',
             json.type === 'drum'
-              ? 'More than 24 drum regions exceeds generateDrumPatch’s export limit.'
+              ? 'More than 24 drum regions; this app’s export writes at most 24 (extras are dropped), so the device behaviour is unverified.'
               : 'More than 24 multisample regions is unverified on device.',
           );
         const references = new Set<string>(),
