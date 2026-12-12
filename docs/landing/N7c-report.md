@@ -11,9 +11,10 @@ text; the controls remain mounted throughout checking. Close/Escape restores the
 File-picker Tab navigation is explicit within this dialog for Safari; AccessibleDialog retains
 Escape and modal boundary ownership.
 
-**Candidate status:** focused acceptance checks pass. Final post-commit G-local and full
-Chromium verification are pending below; cold SPEC/STANDARDS security reviews and final fork
-Quality results belong to the integration lead. This report does not claim node acceptance.
+**Candidate status:** implemented and locally verified as recorded below; final production source
+is `fca42c9` (subsequent report edits do not change application code). Cold SPEC/STANDARDS security
+reviews and final fork Quality completion belong to the integration lead. This report does not
+claim node acceptance before those results. The worker does not watch CI/PRs after handoff.
 
 ## Discovery and settled design
 
@@ -159,7 +160,7 @@ before “Warnings: unverified on device”.
 | WAV/AIFF metadata only | `accepts AIFF header metadata without decoding`; `never imports a decoder or React, creates audio contexts, decodes audio, or uses the network` (recursive module graph plus runtime context/network spies) |
 | Missing patch | `reports missing patch.json` |
 | Invalid JSON | `reports invalid JSON without crashing`; `contains hostile JSON structures and excessive nesting` |
-| Unknown type | `warns for unknown type and skips region validation` |
+| Unknown type | `warns for unknown type and skips region validation`; `warns for a non-string preset type without coercing untrusted JSON objects` |
 | Missing reference | `reports missing sample` |
 | Extra audio | `warns for unreferenced audio` |
 | Inverted ranges | `reports inverted keys` |
@@ -196,7 +197,10 @@ The folder fixture uses a generated File; its real bytes, not its metadata size,
 - Dialog group: **3 red → 3 green**, then the browser keyboard check added independent coverage.
 - Boundary regressions: **2 red / 3 passing → 5 green**, catching unsupported referenced-format
   silence and a start marker at the exclusive frame endpoint.
-- Focused total: **75 passed** across three test files. No existing test was edited, deleted,
+- Final input regression: **1 red → 1 green**. An object-valued preset type with a non-callable
+  `toString` previously produced a generic read error. A direct string type guard now gives the
+  agreed unknown-type warning without coercion or further semantic validation.
+- Focused total: **76 passed** across three test files. No existing test was edited, deleted,
   skipped or weakened. No assertion in a pre-existing file changed.
 - New-test correction: removed Testing Library's unsupported `exact` option; a string role name
   remains exact. The first G-local attempt stopped at that type error, followed by a successful
@@ -209,35 +213,51 @@ The folder fixture uses a generated File; its real bytes, not its metadata size,
 - Cross-profile smoke initially had 4 failures at the same new Tab assertion in WebKit/Safari.
   The production dialog now explicitly advances its persistent controls on Tab; the assertion
   stayed intact. The focused WebKit/Safari rerun passed **6/6** after rebuilding production output.
+- Other node-owned corrections: byte-bound fixtures/assertions now use the independent literal
+  268,435,456 instead of importing the production limit, so moving the production bound does not
+  silently move the test expectation. The native cancel/abort assertions were strengthened from
+  positive counts to exactly one each, proving the later deflated entry is not started. ZIP fixture
+  CRC fields were filled for ordinary payloads; no existing test assertion changed.
 
 ## Verification
 
 | Check | Fresh evidence so far |
 | --- | --- |
-| Focused units | 75 passed, 3 files, 0 failed |
+| Focused units | 76 passed, 3 files, 0 failed |
 | Pre-final-commit G-local | `npm run check` exit 0: **1,822 passed, 171 files**; typecheck/lint/build/PWA pass |
-| Post-commit G-local | Pending |
-| Full production Chromium G-e2e | Pending |
+| Post-commit G-local | `npm run check` on `fca42c9` exited 0: **1,823 passed, 171 files**, typecheck/lint/build/PWA all pass |
+| Full production Chromium G-e2e | `PLAYWRIGHT_PRODUCTION=1 npx playwright test --project=chromium` on `fca42c9` exited 0: **417 passed, 6 existing conditional skips, 0 failed, 0 flaky**, 423 selected (2.4 min) |
 | Focused Chromium | 3 passed, 0 failed, 0 flaky |
+| Final all-profile smoke | On final source `fca42c9`: **15 passed**, 0 failed, 0 flaky; all five profiles |
 | Initial all-profile smoke | 11 passed / 4 WebKit/Safari keyboard failures; corrected as above |
 | Focused final WebKit / Mobile Safari | 6 passed, 0 failed, 0 flaky |
-| macOS visual | `CI=1 npx playwright test --config=playwright.visual.config.ts --update-snapshots=none`: **12 passed**, baselines unchanged; final dialog-only keyboard wrapper added afterward and is awaiting final visual check |
+| macOS visual | `CI=1 npx playwright test --config=playwright.visual.config.ts --update-snapshots=none` on `fca42c9`: **12 passed**, 0 failed, baselines unchanged (46.6 s) |
 | Fork Quality | Not yet pushed; no run/result claimed |
 | Security reviews | Pending separate cold SPEC and STANDARDS reviews by the lead |
 
 Local instances of all CI browser profiles supported `DecompressionStream('deflate-raw')`:
 Chromium, Firefox, WebKit, Mobile Chrome and Mobile Safari. The e2e suite attaches a JSON support
 record per instrument/profile; actual remote CI execution is still pending. Feature-unavailable
-behavior is forced deterministically in unit tests. Native cancellation was demonstrated in jsdom
+behavior is forced deterministically in unit tests. The existing push-workflow browser-regression
+job selects an explicit file list that does not include this new smoke file; that workflow was
+not changed. The new smoke runs in the push Chromium suite; the other four profiles were checked
+locally (and are included by the scheduled full matrix). Native cancellation was demonstrated in jsdom
 and all five local engines/profiles; the browser test asserts exactly one canceled reader/aborted
 writer, a closed reader, stable compressed write count and <=64 KiB compressed writes.
 
 A private backup and SHA-256 inventory cover the **62 pre-existing output files**. Their hashes
-were identical after the initial gates. Final preservation verification follows the complete suite.
+were verified after the initial gates. The full Chromium screenshot suite rewrote 48 files; those
+were restored from the private backup and all 62 original SHA-256 hashes rechecked. Preservation
+is verified again after the final suite; output files are never staged.
 No baseline PNG, `.github` file, GRAPH, STATUS, dependency or lockfile was edited or staged.
 No checker network code, console.log, explicit TypeScript any, secret, cache or absolute local path
 was added. Detailed logs stay outside the repository. Vault Home was read; no matching project
 page existed, and no out-of-worktree vault edits were made by this scoped worker.
+
+The six unchanged default-Chromium skips are the explicit fake audio/MIDI capture case,
+missing-note guided flow, three guided multisample completion variants and the real-worklet
+stem recording device case. They retain their original conditional gating; this node added no
+skip and changed none of their assertions. Their dedicated CI jobs remain required.
 
 ## N8 recommended device checks and remaining limits
 
