@@ -1,7 +1,8 @@
 # N7c — existing-preset checker
 
-Attempt: `opps-landing-N7c-2`; base `91ce1ee0b46308fb9b15cae13540754e7e4ca704`;
-branch `harness/studio-landing`; security-related, Gated. Implementation family: OpenAI.
+Initial build: `opps-landing-N7c-2`, base `91ce1ee0b46308fb9b15cae13540754e7e4ca704`.
+Current review-fix attempt: `opps-landing-N7c-5`, base `32123755cec6d0fe299ac8792d1ee9f1df7f21ba`.
+Branch `harness/studio-landing`; security-related, Gated. Implementation family: OpenAI.
 
 The checker is implemented beside `import patch.json` in both instruments, within **Preset
 and performance settings**. One shared AccessibleDialog offers ZIP and folder pickers,
@@ -12,9 +13,74 @@ File-picker Tab navigation is explicit within this dialog for Safari; Accessible
 Escape and modal boundary ownership.
 
 **Candidate status:** implemented and locally verified as recorded below; final production source
-is `fca42c9` (subsequent report edits do not change application code). Cold SPEC/STANDARDS security
+is `9c2388a2e8761a71892707e3e7ca2a6cdff98da7` (subsequent commits change tests/report only). Cold SPEC/STANDARDS security
 reviews and final fork Quality completion belong to the integration lead. This report does not
 claim node acceptance before those results. The worker does not watch CI/PRs after handoff.
+
+## Review round 1 fixes
+
+Attempt `opps-landing-N7c-5`. The lead reported cold security reviews by `claude-opus-4-8`
+on head `32123755cec6d0fe299ac8792d1ee9f1df7f21ba`:
+SPEC **0 BLOCKER / 2 SHOULD-FIX / 2 NICE-TO-HAVE**;
+STANDARDS **0 BLOCKER / 0 SHOULD-FIX / 3 NICE-TO-HAVE**.
+This worker verified the findings against source and applied the fixes; it did not perform or
+attest those independent reviews. The changed version needs the lead's fresh review disposition.
+
+### Exact revision binding (SPEC N1)
+
+- Final application-code commit: **`9c2388a2e8761a71892707e3e7ca2a6cdff98da7`**.
+- Final application-and-test build head: **`a77e11273523fa03422518eb77c67b03fa4149a3`**.
+- Final report-only head is named by the unique Git revision
+  **`:/^docs: close opps-landing-N7c-5 review fixes`**. Its resolved full SHA is published in the
+  worker handoff and the fork Quality run's `headSha`. The report cannot embed its own commit
+  hash without changing that hash; this exact commit-message selector avoids that circularity.
+
+### Findings, fixes and red/green evidence
+
+| Finding | Fix / disposition | Tests and evidence |
+| --- | --- | --- |
+| SPEC S1: drum citation implied rejection | Classification stays **error**. Message and rule table now say the app writes at most 24 drum regions and silently drops extras using `generateDrumPatch`'s `.slice(0, 24)`; >24 regions did not come from that export path, and device behaviour is unverified. Export was not changed. | `explains that drum export drops regions beyond 24 while retaining the error classification`: **1 red → 1 green**. Old text failed the export-writes-at-most-24 assertion; new text passes it and the dropped-extras/unverified assertions. |
+| SPEC S2: inversion test also violated MIDI bounds | Added an isolated `lokey: 60, hikey: 50` case. Removed only `|| Number(low) > Number(high)` temporarily; the test failed with no key-range problem. Restored the source **byte-for-byte**, verified SHA-256 `4b9f8c3470840e9e350a1739c1895a818ccd77f96d6db06af8bf331e5623fdf6`, then ran the selected tests green. | `reports inversion with both MIDI keys in range`: **1 expected mutant failure**, then **3 green** together with `reports inverted keys` and `reports out-of-range keys`. The inversion clause is unchanged in the final code. |
+| SPEC N2: drum key invariant source missing | Rule table now cites `generateDrumPatch`: each assigned pad writes `lokey === hikey === 53 + sampleKey` (one MIDI note per region). No new export or checker compatibility rule was introduced. | Static verification of the existing generator assignment; S2 tests pin the checker's ordering behavior. |
+| STD N1: different missing samples / bad regions collapsed | Missing-file diagnostics now use canonical referenced paths; key-range and marker diagnostics also distinguish region index. Retain at most **128 records plus one summary**, prioritize errors over warnings, and report the exact omitted count by severity. Deduplicate before counting omitted problems. The read-only UI shows “Showing 128 problems” and “and N more”. | **6 red → 6 green**: `reports three distinct missing samples by their referenced paths`; `keeps two inverted key ranges for the same referenced sample distinct`; `keeps two inverted marker ranges for the same referenced sample distinct`; `caps retained problems at 128 plus an exact and N more summary without counting duplicates twice`; `retains errors ahead of warnings at the output cap and counts evicted warnings`; UI `shows the retained count and and N more summary when diagnostics are capped`. |
+| STD N2: exact byte-boundary acceptance missing | Added real native raw-deflate streams, with no injected small budget: exactly **268,435,456 bytes accepted**, **268,435,457 rejected**. A temporary `>` → `>=` mutation made the at-limit case fail, proving boundary sensitivity. Restored the budget module byte-for-byte; SHA-256 `b1486e97f956d05666d58c0ed2778570b14481ff8e01c30eee9b843d80111e61`. Production byte-budget code is unchanged. | `accepts exactly 268435456 actual raw-deflate output bytes`: **1 expected mutant failure**. Both that test and `rejects 268435457 actual raw-deflate output bytes` then passed (**2 green**). The existing shared-budget +1-byte rejection test remains intact. |
+| STD N3: full declared audio-data region is streamed | **Owner-list limitation retained, not changed.** The scanner streams/discards the whole declared sound-data extent to establish that its bytes exist. This is bounded and does not decode audio, but checking large audio is still proportional to the declared data region. | Existing real-byte, hostile-extent and cancellation tests remain in the full suite. No read-shortcut or decoder was introduced. |
+
+Node-owned fixture correction, explicitly authorized for S2:
+`reports inverted keys` changed from `lokey: 128, hikey: 127` to `lokey: 60, hikey: 50`;
+the `key-range` assertion is unchanged. Added `reports out-of-range keys` with the old 128/127
+fixture, preserving that independent bound check. No pre-N7c assertion was edited, skipped,
+deleted or weakened. New diagnostic tests cover two bad regions referencing the **same** sample,
+not only separate filenames.
+
+The output cap limits retained diagnostic text and DOM rows, not scanning or verification.
+The distinct-problem identity set remains bounded by the existing 512-entry / 2 MiB JSON /
+100,000-value input limits; omitted diagnostics are counted without retaining their messages.
+Omitted errors make the summary an error. Later errors can displace retained warnings, and those
+evicted warnings are included in the omitted count. UI list keys distinguish repeated sample paths.
+
+### Current round verification
+
+| Gate | Result |
+| --- | --- |
+| Focused checker and UI units | **87 passed**, 3 files, 0 failed |
+| G-local `npm run check` | Exit 0 on `a77e112`: **1,834 passed, 171 files**; typecheck, lint, build and PWA verification pass |
+| Full production Chromium | `PLAYWRIGHT_PRODUCTION=1 npx playwright test --project=chromium`: **417 passed, 6 unchanged conditional skips, 0 failed, 0 flaky** (2.4 min) |
+| Checker smoke, all five profiles | `PLAYWRIGHT_PRODUCTION=1 npx playwright test tests/e2e/n7c-preset-checker.spec.ts --workers=1`: **15 passed**, 0 failed, 0 flaky; Chromium, Firefox, WebKit, Mobile Chrome and Mobile Safari |
+| macOS visual project, snapshots disabled | `CI=1 npx playwright test --config=playwright.visual.config.ts --update-snapshots=none`: **12 passed**, 0 failed, baseline PNGs unchanged (42.6 s) |
+| Fork Quality on final head | Pending push; every applicable job must be green before acceptance |
+| Fresh security review / node acceptance | Pending lead disposition; no acceptance claimed by this worker |
+
+Prior run `48921905964` had a Mobile Chrome infrastructure failure, reported by the lead:
+`packages.microsoft.com` returned apt HTTP 403 / “repository ... no longer signed” during browser
+dependency installation. This attempt's push starts a fresh run. The authorized contingency is
+one retry of that failed job only if the same infrastructure failure recurs; a second such failure
+is a STOP. No workflow file is changed. Delegated-child CI monitoring returns to the integration lead.
+
+Generated-output preservation used a fresh private backup and SHA-256 inventory for this
+attempt. Restored **48** screenshot outputs rewritten by the full suite, then verified all
+**62** original file hashes. The pre-existing untracked output directory is preserved and never staged.
+No export/import/save code, dependency, baseline PNG, GRAPH, STATUS or `.github` file is changed.
 
 ## Discovery and settled design
 
@@ -146,8 +212,12 @@ the actual `sanitizeName` function from tests only.
 Errors also cover unsafe/colliding paths, ZIP symlinks, malformed JSON/container, missing patch,
 impossible header extents and exhausted safety budgets. Other unverified encodings/formats and
 region/rate cases above remain warnings. Results are stable `{severity, code, path?, message}`
-records, deduplicated by class/path to bound repeated region diagnostics. The UI groups errors
-before “Warnings: unverified on device”.
+records. Missing files are keyed by canonical referenced path; key-range and marker diagnostics
+also retain the region index, so repeated use of one sample does not hide distinct bad regions.
+At most 128 diagnostic records are retained, with errors taking priority over warnings, plus one
+`problems-truncated` record containing the exact omitted error/warning counts ("and N more").
+Duplicate problems do not inflate those counts. The UI reports the shown count and summary,
+and groups errors before “Warnings: unverified on device”.
 
 ## Acceptance mapped to actual tests
 
@@ -163,7 +233,7 @@ before “Warnings: unverified on device”.
 | Unknown type | `warns for unknown type and skips region validation`; `warns for a non-string preset type without coercing untrusted JSON objects` |
 | Missing reference | `reports missing sample` |
 | Extra audio | `warns for unreferenced audio` |
-| Inverted ranges | `reports inverted keys` |
+| Inverted ranges | `reports inverted keys`; `reports inversion with both MIDI keys in range` (explicit mutation evidence below); `reports out-of-range keys` preserves the prior MIDI-bound coverage |
 | Overlap and duplicates | `reports overlap`; `reports duplicate range` |
 | Framecount | `reports frame mismatch` |
 | Markers | `reports in point`; `reports out point`; `reports loop point`; `rejects a start marker at the exclusive frame endpoint even without an end marker` |
@@ -172,7 +242,7 @@ before “Warnings: unverified on device”.
 | Filename policy | `matches general export filename sanitization` |
 | Header attacks | `rejects three channels before header-sized allocation`; same for `384 kHz`, `oversized data`, `truncated header`; `rejects truncated AIFF extents` |
 | Entry count | `stops at record 513 even when EOCD claims 1, directories included`; `accepts exactly 512 entries`; `rejects folder entry 513 before reading bytes` |
-| Actual-byte bounds | `counts actual output despite an understated declared size`; `counts stored bytes and rejects an actual shared byte budget overflow`; `cancels the real raw-deflate reader and aborts the writer above 256 MiB, then stops input`; `counts real folder bytes and stops the shared budget before a later file` |
+| Actual-byte bounds | `counts actual output despite an understated declared size`; `counts stored bytes and rejects an actual shared byte budget overflow`; `cancels the real raw-deflate reader and aborts the writer above 256 MiB, then stops input`; `counts real folder bytes and stops the shared budget before a later file`; `accepts exactly 268435456 actual raw-deflate output bytes`; `rejects 268435457 actual raw-deflate output bytes` |
 | Input cap | `rejects input larger than 256 MiB before slicing` |
 | Hostile ZIP structure | `rejects truncated EOCD`, `truncated local header`, `overlapping CD`, `ZIP64 markers`, `multi-disk`, `data after CD`, `CD extends past file`, `metadata length past CD`, `encrypted flag`, `unsupported method`, and inconsistent local name/method/flags; `contains malformed ZIP errors in the public result`; `rejects a truncated deflate stream without throwing from the public API` |
 | Paths | `rejects unsafe entry ../evil`, `/evil`, `C:\evil`, and UNC path; `normalizes backslash paths and resolves references in that namespace`; `reports reference traversal`; `rejects folder collisions and traversal after stripping the top folder`; `accepts canonical case-insensitive sample references` |
@@ -187,7 +257,7 @@ WAV/AIFF headers. It writes actual CRC fields for ordinary payloads; no large bi
 is committed. The >256 MiB bomb is compressed incrementally from repeated 64 KiB zero buffers.
 The folder fixture uses a generated File; its real bytes, not its metadata size, exhaust the budget.
 
-## Test-first and failure dispositions
+## Initial build test-first and failure dispositions (historical)
 
 - ZIP/stream group: **21 red → 21 green**. The initial stubs returned no entries/bytes; record,
   entry-count, actual-byte, cancellation, input-size and feature fallback assertions failed.
@@ -219,7 +289,7 @@ The folder fixture uses a generated File; its real bytes, not its metadata size,
   positive counts to exactly one each, proving the later deflated entry is not started. ZIP fixture
   CRC fields were filled for ordinary payloads; no existing test assertion changed.
 
-## Verification
+## Initial build verification (historical)
 
 | Check | Fresh evidence so far |
 | --- | --- |
