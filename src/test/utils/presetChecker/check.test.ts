@@ -7,7 +7,8 @@ import { checkZip, checkFolder } from '../../../utils/presetChecker/check';
 import { baseDrumJson } from '../../../components/drum/baseDrumJson';
 import { baseMultisampleJson } from '../../../components/multisample/baseMultisampleJson';
 import { sanitizeName } from '../../../utils/audio';
-import { MAX_BYTES } from '../../../utils/presetChecker/types';
+// The acceptance bound is independent of the production constant.
+const ACCEPTANCE_BYTE_LIMIT = 268_435_456;
 import { zipFixture, wavFixture, type ZipFixtureEntry } from './fixtures';
 
 const enc = new TextEncoder();
@@ -291,7 +292,7 @@ describe('hostile headers, namespace and folder bounds', () => {
     const laterRead = vi.spyOn(later, 'slice');
     const result = await checkFolder([...files, large, later]);
     expect(codes(result)).toContain('byte-limit');
-    expect(result.bytesRead).toBeGreaterThan(MAX_BYTES);
+    expect(result.bytesRead).toBeGreaterThan(ACCEPTANCE_BYTE_LIMIT);
     expect(laterRead).not.toHaveBeenCalled();
   });
   it('keeps folder input working without raw-deflate support', async () => {

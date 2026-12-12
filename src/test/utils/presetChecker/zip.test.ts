@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDeflateRaw, deflateRawSync } from 'node:zlib';
 import { readZip, entryChunks } from '../../../utils/presetChecker/zip';
-import { MAX_BYTES } from '../../../utils/presetChecker/types';
+// The acceptance bound is independent of the production constant.
+const ACCEPTANCE_BYTE_LIMIT = 268_435_456;
 import { zipFixture } from './fixtures';
 
 const blob = (bytes: Uint8Array) => new Blob([Uint8Array.from(bytes).buffer]);
@@ -101,7 +102,7 @@ describe('bounded ZIP input', () => {
     expect(budget.bytes).toBe(100000);
   });
   it('counts stored bytes and rejects an actual shared byte budget overflow', async () => {
-    const budget = { bytes: MAX_BYTES - 1 };
+    const budget = { bytes: ACCEPTANCE_BYTE_LIMIT - 1 };
     await expect(
       (async () => {
         for await (const _chunk of entryChunks(blob(new Uint8Array(2)), 0, 2, 0, budget)) {
@@ -109,11 +110,11 @@ describe('bounded ZIP input', () => {
         }
       })(),
     ).rejects.toMatchObject({ code: 'byte-limit' });
-    expect(budget.bytes).toBe(MAX_BYTES + 1);
+    expect(budget.bytes).toBe(ACCEPTANCE_BYTE_LIMIT + 1);
     expect(await drain(new Uint8Array([1, 2]), 0)).toBe(2);
   });
   it('cancels the real raw-deflate reader and aborts the writer above 256 MiB, then stops input', async () => {
-    const compressed = await compressedZeros(MAX_BYTES + 8 * 1024 * 1024);
+    const compressed = await compressedZeros(ACCEPTANCE_BYTE_LIMIT + 8 * 1024 * 1024);
     const cancel = vi.spyOn(ReadableStreamDefaultReader.prototype, 'cancel');
     const abort = vi.spyOn(WritableStreamDefaultWriter.prototype, 'abort');
     const budget = { bytes: 0 },
@@ -126,8 +127,8 @@ describe('bounded ZIP input', () => {
         }
       })(),
     ).rejects.toMatchObject({ code: 'byte-limit' });
-    expect(budget.bytes).toBeGreaterThan(MAX_BYTES);
-    expect(budget.bytes).toBeLessThan(MAX_BYTES + 8 * 1024 * 1024);
+    expect(budget.bytes).toBeGreaterThan(ACCEPTANCE_BYTE_LIMIT);
+    expect(budget.bytes).toBeLessThan(ACCEPTANCE_BYTE_LIMIT + 8 * 1024 * 1024);
     expect(cancel).toHaveBeenCalled();
     expect(abort).toHaveBeenCalled();
     const reader = cancel.mock.contexts[0] as ReadableStreamDefaultReader<Uint8Array>;
@@ -141,7 +142,7 @@ describe('bounded ZIP input', () => {
   }, 15000);
   it('rejects input larger than 256 MiB before slicing', async () => {
     const input = blob(new Uint8Array());
-    Object.defineProperty(input, 'size', { value: MAX_BYTES + 1 });
+    Object.defineProperty(input, 'size', { value: ACCEPTANCE_BYTE_LIMIT + 1 });
     const slices = vi.spyOn(input, 'slice');
     await expect(readZip(input)).rejects.toMatchObject({ code: 'input-limit' });
     expect(slices).not.toHaveBeenCalled();
