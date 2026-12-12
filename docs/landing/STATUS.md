@@ -18,6 +18,7 @@ Plan: `GRAPH.md`. Updated by the lead as nodes complete.
 | RCI | **done, owner review pending** | 9f43d6c (workflow), 8f168d8, 194a88a (report) | security-related; Claude in contribution set → owner review (SPEC + STANDARDS) pending | Self-hosted macOS ARM64 runner `opps-visual-mac` for `macos-visual`; 12/12 visual tests on it; see RCI notes below |
 | N6 | **done** | 9203e5e..3f23724 (build 9203e5e..180c182; r1 fixes 39853c0..23d0fe3; r2 fixes 7b8d9fe..3f23724) | STANDARDS r1 0B/4S/6N → r2 0B/2S/9N → r3 (delta, final) 0B/1S/7N (final manifest e8a7cd1c…), rung 1 claude-opus-5-5 | CI on 3f23724 (run 48727898246) green on attempt 1, every job incl. macos-visual; notes below |
 | N7a | **done** | b77f2a5..65d8e1f (build b77f2a5..ec10280; r1 fixes 7b495fa..65d8e1f) | STANDARDS r1 1B/2S/5N → r2 (final) 0B/0S/4N (final manifest d982054f…), rung 1 claude-opus-5-5 | CI on 65d8e1f (run 48741913388) green on attempt 1, every job incl. macos-visual; notes below |
+| N7b | **done** | cf270fd..631e57a (build cf270fd..8b2dcf3; r1 fixes 3795498..2aae22d; r2 fixes 3c9a8e9..631e57a) | SPEC r1 0B/2S/3N, STD r1 0B/4S/8N → r2 SPEC 0B/2S/3N, STD 0B/3S/5N → r3 (delta, final) SPEC 0B/0S/3N, STD 0B/2S/5N (final manifest 40048656…), rung 1 claude-opus-5-5 | CI on 631e57a (run 48914325364) green on attempt 1, every job incl. macos-visual; owner scope amendment above; notes below |
 | plan | **approved** | GRAPH v6 sha256 6b547867… | cycle 1: v1 r1 SPEC 1B/4S, STD 6B/1S; v2 r2 SPEC 2B/2S, STD 3B/4S → owner started cycle 2. Cycle 2: v3 r1 SPEC 1B/1S, STD 1B/4S; v4 r2 0B (2S+2S); v5 r3 0B (1S+3S); **v6 r4 SPEC 0/0/0, STD 0B/1S** (rung 1, codex gpt-6-astra) | final manifest 16f09b29… |
 
 ## Baseline chromium e2e at 428eefe (2026-12-07, local, PLAYWRIGHT_PRODUCTION=1, line reporter)
@@ -550,7 +551,7 @@ N5 (c) is done.
   - **Format:** `npm run format:check` flags 4 pre-existing files that N7a didn't touch.
 
 ## Owner-approved amendment: N7b scope (2026-12-11)
-Discovery (attempt N7b-1, report `docs/landing/N7b-report.md`) found four things:
+Discovery (attempt N7b-1, report `docs/landing/N7b-report.md` as of d22b8e3; later overwritten by the final report) found four things:
 - both instruments only support selecting one sample at a time;
 - `RESTORE_SESSION` clears Undo history, and history is not persisted;
 - export preflight estimates the size of complete audio files rather than measuring them;
@@ -569,3 +570,52 @@ Lead decisions (reversible):
   - The measured size is the sum of the encoded audio files from the real generator path: complete WAV/AIFF files, including headers and metadata chunks, but not `patch.json` or ZIP overhead.
   - This is a conservative superset of the raw sample data. It matches preflight's "complete audio files" basis, so if the measured size is within budget, the sample data is too.
   - The preflight display itself stays an estimate and is unchanged.
+
+## N7b notes and closeout (2026-12-11)
+- **Delivered:**
+  - **Processing dialog**, opened from Advanced settings in both instruments.
+    - Operations: trim silence (−60 dBFS, 5 ms pre-roll by default), fade in/out (linear or equal-power), and DC removal (|mean| < 1e-4 per channel).
+    - It acts on the ticked samples (the focused one starts ticked; Select all is available).
+    - One Undo step restores exact Float32 audio and the original N7a waveform peaks.
+    - Processed audio saves and restores exactly. Undo history is session-only, as the owner amendment says.
+  - **Fit to size**, in the export preflight dialog.
+    - It measures the complete WAV/AIFF bytes from the real generator against 8,388,608 bytes.
+    - It searches in this order: current settings → lower rates (never above the highest source rate) → mono → 24/16/8-bit (12-bit skipped). Mono and depth are still tried when no lower rate applies.
+    - It reports "already fits" (no Apply) or one undoable plan. Otherwise it says "cannot fit" and names the tuple and shortfall.
+    - E2e proof: a real download measured 4,400,112 bytes, matching the displayed number, within budget. A drum check matched with include-unassigned both on and off.
+  - **Shared export request helper:** `deviceExportRequest.ts`, used by the download hook and by Fit. Generator output is unchanged (the N7a export hashes hold) and the zone-conflict error text is unchanged.
+- **Lead rulings:**
+  - **r1, F1–F4:**
+    - "Never Original" means Fit never *chooses* Original as a reduction step.
+    - Drum membership comes from the shared helper.
+    - A cleanup too large to keep in Undo needs explicit "Apply without Undo".
+    - Trim preserves the loop crossfade length in frames.
+  - **Round 3 was a narrow delta-only exception** (same class as N5bd/N5c/N6): every r2 should-fix came from the r1 fixes. Those were the warning wording, keyboard focus, the fit search cut short, and an untested default drum path.
+  - **STD r3 N2 refuted on evidence:** the only production caller of `reduceHistory` (AppContext.tsx:2162) passes three arguments, so the new `byteLimit` test parameter always takes its default.
+- **Corrected node-owned assertions:** these were approved by the lead and listed in the N7b report, which also gives the red/green evidence for each fix.
+  - the 0 → 44100 fit expectations (UI and e2e);
+  - the self-referential membership ratio;
+  - the below-floor cannot-fit test.
+- **r3 final SHOULD-FIX, not fixed:** both are screen-reader announcement issues. Fixing them would need a fourth review round, so they go to the owner list.
+  - **STD S1:** "Apply without Undo" takes focus as the warning alert appears. NVDA/JAWS may cut off the warning. Fix: `aria-describedby` from the button to the warning text, or focus the alert container.
+  - **STD S2** (pattern predates the delta): the fit status regions mount with their text already in place, and the section is `aria-busy`. Results may not be announced. Fix: one always-mounted `role="status"` whose text changes, and move `aria-busy` off its ancestor.
+- **Owner list from N7b:**
+  - **Known limitations** (deferred at r1):
+    - DC removal runs after the fades and can move fade endpoints off zero.
+    - Fades and trim act on the buffer edges, not on the in/out markers.
+    - Fit and cleanup run on the main thread.
+    - A no-op trim batch still makes a history entry (STD r2 N2).
+    - DC removal can push asymmetric audio past ±1 (STD r2 N5).
+  - **r3 nice-to-haves:**
+    - the history-cap seam test should include the exact cap (32);
+    - the F5 test can't tell oldest-first clearing apart from forced clearing;
+    - focus lands on the destructive choice (APG prefers the safe one);
+    - "Apply fit plan" drops focus after applying (pre-existing pattern);
+    - the F5 test allocates more than 128 MiB in jsdom;
+    - the `byteLimit` parameter could be marked `@internal`.
+  - **Device sheet (N8):** use the checks in `docs/landing/N7b-report.md`:
+    - processed and fitted exports;
+    - both Undo paths;
+    - cannot-fit;
+    - reload.
+    Add a VoiceOver pass over the two dialogs.
