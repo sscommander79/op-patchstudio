@@ -9,6 +9,7 @@ import {
   type Instrument,
 } from '../../utils/fitToSize';
 import { AUDIO_CONSTANTS } from '../../utils/constants';
+import { processingButtonStyle } from './processingButtonStyle';
 
 export function FitToSize({
   instrument,
@@ -25,9 +26,22 @@ export function FitToSize({
   const [error, setError] = useState<string | null>(null);
   const [applied, setApplied] = useState(false);
   const controller = useRef<AbortController | null>(null);
+  const justApplied = useRef(false);
+  const settings = instrument === 'drum' ? state.drumSettings : state.multisampleSettings;
+  const samples = instrument === 'drum' ? state.drumSamples : state.multisampleFiles;
+  const importedPreset =
+    instrument === 'drum' ? state.importedDrumPreset : state.importedMultisamplePreset;
+  useEffect(() => {
+    if (justApplied.current) {
+      justApplied.current = false;
+      return;
+    }
+    setApplied(false);
+  }, [instrument, settings, samples, importedPreset, state.midiNoteMapping, includeUnassigned]);
   useEffect(() => () => controller.current?.abort(), []);
   const current =
     result &&
+    result.source.instrument === instrument &&
     fitSourceIsCurrent(state, result) &&
     result.source.includeUnassigned === includeUnassigned;
   const measure = async () => {
@@ -59,11 +73,7 @@ export function FitToSize({
         including metadata.
       </p>
       <Button
-        style={{
-          color: 'var(--studio-text)',
-          backgroundColor: 'var(--studio-panel)',
-          border: '1px solid var(--studio-text)',
-        }}
+        style={processingButtonStyle}
         size="sm"
         kind="secondary"
         disabled={busy || disabled}
@@ -75,8 +85,8 @@ export function FitToSize({
       {result && !applied && (
         <>
           <p role="status" aria-label="Fit plan">
-            {result.status === 'fits'
-              ? `${result.plan.sampleRate / 1000} kHz / ${result.plan.channels === 1 ? 'mono' : result.plan.channels === 2 ? 'source channels (stereo retained)' : 'source channels'} / ${result.plan.bitDepth || 'source'}-bit. ${result.bytes.toLocaleString('en-US')} / ${result.budget.toLocaleString('en-US')} bytes.`
+            {result.status !== 'cannot-fit'
+              ? `${result.status === 'already-fits' ? 'Already fits. ' : ''}${result.plan.sampleRate ? `${result.plan.sampleRate / 1000} kHz` : 'original sample rate (unchanged)'} / ${result.plan.channels === 1 ? 'mono' : result.plan.channels === 2 ? 'stereo retained' : 'original channels (unchanged)'} / ${result.plan.bitDepth ? `${result.plan.bitDepth}-bit` : 'original bit depth (unchanged)'}. ${result.bytes.toLocaleString('en-US')} / ${result.budget.toLocaleString('en-US')} bytes.`
               : `Cannot fit. Shortfall: ${result.shortfall.toLocaleString('en-US')} bytes (${result.bytes.toLocaleString('en-US')} / ${result.budget.toLocaleString('en-US')} bytes at the minimum settings).`}
           </p>
           {!current && (
@@ -84,11 +94,7 @@ export function FitToSize({
           )}
           {result.status === 'fits' && (
             <Button
-              style={{
-                color: 'var(--studio-text)',
-                backgroundColor: 'var(--studio-panel)',
-                border: '1px solid var(--studio-text)',
-              }}
+              style={processingButtonStyle}
               size="sm"
               disabled={!current || busy || disabled}
               onClick={() => {
@@ -97,6 +103,7 @@ export function FitToSize({
                     throw new Error('Export membership changed. Find a new fit plan.');
                   const action = fitAction(state, result);
                   if (action) {
+                    justApplied.current = true;
                     dispatch(action);
                     setApplied(true);
                   }

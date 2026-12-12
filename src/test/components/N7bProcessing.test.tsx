@@ -110,26 +110,22 @@ it('Processing traps keyboard focus and Escape restores the trigger without appl
   await waitFor(() => expect(screen.getByRole('button', { name: /^Processing$/ })).toHaveFocus());
 });
 
-it('fit displays measured bytes asynchronously, applies once and blocks a stale proposal', async () => {
+it('F1: fitting current Original settings says already fits and offers no Apply or history entry', async () => {
   const user = userEvent.setup();
   setup(<FitToSize instrument="drum" includeUnassigned={false} />);
+  const before = context.state.drumSettings;
   await user.click(screen.getByRole('button', { name: 'Find fit plan' }));
   expect(screen.getByText('Measuring encoded audio files…')).toBeVisible();
   await waitFor(() =>
-    expect(screen.getByRole('status', { name: 'Fit plan' })).toHaveTextContent('44.1 kHz'),
+    expect(screen.getByRole('status', { name: 'Fit plan' })).toHaveTextContent('Already fits.'),
+  );
+  expect(screen.getByRole('status', { name: 'Fit plan' })).toHaveTextContent(
+    'original sample rate (unchanged)',
   );
   expect(screen.getByRole('status', { name: 'Fit plan' })).toHaveTextContent('8,388,608 bytes');
-  await user.click(screen.getByRole('button', { name: 'Apply fit plan' }));
-  expect(context.state.drumSettings.sampleRate).toBe(44100);
-  expect(context.canUndo).toBe(true);
-  act(() => context.dispatch({ type: 'UNDO' }));
-  expect(context.state.drumSettings.sampleRate).toBe(0);
+  expect(screen.queryByRole('button', { name: 'Apply fit plan' })).not.toBeInTheDocument();
+  expect(context.state.drumSettings).toBe(before);
   expect(context.canUndo).toBe(false);
-  await user.click(screen.getByRole('button', { name: 'Find fit plan' }));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Apply fit plan' })).toBeEnabled());
-  act(() => context.dispatch({ type: 'SET_DRUM_NORMALIZE', payload: true }));
-  expect(screen.getByRole('button', { name: 'Apply fit plan' })).toBeDisabled();
-  expect(screen.getByText(/Samples or settings changed/)).toBeVisible();
 });
 
 it('F3: a cleanup over the Undo cap waits for explicit Apply without Undo confirmation', async () => {
@@ -146,6 +142,9 @@ it('F3: a cleanup over the Undo cap waits for explicit Apply without Undo confir
   expect(context.state.drumSamples[0].audioBuffer).toBe(original);
   expect(context.canUndo).toBe(false);
   expect(screen.getByRole('button', { name: 'Apply cleanup' })).toBeDisabled();
+  screen.getByRole('button', { name: /^Cancel$/ }).focus();
+  await user.tab();
+  expect(screen.getByRole('button', { name: 'Apply without Undo' })).toHaveFocus();
   await user.click(screen.getByRole('button', { name: 'Apply without Undo' }));
   expect(screen.queryByRole('dialog', { name: 'Processing' })).not.toBeInTheDocument();
   expect(context.state.drumSamples[0].audioBuffer).not.toBe(original);

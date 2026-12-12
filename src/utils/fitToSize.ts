@@ -1,10 +1,10 @@
 import JSZip from 'jszip';
 import type { AppAction, AppState } from '../context/AppContext';
 import { AUDIO_CONSTANTS } from './constants';
-import { generateDrumPatch, generateMultisamplePatch } from './patchGeneration';
 import { prepareDeviceExport } from './deviceExportRequest';
 import { exportBitDepth } from './exportPlanning';
-import { exportableMultisampleZones } from './multisampleZones';
+import { generateDrumPatch, generateMultisamplePatch } from './patchGeneration';
+import { isResampledSource } from './sampleRateStatus';
 
 export type Instrument = 'drum' | 'multisample';
 export interface FitSettings {
@@ -13,9 +13,12 @@ export interface FitSettings {
   bitDepth: number;
 }
 interface FitSource {
-  state: AppState;
   instrument: Instrument;
   includeUnassigned: boolean;
+  settingsId: number;
+  samplesId: number;
+  importedPresetId: number;
+  midiNoteMapping: AppState['midiNoteMapping'];
 }
 interface FitBase {
   bytes: number;
@@ -23,22 +26,58 @@ interface FitBase {
   source: FitSource;
 }
 export type FitResult =
-  | (FitBase & { status: 'fits'; plan: FitSettings })
+  | (FitBase & { status: 'fits' | 'already-fits'; plan: FitSettings })
   | (FitBase & { status: 'cannot-fit'; shortfall: number });
 const settingsFor = (state: AppState, instrument: Instrument) =>
   instrument === 'drum' ? state.drumSettings : state.multisampleSettings;
+// Tokens preserve immutable-asset freshness without retaining old project state or sample arrays.
+const identities = new WeakMap<object, number>();
+let nextIdentity = 1;
+function identity(value: object | null | undefined): number {
+  if (!value) return 0;
+  let token = identities.get(value);
+  if (token === undefined) {
+    token = nextIdentity++;
+    identities.set(value, token);
+  }
+  return token;
+}
+function captureSource(
+  state: AppState,
+  instrument: Instrument,
+  includeUnassigned: boolean,
+): FitSource {
+  return {
+    instrument,
+    includeUnassigned,
+    settingsId: identity(settingsFor(state, instrument)),
+    samplesId: identity(instrument === 'drum' ? state.drumSamples : state.multisampleFiles),
+    importedPresetId: identity(
+      instrument === 'drum' ? state.importedDrumPreset : state.importedMultisamplePreset,
+    ),
+    midiNoteMapping: state.midiNoteMapping,
+  };
+}
 
-export function fitCandidates(state: AppState, instrument: Instrument): FitSettings[] {
+export function fitCandidates(
+  state: AppState,
+  instrument: Instrument,
+  includeUnassigned = false,
+): FitSettings[] {
   const settings = settingsFor(state, instrument);
+  const { samples } = prepareDeviceExport(state, instrument, includeUnassigned);
+  const ceiling = Math.max(0, ...samples.map((sample) => sample.audioBuffer!.sampleRate));
   let candidate: FitSettings = {
     sampleRate: settings.sampleRate,
     channels: settings.channels,
     bitDepth: settings.bitDepth,
   };
   const candidates: FitSettings[] = [];
+  // Always measure the current tuple first if N5 permits its rate policy.
+  if (settings.sampleRate > 0 || !samples.some(isResampledSource))
+    candidates.push({ ...candidate });
   const add = () => {
     if (
-      candidate.sampleRate > 0 &&
       !candidates.some(
         (previous) =>
           previous.sampleRate === candidate.sampleRate &&
@@ -48,19 +87,17 @@ export function fitCandidates(state: AppState, instrument: Instrument): FitSetti
     )
       candidates.push({ ...candidate });
   };
-  // Original is not a fit candidate, including for accepted resampled imports.
-  add();
   for (const sampleRate of [44100, 22050, 11025]) {
-    if (settings.sampleRate && sampleRate > settings.sampleRate) continue;
+    if (sampleRate > ceiling || (settings.sampleRate > 0 && sampleRate > settings.sampleRate))
+      continue;
     candidate = { ...candidate, sampleRate };
     add();
   }
+  // Original is inspected, never newly selected as a reduction. Below 11.025 kHz,
+  // there is no offered explicit rate at or below the source ceiling.
+  if (candidate.sampleRate === 0 || candidate.sampleRate > ceiling) return candidates;
   candidate = { ...candidate, channels: 1 };
   add();
-  const samples =
-    instrument === 'drum'
-      ? state.drumSamples.filter((sample) => sample?.isLoaded)
-      : exportableMultisampleZones(state.multisampleFiles).map(({ zone }) => zone);
   const depth =
     settings.bitDepth ||
     Math.max(8, ...samples.map((sample) => exportBitDepth(sample, 0, settings.audioFormat)));
@@ -111,36 +148,48 @@ export async function findFitPlan(
   state: AppState,
   instrument: Instrument,
   includeUnassigned = false,
-  options: { budget?: number; signal?: AbortSignal } = {},
+  options: { budget?: number; signal?: AbortSignal; measure?: typeof measureExportAudioBytes } = {},
 ): Promise<FitResult> {
   const budget = options.budget ?? AUDIO_CONSTANTS.PATCH_SIZE_LIMIT;
   if (!Number.isSafeInteger(budget) || budget < 0) throw new Error('Invalid fit budget.');
-  const source = { state, instrument, includeUnassigned };
+  const source = captureSource(state, instrument, includeUnassigned);
+  const current = settingsFor(state, instrument);
   let bytes = 0;
   const key = instrument === 'drum' ? 'drumSettings' : 'multisampleSettings';
-  for (const plan of fitCandidates(state, instrument)) {
+  const candidates = fitCandidates(state, instrument, includeUnassigned);
+  if (!candidates.length)
+    throw new Error(
+      'No permitted export rate fits the source-rate ceiling. Choose a supported explicit rate before fitting.',
+    );
+  for (const plan of candidates) {
     options.signal?.throwIfAborted();
-    // Yield between measurements so progress and cancellation stay responsive.
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     options.signal?.throwIfAborted();
     const candidate = { ...state, [key]: { ...state[key], ...plan } };
-    bytes = await measureExportAudioBytes(candidate, instrument, includeUnassigned);
+    bytes = await (options.measure ?? measureExportAudioBytes)(
+      candidate,
+      instrument,
+      includeUnassigned,
+    );
     options.signal?.throwIfAborted();
-    if (bytes <= budget) return { status: 'fits', plan, bytes, budget, source };
+    if (bytes <= budget) {
+      const unchanged =
+        plan.sampleRate === current.sampleRate &&
+        plan.channels === current.channels &&
+        plan.bitDepth === current.bitDepth;
+      return { status: unchanged ? 'already-fits' : 'fits', plan, bytes, budget, source };
+    }
   }
   return { status: 'cannot-fit', bytes, shortfall: bytes - budget, budget, source };
 }
 
 export function fitSourceIsCurrent(state: AppState, result: FitResult): boolean {
-  const { state: previous, instrument } = result.source;
+  const now = captureSource(state, result.source.instrument, result.source.includeUnassigned);
   return (
-    settingsFor(state, instrument) === settingsFor(previous, instrument) &&
-    (instrument === 'drum'
-      ? state.drumSamples === previous.drumSamples &&
-        state.importedDrumPreset === previous.importedDrumPreset
-      : state.multisampleFiles === previous.multisampleFiles &&
-        state.importedMultisamplePreset === previous.importedMultisamplePreset) &&
-    state.midiNoteMapping === previous.midiNoteMapping
+    now.settingsId === result.source.settingsId &&
+    now.samplesId === result.source.samplesId &&
+    now.importedPresetId === result.source.importedPresetId &&
+    now.midiNoteMapping === result.source.midiNoteMapping
   );
 }
 
@@ -149,6 +198,7 @@ export function fitAction(state: AppState, result: FitResult): AppAction | null 
   if (result.status === 'cannot-fit') return null;
   if (!fitSourceIsCurrent(state, result))
     throw new Error('Samples or settings changed. Measure the fit again.');
+  if (result.status === 'already-fits') return null;
   const { sampleRate, channels, bitDepth } = result.plan;
   const payload: AppAction[] =
     result.source.instrument === 'drum'

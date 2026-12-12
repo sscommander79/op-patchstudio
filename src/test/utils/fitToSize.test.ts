@@ -189,7 +189,7 @@ describe('measured global fit to size', () => {
 
   it('cannot fit reports the measured minimum shortfall without changing state, PCM, or history', async () => {
     const state = fixture();
-    const history = createHistory(state);
+    let history = createHistory(state);
     const before = JSON.stringify(state);
     const input = state.drumSamples[0].audioBuffer!;
     const pcm = [input.getChannelData(0).slice(), input.getChannelData(1).slice()];
@@ -203,7 +203,15 @@ describe('measured global fit to size', () => {
     expect(result).toMatchObject({ status: 'cannot-fit', bytes, shortfall: bytes - 1 });
     expect(fitAction(state, result)).toBeNull();
     expect(JSON.stringify(state)).toBe(before);
-    expect(history).toEqual(createHistory(state));
+    const dispatch = vi.fn((action: import('../../context/AppContext').AppAction) => {
+      history = reduceHistory(history, action, appReducer);
+    });
+    const action = fitAction(state, result);
+    if (action) dispatch(action);
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(history.present).toBe(state);
+    expect(history.past).toEqual([]);
+    expect(history.future).toEqual([]);
     expect(input.getChannelData(0)).toEqual(pcm[0]);
     expect(input.getChannelData(1)).toEqual(pcm[1]);
   });
@@ -216,8 +224,16 @@ describe('measured global fit to size', () => {
       isAssigned: false,
       assignedKey: undefined,
     });
-    const mapped = await measureExportAudioBytes(state, 'drum', false);
-    expect(await measureExportAudioBytes(state, 'drum', true)).toBe(mapped * 2);
+    const downloaded = await generateDrumPatch(state, 'membership', 44100, 24, 'keep');
+    const zip = await JSZip.loadAsync(await downloaded.arrayBuffer());
+    const encoded = await Promise.all(
+      Object.values(zip.files)
+        .filter((entry) => /\.wav$/i.test(entry.name))
+        .map((entry) => entry.async('uint8array')),
+    );
+    expect(await measureExportAudioBytes(state, 'drum', true)).toBe(
+      encoded.reduce((sum, bytes) => sum + bytes.byteLength, 0),
+    );
     const original = await measureExportAudioBytes(state, 'multisample');
     state.multisampleFiles.push({ ...state.multisampleFiles[0], included: false });
     expect(await measureExportAudioBytes(state, 'multisample')).toBe(original);
@@ -374,4 +390,65 @@ it('F4: rescaled crossfade uses the existing 75 percent editable clamp', () => {
     ).payload[0],
   );
   expect(next.multisampleFiles[0].loopCrossfade!.fraction).toBe(0.75);
+});
+
+it('included samples alone set the rate ceiling, Original eligibility and bit-depth reductions', () => {
+  const high = new AudioBuffer({ numberOfChannels: 1, length: 8, sampleRate: 44100 });
+  const state = fixture(8, 22050);
+  state.drumSettings = { ...state.drumSettings, sampleRate: 0, bitDepth: 0 };
+  state.drumSamples[0] = { ...state.drumSamples[0], originalBitDepth: 8 };
+  state.drumSamples.push({
+    ...state.drumSamples[0],
+    audioBuffer: high,
+    originalBitDepth: 24,
+    originalSampleRate: 48000,
+    resampled: true,
+    isAssigned: false,
+    assignedKey: undefined,
+  });
+  const excluded = fitCandidates(state, 'drum', false);
+  const included = fitCandidates(state, 'drum', true);
+  expect(excluded[0].sampleRate).toBe(0);
+  expect(excluded.every((plan) => plan.sampleRate <= 22050 && plan.bitDepth !== 16)).toBe(true);
+  expect(included.every((plan) => plan.sampleRate > 0)).toBe(true);
+  expect(included.some((plan) => plan.bitDepth === 16)).toBe(true);
+});
+
+it('aborts while a measurement is pending and never visits a second candidate', async () => {
+  const state = fixture();
+  const controller = new AbortController();
+  let release: (bytes: number) => void = () => {};
+  let started: () => void = () => {};
+  const entered = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const pending = new Promise<number>((resolve) => {
+    release = resolve;
+  });
+  const measure = vi.fn(() => {
+    started();
+    return pending;
+  });
+  const run = findFitPlan(state, 'drum', false, { budget: 1, signal: controller.signal, measure });
+  const rejected = expect(run).rejects.toThrow(/abort/i);
+  await entered;
+  controller.abort();
+  release(100);
+  await rejected;
+  expect(measure).toHaveBeenCalledTimes(1);
+});
+
+it('FitResult keeps only primitive freshness tokens rather than retaining old project assets', async () => {
+  const result = await findFitPlan(fixture(), 'drum');
+  expect(result.source).not.toHaveProperty('state');
+  expect(Object.values(result.source).every((value) => typeof value !== 'object')).toBe(true);
+});
+
+it('a source below the offered rate floor is measured at valid current Original without adding an upsampled reduction', async () => {
+  const state = fixture(8, 8000);
+  state.drumSettings = { ...state.drumSettings, sampleRate: 0 };
+  expect(fitCandidates(state, 'drum')).toEqual([{ sampleRate: 0, channels: 2, bitDepth: 24 }]);
+  const result = await findFitPlan(state, 'drum', false, { budget: 1 });
+  expect(result.status).toBe('cannot-fit');
+  expect(fitAction(state, result)).toBeNull();
 });
