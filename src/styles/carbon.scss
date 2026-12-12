@@ -1,5 +1,7 @@
 @use '@carbon/styles/scss/reset';
 @use '@carbon/styles/scss/components/button';
+@use '@carbon/styles/scss/components/checkbox';
+@use '@carbon/styles/scss/components/number-input';
 @use '@carbon/styles/scss/components/inline-loading';
 @use '@carbon/styles/scss/components/modal';
 @use '@carbon/styles/scss/components/select';
@@ -7,3 +9,23 @@
 @use '@carbon/styles/scss/components/text-input';
 @use '@carbon/styles/scss/components/toggle';
 @use '@carbon/styles/scss/components/ui-shell';
+
+// Carbon controls follow the local Processing surface, including the drum dialog's dark panel.
+.studio-processing-dialog {
+  --cds-background: var(--studio-panel);
+  --cds-layer: var(--studio-panel);
+  --cds-layer-01: var(--studio-panel);
+  --cds-field: var(--studio-recess);
+  --cds-field-01: var(--studio-recess);
+  --cds-text-primary: var(--studio-text);
+  --cds-text-secondary: var(--studio-muted);
+  --cds-text-helper: var(--studio-muted);
+  --cds-text-inverse: var(--studio-panel);
+  --cds-icon-primary: var(--studio-text);
+  --cds-icon-secondary: var(--studio-text);
+  --cds-icon-inverse: var(--studio-panel);
+  --cds-border-strong: var(--studio-text);
+  --cds-border-strong-01: var(--studio-text);
+  --cds-focus: var(--studio-text);
+  --cds-interactive: var(--studio-text);
+}

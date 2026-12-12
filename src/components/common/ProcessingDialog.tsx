@@ -76,7 +76,12 @@ export function ProcessingDialog({
       (max === undefined || options[key] <= max),
   );
   return (
-    <AccessibleDialog labelledBy="processing-title" onClose={onClose} returnFocus={returnFocus}>
+    <AccessibleDialog
+      className="studio-dialog studio-processing-dialog"
+      labelledBy="processing-title"
+      onClose={onClose}
+      returnFocus={returnFocus}
+    >
       <h2 id="processing-title">Processing</h2>
       <p>
         Apply cleanup to selected samples. Undo restores the previous audio during this session.

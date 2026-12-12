@@ -61,7 +61,11 @@ for (const instrument of ['drum', 'multisample'] as const) {
     await expect(processing.getByRole('checkbox', { name: '1. cleanup-C4.wav' })).toBeChecked();
     await processing.getByRole('spinbutton', { name: 'Pre-roll (ms)', exact: true }).fill('0');
     await processing.getByRole('spinbutton', { name: 'Fade in (ms)', exact: true }).fill('2');
-    await processing.getByRole('checkbox', { name: 'Remove DC offset', exact: true }).check();
+    const dc = processing.getByRole('checkbox', { name: 'Remove DC offset', exact: true });
+    await dc.focus();
+    await page.keyboard.press('Space');
+    await expect(dc).toBeChecked();
+    await processing.screenshot({ path: test.info().outputPath('processing.png') });
     await processing.getByRole('button', { name: 'Apply cleanup', exact: true }).focus();
     await page.keyboard.press('Enter');
     await expect(processing).toBeHidden();
