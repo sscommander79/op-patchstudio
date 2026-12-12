@@ -176,7 +176,8 @@ async function run(
         failure(error, active);
       }
     }
-    const known = record(json) && ['drum', 'multisampler'].includes(String(json.type));
+    const known =
+      record(json) && typeof json.type === 'string' && ['drum', 'multisampler'].includes(json.type);
     if (json !== undefined && !record(json))
       add('error', 'invalid-patch', 'patch.json', 'Preset JSON must be an object.');
     else if (record(json) && !known)
