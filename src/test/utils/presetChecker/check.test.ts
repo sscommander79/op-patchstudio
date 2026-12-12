@@ -403,3 +403,10 @@ describe('metadata boundary regressions', () => {
     expect(read).not.toHaveBeenCalled();
   });
 });
+
+it('warns for a non-string preset type without coercing untrusted JSON objects', async () => {
+  const patch = { ...preset(), type: { toString: null }, regions: 'unknown schema' };
+  expect((await check(entries(patch))).problems).toEqual([
+    expect.objectContaining({ code: 'unknown-type', severity: 'warning' }),
+  ]);
+});
