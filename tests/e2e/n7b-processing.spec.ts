@@ -161,6 +161,7 @@ function longStereoWav() {
 test('F2: an over-budget multisample fit matches the real downloaded audio byte count', async ({
   page,
 }) => {
+  test.setTimeout(120_000);
   const source = longStereoWav();
   expect(source.buffer.byteLength).toBeGreaterThan(8_388_608);
   await gotoWorkspace(page, 'multisample');

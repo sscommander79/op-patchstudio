@@ -563,7 +563,18 @@ it.each([
     const { result } = renderHook(() => ({ ...useAppContext(), ...usePatchGeneration() }), {
       wrapper,
     });
-    act(() => result.current.dispatch({ type: 'RESTORE_SESSION', payload: state }));
+    act(() =>
+      result.current.dispatch({
+        type: 'RESTORE_SESSION',
+        payload: {
+          ...state,
+          drumSamples: state.drumSamples.map((sample, originalIndex) => ({
+            ...sample,
+            originalIndex,
+          })),
+        },
+      }),
+    );
     await act(async () => {
       expect(await result.current.generateMultisamplePatchFile('invalid')).toEqual({
         ok: false,
