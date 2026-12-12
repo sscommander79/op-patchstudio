@@ -85,3 +85,16 @@ it('aborts an in-flight check on close and restores the opening control', async 
   await waitFor(() => expect(trigger).toHaveFocus());
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
+
+it('shows the retained count and and N more summary when diagnostics are capped', async () => {
+  const user = userEvent.setup(); render(<PresetCheckerAction />);
+  await user.click(screen.getByRole('button', { name: 'Check existing preset' }));
+  const patch = { ...baseDrumJson, regions: Array.from({ length: 130 }, (_, i) => ({ sample: `Lost ${i}.wav`, lokey: 0, hikey: 0 })) };
+  const bytes = zipFixture([{ name: 'patch.json', data: enc.encode(JSON.stringify(patch)) }]);
+  fireEvent.change(screen.getByLabelText('Choose preset ZIP'), { target: { files: [zipFile(bytes)] } });
+  const dialog = screen.getByRole('dialog');
+  await waitFor(() => expect(within(dialog).getByRole('status')).toHaveTextContent('and 4 more problems'));
+  expect(within(dialog).getByRole('status')).toHaveTextContent('Showing 128 problems');
+  expect(dialog.querySelectorAll('[data-code]')).toHaveLength(129);
+  expect(dialog.querySelector('[data-code="problems-truncated"]')).toHaveTextContent('and 4 more problems');
+});

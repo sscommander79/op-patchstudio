@@ -438,3 +438,58 @@ it('reports inversion with both MIDI keys in range', async () => {
     expect.objectContaining({ severity: 'error', code: 'key-range' }),
   );
 });
+
+describe('review per-sample diagnostics', () => {
+  it('reports three distinct missing samples by their referenced paths', async () => {
+    const patch = preset();
+    patch.regions = ['Lost A.wav', 'Lost B.wav', 'Lost C.wav'].map((sample, i) => ({ ...region(), sample, lokey: i, hikey: i }));
+    expect((await check(entries(patch))).problems.filter(p => p.code === 'missing-sample').map(p => p.path))
+      .toEqual(['Lost A.wav', 'Lost B.wav', 'Lost C.wav']);
+  });
+  it('keeps two inverted key ranges for the same referenced sample distinct', async () => {
+    const patch = preset();
+    patch.regions = [{ ...region(), lokey: 60, hikey: 50 }, { ...region(), lokey: 70, hikey: 65 }];
+    const problems = (await check(entries(patch))).problems.filter(p => p.code === 'key-range');
+    expect(problems.map(p => p.path)).toEqual(['Kick.wav', 'Kick.wav']);
+    expect(problems[0]?.message).toContain('Region 1');
+    expect(problems[1]?.message).toContain('Region 2');
+  });
+  it('keeps two inverted marker ranges for the same referenced sample distinct', async () => {
+    const patch = preset();
+    patch.regions = [
+      { ...region(), lokey: 0, hikey: 60, 'sample.start': 3, 'sample.end': 1 },
+      { ...region(), lokey: 61, hikey: 127, 'sample.start': 2, 'sample.end': 1 },
+    ];
+    const problems = (await check(entries(patch))).problems.filter(p => p.code === 'marker-bounds');
+    expect(problems.map(p => p.path)).toEqual(['Kick.wav', 'Kick.wav']);
+    expect(problems[0]?.message).toContain('Region 1');
+    expect(problems[1]?.message).toContain('Region 2');
+  });
+  it('caps retained problems at 128 plus an exact and N more summary without counting duplicates twice', async () => {
+    const patch = preset();
+    patch.regions = Array.from({ length: 130 }, (_, i) => ({ ...region(), sample: `Lost ${i}.wav`, lokey: 0, hikey: 0 }));
+    patch.regions.push({ ...patch.regions[0] }, { ...patch.regions[1] });
+    const result = await check([{ name: 'patch.json', data: enc.encode(JSON.stringify(patch)) }]);
+    // 130 missing-file problems + the drum region limit + one overlap = 132 unique problems.
+    expect(result.problems).toHaveLength(129);
+    expect(result.problems.at(-1)).toEqual({
+      severity: 'error', code: 'problems-truncated',
+      message: 'and 4 more problems (4 errors, 0 warnings).',
+    });
+  });
+  it('retains errors ahead of warnings at the output cap and counts evicted warnings', async () => {
+    const patch = preset(); patch.regions[0].sample = 'gone.wav';
+    const files = [
+      { name: 'patch.json', data: enc.encode(JSON.stringify(patch)) },
+      ...Array.from({ length: 140 }, (_, i) => ({ name: `Spare ${i}.wav`, data: wavFixture({ rate: 48000 }) })),
+    ];
+    const result = await check(files);
+    // 140 rate warnings + 140 unreferenced warnings + one missing-file error = 281.
+    expect(result.problems).toHaveLength(129);
+    expect(result.problems).toContainEqual(expect.objectContaining({ severity: 'error', code: 'missing-sample', path: 'gone.wav' }));
+    expect(result.problems.at(-1)).toEqual({
+      severity: 'warning', code: 'problems-truncated',
+      message: 'and 153 more problems (0 errors, 153 warnings).',
+    });
+  });
+});
