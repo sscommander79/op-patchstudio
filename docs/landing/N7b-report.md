@@ -1,6 +1,6 @@
 # N7b — batch cleanup and measured global fit to size
 
-Current attempt: `opps-landing-N7b-5` · Tier: Gated · Review-fix base: `8b2dcf3`.
+Current attempt: `opps-landing-N7b-8` · Tier: Gated · Review-fix base: `2aae22d`.
 Initial implementation: `opps-landing-N7b-2`, base `d22b8e3`.
 
 Implemented on `harness/studio-landing`, following the owner-approved N7b amendment
@@ -90,15 +90,17 @@ buffer references remain available to Undo within the existing history limits.
    the lower of its known original file rate and decoded-buffer rate; without a
    known original rate, use its buffer rate. Excluded/unassigned files do not raise
    the ceiling unless the export membership includes them.
-3. At the lowest eligible explicit rate, try mono.
+3. At the lowest eligible explicit rate, try mono. If no explicit rate reduction
+   is legal, keep the permitted current rate (including Original) while trying mono.
 4. Reduce depth through lower 24, 16, 8 choices, using the same included sources.
    Never introduce 12-bit as a depth reduction; its WAV container uses 16-bit storage.
 
 First measured fit wins. Original is inspected as the current policy, never newly
 chosen as a reduction. If a source ceiling is below the lowest offered explicit
-rate, no higher-rate reduction is invented: valid current Original can still be
-measured, otherwise there is no legal new rate. A cannot-fit shortfall uses the
-lowest legal measured candidate. If N5 blocks Original and no explicit candidate
+rate, no higher-rate reduction is invented: mono and depth reductions still use
+the permitted current rate. Original is not newly chosen in these steps. A
+cannot-fit shortfall uses the last candidate actually measured and names its
+rate, channel policy and depth. If N5 blocks Original and no explicit candidate
 is eligible, report a clear rate-compatibility error and apply nothing.
 
 `deviceExportRequest.ts::prepareDeviceExport()` is the shared pure seam for drum
@@ -390,3 +392,138 @@ were restored and hash-verified after browser runs. The pushed fork Quality run 
 recorded in the final implementation handoff. No prior-node or initial-implementation
 CI result substitutes for the review-fix candidate. Cold re-reviews remain pending
 integration-owner work. Physical N8 acceptance remains unverified.
+
+## Review round 2 fixes
+
+Attempt `opps-landing-N7b-8`, delta-only from `2aae22d`. Round 2 reported no
+BLOCKERs: SPEC 2 SHOULD-FIX / 3 NICE-TO-HAVE, STANDARDS 3 SHOULD-FIX /
+5 NICE-TO-HAVE. This round addresses only the four assigned findings F5–F8 and
+three requested additions. Test commit `3c9a8e9` precedes product fixes.
+
+### F5 — State the full history loss (SPEC S2 / STANDARDS S2)
+
+The warning now states: “This change is too large to keep in Undo. Applying it
+clears all Undo history for this session.” Normal Apply remains disabled until
+an explicit Apply without Undo action. `canRetainUndoSnapshot` documents its
+assumption that there is no open edit group. A small optional byte-limit argument
+on `reduceHistory` threads into the existing private `bound()` path for tests;
+production still defaults to 128 MiB, with the same entry limit and behavior.
+No history/session format changed.
+
+Tests:
+
+- `F5: confirming an over-cap cleanup clears real past and future, and Undo does
+  nothing`: real AppContext provider/reducer, a real original buffer exceeding
+  128 MiB by four bytes, three prior settings edits and one Undo. Before cleanup,
+  past has two entries and future has one. The actual predictor runs unmocked.
+  Confirming cleanup empties both stacks; a subsequent Undo leaves present and
+  processed buffer identity unchanged.
+- `F5: predictor and real history bounding agree at a %s-byte limit`: a 32-byte
+  historical asset at injected limits 31 and 33. The predictor and the actual
+  retained past agree on both sides of the cap.
+
+Red: the warning test showed the old “losing Undo for this change” text; the new
+small-limit test demonstrated its missing bound-limit seam. Green: all three F5
+cases pass. The existing F3 dialog test also checks the stronger warning.
+
+### F6 — Keep keyboard focus through transitions (STANDARDS S3)
+
+Processing moves focus to Apply without Undo when confirmation appears and back
+to Apply cleanup when Back to cleanup removes it. Fit uses `aria-disabled` while
+measuring, with a guarded handler, rather than disabling its focused button. The
+button keeps focus through busy and result states; the result remains a status
+announcement. External disabled state remains respected.
+
+Tests: `F6: cleanup focus moves to confirmation and returns on Back without manual
+focus` and `F6: Find fit plan retains focus while busy and on the announced result`
+assert `document.activeElement` at each transition. The latter also checks that
+Enter while busy cannot start a second measurement. The F3 test's manual
+Cancel.focus()/Tab workaround was removed and replaced with the real confirmation
+and Back transitions.
+
+Red: cleanup focus stayed on disabled Apply cleanup; fit's focused button had a
+native disabled attribute. Green: both F6 tests and the strengthened F3 sequence
+pass (three focused cases).
+
+### F7 — Continue reductions at a permitted current rate (STANDARDS S1)
+
+Removed the early return for Original/above-ceiling current rates. If the current
+rate is permitted but no explicit lower rate is legal, the search continues with
+mono, then lower depth at that same rate. An N5-disallowed Original without an
+eligible explicit rate still yields no candidates. No new upsampled rate is
+introduced. Cannot-fit results record `measuredSettings`, a primitive tuple for
+the last measured candidate; the UI names that tuple instead of claiming an
+unspecified minimum.
+
+Tests: `a source below the offered rate floor keeps Original while reducing
+channels and depth` checks the complete 0/stereo/24 → 0/mono/24 → 0/mono/16 →
+0/mono/8 sequence and the last failed tuple. Parameterized `F7: 8 kHz sources can
+fit at current rate %s via mono or depth without a legal rate reduction` covers
+Original and explicit 11025. Each case uses real encoded byte budgets and checks
+fits at mono/24, mono/16 and mono/8 without changing its current rate.
+`cannot fit displays the byte shortfall with no Apply button or dispatch` now
+also checks that actual measured settings are named and “minimum settings” is absent.
+
+Red: only the Original stereo/24 candidate existed; both 8 kHz scenarios returned
+cannot-fit despite their smaller real mono budgets. Green: all three cases pass.
+
+### F8 — Prove mapped-only drums against the real hook download (SPEC S1)
+
+`F8: excluding unassigned drums matches the real hook download and is strictly
+smaller` loads a kit with a mapped and an unassigned pad. It measures both choices,
+then calls the real download hook with `{ includeUnassigned: false }`, captures
+its ZIP, independently sums complete audio entries, and asserts equality with the
+false measurement, one audio file, and strictly fewer bytes than the true choice.
+
+The existing implementation already passed this new test; no production download
+change was needed. Red evidence is explicitly a controlled regression check:
+temporarily forcing the hook's include-unassigned argument to true made the test
+fail (two downloaded audio entries instead of one). The hook was restored
+byte-for-byte immediately. This is test-sensitivity evidence, not a claim that
+the reviewed implementation had a numeric mismatch. The restored hook and the
+full focused suite pass.
+
+### Requested additions, node-owned corrections and fixture completions
+
+- STANDARDS N4: only the over-budget e2e case has a 60-second plan assertion and
+  a 120-second test bound, explicitly allowing the expensive real export path.
+- STANDARDS N3: `download preserves generator zone error text for root $rootNote`
+  covers conflicting root 60 and invalid root 128. Each asserts a fixed full error
+  string from both the real generator and real hook, state.error, and no download.
+  The shared membership helper did not change either error; production is unchanged.
+- SPEC N3: applied fit status now names rate, channel policy, depth and measured
+  bytes/budget. The existing changed-fit component test asserts the full applied
+  description and still checks message clearing after state changes/Undo.
+
+Approved node-owned assertion corrections (no pre-N7b assertions changed):
+
+| Test | Old | New |
+| --- | --- | --- |
+| Below-offered-rate-floor fit test | Only `{sampleRate:0, channels:2, bitDepth:24}` measured | Current tuple, then mono/24, mono/16 and mono/8 at Original; impossible-fit retains the last tuple |
+| F3 confirmation dialog test | Warning mentions loss for this change; manually focus Cancel and Tab | Warning states all session Undo is cleared; automatic focus on confirmation and return on Back |
+| Over-budget N7b e2e | Default plan assertion/test time limits | Explicit 60-second assertion / 120-second journey bounds, as requested |
+
+New-node test corrections: the new zone-error expectation used C4 for MIDI 60;
+this project's existing note-label convention is C3, and the fixed expectation
+now matches the unchanged generator. Its restore fixture gained required
+`originalIndex` fields without changing any expectation. The first full check
+stopped at TypeScript on that fixture; focused typecheck then passed before the
+full gate was retried.
+
+Round-2 owner-list limitations remain: no-op trim still replaces its buffer and
+creates history by the binding new-buffer rule; DC removal may exceed +/-1.
+The prior owner-list limitations (DC after fades, full-buffer edge processing,
+main-thread work) also remain unchanged. Physical N8 acceptance and cold re-review
+belong to the integration owner.
+
+### Review-round verification
+
+Final local gates: `npm run check` exit 0, 168 files / 1,747 tests passed;
+production Chromium exit 0, 414 passed / 6 existing skips / 0 failed / 0 flaky;
+macOS visual exit 0, 12 passed. All 12 baseline PNG hashes remain unchanged.
+All 62 original output files were restored and hash-verified after browser tests.
+The focused regression/export-identity suite passed 49 tests across six files,
+including all three existing N7a whole-ZIP identity hashes. Formatting of all nine
+changed TypeScript/TSX files passed. The final handoff records the fork Quality
+run and every applicable job status bound to the exact pushed SHA. No earlier
+candidate's CI result substitutes for this review-fix head.
