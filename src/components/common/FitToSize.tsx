@@ -45,6 +45,7 @@ export function FitToSize({
     fitSourceIsCurrent(state, result) &&
     result.source.includeUnassigned === includeUnassigned;
   const measure = async () => {
+    if (busy || disabled) return;
     controller.current?.abort();
     const request = new AbortController();
     controller.current = request;
@@ -76,7 +77,8 @@ export function FitToSize({
         style={processingButtonStyle}
         size="sm"
         kind="secondary"
-        disabled={busy || disabled}
+        disabled={disabled}
+        aria-disabled={busy || disabled}
         onClick={() => void measure()}
       >
         {busy ? 'Measuring export…' : 'Find fit plan'}

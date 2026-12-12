@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Checkbox, NumberInput, Select, SelectItem } from '@carbon/react';
 import { appReducer, useAppContext, type AppAction } from '../../context/AppContext';
 import { canRetainUndoSnapshot } from '../../utils/projectHistory';
@@ -63,6 +63,14 @@ export function ProcessingDialog({
   const [pending, setPending] = useState<{ action: AppAction; samples: typeof samples } | null>(
     null,
   );
+  const confirmButton = useRef<HTMLButtonElement>(null);
+  const applyButton = useRef<HTMLButtonElement>(null);
+  const wasPending = useRef(false);
+  useEffect(() => {
+    if (pending) confirmButton.current?.focus();
+    else if (wasPending.current) applyButton.current?.focus();
+    wasPending.current = Boolean(pending);
+  }, [pending]);
   const hasOperations =
     options.trim || options.fadeInMs > 0 || options.fadeOutMs > 0 || options.removeDc;
   const all = loaded.length > 0 && loaded.every(({ index }) => selected.has(index));
@@ -213,7 +221,12 @@ export function ProcessingDialog({
               This change is too large to keep in Undo. Applying it clears all Undo history for this
               session.
             </p>
-            <Button style={processingButtonStyle} type="button" onClick={() => apply(true)}>
+            <Button
+              ref={confirmButton}
+              style={processingButtonStyle}
+              type="button"
+              onClick={() => apply(true)}
+            >
               Apply without Undo
             </Button>
             <Button
@@ -230,6 +243,7 @@ export function ProcessingDialog({
         {error && <p role="alert">{error}</p>}
         <div className="studio-utility-actions">
           <Button
+            ref={applyButton}
             style={processingButtonStyle}
             type="submit"
             disabled={!selected.size || !valid || !hasOperations || Boolean(pending)}
