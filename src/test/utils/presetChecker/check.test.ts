@@ -410,3 +410,13 @@ it('warns for a non-string preset type without coercing untrusted JSON objects',
     expect.objectContaining({ code: 'unknown-type', severity: 'warning' }),
   ]);
 });
+
+it('explains that drum export drops regions beyond 24 while retaining the error classification', async () => {
+  const patch = preset();
+  patch.regions = Array.from({ length: 25 }, (_, i) => ({ ...region(), lokey: i, hikey: i }));
+  const problem = (await check(entries(patch))).problems.find(p => p.code === 'region-limit');
+  expect(problem?.severity).toBe('error');
+  expect(problem?.message).toMatch(/export writes at most 24/);
+  expect(problem?.message).toMatch(/extras are dropped/);
+  expect(problem?.message).toMatch(/device behaviour is unverified/);
+});
