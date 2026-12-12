@@ -97,14 +97,48 @@ async function run(
     problems: Problem[] = [];
   let count = 0,
     active: string | undefined;
+  const seenProblems = new Set<string>();
+  const omitted = { error: 0, warning: 0 };
   const add = (
     severity: Problem['severity'],
     code: string,
     path: string | undefined,
     message: string,
+    regionIndex?: number,
   ) => {
-    if (!problems.some((problem) => problem.code === code && problem.path === path))
+    const identity = JSON.stringify([
+      code,
+      path === undefined ? null : collisionKey(path),
+      regionIndex,
+    ]);
+    if (seenProblems.has(identity)) return;
+    seenProblems.add(identity);
+    if (problems.length < 128) {
       problems.push({ severity, code, path, message });
+      return;
+    }
+    // Keep errors visible even when earlier files filled the display budget with warnings.
+    if (severity === 'error') {
+      for (let index = problems.length - 1; index >= 0; index--) {
+        if (problems[index].severity !== 'warning') continue;
+        problems.splice(index, 1);
+        problems.push({ severity, code, path, message });
+        omitted.warning++;
+        return;
+      }
+    }
+    omitted[severity]++;
+  };
+  const finish = (): CheckResult => {
+    const more = omitted.error + omitted.warning;
+    const result = problems.slice();
+    if (more)
+      result.push({
+        severity: omitted.error ? 'error' : 'warning',
+        code: 'problems-truncated',
+        message: `and ${more} more problems (${omitted.error} errors, ${omitted.warning} warnings).`,
+      });
+    return { problems: result, bytesRead: budget.bytes, entries: count };
   };
   const failure = (error: unknown, path?: string) => {
     options.signal?.throwIfAborted();
@@ -144,7 +178,7 @@ async function run(
         paths.push('');
       }
     }
-    if (problems.length) return { problems, bytesRead: budget.bytes, entries: count };
+    if (problems.length) return finish();
     const namespace = new Map(
       entries.map((entry, index) => [collisionKey(paths[index]), { entry, path: paths[index] }]),
     );
@@ -269,10 +303,21 @@ async function run(
           );
         const references = new Set<string>(),
           ranges: { low: number; high: number }[] = [];
-        for (const region of json.regions) {
+        for (const [regionIndex, region] of json.regions.entries()) {
           if (!record(region)) {
             add('error', 'invalid-patch', 'patch.json', 'Each region must be an object.');
             continue;
+          }
+          let key: string | undefined;
+          let referencePath: string | undefined;
+          if (typeof region.sample === 'string') {
+            try {
+              referencePath = canonicalPath(region.sample);
+              key = collisionKey(referencePath);
+              referencePath = namespace.get(key)?.path ?? referencePath;
+            } catch (error) {
+              failure(error, 'patch.json');
+            }
           }
           const low = region.lokey,
             high = region.hikey;
@@ -280,28 +325,23 @@ async function run(
             add(
               'error',
               'key-range',
-              'patch.json',
-              'Region key ranges must be ordered whole MIDI values from 0 to 127.',
+              referencePath ?? 'patch.json',
+              `Region ${regionIndex + 1}: key ranges must be ordered whole MIDI values from 0 to 127.`,
+              regionIndex,
             );
           else ranges.push({ low: Number(low), high: Number(high) });
           if (typeof region.sample !== 'string') {
             add('error', 'invalid-patch', 'patch.json', 'Each region needs a sample path.');
             continue;
           }
-          let key: string;
-          try {
-            key = collisionKey(canonicalPath(region.sample));
-          } catch (error) {
-            failure(error, 'patch.json');
-            continue;
-          }
+          if (key === undefined) continue;
           references.add(key);
           const target = namespace.get(key);
           if (!target || target.entry.directory) {
             add(
               'error',
               'missing-sample',
-              'patch.json',
+              referencePath,
               `Region references a missing sample: ${region.sample}`,
             );
             continue;
@@ -335,7 +375,8 @@ async function run(
                 'error',
                 'marker-bounds',
                 target.path,
-                'Sample or loop points lie outside the verified audio frames.',
+                `Region ${regionIndex + 1}: Sample or loop points lie outside the verified audio frames.`,
+                regionIndex,
               );
           for (const field of ['sample.start', 'loop.start'])
             if (typeof region[field] === 'number' && Number(region[field]) >= frames)
@@ -343,7 +384,8 @@ async function run(
                 'error',
                 'marker-bounds',
                 target.path,
-                'Start points must precede the exclusive frame endpoint.',
+                `Region ${regionIndex + 1}: Start points must precede the exclusive frame endpoint.`,
+                regionIndex,
               );
           for (const prefix of ['sample', 'loop'])
             if (
@@ -355,7 +397,8 @@ async function run(
                 'error',
                 'marker-bounds',
                 target.path,
-                'Sample or loop start must precede its end.',
+                `Region ${regionIndex + 1}: Sample or loop start must precede its end.`,
+                regionIndex,
               );
         }
         ranges.sort((a, b) => a.low - b.low);
@@ -378,7 +421,7 @@ async function run(
   } catch (error) {
     failure(error, active);
   }
-  return { problems, bytesRead: budget.bytes, entries: count };
+  return finish();
 }
 export function checkZip(file: Blob, options: CheckOptions = {}): Promise<CheckResult> {
   return run(() => readZip(file), options);

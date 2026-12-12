@@ -45,9 +45,11 @@ function PresetCheckerDialog({
         kind === 'zip' ? await checkZip(files[0], options) : await checkFolder(files, options);
       if (current !== request.current || operation.signal.aborted) return;
       setResult(checked);
-      const errors = checked.problems.filter((problem) => problem.severity === 'error').length;
+      const summary = checked.problems.find((problem) => problem.code === 'problems-truncated');
+      const displayed = checked.problems.filter((problem) => problem.code !== 'problems-truncated');
+      const errors = displayed.filter((problem) => problem.severity === 'error').length;
       setStatus(
-        `${checked.problems.length} problems: ${errors} errors, ${checked.problems.length - errors} warnings. Checked ${checked.entries} entries and read ${checked.bytesRead.toLocaleString()} bytes.`,
+        `${summary ? 'Showing ' : ''}${displayed.length} problems: ${errors} errors, ${displayed.length - errors} warnings. ${summary ? summary.message + ' ' : ''}Checked ${checked.entries} entries and read ${checked.bytesRead.toLocaleString()} bytes.`,
       );
     } catch {
       if (current === request.current && !operation.signal.aborted)
@@ -143,8 +145,11 @@ function PresetCheckerDialog({
                   <p>None.</p>
                 ) : (
                   <ul style={{ overflowWrap: 'anywhere' }}>
-                    {problems.map((problem) => (
-                      <li key={`${problem.code}:${problem.path ?? ''}`} data-code={problem.code}>
+                    {problems.map((problem, index) => (
+                      <li
+                        key={`${problem.code}:${problem.path ?? ''}:${index}`}
+                        data-code={problem.code}
+                      >
                         <code>{problem.code}</code>
                         {problem.path && (
                           <>
