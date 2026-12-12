@@ -410,7 +410,7 @@ retained under `docs/landing/R-N5a-round3-*` (pruned before the landing PR; see 
 represented by the round-two retained sources and temporary commit `f0d6c3d`;
 the second by `R-N5a-round3-probe2.ts.txt` (pruned before the landing PR; see commit 11a2296) and
 `R-N5a-round3-probe2.patch.txt` (pruned before the landing PR; see commit 11a2296). The ordered JSON, native job logs and artifact
-metadata remain text evidence in the landing branch.
+metadata remain text evidence in the landing branch (pruned before the landing PR; see commit 11a2296).
 
 ### Probe deletion, scope and handoff
 

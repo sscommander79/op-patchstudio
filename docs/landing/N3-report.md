@@ -1019,7 +1019,7 @@ Before closeout, rejected the intermediate `libraryBox.height < moduleBoxes[0].h
 
 ## Visual gate — failure inventory; no baselines updated
 
-`CI=1 npm run test:visual -- --reporter=list,json`, exit 1: **0 passed / 12 failed / 0 flaky / 0 skipped**. Existing config has retries 0 and `updateSnapshots: none`. Log `/tmp/n3-final-gates/visual.log`, JSON `/tmp/n3-final-gates/visual.json`. Preserved actual/diff/context files: `<tmp>/visual/`. Existing expected files remain unchanged in tests/visual. No refresh was attempted.
+`CI=1 npm run test:visual -- --reporter=list,json`, exit 1: **0 passed / 12 failed / 0 flaky / 0 skipped**. Existing config has retries 0 and `updateSnapshots: none`. Log `/tmp/n3-final-gates/visual.log`, JSON `/tmp/n3-final-gates/visual.json`. Preserved actual/diff/context files: `<tmp>/n3-visual-evidence-<random>/visual/`. Existing expected files remain unchanged in tests/visual. No refresh was attempted.
 
 | Failed baseline | Observed difference and N3 cause |
 | --- | --- |

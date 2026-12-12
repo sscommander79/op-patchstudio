@@ -39,7 +39,7 @@ Red evidence on the current source: fresh `npm run build` passed. Production Chr
 
 New component/unit regression evidence before the fix: **4 failed / 25 passed** across `AudioImportProvider.test.tsx` and `recordingApplication.test.ts`. Failures prove destination changes untick an included drum row, re-tick an explicitly excluded drum row, untick a pending multisample collision, and change the drum root-validation message. Log: `/tmp/n5a-drum-unit-red.log`. No existing test assertion or e2e file changed.
 
-The browser run copied and SHA256-verified all **62** original `output/playwright/` files before execution, then restored and hash-verified the whole tree. Receipt and original tree: `<tmp>/`.
+The browser run copied and SHA256-verified all **62** original `output/playwright/` files before execution, then restored and hash-verified the whole tree. Receipt and original tree: `<tmp>/n5a-drum-pw-<random>/`.
 
 Failing-test commit: `8670189`. Focused green after the fix: **29/29**, `/tmp/n5a-drum-unit-green2.log`. The first green attempt reached a later, newly written assertion that assumed insertion order (`60,64`, `old-60.wav,b.wav`); the existing app sorts roots descending. It was corrected to exact `64,60`, `b.wav,old-60.wav`, and final `64,60,59`, `b.wav,old-60.wav,a.wav`. Root values, original-file preservation, pending checkbox state, partial receipt, and eventual addition assertions all remain. No pre-existing assertion changed.
 
@@ -82,9 +82,9 @@ No other drum-affecting hunk was found. No change was needed in `audioImport.ts`
 
 The existing Firefox skip is the synchronous audio-clock-advance injection case (`multisample-table-audit.spec.ts:85`); its unchanged condition documents Firefox's task-stable clock. Ordinary keyboard audition still runs. No skip was added in this pass.
 
-Logs: `/tmp/n5a-drum-build.log`, `/tmp/n5a-drum-check.log`, `/tmp/n5a-drum-format.log`, `/tmp/n5a-drum-browser-green.log`, `/tmp/n5a-drum-chromium-full.log`. Required browser output backup/restore: `<tmp>/`, **62/62 file hashes verified**. All nine byte-comparison regions in `/tmp/n5a-drum-byte-audit.json` match pre-N5a source exactly, including shared capacity-estimate/encoding code.
+Logs: `/tmp/n5a-drum-build.log`, `/tmp/n5a-drum-check.log`, `/tmp/n5a-drum-format.log`, `/tmp/n5a-drum-browser-green.log`, `/tmp/n5a-drum-chromium-full.log`. Required browser output backup/restore: `<tmp>/n5a-drum-pw-<random>/`, **62/62 file hashes verified**. All nine byte-comparison regions in `/tmp/n5a-drum-byte-audit.json` match pre-N5a source exactly, including shared capacity-estimate/encoding code.
 
-Output custody for **every** Playwright run (red, required green matrix, full Chromium, visual): each invocation first copied and SHA256-verified all **62** original files; each restored the complete tree and checked every relative-path hash. Final independent verification matches the current tree to **all four** manifests: `/tmp/n5a-drum-output-verification.json`. Full Chromium backup: `<tmp>/`; visual backup: `<tmp>/`. Visual log: `/tmp/n5a-drum-visual.log`; baseline hash manifest: `/tmp/n5a-drum-visual-baseline-hashes.json`.
+Output custody for **every** Playwright run (red, required green matrix, full Chromium, visual): each invocation first copied and SHA256-verified all **62** original files; each restored the complete tree and checked every relative-path hash. Final independent verification matches the current tree to **all four** manifests: `/tmp/n5a-drum-output-verification.json`. Full Chromium backup: `<tmp>/n5a-drum-pw-<random>/`; visual backup: `<tmp>/n5a-drum-pw-<random>/`. Visual log: `/tmp/n5a-drum-visual.log`; baseline hash manifest: `/tmp/n5a-drum-visual-baseline-hashes.json`.
 
 Commands (after a fresh production build, each browser invocation preceded by `uptime` and wrapped with the verified output backup/restore):
 
@@ -289,9 +289,9 @@ Initial browser attempt: 6 passed / 1 failed. The sole failure was the new test'
 
 Before **each** of the three Playwright runs, all 62 existing `output/playwright/` files were copied and verified by SHA256. After each run the entire folder was restored and every original relative-path hash matched. Backups/manifests (local ephemeral evidence):
 
-- initial Chromium: `<tmp>/`;
-- final Chromium: `<tmp>/`;
-- visual: `<tmp>/`.
+- initial Chromium: `<tmp>/n5a-playwright-<random>/`;
+- final Chromium: `<tmp>/n5a-playwright-<random>/`;
+- visual: `<tmp>/n5a-playwright-<random>/`.
 
 Each contains `hashes.json` and the original tree. Logs: `/tmp/n5a-build-final.log`, `/tmp/n5a-check-final.log`, `/tmp/n5a-format-final.log`, `/tmp/n5a-e2e-final.log`, `/tmp/n5a-visual.log`. These are local evidence, not committed output.
 
