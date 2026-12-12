@@ -27,7 +27,7 @@ interface FitBase {
 }
 export type FitResult =
   | (FitBase & { status: 'fits' | 'already-fits'; plan: FitSettings })
-  | (FitBase & { status: 'cannot-fit'; shortfall: number });
+  | (FitBase & { status: 'cannot-fit'; shortfall: number; measuredSettings: FitSettings });
 const settingsFor = (state: AppState, instrument: Instrument) =>
   instrument === 'drum' ? state.drumSettings : state.multisampleSettings;
 // Tokens preserve immutable-asset freshness without retaining old project state or sample arrays.
@@ -102,9 +102,10 @@ export function fitCandidates(
     candidate = { ...candidate, sampleRate };
     add();
   }
-  // Original is inspected, never newly selected as a reduction. Below 11.025 kHz,
-  // there is no offered explicit rate at or below the source ceiling.
-  if (candidate.sampleRate === 0 || candidate.sampleRate > ceiling) return candidates;
+  // If no explicit reduction is legal, keep the permitted current rate while trying
+  // mono and depth. This does not newly select Original or an above-ceiling rate.
+  // With no permitted current or explicit rate (N5), there is nothing to measure.
+  if (!candidates.length) return candidates;
   candidate = { ...candidate, channels: 1 };
   add();
   const depth =
@@ -189,7 +190,14 @@ export async function findFitPlan(
       return { status: unchanged ? 'already-fits' : 'fits', plan, bytes, budget, source };
     }
   }
-  return { status: 'cannot-fit', bytes, shortfall: bytes - budget, budget, source };
+  return {
+    status: 'cannot-fit',
+    bytes,
+    shortfall: bytes - budget,
+    measuredSettings: candidates[candidates.length - 1],
+    budget,
+    source,
+  };
 }
 
 export function fitSourceIsCurrent(state: AppState, result: FitResult): boolean {

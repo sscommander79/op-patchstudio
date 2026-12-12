@@ -6,10 +6,15 @@ import {
   fitAction,
   fitSourceIsCurrent,
   type FitResult,
+  type FitSettings,
   type Instrument,
 } from '../../utils/fitToSize';
 import { AUDIO_CONSTANTS } from '../../utils/constants';
 import { processingButtonStyle } from './processingButtonStyle';
+
+function describeSettings(plan: FitSettings) {
+  return `${plan.sampleRate ? `${plan.sampleRate / 1000} kHz` : 'original sample rate (unchanged)'} / ${plan.channels === 1 ? 'mono' : 'original channels (unchanged)'} / ${plan.bitDepth ? `${plan.bitDepth}-bit` : 'original bit depth (unchanged)'}`;
+}
 
 export function FitToSize({
   instrument,
@@ -88,8 +93,8 @@ export function FitToSize({
         <>
           <p role="status" aria-label="Fit plan">
             {result.status !== 'cannot-fit'
-              ? `${result.status === 'already-fits' ? 'Already fits. ' : ''}${result.plan.sampleRate ? `${result.plan.sampleRate / 1000} kHz` : 'original sample rate (unchanged)'} / ${result.plan.channels === 1 ? 'mono' : 'original channels (unchanged)'} / ${result.plan.bitDepth ? `${result.plan.bitDepth}-bit` : 'original bit depth (unchanged)'}. ${result.bytes.toLocaleString('en-US')} / ${result.budget.toLocaleString('en-US')} bytes.`
-              : `Cannot fit. Shortfall: ${result.shortfall.toLocaleString('en-US')} bytes (${result.bytes.toLocaleString('en-US')} / ${result.budget.toLocaleString('en-US')} bytes at the minimum settings).`}
+              ? `${result.status === 'already-fits' ? 'Already fits. ' : ''}${describeSettings(result.plan)}. ${result.bytes.toLocaleString('en-US')} / ${result.budget.toLocaleString('en-US')} bytes.`
+              : `Cannot fit. Shortfall: ${result.shortfall.toLocaleString('en-US')} bytes (${result.bytes.toLocaleString('en-US')} / ${result.budget.toLocaleString('en-US')} bytes at ${describeSettings(result.measuredSettings)}).`}
           </p>
           {!current && (
             <p role="status">Samples or settings changed. Find a new fit plan before applying.</p>
@@ -119,9 +124,11 @@ export function FitToSize({
           )}
         </>
       )}
-      {applied && (
+      {applied && result?.status === 'fits' && (
         <p role="status">
-          Fit plan applied. Undo restores the previous export settings during this session.
+          Fit plan applied. {describeSettings(result.plan)}. {result.bytes.toLocaleString('en-US')}{' '}
+          / {result.budget.toLocaleString('en-US')} bytes. Undo restores the previous export
+          settings during this session.
         </p>
       )}
       {error && <p role="alert">{error}</p>}
