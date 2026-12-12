@@ -159,3 +159,13 @@ describe('bounded ZIP input', () => {
     }
   });
 });
+
+it('accepts exactly 268435456 actual raw-deflate output bytes', async () => {
+  const compressed = await compressedZeros(268_435_456);
+  expect(await drain(compressed, 8)).toBe(268_435_456);
+}, 15000);
+
+it('rejects 268435457 actual raw-deflate output bytes', async () => {
+  const compressed = await compressedZeros(268_435_457);
+  await expect(drain(compressed, 8)).rejects.toMatchObject({ code: 'byte-limit' });
+}, 15000);
