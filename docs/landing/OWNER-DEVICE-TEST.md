@@ -2,52 +2,69 @@
 
 **How to use**
 1. Run every check on the build of the exact candidate named in the landing PR description.
-2. Mark each check **Pass** or **Fail** (tick the box, add a note on a fail).
-3. Report back "device sheet passed", or list the failing check numbers.
+2. For each check, tick one of ☐P (Pass) ☐F (Fail) ☐N (Not run) and add a note on any Fail.
+3. Report back "device sheet passed" or list the failures. Every **(R)** check must be Pass before you report "device sheet passed". The optional checks may be Not run.
 
-**Prerequisites:** OP-XY firmware version: ______ · how you copy presets to the OP-XY (USB / app / card): ______ · a real synth with MIDI out and audio in for the auto-sampler · an iPhone or iPad with VoiceOver · a few WAV files, including one at 44.1 kHz, one 32-bit float, and some stereo.
+**Prerequisites**
+- OP-XY firmware version: ______ · how you copy presets to the OP-XY (USB / app / card): ______
+- Test audio: a stereo WAV with distinctive left/right content (for example a click or voice on the left channel only, 1 s of silence before and after it); a 44.1 kHz WAV; a 32-bit float WAV; and enough long stereo 44.1 kHz 16-bit WAVs for checks 8–9.
+- Auto-sampler wiring: computer or audio interface MIDI out → synth MIDI in, and synth audio out → interface audio in.
+- An iPhone or iPad with VoiceOver; a Mac with Chrome. For checks 15 and 16 you need presets exported by the OP-XY itself, one drum and one multisample.
 
-Items marked **(R)** are required for "device sheet passed". The rest are under "Also worth checking".
+## A. Playback on the OP-XY
+- ☐P ☐F ☐N **1 (R)** Drum: load samples on several pads, including the first and last. Export ("Download OP-XY preset"), copy it over and load it. Expect: each pad plays its own sample, and pad positions match the pad numbers in the app.
+- ☐P ☐F ☐N **2 (R)** Multisample: load 3 or more samples with distinct roots (for example C2, C3, C4). Export, copy and load. Expect: each note plays the right sample at the right pitch, each covers the key range shown under the app's keyboard, with no gaps, and the lowest and highest keys are covered.
+- ☐P ☐F ☐N **3 (R)** In that multisample, exclude one sample and export again. Expect: it is absent on the device and its keys are covered by the neighbours.
 
-## A. Drum and multisample playback on the OP-XY
-- [ ] **1 (R)** Build a drum preset with samples on several pads, including the first and last pad. Export it ("Download OP-XY preset"), copy it over and load it. Expect: each pad plays its own sample, and pad positions match the pad numbers in the app.
-- [ ] **2 (R)** Build a multisample preset with 3 or more roots (for example C2, C3, C4). Export, copy and load it. Expect: every note plays its sample at the right pitch, each sample covers the key range shown under the app's keyboard, with no gaps, and the lowest and highest keys are covered.
-- [ ] **3 (R)** In that multisample, untick (exclude) one sample and export again. Expect: the excluded sample is absent on the device and its keys are taken by the neighbours.
+## B. Native-rate fidelity, float source
+- ☐P ☐F ☐N **4 (R)** Import the 44.1 kHz WAV, set the sample-rate setting to **Keep original**, export, and load it on the OP-XY.
+  - Play it at its assigned root (or drum pad), with no processing, no tuning or pitch offset, and no playback-length or trim changes.
+  - Compare the whole sample against the original played on your computer. Expect: same pitch, same duration, nothing cut off.
+- ☐P ☐F ☐N **5 (R)** Import the 32-bit float WAV and export it. Expect: the app shows a notice that it is converted (to 24-bit), and on the OP-XY it plays at the right level with no clipping or crackle.
 
-## B. Native-rate fidelity
-- [ ] **4 (R)** Import a 44.1 kHz WAV (a held tone or a clear sample). Set the sample rate to **Keep original** and export it. Play the exported sample on the OP-XY, then play the original on your computer. Expect: same pitch, same speed and length, nothing sped up or slowed down.
+## C. Processed export (Processing, in Advanced settings)
+- ☐P ☐F ☐N **6 (R)** With the stereo test file, in both a drum and a multisample preset, run Processing, export, transfer, and play every processed pad or key plus one untouched sample. Check each of:
+  - **Trim:** trim silence on (defaults −60 dBFS, 5 ms pre-roll). Expect: about 2 s shorter, starting about 5 ms before the first sound and ending right after the last, with the attack not cut.
+  - **Fades:** short (about 10 ms) and long (about 500 ms) fade in and fade out, with both curves. Expect: no clicks, the long fade is clearly audible, and equal-power sounds fuller at its midpoint than linear.
+  - **DC removal:** on its own, then combined with trim and fades. Expect: no click or thump at the start or end, and sensible tail levels.
+  - **Stereo and assignment:** the left-only content stays on the left, and pad or key assignment, pitch and duration are right. Loop points still sound sensible after trimming.
+- ☐P ☐F ☐N **7 (R)** Before reloading: Undo the processing once, export, play. Expect: the original sound and markers. Re-apply, wait for autosave, reload the page. Expect: the processed sound is still there and Undo starts unavailable.
 
-## C. Float source
-- [ ] **5 (R)** Import a 32-bit float WAV and export it. Expect: a "converted to 24-bit" style notice, then on the OP-XY the sample plays at the right level with no clipping or crackle.
-
-## D. Processed and fitted exports
-- [ ] **6 (R)** Open **Processing** (Advanced settings). Apply trim silence plus a fade in and fade out to a drum preset and a multisample preset (use stereo samples). Export, transfer and play every processed pad or key plus one untouched sample. Expect: right assignment and pitch, stereo not swapped, clean attack and end, no clicks.
-- [ ] **7 (R)** Before reloading: Undo the processing once, export, play. Expect: the original sound and loop points. Re-apply, wait for autosave, reload the page. Expect: the processed sound is still there and Undo starts unavailable.
-- [ ] **8 (R)** With a project over the size limit, open **Fit to size** in the export dialog and apply the plan. Export and transfer. Expect: the size shown matches the exported files, every region plays at the right pitch and length, and quality is acceptable. Undo once: all rate, mono and bit-depth settings return together. Re-apply, reload: the fitted settings persist.
-- [ ] **9 (R)** With a project that is too big to fit even at the lowest settings, open **Fit to size**. Expect: it says it cannot fit and names the shortfall, and nothing changes. Do not transfer.
+## D. Fitted export (Fit to size, in the export dialog)
+Size measure: the total size of the WAV/AIFF audio files inside the exported ZIP, not counting `patch.json` or ZIP overhead. The budget is 8,388,608 bytes (8 MiB). To get your own number, unzip the export and add up the audio file sizes. The dialog shows its number as "bytes / 8,388,608 bytes".
+- ☐P ☐F ☐N **8 (R)** "Fits after conversion": a multisample built from several long stereo 44.1 kHz 16-bit files totalling about 2 minutes (about 21 MB, well over 8 MiB).
+  - Write down the starting sample rate, channels and bit depth first.
+  - Open **Find fit plan** then **Apply fit plan**. Export and transfer. Expect: the dialog's byte count matches your unzipped total and is at or under 8,388,608, every region plays at the right pitch and length, and quality is acceptable.
+  - Undo once. Expect: the rate, channels and bit depth are exactly the starting values you wrote down. Re-apply, reload. Expect: the fitted settings persist and Undo is empty.
+- ☐P ☐F ☐N **9 (R)** "Cannot fit": a project still too big at the lowest setting (11.025 kHz mono 8-bit is 11,025 bytes/s; 8,388,608 ÷ 11,025 ≈ 761 s ≈ 12.7 min). Use more than about 13 minutes of audio in total, for example 24 samples of about 40 s each. Run **Find fit plan**. Expect: "Cannot fit" naming the byte shortfall, no Apply button, and settings, audio and Undo unchanged. Do not transfer.
 
 ## E. Auto-sampler with a real synth
-- [ ] **10 (R)** Connect your synth (MIDI out and audio in). In the app's auto-sampling step, choose the MIDI output and audio input, press "Play a test note", then record a short range. Expect: the synth plays, the notes are recorded at the right pitches, and you can export the result and play it on the OP-XY.
+- ☐P ☐F ☐N **10 (R)** Wire the synth as above. In the auto-sampling step, choose the MIDI output and audio input, press "Play a test note", then record a short note range. Expect: the synth sounds, the notes are recorded at the right pitches, and the exported result plays correctly on the OP-XY.
 
-## F. Visual check of the refreshed baselines
-- [ ] **11 (R)** Open the 12 pictures in `tests/visual/studio-visual.spec.ts-snapshots/`: launch, empty drum workbench and loaded drum workbench (Studio Seed kit), each desktop and narrow, light and dark. Load the same screens in the app on a Mac in Chrome. Expect: they look the same, with no clipped text or overlaps and readable status labels.
-- [ ] **12 (R)** On a 390 px phone, with default and larger text, check the OP-XY light appearance (panel text, buttons, table controls) and the Advanced settings table (Tab through row actions). Expect: everything is readable and not clipped, focus outlines are visible, and there is no sideways scroll.
+## F. Visual baselines
+The 12 reference pictures are in `tests/visual/studio-visual.spec.ts-snapshots/` (full-page, macOS Chromium).
+- ☐P ☐F ☐N **11 (R)** Appearance switch set to the default **OP-1 Field**. For both light and dark (set your system or browser colour scheme), at 1440 × 1000 and at 390 × 844, open: the launch screen, the empty drum workbench, and the drum workbench after Advanced settings → Load demo kit (Studio Seed). Expect: each matches its reference picture (launch, drum-empty, drum), with no clipped text, overlaps or unreadable labels.
+- ☐P ☐F ☐N **12 (R)** Switch the Appearance to **OP-XY**, light scheme, at 390 px wide, at normal and at 200% text size (the tests simulate this by doubling the root font size, not by page zoom). Expect: panel text, buttons and table controls are readable and not clipped, focus outlines are visible when you Tab through the table row actions, and there is no sideways scroll.
 
-## G. iPhone / iPad (real iOS)
-- [ ] **13 (R)** In Safari, swipe up and down starting over the drum keyboard and the bank tabs. Expect: the page scrolls from the gaps and bank tabs; pads still play on tap and do not scroll the page.
-- [ ] **14 (R)** With VoiceOver on, open **Processing**, then the **Fit to size** dialog. Expect: controls are announced with sensible names, results and warnings are read out (including "Apply without Undo"), and Escape or Close returns focus to where you were.
+## G. iPhone / iPad
+- ☐P ☐F ☐N **13 (R)** In Safari, swipe up and down starting over the drum keyboard and the bank tabs. Expect: the page scrolls from the gaps and bank tabs; pads still play on tap and a swipe on a pad does not scroll the page.
+- ☐P ☐F ☐N **14 (R)** With VoiceOver on, open each dialog from the state below. Expect: controls have sensible names, and each message is announced.
+  - **Processing:** load samples whose original audio totals more than 128 MiB decoded (about 7 minutes of stereo 44.1 kHz in total; the cap is by decoded size, 8 bytes per frame for stereo), select all and press **Apply cleanup**. Expect: "This change is too large to keep in Undo. Applying it clears all Undo history for this session." with **Apply without Undo**, and focus on that button. **Back to cleanup** puts focus back on **Apply cleanup**. Closing or Escape puts focus back on the **Processing** button.
+  - **Fit:** in the project from check 8, **Find fit plan** announces the plan and offers **Apply fit plan**. In the project from check 9 it announces "Cannot fit" and the shortfall. Focus stays on **Find fit plan** while it measures. Closing the dialog puts focus back on the **Download OP-XY preset** button you used.
 
 ## H. Check existing preset
-- [ ] **15 (R)** Open **Check existing preset** on a real preset exported from the OP-XY (ZIP or folder). Expect: zero errors, and any warnings are plausible.
-- [ ] **16 (R)** Open it on a deliberately bad preset (for example a missing sample file or an out-of-range marker). Expect: the error names the entry. Your original files are unchanged.
+- ☐P ☐F ☐N **15 (R)** Open **Check existing preset** on a drum preset and on a multisample preset exported by the OP-XY (ZIP or folder). Expect: zero errors. Compare each warning against what the OP-XY actually does when it loads that preset.
+- ☐P ☐F ☐N **16 (R)** Open it on a deliberately bad copy (for example a missing sample file or an out-of-range marker). Expect: the error names the entry. Afterwards your source files are unchanged, and the app's current project and Undo history are unchanged.
 
-## Also worth checking (not required)
-- [ ] **17** Import a 48 kHz file, then one over 24 regions. Expect: the checker's warnings match what the OP-XY actually does on load.
-- [ ] **18** Folder input with symlinks in the folder: note what the checker does on each browser. (ZIP symlinks should always be rejected.)
-- [ ] **19** VoiceOver on **Check existing preset**: pickers, results, Tab and Escape, and focus after success, error and cancel.
-- [ ] **20** Drum export with "include unassigned" on and off. Expect: the sample counts and pad positions match the app.
-- [ ] **21** Processing options one at a time and combined (short and long fades, both curves, DC removal alone). Expect: no clicks, tail levels sensible, loop points still sensible after trim.
-- [ ] **22** Rotate the phone while holding a pad; use bank change on the phone. Expect: no double-play or stuck pad.
-- [ ] **23** Duplicate roots in a multisample: the app flags them and blocks export until you pick replace, nearest free key or cancel.
+## Also worth checking (optional)
+- ☐P ☐F ☐N **17** Run complete presets through **Check existing preset**, and for each record the checker's classification and what the OP-XY does when you load it, separately:
+  - a drum preset with more than 24 regions (checker expects an error);
+  - a multisample preset with more than 24 regions (expects a warning);
+  - a preset containing a 48 kHz sample (expects a warning).
+- ☐P ☐F ☐N **18** Folder input containing symlinks: note what the checker does on each browser. (ZIP symlinks must always be rejected.)
+- ☐P ☐F ☐N **19** VoiceOver on **Check existing preset**: pickers, results, Tab and Escape, and where focus lands after success, error and cancel.
+- ☐P ☐F ☐N **20** Drum export with the unassigned-samples option on and off. Expect: sample counts and pad positions match the app.
+- ☐P ☐F ☐N **21** Rotate the phone while holding a pad, and change drum banks on the phone. Expect: no double-play or stuck pad.
+- ☐P ☐F ☐N **22** Two multisample samples with the same root: the app flags it and blocks export until you pick replace, nearest free key or cancel.
 
-**Result:** device sheet passed / failed checks: ______  · date ______
+**Result:** device sheet passed / failed checks: ______ · date ______
