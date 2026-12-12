@@ -166,3 +166,12 @@ export function reduceHistory(
   if (h.group) return bound({ ...h, present: applySnapshot(next, next) });
   return bound({ ...h, present: applySnapshot(next, next), past: [...h.past, before], future: [] });
 }
+
+/** Predict whether the next operation's own snapshot can fit the existing asset budget. */
+export function canRetainUndoSnapshot(
+  before: EditableProjectSnapshot,
+  after: EditableProjectSnapshot,
+  byteLimit = HISTORY_ASSET_BYTES,
+): boolean {
+  return retainedAssetBytes(after, [before]) <= byteLimit;
+}
