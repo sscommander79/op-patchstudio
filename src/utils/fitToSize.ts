@@ -66,7 +66,16 @@ export function fitCandidates(
 ): FitSettings[] {
   const settings = settingsFor(state, instrument);
   const { samples } = prepareDeviceExport(state, instrument, includeUnassigned);
-  const ceiling = Math.max(0, ...samples.map((sample) => sample.audioBuffer!.sampleRate));
+  const ceiling = Math.max(
+    0,
+    ...samples.map((sample) => {
+      const decodedRate = sample.audioBuffer!.sampleRate;
+      const originalRate = sample.originalSampleRate;
+      return originalRate && Number.isFinite(originalRate) && originalRate > 0
+        ? Math.min(originalRate, decodedRate)
+        : decodedRate;
+    }),
+  );
   let candidate: FitSettings = {
     sampleRate: settings.sampleRate,
     channels: settings.channels,

@@ -452,3 +452,11 @@ it('a source below the offered rate floor is measured at valid current Original 
   expect(result.status).toBe('cannot-fit');
   expect(fitAction(state, result)).toBeNull();
 });
+
+it('F1: a resampled import rejects Original and cannot increase its known source rate', () => {
+  const state = fixture();
+  state.drumSettings = { ...state.drumSettings, sampleRate: 0 };
+  state.drumSamples[0] = { ...state.drumSamples[0], originalSampleRate: 22050, resampled: true };
+  const plans = fitCandidates(state, 'drum');
+  expect(plans.every((plan) => plan.sampleRate > 0 && plan.sampleRate <= 22050)).toBe(true);
+});
