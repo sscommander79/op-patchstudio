@@ -210,8 +210,8 @@ export function ProcessingDialog({
         {pending && (
           <div role="alert">
             <p>
-              This change is too large to undo in this session. Apply only if you accept losing Undo
-              for this change.
+              This change is too large to keep in Undo. Applying it clears all Undo history for this
+              session.
             </p>
             <Button style={processingButtonStyle} type="button" onClick={() => apply(true)}>
               Apply without Undo

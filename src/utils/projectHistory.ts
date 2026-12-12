@@ -84,7 +84,7 @@ export interface ProjectHistory {
 export function createHistory(state: AppState): ProjectHistory {
   return { present: state, past: [], future: [], limited: false };
 }
-function bound(h: ProjectHistory): ProjectHistory {
+function bound(h: ProjectHistory, byteLimit = HISTORY_ASSET_BYTES): ProjectHistory {
   const past = [...h.past],
     future = [...h.future];
   let group = h.group,
@@ -92,7 +92,7 @@ function bound(h: ProjectHistory): ProjectHistory {
   const retained = () => [...past, ...future, ...(group ? [group.before] : [])];
   while (
     past.length + future.length + (group ? 1 : 0) > HISTORY_ENTRY_LIMIT ||
-    retainedAssetBytes(h.present, retained()) > HISTORY_ASSET_BYTES
+    retainedAssetBytes(h.present, retained()) > byteLimit
   ) {
     if (past.length) past.shift();
     else if (future.length) future.shift();
@@ -102,7 +102,7 @@ function bound(h: ProjectHistory): ProjectHistory {
   if (
     group &&
     (past.length + future.length + 1 > HISTORY_ENTRY_LIMIT ||
-      retainedAssetBytes(h.present, retained()) > HISTORY_ASSET_BYTES)
+      retainedAssetBytes(h.present, retained()) > byteLimit)
   ) {
     group = undefined;
     limited = true;
@@ -120,17 +120,25 @@ export function reduceHistory(
   h: ProjectHistory,
   action: AppAction,
   reduce: (s: AppState, a: AppAction) => AppState,
+  // Small-limit test seam; production callers retain the unchanged 128 MiB policy.
+  byteLimit = HISTORY_ASSET_BYTES,
 ): ProjectHistory {
+  const boundHistory = (history: ProjectHistory) => bound(history, byteLimit);
   const finishGroup = (source: ProjectHistory): ProjectHistory => {
     if (!source.group) return source;
     const { before } = source.group;
-    if (sameProject(before, source.present)) return bound({ ...source, group: undefined });
-    return bound({ ...source, past: [...source.past, before], future: [], group: undefined });
+    if (sameProject(before, source.present)) return boundHistory({ ...source, group: undefined });
+    return boundHistory({
+      ...source,
+      past: [...source.past, before],
+      future: [],
+      group: undefined,
+    });
   };
   if (action.type === 'BEGIN_EDIT') {
     if (h.group?.token === action.payload) return h;
     const settled = finishGroup(h);
-    return bound({
+    return boundHistory({
       ...settled,
       group: { token: action.payload, before: selectEditableProject(settled.present) },
     });
@@ -138,7 +146,11 @@ export function reduceHistory(
   if (action.type === 'END_EDIT' || action.type === 'CANCEL_EDIT') {
     if (h.group?.token !== action.payload) return h;
     if (action.type === 'CANCEL_EDIT')
-      return bound({ ...h, present: applySnapshot(h.present, h.group.before), group: undefined });
+      return boundHistory({
+        ...h,
+        present: applySnapshot(h.present, h.group.before),
+        group: undefined,
+      });
     return finishGroup(h);
   }
   if (action.type === 'UNDO' || action.type === 'REDO') {
@@ -148,7 +160,7 @@ export function reduceHistory(
     if (!from.length) return settled;
     const current = selectEditableProject(settled.present),
       snapshot = from[from.length - 1];
-    return bound({
+    return boundHistory({
       ...settled,
       present: applySnapshot(settled.present, snapshot),
       past: undo ? from.slice(0, -1) : [...settled.past, current],
@@ -163,11 +175,17 @@ export function reduceHistory(
   if (action.type === 'RESTORE_SESSION') return createHistory(next);
   if (sameProject(h.present, next)) return { ...h, present: next };
   const before = selectEditableProject(h.present);
-  if (h.group) return bound({ ...h, present: applySnapshot(next, next) });
-  return bound({ ...h, present: applySnapshot(next, next), past: [...h.past, before], future: [] });
+  if (h.group) return boundHistory({ ...h, present: applySnapshot(next, next) });
+  return boundHistory({
+    ...h,
+    present: applySnapshot(next, next),
+    past: [...h.past, before],
+    future: [],
+  });
 }
 
-/** Predict whether the next operation's own snapshot can fit the existing asset budget. */
+/** Predict whether the next operation's own snapshot can fit the existing asset budget.
+ * Assumes no open edit group: the next operation records its own pre-edit snapshot. */
 export function canRetainUndoSnapshot(
   before: EditableProjectSnapshot,
   after: EditableProjectSnapshot,
