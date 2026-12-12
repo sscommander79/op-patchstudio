@@ -1,11 +1,12 @@
 # N7b — batch cleanup and measured global fit to size
 
-Attempt: `opps-landing-N7b-2` · Tier: Gated · Base: `d22b8e3`.
+Current attempt: `opps-landing-N7b-5` · Tier: Gated · Review-fix base: `8b2dcf3`.
+Initial implementation: `opps-landing-N7b-2`, base `d22b8e3`.
 
 Implemented on `harness/studio-landing`, following the owner-approved N7b amendment
 in STATUS. Undo is session-only. Fit uses one global export tuple for the instrument.
 No session/history schema, generator, encoder, device budget or visual baseline
-was changed. Cold SPEC and STANDARDS reviews remain the integration owner's gates;
+was changed. Cold SPEC and STANDARDS re-reviews remain the integration owner's gates;
 host verification is not device acceptance.
 
 ## Discovery background and approved dispositions
@@ -53,7 +54,7 @@ The first attempt stopped correctly before product changes. Discovery establishe
 - `src/styles/carbon.scss` adds the two component styles needed by the new Carbon
   Checkbox and NumberInput controls. Local Processing aliases bind Carbon colors
   to the dialog surface; no global theme or baseline override was added.
-- Four new unit/component test files and `tests/e2e/n7b-processing.spec.ts` cover
+- Six unit/component test files (two added in review round 1) and `tests/e2e/n7b-processing.spec.ts` cover
   numeric behavior, exact audio, history, persistence, exports and keyboard journeys.
 
 ### Cleanup definitions
@@ -74,47 +75,60 @@ DC subtraction can shift fade endpoint levels when both operations are enabled.
 
 Trim/loop markers are translated by the removed leading duration and clamped by
 existing range helpers. Original File bytes remain attached. A shortened imported
-loop retains its crossfade fraction and drops stale raw frame provenance. Original
+loop preserves its crossfade frame length by rescaling its fraction, subject to
+the existing normal-edit 75% clamp, and drops stale raw frame provenance. Original
 buffer references remain available to Undo within the existing history limits.
 
 ### Fit search and measurement
 
-1. Measure current settings first when the rate is explicit. Original rate is
-   never proposed, including for N5 accepted resampled imports.
-2. Step down rates through 44100, 22050, 11025, skipping rates above an already
-   explicit current setting and deduplicating identical tuples.
-3. At the lowest rate reached, switch to mono.
-4. Reduce depth through lower 24, 16, 8 choices. Never introduce 12-bit, whose WAV
-   container consumes 16-bit storage. An existing 12-bit choice can remain during
-   the earlier rate/channel stages; the depth-reduction stage moves below it.
+1. Candidate 0 is the current tuple, including Original when N5 permits it.
+   `isResampledSource()` excludes Original for accepted/derived resampled imports.
+   If current settings fit, show Already fits with measured bytes, offer no Apply,
+   dispatch nothing and create no history entry.
+2. Step down through 44100, 22050, 11025 without exceeding either the current
+   explicit rate or the highest included-source ceiling. Each source's ceiling is
+   the lower of its known original file rate and decoded-buffer rate; without a
+   known original rate, use its buffer rate. Excluded/unassigned files do not raise
+   the ceiling unless the export membership includes them.
+3. At the lowest eligible explicit rate, try mono.
+4. Reduce depth through lower 24, 16, 8 choices, using the same included sources.
+   Never introduce 12-bit as a depth reduction; its WAV container uses 16-bit storage.
 
-First measured fit wins. This is a deterministic ordered policy: preserve stereo
-and depth until rate reductions are exhausted, then trade stereo, then precision.
-It is not claimed to optimize perceptual quality. An unchanged current tuple is a
-no-op under the existing history policy; actual setting changes form one Undo step.
-Original depth/channels retain their existing global source-preserving semantics.
+First measured fit wins. Original is inspected as the current policy, never newly
+chosen as a reduction. If a source ceiling is below the lowest offered explicit
+rate, no higher-rate reduction is invented: valid current Original can still be
+measured, otherwise there is no legal new rate. A cannot-fit shortfall uses the
+lowest legal measured candidate. If N5 blocks Original and no explicit candidate
+is eligible, report a clear rate-compatibility error and apply nothing.
 
-Every candidate calls `generateDrumPatch()` or `generateMultisamplePatch()` with
-its real settings. The returned ZIP is read and the byte lengths of its WAV/AIFF
-entries summed. This includes SMPL/loop metadata, headers and padding, and excludes
-`patch.json` and archive overhead. Drum membership matches include-unassigned;
-multisample membership uses included exportable zones. Nothing in the generator
-or export format changed.
+`deviceExportRequest.ts::prepareDeviceExport()` is the shared pure seam for drum
+membership, included source selection, and rate/depth/channel/format arguments.
+Both `usePatchGeneration()` (the real download route) and measurement call it.
+The hook's legacy default includes unassigned files unless explicitly false;
+preflight and fitting pass their explicit checkbox choice. Multisample retains
+its existing included-zone rules. Generator/encoder code and formats are unchanged.
 
-Measurement starts only on explicit action, outside render, and yields before
-candidates so busy state can paint. Abort is checked between measurements and on
-unmount. Apply synchronously verifies unchanged settings, sample-array identity,
-imported preset, mapping and membership immediately before dispatch; no await
-separates that check and the edit. Stale proposals cannot apply. A cannot-fit result
-has no edit action, no history entry and shortfall = measured minimum minus budget.
+Each candidate generates the real ZIP, sums complete WAV/AIFF entry lengths,
+including headers/metadata/padding, and excludes JSON and ZIP overhead. Unit tests
+compare against the real download hook, and Chromium compares displayed bytes to
+actual preflight downloads. No decoded-memory estimate is used for fitting.
 
-Measured regression fixture: 1,500,000 frames of generated stereo PCM at 44.1 kHz,
-24-bit WAV, measures **9,000,088 bytes** before fitting. The first fit is
-22.05 kHz / source channels (stereo retained) / 24-bit, measuring **4,500,088 bytes**,
-within the unchanged **8,388,608-byte** budget. Applying and regenerating yields
-the same measured count. The small impossible-fit fixture at 11.025 kHz / mono /
-8-bit measures **1,192 bytes** against a 1-byte injected test budget, reporting
-**1,191 bytes** shortfall. Production always uses the existing device constant.
+Measurement starts on explicit action outside render and yields between candidates.
+Abort is checked before/after measurement and on unmount. Results contain only
+primitive freshness tokens backed by weak object identities: they retain no old
+AppState, settings object, sample array or audio asset. Apply checks the instrument,
+settings, samples, imported preset, mapping and membership before one BATCH_EDIT.
+The applied message clears after subsequent musical-state/membership changes,
+including Undo, and does not reappear merely on Redo.
+
+The generated unit fixture measures **9,000,088 bytes** before fitting and
+**4,500,088 bytes** after a 22.05 kHz / keep-channels / 24-bit plan. The impossible
+fixture measures **1,192 bytes** against a 1-byte injected test budget and reports
+**1,191 bytes** shortfall. Production keeps the existing **8,388,608-byte** budget.
+The new real-download Chromium fixture contains 2,200,000 stereo PCM16 frames at
+44.1 kHz (over budget) and fits at 22.05 kHz; both the displayed measurement and
+actual downloaded audio file measure **4,400,112 bytes**. A drum download also
+matches the displayed measurement with its unassigned audio explicitly included.
 
 ## Acceptance evidence by test name
 
@@ -135,7 +149,7 @@ All numeric/state tests below use generated signals, not owner audio.
 | Explicit impossible fit; exact unchanged state/history | `cannot fit reports the measured minimum shortfall without changing state, PCM, or history` checks state serialization, exact PCM, unchanged history and a null apply action |
 | Freshness/cancellation | `rejects stale Apply and aborts measurement without an edit`; component `fit displays measured bytes asynchronously, applies once and blocks a stale proposal` |
 | Accessible Processing controls and keyboard | `N7bProcessing.test.tsx`: focused selection/Select all/Undo test; `Processing traps keyboard focus and Escape restores the trigger without applying` |
-| Real Chromium journeys | Two `n7b-processing.spec.ts` cases (drum and multisample): keyboard Processing, real shorter exported audio, byte-identical encoded audio after Undo, fit preview/Apply, settings restored by one Undo |
+| Real Chromium journeys | Four `n7b-processing.spec.ts` cases: drum/multisample cleanup and byte-identical exported Undo; valid Original already fits with no Apply; a real over-budget multisample reduction/download and one-step settings Undo; drum include-unassigned measurement/download equality |
 | Generator output unchanged | Existing `N7aExportIdentity.test.ts` passes all three whole-ZIP SHA-256 hashes unchanged; existing patch-generation and export-integrity tests pass |
 
 The fit unit tests substitute only the browser OfflineAudioContext renderer
@@ -179,16 +193,16 @@ contrast cases then passed. No existing assertion, timeout or tolerance changed.
 
 ## Gates
 
-- G-local: `npm run check` passed; **166 files / 1,718 tests passed**; typecheck,
+- G-local: `npm run check` passed; **168 files / 1,737 tests passed**; typecheck,
   lint, production build and PWA verification passed. Final source rerun
   is recorded in the implementation handoff.
 - G-e2e: `PLAYWRIGHT_PRODUCTION=1 npx playwright test --project=chromium` —
-  **412 passed, 6 existing skips, 0 failed, 0 flaky**, exit 0 (2.3 minutes).
+  **414 passed, 6 existing skips, 0 failed, 0 flaky**, exit 0 (2.3 minutes).
   No N7b test is skipped.
-- Focused real Chromium smoke: **2 passed**, 0 failed, 0 flaky.
+- Focused real Chromium smoke: **4 passed**, 0 failed, 0 flaky.
 - macOS visual: `CI=1 npm run test:visual` — **12 passed**, 0 failed. All 12 baseline
   PNG hashes remain identical; snapshots were not updated.
-- Formatting check on all 12 changed/new TypeScript source and test files passed.
+- Formatting check on the review-fix TypeScript source and test files passed.
 - Fork Quality CI on the pushed report candidate is recorded in the final
   implementation handoff, including run ID and every job result. It is not
   substituted by previous-node CI. Required cold reviews remain pending lead work.
@@ -212,7 +226,9 @@ Bind checks to the exact landing candidate SHA through the PR, as N8 requires.
    confirm assignment, pitch, duration, stereo orientation, attack/pre-roll and end.
 2. Check short/long fades with both curves and DC removal alone and combined.
    Listen for clicks or shifted tail levels; verify loop points/crossfades remain
-   sensible after trimming. Host tests, not hearing alone, establish DC mean bounds.
+   sensible after trimming. For the 100,000-frame / 10,000-frame-crossfade fixture,
+   removing 50,000 leading frames must retain 10,000 exported crossfade frames;
+   larger fractions follow the documented 75% normal-edit clamp. Host tests, not hearing alone, establish DC mean bounds.
 3. Before reload, Undo cleanup once and export; verify original playback and markers.
    Reapply, wait for autosave, reload and restore: processed sound must remain,
    and Undo must initially be unavailable (history resets by owner decision).
@@ -229,3 +245,148 @@ Bind checks to the exact landing candidate SHA through the PR, as N8 requires.
    plan. Unchanged current settings that already fit need no new Undo entry.
 7. Recheck the existing N1/N7a visual references and the new keyboard-operable
    Processing/fit dialogs. Host/browser passes do not establish OP-XY acceptance.
+
+
+## Review round 1 fixes
+
+Attempt `opps-landing-N7b-5`, starting from reviewed head `8b2dcf3`. The cold reviews
+reported SPEC 0 BLOCKER / 2 SHOULD-FIX / 3 NICE-TO-HAVE and STANDARDS 0 BLOCKER /
+4 SHOULD-FIX / 8 NICE-TO-HAVE. The lead verified and directed the four unique
+should-fixes below. Commit `3795498` records their failing tests before the fixes.
+
+### F1 — Original and source-rate ceiling (SPEC S1 / STANDARDS S3)
+
+Current valid Original is now measured as candidate 0. A fitting current tuple
+returns `already-fits`, with no Apply action or history entry. Reduction candidates
+respect both known original/decoded source rates and the actual included set;
+resampled imports still require explicit rates under N5. The added fallback edge
+case also prevents treating a resampled 22.05 kHz file as a 44.1 kHz source merely
+because its decoded buffer is 44.1 kHz.
+
+Tests: `F1: keeps an already-fitting 22.05 kHz Original preset unchanged with no
+apply action`; `F1: over-budget Original sources never receive a rate above the
+highest included source`; `F1: a resampled import rejects Original and cannot
+increase its known source rate`; the below-rate-floor case; and the real-context
+UI test `F1: fitting current Original settings says already fits and offers no
+Apply or history entry`.
+
+Red evidence: the first two tests failed with `fits` instead of `already-fits`
+and a 44100 candidate above the 22050 ceiling. The resampled edge test separately
+failed the ceiling predicate before its fix. All now pass.
+
+### F2 — Shared real-download request and byte equality (SPEC S2 / STANDARDS S4)
+
+`prepareDeviceExport()` supplies membership and argument mapping to both paths.
+Its unit coverage checks mapped-only/all-drums and included multisamples. Both
+mode-specific tests `F2: %s measurement and the actual download hook share
+membership and arguments` run the real hook, capture its actual downloaded Blob,
+and sum encoded audio entries independently. Existing N7a ZIP hashes and generator,
+export-integrity and hook tests remain unchanged and green.
+
+Chromium tests: `F2: an over-budget multisample fit matches the real downloaded
+audio byte count` checks a genuine reduction, displayed/downloaded equality at
+4,400,112 bytes, budget compliance, and one Undo restoring rate 44100. `F2: a drum
+download with unassigned audio included matches the displayed measurement` checks
+two actual encoded files with the checkbox enabled.
+
+Red evidence: the two hook/measurement tests observed zero shared-helper calls
+instead of two before wiring. This detects the missing shared seam; it is not
+claimed as a pre-existing numeric mismatch. Both now pass. The four focused real
+Chromium cases also pass.
+
+### F3 — Explicit confirmation when the new Undo snapshot cannot be retained
+
+`projectHistory.ts::canRetainUndoSnapshot()` is a small pure predictor using
+`retainedAssetBytes(after, [before])`, defaulting to the unchanged 128 MiB cap.
+`bound()`, the 100-entry limit, saved session shape and history behavior are
+unchanged. Before dispatch, Processing computes the resulting state. If its own
+new snapshot cannot fit, it retains the prepared action locally and shows
+“This change is too large to undo in this session”, disables normal Apply, and
+requires the separate Apply without Undo action. Back to cleanup cancels that
+confirmation. Controls are individually disabled during confirmation so the
+existing focus trap correctly excludes them.
+
+Tests: `F3: predicts losing the new Undo entry across the asset cap with injected
+small limits` crosses 31/32 bytes and checks shared live assets cost zero; `F3: a
+cleanup over the Undo cap waits for explicit Apply without Undo confirmation`
+checks unchanged audio/history before confirmation, warning, disabled normal
+Apply, keyboard focus loop and explicit confirmation.
+
+Red evidence: the cap predicate incorrectly returned true at 31 bytes, and normal
+Apply closed the dialog without any warning. Both failed before the fix and pass
+now. The production cap was not reduced for testing.
+
+### F4 — Crossfade frame preservation (STANDARDS S2)
+
+On trim, the new fraction is `oldFraction * oldFrames / newFrames`, clamped to
+0..0.75. The normal-edit rule is the `UPDATE_ALL_MULTI_SAMPLES` case in
+`src/context/AppContext.tsx`, which clamps fraction to 0.75, and the normal-save
+path in `src/components/common/WaveformZoomModal.tsx`. The archive's broader
+0..1024 compatibility range for legacy imported values remains unchanged; it is
+not the normal editing range. Raw old frame provenance is removed after trim.
+
+Tests: `F4: trim preserves 10000 exported crossfade frames when 50000 leading
+frames are removed` runs the real generator and parses patch.json; `F4: rescaled
+crossfade uses the existing 75 percent editable clamp` covers the clamp.
+
+Red evidence: the real exported crossfade was 5000 rather than 10000 frames before
+the fix. Both tests now pass, with the original fraction unchanged in the input.
+
+### Requested nice-to-haves
+
+- SPEC N1: `cannot fit displays the byte shortfall with no Apply button or dispatch`.
+- SPEC N2: Original depth and keep-channel policies use explicit “original …
+  (unchanged)” wording. Both internal keep-channel values (0 and 2) are tested;
+  the display never implies stereo conversion of mono sources.
+- STD N3: `included samples alone set the rate ceiling, Original eligibility and
+  bit-depth reductions` verifies include-unassigned affects all three consistently.
+- STD N5: results contain only primitive freshness tokens (test name states this);
+  `a changed fit applies once, blocks stale proposals and clears its applied
+  message after Undo` checks message lifetime and no revival on Redo.
+- STD N6: `all cleanup operations off disables Apply with no dispatch or history
+  entry`; the per-operation new-buffer-on-no-op contract is unchanged.
+- STD N7: impossible-fit tests check a dispatch spy, unchanged present identity
+  and empty history; DC and DC-no-op use distinct nonzero/zero-mean fixtures.
+  `aborts while a measurement is pending and never visits a second candidate`
+  and `unmounting while measuring aborts the request and never dispatches its
+  late result` cover both requested cancellation paths.
+- STD N8: `processingButtonStyle.ts` factors all repeated button colors; new imports
+  group external dependencies before local modules.
+
+### Corrected node-owned assertions and fixtures
+
+No pre-N7b assertion was changed, deleted or skipped. The lead explicitly approved
+correcting the two Original-to-44100 expectations and the self-referential size
+assertion. Old/new dispositions:
+
+| Node-owned test | Old assertion | Corrected assertion |
+| --- | --- | --- |
+| `N7bProcessing.test.tsx`, fit case | Original 0 produces 44.1 kHz, Apply changes rate to 44100 and adds Undo | Already fits at Original, measured bytes shown, no Apply, settings retain their identity and history stays empty |
+| `n7b-processing.spec.ts`, two smoke variants | Original 0 proposes 44.1 kHz, Apply then Undo restores 0 | Already fits at Original, no Apply, rate stays 0; real reduction Apply/Undo is covered by the new over-budget download case |
+| `fitToSize.test.ts`, membership | `measure(true) === measure(false) * 2` | Measurement equals audio entry sizes independently read from a real generated ZIP; both hook routes and real preflight downloads also match |
+| `fitToSize.test.ts`, impossible fit | `expect(history).toEqual(createHistory(state))` | Apply action is null, dispatch spy is never called, present remains the original state object, and past/future remain empty |
+| `audioCleanup.test.ts`, DC/no-op cases | Both cases used the same zero-mean signal | DC uses nonzero-mean signals; DC no-op uses zero-mean data and additionally checks identical output PCM in a fresh buffer |
+
+The stale-proposal assertion removed from the corrected original UI sequence is
+retained in the new changed-fit feedback test and utility stale-Apply test. The new
+feedback test's dispatch fixture was corrected to reduce BATCH_EDIT's action list,
+matching the real history reducer; its expected rate/behavior was unchanged.
+The confirmation UI test also asserts keyboard focus wraps to Apply without Undo.
+
+### Known limitations kept on the owner list
+
+- STANDARDS N1: DC removal after fades can move fade endpoints off zero.
+- STANDARDS N2: fades and silence trim operate on full buffer edges, not the in/out
+  marker selection; markers are translated/clamped after trim.
+- STANDARDS N4: cleanup and parts of fit measurement still use the main thread.
+  Async boundaries/yields do not remove the synchronous copying/encoding cost.
+
+### Review-round verification
+
+Final local gates passed: npm run check exit 0 (168 files / 1,737 tests), production
+Chromium 414 passed / 6 existing skips / 0 failed / 0 flaky, and macOS visual 12
+passed. All 12 baseline PNG hashes are unchanged. The original 62 output files
+were restored and hash-verified after browser runs. The pushed fork Quality run is
+recorded in the final implementation handoff. No prior-node or initial-implementation
+CI result substitutes for the review-fix candidate. Cold re-reviews remain pending
+integration-owner work. Physical N8 acceptance remains unverified.

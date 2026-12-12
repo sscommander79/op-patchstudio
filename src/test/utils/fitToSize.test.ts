@@ -2,11 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import JSZip from 'jszip';
 import { act, renderHook } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
-import { AppContextProvider, useAppContext } from '../../context/AppContext';
+import {
+  AppContextProvider,
+  appReducer,
+  initialState,
+  useAppContext,
+  type AppState,
+} from '../../context/AppContext';
 import { usePatchGeneration } from '../../hooks/usePatchGeneration';
 import * as requests from '../../utils/deviceExportRequest';
 import * as generator from '../../utils/patchGeneration';
-import { appReducer, initialState, type AppState } from '../../context/AppContext';
 import { createHistory, reduceHistory } from '../../utils/projectHistory';
 import { audioContextManager } from '../../utils/audioContext';
 import { generateDrumPatch, generateMultisamplePatch } from '../../utils/patchGeneration';
