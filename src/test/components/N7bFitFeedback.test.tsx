@@ -46,6 +46,12 @@ it('cannot fit displays the byte shortfall with no Apply button or dispatch', as
   expect(await screen.findByRole('status', { name: 'Fit plan' })).toHaveTextContent(
     'Cannot fit. Shortfall: 99 bytes',
   );
+  expect(screen.getByRole('status', { name: 'Fit plan' })).toHaveTextContent(
+    'at 11.025 kHz / mono / 8-bit',
+  );
+  expect(screen.getByRole('status', { name: 'Fit plan' })).not.toHaveTextContent(
+    'minimum settings',
+  );
   expect(screen.queryByRole('button', { name: 'Apply fit plan' })).not.toBeInTheDocument();
   expect(mock.dispatch).not.toHaveBeenCalled();
 });
@@ -86,6 +92,9 @@ it('a changed fit applies once, blocks stale proposals and clears its applied me
   expect(mock.dispatch).toHaveBeenCalledTimes(1);
   expect(mock.state.drumSettings.sampleRate).toBe(22050);
   expect(screen.getByText(/Fit plan applied/)).toBeVisible();
+  expect(screen.getByText(/Fit plan applied/)).toHaveTextContent(
+    '22.05 kHz / original channels (unchanged) / 16-bit. 40 / 50 bytes.',
+  );
   const after = mock.state;
   mock.state = { ...before, drumSettings: { ...before.drumSettings } };
   view.rerender(<FitToSize instrument="drum" includeUnassigned={false} />);
@@ -94,6 +103,30 @@ it('a changed fit applies once, blocks stale proposals and clears its applied me
   mock.state = after;
   view.rerender(<FitToSize instrument="drum" includeUnassigned={false} />);
   expect(screen.queryByText(/Fit plan applied/)).not.toBeInTheDocument();
+});
+
+it('F6: Find fit plan retains focus while busy and on the announced result', async () => {
+  const proposal = await find(mock.state, 'drum', false, { measure: async () => 100 });
+  let release: (result: fit.FitResult) => void = () => {};
+  const pending = new Promise<fit.FitResult>((resolve) => {
+    release = resolve;
+  });
+  const search = vi.spyOn(fit, 'findFitPlan').mockReturnValue(pending);
+  const user = userEvent.setup();
+  render(<FitToSize instrument="drum" includeUnassigned={false} />);
+  const button = screen.getByRole('button', { name: 'Find fit plan' });
+  await user.click(button);
+  expect(document.activeElement).toBe(button);
+  expect(button).not.toBeDisabled();
+  expect(button).toHaveAttribute('aria-disabled', 'true');
+  await user.keyboard('{Enter}');
+  expect(search).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    release(proposal);
+    await pending;
+  });
+  expect(document.activeElement).toBe(button);
+  expect(screen.getByRole('status', { name: 'Fit plan' })).toHaveTextContent('Already fits.');
 });
 
 it('unmounting while measuring aborts the request and never dispatches its late result', async () => {

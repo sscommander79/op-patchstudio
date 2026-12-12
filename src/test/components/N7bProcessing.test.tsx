@@ -38,7 +38,7 @@ function fixture() {
     drumSamples: [sample, { ...sample, name: 'second.wav' }],
   };
 }
-function setup(children: React.ReactNode) {
+function setup(children: React.ReactNode, state = fixture()) {
   render(
     <AppContextProvider>
       <Probe />
@@ -49,8 +49,8 @@ function setup(children: React.ReactNode) {
     context.dispatch({
       type: 'RESTORE_SESSION',
       payload: {
-        ...fixture(),
-        drumSamples: fixture().drumSamples.map((sample, originalIndex) => ({
+        ...state,
+        drumSamples: state.drumSamples.map((sample, originalIndex) => ({
           ...sample,
           originalIndex,
         })),
@@ -137,17 +137,65 @@ it('F3: a cleanup over the Undo cap waits for explicit Apply without Undo confir
   await user.click(screen.getByRole('checkbox', { name: 'Select all' }));
   await user.click(screen.getByRole('button', { name: 'Apply cleanup' }));
   expect(screen.getByRole('alert')).toHaveTextContent(
-    'This change is too large to undo in this session',
+    'Applying it clears all Undo history for this session',
   );
   expect(context.state.drumSamples[0].audioBuffer).toBe(original);
   expect(context.canUndo).toBe(false);
   expect(screen.getByRole('button', { name: 'Apply cleanup' })).toBeDisabled();
-  screen.getByRole('button', { name: /^Cancel$/ }).focus();
-  await user.tab();
+  expect(screen.getByRole('button', { name: 'Apply without Undo' })).toHaveFocus();
+  await user.click(screen.getByRole('button', { name: 'Back to cleanup' }));
+  expect(screen.getByRole('button', { name: 'Apply cleanup' })).toHaveFocus();
+  await user.keyboard('{Enter}');
   expect(screen.getByRole('button', { name: 'Apply without Undo' })).toHaveFocus();
   await user.click(screen.getByRole('button', { name: 'Apply without Undo' }));
   expect(screen.queryByRole('dialog', { name: 'Processing' })).not.toBeInTheDocument();
   expect(context.state.drumSamples[0].audioBuffer).not.toBe(original);
+});
+
+it('F5: confirming an over-cap cleanup clears real past and future, and Undo does nothing', async () => {
+  const reduce = projectHistory.reduceHistory;
+  let history: projectHistory.ProjectHistory | undefined;
+  vi.spyOn(projectHistory, 'reduceHistory').mockImplementation((...args) => {
+    history = reduce(...args);
+    return history;
+  });
+  // A real over-cap asset, trimmed to a handful of frames. No predictor mock or cap change.
+  const audioBuffer = new AudioBuffer({
+    numberOfChannels: 1,
+    length: projectHistory.HISTORY_ASSET_BYTES / 4 + 1,
+    sampleRate: 44100,
+  });
+  audioBuffer.getChannelData(0)[0] = 0.5;
+  const state = fixture();
+  state.drumSamples = [{ ...state.drumSamples[0], audioBuffer, outPoint: audioBuffer.duration }];
+  const user = userEvent.setup();
+  setup(<ProcessingButton instrument="drum" focusedIndex={0} />, state);
+  act(() => {
+    context.dispatch({ type: 'SET_DRUM_SAMPLE_RATE', payload: 22050 });
+    context.dispatch({ type: 'SET_DRUM_BIT_DEPTH', payload: 8 });
+    context.dispatch({ type: 'SET_DRUM_CHANNELS', payload: 1 });
+    context.dispatch({ type: 'UNDO' });
+  });
+  expect(history!.past).toHaveLength(2);
+  expect(history!.future).toHaveLength(1);
+  await user.click(screen.getByRole('button', { name: /^Processing$/ }));
+  await user.click(screen.getByRole('button', { name: 'Apply cleanup' }));
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Applying it clears all Undo history for this session',
+  );
+  expect(history!.past).toHaveLength(2);
+  expect(history!.future).toHaveLength(1);
+  await user.click(screen.getByRole('button', { name: 'Apply without Undo' }));
+  expect(history!.past).toEqual([]);
+  expect(history!.future).toEqual([]);
+  expect(context.canUndo).toBe(false);
+  expect(context.canRedo).toBe(false);
+  const processed = context.state.drumSamples[0].audioBuffer;
+  expect(processed).not.toBe(audioBuffer);
+  const present = history!.present;
+  act(() => context.dispatch({ type: 'UNDO' }));
+  expect(history!.present).toBe(present);
+  expect(context.state.drumSamples[0].audioBuffer).toBe(processed);
 });
 
 it('all cleanup operations off disables Apply with no dispatch or history entry', async () => {
@@ -160,4 +208,15 @@ it('all cleanup operations off disables Apply with no dispatch or history entry'
   await user.click(screen.getByRole('button', { name: 'Apply cleanup' }));
   expect(context.state.drumSamples[0].audioBuffer).toBe(original);
   expect(context.canUndo).toBe(false);
+});
+
+it('F6: cleanup focus moves to confirmation and returns on Back without manual focus', async () => {
+  vi.spyOn(projectHistory, 'canRetainUndoSnapshot').mockReturnValue(false);
+  const user = userEvent.setup();
+  setup(<ProcessingButton instrument="drum" focusedIndex={0} />);
+  await user.click(screen.getByRole('button', { name: /^Processing$/ }));
+  await user.click(screen.getByRole('button', { name: 'Apply cleanup' }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Apply without Undo' }));
+  await user.click(screen.getByRole('button', { name: 'Back to cleanup' }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Apply cleanup' }));
 });

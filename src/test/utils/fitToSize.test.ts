@@ -449,14 +449,42 @@ it('FitResult keeps only primitive freshness tokens rather than retaining old pr
   expect(Object.values(result.source).every((value) => typeof value !== 'object')).toBe(true);
 });
 
-it('a source below the offered rate floor is measured at valid current Original without adding an upsampled reduction', async () => {
+it('a source below the offered rate floor keeps Original while reducing channels and depth', async () => {
   const state = fixture(8, 8000);
   state.drumSettings = { ...state.drumSettings, sampleRate: 0 };
-  expect(fitCandidates(state, 'drum')).toEqual([{ sampleRate: 0, channels: 2, bitDepth: 24 }]);
+  expect(fitCandidates(state, 'drum')).toEqual([
+    { sampleRate: 0, channels: 2, bitDepth: 24 },
+    { sampleRate: 0, channels: 1, bitDepth: 24 },
+    { sampleRate: 0, channels: 1, bitDepth: 16 },
+    { sampleRate: 0, channels: 1, bitDepth: 8 },
+  ]);
   const result = await findFitPlan(state, 'drum', false, { budget: 1 });
   expect(result.status).toBe('cannot-fit');
+  expect(result).toMatchObject({ measuredSettings: { sampleRate: 0, channels: 1, bitDepth: 8 } });
   expect(fitAction(state, result)).toBeNull();
 });
+
+it.each([0, 11025])(
+  'F7: 8 kHz sources can fit at current rate %s via mono or depth without a legal rate reduction',
+  async (sampleRate) => {
+    const state = fixture(800, 8000);
+    state.drumSettings = { ...state.drumSettings, sampleRate };
+    for (const bitDepth of [24, 16, 8]) {
+      const target = { ...state, drumSettings: { ...state.drumSettings, channels: 1, bitDepth } };
+      const budget = await measureExportAudioBytes(target, 'drum');
+      expect(await measureExportAudioBytes(state, 'drum')).toBeGreaterThan(budget);
+      const result = await findFitPlan(state, 'drum', false, { budget });
+      expect(result).toMatchObject({
+        status: 'fits',
+        plan: { sampleRate, channels: 1, bitDepth },
+        bytes: budget,
+      });
+      expect(fitCandidates(state, 'drum').every((plan) => plan.sampleRate === sampleRate)).toBe(
+        true,
+      );
+    }
+  },
+);
 
 it('F1: a resampled import rejects Original and cannot increase its known source rate', () => {
   const state = fixture();
@@ -465,3 +493,85 @@ it('F1: a resampled import rejects Original and cannot increase its known source
   const plans = fitCandidates(state, 'drum');
   expect(plans.every((plan) => plan.sampleRate > 0 && plan.sampleRate <= 22050)).toBe(true);
 });
+
+it('F8: excluding unassigned drums matches the real hook download and is strictly smaller', async () => {
+  const state = fixture();
+  state.drumSamples.push({
+    ...state.drumSamples[0],
+    name: 'unassigned.wav',
+    isAssigned: false,
+    assignedKey: undefined,
+  });
+  const download = vi.spyOn(generator, 'downloadBlob').mockImplementation(() => {});
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(AppContextProvider, null, children);
+  const { result } = renderHook(() => ({ ...useAppContext(), ...usePatchGeneration() }), {
+    wrapper,
+  });
+  act(() =>
+    result.current.dispatch({
+      type: 'RESTORE_SESSION',
+      payload: {
+        ...state,
+        drumSamples: state.drumSamples.map((sample, originalIndex) => ({
+          ...sample,
+          originalIndex,
+        })),
+      },
+    }),
+  );
+  const excluded = await measureExportAudioBytes(result.current.state, 'drum', false);
+  const included = await measureExportAudioBytes(result.current.state, 'drum', true);
+  await act(async () => {
+    expect(
+      await result.current.generateDrumPatchFile('mapped only', { includeUnassigned: false }),
+    ).toMatchObject({ ok: true });
+  });
+  const zip = await JSZip.loadAsync(await download.mock.calls[0][0].arrayBuffer());
+  const entries = Object.values(zip.files).filter((entry) => /\.(wav|aif|aiff)$/i.test(entry.name));
+  expect(entries).toHaveLength(1);
+  const bytes = await Promise.all(
+    entries.map(async (entry) => (await entry.async('uint8array')).byteLength),
+  );
+  expect(excluded).toBe(bytes.reduce((sum, size) => sum + size, 0));
+  expect(excluded).toBeLessThan(included);
+});
+
+it.each([
+  {
+    rootNote: 60,
+    message:
+      'Root-note conflict at C3 (MIDI 60): source.wav, other.wav. Change a root, exclude a zone, or remove it before exporting.',
+  },
+  {
+    rootNote: 128,
+    message:
+      'Invalid root note for other.wav: 128. Edit the root to a whole MIDI value from 0 to 127 before exporting.',
+  },
+])(
+  'download preserves generator zone error text for root $rootNote',
+  async ({ rootNote, message }) => {
+    const state = fixture();
+    state.multisampleFiles.push({ ...state.multisampleFiles[0], name: 'other.wav', rootNote });
+    await expect(generateMultisamplePatch(state, 'invalid', 44100, 24, 'keep')).rejects.toThrow(
+      message,
+    );
+    const download = vi.spyOn(generator, 'downloadBlob').mockImplementation(() => {});
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(AppContextProvider, null, children);
+    const { result } = renderHook(() => ({ ...useAppContext(), ...usePatchGeneration() }), {
+      wrapper,
+    });
+    act(() => result.current.dispatch({ type: 'RESTORE_SESSION', payload: state }));
+    await act(async () => {
+      expect(await result.current.generateMultisamplePatchFile('invalid')).toEqual({
+        ok: false,
+        error: message,
+      });
+    });
+    expect(result.current.state.error).toBe(message);
+    expect(download).not.toHaveBeenCalled();
+    expect(errors).toHaveBeenCalled();
+  },
+);
