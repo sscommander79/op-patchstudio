@@ -731,3 +731,14 @@ Lead decisions (reversible):
     - the Carbon `:last-of-type` dependency;
     - dark-mode unfocused hover and dark focused-hover above 480 px (pre-existing).
   - **Design note:** the Processing "too large to keep in Undo" dialog is a defensive path the UI can't reach today.
+
+## Owner standing authorization and CI headroom (2026-12-13)
+- **Standing authorization (owner, 2026-12-13):** "use what's needed vs stopping to ask me". From now on the lead decides and acts on:
+  - `.github`/CI edits the landing needs;
+  - visual-baseline updates a legitimate fix requires (with before/after evidence on the PR);
+  - any engine or review route, including Cursor/Grok when both families contributed (packet only);
+  - extra review or fix rounds and technical sign-offs;
+  - the merge, once the owner reports the device sheet passed.
+  Each decision is recorded here and on the PR. Only physical-only tasks go to the owner. Fixed rules are unchanged: nothing upstream, no secrets.
+- **CI headroom (4627965, owner-approved):** in CI run 49146943291 (PR event on ecae378), the production Chromium e2e step hit its 900 s Playwright global timeout: 309 passed, 0 failed, 7 not run. The push run on the same SHA took 12.3 min, and the previous candidate took 13.1 min; the new settings-clipping spec adds about 100 s. Changes: `quality-and-chromium` job timeout 30 → 40 min; step `--global-timeout` 900000 → 1200000; step timeout 18 → 23 min. Review: the owner approved the exact values; the lead verified the 3-line diff.
+- **Device re-verification on ecae378:** F01/F02 are fixed. All 45 regenerated app exports are byte-identical to the prepared ones, so the owner's `ready-to-copy` folders stay valid. Reruns of 9, 11, 12, 14 (desktop), 16, 20 and 22 pass; visual suite 12/12.
