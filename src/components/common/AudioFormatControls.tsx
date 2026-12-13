@@ -157,7 +157,7 @@ export function AudioFormatControls({
   };
 
   return (
-    <div style={containerStyle}>
+    <div className="studio-audio-format" style={containerStyle}>
       {fallbackSamples.map((sample, index) => (
         <p key={index} role="status">
           {resampledImportNotice(sample)}

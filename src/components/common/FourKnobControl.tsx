@@ -204,6 +204,7 @@ export const FourKnobControl: React.FC<FourKnobControlProps> = ({
       {title && <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: '500' }}>{title}</h3>}
 
       <div
+        className="studio-envelope-knobs"
         style={{
           display: 'flex',
           justifyContent: 'space-around',

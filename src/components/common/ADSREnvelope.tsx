@@ -558,7 +558,10 @@ export const ADSREnvelope: React.FC<ADSREnvelopeProps> = ({
       }}
     >
       {/* Header with envelope selector */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div
+        className="studio-envelope-header"
+        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+      >
         <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: '500' }}>envelopes</h3>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <span
@@ -769,6 +772,7 @@ export const ADSREnvelope: React.FC<ADSREnvelopeProps> = ({
 
       {/* Preset Dropdown */}
       <div
+        className="studio-envelope-preset"
         style={{
           display: 'flex',
           justifyContent: 'flex-start',

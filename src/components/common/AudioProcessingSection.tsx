@@ -83,7 +83,7 @@ export function AudioProcessingSection({
 
   return (
     <div
-      className="studio-settings-panel"
+      className="studio-settings-panel studio-audio-processing"
       style={{
         backgroundColor: 'var(--color-bg-primary)',
         border: '1px solid var(--color-border-light)',
@@ -93,6 +93,7 @@ export function AudioProcessingSection({
       }}
     >
       <div
+        className="studio-audio-processing-heading"
         style={{
           fontSize: '1rem',
           fontWeight: '600',

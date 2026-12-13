@@ -199,6 +199,143 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-advanced-disclosure > summary span { color: var(--studio-muted); font-size: .8rem; font-weight: 400; text-align: right; }
 .studio-advanced-disclosure > div { padding: .75rem; }
 .studio-advanced-disclosure > div > div { margin: 0 !important; }
+
+/* Nested settings have much less room than the viewport, especially at 200% text.
+   Keep this reflow inside the disclosure contents so closed launch/workbench
+   surfaces and desktop layouts retain their reviewed geometry. */
+@media (max-width: 480px) {
+  .studio-advanced-disclosure > div {
+    overflow-wrap: anywhere;
+    padding: min(.5rem, 2vw);
+  }
+  .studio-shell .studio-advanced-disclosure > summary:focus-visible {
+    outline-offset: -5px;
+    box-shadow: none;
+  }
+  .studio-advanced-disclosure .studio-settings-panel,
+  .studio-advanced-disclosure .studio-settings-section,
+  .studio-advanced-disclosure .studio-settings-section-header {
+    overflow: visible !important;
+  }
+  .studio-advanced-disclosure .studio-settings-panel div {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .studio-advanced-disclosure .studio-settings-panel > div,
+  .studio-advanced-disclosure .studio-settings-section > div {
+    padding: min(.5rem, 2vw) !important;
+  }
+  .studio-advanced-disclosure .studio-audio-processing {
+    padding: min(.5rem, 2vw) !important;
+  }
+  .studio-advanced-disclosure .studio-audio-format {
+    flex-direction: column !important;
+    align-items: stretch !important;
+  }
+  .studio-advanced-disclosure .studio-audio-format > div,
+  .studio-advanced-disclosure .studio-settings-control {
+    width: 100% !important;
+    flex: none !important;
+  }
+  .studio-advanced-disclosure .studio-settings-section > div:not(.studio-settings-section-header) {
+    overflow: visible !important;
+  }
+  .studio-advanced-disclosure .studio-settings-panel-header,
+  .studio-advanced-disclosure .studio-settings-section-header,
+  .studio-advanced-disclosure .studio-audio-processing-heading {
+    flex-wrap: wrap;
+    gap: .5rem;
+  }
+  .studio-advanced-disclosure .studio-settings-playmode {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .studio-advanced-disclosure .studio-settings-select,
+  .studio-advanced-disclosure .studio-settings-playmode > div,
+  .studio-advanced-disclosure .cds--form-item,
+  .studio-advanced-disclosure .cds--select,
+  .studio-advanced-disclosure .cds--select-input__wrapper {
+    width: 100%;
+    max-width: 100% !important;
+    min-width: 0;
+  }
+  .studio-advanced-disclosure select {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    height: auto !important;
+    max-height: none !important;
+    min-height: 2.5rem !important;
+  }
+  .studio-advanced-disclosure .cds--select-input {
+    padding-inline: .375rem 1.5rem;
+  }
+  .studio-advanced-disclosure .cds--select__arrow {
+    inset-inline-end: .375rem;
+  }
+  .studio-advanced-disclosure button {
+    min-width: 0;
+    max-width: 100%;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .studio-advanced-disclosure .studio-settings-panel button {
+    padding-inline: .5rem !important;
+  }
+  .studio-advanced-disclosure .cds--btn {
+    min-block-size: 2.5rem;
+    block-size: auto;
+  }
+  .studio-advanced-disclosure .cds--slider-container {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: .25rem .5rem;
+    width: 100%;
+    padding-inline: .5rem;
+  }
+  .studio-advanced-disclosure .cds--slider {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    width: 100%;
+    min-width: 0 !important;
+    min-inline-size: 0 !important;
+  }
+  .studio-advanced-disclosure .cds--slider__range-label {
+    grid-row: 2;
+    min-width: 0 !important;
+    white-space: normal;
+    justify-self: start;
+  }
+  .studio-advanced-disclosure .cds--slider__range-label:last-of-type {
+    grid-column: 2;
+    justify-self: end;
+  }
+  .studio-advanced-disclosure .studio-envelope-header,
+  .studio-advanced-disclosure .studio-envelope-preset {
+    flex-direction: column;
+    align-items: stretch !important;
+    gap: .5rem;
+  }
+  .studio-advanced-disclosure .studio-envelope-header > div {
+    flex-wrap: wrap;
+  }
+  .studio-advanced-disclosure .studio-envelope-preset > div {
+    flex-wrap: wrap;
+  }
+  .studio-advanced-disclosure .studio-envelope-preset select {
+    flex-basis: 100% !important;
+  }
+  .studio-advanced-disclosure .studio-envelope-preset button {
+    padding: 0 !important;
+  }
+  .studio-advanced-disclosure .studio-envelope-knobs {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start !important;
+    gap: 1rem;
+    padding: .5rem !important;
+  }
+}
 .studio-mobile-bank { display: grid; gap: .5rem; width: 100%; padding: .5rem; box-sizing: border-box; background: var(--studio-panel); border: 1px solid var(--studio-border); border-radius: 6px; box-shadow: 0 2px 8px var(--studio-shadow); }
 .studio-mobile-bank-tabs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .5rem; }
 .studio-mobile-bank-tabs button, .studio-mobile-pad-grid button { color: var(--studio-text); background: var(--studio-recess); border: 1px solid var(--studio-border); border-radius: 4px; }

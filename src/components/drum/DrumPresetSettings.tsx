@@ -159,6 +159,7 @@ export function DrumPresetSettings() {
         >
           {/* Playmode - Full Width */}
           <div
+            className="studio-settings-playmode"
             style={{
               display: 'grid',
               gridTemplateColumns: '100px 1fr',

@@ -391,7 +391,10 @@ export function MultisamplePresetSettings({
                     >
                       playmode
                     </label>
-                    <div style={{ width: '100%', maxWidth: '150px' }}>
+                    <div
+                      className="studio-settings-select"
+                      style={{ width: '100%', maxWidth: '150px' }}
+                    >
                       <Select
                         id="playmode"
                         labelText=""
@@ -564,6 +567,7 @@ export function MultisamplePresetSettings({
                   }}
                 >
                   <div
+                    className="studio-settings-control"
                     style={{
                       flex: 1,
                       minWidth: 0,
@@ -583,7 +587,7 @@ export function MultisamplePresetSettings({
                     >
                       tuning root
                     </label>
-                    <div style={{ maxWidth: '150px' }}>
+                    <div className="studio-settings-select" style={{ maxWidth: '150px' }}>
                       <Select
                         id="tuning-root"
                         labelText=""
@@ -598,6 +602,7 @@ export function MultisamplePresetSettings({
                     </div>
                   </div>
                   <div
+                    className="studio-settings-control"
                     style={{
                       flex: 1,
                       minWidth: 0,
@@ -644,6 +649,7 @@ export function MultisamplePresetSettings({
                   }}
                 >
                   <div
+                    className="studio-settings-control"
                     style={{
                       flex: 1,
                       minWidth: 0,
@@ -678,6 +684,7 @@ export function MultisamplePresetSettings({
                     />
                   </div>
                   <div
+                    className="studio-settings-control"
                     style={{
                       flex: 1,
                       minWidth: 0,
@@ -724,6 +731,7 @@ export function MultisamplePresetSettings({
                   }}
                 >
                   <div
+                    className="studio-settings-control"
                     style={{
                       flex: 1,
                       minWidth: 0,
@@ -758,6 +766,7 @@ export function MultisamplePresetSettings({
                     />
                   </div>
                   <div
+                    className="studio-settings-control"
                     style={{
                       flex: 1,
                       minWidth: 0,
@@ -804,6 +813,7 @@ export function MultisamplePresetSettings({
                   }}
                 >
                   <div
+                    className="studio-settings-control"
                     style={{
                       flex: 1,
                       minWidth: 0,
@@ -823,7 +833,7 @@ export function MultisamplePresetSettings({
                     >
                       portamento type
                     </label>
-                    <div style={{ maxWidth: '150px' }}>
+                    <div className="studio-settings-select" style={{ maxWidth: '150px' }}>
                       <Select
                         id="portamento-type"
                         labelText=""
@@ -842,6 +852,7 @@ export function MultisamplePresetSettings({
                     </div>
                   </div>
                   <div
+                    className="studio-settings-control"
                     style={{
                       flex: 1,
                       minWidth: 0,

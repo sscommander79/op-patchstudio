@@ -100,6 +100,8 @@ for (const instrument of ['drum', 'multisample'] as const)
           await applyAudioImport(page);
           await expectMultisampleLoaded(page, 1);
         }
+        const offlineNotice = page.getByRole('button', { name: 'Got it', exact: true });
+        if (await offlineNotice.isVisible()) await offlineNotice.click();
         await page.evaluate((size) => {
           document.documentElement.style.fontSize = `${size}px`;
         }, fontSize);
@@ -122,11 +124,20 @@ for (const instrument of ['drum', 'multisample'] as const)
         if (process.env.N9FIX_EVIDENCE_DIR) {
           await mkdir(process.env.N9FIX_EVIDENCE_DIR, { recursive: true });
           for (const [index, disclosure] of (await disclosures.all()).entries()) {
-            await disclosure.scrollIntoViewIfNeeded();
+            await disclosure.locator('summary').scrollIntoViewIfNeeded();
             await page.screenshot({
               path: path.join(
                 process.env.N9FIX_EVIDENCE_DIR,
                 `${instrument}-${appearance}-${fontSize}-${index}.png`,
+              ),
+            });
+          }
+          if (instrument === 'multisample') {
+            await page.locator('.studio-envelope-header').scrollIntoViewIfNeeded();
+            await page.screenshot({
+              path: path.join(
+                process.env.N9FIX_EVIDENCE_DIR,
+                `${instrument}-${appearance}-${fontSize}-envelope.png`,
               ),
             });
           }
