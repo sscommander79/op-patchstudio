@@ -1,0 +1,125 @@
+{
+  "samples": [
+    {
+      "id": "dfa98e1d-dc97-46c0-83b7-3f7c8513eae2-multi-0",
+      "name": "legacy-a.wav",
+      "type": "audio/wav",
+      "size": 6,
+      "sourceLastModified": 1796848492156,
+      "data": "T1BBUwEAAAABAAAACAAAAAAAAAAAQL9AAACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4=",
+      "createdAt": 1796848492156,
+      "metadata": {
+        "sampleRate": 8000,
+        "bitDepth": 16,
+        "duration": 0.001
+      },
+      "blobType": "application/vnd.op-patchstudio.float32"
+    },
+    {
+      "id": "dfa98e1d-dc97-46c0-83b7-3f7c8513eae2-multi-1",
+      "name": "legacy-b.wav",
+      "type": "audio/wav",
+      "size": 6,
+      "sourceLastModified": 1796848492156,
+      "data": "T1BBUwEAAAABAAAACAAAAAAAAAAAQL9AAAAAvwAAAL8AAAC/AAAAvwAAAL8AAAC/AAAAvwAAAL8=",
+      "createdAt": 1796848492156,
+      "metadata": {
+        "sampleRate": 8000,
+        "bitDepth": 16,
+        "duration": 0.001
+      },
+      "blobType": "application/vnd.op-patchstudio.float32"
+    }
+  ],
+  "session": {
+    "id": "current-session",
+    "timestamp": 1796848492156,
+    "version": 1,
+    "drumSamples": [],
+    "multisampleFiles": [
+      {
+        "sampleId": "dfa98e1d-dc97-46c0-83b7-3f7c8513eae2-multi-0",
+        "name": "legacy-a.wav",
+        "fileName": "legacy-a.wav",
+        "rootNote": 60,
+        "inPoint": 0,
+        "outPoint": 0.001,
+        "loopStart": 0,
+        "loopEnd": 0.001
+      },
+      {
+        "sampleId": "dfa98e1d-dc97-46c0-83b7-3f7c8513eae2-multi-1",
+        "name": "legacy-b.wav",
+        "fileName": "legacy-b.wav",
+        "rootNote": 60,
+        "inPoint": 0,
+        "outPoint": 0.001,
+        "loopStart": 0,
+        "loopEnd": 0.001
+      }
+    ],
+    "drumSettings": {
+      "sampleRate": 44100,
+      "bitDepth": 16,
+      "channels": 2,
+      "presetName": "",
+      "normalize": false,
+      "normalizeLevel": 0,
+      "autoZeroCrossing": false,
+      "renameFiles": false,
+      "filenameSeparator": " ",
+      "audioFormat": "wav",
+      "presetSettings": {
+        "playmode": "poly",
+        "transpose": 0,
+        "velocity": 20,
+        "volume": 69,
+        "width": 0
+      }
+    },
+    "multisampleSettings": {
+      "sampleRate": 44100,
+      "bitDepth": 16,
+      "channels": 2,
+      "presetName": "Legacy duplicates",
+      "normalize": false,
+      "normalizeLevel": 0,
+      "autoZeroCrossing": false,
+      "cutAtLoopEnd": false,
+      "gain": 0,
+      "loopEnabled": true,
+      "loopOnRelease": true,
+      "renameFiles": false,
+      "filenameSeparator": " ",
+      "audioFormat": "wav",
+      "playmode": "poly",
+      "transpose": 0,
+      "velocitySensitivity": 20,
+      "volume": 69,
+      "width": 0,
+      "highpass": 0,
+      "portamentoType": "linear",
+      "portamentoAmount": 0,
+      "tuningRoot": 0,
+      "ampEnvelope": {
+        "attack": 500,
+        "decay": 6000,
+        "sustain": 22000,
+        "release": 12000
+      },
+      "filterEnvelope": {
+        "attack": 0,
+        "decay": 5000,
+        "sustain": 18000,
+        "release": 10000
+      }
+    },
+    "selectedMultisample": null,
+    "isDrumKeyboardPinned": false,
+    "isMultisampleKeyboardPinned": false,
+    "importedDrumPreset": null,
+    "importedMultisamplePreset": null,
+    "midiNoteMapping": "C3",
+    "savedToLibrary": false
+  }
+}

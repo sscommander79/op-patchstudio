@@ -16,7 +16,7 @@ export interface WebMidiState {
 
 export interface WebMidiHookReturn {
   state: WebMidiState;
-  initialize: () => Promise<boolean>;
+  initialize: (options?: { automatic?: boolean }) => Promise<boolean>;
   refreshDevices: () => void;
   onMidiEvent: (callback: (event: MidiEvent) => void, channel?: number) => () => void;
   offMidiEvent: () => void;
@@ -26,62 +26,80 @@ export interface WebMidiHookReturn {
 }
 // Note: All channel parameters use 1-16 numbering (MIDI standard), not 0-15
 
+// Multiple instrument surfaces mount their own hook. Only one of them may ask
+// for permission automatically during a document lifetime; explicit Retry
+// actions still call initialize() without the automatic flag.
+let automaticInitializationAttempted = false;
+
 export function useWebMidi(): WebMidiHookReturn {
   const [state, setState] = useState<WebMidiState>({
     isSupported: WebMidi.supported,
     isInitialized: WebMidi.enabled,
     devices: [],
     isConnecting: false,
-    error: null
+    error: null,
   });
 
   // Populate devices if WebMidi is already enabled (e.g., other hook instance enabled earlier)
   useEffect(() => {
-    if (WebMidi.enabled && state.devices.length === 0) {
+    if (WebMidi.enabled) {
       const devices = getDevicesFromWebMidi();
-      setState(prev => ({ ...prev, devices }));
+      setState((prev) => (prev.devices.length === 0 ? { ...prev, devices } : prev));
     }
   }, []);
 
   // Initialize WebMIDI
-  const initialize = useCallback(async (): Promise<boolean> => {
-    setState(prev => ({ ...prev, isConnecting: true, error: null }));
+  const initialize = useCallback(async (options?: { automatic?: boolean }): Promise<boolean> => {
+    if (options?.automatic) {
+      if (!WebMidi.supported || automaticInitializationAttempted) return false;
+      automaticInitializationAttempted = true;
+    }
+    setState((prev) => ({ ...prev, isConnecting: true, error: null }));
 
     try {
       // If WebMidi is already enabled, just update the state
       if (WebMidi.enabled) {
         const devices = getDevicesFromWebMidi();
-        
-        setState(prev => ({
+
+        setState((prev) => ({
           ...prev,
           isInitialized: true,
           isConnecting: false,
           devices,
-          error: null
+          error: null,
         }));
 
         return true;
       }
 
       await WebMidi.enable();
-      
+
       const devices = getDevicesFromWebMidi();
-      
-      setState(prev => ({
+
+      setState((prev) => ({
         ...prev,
         isInitialized: true,
         isConnecting: false,
         devices,
-        error: null
+        error: null,
       }));
 
       return true;
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-      setState(prev => ({
+      let errorMessage = 'Unknown error';
+      if (error instanceof Error) errorMessage = error.message;
+      else if (
+        typeof error === 'object' &&
+        error !== null &&
+        'message' in error &&
+        typeof error.message === 'string'
+      ) {
+        errorMessage = error.message;
+      }
+      setState((prev) => ({
         ...prev,
         isConnecting: false,
-        error: errorMessage
+        error: errorMessage,
       }));
       return false;
     }
@@ -91,11 +109,11 @@ export function useWebMidi(): WebMidiHookReturn {
   useEffect(() => {
     if (WebMidi.enabled && !state.isInitialized) {
       const devices = getDevicesFromWebMidi();
-      setState(prev => ({
+      setState((prev) => ({
         ...prev,
         isInitialized: true,
         devices,
-        error: null
+        error: null,
       }));
     }
 
@@ -104,15 +122,17 @@ export function useWebMidi(): WebMidiHookReturn {
     const interval = setInterval(() => {
       if (WebMidi.enabled) {
         const currentDevices = getDevicesFromWebMidi();
-        setState(prev => {
+        setState((prev) => {
           // Only update if device list has actually changed
-          const hasChanged = currentDevices.length !== prev.devices.length ||
-            currentDevices.some((device, index) => 
-              !prev.devices[index] || 
-              prev.devices[index].state !== device.state ||
-              prev.devices[index].id !== device.id
+          const hasChanged =
+            currentDevices.length !== prev.devices.length ||
+            currentDevices.some(
+              (device, index) =>
+                !prev.devices[index] ||
+                prev.devices[index].state !== device.state ||
+                prev.devices[index].id !== device.id,
             );
-          
+
           if (hasChanged) {
             return { ...prev, devices: currentDevices };
           }
@@ -127,12 +147,12 @@ export function useWebMidi(): WebMidiHookReturn {
   // Convert WebMidi.js devices to our format
   const getDevicesFromWebMidi = (): MidiDevice[] => {
     const devices: MidiDevice[] = [];
-    
+
     // Add input devices
     WebMidi.inputs.forEach((input: Input) => {
       // More robust connection state detection
-      let connectionState: 'connected' | 'disconnected' | 'error' = 'disconnected';
-      
+      let connectionState: 'connected' | 'disconnected' | 'error';
+
       if (input.connection === 'open') {
         connectionState = 'connected';
       } else if (input.connection === 'closed') {
@@ -149,15 +169,15 @@ export function useWebMidi(): WebMidiHookReturn {
         name: input.name || 'Unknown Input',
         manufacturer: input.manufacturer || 'Unknown',
         type: 'input',
-        state: connectionState
+        state: connectionState,
       });
     });
 
     // Add output devices
     WebMidi.outputs.forEach((output: Output) => {
       // More robust connection state detection
-      let connectionState: 'connected' | 'disconnected' | 'error' = 'disconnected';
-      
+      let connectionState: 'connected' | 'disconnected' | 'error';
+
       if (output.connection === 'open') {
         connectionState = 'connected';
       } else if (output.connection === 'closed') {
@@ -174,7 +194,7 @@ export function useWebMidi(): WebMidiHookReturn {
         name: output.name || 'Unknown Output',
         manufacturer: output.manufacturer || 'Unknown',
         type: 'output',
-        state: connectionState
+        state: connectionState,
       });
     });
 
@@ -185,10 +205,10 @@ export function useWebMidi(): WebMidiHookReturn {
   // This is more efficient than polling and should catch most device changes
   useEffect(() => {
     const handlePortsChanged = () => {
-      setState(prev => ({ 
-        ...prev, 
+      setState((prev) => ({
+        ...prev,
         devices: getDevicesFromWebMidi(),
-        isInitialized: WebMidi.enabled
+        isInitialized: WebMidi.enabled,
       }));
     };
 
@@ -201,10 +221,10 @@ export function useWebMidi(): WebMidiHookReturn {
     const handleEnabled = () => {
       WebMidi.addListener('portschanged', handlePortsChanged);
       // Immediately update device list when enabled
-      setState(prev => ({ 
-        ...prev, 
+      setState((prev) => ({
+        ...prev,
         devices: getDevicesFromWebMidi(),
-        isInitialized: true
+        isInitialized: true,
       }));
     };
 
@@ -221,18 +241,7 @@ export function useWebMidi(): WebMidiHookReturn {
 
   // MIDI event handlers
   const onMidiEvent = useCallback((callback: (event: MidiEvent) => void, channel?: number) => {
-    // console.log(`[MIDI] Setting up event listener for channel: ${channel || 'all'}`);
-
     const handler = (event: NoteMessageEvent) => {
-      // console.log(`[MIDI] Raw event received:`, {
-      //   type: event.type,
-      //   note: event.note?.number,
-      //   velocity: event.rawValue,
-      //   channel: event.message?.channel,
-      //   target: event.target?.number,
-      //   message: event.message?.channel
-      // });
-
       // Derive the MIDI channel as reliably as possible.
       // Priority:
       // 1. Explicit channel passed to onMidiEvent()
@@ -251,12 +260,10 @@ export function useWebMidi(): WebMidiHookReturn {
         timestamp: event.timestamp,
       };
 
-      // console.log(`[MIDI] Processed event:`, midiEvent);
       callback(midiEvent);
     };
 
     WebMidi.inputs.forEach((input: Input) => {
-      // console.log(`[MIDI] Adding listeners to input: ${input.name}`);
       // If a specific channel (1-16) is provided, listen on that channel.
       // Otherwise, listen on the entire input (all channels).
       if (channel && channel >= 1 && channel <= 16) {
@@ -271,7 +278,6 @@ export function useWebMidi(): WebMidiHookReturn {
 
     // Return a cleanup function
     return () => {
-      // console.log(`[MIDI] Removing event listener for channel: ${channel || 'all'}`);
       WebMidi.inputs.forEach((input: Input) => {
         if (channel && channel >= 1 && channel <= 16) {
           const inputChannel = input.channels[channel];
@@ -288,7 +294,9 @@ export function useWebMidi(): WebMidiHookReturn {
   const offMidiEvent = useCallback(() => {
     // This is more complex to implement correctly with the current onMidiEvent structure.
     // For now, the cleanup function returned by onMidiEvent should be used.
-    console.warn('[useWebMidi] offMidiEvent is not fully implemented. Use the cleanup function from onMidiEvent.');
+    console.warn(
+      '[useWebMidi] offMidiEvent is not fully implemented. Use the cleanup function from onMidiEvent.',
+    );
   }, []);
 
   // MIDI output functions - all use 1-16 channel numbering for consistency
@@ -304,17 +312,20 @@ export function useWebMidi(): WebMidiHookReturn {
     });
   }, []);
 
-  const sendControlChange = useCallback((controller: number, value: number, channel: number = 1) => {
-    WebMidi.outputs.forEach((output: Output) => {
-      output.channels[channel]?.sendControlChange(controller, value);
-    });
-  }, []);
+  const sendControlChange = useCallback(
+    (controller: number, value: number, channel: number = 1) => {
+      WebMidi.outputs.forEach((output: Output) => {
+        output.channels[channel]?.sendControlChange(controller, value);
+      });
+    },
+    [],
+  );
 
   // Force refresh devices - useful for manual device detection
   const refreshDevices = useCallback(() => {
     if (WebMidi.enabled) {
       const devices = getDevicesFromWebMidi();
-      setState(prev => ({ ...prev, devices }));
+      setState((prev) => ({ ...prev, devices }));
     }
   }, []);
 
@@ -326,6 +337,6 @@ export function useWebMidi(): WebMidiHookReturn {
     offMidiEvent,
     sendNoteOn,
     sendNoteOff,
-    sendControlChange
+    sendControlChange,
   };
-} 
+}

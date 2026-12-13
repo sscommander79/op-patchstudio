@@ -15,7 +15,7 @@ export function TabNavigation({ currentTab, onTabChange }: TabNavigationProps) {
     const checkMobile = () => {
       setIsMobile(window.innerWidth < 768);
     };
-    
+
     checkMobile();
     window.addEventListener('resize', checkMobile);
     return () => window.removeEventListener('resize', checkMobile);
@@ -28,20 +28,26 @@ export function TabNavigation({ currentTab, onTabChange }: TabNavigationProps) {
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
       const baseTabs = ['drum', 'multisample', 'library'] as const;
-      const tabs = FEATURE_FLAGS.DONATE_PAGE ? [...baseTabs, 'donate', 'feedback'] : [...baseTabs, 'feedback'];
-      const currentIndex = tabs.indexOf(currentTab as any);
+      const tabs: TabName[] = FEATURE_FLAGS.DONATE_PAGE
+        ? [...baseTabs, 'donate', 'feedback']
+        : [...baseTabs, 'feedback'];
+      const currentIndex = tabs.indexOf(currentTab);
       const direction = e.key === 'ArrowLeft' ? -1 : 1;
       const newIndex = (currentIndex + direction + tabs.length) % tabs.length;
       onTabChange(tabs[newIndex] as TabName);
     } else if (e.key === 'Home') {
       e.preventDefault();
       const baseTabs = ['drum', 'multisample', 'library'] as const;
-      const tabs = FEATURE_FLAGS.DONATE_PAGE ? [...baseTabs, 'donate', 'feedback'] : [...baseTabs, 'feedback'];
+      const tabs = FEATURE_FLAGS.DONATE_PAGE
+        ? [...baseTabs, 'donate', 'feedback']
+        : [...baseTabs, 'feedback'];
       onTabChange(tabs[0] as TabName);
     } else if (e.key === 'End') {
       e.preventDefault();
       const baseTabs = ['drum', 'multisample', 'library'] as const;
-      const tabs = FEATURE_FLAGS.DONATE_PAGE ? [...baseTabs, 'donate', 'feedback'] : [...baseTabs, 'feedback'];
+      const tabs = FEATURE_FLAGS.DONATE_PAGE
+        ? [...baseTabs, 'donate', 'feedback']
+        : [...baseTabs, 'feedback'];
       onTabChange(tabs[tabs.length - 1] as TabName);
     }
   };
@@ -62,11 +68,12 @@ export function TabNavigation({ currentTab, onTabChange }: TabNavigationProps) {
     position: 'relative' as const,
     zIndex: 1,
     outline: 'none',
-    borderColor: 'var(--color-border-subtle) var(--color-border-subtle) var(--color-border-subtle) var(--color-border-subtle)',
+    borderColor:
+      'var(--color-border-subtle) var(--color-border-subtle) var(--color-border-subtle) var(--color-border-subtle)',
     minHeight: '44px', // Ensure minimum touch target size
     display: 'flex',
     alignItems: 'center',
-    justifyContent: 'center'
+    justifyContent: 'center',
   };
 
   const activeTabStyle = {
@@ -76,12 +83,12 @@ export function TabNavigation({ currentTab, onTabChange }: TabNavigationProps) {
     borderColor: 'var(--color-border-subtle) var(--color-border-subtle) var(--color-bg-primary)',
     zIndex: 2,
     marginBottom: '-1px',
-    outline: 'none'
+    outline: 'none',
   };
 
   const renderTab = (name: TabName, label: string) => {
     const isActive = currentTab === name;
-    
+
     return (
       <button
         id={`${name}-tab`}
@@ -112,17 +119,17 @@ export function TabNavigation({ currentTab, onTabChange }: TabNavigationProps) {
   };
 
   return (
-    <div 
+    <div
       role="tablist"
       aria-label="main navigation tabs"
       aria-orientation="horizontal"
       className="tab-bar"
-      style={{ 
+      style={{
         display: 'flex',
         marginBottom: '0',
         borderBottom: '1px solid var(--color-border-subtle)',
         marginLeft: isMobile ? '8px' : '16px',
-        marginRight: isMobile ? '8px' : '16px'
+        marginRight: isMobile ? '8px' : '16px',
       }}
     >
       {renderTab('drum', 'drum')}
@@ -132,4 +139,4 @@ export function TabNavigation({ currentTab, onTabChange }: TabNavigationProps) {
       {renderTab('feedback', 'feedback')}
     </div>
   );
-} 
+}

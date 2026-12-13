@@ -1,0 +1,178 @@
+[chromium] › tests/e2e/audio-import.spec.ts:11:1 › actual codec files stay truthful through chooser review, one Apply, and Undo
+[chromium] › tests/e2e/audio-import.spec.ts:39:1 › desktop row multi-chooser is one reviewed batch with collision-free explicit pads
+[chromium] › tests/e2e/audio-import.spec.ts:50:1 › one sound added after selecting SD2 loads into SD2 rather than the first matching snare pad
+[chromium] › tests/e2e/audio-import.spec.ts:60:1 › Replace on a loaded pad proposes that pad and applies the replacement
+[chromium] › tests/e2e/audio-settings-audit.spec.ts:3:56 › drum audio output controls and normalization retain Undo behavior
+[chromium] › tests/e2e/dark-settings-contrast.spec.ts:121:7 › field dark › drum bulk edit: the enabled Apply action reads as enabled
+[chromium] › tests/e2e/dark-settings-contrast.spec.ts:121:7 › field light › drum bulk edit: the enabled Apply action reads as enabled
+[chromium] › tests/e2e/dark-settings-contrast.spec.ts:121:7 › opxy dark › drum bulk edit: the enabled Apply action reads as enabled
+[chromium] › tests/e2e/dark-settings-contrast.spec.ts:121:7 › opxy light › drum bulk edit: the enabled Apply action reads as enabled
+[chromium] › tests/e2e/demo-control-audit.spec.ts:19:1 › first preset guide exports through preflight and remembers dismissal
+[chromium] › tests/e2e/demo-control-audit.spec.ts:4:1 › demo add replace cancel and Undo preserve the existing instrument
+[chromium] › tests/e2e/drum-approved-journey.spec.ts:22:1 › approved desktop journey preserves edits and exports a real OP-XY kit
+[chromium] › tests/e2e/drum-pad-access.spec.ts:107:1 › loaded labels remain legible on the narrow drum keys
+[chromium] › tests/e2e/drum-pad-access.spec.ts:35:3 › all desktop drum pads remain reachable at 1280px
+[chromium] › tests/e2e/drum-pad-access.spec.ts:35:3 › all desktop drum pads remain reachable at 770px
+[chromium] › tests/e2e/drum-pad-access.spec.ts:35:3 › all desktop drum pads remain reachable at 900px
+[chromium] › tests/e2e/drum-pad-access.spec.ts:5:3 › desktop drum workbench keeps both banks beside the editor at 1024px
+[chromium] › tests/e2e/drum-pad-access.spec.ts:5:3 › desktop drum workbench keeps both banks beside the editor at 1440px
+[chromium] › tests/e2e/drum-pad-access.spec.ts:78:1 › phone bank controls still expose all 24 drum slots
+[chromium] › tests/e2e/drum-row-actions-audit.spec.ts:3:31 › drum 1440px row Play Record Slice and settings preview retain the instrument
+[chromium] › tests/e2e/drum-row-actions-audit.spec.ts:3:31 › drum 390px row Play Record Slice and settings preview retain the instrument
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:500:5 › 1440px field dark › drum kit from empty to demo, with every cancelled dialog leaving the kit intact
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:500:5 › 1440px field light › drum kit from empty to demo, with every cancelled dialog leaving the kit intact
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:500:5 › 1440px opxy dark › drum kit from empty to demo, with every cancelled dialog leaving the kit intact
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:500:5 › 1440px opxy light › drum kit from empty to demo, with every cancelled dialog leaving the kit intact
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:500:5 › 390px field dark › drum kit from empty to demo, with every cancelled dialog leaving the kit intact
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:500:5 › 390px field light › drum kit from empty to demo, with every cancelled dialog leaving the kit intact
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:500:5 › 390px opxy dark › drum kit from empty to demo, with every cancelled dialog leaving the kit intact
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:500:5 › 390px opxy light › drum kit from empty to demo, with every cancelled dialog leaving the kit intact
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:505:5 › 1440px field dark › multisample from empty to loaded, loop review, zoom, settings and export
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:505:5 › 1440px field light › multisample from empty to loaded, loop review, zoom, settings and export
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:505:5 › 1440px opxy dark › multisample from empty to loaded, loop review, zoom, settings and export
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:505:5 › 1440px opxy light › multisample from empty to loaded, loop review, zoom, settings and export
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:505:5 › 390px field dark › multisample from empty to loaded, loop review, zoom, settings and export
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:505:5 › 390px field light › multisample from empty to loaded, loop review, zoom, settings and export
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:505:5 › 390px opxy dark › multisample from empty to loaded, loop review, zoom, settings and export
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:505:5 › 390px opxy light › multisample from empty to loaded, loop review, zoom, settings and export
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:510:5 › 1440px field dark › library, opted-in feedback and support content, and restoring saved work
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:510:5 › 1440px field light › library, opted-in feedback and support content, and restoring saved work
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:510:5 › 1440px opxy dark › library, opted-in feedback and support content, and restoring saved work
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:510:5 › 1440px opxy light › library, opted-in feedback and support content, and restoring saved work
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:510:5 › 390px field dark › library, opted-in feedback and support content, and restoring saved work
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:510:5 › 390px field light › library, opted-in feedback and support content, and restoring saved work
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:510:5 › 390px opxy dark › library, opted-in feedback and support content, and restoring saved work
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:510:5 › 390px opxy light › library, opted-in feedback and support content, and restoring saved work
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:520:3 › simulated 200% text size (root font-size CSS, not browser zoom) at 1440px keeps actions reachable
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:520:3 › simulated 200% text size (root font-size CSS, not browser zoom) at 390px keeps actions reachable
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:623:3 › keyboard › 1440px: export, demo and confirmation dialogs trap focus, default to the safe action and return focus
+[chromium] › tests/e2e/exhaustive-surfaces.spec.ts:664:3 › keyboard › 390px: preset details return focus, and the restore decision cannot be dismissed with Escape
+[chromium] › tests/e2e/export-workflow.spec.ts:120:1 › a failed autosave offers a retry that saves the current work
+[chromium] › tests/e2e/export-workflow.spec.ts:147:1 › library reload restores saved multisample settings and keeps the drum kit
+[chromium] › tests/e2e/export-workflow.spec.ts:190:1 › portable project restores sparse audio and its import can be undone
+[chromium] › tests/e2e/export-workflow.spec.ts:232:1 › keyboard undo and redo restore whole audio loads without changing pad banks
+[chromium] › tests/e2e/export-workflow.spec.ts:252:1 › preset import undoes atomically and confirmation keeps project shortcuts blocked
+[chromium] › tests/e2e/export-workflow.spec.ts:287:1 › malformed project backup leaves the current sparse project untouched
+[chromium] › tests/e2e/export-workflow.spec.ts:54:1 › a kit with empty pads exports the same pad assignments
+[chromium] › tests/e2e/export-workflow.spec.ts:63:1 › same-name samples remain distinct audio files in the downloaded kit
+[chromium] › tests/e2e/export-workflow.spec.ts:75:1 › imported multisample settings survive the real upload and export flow
+[chromium] › tests/e2e/export-workflow.spec.ts:99:1 › an older saved session can be restored after reload with its pad assignments
+[chromium] › tests/e2e/file-entry-audit.spec.ts:20:1 › drum import rejects malformed OP-1 files, auditions unassigned audio, and opens setup help
+[chromium] › tests/e2e/file-entry-audit.spec.ts:26:1 › mobile empty drum table browse loads the chosen pad
+[chromium] › tests/e2e/file-entry-audit.spec.ts:30:1 › multisample import inclusion and root edits commit together and Undo
+[chromium] › tests/e2e/file-entry-audit.spec.ts:36:1 › export preflight edits name and includes unassigned sound only when requested
+[chromium] › tests/e2e/file-entry-audit.spec.ts:48:1 › multisample zone selection and note naming do not change roots
+[chromium] › tests/e2e/file-entry-audit.spec.ts:53:31 › multisample empty table 1440px browse and waveform draft cancellation
+[chromium] › tests/e2e/file-entry-audit.spec.ts:53:31 › multisample empty table 390px browse and waveform draft cancellation
+[chromium] › tests/e2e/file-entry-audit.spec.ts:67:1 › an empty multisample key selects the root for the nearby Add sounds chooser
+[chromium] › tests/e2e/file-entry-audit.spec.ts:71:1 › sample settings waveform drag is saved once and Undo restores markers
+[chromium] › tests/e2e/file-entry-audit.spec.ts:9:56 › drum Add a folder reviews files and Cancel keeps the empty instrument
+[chromium] › tests/e2e/final-coverage-gaps.spec.ts:135:1 › drum focus: Zoom and edit waveform saves a shorter playback end, and Replace opens a chooser that swaps the pad sound
+[chromium] › tests/e2e/final-coverage-gaps.spec.ts:165:1 › multisample focus: Zoom and edit waveform opens the loop editor, and Cancel discards a changed marker
+[chromium] › tests/e2e/final-coverage-gaps.spec.ts:298:1 › an empty keyboard note targets the adjacent Add sounds chooser and imports at that original note
+[chromium] › tests/e2e/final-coverage-gaps.spec.ts:311:1 › a search miss in Favorites can switch to all presets and clear the query without losing the saved favorite
+[chromium] › tests/e2e/final-coverage-gaps.spec.ts:328:1 › focused drum audition starts audio and direction changes are undoable
+[chromium] › tests/e2e/final-coverage-gaps.spec.ts:64:1 › transfer instrument choice retargets the file actions without losing either project, and Save to library saves the chosen one
+[chromium] › tests/e2e/final-coverage-gaps.spec.ts:92:1 › transfer Back up project downloads an archive that Open project restores over a later edit
+[chromium] › tests/e2e/focus-control-audit.spec.ts:28:1 › focused drum moves a sound to an empty pad then Undo restores its position
+[chromium] › tests/e2e/focus-control-audit.spec.ts:43:1 › focused drum clear cancellation preserves sound and confirmation is undoable
+[chromium] › tests/e2e/focus-control-audit.spec.ts:4:1 › focused drum controls persist modes trim and slider gestures with Undo
+[chromium] › tests/e2e/focus-entry-audit.spec.ts:5:56 › drum focus import record and clear entry points preserve reviewed audio
+[chromium] › tests/e2e/focus-entry-audit.spec.ts:5:56 › multisample focus import record and clear entry points preserve reviewed audio
+[chromium] › tests/e2e/instrument-utility-audit.spec.ts:7:56 › drum clear reset defaults and pin controls preserve Undo and persistence
+[chromium] › tests/e2e/instrument-utility-audit.spec.ts:7:56 › multisample clear reset defaults and pin controls preserve Undo and persistence
+[chromium] › tests/e2e/large-text-controls.spec.ts:4:3 › readable toolbar 1440px 150% field dark
+[chromium] › tests/e2e/large-text-controls.spec.ts:4:3 › readable toolbar 1440px 150% field light
+[chromium] › tests/e2e/large-text-controls.spec.ts:4:3 › readable toolbar 1440px 150% opxy dark
+[chromium] › tests/e2e/large-text-controls.spec.ts:4:3 › readable toolbar 1440px 150% opxy light
+[chromium] › tests/e2e/large-text-controls.spec.ts:4:3 › readable toolbar 1440px 200% field dark
+[chromium] › tests/e2e/large-text-controls.spec.ts:4:3 › readable toolbar 1440px 200% field light
+[chromium] › tests/e2e/large-text-controls.spec.ts:4:3 › readable toolbar 1440px 200% opxy dark
+[chromium] › tests/e2e/large-text-controls.spec.ts:4:3 › readable toolbar 1440px 200% opxy light
+[chromium] › tests/e2e/large-text-controls.spec.ts:4:3 › readable toolbar 390px 150% field dark
+[chromium] › tests/e2e/large-text-controls.spec.ts:4:3 › readable toolbar 390px 150% field light
+[chromium] › tests/e2e/large-text-controls.spec.ts:4:3 › readable toolbar 390px 150% opxy dark
+[chromium] › tests/e2e/large-text-controls.spec.ts:4:3 › readable toolbar 390px 150% opxy light
+[chromium] › tests/e2e/large-text-controls.spec.ts:4:3 › readable toolbar 390px 200% field dark
+[chromium] › tests/e2e/large-text-controls.spec.ts:4:3 › readable toolbar 390px 200% field light
+[chromium] › tests/e2e/large-text-controls.spec.ts:4:3 › readable toolbar 390px 200% opxy dark
+[chromium] › tests/e2e/large-text-controls.spec.ts:4:3 › readable toolbar 390px 200% opxy light
+[chromium] › tests/e2e/library-collections.spec.ts:48:1 › collections retain mixed presets and export every member despite a search filter
+[chromium] › tests/e2e/library-control-audit.spec.ts:6:31 › library 1440px cancel details collections download and confirmed deletion
+[chromium] › tests/e2e/library-control-audit.spec.ts:6:31 › library 390px cancel details collections download and confirmed deletion
+[chromium] › tests/e2e/library-order-audit.spec.ts:3:31 › library 1440px favorites and collection down/remove retain saved presets
+[chromium] › tests/e2e/library-order-audit.spec.ts:3:31 › library 390px favorites and collection down/remove retain saved presets
+[chromium] › tests/e2e/library-workflow.spec.ts:14:1 › library details persist and sample previews leave the working instrument unchanged
+[chromium] › tests/e2e/loop-editor.spec.ts:160:1 › portrait touch opens the responsive editor without a rotation gate
+[chromium] › tests/e2e/loop-editor.spec.ts:171:1 › drum table opens the same frame editor and Cancel preserves its markers
+[chromium] › tests/e2e/loop-editor.spec.ts:189:1 › waveform surface opens zoom and Escape preserves existing markers
+[chromium] › tests/e2e/loop-editor.spec.ts:72:1 › explicit 48 kHz source-to-44.1 kHz export contract › zoom editor saves one atomic half-open edit and exports real converted loop bytes
+[chromium] › tests/e2e/marker-actions-audit.spec.ts:5:56 › drum zero-crossing action changes markers atomically and Undo restores them
+[chromium] › tests/e2e/marker-actions-audit.spec.ts:5:56 › multisample zero-crossing action changes markers atomically and Undo restores them
+[chromium] › tests/e2e/mobile-row-drop-audit.spec.ts:5:1 › dropping onto an occupied mobile multisample row requires review and Cancel preserves it
+[chromium] › tests/e2e/modal-cancellation-audit.spec.ts:4:1 › Escape discards demo and library dialog drafts without changing saved content
+[chromium] › tests/e2e/multisample-table-audit.spec.ts:32:131 › multisample table 1440px supports keyboard audition
+[chromium] › tests/e2e/multisample-table-audit.spec.ts:32:131 › multisample table 1440px supports keyboard audition while the audio clock advances
+[chromium] › tests/e2e/multisample-table-audit.spec.ts:32:131 › multisample table 390px supports keyboard audition
+[chromium] › tests/e2e/multisample-table-audit.spec.ts:7:31 › multisample table 1440px root editing replace clear and Undo
+[chromium] › tests/e2e/multisample-table-audit.spec.ts:7:31 › multisample table 390px root editing replace clear and Undo
+[chromium] › tests/e2e/navigation-recovery-regressions.spec.ts:101:1 › footer Feedback and Support pages are reachable and returning preserves both instruments and edits
+[chromium] › tests/e2e/navigation-recovery-regressions.spec.ts:167:1 › a support hash cannot bypass a pending audio import review
+[chromium] › tests/e2e/navigation-recovery-regressions.spec.ts:216:1 › a blanked drum Focus playback end restores the last valid trim on blur and a real edit stays undoable
+[chromium] › tests/e2e/recording.spec.ts:103:1 › manual Start and Stop can repeat, and Cancel releases every input without changing the project
+[chromium] › tests/e2e/recording.spec.ts:117:34 › recorder keeps actions visible and owns discard focus at 1280px
+[chromium] › tests/e2e/recording.spec.ts:117:34 › recorder keeps actions visible and owns discard focus at 390px
+[chromium] › tests/e2e/recording.spec.ts:69:1 › records two sound-triggered PCM takes, applies one, preserves one, and archives exact recording metadata
+[chromium] › tests/e2e/remaining-surfaces.spec.ts:400:5 › remaining surfaces 1440px field light › each of the five multisampling guide disclosures opens, explains and closes
+[chromium] › tests/e2e/remaining-surfaces.spec.ts:400:5 › remaining surfaces 390px opxy dark › each of the five multisampling guide disclosures opens, explains and closes
+[chromium] › tests/e2e/remaining-surfaces.spec.ts:405:5 › remaining surfaces 1440px field light › import review asks for an unknown pitch, shows file details, honours include, and Cancel keeps the project
+[chromium] › tests/e2e/remaining-surfaces.spec.ts:405:5 › remaining surfaces 390px opxy dark › import review asks for an unknown pitch, shows file details, honours include, and Cancel keeps the project
+[chromium] › tests/e2e/remaining-surfaces.spec.ts:410:5 › remaining surfaces 1440px field light › library favorites, search miss and empty collection each explain themselves and lead back to all presets
+[chromium] › tests/e2e/remaining-surfaces.spec.ts:410:5 › remaining surfaces 390px opxy dark › library favorites, search miss and empty collection each explain themselves and lead back to all presets
+[chromium] › tests/e2e/settings-control-audit.spec.ts:32:3 › drum: every visible preset slider supports keyboard change and undo
+[chromium] › tests/e2e/settings-control-audit.spec.ts:7:3 › drum: every persisted preset select option is editable and undoable
+[chromium] › tests/e2e/shell-utility-audit.spec.ts:13:1 › start new discards the offered session while retaining library presets
+[chromium] › tests/e2e/slicing.spec.ts:135:1 › slice source, live clock mark, apply, export, undo, and portable provenance round trip
+[chromium] › tests/e2e/slicing.spec.ts:269:1 › edited slicing session survives browser Back until explicitly discarded
+[chromium] › tests/e2e/slicing.spec.ts:297:3 › slicer groups, disclosure keyboard access and fixed footer at 1280x720
+[chromium] › tests/e2e/slicing.spec.ts:297:3 › slicer groups, disclosure keyboard access and fixed footer at 390x640
+[chromium] › tests/e2e/slicing.spec.ts:76:1 › direct slice replacement and existing-pad unassignment preserve originals, cancel, and atomic Undo/Redo
+[chromium] › tests/e2e/studio-appearance.spec.ts:117:3 › studio appearance › switching with an edited demo kit keeps route, samples, edits, undo and focus
+[chromium] › tests/e2e/studio-appearance.spec.ts:178:3 › studio appearance › waveform canvases repaint with the new appearance tokens
+[chromium] › tests/e2e/studio-appearance.spec.ts:253:3 › studio appearance › multisample: switching keeps the imported zone, a root-note edit and its undo
+[chromium] › tests/e2e/studio-design-contract.spec.ts:161:3 › unified launch surface › task calls to action open their tools directly; setup guidance stays optional
+[chromium] › tests/e2e/studio-design-contract.spec.ts:207:3 › unified launch surface › semantic colour: neutral actions, cyan loaded, orange selected, red destructive
+[chromium] › tests/e2e/studio-design-contract.spec.ts:293:5 › narrow launch and drum workbench › desktop drum workbench at 1024px: compact header zone, stacked banks left, editor right, quiet EMPTY labels
+[chromium] › tests/e2e/studio-design-contract.spec.ts:293:5 › narrow launch and drum workbench › desktop drum workbench at 1440px: compact header zone, stacked banks left, editor right, quiet EMPTY labels
+[chromium] › tests/e2e/studio-design-contract.spec.ts:340:5 › narrow launch and drum workbench › drum workbench collapses to one column without overflow at 390px
+[chromium] › tests/e2e/studio-design-contract.spec.ts:340:5 › narrow launch and drum workbench › drum workbench collapses to one column without overflow at 900px
+[chromium] › tests/e2e/studio-light-appearance.spec.ts:253:7 › OP-XY light appearance › 1440px › drum editor: empty, demo loaded, selection, settings, dialogs
+[chromium] › tests/e2e/studio-light-appearance.spec.ts:253:7 › OP-XY light appearance › 390px › drum editor: empty, demo loaded, selection, settings, dialogs
+[chromium] › tests/e2e/studio-light-appearance.spec.ts:297:7 › OP-XY light appearance › 1440px › multisample editor: empty, loaded zone, MIDI panel, settings, recorder
+[chromium] › tests/e2e/studio-light-appearance.spec.ts:297:7 › OP-XY light appearance › 390px › multisample editor: empty, loaded zone, MIDI panel, settings, recorder
+[chromium] › tests/e2e/studio-light-appearance.spec.ts:333:7 › OP-XY light appearance › 1440px › library: empty and saved entry with selection
+[chromium] › tests/e2e/studio-light-appearance.spec.ts:333:7 › OP-XY light appearance › 390px › library: empty and saved entry with selection
+[chromium] › tests/e2e/studio-light-appearance.spec.ts:356:3 › OP-XY light appearance › 1056px: loaded focus editors fit their column; bulk edit keeps heading and actions in view
+[chromium] › tests/e2e/studio-workspace.spec.ts:35:1 › Studio Seed plays, edits atomically, restores, and exports its sparse ten-voice map
+[chromium] › tests/e2e/table-control-audit.spec.ts:38:3 › drum table 1440px clear and undo restore a loaded pad
+[chromium] › tests/e2e/table-control-audit.spec.ts:38:3 › drum table 390px clear and undo restore a loaded pad
+[chromium] › tests/e2e/table-control-audit.spec.ts:52:1 › bulk editing all ten demo sounds is one undoable operation
+[chromium] › tests/e2e/table-control-audit.spec.ts:5:3 › drum table 1440px settings Save Cancel and Undo preserve edits
+[chromium] › tests/e2e/table-control-audit.spec.ts:5:3 › drum table 390px settings Save Cancel and Undo preserve edits
+[chromium] › tests/e2e/ux-journeys.spec.ts:5:1 › one recording uses musical import review and finishes in the editable instrument
+[chromium] › tests/e2e/ux-journeys.spec.ts:64:3 › populated instrument fits 1024px field dark
+[chromium] › tests/e2e/ux-journeys.spec.ts:64:3 › populated instrument fits 1024px field light
+[chromium] › tests/e2e/ux-journeys.spec.ts:64:3 › populated instrument fits 1024px opxy dark
+[chromium] › tests/e2e/ux-journeys.spec.ts:64:3 › populated instrument fits 1024px opxy light
+[chromium] › tests/e2e/ux-journeys.spec.ts:64:3 › populated instrument fits 1440px field dark
+[chromium] › tests/e2e/ux-journeys.spec.ts:64:3 › populated instrument fits 1440px field light
+[chromium] › tests/e2e/ux-journeys.spec.ts:64:3 › populated instrument fits 1440px opxy dark
+[chromium] › tests/e2e/ux-journeys.spec.ts:64:3 › populated instrument fits 1440px opxy light
+[chromium] › tests/e2e/ux-journeys.spec.ts:64:3 › populated instrument fits 390px field dark
+[chromium] › tests/e2e/ux-journeys.spec.ts:64:3 › populated instrument fits 390px field light
+[chromium] › tests/e2e/ux-journeys.spec.ts:64:3 › populated instrument fits 390px opxy dark ─
+[chromium] › tests/e2e/ux-journeys.spec.ts:64:3 › populated instrument fits 390px opxy light
+[chromium] › tests/e2e/ux-journeys.spec.ts:64:3 › populated instrument fits 768px field dark
+[chromium] › tests/e2e/ux-journeys.spec.ts:64:3 › populated instrument fits 768px field light
+[chromium] › tests/e2e/ux-journeys.spec.ts:64:3 › populated instrument fits 768px opxy dark ─
+[chromium] › tests/e2e/ux-journeys.spec.ts:64:3 › populated instrument fits 768px opxy light

@@ -1,8 +1,11 @@
 import { useEffect, useRef } from 'react';
+import { useOwnedDialog } from '../../hooks/useOwnedDialog';
 
 interface SessionRestorationModalProps {
   isOpen: boolean;
   onLoadSession: () => void;
+  pending?: boolean;
+  error?: string | null;
   onStartNew: () => Promise<void>;
   sessionInfo?: {
     timestamp: number;
@@ -11,75 +14,47 @@ interface SessionRestorationModalProps {
   } | null;
 }
 
-export function SessionRestorationModal({ 
-  isOpen, 
-  onLoadSession, 
+export function SessionRestorationModal({
+  isOpen,
+  onLoadSession,
   onStartNew,
-  sessionInfo 
+  sessionInfo,
+  pending = false,
+  error,
 }: SessionRestorationModalProps) {
   const modalRef = useRef<HTMLDivElement>(null);
-  const firstButtonRef = useRef<HTMLButtonElement>(null);
-  const lastButtonRef = useRef<HTMLButtonElement>(null);
+  // Recovery requires an explicit Restore/Discard decision; Escape never discards it.
+  useOwnedDialog({ active: isOpen, dialogRef: modalRef, onClose: () => {} });
 
-  // Focus management
   useEffect(() => {
-    if (isOpen) {
-      // Focus the first button when modal opens
-      firstButtonRef.current?.focus();
-      
-      // Prevent body scroll
-      document.body.style.overflow = 'hidden';
-      
-      return () => {
-        document.body.style.overflow = '';
-      };
-    }
+    if (!isOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
   }, [isOpen]);
 
-  // Handle keyboard navigation and escape key
   useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (!isOpen) return;
-
-      switch (event.key) {
-        case 'Escape':
-          onStartNew().catch(error => {
-            console.error('Failed to start new session:', error);
-          });
-          break;
-        case 'Tab':
-          // Trap focus within the modal
-          if (event.shiftKey) {
-            if (document.activeElement === firstButtonRef.current) {
-              event.preventDefault();
-              lastButtonRef.current?.focus();
-            }
-          } else {
-            if (document.activeElement === lastButtonRef.current) {
-              event.preventDefault();
-              firstButtonRef.current?.focus();
-            }
-          }
-          break;
-      }
-    };
-
-    if (isOpen) {
-      document.addEventListener('keydown', handleKeyDown);
-      return () => document.removeEventListener('keydown', handleKeyDown);
-    }
-  }, [isOpen, onStartNew]);
+    if (!isOpen) return;
+    if (pending) modalRef.current?.focus();
+    // Enter on a freshly opened dialog must never discard: land on Restore, not the first button.
+    else
+      modalRef.current
+        ?.querySelector<HTMLButtonElement>('button[data-initial-focus="true"]:not([disabled])')
+        ?.focus();
+  }, [isOpen, pending]);
 
   if (!isOpen) return null;
 
   const formatSessionInfo = () => {
-    if (!sessionInfo) return '';
-    
+    if (!sessionInfo) return 'Saved work was found in this browser.';
+
     const date = new Date(sessionInfo.timestamp).toLocaleString();
     const drumCount = sessionInfo.drumSamplesCount;
     const multisampleCount = sessionInfo.multisampleFilesCount;
-    
-    return `from ${date} with ${drumCount} drum samples and ${multisampleCount} multisample files`;
+
+    return `Saved work from ${date} was found in this browser: ${drumCount} drum ${drumCount === 1 ? 'sample' : 'samples'} and ${multisampleCount} multisample ${multisampleCount === 1 ? 'file' : 'files'}.`;
   };
 
   return (
@@ -135,9 +110,10 @@ export function SessionRestorationModal({
           }
         }
       `}</style>
-      <div 
+      <div
         className="session-modal-container"
         role="dialog"
+        tabIndex={-1}
         aria-modal="true"
         aria-labelledby="session-restoration-title"
         aria-describedby="session-restoration-description"
@@ -157,7 +133,7 @@ export function SessionRestorationModal({
           padding: 0,
         }}
       >
-        <div 
+        <div
           className="session-modal"
           style={{
             backgroundColor: 'var(--color-bg-primary)',
@@ -174,11 +150,14 @@ export function SessionRestorationModal({
           }}
         >
           {/* Header */}
-          <div className="session-modal-header" style={{
-            padding: '1.5rem 1.5rem 1rem 1.5rem',
-            borderBottom: '1px solid var(--color-border-light)'
-          }}>
-            <h3 
+          <div
+            className="session-modal-header"
+            style={{
+              padding: '1.5rem 1.5rem 1rem 1.5rem',
+              borderBottom: '1px solid var(--color-border-light)',
+            }}
+          >
+            <h3
               id="session-restoration-title"
               style={{
                 margin: '0',
@@ -187,49 +166,63 @@ export function SessionRestorationModal({
                 color: 'var(--color-text-primary)',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '0.5rem'
+                gap: '0.5rem',
               }}
             >
-              <i 
-                className="fas fa-clock-rotate-left" 
-                style={{ 
-                  color: 'var(--color-text-primary)', 
-                  fontSize: '1.25rem' 
+              <i
+                className="fas fa-clock-rotate-left"
+                style={{
+                  color: 'var(--color-text-primary)',
+                  fontSize: '1.25rem',
                 }}
                 aria-hidden="true"
               ></i>
-              restore session
+              Restore saved work?
             </h3>
           </div>
 
           {/* Content */}
-          <div 
+          <div
             className="session-modal-content"
             id="session-restoration-description"
             style={{
               padding: '1.5rem',
               color: 'var(--color-text-secondary)',
               fontSize: '0.95rem',
-              lineHeight: '1.5'
+              lineHeight: '1.5',
             }}
           >
+            <p style={{ margin: '0 0 1rem 0' }}>{formatSessionInfo()}</p>
             <p style={{ margin: '0 0 1rem 0' }}>
-              a previous session was found {formatSessionInfo()}.
+              Restore it to continue where you left off, or discard it and start with an empty
+              workspace.
             </p>
             <p style={{ margin: '0' }}>
-              would you like to restore this session or start with a fresh workspace?
+              <strong>
+                Discarding removes this saved work from this browser. It cannot be brought back
+                afterwards.
+              </strong>{' '}
+              Presets saved in your library are not affected.
             </p>
           </div>
 
+          {error && (
+            <p role="alert" style={{ padding: '0 1.5rem' }}>
+              {error}
+            </p>
+          )}
           {/* Actions */}
-          <div className="session-modal-actions" style={{
-            padding: '1rem 1.5rem 1.5rem 1.5rem',
-            display: 'flex',
-            gap: '0.75rem',
-            justifyContent: 'flex-end'
-          }}>
+          <div
+            className="session-modal-actions"
+            style={{
+              padding: '1rem 1.5rem 1.5rem 1.5rem',
+              display: 'flex',
+              gap: '0.75rem',
+              justifyContent: 'flex-end',
+            }}
+          >
             <button
-              ref={firstButtonRef}
+              disabled={pending}
               onClick={async () => {
                 try {
                   await onStartNew();
@@ -262,17 +255,18 @@ export function SessionRestorationModal({
                 e.currentTarget.style.color = 'var(--color-text-secondary)';
               }}
             >
-              start new
+              Discard saved work and start new
             </button>
             <button
-              ref={lastButtonRef}
+              data-initial-focus="true"
+              disabled={pending}
               onClick={onLoadSession}
               style={{
                 padding: '0.625rem 1.25rem',
                 border: 'none',
                 borderRadius: '6px',
                 backgroundColor: 'var(--color-interactive-focus)',
-                color: 'var(--color-white)',
+                color: 'var(--studio-accent-text)',
                 fontSize: '0.875rem',
                 fontWeight: '500',
                 cursor: 'pointer',
@@ -292,11 +286,11 @@ export function SessionRestorationModal({
                 e.currentTarget.style.boxShadow = 'none';
               }}
             >
-              restore
+              Restore saved work
             </button>
           </div>
         </div>
       </div>
     </>
   );
-} 
+}

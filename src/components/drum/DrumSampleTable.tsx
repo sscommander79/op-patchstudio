@@ -1,8 +1,6 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { useAppContext, type DrumSample } from '../../context/AppContext';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
-import { triggerRotateOverlay } from '../../App';
-import { isMobile as isMobileDevice, isTablet } from 'react-device-detect';
 
 import { SmallWaveform } from '../common/SmallWaveform';
 import { WaveformZoomModal } from '../common/WaveformZoomModal';
@@ -10,21 +8,46 @@ import { FileDetailsBadges } from '../common/FileDetailsBadges';
 import { DrumSampleSettingsModal } from './DrumSampleSettingsModal';
 import { IconButton } from '../common/IconButton';
 import { getOrganizeModeLabelFull } from './DrumKeyboard';
-
+import { INTERNAL_SAMPLE_DRAG_TYPE } from '../../utils/externalFileIntake';
+import { AUDIO_FILE_ACCEPT } from '../../utils/audioFormats';
 
 interface DrumSampleTableProps {
   onFileUpload: (index: number, file: File) => void;
+  onFilesUpload?: (startIndex: number, files: File[]) => void;
   onClearSample: (index: number) => void;
   onRecordSample?: (index: number) => void;
   isOrganizeMode?: boolean;
+  onSliceSample?: (index: number) => void;
+  selectedIndex?: number;
+  onSelectSample?: (index: number) => void;
 }
 
 // Full drum names from OP-XY documentation - all lowercase
 const drumSampleNames = [
-  'kick', 'kick alt', 'snare', 'snare alt', 'rim', 'hand clap', 
-  'tambourine', 'shaker', 'closed hi-hat', 'clave', 'open hi-hat', 'cabasa',
-  'low tom', 'ride cymbal', 'mid-tom', 'crash cymbal', 'hi-tom', 'cowbell', 
-  'triangle', 'low tom alt', 'low conga', 'wood stick', 'hi-conga', 'guiro'
+  'kick',
+  'kick alt',
+  'snare',
+  'snare alt',
+  'rim',
+  'hand clap',
+  'tambourine',
+  'shaker',
+  'closed hi-hat',
+  'clave',
+  'open hi-hat',
+  'cabasa',
+  'low tom',
+  'ride cymbal',
+  'mid-tom',
+  'crash cymbal',
+  'hi-tom',
+  'cowbell',
+  'triangle',
+  'low tom alt',
+  'low conga',
+  'wood stick',
+  'hi-conga',
+  'guiro',
 ];
 
 // Theme colour shortcuts for readability
@@ -46,22 +69,44 @@ const organizedIndices = [
   // Lower row (14 samples)
   0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23,
   // Upper row (10 samples)
-  1, 3, 5, 8, 10, 13, 15, 17, 20, 22
+  1, 3, 5, 8, 10, 13, 15, 17, 20, 22,
 ];
 
 // Default indices (0-23)
 const defaultIndices = Array.from({ length: 24 }, (_, i) => i);
 
-export function DrumSampleTable({ onFileUpload, onClearSample, onRecordSample, isOrganizeMode = false }: DrumSampleTableProps) {
+export function DrumSampleTable({
+  onFileUpload,
+  onFilesUpload,
+  onClearSample,
+  onRecordSample,
+  onSliceSample,
+  isOrganizeMode = false,
+  selectedIndex,
+  onSelectSample,
+}: DrumSampleTableProps) {
   const { state, dispatch } = useAppContext();
   const { play } = useAudioPlayer();
   const fileInputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const [isMobile, setIsMobile] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
-  const [selectedSampleIndex, setSelectedSampleIndex] = useState<number>(0);
+  const [internalSelectedSampleIndex, setInternalSelectedSampleIndex] = useState<number>(0);
+  const selectedSampleIndex = selectedIndex ?? internalSelectedSampleIndex;
+  const selectSample = (index: number) => {
+    setInternalSelectedSampleIndex(index);
+    onSelectSample?.(index);
+  };
   const [isZoomModalOpen, setIsZoomModalOpen] = useState(false);
-  const [selectedSample, setSelectedSample] = useState<{ index: number; audioBuffer: AudioBuffer; inPoint: number; outPoint: number } | null>(null);
-  
+  const [selectedSample, setSelectedSample] = useState<{
+    index: number;
+    audioBuffer: AudioBuffer;
+    inPoint: number;
+    outPoint: number;
+    reverse: boolean;
+    transpose: number;
+    gain: number;
+  } | null>(null);
+
   // Drag and drop state for sample swapping (desktop only)
   const [draggedItem, setDraggedItem] = useState<number | null>(null);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
@@ -73,13 +118,13 @@ export function DrumSampleTable({ onFileUpload, onClearSample, onRecordSample, i
 
   // Detect mobile screen size
   useEffect(() => {
-    const checkMobile = () => {
-      setIsMobile(window.innerWidth < 768);
-    };
-    
+    // Use the CSS viewport: mobile innerWidth can grow to fit an overflowing desktop table.
+    const viewport = window.matchMedia('(max-width: 767px)');
+    const checkMobile = () => setIsMobile(viewport.matches);
+
     checkMobile();
-    window.addEventListener('resize', checkMobile);
-    return () => window.removeEventListener('resize', checkMobile);
+    viewport.addEventListener('change', checkMobile);
+    return () => viewport.removeEventListener('change', checkMobile);
   }, []);
 
   const handleFileSelect = (index: number, file: File) => {
@@ -88,6 +133,11 @@ export function DrumSampleTable({ onFileUpload, onClearSample, onRecordSample, i
     } catch (error) {
       console.error('Error in handleFileSelect:', error);
     }
+  };
+
+  const handleFilesSelect = (index: number, files: File[]) => {
+    if (onFilesUpload) onFilesUpload(index, files);
+    else files.forEach((file, offset) => handleFileSelect(index + offset, file));
   };
 
   const openFileDialog = (index: number) => {
@@ -100,8 +150,14 @@ export function DrumSampleTable({ onFileUpload, onClearSample, onRecordSample, i
 
     try {
       await play(sample.audioBuffer, {
-        inFrame: sample.inPoint !== undefined ? Math.floor(sample.inPoint * sample.audioBuffer.sampleRate) : 0,
-        outFrame: sample.outPoint !== undefined ? Math.floor(sample.outPoint * sample.audioBuffer.sampleRate) : sample.audioBuffer.length,
+        inFrame:
+          sample.inPoint !== undefined
+            ? Math.floor(sample.inPoint * sample.audioBuffer.sampleRate)
+            : 0,
+        outFrame:
+          sample.outPoint !== undefined
+            ? Math.floor(sample.outPoint * sample.audioBuffer.sampleRate)
+            : sample.audioBuffer.length,
         playbackRate: Math.pow(2, (sample.transpose || 0) / 12),
         gain: sample.gain || 0,
         pan: sample.pan || 0,
@@ -120,12 +176,12 @@ export function DrumSampleTable({ onFileUpload, onClearSample, onRecordSample, i
   const handleDrop = (e: React.DragEvent, index: number) => {
     e.preventDefault();
     e.stopPropagation();
-    
+
     const files = Array.from(e.dataTransfer.files);
-    const audioFile = files.find(file => 
-      file.type.startsWith('audio/') || file.name.toLowerCase().endsWith('.wav')
+    const audioFile = files.find(
+      (file) => file.type.startsWith('audio/') || file.name.toLowerCase().endsWith('.wav'),
     );
-    
+
     if (audioFile) {
       handleFileSelect(index, audioFile);
     }
@@ -135,8 +191,9 @@ export function DrumSampleTable({ onFileUpload, onClearSample, onRecordSample, i
   const handleSampleDragStart = (e: React.DragEvent, index: number) => {
     const sample = state.drumSamples[index];
     if (!sample?.isLoaded) return; // Only allow dragging loaded samples
-    
+
     setDraggedItem(index);
+    e.dataTransfer.setData(INTERNAL_SAMPLE_DRAG_TYPE, String(index));
     e.dataTransfer.effectAllowed = 'move';
   };
 
@@ -152,25 +209,25 @@ export function DrumSampleTable({ onFileUpload, onClearSample, onRecordSample, i
 
   const handleSampleDrop = (e: React.DragEvent, targetIndex: number) => {
     e.preventDefault();
-    
+
     // Check if this is a file drop (external files)
-    const files = Array.from(e.dataTransfer.files).filter(file => file.type.startsWith('audio/'));
+    const files = Array.from(e.dataTransfer.files).filter((file) => file.type.startsWith('audio/'));
     if (files.length) {
       files.forEach((file, i) => handleFileSelect(targetIndex + i, file));
     }
-    
+
     // Handle sample assignment and swapping
     if (draggedItem !== null && draggedItem !== targetIndex) {
       const draggedSample = state.drumSamples[draggedItem];
-      
+
       // If dropping an unassigned sample on a drum key (0-23), assign it
       if (targetIndex < 24 && draggedSample && !draggedSample.isAssigned) {
         dispatch({
           type: 'ASSIGN_DRUM_SAMPLE',
           payload: {
             sampleIndex: draggedItem,
-            targetKeyIndex: targetIndex
-          }
+            targetKeyIndex: targetIndex,
+          },
         });
       } else if (draggedItem < 24 && targetIndex < 24) {
         // Both are drum keys (0-23) - swap the samples while keeping key names fixed
@@ -178,8 +235,8 @@ export function DrumSampleTable({ onFileUpload, onClearSample, onRecordSample, i
           type: 'SWAP_DRUM_SAMPLES',
           payload: {
             fromIndex: draggedItem,
-            toIndex: targetIndex
-          }
+            toIndex: targetIndex,
+          },
         });
       } else {
         // Handle reordering of unassigned samples or mixed scenarios
@@ -187,12 +244,12 @@ export function DrumSampleTable({ onFileUpload, onClearSample, onRecordSample, i
           type: 'REORDER_DRUM_SAMPLES',
           payload: {
             fromIndex: draggedItem,
-            toIndex: targetIndex
-          }
+            toIndex: targetIndex,
+          },
         });
       }
     }
-    
+
     setDraggedItem(null);
     setHoveredIndex(null);
   };
@@ -203,22 +260,8 @@ export function DrumSampleTable({ onFileUpload, onClearSample, onRecordSample, i
   };
 
   const openSettingsModal = (index: number) => {
-    // Check if we're on a mobile device and in portrait mode
-    const mobileOrTablet = isMobileDevice || isTablet;
-    const isPortraitMode = window.innerHeight > window.innerWidth;
-    
-    if (mobileOrTablet && isPortraitMode) {
-      // Show rotate overlay instead of opening modal
-      triggerRotateOverlay(() => {
-        // This callback will be executed when device is rotated to landscape
-        setSelectedSampleIndex(index);
-        setSettingsModalOpen(true);
-      });
-    } else {
-      // Open modal directly on desktop or landscape mobile
-      setSelectedSampleIndex(index);
-      setSettingsModalOpen(true);
-    }
+    selectSample(index);
+    setSettingsModalOpen(true);
   };
 
   const closeSettingsModal = () => {
@@ -231,8 +274,11 @@ export function DrumSampleTable({ onFileUpload, onClearSample, onRecordSample, i
       setSelectedSample({
         index,
         audioBuffer: sample.audioBuffer,
-        inPoint: sample.inPoint || 0,
-        outPoint: sample.outPoint || sample.duration || sample.audioBuffer.duration,
+        inPoint: sample.inPoint ?? 0,
+        outPoint: sample.outPoint ?? sample.duration ?? sample.audioBuffer.duration,
+        reverse: sample.reverse,
+        transpose: sample.transpose,
+        gain: sample.gain,
       });
       setIsZoomModalOpen(true);
     }
@@ -265,36 +311,41 @@ export function DrumSampleTable({ onFileUpload, onClearSample, onRecordSample, i
       type: 'UPDATE_ALL_DRUM_SAMPLES',
       payload,
     });
-  }
+  };
 
   if (isMobile) {
     // Mobile Card Layout
     return (
-      <div style={{
-        fontFamily: '"Montserrat", "Arial", sans-serif'
-      }}>
-
-
+      <div
+        className="drum-sample-table"
+        style={{
+          fontFamily: '"Montserrat", "Arial", sans-serif',
+        }}
+      >
         {/* Mobile Cards */}
-        <div style={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '0.75rem'
-        }}>
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.75rem',
+          }}
+        >
           {(isOrganizeMode ? organizedIndices : defaultIndices).map((index) => {
             const sample = state.drumSamples[index];
             const isLoaded = sample?.isLoaded;
-            
+
             return (
               <div key={index}>
                 <input
                   type="file"
-                  accept="audio/*,.wav"
+                  accept={AUDIO_FILE_ACCEPT}
                   style={{ display: 'none' }}
-                  ref={(el) => { fileInputRefs.current[index] = el; }}
+                  ref={(el) => {
+                    fileInputRefs.current[index] = el;
+                  }}
                   onChange={(e) => {
                     const file = e.target.files?.[0];
-                    
+
                     if (file) {
                       try {
                         handleFileSelect(index, file);
@@ -305,99 +356,124 @@ export function DrumSampleTable({ onFileUpload, onClearSample, onRecordSample, i
                     e.target.value = '';
                   }}
                 />
-                
+
                 <div
+                  data-audio-import="drum"
+                  data-drum-pad={index}
+                  aria-current={selectedSampleIndex === index ? 'true' : undefined}
+                  onClick={() => selectSample(index)}
                   style={{
                     background: c.bg,
                     border: `1px solid ${c.border}`,
                     borderRadius: '3px',
                     padding: '1rem',
-                    transition: 'background 0.2s ease'
+                    transition: 'background 0.2s ease',
                   }}
                   onDragOver={handleDragOver}
                   onDrop={(e) => handleDrop(e, index)}
                 >
                   {/* Card Header */}
-                  <div style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    marginBottom: '0.75rem'
-                  }}>
-                    <div style={{
-                      fontSize: '0.9rem',
-                      fontWeight: '600',
-                      color: c.text,
+                  <div
+                    style={{
                       display: 'flex',
+                      justifyContent: 'space-between',
                       alignItems: 'center',
-                      gap: '0.5rem'
-                    }}>
+                      marginBottom: '0.75rem',
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: '0.9rem',
+                        fontWeight: '600',
+                        color: c.text,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.5rem',
+                      }}
+                    >
                       {isOrganizeMode ? getOrganizeModeLabelFull(index) : drumSampleNames[index]}
                       {sample?.hasBeenEdited && (
-                        <i 
-                          className="fas fa-pencil-alt" 
-                          style={{ 
-                            fontSize: '14px', 
+                        <i
+                          className="fas fa-pencil-alt"
+                          style={{
+                            fontSize: '14px',
                             color: c.textSecondary,
-                            opacity: 0.8
+                            opacity: 0.8,
                           }}
                           title="edited sample"
                         ></i>
                       )}
                     </div>
-                    
-                                         {/* Actions - Play, Clear, and Settings */}
-                     <div style={{
-                       display: 'flex',
-                       gap: '0.25rem'
-                     }}>
-                       <IconButton
-                         icon="fas fa-play"
-                         onClick={() => playSample(index).catch(error => { console.error('Error playing sample:', error); })}
-                         title="play"
-                         color={isLoaded ? c.action : c.textSecondary}
-                         disabled={!isLoaded}
-                       />
-                       <IconButton
-                         icon="fas fa-times"
-                         onClick={() => onClearSample(index)}
-                         title="clear"
-                         color={isLoaded ? c.action : c.textSecondary}
-                         disabled={!isLoaded}
-                       />
-                       <IconButton
-                         icon="fas fa-microphone"
-                         onClick={() => onRecordSample?.(index)}
-                         title="record"
-                         color="var(--color-accent-primary)"
-                       />
-                       <IconButton
-                         icon="fas fa-cog"
-                         onClick={() => openSettingsModal(index)}
-                         title="settings"
-                         color={isLoaded ? c.action : c.textSecondary}
-                         disabled={!isLoaded}
-                       />
-                     </div>
+
+                    {/* Actions - Play, Clear, and Settings */}
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: '0.25rem',
+                      }}
+                    >
+                      <IconButton
+                        icon="fas fa-play"
+                        onClick={() =>
+                          playSample(index).catch((error) => {
+                            console.error('Error playing sample:', error);
+                          })
+                        }
+                        title="play"
+                        color={isLoaded ? c.action : c.textSecondary}
+                        disabled={!isLoaded}
+                      />
+                      <IconButton
+                        icon="fas fa-times"
+                        onClick={() => onClearSample(index)}
+                        title="clear"
+                        color={isLoaded ? c.action : c.textSecondary}
+                        disabled={!isLoaded}
+                      />
+                      <IconButton
+                        icon="fas fa-microphone"
+                        onClick={() => onRecordSample?.(index)}
+                        title="record"
+                        color="var(--color-accent-primary)"
+                      />
+                      <IconButton
+                        icon="fas fa-cut"
+                        onClick={() => onSliceSample?.(index)}
+                        title="slice this sample"
+                        color={isLoaded ? c.action : c.textSecondary}
+                        disabled={!isLoaded}
+                      />
+                      <IconButton
+                        icon="fas fa-cog"
+                        onClick={() => openSettingsModal(index)}
+                        title="settings"
+                        color={isLoaded ? c.action : c.textSecondary}
+                        disabled={!isLoaded}
+                      />
+                    </div>
                   </div>
 
                   {/* Card Content */}
                   {isLoaded ? (
                     <>
                       {/* File Name */}
-                      <div style={{
-                        fontSize: '0.85rem',
-                        fontWeight: '500',
-                        color: c.text,
-                        marginBottom: '0.5rem',
-                        wordBreak: 'break-word'
-                      }}>
+                      <div
+                        style={{
+                          fontSize: '0.85rem',
+                          fontWeight: '500',
+                          color: c.text,
+                          marginBottom: '0.5rem',
+                          wordBreak: 'break-word',
+                        }}
+                      >
                         {sample.name}
                       </div>
-                      
+
                       {/* File Details */}
                       <div style={{ marginBottom: '0.75rem' }}>
                         <FileDetailsBadges
+                          rateSource={sample}
                           duration={sample.duration}
                           fileSize={sample.fileSize}
                           channels={sample.originalChannels}
@@ -407,48 +483,63 @@ export function DrumSampleTable({ onFileUpload, onClearSample, onRecordSample, i
                         />
                       </div>
 
-                                             {/* Waveform */}
-                       <div style={{
-                         height: '50px',
-                         marginBottom: '0.5rem'
-                       }}>
-                         {sample.audioBuffer ? (
-                           <SmallWaveform
-                             audioBuffer={sample.audioBuffer}
-                             height={50}
-                             inPoint={Math.round((sample.inPoint || 0) * sample.audioBuffer.sampleRate)}
-                             outPoint={Math.round((sample.outPoint || sample.duration || sample.audioBuffer.duration) * sample.audioBuffer.sampleRate)}
-                             onMarkersChange={(markers: { inPoint: number; outPoint: number; loopStart?: number; loopEnd?: number }) => {
-                               const toSeconds = (frame: number) => frame / (sample.audioBuffer?.sampleRate || 44100);
-                               dispatch({
-                                 type: 'UPDATE_DRUM_SAMPLE',
-                                 payload: {
-                                   index,
-                                   updates: {
-                                     inPoint: toSeconds(markers.inPoint),
-                                     outPoint: toSeconds(markers.outPoint),
-                                   }
-                                 }
-                               });
-                             }}
-                             onZoomEdit={() => openZoomModal(index)}
-                           />
-                         ) : (
-                           <div style={{
-                             width: '100%',
-                             height: '50px',
-                             background: c.borderSubtle,
-                             borderRadius: '3px',
-                             display: 'flex',
-                             alignItems: 'center',
-                             justifyContent: 'center',
-                             color: c.textSecondary,
-                             fontSize: '0.7rem'
-                           }}>
-                             no sample
-                           </div>
-                         )}
-                       </div>
+                      {/* Waveform */}
+                      <div
+                        style={{
+                          height: '50px',
+                          marginBottom: '0.5rem',
+                        }}
+                      >
+                        {sample.audioBuffer ? (
+                          <SmallWaveform
+                            audioBuffer={sample.audioBuffer}
+                            height={50}
+                            inPoint={Math.round(
+                              (sample.inPoint ?? 0) * sample.audioBuffer.sampleRate,
+                            )}
+                            outPoint={Math.round(
+                              (sample.outPoint ?? sample.duration ?? sample.audioBuffer.duration) *
+                                sample.audioBuffer.sampleRate,
+                            )}
+                            onMarkersChange={(markers: {
+                              inPoint: number;
+                              outPoint: number;
+                              loopStart?: number;
+                              loopEnd?: number;
+                            }) => {
+                              const toSeconds = (frame: number) =>
+                                frame / (sample.audioBuffer?.sampleRate ?? 44100);
+                              dispatch({
+                                type: 'UPDATE_DRUM_SAMPLE',
+                                payload: {
+                                  index,
+                                  updates: {
+                                    inPoint: toSeconds(markers.inPoint),
+                                    outPoint: toSeconds(markers.outPoint),
+                                  },
+                                },
+                              });
+                            }}
+                            onZoomEdit={() => openZoomModal(index)}
+                          />
+                        ) : (
+                          <div
+                            style={{
+                              width: '100%',
+                              height: '50px',
+                              background: c.borderSubtle,
+                              borderRadius: '3px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              color: c.textSecondary,
+                              fontSize: '0.7rem',
+                            }}
+                          >
+                            no sample
+                          </div>
+                        )}
+                      </div>
                     </>
                   ) : (
                     <button
@@ -463,7 +554,7 @@ export function DrumSampleTable({ onFileUpload, onClearSample, onRecordSample, i
                         fontSize: '0.9rem',
                         cursor: 'pointer',
                         transition: 'all 0.2s ease',
-                        textAlign: 'center'
+                        textAlign: 'center',
                       }}
                       onTouchStart={(e) => {
                         e.currentTarget.style.borderColor = c.textSecondary;
@@ -482,30 +573,52 @@ export function DrumSampleTable({ onFileUpload, onClearSample, onRecordSample, i
             );
           })}
         </div>
+        <DrumSampleSettingsModal
+          isOpen={settingsModalOpen}
+          onClose={closeSettingsModal}
+          sampleIndex={selectedSampleIndex}
+        />
+        <WaveformZoomModal
+          isOpen={isZoomModalOpen}
+          onClose={closeZoomModal}
+          audioBuffer={selectedSample?.audioBuffer ?? null}
+          initialInPoint={selectedSample?.inPoint ?? 0}
+          initialOutPoint={selectedSample?.outPoint ?? 0}
+          reverse={selectedSample?.reverse ?? false}
+          playbackRate={2 ** ((selectedSample?.transpose ?? 0) / 12)}
+          gain={selectedSample?.gain ?? 0}
+          onSave={handleZoomSave}
+          onSaveForAll={handleSaveForAll}
+        />
       </div>
     );
   }
 
   // Desktop Table Layout
   return (
-    <div style={{
-      fontFamily: '"Montserrat", "Arial", sans-serif',
-      // Remove or reduce padding/margin so table stretches to section edges
-      padding: 0,
-      margin: 0
-    }}>
+    <div
+      className="drum-sample-table"
+      style={{
+        fontFamily: '"Montserrat", "Arial", sans-serif',
+        // Remove or reduce padding/margin so table stretches to section edges
+        padding: 0,
+        margin: 0,
+      }}
+    >
       {/* Table Header */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: '120px minmax(200px, 1fr) minmax(200px, 1fr) 180px',
-        gap: '0.5rem',
-        padding: '0.75rem',
-        background: c.bgAlt,
-        borderBottom: 'none',
-        fontSize: '0.8rem',
-        fontWeight: 'bold',
-        color: c.textSecondary
-      }}>
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: '120px minmax(200px, 1fr) minmax(200px, 1fr) 180px',
+          gap: '0.5rem',
+          padding: '0.75rem',
+          background: c.bgAlt,
+          borderBottom: 'none',
+          fontSize: '0.8rem',
+          fontWeight: 'bold',
+          color: c.textSecondary,
+        }}
+      >
         <div>drum key</div>
         <div>file details</div>
         <div style={{ paddingLeft: '10px' }}>waveform</div>
@@ -513,47 +626,63 @@ export function DrumSampleTable({ onFileUpload, onClearSample, onRecordSample, i
       </div>
 
       {/* Sample Rows */}
-      <div style={{
-        borderTop: `1px solid ${c.border}`,
-        borderBottom: `1px solid ${c.border}`,
-        overflow: 'hidden',
-        padding: 0,
-        margin: 0
-      }}>
+      <div
+        style={{
+          borderTop: `1px solid ${c.border}`,
+          borderBottom: `1px solid ${c.border}`,
+          overflow: 'hidden',
+          padding: 0,
+          margin: 0,
+        }}
+      >
         {(isOrganizeMode ? organizedIndices : defaultIndices).map((index) => {
           const sample = state.drumSamples[index];
           const isLoaded = sample?.isLoaded;
-          
+
           return (
             <div key={index}>
               <input
                 type="file"
                 multiple
-                accept="audio/*,.wav"
+                aria-label={`choose drum row ${index + 1} audio files`}
+                accept={AUDIO_FILE_ACCEPT}
                 style={{ display: 'none' }}
-                ref={(el) => { fileInputRefs.current[index] = el; }}
+                ref={(el) => {
+                  fileInputRefs.current[index] = el;
+                }}
                 onChange={(e) => {
                   const files = [...(e.target.files || [])];
-                  files.forEach((file, i) => handleFileSelect(index + i, file));
+                  handleFilesSelect(index, files);
                   e.target.value = '';
                 }}
               />
-              
+
               <div
                 style={{
                   display: 'grid',
                   gridTemplateColumns: '120px minmax(200px, 1fr) minmax(200px, 1fr) 180px',
                   gap: '0.5rem',
                   padding: 0, // Remove row padding
-                  background: isLoaded && hoveredIndex === index && draggedItem !== null && draggedItem !== index ? c.bgAlt : c.bg,
-                  borderBottom: index < state.drumSamples.length - 1 ? `1px solid ${c.border}` : 'none',
+                  background:
+                    isLoaded &&
+                    hoveredIndex === index &&
+                    draggedItem !== null &&
+                    draggedItem !== index
+                      ? c.bgAlt
+                      : c.bg,
+                  borderBottom:
+                    index < state.drumSamples.length - 1 ? `1px solid ${c.border}` : 'none',
                   transition: 'background 0.2s ease',
                   alignItems: 'center',
                   minHeight: '54px',
                   opacity: draggedItem === index ? 0.5 : 1,
-                  cursor: isLoaded ? 'move' : 'default'
+                  cursor: isLoaded ? 'move' : 'default',
                 }}
                 draggable={isLoaded}
+                data-audio-import="drum"
+                data-drum-pad-start={index}
+                aria-current={selectedSampleIndex === index ? 'true' : undefined}
+                onClick={() => selectSample(index)}
                 onDragStart={(e) => handleSampleDragStart(e, index)}
                 onDragOver={(e) => handleSampleDragOver(e, index)}
                 onDragLeave={handleSampleDragLeave}
@@ -571,39 +700,42 @@ export function DrumSampleTable({ onFileUpload, onClearSample, onRecordSample, i
                 }}
               >
                 {/* Drum Name */}
-                <div style={{
-                  gridColumn: '1 / 2',
-                  fontSize: '0.8rem',
-                  fontWeight: '500',
-                  color: c.text,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  paddingLeft: '16px'
-                }}>
+                <div
+                  style={{
+                    gridColumn: '1 / 2',
+                    fontSize: '0.8rem',
+                    fontWeight: '500',
+                    color: c.text,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    paddingLeft: '16px',
+                  }}
+                >
                   {isLoaded && (
-                    <i 
-                      className="fas fa-grip-lines" 
-                      style={{ 
-                        fontSize: '12px', 
+                    <i
+                      className="fas fa-grip-lines"
+                      style={{
+                        fontSize: '12px',
                         color: c.textSecondary,
                         opacity: 0.6,
-                        cursor: 'move'
+                        cursor: 'move',
                       }}
                       title="drag to reorder"
                     ></i>
                   )}
                   {index < 24
-                    ? (isOrganizeMode ? getOrganizeModeLabelFull(index) : drumSampleNames[index])
-                    : 'unassigned'
-                  }
+                    ? isOrganizeMode
+                      ? getOrganizeModeLabelFull(index)
+                      : drumSampleNames[index]
+                    : 'unassigned'}
                   {sample?.hasBeenEdited && (
-                    <i 
-                      className="fas fa-pencil-alt" 
-                      style={{ 
-                        fontSize: '14px', 
+                    <i
+                      className="fas fa-pencil-alt"
+                      style={{
+                        fontSize: '14px',
                         color: c.textSecondary,
-                        opacity: 0.8
+                        opacity: 0.8,
                       }}
                       title="edited sample"
                     ></i>
@@ -614,22 +746,27 @@ export function DrumSampleTable({ onFileUpload, onClearSample, onRecordSample, i
                 {isLoaded ? (
                   <>
                     {/* Sample Info */}
-                    <div style={{
-                      gridColumn: '2 / 3',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '0.15rem'
-                    }}>
-                      <div style={{
-                        fontSize: '0.8rem',
-                        fontWeight: '500',
-                        color: c.text,
-                        wordBreak: 'break-word',
-                        marginBottom: '0.1rem'
-                      }}>
+                    <div
+                      style={{
+                        gridColumn: '2 / 3',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '0.15rem',
+                      }}
+                    >
+                      <div
+                        style={{
+                          fontSize: '0.8rem',
+                          fontWeight: '500',
+                          color: c.text,
+                          wordBreak: 'break-word',
+                          marginBottom: '0.1rem',
+                        }}
+                      >
                         {sample.name}
                       </div>
                       <FileDetailsBadges
+                        rateSource={sample}
                         duration={sample.duration}
                         fileSize={sample.fileSize}
                         channels={sample.originalChannels}
@@ -640,46 +777,61 @@ export function DrumSampleTable({ onFileUpload, onClearSample, onRecordSample, i
                     </div>
 
                     {/* Waveform */}
-                    <div style={{
-                      gridColumn: '3 / 4',
-                      height: '44px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      paddingRight: '8px'
-                    }}>
-                                              {sample.audioBuffer ? (
-                          <SmallWaveform
-                            audioBuffer={sample.audioBuffer}
-                            height={44}
-                            inPoint={Math.round((sample.inPoint || 0) * sample.audioBuffer.sampleRate)}
-                            outPoint={Math.round((sample.outPoint || sample.duration || sample.audioBuffer.duration) * sample.audioBuffer.sampleRate)}
-                            onMarkersChange={(markers: { inPoint: number; outPoint: number; loopStart?: number; loopEnd?: number }) => {
-                              const toSeconds = (frame: number) => frame / (sample.audioBuffer?.sampleRate || 44100);
-                              dispatch({
-                                type: 'UPDATE_DRUM_SAMPLE',
-                                payload: {
-                                  index,
-                                  updates: {
-                                    inPoint: toSeconds(markers.inPoint),
-                                    outPoint: toSeconds(markers.outPoint),
-                                  }
-                                }
-                              });
-                            }}
-                            onZoomEdit={() => openZoomModal(index)}
-                          />
-                        ) : (
-                        <div style={{
-                          width: '100%',
-                          height: '44px',
-                          background: c.borderSubtle,
-                          borderRadius: '3px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          color: c.textSecondary,
-                          fontSize: '0.7rem'
-                        }}>
+                    <div
+                      style={{
+                        gridColumn: '3 / 4',
+                        height: '44px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        paddingRight: '8px',
+                      }}
+                    >
+                      {sample.audioBuffer ? (
+                        <SmallWaveform
+                          audioBuffer={sample.audioBuffer}
+                          height={44}
+                          inPoint={Math.round(
+                            (sample.inPoint ?? 0) * sample.audioBuffer.sampleRate,
+                          )}
+                          outPoint={Math.round(
+                            (sample.outPoint ?? sample.duration ?? sample.audioBuffer.duration) *
+                              sample.audioBuffer.sampleRate,
+                          )}
+                          onMarkersChange={(markers: {
+                            inPoint: number;
+                            outPoint: number;
+                            loopStart?: number;
+                            loopEnd?: number;
+                          }) => {
+                            const toSeconds = (frame: number) =>
+                              frame / (sample.audioBuffer?.sampleRate ?? 44100);
+                            dispatch({
+                              type: 'UPDATE_DRUM_SAMPLE',
+                              payload: {
+                                index,
+                                updates: {
+                                  inPoint: toSeconds(markers.inPoint),
+                                  outPoint: toSeconds(markers.outPoint),
+                                },
+                              },
+                            });
+                          }}
+                          onZoomEdit={() => openZoomModal(index)}
+                        />
+                      ) : (
+                        <div
+                          style={{
+                            width: '100%',
+                            height: '44px',
+                            background: c.borderSubtle,
+                            borderRadius: '3px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            color: c.textSecondary,
+                            fontSize: '0.7rem',
+                          }}
+                        >
                           no sample
                         </div>
                       )}
@@ -703,7 +855,7 @@ export function DrumSampleTable({ onFileUpload, onClearSample, onRecordSample, i
                         transition: 'all 0.2s ease',
                         display: 'flex',
                         alignItems: 'center',
-                        justifyContent: 'center'
+                        justifyContent: 'center',
                       }}
                       onMouseEnter={(e) => {
                         e.currentTarget.style.borderColor = c.textSecondary;
@@ -720,17 +872,23 @@ export function DrumSampleTable({ onFileUpload, onClearSample, onRecordSample, i
                 )}
 
                 {/* Actions - Only play, clear, and settings */}
-                <div style={{
-                  gridColumn: '4 / 5',
-                  display: 'flex',
-                  gap: '0.25rem',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  paddingRight: '16px'
-                }}>
+                <div
+                  style={{
+                    gridColumn: '4 / 5',
+                    display: 'flex',
+                    gap: '0.25rem',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    paddingRight: '16px',
+                  }}
+                >
                   <IconButton
                     icon="fas fa-play"
-                    onClick={() => playSample(index).catch(error => { console.error('Error playing sample:', error); })}
+                    onClick={() =>
+                      playSample(index).catch((error) => {
+                        console.error('Error playing sample:', error);
+                      })
+                    }
                     title="play"
                     color={isLoaded ? c.action : c.textSecondary}
                     disabled={!isLoaded}
@@ -747,6 +905,13 @@ export function DrumSampleTable({ onFileUpload, onClearSample, onRecordSample, i
                     onClick={() => onRecordSample?.(index)}
                     title="record"
                     color="var(--color-accent-primary)"
+                  />
+                  <IconButton
+                    icon="fas fa-cut"
+                    onClick={() => onSliceSample?.(index)}
+                    title="slice this sample"
+                    color={isLoaded ? c.action : c.textSecondary}
+                    disabled={!isLoaded}
                   />
                   <IconButton
                     icon="fas fa-cog"
@@ -773,12 +938,15 @@ export function DrumSampleTable({ onFileUpload, onClearSample, onRecordSample, i
       <WaveformZoomModal
         isOpen={isZoomModalOpen}
         onClose={closeZoomModal}
-        audioBuffer={selectedSample?.audioBuffer || null}
-        initialInPoint={selectedSample?.inPoint || 0}
-        initialOutPoint={selectedSample?.outPoint || 0}
+        audioBuffer={selectedSample?.audioBuffer ?? null}
+        initialInPoint={selectedSample?.inPoint ?? 0}
+        initialOutPoint={selectedSample?.outPoint ?? 0}
+        reverse={selectedSample?.reverse ?? false}
+        playbackRate={2 ** ((selectedSample?.transpose ?? 0) / 12)}
+        gain={selectedSample?.gain ?? 0}
         onSave={handleZoomSave}
         onSaveForAll={handleSaveForAll}
       />
     </div>
   );
-} 
+}

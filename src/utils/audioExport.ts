@@ -14,13 +14,13 @@ export interface AudioExportOptions {
   loopStart?: number;
   loopEnd?: number;
   sampleRate?: number; // Target sample rate (11025, 22050, 44100)
-  channels?: number;   // Target channel count (1 for mono, 2 for stereo)
+  channels?: number; // Target channel count (1 for mono, 2 for stereo)
 }
 
 export interface AudioExportMetadata {
   rootNote?: number;
   loopStart?: number; // in frames
-  loopEnd?: number;   // in frames
+  loopEnd?: number; // in frames
 }
 
 /**
@@ -31,7 +31,7 @@ export interface AudioExportMetadata {
  */
 export async function exportAudioBuffer(
   audioBuffer: AudioBuffer,
-  options: AudioExportOptions
+  options: AudioExportOptions,
 ): Promise<Blob> {
   const {
     format,
@@ -41,7 +41,7 @@ export async function exportAudioBuffer(
     loopStart,
     loopEnd,
     sampleRate,
-    channels
+    channels,
   } = options;
 
   const metadata = {
@@ -49,20 +49,20 @@ export async function exportAudioBuffer(
     loopStart,
     loopEnd,
     sampleRate,
-    channels
+    channels,
   };
 
   switch (format) {
     case 'wav':
       return await audioBufferToWav(audioBuffer, bitDepth, metadata);
-    
+
     case 'aiff':
       return await audioBufferToAiff(audioBuffer, {
         ...metadata,
         bitDepth,
-        isFloat
+        isFloat,
       });
-    
+
     default:
       throw new Error(`Unsupported audio format: ${format}`);
   }
@@ -132,12 +132,14 @@ export function getSupportedBitDepths(format: AudioFormat, isFloat: boolean = fa
  */
 export function validateExportOptions(options: AudioExportOptions): void {
   const { format, bitDepth = 16, isFloat = false } = options;
-  
+
   const supportedBitDepths = getSupportedBitDepths(format, isFloat);
   if (!supportedBitDepths.includes(bitDepth)) {
-    throw new Error(`Bit depth ${bitDepth} not supported for ${format} format${isFloat ? ' (float)' : ''}`);
+    throw new Error(
+      `Bit depth ${bitDepth} not supported for ${format} format${isFloat ? ' (float)' : ''}`,
+    );
   }
-  
+
   if (isFloat && !supportsFloatingPoint(format)) {
     throw new Error(`Floating point not supported for ${format} format`);
   }
@@ -150,7 +152,7 @@ export function createDefaultExportOptions(format: AudioFormat): AudioExportOpti
   return {
     format,
     bitDepth: format === 'aiff' ? 24 : 16,
-    isFloat: false
+    isFloat: false,
   };
 }
 
@@ -172,4 +174,4 @@ export function framesToSeconds(frames: number, sampleRate: number): number {
  * Legacy compatibility - re-export audioBufferToWav
  */
 export { audioBufferToWav } from './wavExport';
-export { audioBufferToAiff } from './aiffExport'; 
+export { audioBufferToAiff } from './aiffExport';

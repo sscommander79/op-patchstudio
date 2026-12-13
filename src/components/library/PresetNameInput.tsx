@@ -23,7 +23,7 @@ export function PresetNameInput({
   disabled = false,
   invalid = false,
   invalidText,
-  className
+  className,
 }: PresetNameInputProps) {
   const [localValue, setLocalValue] = useState(value);
   const [validationError, setValidationError] = useState<string>('');
@@ -46,7 +46,7 @@ export function PresetNameInput({
 
     // Clear validation error if valid
     setValidationError('');
-    
+
     // Only call onChange if the value is valid or empty
     if (isValidPresetName(newValue)) {
       onChange(newValue);
@@ -76,7 +76,9 @@ export function PresetNameInput({
         disabled={disabled}
         invalid={isInvalid}
         invalidText={errorText}
-        className={className ? `${className} preset-name-input-leftalign` : 'preset-name-input-leftalign'}
+        className={
+          className ? `${className} preset-name-input-leftalign` : 'preset-name-input-leftalign'
+        }
       />
       <style>{`
         .preset-name-input-leftalign .cds--label {
@@ -89,4 +91,4 @@ export function PresetNameInput({
       `}</style>
     </>
   );
-} 
+}

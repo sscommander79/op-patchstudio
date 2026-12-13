@@ -33,14 +33,14 @@ const TooltipContent: React.FC<{
 
       // Position tooltip centered above the parent
       let top = parentRect.top - tooltipRect.height - 10; // 10px gap
-      let left = parentRect.left + (parentRect.width / 2) - (tooltipRect.width / 2);
-      
+      let left = parentRect.left + parentRect.width / 2 - tooltipRect.width / 2;
+
       // Adjust if tooltip goes off-screen
       if (left < 10) left = 10;
       if (top < 10) top = parentRect.bottom + 10;
 
       setPosition({ top, left });
-      
+
       // Delay the visibility to allow position to be set first
       requestAnimationFrame(() => {
         setIsPositioned(true);
@@ -49,7 +49,7 @@ const TooltipContent: React.FC<{
   }, [content, parentRef, isVisible]);
 
   return createPortal(
-    <div 
+    <div
       ref={tooltipRef}
       style={{
         position: 'fixed',
@@ -63,22 +63,20 @@ const TooltipContent: React.FC<{
       }}
       className="custom-tooltip-wrapper"
     >
-        <div className="custom-tooltip-content">
-          {content}
-        </div>
-        <div className="custom-tooltip-arrow" />
+      <div className="custom-tooltip-content">{content}</div>
+      <div className="custom-tooltip-arrow" />
     </div>,
-    document.body
+    document.body,
   );
 };
 
 export const Tooltip: React.FC<TooltipProps> = ({ content, children, isVisible }) => {
   const childRef = useRef<HTMLDivElement>(null);
-  
+
   return (
     <div ref={childRef} style={{ display: 'inline-block' }}>
       {children}
       <TooltipContent content={content} parentRef={childRef} isVisible={isVisible} />
     </div>
   );
-}; 
+};

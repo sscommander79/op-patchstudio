@@ -4,7 +4,7 @@ export const cookieUtils = {
   setCookie: (name: string, value: string, days: number = 30) => {
     try {
       const date = new Date();
-      date.setTime(date.getTime() + (days * 24 * 60 * 60 * 1000));
+      date.setTime(date.getTime() + days * 24 * 60 * 60 * 1000);
       const expires = `expires=${date.toUTCString()}`;
       document.cookie = `${name}=${value};${expires};path=/`;
     } catch (error) {
@@ -32,7 +32,7 @@ export const cookieUtils = {
   // Remove a cookie
   removeCookie: (name: string) => {
     document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;`;
-  }
+  },
 };
 
 // Cookie keys used in the app
@@ -44,4 +44,4 @@ export const COOKIE_KEYS = {
   DRUM_DEFAULT_SETTINGS: 'opxy_drum_default_settings',
   MULTISAMPLE_DEFAULT_SETTINGS: 'opxy_multisample_default_settings',
   // Add other cookie keys here as needed
-} as const; 
+} as const;

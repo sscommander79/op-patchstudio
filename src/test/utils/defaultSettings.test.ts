@@ -11,7 +11,7 @@ import {
   clearDrumDefaults,
   clearMultisampleDefaults,
   defaultDrumSettings,
-  defaultMultisampleSettings
+  defaultMultisampleSettings,
 } from '../../utils/defaultSettings';
 import { createCompleteMultisampleSettings } from './testHelpers';
 import { cookieUtils, COOKIE_KEYS } from '../../utils/cookies';
@@ -26,7 +26,7 @@ vi.mock('../../utils/cookies', () => ({
   COOKIE_KEYS: {
     DRUM_DEFAULT_SETTINGS: 'opxy_drum_default_settings',
     MULTISAMPLE_DEFAULT_SETTINGS: 'opxy_multisample_default_settings',
-  }
+  },
 }));
 
 describe('defaultSettings', () => {
@@ -41,6 +41,15 @@ describe('defaultSettings', () => {
   });
 
   describe('saveDrumSettingsAsDefault', () => {
+    it('reports a rejected cookie write instead of announcing an assumed save', () => {
+      vi.mocked(cookieUtils.getCookie).mockReturnValue('older value');
+      const result = saveDrumSettingsAsDefault(defaultDrumSettings, null);
+      expect(result).toEqual({
+        success: false,
+        error: 'Browser storage did not retain the drum defaults.',
+      });
+    });
+
     it('should save drum settings to cookies', () => {
       const mockSettings = {
         sampleRate: 48000,
@@ -58,8 +67,8 @@ describe('defaultSettings', () => {
           transpose: 12,
           velocity: 50,
           volume: 80,
-          width: 25
-        }
+          width: 25,
+        },
       };
 
       saveDrumSettingsAsDefault(mockSettings, null);
@@ -83,12 +92,12 @@ describe('defaultSettings', () => {
               transpose: 12,
               velocity: 50,
               volume: 80,
-              width: 25
-            }
+              width: 25,
+            },
           },
-          importedPreset: null
+          importedPreset: null,
         }),
-        365
+        365,
       );
     });
 
@@ -109,8 +118,8 @@ describe('defaultSettings', () => {
           transpose: 12,
           velocity: 50,
           volume: 80,
-          width: 25
-        }
+          width: 25,
+        },
       };
 
       const mockImportedPreset = {
@@ -119,8 +128,8 @@ describe('defaultSettings', () => {
           transpose: 0,
           'velocity.sensitivity': 10240,
           volume: 16466,
-          width: 0
-        }
+          width: 0,
+        },
       };
 
       saveDrumSettingsAsDefault(mockSettings, mockImportedPreset);
@@ -144,12 +153,12 @@ describe('defaultSettings', () => {
               transpose: 12,
               velocity: 50,
               volume: 80,
-              width: 25
-            }
+              width: 25,
+            },
           },
-          importedPreset: mockImportedPreset
+          importedPreset: mockImportedPreset,
         }),
-        365
+        365,
       );
     });
   });
@@ -182,14 +191,14 @@ describe('defaultSettings', () => {
           attack: 1000,
           decay: 8000,
           sustain: 25000,
-          release: 15000
+          release: 15000,
         },
         filterEnvelope: {
           attack: 500,
           decay: 6000,
           sustain: 20000,
-          release: 12000
-        }
+          release: 12000,
+        },
       });
 
       saveMultisampleSettingsAsDefault(mockSettings, null);
@@ -198,9 +207,9 @@ describe('defaultSettings', () => {
         COOKIE_KEYS.MULTISAMPLE_DEFAULT_SETTINGS,
         JSON.stringify({
           basicSettings: mockSettings,
-          importedPreset: null
+          importedPreset: null,
         }),
-        365
+        365,
       );
     });
 
@@ -231,14 +240,14 @@ describe('defaultSettings', () => {
           attack: 500,
           decay: 6000,
           sustain: 22000,
-          release: 12000
+          release: 12000,
         },
         filterEnvelope: {
           attack: 0,
           decay: 5000,
           sustain: 18000,
-          release: 10000
-        }
+          release: 10000,
+        },
       });
 
       const mockImportedPreset = {
@@ -267,7 +276,7 @@ describe('defaultSettings', () => {
             release: 2500,
           },
         },
-        regions: []
+        regions: [],
       };
 
       saveMultisampleSettingsAsDefault(mockSettings, mockImportedPreset);
@@ -303,18 +312,18 @@ describe('defaultSettings', () => {
               attack: 500,
               decay: 6000,
               sustain: 22000,
-              release: 12000
+              release: 12000,
             },
             filterEnvelope: {
               attack: 0,
               decay: 5000,
               sustain: 18000,
-              release: 10000
-            }
+              release: 10000,
+            },
           },
-          importedPreset: mockImportedPreset
+          importedPreset: mockImportedPreset,
         }),
-        365
+        365,
       );
     });
 
@@ -345,14 +354,14 @@ describe('defaultSettings', () => {
           attack: 500,
           decay: 6000,
           sustain: 22000,
-          release: 12000
+          release: 12000,
         },
         filterEnvelope: {
           attack: 0,
           decay: 5000,
           sustain: 18000,
-          release: 10000
-        }
+          release: 10000,
+        },
       });
 
       const mockImportedPreset = {
@@ -361,8 +370,8 @@ describe('defaultSettings', () => {
           transpose: 0,
           'velocity.sensitivity': 10240,
           volume: 16466,
-          width: 0
-        }
+          width: 0,
+        },
       };
 
       saveMultisampleSettingsAsDefault(mockSettings, mockImportedPreset);
@@ -398,18 +407,18 @@ describe('defaultSettings', () => {
               attack: 500,
               decay: 6000,
               sustain: 22000,
-              release: 12000
+              release: 12000,
             },
             filterEnvelope: {
               attack: 0,
               decay: 5000,
               sustain: 18000,
-              release: 10000
-            }
+              release: 10000,
+            },
           },
-          importedPreset: mockImportedPreset
+          importedPreset: mockImportedPreset,
         }),
-        365
+        365,
       );
     });
   });
@@ -418,14 +427,16 @@ describe('defaultSettings', () => {
     beforeEach(() => {
       vi.clearAllMocks();
       // Set up valid JSON for the mock cookie
-      (cookieUtils.getCookie as any).mockReturnValue(JSON.stringify({
-        basicSettings: defaultDrumSettings,
-        importedPreset: null
-      }));
+      vi.mocked(cookieUtils.getCookie).mockReturnValue(
+        JSON.stringify({
+          basicSettings: defaultDrumSettings,
+          importedPreset: null,
+        }),
+      );
     });
 
     it('should return default settings when no custom settings are saved', () => {
-      (cookieUtils.getCookie as any).mockReturnValue(null);
+      vi.mocked(cookieUtils.getCookie).mockReturnValue(null);
 
       const result = loadDrumDefaultSettings();
 
@@ -447,22 +458,22 @@ describe('defaultSettings', () => {
           transpose: 12,
           velocity: 50,
           volume: 80,
-          width: 25
-        }
+          width: 25,
+        },
       };
 
-      (cookieUtils.getCookie as any).mockReturnValue(JSON.stringify(customSettings));
+      vi.mocked(cookieUtils.getCookie).mockReturnValue(JSON.stringify(customSettings));
 
       const result = loadDrumDefaultSettings();
 
       expect(result).toEqual({
         ...defaultDrumSettings,
-        ...customSettings
+        ...customSettings,
       });
     });
 
     it('should handle JSON parsing errors gracefully', () => {
-      (cookieUtils.getCookie as any).mockReturnValue('invalid json');
+      vi.mocked(cookieUtils.getCookie).mockReturnValue('invalid json');
 
       const result = loadDrumDefaultSettings();
 
@@ -472,7 +483,7 @@ describe('defaultSettings', () => {
 
   describe('loadMultisampleDefaultSettings', () => {
     it('should return default settings when no custom settings are saved', () => {
-      (cookieUtils.getCookie as any).mockReturnValue(null);
+      vi.mocked(cookieUtils.getCookie).mockReturnValue(null);
 
       const result = loadMultisampleDefaultSettings();
 
@@ -491,23 +502,23 @@ describe('defaultSettings', () => {
         loopEnabled: false,
         loopOnRelease: false,
         renameFiles: true,
-        filenameSeparator: ' '
+        filenameSeparator: ' ',
       };
 
-      (cookieUtils.getCookie as any).mockReturnValue(JSON.stringify(customSettings));
+      vi.mocked(cookieUtils.getCookie).mockReturnValue(JSON.stringify(customSettings));
 
       const result = loadMultisampleDefaultSettings();
 
       expect(result).toEqual({
         ...defaultMultisampleSettings,
-        ...customSettings
+        ...customSettings,
       });
     });
   });
 
   describe('loadDrumImportedPreset', () => {
     it('should return null when no imported preset is saved', () => {
-      (cookieUtils.getCookie as any).mockReturnValue(null);
+      vi.mocked(cookieUtils.getCookie).mockReturnValue(null);
 
       const result = loadDrumImportedPreset();
 
@@ -517,10 +528,10 @@ describe('defaultSettings', () => {
     it('should return imported preset when it is saved', () => {
       const savedData = {
         basicSettings: { sampleRate: 48000 },
-        importedPreset: { engine: { playmode: 'poly' } }
+        importedPreset: { engine: { playmode: 'poly' } },
       };
 
-      (cookieUtils.getCookie as any).mockReturnValue(JSON.stringify(savedData));
+      vi.mocked(cookieUtils.getCookie).mockReturnValue(JSON.stringify(savedData));
 
       const result = loadDrumImportedPreset();
 
@@ -530,7 +541,7 @@ describe('defaultSettings', () => {
 
   describe('loadMultisampleImportedPreset', () => {
     it('should return null when no imported preset is saved', () => {
-      (cookieUtils.getCookie as any).mockReturnValue(null);
+      vi.mocked(cookieUtils.getCookie).mockReturnValue(null);
 
       const result = loadMultisampleImportedPreset();
 
@@ -540,44 +551,44 @@ describe('defaultSettings', () => {
     it('should return imported preset when it is saved', () => {
       const savedData = {
         basicSettings: { sampleRate: 48000 },
-        importedPreset: { 
+        importedPreset: {
           engine: { playmode: 'poly' },
-          envelope: { amp: { attack: 1000 } }
-        }
+          envelope: { amp: { attack: 1000 } },
+        },
       };
 
-      (cookieUtils.getCookie as any).mockReturnValue(JSON.stringify(savedData));
+      vi.mocked(cookieUtils.getCookie).mockReturnValue(JSON.stringify(savedData));
 
       const result = loadMultisampleImportedPreset();
 
-      expect(result).toEqual({ 
+      expect(result).toEqual({
         engine: { playmode: 'poly' },
-        envelope: { amp: { attack: 1000 } }
+        envelope: { amp: { attack: 1000 } },
       });
     });
   });
 
   describe('hasCustomDefaults', () => {
     it('should return false when no custom drum defaults exist', () => {
-      (cookieUtils.getCookie as any).mockReturnValue(null);
+      vi.mocked(cookieUtils.getCookie).mockReturnValue(null);
 
       expect(hasCustomDrumDefaults()).toBe(false);
     });
 
     it('should return true when custom drum defaults exist', () => {
-      (cookieUtils.getCookie as any).mockReturnValue('{"sampleRate": 48000}');
+      vi.mocked(cookieUtils.getCookie).mockReturnValue('{"sampleRate": 48000}');
 
       expect(hasCustomDrumDefaults()).toBe(true);
     });
 
     it('should return false when no custom multisample defaults exist', () => {
-      (cookieUtils.getCookie as any).mockReturnValue(null);
+      vi.mocked(cookieUtils.getCookie).mockReturnValue(null);
 
       expect(hasCustomMultisampleDefaults()).toBe(false);
     });
 
     it('should return true when custom multisample defaults exist', () => {
-      (cookieUtils.getCookie as any).mockReturnValue('{"sampleRate": 96000}');
+      vi.mocked(cookieUtils.getCookie).mockReturnValue('{"sampleRate": 96000}');
 
       expect(hasCustomMultisampleDefaults()).toBe(true);
     });
@@ -593,7 +604,9 @@ describe('defaultSettings', () => {
     it('should clear multisample defaults', () => {
       clearMultisampleDefaults();
 
-      expect(cookieUtils.removeCookie).toHaveBeenCalledWith(COOKIE_KEYS.MULTISAMPLE_DEFAULT_SETTINGS);
+      expect(cookieUtils.removeCookie).toHaveBeenCalledWith(
+        COOKIE_KEYS.MULTISAMPLE_DEFAULT_SETTINGS,
+      );
     });
   });
-}); 
+});

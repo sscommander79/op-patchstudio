@@ -1,49 +1,65 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { generateDrumPatch } from '../../utils/patchGeneration';
 import type { AppState } from '../../context/AppContext';
+import type JSZipType from 'jszip';
 
 // Mock JSZip
 vi.mock('jszip', () => {
   const mockJSZipInstance = {
     file: vi.fn(),
-    generateAsync: vi.fn().mockResolvedValue(new Blob(['mock zip'], { type: 'application/zip' }))
+    generateAsync: vi.fn().mockResolvedValue(new Blob(['mock zip'], { type: 'application/zip' })),
   };
 
-  const mockJSZip = vi.fn().mockImplementation(() => mockJSZipInstance) as any;
+  const mockJSZip = vi.fn(function MockJSZip() {
+    return mockJSZipInstance;
+  }) as unknown as {
+    (): typeof mockJSZipInstance;
+    loadAsync: ReturnType<typeof vi.fn>;
+  };
   mockJSZip.loadAsync = vi.fn().mockResolvedValue(mockJSZipInstance);
 
   return {
-    default: mockJSZip
+    default: mockJSZip,
   };
 });
 
 // Mock audio utilities
 vi.mock('../../utils/audio', () => ({
   sanitizeName: vi.fn().mockImplementation((name) => name.replace(/[^a-zA-Z0-9.]/g, '')),
-  generateFilename: vi.fn().mockImplementation((_presetName: string, _separator: string, _type: string, _index: number, originalName: string) => originalName),
-  LOOP_END_PADDING: 100
+  generateFilename: vi
+    .fn()
+    .mockImplementation(
+      (
+        _presetName: string,
+        _separator: string,
+        _type: string,
+        _index: number,
+        originalName: string,
+      ) => originalName,
+    ),
+  LOOP_END_PADDING: 100,
 }));
 
 // Mock audio export
 vi.mock('../../utils/audioExport', () => ({
   exportAudioBuffer: vi.fn().mockResolvedValue(new Blob(['mock audio'], { type: 'audio/wav' })),
-  getAudioFileExtension: vi.fn(() => 'wav')
+  getAudioFileExtension: vi.fn(() => 'wav'),
 }));
 
 // Mock convertAudioFormat
 vi.mock('../../utils/audioFormats', () => ({
-  convertAudioFormat: vi.fn().mockImplementation(async (buffer: any) => buffer)
+  convertAudioFormat: vi.fn().mockImplementation(async (buffer: AudioBuffer) => buffer),
 }));
 
 // Mock value conversions
 vi.mock('../../utils/valueConversions', () => ({
-  percentToInternal: vi.fn((percent: number) => Math.round(percent * 327.67))
+  percentToInternal: vi.fn((percent: number) => Math.round(percent * 327.67)),
 }));
 
 // Mock JSON imports
 vi.mock('../../utils/jsonImport', () => ({
   mergeImportedDrumSettings: vi.fn(),
-  mergeImportedMultisampleSettings: vi.fn()
+  mergeImportedMultisampleSettings: vi.fn(),
 }));
 
 describe('Drum patch generation with start/end points', () => {
@@ -68,11 +84,11 @@ describe('Drum patch generation with start/end points', () => {
           transpose: 0,
           velocity: 100,
           volume: 100,
-          width: 100
+          width: 100,
         },
         renameFiles: false,
         filenameSeparator: ' ',
-        audioFormat: 'wav' as const
+        audioFormat: 'wav' as const,
       },
       multisampleSettings: {
         sampleRate: 44100,
@@ -99,7 +115,7 @@ describe('Drum patch generation with start/end points', () => {
         portamentoAmount: 0,
         tuningRoot: 60,
         ampEnvelope: { attack: 0, decay: 0, sustain: 32767, release: 1000 },
-        filterEnvelope: { attack: 0, decay: 3276, sustain: 983, release: 23757 }
+        filterEnvelope: { attack: 0, decay: 3276, sustain: 983, release: 23757 },
       },
       drumSamples: [
         {
@@ -121,8 +137,8 @@ describe('Drum patch generation with start/end points', () => {
           originalSampleRate: 44100,
           originalChannels: 2,
           fileSize: 1024,
-          duration: 1.0 // 1 second duration
-        }
+          duration: 1.0, // 1 second duration
+        },
       ],
       multisampleFiles: [],
       selectedMultisample: null,
@@ -135,17 +151,19 @@ describe('Drum patch generation with start/end points', () => {
       importedMultisamplePreset: null,
       isSessionRestorationModalOpen: false,
       sessionInfo: null,
-      midiNoteMapping: 'C3'
+      midiNoteMapping: 'C3',
     };
 
     // Mock JSZip to capture what files are added
     const mockZip = {
       file: vi.fn(),
-      generateAsync: vi.fn().mockResolvedValue(new Blob(['mock zip'], { type: 'application/zip' }))
+      generateAsync: vi.fn().mockResolvedValue(new Blob(['mock zip'], { type: 'application/zip' })),
     };
 
     const JSZip = (await import('jszip')).default;
-    vi.mocked(JSZip).mockImplementation(() => mockZip as any);
+    vi.mocked(JSZip).mockImplementation(function MockJSZip() {
+      return mockZip as unknown as JSZipType;
+    });
 
     // Generate the patch
     await generateDrumPatch(mockState, 'Test Kit');
@@ -154,7 +172,9 @@ describe('Drum patch generation with start/end points', () => {
     expect(mockZip.file).toHaveBeenCalledWith('patch.json', expect.any(String));
 
     // Get the patch.json content
-    const patchJsonCall = vi.mocked(mockZip.file).mock.calls.find(call => call[0] === 'patch.json');
+    const patchJsonCall = vi
+      .mocked(mockZip.file)
+      .mock.calls.find((call) => call[0] === 'patch.json');
     expect(patchJsonCall).toBeDefined();
 
     const patchJsonContent = JSON.parse(patchJsonCall![1] as string);
@@ -196,11 +216,11 @@ describe('Drum patch generation with start/end points', () => {
           transpose: 0,
           velocity: 100,
           volume: 100,
-          width: 100
+          width: 100,
         },
         renameFiles: false,
         filenameSeparator: ' ',
-        audioFormat: 'wav' as const
+        audioFormat: 'wav' as const,
       },
       multisampleSettings: {
         sampleRate: 44100,
@@ -227,7 +247,7 @@ describe('Drum patch generation with start/end points', () => {
         portamentoAmount: 0,
         tuningRoot: 60,
         ampEnvelope: { attack: 0, decay: 0, sustain: 32767, release: 1000 },
-        filterEnvelope: { attack: 0, decay: 3276, sustain: 983, release: 23757 }
+        filterEnvelope: { attack: 0, decay: 3276, sustain: 983, release: 23757 },
       },
       drumSamples: [
         {
@@ -249,8 +269,8 @@ describe('Drum patch generation with start/end points', () => {
           originalSampleRate: 44100,
           originalChannels: 2,
           fileSize: 1024,
-          duration: 1.0
-        }
+          duration: 1.0,
+        },
       ],
       multisampleFiles: [],
       selectedMultisample: null,
@@ -263,23 +283,27 @@ describe('Drum patch generation with start/end points', () => {
       importedMultisamplePreset: null,
       isSessionRestorationModalOpen: false,
       sessionInfo: null,
-      midiNoteMapping: 'C3'
+      midiNoteMapping: 'C3',
     };
 
     // Mock JSZip to capture what files are added
     const mockZip = {
       file: vi.fn(),
-      generateAsync: vi.fn().mockResolvedValue(new Blob(['mock zip'], { type: 'application/zip' }))
+      generateAsync: vi.fn().mockResolvedValue(new Blob(['mock zip'], { type: 'application/zip' })),
     };
 
     const JSZip = (await import('jszip')).default;
-    vi.mocked(JSZip).mockImplementation(() => mockZip as any);
+    vi.mocked(JSZip).mockImplementation(function MockJSZip() {
+      return mockZip as unknown as JSZipType;
+    });
 
     // Generate the patch
     await generateDrumPatch(mockState, 'Test Kit');
 
     // Get the patch.json content
-    const patchJsonCall = vi.mocked(mockZip.file).mock.calls.find(call => call[0] === 'patch.json');
+    const patchJsonCall = vi
+      .mocked(mockZip.file)
+      .mock.calls.find((call) => call[0] === 'patch.json');
     expect(patchJsonCall).toBeDefined();
 
     const patchJsonContent = JSON.parse(patchJsonCall![1] as string);

@@ -1,3 +1,5 @@
+import { useMultisampleRootChoice } from './useMultisampleRootChoice';
+import { validateMultisampleZones, zoneConflictLabel } from '../../utils/multisampleZones';
 import React, { useState, useRef } from 'react';
 import { useAppContext, type MultisampleFile } from '../../context/AppContext';
 import { FileDetailsBadges } from '../common/FileDetailsBadges';
@@ -7,7 +9,13 @@ import { WaveformZoomModal } from '../common/WaveformZoomModal';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 
 import { midiNoteToString, noteStringToMidiValue } from '../../utils/audio';
-
+import { importedCrossfadeNotice } from '../../utils/importedCrossfade';
+import {
+  captureExternalTransfer,
+  INTERNAL_SAMPLE_DRAG_TYPE,
+  resolveCapturedTransfer,
+} from '../../utils/externalFileIntake';
+import { AUDIO_FILE_ACCEPT } from '../../utils/audioFormats';
 
 interface MultisampleSampleTableProps {
   onFileUpload: (index: number, file: File) => void;
@@ -29,7 +37,7 @@ const c = {
   shadow: '0 2px 8px var(--color-shadow-primary)',
   action: 'var(--color-interactive-focus)',
   actionHover: 'var(--color-interactive-dark)',
-  disabled: 'var(--color-border-medium)'
+  disabled: 'var(--color-border-medium)',
 };
 
 // Style for action buttons to ensure accessibility (44x44px target)
@@ -48,22 +56,29 @@ const actionButtonStyle: React.CSSProperties = {
   borderRadius: '3px',
   backgroundColor: c.bg,
   cursor: 'pointer',
-  flexShrink: 0
+  flexShrink: 0,
 };
 
-export function MultisampleSampleTable({ 
-  onFileUpload, 
+export function MultisampleSampleTable({
+  onFileUpload,
   onClearSample,
   onRecordSample,
   onFilesSelected,
-  onBrowseFilesRef
+  onBrowseFilesRef,
 }: MultisampleSampleTableProps) {
   const { state, dispatch } = useAppContext();
+  const rootChoice = useMultisampleRootChoice();
+  const conflicts = validateMultisampleZones(state.multisampleFiles).conflicts;
+  const conflictLabel = (index: number) =>
+    conflicts
+      .filter((conflict) => conflict.indices.includes(index))
+      .map(zoneConflictLabel)
+      .join(', ');
   const { playWithADSR, releaseNote } = useAudioPlayer();
   const [draggedItem, setDraggedItem] = useState<number | null>(null);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
-      const [isDragOver, setIsDragOver] = useState(false);
-      const [zoomModalOpen, setZoomModalOpen] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [zoomModalOpen, setZoomModalOpen] = useState(false);
   const [zoomSampleIndex, setZoomSampleIndex] = useState<number>(0);
   const [editingNotes, setEditingNotes] = useState<{ [key: number]: string }>({});
   const fileInputRefs = useRef<{ [key: number]: HTMLInputElement | null }>({});
@@ -77,7 +92,7 @@ export function MultisampleSampleTable({
     const checkMobile = () => {
       setIsMobile(window.innerWidth < 768);
     };
-    
+
     checkMobile();
     window.addEventListener('resize', checkMobile);
     return () => window.removeEventListener('resize', checkMobile);
@@ -85,16 +100,20 @@ export function MultisampleSampleTable({
 
   // MIDI note conversion helpers
   const parseNoteInput = (input: string): number => {
-    const trimmed = input.trim().toUpperCase();
-    
+    const trimmed = input.trim();
+
     // Check if it's a MIDI number
     if (/^\d+$/.test(trimmed)) {
       const midiNum = parseInt(trimmed);
-      return (midiNum >= 0 && midiNum <= 127) ? midiNum : -1;
+      return midiNum >= 0 && midiNum <= 127 ? midiNum : -1;
     }
-    
+
     // Try to parse as note name, using current mapping
-    return noteStringToMidiValue(trimmed, state.midiNoteMapping);
+    try {
+      return noteStringToMidiValue(trimmed, state.midiNoteMapping);
+    } catch {
+      return -1;
+    }
   };
 
   // File drag and drop handlers for the entire table
@@ -118,43 +137,27 @@ export function MultisampleSampleTable({
     e.preventDefault();
     e.stopPropagation();
     setIsDragOver(false);
-    
-    const files: File[] = [];
-    
-    // Use the .items property for robust folder and file handling
-    if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
-      const items = Array.from(e.dataTransfer.items);
-      
-      // Process all dropped items in parallel
-      const processingPromises = items.map(item => {
-        const entry = item.webkitGetAsEntry();
-        if (entry) {
-          return processEntry(entry, files);
-        }
-        return Promise.resolve();
-      });
-      
-      await Promise.all(processingPromises);
-      
-    } else if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      // Fallback for browsers that don't support .items
-      files.push(...Array.from(e.dataTransfer.files));
-    }
-    
-    const audioFiles = files.filter(file => 
-      file.type.startsWith('audio/') || 
-      file.name.toLowerCase().endsWith('.wav') ||
-      file.name.toLowerCase().endsWith('.aif') ||
-      file.name.toLowerCase().endsWith('.aiff') ||
-      file.name.toLowerCase().endsWith('.mp3') ||
-      file.name.toLowerCase().endsWith('.m4a') ||
-      file.name.toLowerCase().endsWith('.ogg') ||
-      file.name.toLowerCase().endsWith('.flac')
+
+    const captured = captureExternalTransfer(e.dataTransfer);
+    if (captured.kind === 'internal') return;
+    const result = await resolveCapturedTransfer(captured);
+    const files = result.files.map(({ file }) => file);
+
+    const audioFiles = files.filter(
+      (file) =>
+        file.type.startsWith('audio/') ||
+        file.name.toLowerCase().endsWith('.wav') ||
+        file.name.toLowerCase().endsWith('.aif') ||
+        file.name.toLowerCase().endsWith('.aiff') ||
+        file.name.toLowerCase().endsWith('.mp3') ||
+        file.name.toLowerCase().endsWith('.m4a') ||
+        file.name.toLowerCase().endsWith('.ogg') ||
+        file.name.toLowerCase().endsWith('.flac'),
     );
-    
+
     const remainingSlots = 24 - state.multisampleFiles.length;
     const filesToProcess = audioFiles.slice(0, remainingSlots);
-    
+
     if (filesToProcess.length > 0) {
       // Show user feedback about file limit
       if (audioFiles.length > remainingSlots) {
@@ -165,69 +168,16 @@ export function MultisampleSampleTable({
             id: Date.now().toString(),
             type: 'info',
             title: 'file limit reached',
-            message: `loaded ${filesToProcess.length} files (${audioFiles.length - remainingSlots} additional files skipped)`
-          }
+            message: `loaded ${filesToProcess.length} files (${audioFiles.length - remainingSlots} additional files skipped)`,
+          },
         });
       }
-      
+
       onFilesSelected(filesToProcess);
     } else if (files.length > 0) {
       // No audio files found in dropped items - can provide user feedback if desired
     } else {
       // No files found in drop event
-    }
-  };
-
-  const processEntry = async (entry: any, files: File[]): Promise<void> => {
-    try {
-      if (entry.isFile) {
-        const file = await new Promise<File>((resolve, reject) => {
-          entry.file((file: File) => {
-            if (file) {
-              resolve(file);
-            } else {
-              reject(new Error('Failed to get file from entry'));
-            }
-          });
-        });
-        files.push(file);
-      } else if (entry.isDirectory) {
-        const reader = entry.createReader();
-        
-        // Read all entries from the directory
-        const readEntries = (): Promise<any[]> => {
-          return new Promise((resolve, reject) => {
-            reader.readEntries((entries: any[]) => {
-              if (entries && entries.length > 0) {
-                resolve(entries);
-              } else {
-                resolve([]);
-              }
-            }, (error: any) => {
-              console.error('Error reading directory entries:', error);
-              reject(error);
-            });
-          });
-        };
-        
-        // Read all entries recursively (handle large directories)
-        let allEntries: any[] = [];
-        let hasMore = true;
-        
-        while (hasMore) {
-          const entries = await readEntries();
-          if (entries.length === 0) {
-            hasMore = false;
-          } else {
-            allEntries = allEntries.concat(entries);
-          }
-        }
-        
-        // Process all entries in parallel for better performance
-        await Promise.all(allEntries.map(childEntry => processEntry(childEntry, files)));
-      }
-    } catch (error) {
-      console.error('Error processing entry:', entry?.name, error);
     }
   };
 
@@ -243,51 +193,8 @@ export function MultisampleSampleTable({
 
   const handleBrowseFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
-    if (files.length > 0) {
-      const audioFiles = await extractAudioFiles(files);
-      const remainingSlots = 24 - state.multisampleFiles.length;
-      const filesToProcess = audioFiles.slice(0, remainingSlots);
-      
-      if (filesToProcess.length > 0) {
-        // Show user feedback about file limit
-        if (audioFiles.length > remainingSlots) {
-          // Show notification about file limit
-          dispatch({
-            type: 'ADD_NOTIFICATION',
-            payload: {
-              id: Date.now().toString(),
-              type: 'info',
-              title: 'file limit reached',
-              message: `loaded ${filesToProcess.length} files (${audioFiles.length - remainingSlots} additional files skipped)`
-            }
-          });
-        }
-        
-        onFilesSelected(filesToProcess);
-      } else {
-        console.log('No audio files found in selected files');
-      }
-    }
+    if (files.length > 0) onFilesSelected(files);
     e.target.value = '';
-  };
-
-  const extractAudioFiles = async (files: File[]): Promise<File[]> => {
-    const audioFiles: File[] = [];
-    
-    for (const file of files) {
-      if (file.type.startsWith('audio/') || 
-          file.name.toLowerCase().endsWith('.wav') ||
-          file.name.toLowerCase().endsWith('.aif') ||
-          file.name.toLowerCase().endsWith('.aiff') ||
-          file.name.toLowerCase().endsWith('.mp3') ||
-          file.name.toLowerCase().endsWith('.m4a') ||
-          file.name.toLowerCase().endsWith('.ogg') ||
-          file.name.toLowerCase().endsWith('.flac')) {
-        audioFiles.push(file);
-      }
-    }
-    
-    return audioFiles;
   };
 
   const handleEmptyAreaClick = () => {
@@ -306,7 +213,7 @@ export function MultisampleSampleTable({
 
   const handleNoteChange = (index: number, noteStr: string) => {
     // Always store the current editing value to allow free typing
-    setEditingNotes(prev => ({ ...prev, [index]: noteStr }));
+    setEditingNotes((prev) => ({ ...prev, [index]: noteStr }));
   };
 
   const handleNoteBlur = (index: number) => {
@@ -316,18 +223,10 @@ export function MultisampleSampleTable({
       const midiNote = parseNoteInput(currentValue);
       if (midiNote >= 0 && midiNote <= 127) {
         // Valid note - update the state
-        dispatch({
-          type: 'UPDATE_MULTISAMPLE_FILE',
-          payload: { 
-            index, 
-            updates: { 
-              rootNote: midiNote
-            }
-          }
-        });
+        rootChoice.request(index, { rootNote: midiNote });
       }
       // Clear editing state regardless of validity (will revert to stored note if invalid)
-      setEditingNotes(prev => {
+      setEditingNotes((prev) => {
         const newState = { ...prev };
         delete newState[index];
         return newState;
@@ -335,16 +234,18 @@ export function MultisampleSampleTable({
     }
   };
 
-  const handleNoteKeyDown = (index: number, e: React.KeyboardEvent) => {
+  const handleNoteKeyDown = (_index: number, e: React.KeyboardEvent) => {
     if (e.key === 'Enter') {
-      // Handle Enter key like blur
-      handleNoteBlur(index);
+      e.preventDefault();
+      e.stopPropagation();
+      // Blur owns the commit. Calling it here as well queues the same edit twice.
       (e.target as HTMLInputElement).blur();
     }
   };
 
   const handleDragStart = (e: React.DragEvent, index: number) => {
     setDraggedItem(index);
+    e.dataTransfer.setData(INTERNAL_SAMPLE_DRAG_TYPE, String(index));
     e.dataTransfer.effectAllowed = 'move';
   };
 
@@ -360,17 +261,17 @@ export function MultisampleSampleTable({
 
   const handleDrop = (e: React.DragEvent, targetIndex: number) => {
     e.preventDefault();
-    
+
     if (draggedItem !== null && draggedItem !== targetIndex) {
       dispatch({
         type: 'REORDER_MULTISAMPLE_FILES',
         payload: {
           fromIndex: draggedItem,
-          toIndex: targetIndex
-        }
+          toIndex: targetIndex,
+        },
       });
     }
-    
+
     setDraggedItem(null);
     setHoveredIndex(null);
   };
@@ -387,14 +288,14 @@ export function MultisampleSampleTable({
     try {
       // Get ADSR settings from current multisample settings
       const adsrSettings = state.multisampleSettings.ampEnvelope;
-      
+
       // Get play mode from current multisample settings
       const playMode = state.multisampleSettings.playmode;
-      
+
       // Use the ADSR-enabled audio player with the same functionality as keyboard play
       const noteId = `multisample-table-${index}-${Date.now()}`;
       setCurrentPlayingNoteId(noteId);
-      
+
       await playWithADSR(sample.audioBuffer, noteId, {
         playbackRate: 1, // No pitch shifting for table play
         gain: state.multisampleSettings.gain || 0,
@@ -408,8 +309,12 @@ export function MultisampleSampleTable({
         loopStart: sample.loopStart,
         loopEnd: sample.loopEnd,
         // Use in/out points if set
-        inFrame: sample.inPoint ? Math.round(sample.inPoint * sample.audioBuffer.sampleRate) : undefined,
-        outFrame: sample.outPoint ? Math.round(sample.outPoint * sample.audioBuffer.sampleRate) : undefined,
+        inFrame: sample.inPoint
+          ? Math.round(sample.inPoint * sample.audioBuffer.sampleRate)
+          : undefined,
+        outFrame: sample.outPoint
+          ? Math.round(sample.outPoint * sample.audioBuffer.sampleRate)
+          : undefined,
       });
     } catch (error) {
       console.error('Error playing sample:', error);
@@ -430,8 +335,6 @@ export function MultisampleSampleTable({
     }
   };
 
-
-
   const openFileDialog = (index: number) => {
     fileInputRefs.current[index]?.click();
   };
@@ -444,21 +347,22 @@ export function MultisampleSampleTable({
   const handleRowDrop = (e: React.DragEvent, index: number) => {
     e.preventDefault();
     e.stopPropagation();
-    
+
     const files = Array.from(e.dataTransfer.files);
-    const audioFile = files.find(file => 
-      file.type.startsWith('audio/') || 
-      file.name.toLowerCase().endsWith('.wav') ||
-      file.name.toLowerCase().endsWith('.aif') ||
-      file.name.toLowerCase().endsWith('.aiff') ||
-      file.name.toLowerCase().endsWith('.mp3') ||
-      file.name.toLowerCase().endsWith('.m4a') ||
-      file.name.toLowerCase().endsWith('.ogg') ||
-      file.name.toLowerCase().endsWith('.flac')
+    const audioFile = files.find(
+      (file) =>
+        file.type.startsWith('audio/') ||
+        file.name.toLowerCase().endsWith('.wav') ||
+        file.name.toLowerCase().endsWith('.aif') ||
+        file.name.toLowerCase().endsWith('.aiff') ||
+        file.name.toLowerCase().endsWith('.mp3') ||
+        file.name.toLowerCase().endsWith('.m4a') ||
+        file.name.toLowerCase().endsWith('.ogg') ||
+        file.name.toLowerCase().endsWith('.flac'),
     );
-    
+
     if (audioFile) {
-      handleFileInputChange(index, { target: { files: [audioFile] } } as any);
+      onFileUpload(index, audioFile);
     }
   };
 
@@ -471,7 +375,13 @@ export function MultisampleSampleTable({
     setZoomModalOpen(false);
   };
 
-  const handleZoomSave = (inPoint: number, outPoint: number, loopStart?: number, loopEnd?: number) => {
+  const handleZoomSave = (
+    inPoint: number,
+    outPoint: number,
+    loopStart?: number,
+    loopEnd?: number,
+    loopCrossfade?: MultisampleFile['loopCrossfade'],
+  ) => {
     dispatch({
       type: 'UPDATE_MULTISAMPLE_FILE',
       payload: {
@@ -479,10 +389,11 @@ export function MultisampleSampleTable({
         updates: {
           inPoint,
           outPoint,
-          loopStart: loopStart || 0,
-          loopEnd: loopEnd || (state.multisampleFiles[zoomSampleIndex]?.audioBuffer ? state.multisampleFiles[zoomSampleIndex].audioBuffer!.duration : 0)
-        }
-      }
+          loopStart: loopStart ?? 0,
+          loopEnd: loopEnd ?? state.multisampleFiles[zoomSampleIndex]?.audioBuffer?.duration ?? 0,
+          loopCrossfade,
+        },
+      },
     });
   };
 
@@ -491,315 +402,421 @@ export function MultisampleSampleTable({
       type: 'UPDATE_ALL_MULTI_SAMPLES',
       payload,
     });
-  }
+  };
 
   if (isMobile) {
     // Mobile Card Layout - similar to drum tool
     return (
-      <div style={{
-        fontFamily: '"Montserrat", "Arial", sans-serif'
-      }}>
+      <div
+        style={{
+          fontFamily: '"Montserrat", "Arial", sans-serif',
+        }}
+      >
         <input
           ref={browseFileInputRef}
           type="file"
-          accept="audio/*,.wav"
+          aria-label="choose multisample audio files"
+          accept={AUDIO_FILE_ACCEPT}
           multiple
           onChange={handleBrowseFileChange}
           style={{ display: 'none' }}
         />
 
         {state.multisampleFiles.length === 0 ? (
-          <div 
+          <div
             style={{
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'center',
               padding: '4rem 2rem',
-              color: '#9ca3af',
+              color: c.textSecondary,
               textAlign: 'center',
               minHeight: '200px',
               cursor: 'pointer',
               transition: 'all 0.2s ease',
               border: `2px dashed ${c.borderMed}`,
               borderRadius: '6px',
-              backgroundColor: c.bg
+              backgroundColor: c.bg,
             }}
             onClick={handleEmptyAreaClick}
+            data-audio-import="multisample"
             onDragOver={handleTableDragOver}
             onDragLeave={handleTableDragLeave}
             onDrop={handleTableDrop}
           >
-            <i className="fas fa-music" style={{ fontSize: '3rem', marginBottom: '1rem', opacity: 0.5 }}></i>
+            <i className="fas fa-music" style={{ fontSize: '3rem', marginBottom: '1rem' }}></i>
             <p style={{ margin: '0 0 0.5rem 0', fontSize: '1.1rem', fontWeight: '500' }}>
-              no samples loaded
+              No recordings added yet
             </p>
-                          <p style={{ margin: '0', fontSize: '0.9rem' }}>
-                drag and drop audio files or folders here, or click to browse
-              </p>
+            <p style={{ margin: '0', fontSize: '0.9rem' }}>
+              Drop audio files or folders here, or click to browse
+            </p>
           </div>
         ) : (
-          <div style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '0.75rem'
-          }}>
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.75rem',
+            }}
+          >
             {[...state.multisampleFiles].reverse().map((sample, reversedIndex) => {
               // Convert reversed index back to original index
               const index = state.multisampleFiles.length - 1 - reversedIndex;
-              
+
               return (
-              <div key={index}>
-                <input
-                  type="file"
-                  accept="audio/*,.wav"
-                  style={{ display: 'none' }}
-                  ref={(el) => { fileInputRefs.current[index] = el; }}
-                  onChange={(e) => handleFileInputChange(index, e)}
-                />
-                
-                <div
-                                     style={{
-                     background: c.bg,
-                     border: `1px solid ${c.border}`,
-                     borderRadius: '3px',
-                     padding: '1rem',
-                     transition: 'background 0.2s ease'
-                   }}
-                  onDragOver={handleRowDragOver}
-                  onDrop={(e) => handleRowDrop(e, index)}
-                >
-                  <div style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    marginBottom: '0.75rem'
-                  }}>
-                    {sample?.isLoaded ? (
-                      <div style={{ textAlign: 'left' }}>
-                        <input
-                          type="text"
-                          value={editingNotes[index] ?? midiNoteToString(sample.rootNote || 60, state.midiNoteMapping)}
-                          onChange={(e) => handleNoteChange(index, e.target.value)}
-                          onBlur={() => handleNoteBlur(index)}
-                          onKeyDown={(e) => handleNoteKeyDown(index, e)}
-                          onFocus={(e) => (e.target as HTMLInputElement).select()}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            (e.target as HTMLInputElement).select();
-                          }}
-                          onMouseDown={(e) => e.stopPropagation()}
-                          placeholder="C4 or 60"
-                          style={{
-                            width: '80px',
-                            padding: '0.25rem 0.375rem',
-                            border: `1px solid ${c.border}`,
-                            borderRadius: '3px',
-                            fontSize: '0.875rem',
-                            fontFamily: 'monospace',
-                            textAlign: 'center',
-                            marginBottom: '0.125rem',
-                            fontWeight: '600'
-                          }}
-                        />
-                        <div style={{ 
-                          fontSize: '0.7rem', 
-                          color: c.textSecondary,
-                          textAlign: 'center'
-                        }}>
-                          midi {sample.rootNote || 60}
-                        </div>
-                      </div>
-                    ) : (
-                      <div style={{
-                        fontSize: '0.9rem',
-                        fontWeight: '600',
-                        color: c.textSecondary
-                      }}>
-                        empty slot
-                      </div>
-                    )}
-                    
-                    <div style={{
-                      display: 'flex',
-                      gap: '0.25rem'
-                    }}>
-                      {sample?.isLoaded ? (
-                        <>
-                          <button
-                            onMouseDown={() => playSample(index).catch(error => {
-                              console.error('Error playing sample:', error);
-                            })}
-                            onMouseUp={stopPlayback}
-                            onMouseLeave={stopPlayback}
-                            onTouchStart={() => playSample(index).catch(error => {
-                              console.error('Error playing sample:', error);
-                            })}
-                            onTouchEnd={stopPlayback}
-                            style={actionButtonStyle}
-                            title="play"
-                          >
-                            <i className="fas fa-play" style={{ fontSize: '18px' }}></i>
-                          </button>
-                          <button
-                            onClick={() => onClearSample(index)}
-                            style={actionButtonStyle}
-                            title="clear"
-                          >
-                            <i className="fas fa-times" style={{ fontSize: '18px' }}></i>
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <button
-                            onClick={() => openFileDialog(index)}
-                            style={actionButtonStyle}
-                            title="browse"
-                          >
-                            <i className="fas fa-upload" style={{ fontSize: '18px' }}></i>
-                          </button>
-                          <button
-                            onClick={() => onRecordSample(index)}
-                            style={actionButtonStyle}
-                            title="record"
-                          >
-                            <i className="fas fa-microphone" style={{ fontSize: '18px' }}></i>
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
+                <div key={index}>
+                  <input
+                    type="file"
+                    accept={AUDIO_FILE_ACCEPT}
+                    style={{ display: 'none' }}
+                    ref={(el) => {
+                      fileInputRefs.current[index] = el;
+                    }}
+                    onChange={(e) => handleFileInputChange(index, e)}
+                  />
 
-                  {sample?.isLoaded ? (
-                    <>
-                      <div style={{ 
-                        fontWeight: '500', 
-                        color: c.text, 
-                        marginBottom: '0.1rem',
-                        fontSize: '0.8rem',
-                        wordBreak: 'break-word'
-                      }}>
-                        {sample.name}
-                      </div>
-                      
-                      <div style={{ marginBottom: '0.1rem' }}>
-                        <FileDetailsBadges
-                          duration={sample.duration}
-                          fileSize={sample.fileSize}
-                          channels={sample.originalChannels}
-                          bitDepth={sample.originalBitDepth}
-                          sampleRate={sample.originalSampleRate}
-                          isFloat={sample.isFloat}
-                        />
-                      </div>
-
-                      <div style={{
-                        height: '44px',
-                        marginBottom: '0.1rem'
-                      }}>
-                        {sample.audioBuffer ? (
-                          <SmallWaveform
-                            audioBuffer={sample.audioBuffer}
-                            height={44}
-                            inPoint={Math.floor((sample.inPoint || 0) * sample.audioBuffer.sampleRate)}
-                            outPoint={Math.floor((sample.outPoint || sample.audioBuffer.duration) * sample.audioBuffer.sampleRate)}
-                            loopStart={Math.floor((sample.loopStart || 0) * sample.audioBuffer.sampleRate)}
-                            loopEnd={Math.floor((sample.loopEnd || sample.audioBuffer.duration) * sample.audioBuffer.sampleRate)}
-                            onMarkersChange={(markers: { inPoint: number; outPoint: number; loopStart?: number; loopEnd?: number }) => {
-                              const audioBuffer = sample.audioBuffer;
-                              if (!audioBuffer) return;
-                              const toSeconds = (frame: number) => frame / audioBuffer.sampleRate;
-                              dispatch({
-                                type: 'UPDATE_MULTISAMPLE_FILE',
-                                payload: {
-                                  index,
-                                  updates: {
-                                    inPoint: toSeconds(markers.inPoint),
-                                    outPoint: toSeconds(markers.outPoint),
-                                    loopStart: toSeconds(markers.loopStart || 0),
-                                    loopEnd: toSeconds(markers.loopEnd || audioBuffer.duration),
-                                  },
-                                },
-                              });
-                            }}
-                            onZoomEdit={() => openZoomModal(index)}
-                          />
-                        ) : (
-                          <div style={{
-                            width: '100%',
-                            height: '44px',
-                            background: c.borderSubtle,
-                            borderRadius: '3px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            color: c.textSecondary,
-                            fontSize: '0.7rem'
-                          }}>
-                            no sample
-                          </div>
-                        )}
-                      </div>
-                    </>
-                  ) : (
-                    <button
-                      onClick={() => openFileDialog(index)}
+                  <div
+                    data-audio-import="multisample"
+                    data-multisample-root={sample?.rootNote}
+                    style={{
+                      background: c.bg,
+                      border: `1px solid ${c.border}`,
+                      borderRadius: '3px',
+                      padding: '1rem',
+                      transition: 'background 0.2s ease',
+                    }}
+                    onDragOver={handleRowDragOver}
+                    onDrop={(e) => handleRowDrop(e, index)}
+                  >
+                    <div
                       style={{
-                        width: '100%',
-                        background: c.bg,
-                        border: `2px dashed ${c.borderMed}`,
-                        borderRadius: '3px',
-                        padding: '1.5rem 1rem',
-                        color: c.textSecondary,
-                        fontSize: '0.9rem',
-                        cursor: 'pointer',
-                        transition: 'all 0.2s ease',
-                        textAlign: 'center'
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        marginBottom: '0.75rem',
                       }}
                     >
-                      tap to browse for audio file
-                    </button>
-                  )}
+                      {sample?.isLoaded ? (
+                        <div style={{ textAlign: 'left' }}>
+                          <input
+                            type="text"
+                            value={
+                              editingNotes[index] ??
+                              midiNoteToString(sample.rootNote ?? 60, state.midiNoteMapping)
+                            }
+                            onChange={(e) => handleNoteChange(index, e.target.value)}
+                            onBlur={() => handleNoteBlur(index)}
+                            onKeyDown={(e) => handleNoteKeyDown(index, e)}
+                            onFocus={(e) => (e.target as HTMLInputElement).select()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              (e.target as HTMLInputElement).select();
+                            }}
+                            onMouseDown={(e) => e.stopPropagation()}
+                            placeholder="C4 or 60"
+                            style={{
+                              width: '80px',
+                              padding: '0.25rem 0.375rem',
+                              border: `1px solid ${c.border}`,
+                              borderRadius: '3px',
+                              fontSize: '0.875rem',
+                              fontFamily: 'monospace',
+                              textAlign: 'center',
+                              marginBottom: '0.125rem',
+                              fontWeight: '600',
+                            }}
+                          />
+                          <div
+                            style={{
+                              fontSize: '0.7rem',
+                              color: c.textSecondary,
+                              textAlign: 'center',
+                            }}
+                          >
+                            midi {sample.rootNote ?? 60}
+                            {Boolean(conflictLabel(index)) && (
+                              <span
+                                role="img"
+                                aria-label={`${conflictLabel(index)} for ${sample.name}`}
+                              >
+                                {' '}
+                                · ⚠ {conflictLabel(index)}
+                              </span>
+                            )}
+                            {sample.included === false && (
+                              <span> · Excluded from device export</span>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <div
+                          style={{
+                            fontSize: '0.9rem',
+                            fontWeight: '600',
+                            color: c.textSecondary,
+                          }}
+                        >
+                          empty slot
+                        </div>
+                      )}
+
+                      <div
+                        style={{
+                          display: 'flex',
+                          gap: '0.25rem',
+                        }}
+                      >
+                        {sample?.isLoaded ? (
+                          <>
+                            <button
+                              onMouseDown={() =>
+                                playSample(index).catch((error) => {
+                                  console.error('Error playing sample:', error);
+                                })
+                              }
+                              onKeyDown={(event) => {
+                                if (event.key === 'Enter' || event.key === ' ') {
+                                  event.preventDefault();
+                                  if (!event.repeat) void playSample(index);
+                                }
+                              }}
+                              onKeyUp={(event) => {
+                                if (event.key === 'Enter' || event.key === ' ') {
+                                  event.preventDefault();
+                                  stopPlayback();
+                                }
+                              }}
+                              onBlur={stopPlayback}
+                              onMouseUp={stopPlayback}
+                              onMouseLeave={stopPlayback}
+                              onTouchStart={() =>
+                                playSample(index).catch((error) => {
+                                  console.error('Error playing sample:', error);
+                                })
+                              }
+                              onTouchEnd={stopPlayback}
+                              style={actionButtonStyle}
+                              title="play"
+                            >
+                              <i className="fas fa-play" style={{ fontSize: '18px' }}></i>
+                            </button>
+                            <button
+                              onClick={() => onClearSample(index)}
+                              style={actionButtonStyle}
+                              title="clear"
+                            >
+                              <i className="fas fa-times" style={{ fontSize: '18px' }}></i>
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              onClick={() => openFileDialog(index)}
+                              style={actionButtonStyle}
+                              title="browse"
+                            >
+                              <i className="fas fa-upload" style={{ fontSize: '18px' }}></i>
+                            </button>
+                            <button
+                              onClick={() => onRecordSample(index)}
+                              style={actionButtonStyle}
+                              title="record"
+                            >
+                              <i className="fas fa-microphone" style={{ fontSize: '18px' }}></i>
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {sample?.isLoaded ? (
+                      <>
+                        <div
+                          style={{
+                            fontWeight: '500',
+                            color: c.text,
+                            marginBottom: '0.1rem',
+                            fontSize: '0.8rem',
+                            wordBreak: 'break-word',
+                          }}
+                        >
+                          {sample.name}
+                        </div>
+
+                        <div style={{ marginBottom: '0.1rem' }}>
+                          <FileDetailsBadges
+                            rateSource={sample}
+                            duration={sample.duration}
+                            fileSize={sample.fileSize}
+                            channels={sample.originalChannels}
+                            bitDepth={sample.originalBitDepth}
+                            sampleRate={sample.originalSampleRate}
+                            isFloat={sample.isFloat}
+                          />
+                        </div>
+
+                        <div
+                          style={{
+                            height: '44px',
+                            marginBottom: '0.1rem',
+                          }}
+                        >
+                          {sample.audioBuffer ? (
+                            <SmallWaveform
+                              audioBuffer={sample.audioBuffer}
+                              height={44}
+                              inPoint={Math.round(
+                                (sample.inPoint ?? 0) * sample.audioBuffer.sampleRate,
+                              )}
+                              outPoint={Math.round(
+                                (sample.outPoint ?? sample.audioBuffer.duration) *
+                                  sample.audioBuffer.sampleRate,
+                              )}
+                              loopStart={Math.round(
+                                (sample.loopStart ?? 0) * sample.audioBuffer.sampleRate,
+                              )}
+                              loopEnd={Math.round(
+                                (sample.loopEnd ?? sample.audioBuffer.duration) *
+                                  sample.audioBuffer.sampleRate,
+                              )}
+                              onMarkersChange={(markers: {
+                                inPoint: number;
+                                outPoint: number;
+                                loopStart?: number;
+                                loopEnd?: number;
+                              }) => {
+                                const audioBuffer = sample.audioBuffer;
+                                if (!audioBuffer) return;
+                                const toSeconds = (frame: number) => frame / audioBuffer.sampleRate;
+                                dispatch({
+                                  type: 'UPDATE_MULTISAMPLE_FILE',
+                                  payload: {
+                                    index,
+                                    updates: {
+                                      inPoint: toSeconds(markers.inPoint),
+                                      outPoint: toSeconds(markers.outPoint),
+                                      loopStart: toSeconds(markers.loopStart ?? 0),
+                                      loopEnd: toSeconds(markers.loopEnd ?? audioBuffer.length),
+                                    },
+                                  },
+                                });
+                              }}
+                              onZoomEdit={() => openZoomModal(index)}
+                            />
+                          ) : (
+                            <div
+                              style={{
+                                width: '100%',
+                                height: '44px',
+                                background: c.borderSubtle,
+                                borderRadius: '3px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                color: c.textSecondary,
+                                fontSize: '0.7rem',
+                              }}
+                            >
+                              no sample
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      <button
+                        onClick={() => openFileDialog(index)}
+                        style={{
+                          width: '100%',
+                          background: c.bg,
+                          border: `2px dashed ${c.borderMed}`,
+                          borderRadius: '3px',
+                          padding: '1.5rem 1rem',
+                          color: c.textSecondary,
+                          fontSize: '0.9rem',
+                          cursor: 'pointer',
+                          transition: 'all 0.2s ease',
+                          textAlign: 'center',
+                        }}
+                      >
+                        tap to browse for audio file
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
               );
             })}
           </div>
         )}
+        <WaveformZoomModal
+          isOpen={zoomModalOpen}
+          onClose={closeZoomModal}
+          audioBuffer={state.multisampleFiles[zoomSampleIndex]?.audioBuffer ?? null}
+          initialInPoint={state.multisampleFiles[zoomSampleIndex]?.inPoint ?? 0}
+          initialOutPoint={
+            state.multisampleFiles[zoomSampleIndex]?.outPoint ??
+            state.multisampleFiles[zoomSampleIndex]?.audioBuffer?.duration ??
+            0
+          }
+          initialLoopStart={state.multisampleFiles[zoomSampleIndex]?.loopStart ?? 0}
+          initialLoopEnd={
+            state.multisampleFiles[zoomSampleIndex]?.loopEnd ??
+            state.multisampleFiles[zoomSampleIndex]?.audioBuffer?.duration ??
+            0
+          }
+          initialCrossfade={state.multisampleFiles[zoomSampleIndex]?.loopCrossfade}
+          crossfadeNotice={importedCrossfadeNotice(
+            state.multisampleFiles,
+            state.importedMultisamplePreset,
+          )}
+          onSave={handleZoomSave}
+          loopEnabled={state.multisampleSettings.loopEnabled}
+          loopOnRelease={state.multisampleSettings.loopOnRelease}
+          ampEnvelope={state.multisampleSettings.ampEnvelope}
+          playbackRate={2 ** (state.multisampleSettings.transpose / 12)}
+          gain={state.multisampleSettings.gain}
+          onSaveForAll={handleSaveForAll}
+        />
       </div>
     );
   }
 
   // Desktop Layout
   return (
-    <div style={{
-      fontFamily: '"Montserrat", "Arial", sans-serif',
-      // Remove or reduce padding/margin so table stretches to section edges
-      padding: 0,
-      margin: 0
-    }}>
+    <div
+      style={{
+        fontFamily: '"Montserrat", "Arial", sans-serif',
+        // Remove or reduce padding/margin so table stretches to section edges
+        padding: 0,
+        margin: 0,
+      }}
+    >
       <input
         ref={browseFileInputRef}
         type="file"
-        accept="audio/*,.wav"
+        aria-label="choose multisample audio files"
+        accept={AUDIO_FILE_ACCEPT}
         multiple
         onChange={handleBrowseFileChange}
         style={{ display: 'none' }}
       />
 
       {/* Header */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: '100px minmax(200px, 1fr) minmax(200px, 1fr) 120px',
-        gap: '0.5rem',
-        padding: '0.75rem',
-        background: c.bgAlt,
-        borderBottom: 'none',
-        fontSize: '0.8rem',
-        fontWeight: 'bold',
-        color: c.textSecondary,
-        position: 'relative'
-      }}>
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: '100px minmax(200px, 1fr) minmax(200px, 1fr) 120px',
+          gap: '0.5rem',
+          padding: '0.75rem',
+          background: c.bgAlt,
+          borderBottom: 'none',
+          fontSize: '0.8rem',
+          fontWeight: 'bold',
+          color: c.textSecondary,
+          position: 'relative',
+        }}
+      >
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           key
           <EnhancedTooltip
@@ -810,10 +827,18 @@ export function MultisampleSampleTable({
                   <i className="fas fa-music" style={{ marginRight: '0.5rem' }}></i>
                   note editing
                 </h3>
-                <p><strong>click to edit note:</strong></p>
-                <p>• musical notes: <strong>C5</strong>, <strong>A#2</strong>, <strong>Bb3</strong></p>
-                <p>• midi numbers: <strong>60</strong>, <strong>72</strong>, <strong>48</strong></p>
-                <p>• press <strong>enter</strong> or click away to save</p>
+                <p>
+                  <strong>click to edit note:</strong>
+                </p>
+                <p>
+                  • musical notes: <strong>C5</strong>, <strong>A#2</strong>, <strong>Bb3</strong>
+                </p>
+                <p>
+                  • midi numbers: <strong>60</strong>, <strong>72</strong>, <strong>48</strong>
+                </p>
+                <p>
+                  • press <strong>enter</strong> or click away to save
+                </p>
               </>
             }
           >
@@ -826,12 +851,12 @@ export function MultisampleSampleTable({
               onMouseEnter={() => setIsKeyHelpTooltipVisible(true)}
               onMouseLeave={() => setIsKeyHelpTooltipVisible(false)}
             >
-              <i 
-                className="fas fa-question-circle" 
-                style={{ 
-                  fontSize: '14px', 
+              <i
+                className="fas fa-question-circle"
+                style={{
+                  fontSize: '14px',
                   color: c.textSecondary,
-                  cursor: 'help'
+                  cursor: 'help',
                 }}
               />
             </span>
@@ -843,14 +868,16 @@ export function MultisampleSampleTable({
       </div>
 
       {/* Sample Rows */}
-      <div style={{
-        borderTop: `1px solid ${c.border}`,
-        borderBottom: `1px solid ${c.border}`,
-        overflow: 'hidden',
-        padding: 0,
-        margin: 0
-        // borderRadius removed to keep table bottom square
-      }}>
+      <div
+        style={{
+          borderTop: `1px solid ${c.border}`,
+          borderBottom: `1px solid ${c.border}`,
+          overflow: 'hidden',
+          padding: 0,
+          margin: 0,
+          // borderRadius removed to keep table bottom square
+        }}
+      >
         {state.multisampleFiles.length === 0 ? (
           // Empty state with large drop area
           <div
@@ -863,30 +890,33 @@ export function MultisampleSampleTable({
               justifyContent: 'center',
               background: isDragOver ? c.bgAlt : c.bg,
               transition: 'background 0.2s ease',
-              position: 'relative'
+              position: 'relative',
             }}
             onDragOver={handleTableDragOver}
+            data-audio-import="multisample"
             onDragLeave={handleTableDragLeave}
             onDrop={handleTableDrop}
             onClick={handleEmptyAreaClick}
           >
-            <div style={{
-              border: `3px dashed ${isDragOver ? c.textSecondary : c.borderMed}`,
-              borderRadius: '15px',
-              padding: '3rem',
-              width: '100%',
-              maxWidth: '500px',
-              textAlign: 'center',
-              cursor: 'pointer',
-              transition: 'all 0.2s ease',
-              color: isDragOver ? c.action : c.textSecondary
-            }}>
-              <i className="fas fa-music" style={{ fontSize: '3rem', marginBottom: '1rem', opacity: 0.5 }}></i>
+            <div
+              style={{
+                border: `3px dashed ${isDragOver ? c.textSecondary : c.borderMed}`,
+                borderRadius: '15px',
+                padding: '3rem',
+                width: '100%',
+                maxWidth: '500px',
+                textAlign: 'center',
+                cursor: 'pointer',
+                transition: 'all 0.2s ease',
+                color: isDragOver ? c.action : c.textSecondary,
+              }}
+            >
+              <i className="fas fa-music" style={{ fontSize: '3rem', marginBottom: '1rem' }}></i>
               <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '1.25rem', fontWeight: '300' }}>
-                {isDragOver ? 'drop files here' : 'no samples loaded'}
+                {isDragOver ? 'drop files here' : 'No recordings added yet'}
               </h3>
               <p style={{ margin: 0, fontSize: '0.9rem' }}>
-                drag and drop wav files here or click to browse
+                Drop audio files here or choose files to add
               </p>
             </div>
           </div>
@@ -894,22 +924,27 @@ export function MultisampleSampleTable({
           [...state.multisampleFiles].reverse().map((sample, reversedIndex) => {
             // Convert reversed index back to original index
             const index = state.multisampleFiles.length - 1 - reversedIndex;
-            
+
             const isDragging = draggedItem === index;
-            const isDraggedOver = hoveredIndex === index && draggedItem !== null && draggedItem !== index;
+            const isDraggedOver =
+              hoveredIndex === index && draggedItem !== null && draggedItem !== index;
 
             return (
               <div key={index}>
                 <input
                   type="file"
-                  accept="audio/*,.wav"
+                  accept={AUDIO_FILE_ACCEPT}
                   style={{ display: 'none' }}
-                  ref={(el) => { fileInputRefs.current[index] = el; }}
+                  ref={(el) => {
+                    fileInputRefs.current[index] = el;
+                  }}
                   onChange={(e) => handleFileInputChange(index, e)}
                 />
-                
+
                 <div
                   draggable={sample?.isLoaded}
+                  data-audio-import="multisample"
+                  data-multisample-root={sample?.rootNote}
                   onDragStart={(e) => handleDragStart(e, index)}
                   onDragOver={(e) => handleDragOver(e, index)}
                   onDragLeave={handleDragLeave}
@@ -921,12 +956,15 @@ export function MultisampleSampleTable({
                     gap: '0.5rem',
                     padding: 0, // Remove row padding
                     background: isDraggedOver ? c.bgAlt : c.bg,
-                    borderBottom: reversedIndex < state.multisampleFiles.length - 1 ? `1px solid ${c.border}` : 'none',
+                    borderBottom:
+                      reversedIndex < state.multisampleFiles.length - 1
+                        ? `1px solid ${c.border}`
+                        : 'none',
                     transition: 'background 0.2s ease',
                     alignItems: 'center',
                     minHeight: '54px',
                     opacity: isDragging ? 0.5 : 1,
-                    cursor: sample?.isLoaded ? 'move' : 'default'
+                    cursor: sample?.isLoaded ? 'move' : 'default',
                   }}
                   onMouseEnter={(e) => {
                     if (!isDragging) {
@@ -940,17 +978,22 @@ export function MultisampleSampleTable({
                   }}
                 >
                   {/* Key Column */}
-                  <div style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    paddingLeft: '16px'
-                  }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      paddingLeft: '16px',
+                    }}
+                  >
                     {sample?.isLoaded ? (
                       <div style={{ textAlign: 'center' }}>
                         <input
                           type="text"
-                          value={editingNotes[index] ?? midiNoteToString(sample.rootNote || 60, state.midiNoteMapping)}
+                          value={
+                            editingNotes[index] ??
+                            midiNoteToString(sample.rootNote ?? 60, state.midiNoteMapping)
+                          }
                           onChange={(e) => handleNoteChange(index, e.target.value)}
                           onBlur={() => handleNoteBlur(index)}
                           onKeyDown={(e) => handleNoteKeyDown(index, e)}
@@ -970,11 +1013,21 @@ export function MultisampleSampleTable({
                             fontFamily: 'monospace',
                             textAlign: 'center',
                             marginBottom: '0.125rem',
-                            fontWeight: '600'
+                            fontWeight: '600',
                           }}
                         />
                         <div style={{ fontSize: '0.7rem', color: c.textSecondary }}>
-                          midi {sample.rootNote || 60}
+                          midi {sample.rootNote ?? 60}
+                          {Boolean(conflictLabel(index)) && (
+                            <span
+                              role="img"
+                              aria-label={`${conflictLabel(index)} for ${sample.name}`}
+                            >
+                              {' '}
+                              · ⚠ {conflictLabel(index)}
+                            </span>
+                          )}
+                          {sample.included === false && <span> · Excluded from device export</span>}
                         </div>
                       </div>
                     ) : (
@@ -986,21 +1039,26 @@ export function MultisampleSampleTable({
                   {sample?.isLoaded ? (
                     <>
                       {/* File Details Column */}
-                      <div style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '0.15rem'
-                      }}>
-                        <div style={{
-                          fontSize: '0.8rem',
-                          fontWeight: '500',
-                          color: c.text,
-                          wordBreak: 'break-word',
-                          marginBottom: '0.1rem'
-                        }}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '0.15rem',
+                        }}
+                      >
+                        <div
+                          style={{
+                            fontSize: '0.8rem',
+                            fontWeight: '500',
+                            color: c.text,
+                            wordBreak: 'break-word',
+                            marginBottom: '0.1rem',
+                          }}
+                        >
                           {sample.name}
                         </div>
                         <FileDetailsBadges
+                          rateSource={sample}
                           duration={sample.duration}
                           fileSize={sample.fileSize}
                           channels={sample.originalChannels}
@@ -1011,21 +1069,38 @@ export function MultisampleSampleTable({
                       </div>
 
                       {/* Waveform Column */}
-                      <div style={{
-                        height: '44px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        paddingRight: '8px'
-                      }}>
+                      <div
+                        style={{
+                          height: '44px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          paddingRight: '8px',
+                        }}
+                      >
                         {sample.audioBuffer ? (
                           <SmallWaveform
                             audioBuffer={sample.audioBuffer}
                             height={44}
-                            inPoint={Math.floor((sample.inPoint || 0) * sample.audioBuffer.sampleRate)}
-                            outPoint={Math.floor((sample.outPoint || sample.audioBuffer.duration) * sample.audioBuffer.sampleRate)}
-                            loopStart={Math.floor((sample.loopStart || 0) * sample.audioBuffer.sampleRate)}
-                            loopEnd={Math.floor((sample.loopEnd || sample.audioBuffer.duration) * sample.audioBuffer.sampleRate)}
-                            onMarkersChange={(markers: { inPoint: number; outPoint: number; loopStart?: number; loopEnd?: number }) => {
+                            inPoint={Math.round(
+                              (sample.inPoint ?? 0) * sample.audioBuffer.sampleRate,
+                            )}
+                            outPoint={Math.round(
+                              (sample.outPoint ?? sample.audioBuffer.duration) *
+                                sample.audioBuffer.sampleRate,
+                            )}
+                            loopStart={Math.round(
+                              (sample.loopStart ?? 0) * sample.audioBuffer.sampleRate,
+                            )}
+                            loopEnd={Math.round(
+                              (sample.loopEnd ?? sample.audioBuffer.duration) *
+                                sample.audioBuffer.sampleRate,
+                            )}
+                            onMarkersChange={(markers: {
+                              inPoint: number;
+                              outPoint: number;
+                              loopStart?: number;
+                              loopEnd?: number;
+                            }) => {
                               const audioBuffer = sample.audioBuffer;
                               if (!audioBuffer) return;
                               const toSeconds = (frame: number) => frame / audioBuffer.sampleRate;
@@ -1036,8 +1111,8 @@ export function MultisampleSampleTable({
                                   updates: {
                                     inPoint: toSeconds(markers.inPoint),
                                     outPoint: toSeconds(markers.outPoint),
-                                    loopStart: toSeconds(markers.loopStart || 0),
-                                    loopEnd: toSeconds(markers.loopEnd || audioBuffer.duration),
+                                    loopStart: toSeconds(markers.loopStart ?? 0),
+                                    loopEnd: toSeconds(markers.loopEnd ?? audioBuffer.length),
                                   },
                                 },
                               });
@@ -1045,17 +1120,19 @@ export function MultisampleSampleTable({
                             onZoomEdit={() => openZoomModal(index)}
                           />
                         ) : (
-                          <div style={{
-                            width: '100%',
-                            height: '44px',
-                            background: c.borderSubtle,
-                            borderRadius: '3px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            color: c.textSecondary,
-                            fontSize: '0.7rem'
-                          }}>
+                          <div
+                            style={{
+                              width: '100%',
+                              height: '44px',
+                              background: c.borderSubtle,
+                              borderRadius: '3px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              color: c.textSecondary,
+                              fontSize: '0.7rem',
+                            }}
+                          >
                             no sample
                           </div>
                         )}
@@ -1079,7 +1156,7 @@ export function MultisampleSampleTable({
                           transition: 'all 0.2s ease',
                           display: 'flex',
                           alignItems: 'center',
-                          justifyContent: 'center'
+                          justifyContent: 'center',
                         }}
                         onMouseEnter={(e) => {
                           e.currentTarget.style.borderColor = c.textSecondary;
@@ -1096,24 +1173,43 @@ export function MultisampleSampleTable({
                   )}
 
                   {/* Actions Column */}
-                  <div style={{ 
-                    display: 'flex', 
-                    gap: '0.25rem', 
-                    justifyContent: 'center', 
-                    alignItems: 'center',
-                    paddingRight: '16px'
-                  }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      gap: '0.25rem',
+                      justifyContent: 'center',
+                      alignItems: 'center',
+                      paddingRight: '16px',
+                    }}
+                  >
                     {sample?.isLoaded ? (
                       <>
                         <button
-                          onMouseDown={() => playSample(index).catch(error => {
-                            console.error('Error playing sample:', error);
-                          })}
+                          onMouseDown={() =>
+                            playSample(index).catch((error) => {
+                              console.error('Error playing sample:', error);
+                            })
+                          }
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault();
+                              if (!event.repeat) void playSample(index);
+                            }
+                          }}
+                          onKeyUp={(event) => {
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault();
+                              stopPlayback();
+                            }
+                          }}
+                          onBlur={stopPlayback}
                           onMouseUp={stopPlayback}
                           onMouseLeave={stopPlayback}
-                          onTouchStart={() => playSample(index).catch(error => {
-                            console.error('Error playing sample:', error);
-                          })}
+                          onTouchStart={() =>
+                            playSample(index).catch((error) => {
+                              console.error('Error playing sample:', error);
+                            })
+                          }
                           onTouchEnd={stopPlayback}
                           style={actionButtonStyle}
                           title="play"
@@ -1150,18 +1246,23 @@ export function MultisampleSampleTable({
                             ...actionButtonStyle,
                             backgroundColor: 'var(--color-surface-primary)',
                             border: '1px solid var(--color-interactive-primary)',
-                            outline: 'none'
+                            outline: 'none',
                           }}
                           title="record"
                           onFocus={(e) => {
-                            e.currentTarget.style.outline = '2px solid var(--color-interactive-focus)';
+                            e.currentTarget.style.outline =
+                              '2px solid var(--color-interactive-focus)';
                             e.currentTarget.style.outlineOffset = '2px';
                           }}
                           onBlur={(e) => {
                             e.currentTarget.style.outline = 'none';
                           }}
                         >
-                          <i className="fas fa-microphone" style={{ fontSize: '18px', color: 'var(--color-accent-primary)' }} aria-hidden="true"></i>
+                          <i
+                            className="fas fa-microphone"
+                            style={{ fontSize: '18px', color: 'var(--color-accent-primary)' }}
+                            aria-hidden="true"
+                          ></i>
                         </button>
                       </>
                     )}
@@ -1177,16 +1278,31 @@ export function MultisampleSampleTable({
       <WaveformZoomModal
         isOpen={zoomModalOpen}
         onClose={closeZoomModal}
-        audioBuffer={state.multisampleFiles[zoomSampleIndex]?.audioBuffer || null}
-        initialInPoint={state.multisampleFiles[zoomSampleIndex]?.inPoint || 0}
-        initialOutPoint={state.multisampleFiles[zoomSampleIndex]?.outPoint || (state.multisampleFiles[zoomSampleIndex]?.audioBuffer ? state.multisampleFiles[zoomSampleIndex].audioBuffer!.length / state.multisampleFiles[zoomSampleIndex].audioBuffer!.sampleRate : 0)}
-        initialLoopStart={state.multisampleFiles[zoomSampleIndex]?.loopStart || 0}
-        initialLoopEnd={state.multisampleFiles[zoomSampleIndex]?.loopEnd || (state.multisampleFiles[zoomSampleIndex]?.audioBuffer ? state.multisampleFiles[zoomSampleIndex].audioBuffer!.length / state.multisampleFiles[zoomSampleIndex].audioBuffer!.sampleRate : 0)}
+        audioBuffer={state.multisampleFiles[zoomSampleIndex]?.audioBuffer ?? null}
+        initialInPoint={state.multisampleFiles[zoomSampleIndex]?.inPoint ?? 0}
+        initialOutPoint={
+          state.multisampleFiles[zoomSampleIndex]?.outPoint ??
+          state.multisampleFiles[zoomSampleIndex]?.audioBuffer?.duration ??
+          0
+        }
+        initialLoopStart={state.multisampleFiles[zoomSampleIndex]?.loopStart ?? 0}
+        initialLoopEnd={
+          state.multisampleFiles[zoomSampleIndex]?.loopEnd ??
+          state.multisampleFiles[zoomSampleIndex]?.audioBuffer?.duration ??
+          0
+        }
+        initialCrossfade={state.multisampleFiles[zoomSampleIndex]?.loopCrossfade}
+        crossfadeNotice={importedCrossfadeNotice(
+          state.multisampleFiles,
+          state.importedMultisamplePreset,
+        )}
         onSave={handleZoomSave}
         // Pass loop settings for preview playback
         loopEnabled={state.multisampleSettings.loopEnabled}
         loopOnRelease={state.multisampleSettings.loopOnRelease}
         ampEnvelope={state.multisampleSettings.ampEnvelope}
+        playbackRate={2 ** (state.multisampleSettings.transpose / 12)}
+        gain={state.multisampleSettings.gain}
         onSaveForAll={handleSaveForAll}
       />
     </div>

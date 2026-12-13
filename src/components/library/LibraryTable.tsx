@@ -16,10 +16,10 @@ interface LibraryTableProps {
   tableContent?: React.ReactNode;
 }
 
-export function LibraryTable({ 
-  title, 
+export function LibraryTable({
+  title,
   titleTooltip,
-  headerContent, 
+  headerContent,
   footerContent,
   style,
   headerStyle,
@@ -28,7 +28,7 @@ export function LibraryTable({
   isLoading,
   loadingState,
   emptyState,
-  tableContent
+  tableContent,
 }: LibraryTableProps) {
   const [isTooltipVisible, setIsTooltipVisible] = useState(false);
   const c = {
@@ -41,46 +41,51 @@ export function LibraryTable({
   };
 
   return (
-    <div style={{
-      backgroundColor: c.bg,
-      borderRadius: '15px',
-      boxShadow: '0 4px 12px rgba(0, 0, 0, 0.1)',
-      border: `1px solid ${c.border}`,
-      overflow: 'hidden',
-      fontFamily: '"Montserrat", "Arial", sans-serif',
-      ...style
-    }}>
+    <div
+      style={{
+        backgroundColor: c.bg,
+        borderRadius: '9px',
+        boxShadow: '0 2px 10px var(--studio-shadow)',
+        border: `1px solid ${c.border}`,
+        overflow: 'hidden',
+        fontFamily: '"Montserrat", "Arial", sans-serif',
+        ...style,
+      }}
+    >
       {/* Header */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: '1fr auto',
-        gap: '1rem',
-        padding: '1rem',
-        background: c.bgAlt,
-        borderBottom: `1px solid ${c.border}`,
-        alignItems: 'center',
-        position: 'relative',
-        ...headerStyle
-      }}>
-        <div style={{
-          display: 'flex',
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: '1fr auto',
+          gap: '1rem',
+          padding: '1rem',
+          background: c.bgAlt,
+          borderBottom: `1px solid ${c.border}`,
           alignItems: 'center',
-          gap: '0.5rem'
-        }}>
-          <h2 style={{
-            margin: 0,
-            color: '#222',
-            fontSize: '1.25rem',
-            fontWeight: 300,
-          }}>
+          position: 'relative',
+          ...headerStyle,
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+          }}
+        >
+          <h2
+            style={{
+              margin: 0,
+              color: 'var(--studio-text)',
+              fontSize: '.83rem',
+              fontWeight: 700,
+            }}
+          >
             {title}
           </h2>
-          
+
           {titleTooltip && (
-            <EnhancedTooltip 
-              content={titleTooltip}
-              isVisible={isTooltipVisible}
-            >
+            <EnhancedTooltip content={titleTooltip} isVisible={isTooltipVisible}>
               <div
                 onMouseEnter={() => setIsTooltipVisible(true)}
                 onMouseLeave={() => setIsTooltipVisible(false)}
@@ -102,43 +107,76 @@ export function LibraryTable({
               >
                 <i className="fas fa-question-circle"></i>
               </div>
-                          </EnhancedTooltip>
+            </EnhancedTooltip>
           )}
         </div>
-        
+
         {headerContent && (
-          <div style={{ justifySelf: 'end' }}>
-            {headerContent}
-          </div>
+          <div style={{ justifySelf: 'stretch', minWidth: 0 }}>{headerContent}</div>
         )}
       </div>
 
       {/* Content */}
-      <div style={{
-        minHeight: '400px',
-        ...contentStyle
-      }}>
+      <div
+        style={{
+          minHeight: '400px',
+          ...contentStyle,
+        }}
+      >
         {isLoading
-          ? (loadingState || <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '200px', color: c.textSecondary }}><i className="fas fa-spinner fa-spin" style={{ marginRight: '0.5rem' }}></i>loading...</div>)
+          ? loadingState || (
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  height: '200px',
+                  color: c.textSecondary,
+                }}
+              >
+                <i className="fas fa-spinner fa-spin" style={{ marginRight: '0.5rem' }}></i>
+                loading...
+              </div>
+            )
           : tableContent && tableContent
             ? tableContent
-            : (emptyState || <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', height: '200px', color: c.textSecondary, textAlign: 'center' }}><i className="fas fa-folder-open" style={{ fontSize: '2rem', marginBottom: '1rem' }}></i><p>no data found</p></div>)}
+            : emptyState || (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    height: '200px',
+                    color: c.textSecondary,
+                    textAlign: 'center',
+                  }}
+                >
+                  <i
+                    className="fas fa-folder-open"
+                    style={{ fontSize: '2rem', marginBottom: '1rem' }}
+                  ></i>
+                  <p>no data found</p>
+                </div>
+              )}
       </div>
 
       {/* Footer - Optional */}
       {footerContent && (
-        <div style={{
-          padding: '0',
-          background: c.bgAlt,
-          display: 'flex',
-          justifyContent: 'flex-end',
-          alignItems: 'center',
-          gap: '0.75rem',
-          ...footerStyle
-        }}>
+        <div
+          style={{
+            padding: '0',
+            background: c.bgAlt,
+            display: 'flex',
+            justifyContent: 'flex-end',
+            alignItems: 'center',
+            gap: '0.75rem',
+            ...footerStyle,
+          }}
+        >
           {footerContent}
         </div>
       )}
     </div>
   );
-} 
+}

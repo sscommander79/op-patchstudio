@@ -1,25 +1,28 @@
 // Audio format utilities for handling multiple file types
-// Supports WAV, AIF, AIFF, MP3 with metadata extraction capabilities.
+// Supports signature-validated WAV, AIF/AIFF and browser-decodable compressed audio.
 //
 // Implementation based on public AIF/AIFF format documentation and general best practices.
 // No code was copied from proprietary or third-party sources.
 
+import {
+  decodeAudioAtSourceRate,
+  parseNativeAudioHeader,
+  wasResampledImport,
+} from './nativeAudioDecoder';
 import { audioContextManager } from './audioContext';
 import { readWavMetadataFromArrayBuffer } from './audio';
-import { 
-  parseCommChunk, 
-  parseMarkChunk, 
-  parseInstChunk
-} from './aifParser';
+import { parseCommChunk, parseMarkChunk, parseInstChunk } from './aifParser';
 
 // Audio format types
 export type AudioFormat = 'wav' | 'aif' | 'aiff' | 'mp3' | 'm4a' | 'ogg' | 'flac';
+export const AUDIO_FILE_ACCEPT = 'audio/*,.wav,.aif,.aiff,.mp3,.m4a,.ogg,.flac';
 
 // Metadata interface for all audio formats
 export interface AudioMetadata {
   format: AudioFormat;
+  /** Browser-decoded dimensions (decodeAudioData may resample to its context). */
   sampleRate: number;
-  bitDepth: number;
+  bitDepth?: number;
   channels: number;
   duration: number;
   audioBuffer: AudioBuffer;
@@ -31,6 +34,11 @@ export interface AudioMetadata {
   hasLoopData: boolean;
   // Format-specific metadata
   isFloat?: boolean; // Whether audio data is floating point (32-bit float, etc.)
+  /** Verified source-container dimensions, when a dedicated parser provides them. */
+  sourceSampleRate?: number;
+  decodedSampleRate?: number;
+  resampled?: boolean;
+  sourceChannels?: number;
   rootNote?: number;
   loopPoints?: {
     start: number;
@@ -45,13 +53,18 @@ export interface AudioMetadata {
 //
 // Implementation is original and based on the published AIF/AIFF file format specification.
 // No code was copied from proprietary or third-party sources.
-async function parseAifMetadata(arrayBuffer: ArrayBuffer, filename: string, mapping: 'C3' | 'C4' = 'C3'): Promise<AudioMetadata> {
+async function parseAifMetadata(
+  arrayBuffer: ArrayBuffer,
+  filename: string,
+  mapping: 'C3' | 'C4' = 'C3',
+  allowResampled = false,
+): Promise<AudioMetadata> {
   try {
     // Create a copy of the ArrayBuffer early to avoid detachment issues
     const bufferCopy = arrayBuffer.slice(0);
     const dataView = new DataView(bufferCopy);
     const textDecoder = new TextDecoder('ascii');
-    
+
     // Check FORM header (standard for AIF/AIFF files)
     const form = textDecoder.decode(new Uint8Array(bufferCopy, 0, 4));
     if (form !== 'FORM') {
@@ -61,7 +74,9 @@ async function parseAifMetadata(arrayBuffer: ArrayBuffer, filename: string, mapp
     // Check AIFF/AIFC format identifier (bytes 8-11)
     const formatId = textDecoder.decode(new Uint8Array(bufferCopy, 8, 4));
     if (formatId !== 'AIFF' && formatId !== 'AIFC') {
-      throw new Error(`Invalid AIF file: expected AIFF or AIFC format identifier, got "${formatId}"`);
+      throw new Error(
+        `Invalid AIF file: expected AIFF or AIFC format identifier, got "${formatId}"`,
+      );
     }
 
     // Parse chunks in the file to extract metadata
@@ -70,14 +85,17 @@ async function parseAifMetadata(arrayBuffer: ArrayBuffer, filename: string, mapp
     let numSampleFrames = 0;
     let bitDepth = 16;
     let sampleRate = 44100;
+    let rawSampleRate = 44100;
     let isFloat = false;
+    let compressionType: string | undefined;
+    let foundComm = false;
     let loopStart: number | undefined;
     let loopEnd: number | undefined;
     let rootNote: number | undefined;
     let ssndOffset = 0;
     let ssndSize = 0;
     let foundLoopPoints = false;
-    
+
     // Marker table for loop points
     let markersList: Array<{ id: number; position: number; name: string }> = [];
 
@@ -86,22 +104,31 @@ async function parseAifMetadata(arrayBuffer: ArrayBuffer, filename: string, mapp
       const chunkId = textDecoder.decode(new Uint8Array(bufferCopy, offset, 4));
       const chunkSize = dataView.getUint32(offset + 4, false);
       const chunkDataOffset = offset + 8;
-      
+      if (
+        (chunkId === 'COMM' || chunkId === 'SSND') &&
+        chunkDataOffset + chunkSize > bufferCopy.byteLength
+      )
+        throw new Error(`Truncated ${chunkId} chunk`);
+
       // Parse COMM chunk for core audio properties
       if (chunkId === 'COMM' && chunkSize >= 18) {
-        const commChunk = parseCommChunk(dataView, bufferCopy, chunkDataOffset, chunkSize, formatId);
+        const commChunk = parseCommChunk(
+          dataView,
+          bufferCopy,
+          chunkDataOffset,
+          chunkSize,
+          formatId,
+        );
         channels = commChunk.channels;
         numSampleFrames = commChunk.numSampleFrames;
         bitDepth = commChunk.bitDepth;
         sampleRate = commChunk.sampleRate;
+        rawSampleRate = commChunk.rawSampleRate;
         isFloat = commChunk.isFloat;
-        
-        // Log format detection for debugging
-        if (isFloat) {
-          console.log(`[AIF PARSER] Detected ${bitDepth}-bit float format`);
-        }
+        compressionType = commChunk.compressionType;
+        foundComm = true;
       }
-      
+
       // Parse MARK chunk for marker positions (used for loop points)
       if (chunkId === 'MARK') {
         markersList = parseMarkChunk(dataView, bufferCopy, chunkDataOffset);
@@ -119,7 +146,7 @@ async function parseAifMetadata(arrayBuffer: ArrayBuffer, filename: string, mapp
           }
         }
       }
-      
+
       // Parse INST chunk for root note and loop marker references
       if (chunkId === 'INST') {
         // Use the markersList from MARK chunk if available
@@ -138,7 +165,7 @@ async function parseAifMetadata(arrayBuffer: ArrayBuffer, filename: string, mapp
           rootNote = instChunk.rootNote;
         }
       }
-      
+
       // Store SSND chunk info for audio data extraction
       if (chunkId === 'SSND') {
         ssndOffset = chunkDataOffset;
@@ -146,79 +173,94 @@ async function parseAifMetadata(arrayBuffer: ArrayBuffer, filename: string, mapp
         if (!numSampleFrames) {
           const dataSize = chunkSize - 8; // Subtract offset and block size
           if (bitDepth && channels) {
-            numSampleFrames = Math.floor(dataSize / (bitDepth / 8 * channels));
+            numSampleFrames = Math.floor(dataSize / ((bitDepth / 8) * channels));
           }
         }
       }
-      
+
       // Move to next chunk (chunks are padded to even boundaries)
       offset += 8 + chunkSize + (chunkSize % 2);
     }
 
+    if (!foundComm) throw new Error('AIFF is missing a COMM chunk');
+    if (!Number.isInteger(channels) || channels < 1 || channels > 32)
+      throw new Error('AIFF channel dimensions are invalid');
+    if (!Number.isInteger(numSampleFrames) || numSampleFrames < 1)
+      throw new Error('AIFF frame dimensions are invalid');
+    if (!Number.isFinite(rawSampleRate) || rawSampleRate <= 0)
+      throw new Error('AIFF sample rate is invalid');
+    if (!Number.isInteger(bitDepth) || bitDepth < 1 || bitDepth > 64)
+      throw new Error('AIFF bit depth is invalid');
+    const decodedBytes = 24 + 4 * channels * numSampleFrames;
+    if (!Number.isSafeInteger(decodedBytes) || decodedBytes > 128 * 1024 * 1024)
+      throw new Error('AIFF decoded dimensions exceed the 128 MiB decoded-audio project limit');
+    if (ssndOffset > 0) {
+      if (ssndSize < 8) throw new Error('AIFF SSND extent is invalid');
+      const soundOffset = dataView.getUint32(ssndOffset, false);
+      if (soundOffset > ssndSize - 8) throw new Error('AIFF SSND extent is invalid');
+      const uncompressed =
+        formatId === 'AIFF' ||
+        compressionType === undefined ||
+        ['NONE', 'twos', 'sowt', 'fl32', 'fl64'].includes(compressionType);
+      if (uncompressed) {
+        const sourceBytes = Math.ceil(bitDepth / 8) * channels * numSampleFrames;
+        if (!Number.isSafeInteger(sourceBytes) || sourceBytes > ssndSize - 8 - soundOffset)
+          throw new Error('AIFF PCM extent is shorter than its declared dimensions');
+      }
+    }
+
     // Fallbacks and validation for missing or incomplete metadata
     if (!numSampleFrames && markersList.length > 0) {
-      numSampleFrames = Math.max(...markersList.map(m => m.position));
+      numSampleFrames = Math.max(...markersList.map((m) => m.position));
     }
-    
+
     // Loop points are now used directly without Logic Pro scaling corrections
-    
+
     // Validate and set loop points only if they were found in the file
     if (foundLoopPoints) {
       // Validate loop points are within audio duration
-      const maxFrame = numSampleFrames - 1;
-      
+      const maxStartFrame = numSampleFrames - 1;
+
       if (loopStart !== undefined) {
-        if (loopStart < 0 || loopStart > maxFrame) {
+        if (loopStart < 0 || loopStart > maxStartFrame) {
           console.warn(`[AIF PARSER] Invalid loop start ${loopStart}, clamping to valid range`);
-          loopStart = Math.max(0, Math.min(loopStart, maxFrame));
+          loopStart = Math.max(0, Math.min(loopStart, maxStartFrame));
         }
       } else {
         loopStart = 0;
       }
-      
+
       if (loopEnd !== undefined) {
-        if (loopEnd <= loopStart || loopEnd > maxFrame) {
+        if (loopEnd <= loopStart || loopEnd > numSampleFrames) {
           console.warn(`[AIF PARSER] Invalid loop end ${loopEnd}, clamping to valid range`);
-          loopEnd = Math.max(loopStart + 1, Math.min(loopEnd, maxFrame));
+          loopEnd = Math.max(loopStart + 1, Math.min(loopEnd, numSampleFrames));
         }
       } else {
-        loopEnd = maxFrame;
+        loopEnd = numSampleFrames;
       }
     } else {
       // No loop points found in file, set to defaults
       loopStart = 0;
-      loopEnd = Math.max(0, numSampleFrames - 1);
+      loopEnd = numSampleFrames;
     }
 
     const duration = numSampleFrames / sampleRate;
 
-    // Now attempt to decode the audio data for playback
-    let audioBuffer: AudioBuffer | null = null;
-    try {
-      const audioContext = await audioContextManager.getAudioContext();
-      audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
-    } catch (decodeError) {
-      // Browser decode failed, fall back to manual AIF decoder
-      if (ssndOffset > 0 && ssndSize > 0) {
-        try {
-          audioBuffer = await decodeAifManually(bufferCopy, ssndOffset, ssndSize, channels, bitDepth, sampleRate, numSampleFrames, isFloat);
-        } catch (manualError) {
-          console.error(`[AIF PARSER] Manual AIF decoder failed for ${filename}:`, manualError);
-          // Continue with null audioBuffer - metadata is still valid
-        }
-      }
-    }
+    const header = parseNativeAudioHeader(arrayBuffer);
+    const audioBuffer = await decodeAudioAtSourceRate(arrayBuffer, header, allowResampled);
+    // The file header is authoritative, including unusual valid rates.
+    sampleRate = header.sampleRate;
 
     // Extract root note from filename if not found in INST chunk
-    let midiNote = rootNote || 60;
-    if (!rootNote) {
+    let midiNote = rootNote ?? -1;
+    if (rootNote === undefined) {
       try {
         const { parseFilename } = await import('./audio');
         const parsed = parseFilename(filename, mapping);
         if (parsed && parsed.length > 1) {
           midiNote = parsed[1];
         }
-      } catch (_) {
+      } catch {
         // ignore filename parsing errors
       }
     }
@@ -226,130 +268,49 @@ async function parseAifMetadata(arrayBuffer: ArrayBuffer, filename: string, mapp
     // Convert loop points from frames to seconds
     const loopStartSeconds = loopStart !== undefined ? loopStart / sampleRate : 0;
     const loopEndSeconds = loopEnd !== undefined ? loopEnd / sampleRate : duration;
-    
+
     // Ensure rootNote is set on metadata if found in INST chunk
     const finalRootNote = rootNote !== undefined ? rootNote : undefined;
 
     // Return extracted metadata with audioBuffer (may be null if decoding failed)
     return {
       format: 'aiff',
-      sampleRate,
+      sampleRate: audioBuffer.sampleRate,
       bitDepth,
-      channels,
-      duration,
-      audioBuffer: audioBuffer as any, // Will be null if decoding failed
+      channels: audioBuffer.numberOfChannels,
+      duration: audioBuffer.duration,
+      audioBuffer,
+      decodedSampleRate: audioBuffer.sampleRate,
+      resampled: wasResampledImport(audioBuffer),
       fileSize: bufferCopy.byteLength,
       midiNote,
       loopStart: loopStartSeconds,
       loopEnd: loopEndSeconds,
       hasLoopData: foundLoopPoints,
       isFloat,
-      rootNote: finalRootNote
+      rootNote: finalRootNote,
+      sourceSampleRate: sampleRate,
+      sourceChannels: channels,
     };
   } catch (error) {
-    throw new Error(`Failed to parse AIF metadata: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    throw new Error(
+      `Failed to parse AIF metadata: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      { cause: error },
+    );
   }
 }
 
-// Manual AIF decoder - extracts raw PCM data and creates AudioBuffer
-async function decodeAifManually(
-  arrayBuffer: ArrayBuffer,
-  ssndOffset: number,
-  _ssndSize: number,
-  channels: number,
-  bitDepth: number,
-  sampleRate: number,
-  numSampleFrames: number,
-  isFloat: boolean = false
-): Promise<AudioBuffer> {
-  const dataView = new DataView(arrayBuffer);
-  
-  // SSND chunk structure: offset (4 bytes) + blockSize (4 bytes) + audio data
-  const offset = dataView.getUint32(ssndOffset, false);
-  const audioDataOffset = ssndOffset + 8 + offset; // Skip offset and blockSize
-  const bytesPerSample = bitDepth / 8;
-  const bytesPerFrame = bytesPerSample * channels;
-  
-
-  
-  // Create AudioContext with matching sample rate
-  const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)({
-    sampleRate: sampleRate
-  });
-  
-  // Create empty AudioBuffer
-  const audioBuffer = audioContext.createBuffer(channels, numSampleFrames, sampleRate);
-  
-  // Extract and convert PCM data
-  for (let channel = 0; channel < channels; channel++) {
-    const channelData = audioBuffer.getChannelData(channel);
-    
-    for (let frame = 0; frame < numSampleFrames; frame++) {
-      const sampleOffset = audioDataOffset + (frame * bytesPerFrame) + (channel * bytesPerSample);
-      
-      if (sampleOffset + bytesPerSample <= arrayBuffer.byteLength) {
-        let sample: number;
-        
-        // Convert based on bit depth and format
-        if (isFloat && bitDepth === 32) {
-          // 32-bit float (big-endian)
-          sample = dataView.getFloat32(sampleOffset, false);
-        } else if (isFloat && bitDepth === 64) {
-          // 64-bit float (big-endian)
-          sample = dataView.getFloat64(sampleOffset, false);
-        } else {
-          // Integer formats
-          switch (bitDepth) {
-            case 8:
-              // 8-bit unsigned
-              sample = (dataView.getUint8(sampleOffset) - 128) / 128;
-              break;
-            case 16:
-              // 16-bit signed, big-endian
-              sample = dataView.getInt16(sampleOffset, false) / 32768;
-              break;
-            case 24:
-              // 24-bit signed, big-endian
-              const b1 = dataView.getUint8(sampleOffset);
-              const b2 = dataView.getUint8(sampleOffset + 1);
-              const b3 = dataView.getUint8(sampleOffset + 2);
-              const signed = (b1 & 0x80) !== 0;
-              let value = (b1 << 16) | (b2 << 8) | b3;
-              if (signed) {
-                value = value - 0x1000000;
-              }
-              sample = value / 8388608;
-              break;
-            case 32:
-              // 32-bit signed, big-endian
-              sample = dataView.getInt32(sampleOffset, false) / 2147483648;
-              break;
-            default:
-              sample = 0;
-              console.warn(`Unsupported bit depth: ${bitDepth}`);
-          }
-        }
-        
-        channelData[frame] = sample;
-      }
-    }
-  }
-  
-
-  return audioBuffer;
-}
-
-// Parse MP3 metadata (basic implementation)
-async function parseMp3Metadata(
+async function parseBrowserDecodedMetadata(
+  format: Extract<AudioFormat, 'mp3' | 'm4a' | 'ogg' | 'flac'>,
   arrayBuffer: ArrayBuffer,
   filename: string,
   fileSize: number,
-  mapping: 'C3' | 'C4' = 'C3'
+  mapping: 'C3' | 'C4' = 'C3',
 ): Promise<AudioMetadata> {
   // For MP3, we rely on the Web Audio API to decode and extract basic info
   const audioContext = await audioContextManager.getAudioContext();
   const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
-  
+
   // Extract root note from filename
   let midiNote = -1;
   try {
@@ -358,14 +319,14 @@ async function parseMp3Metadata(
     if (parsed && parsed.length > 1) {
       midiNote = parsed[1];
     }
-  } catch (_) {
+  } catch {
     // ignore filename parsing errors
   }
 
   return {
-    format: 'mp3',
+    format,
     sampleRate: audioBuffer.sampleRate,
-    bitDepth: 16, // MP3 is typically 16-bit
+    bitDepth: undefined,
     channels: audioBuffer.numberOfChannels,
     duration: audioBuffer.duration,
     audioBuffer,
@@ -374,17 +335,30 @@ async function parseMp3Metadata(
     loopStart: audioBuffer.duration * 0.1,
     loopEnd: audioBuffer.duration * 0.9,
     hasLoopData: false,
-    isFloat: false // MP3 doesn't support float format
+    isFloat: undefined,
   };
 }
 
 // Read audio metadata from File object
-export async function readAudioMetadata(file: File, mapping: 'C3' | 'C4' = 'C3'): Promise<AudioMetadata> {
+export async function readAudioMetadata(
+  file: File,
+  mapping: 'C3' | 'C4' = 'C3',
+  allowResampled = false,
+): Promise<AudioMetadata> {
   try {
     const arrayBuffer = await file.arrayBuffer();
-    return await readAudioMetadataFromArrayBuffer(arrayBuffer, file.name, file.size, mapping);
+    return await readAudioMetadataFromArrayBuffer(
+      arrayBuffer,
+      file.name,
+      file.size,
+      mapping,
+      allowResampled,
+    );
   } catch (error) {
-    throw new Error(`Failed to read audio metadata: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    throw new Error(
+      `Failed to read audio metadata: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      { cause: error },
+    );
   }
 }
 
@@ -393,100 +367,108 @@ export async function readAudioMetadataFromArrayBuffer(
   arrayBuffer: ArrayBuffer,
   filename: string,
   fileSize: number,
-  mapping: 'C3' | 'C4' = 'C3'
+  mapping: 'C3' | 'C4' = 'C3',
+  allowResampled = false,
 ): Promise<AudioMetadata> {
   try {
     // Detect file format
     const format = detectAudioFormat(arrayBuffer, filename);
-    
+
     switch (format) {
-      case 'wav':
-        const wavMetadata = await readWavMetadataFromArrayBuffer(arrayBuffer, filename, fileSize, mapping);
+      case 'wav': {
+        const wavMetadata = await readWavMetadataFromArrayBuffer(
+          arrayBuffer,
+          filename,
+          fileSize,
+          mapping,
+          allowResampled,
+        );
         // Convert WavMetadata to AudioMetadata
         return {
           format: 'wav' as const,
-          sampleRate: wavMetadata.sampleRate,
+          sampleRate: wavMetadata.audioBuffer.sampleRate,
           bitDepth: wavMetadata.bitDepth,
-          channels: wavMetadata.channels,
-          duration: wavMetadata.duration,
+          channels: wavMetadata.audioBuffer.numberOfChannels,
+          duration: wavMetadata.audioBuffer.duration,
           audioBuffer: wavMetadata.audioBuffer,
+          decodedSampleRate: wavMetadata.audioBuffer.sampleRate,
+          resampled: wasResampledImport(wavMetadata.audioBuffer),
           fileSize: wavMetadata.fileSize,
           midiNote: wavMetadata.midiNote,
           loopStart: wavMetadata.loopStart,
           loopEnd: wavMetadata.loopEnd,
           hasLoopData: wavMetadata.hasLoopData,
-          isFloat: false // WAV format in our implementation doesn't support float
+          isFloat: wavMetadata.isFloat,
+          sourceSampleRate: wavMetadata.sampleRate,
+          sourceChannels: wavMetadata.channels,
         };
+      }
       case 'aif':
       case 'aiff':
-        return await parseAifMetadata(arrayBuffer, filename, mapping);
+        return await parseAifMetadata(arrayBuffer, filename, mapping, allowResampled);
       case 'mp3':
-        return await parseMp3Metadata(arrayBuffer, filename, fileSize, mapping);
+      case 'm4a':
+      case 'ogg':
+      case 'flac':
+        return await parseBrowserDecodedMetadata(format, arrayBuffer, filename, fileSize, mapping);
       default:
         throw new Error(`Unsupported audio format: ${format}`);
     }
   } catch (error) {
-    throw new Error(`Failed to read audio metadata: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    throw new Error(
+      `Failed to read audio metadata: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      { cause: error },
+    );
   }
 }
 
 // Detect audio format from file header and extension
 export function detectAudioFormat(arrayBuffer: ArrayBuffer, filename: string): AudioFormat {
   const extension = filename.toLowerCase().split('.').pop();
-  
-  // Check file headers
-  if (arrayBuffer.byteLength >= 4) {
-    const header = String.fromCharCode(...Array.from(new Uint8Array(arrayBuffer, 0, 4)));
-    
-    if (header === 'RIFF') {
+  const bytes = new Uint8Array(arrayBuffer);
+  const fourCC = (offset: number) =>
+    bytes.length >= offset + 4 ? String.fromCharCode(...bytes.subarray(offset, offset + 4)) : '';
+  if (bytes.length >= 4) {
+    const header = fourCC(0);
+    if (header === 'RIFF' && fourCC(8) === 'WAVE') {
       return 'wav';
     }
-    
-    if (header === 'FORM') {
+    if (header === 'FORM' && (fourCC(8) === 'AIFF' || fourCC(8) === 'AIFC')) {
       return 'aiff';
     }
-    
-    if (header === 'ID3' || header === '\xff\xfb') {
+    if (header.startsWith('ID3') || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)) {
       return 'mp3';
     }
+    if (header === 'fLaC') return 'flac';
+    if (header === 'OggS') return 'ogg';
+    if (fourCC(4) === 'ftyp') return 'm4a';
   }
-  
-  // Fallback to extension
-  switch (extension) {
-    case 'wav':
-      return 'wav';
-    case 'aif':
-    case 'aiff':
-      return 'aiff';
-    case 'mp3':
-      return 'mp3';
-    case 'm4a':
-      return 'm4a';
-    case 'ogg':
-      return 'ogg';
-    case 'flac':
-      return 'flac';
-    default:
-      throw new Error(`Unsupported audio format: ${extension}`);
-  }
+  if (['wav', 'aif', 'aiff', 'mp3', 'm4a', 'ogg', 'flac'].includes(extension ?? ''))
+    throw new Error(`Audio signature does not match ${extension?.toUpperCase()} content`);
+  throw new Error(`Unsupported audio format: ${extension}`);
 }
 
-// Convert audio buffer to WAV with metadata preservation
+// Convert audio buffer to WAV with metadata preservation. Depth is strict: callers
+// needing source-depth routing and warnings must use device export planning first.
 export async function audioBufferToWavWithMetadata(
   audioBuffer: AudioBuffer,
   metadata: AudioMetadata,
-  bitDepth: number = 16
+  bitDepth: number = 16,
 ): Promise<Blob> {
   const { audioBufferToWav } = await import('./wavExport');
-  
+
   // Use metadata loop points if available
   // Convert from seconds to frames since audioBufferToWav expects frame indices
   const options = {
-    rootNote: metadata.rootNote || metadata.midiNote,
-    loopStart: metadata.hasLoopData ? Math.floor(metadata.loopStart * audioBuffer.sampleRate) : undefined,
-    loopEnd: metadata.hasLoopData ? Math.floor(metadata.loopEnd * audioBuffer.sampleRate) : undefined
+    rootNote: metadata.rootNote ?? metadata.midiNote,
+    loopStart: metadata.hasLoopData
+      ? Math.floor(metadata.loopStart * audioBuffer.sampleRate)
+      : undefined,
+    loopEnd: metadata.hasLoopData
+      ? Math.floor(metadata.loopEnd * audioBuffer.sampleRate)
+      : undefined,
   };
-  
+
   return await audioBufferToWav(audioBuffer, bitDepth, options);
 }
 
@@ -500,25 +482,17 @@ export function isValidAudioFile(file: File): boolean {
     'audio/mp3',
     'audio/mp4',
     'audio/ogg',
-    'audio/flac'
+    'audio/flac',
   ];
-  
-  const validExtensions = [
-    '.wav',
-    '.aif',
-    '.aiff',
-    '.mp3',
-    '.m4a',
-    '.ogg',
-    '.flac'
-  ];
-  
+
+  const validExtensions = ['.wav', '.aif', '.aiff', '.mp3', '.m4a', '.ogg', '.flac'];
+
   // Check MIME type
   if (validTypes.includes(file.type)) {
     return true;
   }
-  
+
   // Check file extension
   const extension = file.name.toLowerCase();
-  return validExtensions.some(ext => extension.endsWith(ext));
-} 
+  return validExtensions.some((ext) => extension.endsWith(ext));
+}

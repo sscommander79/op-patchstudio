@@ -1,0 +1,58 @@
+R-N5a Round 7 decisive failing excerpt
+Source: 20b7c0ce2c506f46bc26027126e2e6c4227ea4ba + temporary diagnostics (removed).
+Run: Mobile Chrome; imported unchanged settings-control-audit keyboard tests;
+50 repeats each for drum and multisample; 5 workers; 8 concurrent yes processes.
+Failure: multisample repeat index 13; transpose expected 0, received 1 at
+  tests/e2e/settings-control-audit.spec.ts:66.
+Classification (i): UNDO never dispatched. Browser click target was not Undo.
+Ordered browser performance.now() timestamps follow. Reducer evaluations occur
+twice under development StrictMode; they are not two dispatches/history entries.
+Projection: only transpose, history lengths/group and relevant DOM/ARIA fields.
+All 116 original log events were checked; zero UNDO dispatches/reducer actions.
+No later setter wrote transpose after its original SET_MULTISAMPLE_TRANSPOSE.
+No geometry was captured; save-status-driven layout movement remains an inference.
+
+077  1003.500ms DOM.keydown {"id":"multisample-transpose","tag":"DIV","text":"","key":"ArrowRight","trusted":true} aria.transpose=0 buttons=[{"text":"Undo","disabled":true},{"text":"Redo","disabled":true}]
+078  1003.900ms gesture.begin {"token":"multisample-preset-transpose","active":false} aria.transpose=0 buttons=[{"text":"Undo","disabled":true},{"text":"Redo","disabled":true}]
+079  1003.900ms dispatch {"type":"BEGIN_EDIT","payload":"multisample-preset-transpose"} aria.transpose=0 buttons=[{"text":"Undo","disabled":true},{"text":"Redo","disabled":true}]
+080  1004.300ms reducer {"action":{"type":"BEGIN_EDIT","payload":"multisample-preset-transpose"},"before":{"past":0,"future":0,"group":null,"transpose":0},"after":{"past":0,"future":0,"group":"multisample-preset-transpose","transpose":0}} aria.transpose=0 buttons=[{"text":"Undo","disabled":true},{"text":"Redo","disabled":true}]
+081  1004.400ms reducer {"action":{"type":"BEGIN_EDIT","payload":"multisample-preset-transpose"},"before":{"past":0,"future":0,"group":null,"transpose":0},"after":{"past":0,"future":0,"group":"multisample-preset-transpose","transpose":0}} aria.transpose=0 buttons=[{"text":"Undo","disabled":true},{"text":"Redo","disabled":true}]
+082  1034.600ms commit {"past":0,"future":0,"group":"multisample-preset-transpose","transpose":0} aria.transpose=0 buttons=[{"text":"Undo","disabled":true},{"text":"Redo","disabled":true}]
+083  1038.200ms slider.onChange {"key":"transpose","value":1,"current":0} aria.transpose=1 buttons=[{"text":"Undo","disabled":true},{"text":"Redo","disabled":true}]
+084  1038.200ms dispatch {"type":"SET_MULTISAMPLE_TRANSPOSE","payload":1} aria.transpose=1 buttons=[{"text":"Undo","disabled":true},{"text":"Redo","disabled":true}]
+085  1038.400ms reducer {"action":{"type":"SET_MULTISAMPLE_TRANSPOSE","payload":1},"before":{"past":0,"future":0,"group":"multisample-preset-transpose","transpose":0},"after":{"past":0,"future":0,"group":"multisample-preset-transpose","transpose":1}} aria.transpose=1 buttons=[{"text":"Undo","disabled":true},{"text":"Redo","disabled":true}]
+086  1038.600ms reducer {"action":{"type":"SET_MULTISAMPLE_TRANSPOSE","payload":1},"before":{"past":0,"future":0,"group":"multisample-preset-transpose","transpose":0},"after":{"past":0,"future":0,"group":"multisample-preset-transpose","transpose":1}} aria.transpose=1 buttons=[{"text":"Undo","disabled":true},{"text":"Redo","disabled":true}]
+087  1066.500ms commit {"past":0,"future":0,"group":"multisample-preset-transpose","transpose":1} aria.transpose=1 buttons=[{"text":"Undo","disabled":true},{"text":"Redo","disabled":true}]
+088  1068.600ms aria.mutation {"id":"multisample-transpose","old":"0","value":"1"} aria.transpose=1 buttons=[{"text":"Undo","disabled":true},{"text":"Redo","disabled":true}]
+089  1070.400ms DOM.keyup {"id":"multisample-transpose","tag":"DIV","text":"","key":"ArrowRight","trusted":true} aria.transpose=1 buttons=[{"text":"Undo","disabled":true},{"text":"Redo","disabled":true}]
+090  1070.500ms gesture.end {"token":"multisample-preset-transpose","active":true} aria.transpose=1 buttons=[{"text":"Undo","disabled":true},{"text":"Redo","disabled":true}]
+091  1070.500ms dispatch {"type":"END_EDIT","payload":"multisample-preset-transpose"} aria.transpose=1 buttons=[{"text":"Undo","disabled":true},{"text":"Redo","disabled":true}]
+092  1070.700ms reducer {"action":{"type":"END_EDIT","payload":"multisample-preset-transpose"},"before":{"past":0,"future":0,"group":"multisample-preset-transpose","transpose":1},"after":{"past":1,"future":0,"group":null,"transpose":1}} aria.transpose=1 buttons=[{"text":"Undo","disabled":true},{"text":"Redo","disabled":true}]
+093  1070.800ms reducer {"action":{"type":"END_EDIT","payload":"multisample-preset-transpose"},"before":{"past":0,"future":0,"group":"multisample-preset-transpose","transpose":1},"after":{"past":1,"future":0,"group":null,"transpose":1}} aria.transpose=1 buttons=[{"text":"Undo","disabled":true},{"text":"Redo","disabled":true}]
+094  1100.300ms commit {"past":1,"future":0,"group":null,"transpose":1} aria.transpose=1 buttons=[{"text":"Undo","disabled":false},{"text":"Redo","disabled":true}]
+095  1114.800ms DOM.keydown {"id":"multisample-transpose","tag":"DIV","text":"","key":"Tab","trusted":true} aria.transpose=1 buttons=[{"text":"Undo","disabled":false},{"text":"Redo","disabled":true}]
+096  1115.200ms DOM.blur {"id":"multisample-transpose","tag":"DIV","text":"","trusted":true} aria.transpose=1 buttons=[{"text":"Undo","disabled":false},{"text":"Redo","disabled":true}]
+097  1115.300ms gesture.end {"token":"multisample-preset-transpose","active":false} aria.transpose=1 buttons=[{"text":"Undo","disabled":false},{"text":"Redo","disabled":true}]
+098  1116.700ms DOM.focus {"id":"multisample-width","tag":"DIV","text":"","trusted":true} aria.transpose=1 buttons=[{"text":"Undo","disabled":false},{"text":"Redo","disabled":true}]
+099  1118.500ms DOM.keyup {"id":"multisample-width","tag":"DIV","text":"","key":"Tab","trusted":true} aria.transpose=1 buttons=[{"text":"Undo","disabled":false},{"text":"Redo","disabled":true}]
+100  1118.700ms gesture.end {"token":"multisample-preset-width","active":false} aria.transpose=1 buttons=[{"text":"Undo","disabled":false},{"text":"Redo","disabled":true}]
+101  1166.900ms dispatch {"type":"SET_SESSION_SAVE_STATUS","payload":{"status":"saving"}} aria.transpose=1 buttons=[{"text":"Undo","disabled":false},{"text":"Redo","disabled":true}]
+102  1168.200ms DOM.pointerdown {"id":"","tag":"BUTTON","text":"Undo","trusted":true} aria.transpose=1 buttons=[{"text":"Undo","disabled":false},{"text":"Redo","disabled":true}]
+103  1168.300ms DOM.mousedown {"id":"","tag":"BUTTON","text":"Undo","trusted":true} aria.transpose=1 buttons=[{"text":"Undo","disabled":false},{"text":"Redo","disabled":true}]
+104  1168.400ms DOM.blur {"id":"multisample-width","tag":"DIV","text":"","trusted":true} aria.transpose=1 buttons=[{"text":"Undo","disabled":false},{"text":"Redo","disabled":true}]
+105  1168.500ms gesture.end {"token":"multisample-preset-width","active":false} aria.transpose=1 buttons=[{"text":"Undo","disabled":false},{"text":"Redo","disabled":true}]
+106  1168.600ms reducer {"action":{"type":"SET_SESSION_SAVE_STATUS","payload":{"status":"saving"}},"before":{"past":1,"future":0,"group":null,"transpose":1},"after":{"past":1,"future":0,"group":null,"transpose":1}} aria.transpose=1 buttons=[{"text":"Undo","disabled":false},{"text":"Redo","disabled":true}]
+107  1168.600ms reducer {"action":{"type":"SET_SESSION_SAVE_STATUS","payload":{"status":"saving"}},"before":{"past":1,"future":0,"group":null,"transpose":1},"after":{"past":1,"future":0,"group":null,"transpose":1}} aria.transpose=1 buttons=[{"text":"Undo","disabled":false},{"text":"Redo","disabled":true}]
+108  1199.400ms commit {"past":1,"future":0,"group":null,"transpose":1} aria.transpose=1 buttons=[{"text":"Undo","disabled":false},{"text":"Redo","disabled":true}]
+109  1200.700ms DOM.focus {"id":"","tag":"BUTTON","text":"Undo","trusted":true} aria.transpose=1 buttons=[{"text":"Undo","disabled":false},{"text":"Redo","disabled":true}]
+110  1201.400ms DOM.pointerup {"id":"","tag":"SUMMARY","text":"Project","trusted":true} aria.transpose=1 buttons=[{"text":"Undo","disabled":false},{"text":"Redo","disabled":true}]
+111  1201.500ms DOM.mouseup {"id":"","tag":"SUMMARY","text":"Project","trusted":true} aria.transpose=1 buttons=[{"text":"Undo","disabled":false},{"text":"Redo","disabled":true}]
+112  1201.600ms DOM.click {"id":"","tag":"DIV","text":"UndoRedoProjectA project backup keeps editable audio and settings. An OP-XY pres","trusted":true} aria.transpose=1 buttons=[{"text":"Undo","disabled":false},{"text":"Redo","disabled":true}]
+113  1204.400ms dispatch {"type":"SET_SESSION_SAVE_STATUS","payload":{"status":"saved","error":null,"lastSavedAt":1796874934144}} aria.transpose=1 buttons=[{"text":"Undo","disabled":false},{"text":"Redo","disabled":true}]
+114  1204.500ms reducer {"action":{"type":"SET_SESSION_SAVE_STATUS","payload":{"status":"saved","error":null,"lastSavedAt":1796874934144}},"before":{"past":1,"future":0,"group":null,"transpose":1},"after":{"past":1,"future":0,"group":null,"transpose":1}} aria.transpose=1 buttons=[{"text":"Undo","disabled":false},{"text":"Redo","disabled":true}]
+115  1204.600ms reducer {"action":{"type":"SET_SESSION_SAVE_STATUS","payload":{"status":"saved","error":null,"lastSavedAt":1796874934144}},"before":{"past":1,"future":0,"group":null,"transpose":1},"after":{"past":1,"future":0,"group":null,"transpose":1}} aria.transpose=1 buttons=[{"text":"Undo","disabled":false},{"text":"Redo","disabled":true}]
+116  1234.200ms commit {"past":1,"future":0,"group":null,"transpose":1} aria.transpose=1 buttons=[{"text":"Undo","disabled":false},{"text":"Redo","disabled":true}]
+
+Post-failure assertion: 14 polls still observed aria-valuenow="1" across 5,000 ms.
+Final commit: context transpose=1, past=1, future=0, group=null; Undo enabled; Redo disabled.
+Local source paths, if any, were scrubbed to <home>.

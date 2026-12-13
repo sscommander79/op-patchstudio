@@ -10,8 +10,8 @@ describe('AppContext - REORDER_DRUM_SAMPLES', () => {
         { ...initialState.drumSamples[0], isLoaded: true, name: 'Sample 1' },
         { ...initialState.drumSamples[1], isLoaded: true, name: 'Sample 2' },
         { ...initialState.drumSamples[2], isLoaded: true, name: 'Sample 3' },
-        ...initialState.drumSamples.slice(3)
-      ]
+        ...initialState.drumSamples.slice(3),
+      ],
     };
 
     // Test reordering: move sample from index 0 to index 2
@@ -19,8 +19,8 @@ describe('AppContext - REORDER_DRUM_SAMPLES', () => {
       type: 'REORDER_DRUM_SAMPLES' as const,
       payload: {
         fromIndex: 0,
-        toIndex: 2
-      }
+        toIndex: 2,
+      },
     };
 
     const newState = appReducer(stateWithSamples, action);
@@ -37,14 +37,14 @@ describe('AppContext - REORDER_DRUM_SAMPLES', () => {
       drumSamples: [
         { ...initialState.drumSamples[0], isLoaded: true, name: 'Sample 1' },
         { ...initialState.drumSamples[1], isLoaded: true, name: 'Sample 2' },
-        ...initialState.drumSamples.slice(2)
-      ]
+        ...initialState.drumSamples.slice(2),
+      ],
     };
 
     // Test reordering to same index
     const action = {
       type: 'REORDER_DRUM_SAMPLES' as const,
-      payload: { fromIndex: 0, toIndex: 0 }
+      payload: { fromIndex: 0, toIndex: 0 },
     };
 
     const newState = appReducer(stateWithSamples, action);
@@ -60,13 +60,13 @@ describe('AppContext - REORDER_DRUM_SAMPLES', () => {
       drumSamples: [
         { ...initialState.drumSamples[0], isLoaded: true, name: 'Sample 1' },
         { ...initialState.drumSamples[1], isLoaded: true, name: 'Sample 2' },
-        ...initialState.drumSamples.slice(2)
-      ]
+        ...initialState.drumSamples.slice(2),
+      ],
     };
 
     const action = {
       type: 'REORDER_DRUM_SAMPLES' as const,
-      payload: { fromIndex: 0, toIndex: 23 }
+      payload: { fromIndex: 0, toIndex: 23 },
     };
 
     const newState = appReducer(stateWithSamples, action);
@@ -91,7 +91,7 @@ describe('AppContext - Unassigned Sample Management', () => {
       midiNote: 60,
       loopStart: 0,
       loopEnd: 44100,
-      hasLoopData: false
+      hasLoopData: false,
     };
 
     const action = {
@@ -99,8 +99,8 @@ describe('AppContext - Unassigned Sample Management', () => {
       payload: {
         file: mockFile,
         audioBuffer: mockAudioBuffer,
-        metadata: mockMetadata
-      }
+        metadata: mockMetadata,
+      },
     };
 
     const newState = appReducer(initialState, action);
@@ -125,25 +125,27 @@ describe('AppContext - Unassigned Sample Management', () => {
           isLoaded: true,
           name: 'Unassigned Sample',
           isAssigned: false,
-          assignedKey: undefined
-        }
-      ]
+          assignedKey: undefined,
+        },
+      ],
     };
 
     const action = {
       type: 'ASSIGN_DRUM_SAMPLE' as const,
       payload: {
         sampleIndex: 24, // The unassigned sample
-        targetKeyIndex: 5 // Assign to drum key 5
-      }
+        targetKeyIndex: 5, // Assign to drum key 5
+      },
     };
 
     const newState = appReducer(stateWithUnassigned, action);
 
-    // Verify the sample was assigned
-    const assignedSample = newState.drumSamples[24];
+    // Assignment follows the physical pad layout and removes the empty tray row.
+    const assignedSample = newState.drumSamples[5];
     expect(assignedSample.isAssigned).toBe(true);
     expect(assignedSample.assignedKey).toBe(5);
+    expect(assignedSample.name).toBe('Unassigned Sample');
+    expect(newState.drumSamples).toHaveLength(24);
   });
 
   it('should unassign sample correctly', () => {
@@ -156,15 +158,15 @@ describe('AppContext - Unassigned Sample Management', () => {
           isLoaded: true,
           name: 'Assigned Sample',
           isAssigned: true,
-          assignedKey: 5
+          assignedKey: 5,
         },
-        ...initialState.drumSamples.slice(1)
-      ]
+        ...initialState.drumSamples.slice(1),
+      ],
     };
 
     const action = {
       type: 'UNASSIGN_DRUM_SAMPLE' as const,
-      payload: 0
+      payload: 0,
     };
 
     const newState = appReducer(stateWithAssigned, action);
@@ -179,40 +181,45 @@ describe('AppContext - Unassigned Sample Management', () => {
     // Create state with two assigned samples
     const stateWithAssigned = {
       ...initialState,
-      drumSamples: [
-        {
-          ...initialState.drumSamples[0],
-          isLoaded: true,
-          name: 'Sample 1',
-          isAssigned: true,
-          assignedKey: 5
-        },
-        {
-          ...initialState.drumSamples[1],
-          isLoaded: true,
-          name: 'Sample 2',
-          isAssigned: true,
-          assignedKey: 10 // Different key from Sample 1
-        },
-        ...initialState.drumSamples.slice(2)
-      ]
+      drumSamples: initialState.drumSamples.map((sample, index) =>
+        index === 1
+          ? {
+              ...sample,
+              isLoaded: true,
+              name: 'Sample 2',
+              isAssigned: true,
+              assignedKey: 1,
+            }
+          : index === 5
+            ? {
+                ...sample,
+                isLoaded: true,
+                name: 'Sample 1',
+                isAssigned: true,
+                assignedKey: 5,
+              }
+            : sample,
+      ),
     };
 
     const action = {
       type: 'ASSIGN_DRUM_SAMPLE' as const,
       payload: {
         sampleIndex: 1, // Sample 2
-        targetKeyIndex: 5 // Assign to same key as Sample 1
-      }
+        targetKeyIndex: 5, // Assign to the physical pad occupied by Sample 1
+      },
     };
 
     const newState = appReducer(stateWithAssigned, action);
 
-    // Verify Sample 1 was unassigned and Sample 2 was assigned to key 5
-    expect(newState.drumSamples[0].isAssigned).toBe(false);
-    expect(newState.drumSamples[0].assignedKey).toBeUndefined();
-    expect(newState.drumSamples[1].isAssigned).toBe(true);
-    expect(newState.drumSamples[1].assignedKey).toBe(5);
+    // The displaced sound moves to the source row as unassigned; the target
+    // physical pad contains the selected sound.
+    expect(newState.drumSamples[1].name).toBe('Sample 1');
+    expect(newState.drumSamples[1].isAssigned).toBe(false);
+    expect(newState.drumSamples[1].assignedKey).toBeUndefined();
+    expect(newState.drumSamples[5].name).toBe('Sample 2');
+    expect(newState.drumSamples[5].isAssigned).toBe(true);
+    expect(newState.drumSamples[5].assignedKey).toBe(5);
   });
 });
 
@@ -222,10 +229,22 @@ describe('AppContext - SWAP_DRUM_SAMPLES', () => {
     const stateWithSamples = {
       ...initialState,
       drumSamples: [
-        { ...initialState.drumSamples[0], isLoaded: true, name: 'Crash Cymbal', isAssigned: true, assignedKey: 0 },
-        { ...initialState.drumSamples[1], isLoaded: true, name: 'Ride Cymbal', isAssigned: true, assignedKey: 1 },
-        ...initialState.drumSamples.slice(2)
-      ]
+        {
+          ...initialState.drumSamples[0],
+          isLoaded: true,
+          name: 'Crash Cymbal',
+          isAssigned: true,
+          assignedKey: 0,
+        },
+        {
+          ...initialState.drumSamples[1],
+          isLoaded: true,
+          name: 'Ride Cymbal',
+          isAssigned: true,
+          assignedKey: 1,
+        },
+        ...initialState.drumSamples.slice(2),
+      ],
     };
 
     // Test swapping: move crash cymbal (index 0) to ride cymbal position (index 1)
@@ -233,8 +252,8 @@ describe('AppContext - SWAP_DRUM_SAMPLES', () => {
       type: 'SWAP_DRUM_SAMPLES' as const,
       payload: {
         fromIndex: 0,
-        toIndex: 1
-      }
+        toIndex: 1,
+      },
     };
 
     const newState = appReducer(stateWithSamples, action);
@@ -242,7 +261,7 @@ describe('AppContext - SWAP_DRUM_SAMPLES', () => {
     // Verify the samples were swapped
     expect(newState.drumSamples[0].name).toBe('Ride Cymbal');
     expect(newState.drumSamples[1].name).toBe('Crash Cymbal');
-    
+
     // Verify the assignedKey properties were updated correctly
     expect(newState.drumSamples[0].assignedKey).toBe(0);
     expect(newState.drumSamples[1].assignedKey).toBe(1);
@@ -253,10 +272,22 @@ describe('AppContext - SWAP_DRUM_SAMPLES', () => {
     const stateWithSamples = {
       ...initialState,
       drumSamples: [
-        { ...initialState.drumSamples[0], isLoaded: true, name: 'Crash Cymbal', isAssigned: true, assignedKey: 0 },
-        { ...initialState.drumSamples[1], isLoaded: true, name: 'Unassigned Sample', isAssigned: false, assignedKey: undefined },
-        ...initialState.drumSamples.slice(2)
-      ]
+        {
+          ...initialState.drumSamples[0],
+          isLoaded: true,
+          name: 'Crash Cymbal',
+          isAssigned: true,
+          assignedKey: 0,
+        },
+        {
+          ...initialState.drumSamples[1],
+          isLoaded: true,
+          name: 'Unassigned Sample',
+          isAssigned: false,
+          assignedKey: undefined,
+        },
+        ...initialState.drumSamples.slice(2),
+      ],
     };
 
     // Test swapping assigned sample with unassigned sample
@@ -264,8 +295,8 @@ describe('AppContext - SWAP_DRUM_SAMPLES', () => {
       type: 'SWAP_DRUM_SAMPLES' as const,
       payload: {
         fromIndex: 0,
-        toIndex: 1
-      }
+        toIndex: 1,
+      },
     };
 
     const newState = appReducer(stateWithSamples, action);
@@ -273,7 +304,7 @@ describe('AppContext - SWAP_DRUM_SAMPLES', () => {
     // Verify the samples were swapped
     expect(newState.drumSamples[0].name).toBe('Unassigned Sample');
     expect(newState.drumSamples[1].name).toBe('Crash Cymbal');
-    
+
     // Verify the assignedKey properties were updated correctly
     expect(newState.drumSamples[0].assignedKey).toBeUndefined();
     expect(newState.drumSamples[1].assignedKey).toBe(1);
@@ -284,7 +315,7 @@ describe('AppContext - RESTORE_SESSION', () => {
   it('should restore session with proper isFloat property and assignment state', () => {
     const mockFile = new File(['test'], 'test.wav', { type: 'audio/wav' });
     const mockAudioBuffer = new AudioContext().createBuffer(1, 44100, 44100);
-    
+
     const action = {
       type: 'RESTORE_SESSION' as const,
       payload: {
@@ -312,7 +343,7 @@ describe('AppContext - RESTORE_SESSION', () => {
             originalChannels: 2,
             fileSize: 1024,
             duration: 1.0,
-            isFloat: true // Test the isFloat property
+            isFloat: true, // Test the isFloat property
           },
           {
             originalIndex: 25, // Beyond the first 24 slots
@@ -335,14 +366,14 @@ describe('AppContext - RESTORE_SESSION', () => {
             originalChannels: 1,
             fileSize: 512,
             duration: 1.0,
-            isFloat: false
-          }
+            isFloat: false,
+          },
         ],
         multisampleFiles: [],
         selectedMultisample: null,
         isDrumKeyboardPinned: false,
-        isMultisampleKeyboardPinned: false
-      }
+        isMultisampleKeyboardPinned: false,
+      },
     };
 
     const newState = appReducer(initialState, action);
@@ -391,8 +422,8 @@ describe('AppContext - RESTORE_SESSION', () => {
         multisampleFiles: [],
         selectedMultisample: null,
         isDrumKeyboardPinned: false,
-        isMultisampleKeyboardPinned: false
-      }
+        isMultisampleKeyboardPinned: false,
+      },
     };
 
     const newState = appReducer(initialState, action);

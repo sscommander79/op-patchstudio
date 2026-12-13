@@ -44,7 +44,7 @@ export const MIDI_UTILS = {
   noteNameToMidi: (noteName: string): number => {
     const noteNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
     const match = noteName.match(/^([A-G]#?)(-?\d+)$/);
-    
+
     if (!match) {
       throw new Error(`Invalid note name: ${noteName}`);
     }
@@ -52,7 +52,7 @@ export const MIDI_UTILS = {
     const [, note, octaveStr] = match;
     const octave = parseInt(octaveStr);
     const noteIndex = noteNames.indexOf(note);
-    
+
     if (noteIndex === -1) {
       throw new Error(`Invalid note: ${note}`);
     }
@@ -73,5 +73,5 @@ export const MIDI_UTILS = {
   // Get MIDI note from frequency
   frequencyToMidiNote: (frequency: number): number => {
     return Math.round(12 * Math.log2(frequency / 440) + 69);
-  }
-}; 
+  },
+};
