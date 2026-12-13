@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test, expect, type Locator } from './control-audit-test';
 import { applyAudioImport } from './import-helpers';
@@ -153,6 +153,7 @@ for (const instrument of ['drum', 'multisample'] as const)
         ).toBe(0);
         // Keyboard modality makes :focus-visible outlines measurable without activating controls.
         await page.keyboard.press('Tab');
+        const focusDiagnostics = [];
         for (const control of await disclosures
           .locator('button:enabled, select:enabled, input:enabled, summary, [tabindex="0"]')
           .all()) {
@@ -160,38 +161,108 @@ for (const instrument of ['drum', 'multisample'] as const)
           if (await control.evaluate((el) => getComputedStyle(el).clip !== 'auto')) continue;
           await control.scrollIntoViewIfNeeded();
           await control.focus();
-          expect(
-            await control.evaluate((el) => {
-              const r = el.getBoundingClientRect(),
-                s = getComputedStyle(el);
-              const extent = Math.max(0, parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset));
-              if (
-                r.left - extent < -1 ||
-                r.right + extent > innerWidth + 1 ||
-                r.top - extent < -1 ||
-                r.bottom + extent > innerHeight + 1
-              )
-                return false;
-              for (let a = el.parentElement; a; a = a.parentElement) {
-                const style = getComputedStyle(a),
-                  b = a.getBoundingClientRect();
-                if (
-                  /hidden|clip|auto|scroll/.test(style.overflowX) &&
-                  (r.left - extent < b.left - 1 || r.right + extent > b.right + 1)
-                )
-                  return false;
-                if (
-                  /hidden|clip|auto|scroll/.test(style.overflowY) &&
-                  a !== document.body &&
-                  a !== document.documentElement &&
-                  (r.top - extent < b.top - 1 || r.bottom + extent > b.bottom + 1)
-                )
-                  return false;
+          const diagnostic = await control.evaluate((el) => {
+            const r = el.getBoundingClientRect(),
+              s = getComputedStyle(el);
+            const outlineWidth = parseFloat(s.outlineWidth),
+              outlineOffset = parseFloat(s.outlineOffset);
+            const extent = Math.max(0, outlineWidth + outlineOffset);
+            const cssPath = (node: Element) => {
+              const parts: string[] = [];
+              for (let a: Element | null = node; a && parts.length < 4; a = a.parentElement) {
+                const siblings = a.parentElement
+                  ? [...a.parentElement.children].filter((b) => b.tagName === a!.tagName)
+                  : [];
+                parts.unshift(
+                  `${a.tagName.toLowerCase()}${[...a.classList].map((name) => `.${CSS.escape(name)}`).join('')}:nth-of-type(${siblings.indexOf(a) + 1})`,
+                );
               }
-              return true;
-            }),
-            `focus outline fits: ${(await control.getAttribute('id')) ?? (await control.getAttribute('aria-label')) ?? (await control.textContent())}`,
-          ).toBe(true);
+              return parts.join(' > ');
+            };
+            const name =
+              el.id ||
+              el.getAttribute('aria-label')?.trim() ||
+              el.textContent?.trim().replace(/\s+/g, ' ').slice(0, 80) ||
+              cssPath(el);
+            const failures: {
+              bound: string;
+              overflowX: string;
+              overflowY: string;
+              overshoot: { left: number; right: number; top: number; bottom: number };
+            }[] = [];
+            const inspect = (
+              bound: string,
+              b: { left: number; right: number; top: number; bottom: number },
+              x: boolean,
+              y: boolean,
+              overflowX: string,
+              overflowY: string,
+            ) => {
+              const overshoot = {
+                left: x ? Math.max(0, b.left - (r.left - extent)) : 0,
+                right: x ? Math.max(0, r.right + extent - b.right) : 0,
+                top: y ? Math.max(0, b.top - (r.top - extent)) : 0,
+                bottom: y ? Math.max(0, r.bottom + extent - b.bottom) : 0,
+              };
+              if (Object.values(overshoot).some((value) => value > 1))
+                failures.push({ bound, overflowX, overflowY, overshoot });
+            };
+            inspect(
+              'viewport',
+              { left: 0, right: innerWidth, top: 0, bottom: innerHeight },
+              true,
+              true,
+              'viewport',
+              'viewport',
+            );
+            for (let a = el.parentElement; a; a = a.parentElement) {
+              const style = getComputedStyle(a),
+                b = a.getBoundingClientRect();
+              inspect(
+                `${a.tagName}.${[...a.classList].join('.')}`,
+                b,
+                /hidden|clip|auto|scroll/.test(style.overflowX),
+                /hidden|clip|auto|scroll/.test(style.overflowY) &&
+                  a !== document.body &&
+                  a !== document.documentElement,
+                style.overflowX,
+                style.overflowY,
+              );
+            }
+            return { control: name, outlineWidth, outlineOffset, failures };
+          });
+          focusDiagnostics.push(diagnostic);
+          if (
+            process.env.N9FIX_FOCUS_EVIDENCE_DIR &&
+            (diagnostic.failures.length ||
+              /^(Processing|import patch.json|playmode|preset-playmode)$/.test(diagnostic.control))
+          ) {
+            await mkdir(process.env.N9FIX_FOCUS_EVIDENCE_DIR, { recursive: true });
+            await page.screenshot({
+              path: path.join(
+                process.env.N9FIX_FOCUS_EVIDENCE_DIR,
+                `${instrument}-${appearance}-${fontSize}-${focusDiagnostics.length}.png`,
+              ),
+            });
+          }
         }
+        await testInfo.attach('focus-diagnostics', {
+          body: JSON.stringify(focusDiagnostics, null, 2),
+          contentType: 'application/json',
+        });
+        if (process.env.N9FIX_FOCUS_EVIDENCE_DIR) {
+          await mkdir(process.env.N9FIX_FOCUS_EVIDENCE_DIR, { recursive: true });
+          await writeFile(
+            path.join(
+              process.env.N9FIX_FOCUS_EVIDENCE_DIR,
+              `${instrument}-${appearance}-${fontSize}.json`,
+            ),
+            JSON.stringify(focusDiagnostics, null, 2),
+          );
+        }
+        expect(
+          focusDiagnostics.filter((entry) => entry.failures.length),
+          'focus outlines fit: control, outline width/offset, failing bound, overflow axes and overshoot per side (px)',
+        ).toEqual([]);
       });
     }
