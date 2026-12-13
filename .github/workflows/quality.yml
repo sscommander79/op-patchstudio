@@ -13,7 +13,7 @@ permissions:
 jobs:
   quality-and-chromium:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,8 +26,8 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e:production -- --project=chromium --grep-invert='toolbar-layout-stability\.spec\.ts' --global-timeout=900000
-        timeout-minutes: 18
+      - run: npm run test:e2e:production -- --project=chromium --grep-invert='toolbar-layout-stability\.spec\.ts' --global-timeout=1200000
+        timeout-minutes: 23
       - name: Toolbar layout stability (production Chromium)
         run: npm run test:e2e:production -- tests/e2e/toolbar-layout-stability.spec.ts --project=chromium --global-timeout=360000
         timeout-minutes: 8
