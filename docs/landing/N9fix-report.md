@@ -1,115 +1,96 @@
-# N9 focus continuation — NOT ACCEPTED; stopped on paint verification
+# N9 settings clipping and focus — final implementation verification
 
-Base: `630693df1c5eadde64e93434436074208268d175`; branch `harness/studio-landing`.
+Original base: `630693df1c5eadde64e93434436074208268d175`. Branch: `harness/studio-landing`. Final source fix: `dd5ac096f53cbbaf13b2d7b3328168d0768c3ba3`.
 
-The candidate passes the eight-case production Chromium geometry regression at 390×844, but the complete objective is **not achieved**: the native-select focus outline still computes transparent in eight light/dark paint captures. The paint check failed again after the attempted select-colour correction, triggering the lead's two-failure stop condition. No further source fix was attempted. Both instruments, both appearances, normal 16px and doubled 32px root text pass text/control bounds, zero horizontal document scroll, and the original focus-boundary condition. Those passing geometry checks do not establish a visible focus ring. Final companion checks and failed paint evidence are recorded below. Integration and independent review remain the dispatching owner's responsibility; this worker did not push or spawn children.
+Verified for the requested Chromium matrix: 8/8 settings cases, 184/184 paint captures, 1,834 unit tests, 162 companion e2e tests, production build, and 12/12 unchanged visual baselines pass. The implementation is ready for integration-owner review; no required verification check remains failed.
 
-## Authority and preserved history
+This final continuation implements the lead-approved remedy in the existing ≤480px select focus rule: preserve graphite ink, add `transition-property: none`, and alias `--cds-field-hover` to `--studio-system-recess`. The inaccurate local comment was corrected. No other application source or existing test assertion changed in this continuation. The focused-hover background change is expressly approved; audio behavior, copy, exports and unfocused hover remain unchanged. No baseline or `.github/` file changed, and nothing was pushed.
 
-The original worker stopped at its two-failure limit and committed the partial candidate in `f9bcd22`, `24900ed`, and `9e4bd3d`. The lead explicitly accepted that work as the base for one additional focus-only attempt. This report supersedes the earlier stop with the continuation's final stopped state; the prior report remains in commit `9e4bd3d`, and all prior red logs remain external. The continuation changes production code only in the existing narrow settings focus rules in `src/styles/studio.css`.
+## Confirmed cause and corrected earlier interpretation
 
-No behavior, copy, export format, existing assertion, visual baseline, or `.github/` file changed. No push was run. Files were staged explicitly; `output/` was never staged. Vault navigation was read earlier; no matching project page existed, and no vault page was created outside the assigned worker scope.
+The supplied [independent diagnosis report](../../../device-check-630693d/diag/REPORT.md) and [robust-candidate.css](../../../device-check-630693d/diag/robust-candidate.css) establish two separate native-select issues:
 
-## Root causes and fixes
+1. **Transient first frame:** Carbon transitions the outline for 70ms from transparent to the opaque scheme colour. The graphite override already wins the static cascade. The earlier worker report incorrectly attributed the immediate transparent reading to transparent select text or an ineffective colour override; that interpretation is superseded. The select text is opaque, and the old outline becomes opaque after the transition. Disabling the outline transition makes the required ring paint immediately; the collector does not wait for a colour fade to finish.
+2. **Focused hover:** in dark mode Carbon's `--cds-field-hover` resolves to `#e8e8e8`; the light OP-XY ring then has only about 1.05:1 contrast. The scoped alias keeps the focused-hover background on the existing scheme recess. It changes no rectangles and has no effect on unfocused hover.
 
-- **F01, audio output/processing:** nested rem padding reduces the panel's content width further at doubled text, while hidden disclosure ancestors conceal the excess. `AudioFormatControls` defaults `isMobile` to false and its caller does not pass it, leaving three format fields in a row. Carbon select padding also consumes a large share of the available width. The accepted base candidate stacks the format fields and wraps headings/buttons, with smaller narrow-panel padding and full-width selects.
-- **F02, preset/performance and envelope:** drum playmode has a fixed `100px 1fr` label/control row. Global slider minimum widths plus Carbon endpoint labels/gaps exceed the nested box, including at normal text. Limited select wrappers, flex-start columns, clipped advanced bodies, the fixed-height envelope select, and unwrapped envelope/knob rows compound the doubled-text failure. The base candidate stacks labels and selects, places slider endpoint labels below the track inside its box, stacks envelope controls, and uses two knob columns.
-- **Focus:** the lead's outward-ring hypothesis is partly confirmed. The full diagnostic run found **12 failing controls across six cases**, all at the **viewport bottom**, not a clipping ancestor. Scrolling exposes a control's box but does not reserve room for its outward outline. All failures remain on settings controls; no diagnosis or fix extends to another product surface. Most rings were 2px with +3px offset (5px outward), with the header at 3px/+2px and the import button sampled at 3px/0px.
-- **Focus fix:** within the existing ≤480px settings-disclosure scope, use a 2px outline at −5px offset and remove the outward shadow. Foreground colour handles ordinary and inverted buttons. Focused legacy buttons restrict `transition-property` to colour/opacity, preserving those transitions while applying focus geometry immediately; their inline `transition: all 0.2s ease` otherwise left the import button's immediate measurement at 3px/0px. The paint collector found a transparent computed native-select outline. An explicit `--studio-system-graphite` outline colour was attempted, but **did not resolve the computed transparency**. The exact competing declaration/paint mechanism remains undiagnosed at this stop. The added source comment attributing transparency to Carbon text/currentColor is an unconfirmed hypothesis: these diagnostics establish computed outline colour, not the text colour. That failed rule/comment needs disposition before integration. Do not rely on that rule as a successful colour fix. No control background or text colour changes.
+The diagnosis contains matching-rule/CDP evidence, transition frames, actual keyboard checks and runtime-injected candidate results. Those runtime results justified the lead's exact source change; the fresh source-build checks below independently verify the implemented version. The generic 2px, −5px inset focus geometry is preserved.
 
-The animation explanation is inferred from the inline transition declaration and immediate computed measurements, then validated by the unchanged geometry test after excluding outline transitions. Two standalone timing probes failed in their locator setup and supplied no animation-timing evidence. The supplemental screenshot setup was corrected to use the import button's existing `.studio-settings-import` class; no application assertion was weakened. The paint collector now composites outline alpha, so transparent paint counts as invisible rather than black.
+## Original F01/F02 causes and accepted reflow base
 
-## Files changed since the original base
+- **F01:** hidden disclosure ancestors concealed content exceeding narrow nested boxes. Rem-based nested padding reduced space further with doubled text. `AudioFormatControls` defaults its `isMobile` prop to false and the caller does not pass it, so its fields stayed in a row. Carbon select padding, headings and buttons also exceeded the content width. The existing accepted clipping base stacks format fields, widens selects and wraps headings/buttons within the panel.
+- **F02:** the fixed `100px 1fr` drum playmode row and global slider minimum widths, endpoint labels and gaps exceeded the nested width, including at normal text. Multisample select wrappers, flex-start columns, clipped advanced bodies, fixed-height envelope select and non-wrapping envelope/knob rows compounded the doubled-text problem. The accepted base stacks labels/controls, keeps slider endpoints inside their box beneath the track, and reflows the envelope rows/knobs.
+- **Original focus geometry:** the complete diagnostic run at `63aadad` found 12 failing controls across six cases, all viewport-bottom overshoots from outward rings; no ancestor failed in that run. The inset ring resolves those bounds without changing the assertion's 1px tolerance. [Original complete diagnostic table](../../../device-check-630693d/fix-evidence/focus-diagnosis-table.txt).
 
-| File | Purpose |
+## Files and scope
+
+| File | Purpose since the original base |
 | --- | --- |
-| `tests/e2e/settings-clipping.spec.ts` | Eight real-audio cases; opens both disclosures and every custom subsection. Measures text/control bounds with 1px tolerance and zero document overflow. Focus diagnostics name controls, outline width/offset, failing viewport or ancestor (tag/class/overflow axes), and overshoot on every side; all failures are collected before asserting. |
-| `src/styles/studio.css` | Narrow settings content reflow, followed by the scoped inset focus rules described above. |
-| `src/components/drum/DrumPresetSettings.tsx` | Class for playmode layout. |
-| `src/components/multisample/MultisamplePresetSettings.tsx` | Classes for select wrappers and control columns. |
-| `src/components/common/AudioFormatControls.tsx` | Class for responsive format layout. |
-| `src/components/common/AudioProcessingSection.tsx` | Classes for processing panel and heading. |
-| `src/components/common/ADSREnvelope.tsx` | Classes for header/preset layout. |
-| `src/components/common/FourKnobControl.tsx` | Class for knob row. |
-| `docs/landing/N9fix-report.md` | Final report, diagnosis, historical failures and verification receipts. |
+| `tests/e2e/settings-clipping.spec.ts` | Eight real-audio cases: drum/multisample × Field/OP-XY × 16px/32px at 390×844. Opens both disclosures and every custom subsection. Measures visible text/control bounds, zero horizontal scroll and focused outline bounds. Complete failure diagnostics retain control, width/offset, ancestor/viewport, overflow axes and per-side excess. |
+| `src/styles/studio.css` | Narrow settings reflow, inset focus geometry, and the final approved immediate-select/hover paint declarations. This is the only application source touched in the final continuation. |
+| `src/components/drum/DrumPresetSettings.tsx` | Existing reflow class for playmode. |
+| `src/components/multisample/MultisamplePresetSettings.tsx` | Existing reflow classes for select wrappers and control columns. |
+| `src/components/common/AudioFormatControls.tsx` | Existing format layout class. |
+| `src/components/common/AudioProcessingSection.tsx` | Existing processing panel/heading classes. |
+| `src/components/common/ADSREnvelope.tsx` | Existing envelope header/preset classes. |
+| `src/components/common/FourKnobControl.tsx` | Existing knob-row class. |
+| `docs/landing/N9fix-report.md` | This final report and evidence links. |
 
-## Red / green and unchanged pass condition
+The external [paint collector](../../../device-check-630693d/fix-evidence/capture-focus.mjs) was extended rather than changing the CI spec's pass condition. Its prior version is preserved as [capture-focus-132f832.mjs](../../../device-check-630693d/fix-evidence/capture-focus-132f832.mjs). The main spec still fails on any text/control/focus bounds violation using the original 1px tolerance. No delay was added to its focus assertion.
 
-The original regression was committed before the first layout fix in `f9bcd22`. On production code at the pinned base it failed **8/8**: [red.log](../../../device-check-630693d/fix-evidence/red.log). The original stop's final regression remained 7 failed / 1 passed: [fix-attempt-2.log](../../../device-check-630693d/fix-evidence/fix-attempt-2.log).
+## Red/green history and preserved stops
 
-The continuation first changed diagnostics only and committed them as `63aadad`. The pass condition is equivalent to the previous boolean check: `extent = max(0, outlineWidth + outlineOffset)`; every bound and overflow-axis rule retains its original 1px tolerance and document-body exceptions. Collecting the failures until the end replaces stopping at the first one; **any failure still fails the case**. No waits were added to the committed focus assertion.
+| Stage | Evidence/result |
+| --- | --- |
+| Original base, regression committed first in `f9bcd22` | [red.log](../../../device-check-630693d/fix-evidence/red.log): 8 failed. |
+| Original clipping/focus stop | [fix-attempt-2.log](../../../device-check-630693d/fix-evidence/fix-attempt-2.log): 7 failed / 1 passed. The stopped report remains in `9e4bd3d`. |
+| Complete focus diagnostics before inset rule | [focus-diagnosis.log](../../../device-check-630693d/fix-evidence/focus-diagnosis.log): 6 failed / 2 passed; all 12 failing-control records preserved. |
+| Previous geometry-green, immediate-paint-red candidate | [focus-capture-final.log](../../../device-check-630693d/fix-evidence/focus-capture-final.log) and [old paint JSON](../../../device-check-630693d/fix-evidence/focus-light-dark-after/focus-paint.json). The stopped report remains in `132f832`; its persistent-transparency explanation is corrected above. |
+| Independent diagnosis and runtime remedy | [REPORT.md](../../../device-check-630693d/diag/REPORT.md): Carbon transition and dark focused-hover defect confirmed; lead approves exact remedy. |
+| Final implemented source | Fresh passing output below. Earlier failures were preserved, not overwritten or hidden. |
 
-```text
-$ N9FIX_FOCUS_EVIDENCE_DIR=../device-check-630693d/fix-evidence/focus-before npm run test:e2e:production -- tests/e2e/settings-clipping.spec.ts --project=chromium --workers=2
-6 failed
-2 passed (20.4s)
-```
+## Fresh verification output
 
-[Full diagnostic output](../../../device-check-630693d/fix-evidence/focus-diagnosis.log) · [diagnosis table receipt](../../../device-check-630693d/fix-evidence/focus-diagnosis-table.txt).
-
-All measured overshoots below are **viewport bottom**; left/right/top are 0px. No ancestor produced a failing bound. All controls are inside the settings disclosures.
-
-| Case | Control | Outline width / offset (px) | Bottom overshoot (px) |
-| --- | --- | --- | --- |
-| drum Field 16px | bit-depth | 2 / 3 | 5.234375 |
-| drum Field 32px | import patch.json | 3 / 0 | 2.84375 |
-| drum OP-XY 16px | bit-depth | 2 / 3 | 4.625 |
-| drum OP-XY 32px | import patch.json | 3 / 0 | 3.390625 |
-| multisample Field 32px | playmode | 2 / 3 | 4.625 |
-| multisample Field 32px | Envelopes and filters | 3 / 2 | 5.484375 |
-| multisample Field 32px | Envelope preset | 2 / 3 | 4.609375 |
-| multisample Field 32px | sample-rate | 2 / 3 | 5.265625 |
-| multisample OP-XY 32px | playmode | 2 / 3 | 5.171875 |
-| multisample OP-XY 32px | Envelopes and filters | 3 / 2 | 5.03125 |
-| multisample OP-XY 32px | Envelope preset | 2 / 3 | 5.15625 |
-| multisample OP-XY 32px | sample-rate | 2 / 3 | 4.8125 |
-
-Both multisample 16px cases passed this diagnostic run. Raw per-case JSON and focused captures are under [focus-before](../../../device-check-630693d/fix-evidence/focus-before/).
-
-The initial inset rule passed six cases; import at 32px in both drum appearances remained at 3px/0px: [focus-inset-first.log](../../../device-check-630693d/fix-evidence/focus-inset-first.log). Excluding outline transitions cleared those cases. The paint sweep then exposed transparent native-select rings; its pre-correction measurements are preserved in [focus-transparent-select-diagnosis.json](../../../device-check-630693d/fix-evidence/focus-transparent-select-diagnosis.json). The explicit scheme-aware select ink did not clear the paint check. Eight select captures remain transparent (1:1 contrast after alpha compositing); the other 16 captured controls passed the paint check. The source remains a stopped candidate.
-
-Final production run on the final CSS:
+### Eight-case production Chromium regression
 
 ```text
-$ N9FIX_FOCUS_EVIDENCE_DIR=../device-check-630693d/fix-evidence/focus-after npm run test:e2e:production -- tests/e2e/settings-clipping.spec.ts --project=chromium --workers=2
-8 passed (18.5s)
+$ N9FIX_FOCUS_EVIDENCE_DIR=../device-check-630693d/fix-evidence/final-settings-focus npm run test:e2e:production -- tests/e2e/settings-clipping.spec.ts --project=chromium --workers=2
+8 passed (19.0s)
 exit 0
 ```
 
-[Full final output](../../../device-check-630693d/fix-evidence/focus-final.log). All eight cases pass all geometry phases. Visible paint is a separate failed gate. The full run measures 188 focused controls; this is browser acceptance for the specified matrix, not hardware acceptance.
+[Full output](../../../device-check-630693d/fix-evidence/final-settings.log). Both root sizes, both instruments and both appearances pass all text/control clipping, document-width and focus-boundary assertions. Raw focus measurements are in [final-settings-focus](../../../device-check-630693d/fix-evidence/final-settings-focus/).
 
-## Light/dark focus evidence
-
-The final collector completed **24 captures**, checking three focused controls per instrument × both appearances × both schemes at doubled root text. Width/offset checks pass at 2px/−5px for those controls. **Eight native-select outline colours remain `rgba(0, 0, 0, 0)`**, therefore have 1:1 painted contrast against their background. The remaining 16 controls have opaque rings with contrast from 8.5839:1 upward. These are failed-candidate screenshots, not visual approval.
-
-[Final paint JSON](../../../device-check-630693d/fix-evidence/focus-light-dark-after/focus-paint.json) · [full failed paint output](../../../device-check-630693d/fix-evidence/focus-capture-final.log) · [capture script](../../../device-check-630693d/fix-evidence/capture-focus.mjs).
+### Immediate focus and simultaneous hover paint
 
 ```text
 $ node ../device-check-630693d/fix-evidence/capture-focus.mjs
-24 captures completed
-Expected: []
-Received: 8 native-select entries with transparent outline; contrast 1
-exit 1
+{
+  "captures": 184,
+  "representative": 24,
+  "selectFocus": 80,
+  "selectHover": 80,
+  "minimumContrast": 8.583904765872989,
+  "minimumSelectContrast": 11.421766816408637,
+  "failures": []
+}
+184 captures passed: 24 representative, 80 select-focus, 80 focused-hover; contrast >= 3:1
+exit 0
 ```
 
-The first collector stopped on the initial low-contrast dark select. Diagnostic collection was then expanded to all cases, preserving the final “any failed contrast fails” assertion. After the explicit-colour source correction the same eight selects remained transparent; no third source correction was made. Supplemental locator setup failures were distinguished from these actual paint-acceptance failures.
+[Full paint output](../../../device-check-630693d/fix-evidence/final-paint.log) · [summary](../../../device-check-630693d/fix-evidence/final-focus-paint/summary.json) · [every measurement and screenshot name](../../../device-check-630693d/fix-evidence/final-focus-paint/focus-paint.json).
 
-The raw metadata records active element, `:focus-visible`, computed outline width/offset/colour, opaque background, alpha-composited contrast, and screenshot name. Each screenshot is 390×844 with 32px root text. All images are outside the repo under `device-check-630693d/fix-evidence/`.
+The collector checks all four enabled visible Carbon selects in drum and all six in multisample at 16px and 32px, across both schemes and appearances: **80 focused + 80 focused-hover observations**. It also captures 24 representative controls (playmode, Processing, and import/envelope controls). All have active focus, `:focus-visible`, a solid 2px outline at −5px, and ≥3:1 alpha-composited contrast. All scoped Carbon selects report `transition-property: none` and opaque, non-gradient backgrounds. The collector reads paint after focus/hover without waiting for a colour transition. It uses programmatic focus following keyboard modality; the independent diagnosis additionally tested real keyboard returns. Fresh contexts block service workers so captures use the current production assets.
 
-| Control | Before (light) | After light | After dark |
-| --- | --- | --- | --- |
-| Field drum import | [before](../../../device-check-630693d/fix-evidence/focus-before/drum-field-32-7.png) | [light](../../../device-check-630693d/fix-evidence/focus-light-dark-after/light-field-drum-import.png) | [dark](../../../device-check-630693d/fix-evidence/focus-light-dark-after/dark-field-drum-import.png) |
-| OP-XY drum import | [before](../../../device-check-630693d/fix-evidence/focus-before/drum-opxy-32-7.png) | [light](../../../device-check-630693d/fix-evidence/focus-light-dark-after/light-opxy-drum-import.png) | [dark](../../../device-check-630693d/fix-evidence/focus-light-dark-after/dark-opxy-drum-import.png) |
-| Field multisample playmode | [before](../../../device-check-630693d/fix-evidence/focus-before/multisample-field-32-3.png) | [light](../../../device-check-630693d/fix-evidence/focus-light-dark-after/light-field-multisample-playmode.png) | [dark](../../../device-check-630693d/fix-evidence/focus-light-dark-after/dark-field-multisample-playmode.png) |
-| OP-XY multisample playmode | [before](../../../device-check-630693d/fix-evidence/focus-before/multisample-opxy-32-3.png) | [light](../../../device-check-630693d/fix-evidence/focus-light-dark-after/light-opxy-multisample-playmode.png) | [dark](../../../device-check-630693d/fix-evidence/focus-light-dark-after/dark-opxy-multisample-playmode.png) |
-| Field multisample Processing | [before](../../../device-check-630693d/fix-evidence/focus-before/multisample-field-32-24.png) | [light](../../../device-check-630693d/fix-evidence/focus-light-dark-after/light-field-multisample-processing.png) | [dark](../../../device-check-630693d/fix-evidence/focus-light-dark-after/dark-field-multisample-processing.png) |
-| OP-XY multisample Processing | [before](../../../device-check-630693d/fix-evidence/focus-before/multisample-opxy-32-24.png) | [light](../../../device-check-630693d/fix-evidence/focus-light-dark-after/light-opxy-multisample-processing.png) | [dark](../../../device-check-630693d/fix-evidence/focus-light-dark-after/dark-opxy-multisample-processing.png) |
+| Scheme / appearance | Focus and focus-hover background | Select contrast (both instruments and root sizes) |
+| --- | --- | --- |
+| light / Field | `rgb(222, 222, 215)` | 11.962091:1 |
+| light / OP-XY | `rgb(226, 226, 226)` | 15.002846:1 |
+| dark / Field | `rgb(48, 52, 49)` | 11.421767:1 |
+| dark / OP-XY | `rgb(30, 30, 30)` | 14.239918:1 |
 
-Original F01/F02 before/after reflow captures remain under [before](../../../device-check-630693d/fix-evidence/before/) and [after](../../../device-check-630693d/fix-evidence/after/); those “after” captures are the lead-accepted clipping base, before this focus continuation. Original device-check close-ups copied to `before/` retain their source names.
+These are Chromium checks for the requested browser matrix, not device/hardware acceptance.
 
-## Verification output
-
-Source candidate: `c6f230b` (the subsequent commit updates this report only).
+### Typecheck, lint and unit tests
 
 ```text
 $ npm run typecheck && npm run lint && npm test
@@ -121,22 +102,26 @@ $ npm run typecheck && npm run lint && npm test
 > vitest --run
 Test Files  171 passed (171)
 Tests  1834 passed (1834)
-Duration 29.68s
+Duration 20.84s
 exit 0
 ```
 
-[Full check output](../../../device-check-630693d/fix-evidence/focus-check.log).
+[Full check output](../../../device-check-630693d/fix-evidence/final-check.log).
+
+### Production build
 
 ```text
 $ npm run build
 > tsc -b && vite build && npm run verify:pwa
 > op-patchstudio@0.16.0 verify:pwa
 > node scripts/verify-pwa-build.mjs
-Verified 89 unique precache URLs; 10 stable public assets have content revisions; lifecycle v0.16.0-mxm445u3-7accfd7b-f512-4c6f-acd7-6fad7d03cd0b owns its cache identity.
+Verified 89 unique precache URLs; 10 stable public assets have content revisions; lifecycle v0.16.0-mxm4qmxf-c4492127-e26a-46d3-a364-f477ed10f422 owns its cache identity.
 exit 0
 ```
 
-[Full production build output](../../../device-check-630693d/fix-evidence/focus-build.log), including existing Sass deprecation notices and bundle sizes.
+[Full build output](../../../device-check-630693d/fix-evidence/final-build.log), including existing Sass deprecation notices and bundle sizes.
+
+### Companion production Chromium specs
 
 ```text
 $ npm run test:e2e:production -- tests/e2e/large-text-controls.spec.ts tests/e2e/studio-appearance.spec.ts tests/e2e/studio-light-appearance.spec.ts tests/e2e/toolbar-layout-stability.spec.ts --project=chromium --workers=2
@@ -145,27 +130,38 @@ Running 162 tests using 2 workers
 exit 0
 ```
 
-[Full companion e2e output](../../../device-check-630693d/fix-evidence/focus-related-e2e.log).
+[Full companion output](../../../device-check-630693d/fix-evidence/final-related-e2e.log).
+
+### Unchanged visual baselines
 
 ```text
 $ npm run test:visual
-12 passed (40.3s)
+12 passed (38.4s)
 exit 0
 $ git diff --name-only 630693d -- tests/visual/studio-visual.spec.ts-snapshots .github
 (no output)
 ```
 
-[Full visual output](../../../device-check-630693d/fix-evidence/focus-visual.log). No snapshots were updated. The new eight-case geometry spec is green as pasted above; the separate paint check remains **red**, so the complete requested focus acceptance is not achieved.
+[Full visual output](../../../device-check-630693d/fix-evidence/final-visual.log). All twelve existing images pass without snapshot updates. No existing assertion was changed.
 
-The earlier stopped-work logs (`unit-final-attempt1.log`, `check.log`, `related-e2e.log`, `visual.log`) remain preserved. The original unit timeout was not hidden or fixed by changing a test; the unchanged serial suite passed afterward, and the final continuation reruns are listed here.
+## Before/after screenshots and provenance
 
-## Required next disposition
+All new captures are under `device-check-630693d/fix-evidence/`; none are staged in the repository. There are 184 distinct final paint screenshots. The hover-before image below is an unchanged copy of `diag/hover-active.png`; all original diagnosis files remain read-only. Final screenshots were visually inspected for a visible inset ring on the scheme-appropriate field.
 
-The integration owner must disposition the stopped candidate before another fix attempt. The remaining task is to identify why the native select's computed outline colour remains transparent despite the explicit focus rule, then prove a visible ring in both schemes without changing the established geometry condition. No merge or full N9 completion is claimed.
+| Surface | Before | Final after |
+| --- | --- | --- |
+| Dark OP-XY multisample focused-hover defect | [1.05:1 focused hover](../../../device-check-630693d/fix-evidence/final-hover-before.png) | [32px focused hover](../../../device-check-630693d/fix-evidence/final-focus-paint/dark-opxy-multisample-32-playmode-all-selects-hover.png) |
+| Field drum playmode, doubled text | [prior focus capture](../../../device-check-630693d/fix-evidence/focus-before/drum-field-32-2.png) | [light focused hover](../../../device-check-630693d/fix-evidence/final-focus-paint/light-field-drum-32-preset-playmode-all-selects-hover.png) |
+| Field multisample playmode, doubled text | [prior focus capture](../../../device-check-630693d/fix-evidence/focus-before/multisample-field-32-3.png) | [dark focused hover](../../../device-check-630693d/fix-evidence/final-focus-paint/dark-field-multisample-32-playmode-all-selects-hover.png) |
+| OP-XY multisample playmode, doubled text | [prior focus capture](../../../device-check-630693d/fix-evidence/focus-before/multisample-opxy-32-3.png) | [light focused hover](../../../device-check-630693d/fix-evidence/final-focus-paint/light-opxy-multisample-32-playmode-all-selects-hover.png) |
+
+The original F01/F02 layout evidence remains in [before](../../../device-check-630693d/fix-evidence/before/) and [after](../../../device-check-630693d/fix-evidence/after/). That older `after/` folder records the lead-accepted clipping base; the final focus images are in [final-focus-paint](../../../device-check-630693d/fix-evidence/final-focus-paint/). Before/after pairs show different historical focus/hover states as labelled; no image is a replacement visual baseline.
 
 ## Repository closeout
 
-No snapshot file, `.github/` file, or existing assertion changed; no generated evidence was staged. After committing the stopped candidate/report, the only remaining untracked path is the pre-existing `output/playwright/opxy-light-20260930/` folder. All commits have the required Codex co-author trailer. The final post-report commands and their complete output are saved in [git-state.log](../../../device-check-630693d/fix-evidence/git-state.log):
+The final source fix is one commit and this report update is a separate commit, both with the required Codex co-author trailer. Commits remain on `harness/studio-landing`; no push or integration occurred. Only the pre-existing `output/playwright/opxy-light-20260930/` folder remains untracked and was never staged. The owned preview server was stopped. Independent review and integration remain with the dispatching owner.
+
+The complete post-report repository receipt is [git-state.log](../../../device-check-630693d/fix-evidence/git-state.log):
 
 ```text
 git log --oneline 630693d..HEAD
