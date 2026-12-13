@@ -22,7 +22,8 @@ Plan: `GRAPH.md`. Updated by the lead as nodes complete.
 | N7c | **done** | 1cc3164..70a43ec (build 1cc3164..3212375; r1 fixes 040567d..70a43ec; final app code 9c2388a) | security-related → C-OPUS48-SECREVIEW: SPEC r1 0B/2S/2N, STD r1 0B/0S/3N → r2 (final) SPEC 0B/0S/0N, STD 0B/0S/3N (final manifest 93a1f3d7…), rung 1 claude-opus-4-8 | CI on 70a43ec (run 48925183652) green on attempt 1, every job incl. macos-visual; notes below |
 | N8 | **done** | 7b0d5dc, 11a2296, 50e5723 | Claude-built doc → X-ASTRA-REVIEW: STANDARDS r1 0B/8S/1N → r2 0B/3S/1N → r3 (delta, final) 0B/1S/0N (final manifest 3252c268…), rung 1 codex gpt-6-astra | docs-only; sheet `docs/landing/OWNER-DEVICE-TEST.md`; notes below |
 | N9 prep | **done** | 73c0830, ed96b3b | codex-built → C-OPUS-REVIEW: STANDARDS r1 0B/4S/5N → r2 (final) 0B/0S/2N (final manifest 0c9ca19c…), rung 1 claude-opus-5-5 | 28 R-N5a evidence files pruned (in history at 11a2296); local paths redacted at the tip only |
-| N9 | **awaiting device** | candidate = the commit that adds this row (named in the landing PR) | n/a (PR assembly) | landing PR open on the fork; merge only after the owner passes `OWNER-DEVICE-TEST.md` on the candidate |
+| N9 fix | **done** | f9bcd22..954d6be (build f9bcd22..e2ed28f incl. diagnosis-led select focus fix; r1 fixes e913da8..954d6be) | codex-built → C-OPUS-REVIEW: STANDARDS r1 0B/4S/7N → r2 (final) 0B/3S/3N (final manifest 5169ddf0…), rung 1 claude-opus-5-5; diagnosis X-ASTRA-DIAG | settings panels reflow at ≤480px; inset focus rings; 44px targets; new `tests/e2e/settings-clipping.spec.ts`; notes below |
+| N9 | **awaiting device** | candidate = the commit that last updates this row (named in the landing PR) | n/a (PR assembly) | landing PR #3 on the fork; merge only after the owner passes `OWNER-DEVICE-TEST.md` (with the errata below) on the candidate |
 | plan | **approved** | GRAPH v6 sha256 6b547867… | cycle 1: v1 r1 SPEC 1B/4S, STD 6B/1S; v2 r2 SPEC 2B/2S, STD 3B/4S → owner started cycle 2. Cycle 2: v3 r1 SPEC 1B/1S, STD 1B/4S; v4 r2 0B (2S+2S); v5 r3 0B (1S+3S); **v6 r4 SPEC 0/0/0, STD 0B/1S** (rung 1, codex gpt-6-astra) | final manifest 16f09b29… |
 
 ## Baseline chromium e2e at 428eefe (2026-12-07, local, PLAYWRIGHT_PRODUCTION=1, line reporter)
@@ -691,3 +692,42 @@ Lead decisions (reversible):
     - the R-N5a sentence "remain text evidence … (pruned …)" reads awkwardly;
     - numbered `<random-n>` placeholders would separate same-prefix dirs.
 - **Coverage note for the PR:** `b669b7c..428eefe` is inherited (PR #1 lineage, not re-reviewed). PR #2's extra Serum commit (`0566700`, head 93efd54) is **not** in the landing: its native-host parts are omitted by plan, and its one browser-side part was void at N3b.
+
+## Device pre-run, N9 fix and owner decisions (2026-12-13)
+- **Owner decisions:**
+  - history: leave as is;
+  - CI additions: after the merge, as a follow-up PR.
+- **Delegated to the lead** (the owner said these are beyond their skill level or asked the lead to decide):
+  - **RCI accepted**, with one condition: never approve workflow runs on PRs from unknown fork contributors, because PR-event workflows use the PR's own workflow file and could retarget the self-hosted runner. Follow-up: move the runner from the owner's admin macOS account to a dedicated non-admin user. This is lead judgement under delegation, not an independent review: both model families contributed to RCI.
+  - Accepted as they are: the N1 recorded assertion deletions, the N7c folder-symlink limitation, the two-sided N8 sheet, and the "Ready"/"Save failed" labels.
+- **Device pre-run** (Codex, against candidate 630693d, no repo changes; local evidence outside the repo):
+  - fixtures and app-built exports were prepared;
+  - checks 7 and 9 (corrected) pass;
+  - the desktop parts of 1–6 and 8 pass, including sample-domain checks on all 20 processing cases;
+  - all 45 app exports pass Check existing preset with 0 errors.
+  - It found **F01/F02**: settings panels clip at 390 px (F02 even at normal text), in both appearances. That fails required check 12.
+- **Device sheet errata** (the sheet file is corrected in the post-merge follow-up):
+  - Check 9: use 24 × ~40 s of 11.025 kHz mono 16-bit audio. The 44.1 kHz stereo set exceeds the 128 MiB decoded-audio import limit.
+  - Check 14, Processing: the "too large to keep in Undo" path can't be reached from the UI (the import limit is at least as strict as the Undo limit, and cleanup replaces only buffers). Test the normal Processing dialog with VoiceOver instead.
+  - Check 11: the references come from the dev server, so a production build also shows the offline-ready notice and the native Theme picker.
+  - Check 6: judge the DC-only case against the untouched copy.
+- **N9 fix:**
+  - Codex reflowed the ≤480px settings-disclosure content: stacked labels, full-width selects, slider end labels inside the box, wrapped buttons and headings, stacked envelope controls.
+  - It draws keyboard focus rings inside controls (2 px, −5 px; slider thumbs and the envelope switch use enlarged 44 px targets with a −2 px ring), keeps ≥44 px touch targets, and adds `tests/e2e/settings-clipping.spec.ts` (16 cases: bounds, document scroll, focus-visible presence, computed ring contrast ≥3:1, touch targets, closed section).
+  - After two failed attempts at the select ring, a Codex Astra diagnosis found Carbon's 70 ms outline transition. The fix is `transition-property: none` plus a scoped `--cds-field-hover` alias for dark focused-hover contrast.
+  - Visual baselines unchanged (12/12).
+- **N9 fix reviews:** cold STANDARDS by Claude Opus 5.5, rung 1.
+  - r1 0B/4S/7N: S1 slider-thumb focus, S2 44 px targets, S3 ring presence and contrast checks in the repo, S4 section coverage and closed state. All fixed, plus N2 and N7.
+  - r2 (final) 0B/3S/3N. The lead refuted SF-1 (the envelope switch track was always the constant `INK` text colour, never state-coloured; `ADSREnvelope.tsx`) and SF-2 (FourKnobControl faces are surface-coloured, so the text-coloured ring has label contrast) against the source.
+- **Owner list from N9 fix:**
+  - **r2 SF-3:** the closed-section check is vacuous for multisample (the body unmounts) and only closes one section.
+  - **r2 SF-2 residue:** contrast is checked on the first slider thumb and one switch only.
+  - **r2 nice-to-haves:** contrast is computed, not painted pixels; the touch-target check is height-only; the thumb dot position at min/max is not asserted.
+  - **r1 nice-to-haves:**
+    - the envelope preset button ring overlaps glyphs;
+    - the fix keys on viewport width, so 481–700 px with 200% text is not covered;
+    - `max-width: 100%` on panel divs could squeeze popovers;
+    - SVG text is not measured;
+    - the Carbon `:last-of-type` dependency;
+    - dark-mode unfocused hover and dark focused-hover above 480 px (pre-existing).
+  - **Design note:** the Processing "too large to keep in Undo" dialog is a defensive path the UI can't reach today.
