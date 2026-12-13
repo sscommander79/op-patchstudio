@@ -208,9 +208,21 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
     overflow-wrap: anywhere;
     padding: min(.5rem, 2vw);
   }
-  .studio-shell .studio-advanced-disclosure > summary:focus-visible {
+  /* Scrolling reveals the control box, not an outward ring. Keep settings focus
+     inside that box; currentColor follows each control's contrasting foreground,
+     including the inverted import action in either appearance and scheme. */
+  .studio-shell .studio-advanced-disclosure :is(button, input, select, summary, [tabindex]):focus-visible {
+    outline: 2px solid currentColor;
     outline-offset: -5px;
     box-shadow: none;
+  }
+  .studio-shell .studio-advanced-disclosure button:focus-visible {
+    /* Legacy buttons transition "all" inline. Focus geometry must apply immediately. */
+    transition-property: background-color, border-color, color, opacity !important;
+  }
+  .studio-shell .studio-advanced-disclosure .cds--select-input:focus-visible {
+    /* Carbon's native select text is transparent; currentColor cannot paint its ring. */
+    outline-color: var(--studio-system-graphite);
   }
   .studio-advanced-disclosure .studio-settings-panel,
   .studio-advanced-disclosure .studio-settings-section,
