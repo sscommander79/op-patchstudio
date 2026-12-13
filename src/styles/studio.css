@@ -211,7 +211,7 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
   /* Scrolling reveals the control box, not an outward ring. Keep settings focus
      inside that box; currentColor follows each control's contrasting foreground,
      including the inverted import action in either appearance and scheme. */
-  .studio-shell .studio-advanced-disclosure :is(button, input, select, summary, [tabindex]):focus-visible {
+  .studio-shell .studio-advanced-disclosure :is(button, input, select, summary, [tabindex]):where(:not([role="slider"], [role="switch"])):focus-visible {
     outline: 2px solid currentColor;
     outline-offset: -5px;
     box-shadow: none;
@@ -224,7 +224,63 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
     /* Paint focus immediately and keep the focused-hover field in the active scheme. */
     outline-color: var(--studio-system-graphite);
     transition-property: none;
-    --cds-field-hover: var(--studio-system-recess);
+    --cds-field-hover: var(--cds-field);
+  }
+  .studio-advanced-disclosure :is(button, input, select, summary, [tabindex="0"]) {
+    min-block-size: 44px !important;
+  }
+  .studio-advanced-disclosure button {
+    min-inline-size: 44px !important;
+  }
+  /* Small graphics keep their visual size inside a full touch/focus target. */
+  .studio-advanced-disclosure .cds--slider__thumb[tabindex="0"] {
+    inline-size: 44px;
+    block-size: 44px;
+    max-width: none !important;
+    inset-inline-start: calc((100% - 44px) / 2);
+    inset-block-start: calc((100% - 44px) / 2);
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    transform: none !important;
+  }
+  .studio-advanced-disclosure .cds--slider__thumb[tabindex="0"]::before {
+    content: '';
+    position: absolute;
+    inline-size: .875rem;
+    block-size: .875rem;
+    inset-inline-start: 50%;
+    inset-block-start: 50%;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background: var(--color-interactive-dark);
+    pointer-events: none;
+  }
+  .studio-shell .studio-advanced-disclosure :is([role="slider"], [role="switch"]):focus-visible {
+    outline: 2px solid var(--color-text-primary);
+    outline-offset: -2px;
+    box-shadow: none;
+  }
+  .studio-advanced-disclosure .studio-envelope-header [role="switch"] {
+    min-inline-size: 44px;
+    flex-shrink: 0;
+    background: transparent !important;
+  }
+  .studio-advanced-disclosure .studio-envelope-header [role="switch"]::before {
+    content: '';
+    position: absolute;
+    width: 32px;
+    height: 16px;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    border-radius: 8px;
+    background: var(--color-text-primary);
+    pointer-events: none;
+  }
+  .studio-advanced-disclosure .studio-envelope-header [data-switch-knob] {
+    top: 50% !important;
+    transform: translate(6px, -50%);
   }
   .studio-advanced-disclosure .studio-settings-panel,
   .studio-advanced-disclosure .studio-settings-section,
@@ -272,13 +328,13 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
     max-width: 100% !important;
     min-width: 0;
   }
-  .studio-advanced-disclosure select {
+  .studio-shell .studio-advanced-disclosure select {
     width: 100%;
     min-width: 0;
     max-width: 100%;
     height: auto !important;
     max-height: none !important;
-    min-height: 2.5rem !important;
+    min-height: max(2.5rem, 44px) !important;
   }
   .studio-advanced-disclosure .cds--select-input {
     padding-inline: .375rem 1.5rem;
@@ -297,7 +353,7 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
     padding-inline: .5rem !important;
   }
   .studio-advanced-disclosure .cds--btn {
-    min-block-size: 2.5rem;
+    min-block-size: max(2.5rem, 44px) !important;
     block-size: auto;
   }
   .studio-advanced-disclosure .cds--slider-container {
@@ -305,7 +361,7 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: .25rem .5rem;
     width: 100%;
-    padding-inline: .5rem;
+    padding: 12px 28px;
   }
   .studio-advanced-disclosure .cds--slider {
     grid-column: 1 / -1;
@@ -313,6 +369,7 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
     width: 100%;
     min-width: 0 !important;
     min-inline-size: 0 !important;
+    min-block-size: 44px;
   }
   .studio-advanced-disclosure .cds--slider__range-label {
     grid-row: 2;
