@@ -183,6 +183,16 @@ describe.each([
     expect(answered.now().present.notifications).not.toContainEqual(notice);
   });
 
+  it('tells a refused yes once, however often it is withdrawn', () => {
+    const { go, now } = open();
+    go({ type: 'SET_MIDI_NOTE_MAPPING', payload: 'C4' });
+    go(yes);
+    go(withdraw);
+    go(withdraw);
+    expect(now().present.notifications).toEqual([notice]);
+    expect(now().present.undoQuestions).toEqual([]);
+  });
+
   it('is not applied by a flag on the change itself', () => {
     const state = project();
     const action = propose(state) as { type: string; payload: object };

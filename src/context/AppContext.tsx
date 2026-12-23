@@ -1915,14 +1915,18 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     case 'WITHDRAW_UNDO_QUESTION': {
       const { operationId, notice } = action.payload;
       const { importCommitResult: added, guardedEditResult: edited } = state;
-      const refusedUnread =
-        (added?.operationId === operationId && added.untold) ||
-        (edited?.operationId === operationId && edited.status === 'stale');
-      if (!openQuestion(state, operationId) && !refusedUnread) return state;
+      const importRefused = added?.operationId === operationId && added.untold;
+      const editRefused = edited?.operationId === operationId && edited.status === 'stale';
+      if (!openQuestion(state, operationId) && !importRefused && !editRefused) return state;
       const withdrawn = closeQuestion(state, operationId);
-      return notice
-        ? { ...withdrawn, notifications: [...withdrawn.notifications, notice] }
-        : withdrawn;
+      if (!notice) return withdrawn;
+      return {
+        ...withdrawn,
+        // Told now, so the refusal is used up as well.
+        importCommitResult: importRefused ? undefined : added,
+        guardedEditResult: editRefused ? undefined : edited,
+        notifications: [...withdrawn.notifications, notice],
+      };
     }
 
     case 'SET_SESSION_SAVE_STATUS':
