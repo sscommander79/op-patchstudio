@@ -12,6 +12,7 @@ import {
   type AppAction,
 } from '../../context/AppContext';
 import * as projectHistory from '../../utils/projectHistory';
+import { applyWithoutUndo, undoWarning } from '../fixtures/undoLossQuestion';
 
 const mocked = vi.hoisted(() => ({ prepare: vi.fn() }));
 vi.mock('../../utils/audioImport', async (importOriginal) => {
@@ -138,14 +139,14 @@ describe('an import too large to keep in Undo', () => {
       const user = setup(place, 48);
       const before = samples(place);
       await replaceLarge(user, place);
-      await waitFor(() => expect(confirmButton()).toHaveFocus());
+      await waitFor(() => expect(undoWarning()).toHaveFocus());
       expect(confirmButton()).toHaveAccessibleDescription(WARNING);
       expect(samples(place)).toBe(before);
       expect(context.canUndo).toBe(true);
       expect(screen.getByRole('button', { name: 'Add selected sounds' })).toBeDisabled();
       expect(context.state.notifications.filter(({ type }) => type === 'error')).toEqual([]);
 
-      await user.click(confirmButton()!);
+      await applyWithoutUndo(user);
       await waitFor(() => expect(dialog()).not.toBeInTheDocument());
       expect(large(place).file).toBe(small.file);
       expect(context.canUndo).toBe(false);
@@ -216,7 +217,7 @@ describe('an import too large to keep in Undo', () => {
     act(() =>
       context.dispatch({ type: 'UPDATE_MULTISAMPLE_FILE', payload: { index: 0, updates: newer } }),
     );
-    await user.click(confirmButton()!);
+    await applyWithoutUndo(user);
     expect(large('zone').file).toBe(newer.file);
     expect(dialog()).toBeInTheDocument();
     expect(screen.getByRole('alert')).toBeInTheDocument();
@@ -226,17 +227,154 @@ describe('an import too large to keep in Undo', () => {
     const user = setup('pad', 1);
     const keeps = vi.spyOn(projectHistory, 'canRetainUndoSnapshot').mockReturnValue(false);
     begin({ instrument: 'drum', drumPads: [5] });
-    await waitFor(() => expect(confirmButton()).toHaveFocus());
+    await waitFor(() => expect(undoWarning()).toHaveFocus());
     expect(keeps).toHaveBeenCalled();
     expect(context.state.drumSamples[5].isLoaded).toBe(false);
-    await user.click(confirmButton()!);
+    await applyWithoutUndo(user);
     await waitFor(() => expect(dialog()).not.toBeInTheDocument());
     expect(context.state.drumSamples[5].file).toBe(small.file);
   });
 });
 
+describe('a yes to the question', () => {
+  it.each<[string, AppAction]>([
+    [
+      'a loop crossfade on the same zone',
+      {
+        type: 'UPDATE_MULTISAMPLE_FILE',
+        payload: { index: 0, updates: { loopCrossfade: { fraction: 0.25 } } },
+      },
+    ],
+    ['a setting', { type: 'SET_MULTISAMPLE_GAIN', payload: 3 }],
+    ['the other instrument', { type: 'SET_DRUM_PRESET_NAME', payload: 'Later edit' }],
+    ['the note mapping', { type: 'SET_MIDI_NOTE_MAPPING', payload: 'C4' }],
+    ['Undo', { type: 'UNDO' }],
+  ])('is refused after %s was queued just before it, and can be asked again', async (_n, edit) => {
+    const user = setup('zone', 48);
+    const { file } = large('zone');
+    await replaceLarge(user, 'zone');
+    const confirm = await screen.findByRole('button', { name: 'Apply without Undo' });
+    await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled'));
+    act(() => {
+      context.dispatch(edit);
+      confirm.click();
+    });
+    expect(large('zone').file).toBe(file);
+    // Whatever that edit left to undo or redo is still there.
+    expect(context.canUndo || context.canRedo).toBe(true);
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'The project changed while this question was open. Nothing was added.',
+    );
+    expect(screen.getByRole('button', { name: 'Add selected sounds' })).toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'Add selected sounds' }));
+    expect(undoWarning()).toHaveFocus();
+    expect(screen.queryByText(/The project changed/)).not.toBeInTheDocument();
+    await applyWithoutUndo(user);
+    await waitFor(() => expect(dialog()).not.toBeInTheDocument());
+    expect(large('zone').file).toBe(small.file);
+  });
+});
+
 describe('cancelling an import', () => {
   const told = () => context.state.notifications.filter(({ title }) => title === 'import stopped');
+
+  const ways: [string, (user: ReturnType<typeof userEvent.setup>) => Promise<void>, RegExp][] = [
+    [
+      'Cancel',
+      (user) => user.click(screen.getByRole('button', { name: 'Cancel import' })),
+      /^Nothing (more )?was added\.$/,
+    ],
+    ['Escape', (user) => user.keyboard('{Escape}'), /^Nothing (more )?was added\.$/],
+    [
+      'a newer import',
+      async () => begin({ instrument: 'drum' }),
+      /^A newer import was started\. Files still waiting to be imported were not added\.$/,
+    ],
+    [
+      'a replaced project',
+      async () => act(() => context.dispatch(project('zone', 1))),
+      /^The project was replaced or reset\. Files still waiting/,
+    ],
+  ];
+  it.each(ways)('says once that an open question is dropped by %s', async (_way, stop, message) => {
+    const user = setup('zone', 48);
+    await replaceLarge(user, 'zone');
+    await screen.findByRole('button', { name: 'Apply without Undo' });
+    const { undoQuestions } = context.state;
+    expect(undoQuestions).toHaveLength(1);
+    await stop(user);
+    expect(told()).toEqual([expect.objectContaining({ message: expect.stringMatching(message) })]);
+    expect(context.state.undoQuestions).toEqual([]);
+    expect(confirmButton()).not.toBeInTheDocument();
+  });
+
+  it.each(ways)('also after a part was added (%s)', async (_way, stop, message) => {
+    mocked.prepare.mockImplementationOnce(async (records: { id: string; path: string }[]) => ({
+      assets: records.map(({ id }, index) => ({
+        id,
+        path: index ? 'small.wav' : 'first.wav',
+        ...(index ? small : sized('first.wav', 60, 8)),
+        metadata: { format: 'wav', sampleRate: 44100, bitDepth: 16, midiNote: index ? 60 : 72 },
+      })),
+      rejected: [],
+      excess: [],
+    }));
+    const user = setup('zone', 48);
+    act(() =>
+      intake!.beginFiles([new File(['a'], 'first.wav'), small.file], { instrument: 'multisample' }),
+    );
+    await user.click((await screen.findAllByRole('button', { name: /^Yes, assign to / }))[0]);
+    await user.click(screen.getByRole('button', { name: 'Add selected sounds' }));
+    expect(await screen.findByText(/^1 added; 1 not added/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Done' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: /^Yes, assign to / }));
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Assignment for small.wav' }),
+      'replace',
+    );
+    await user.click(screen.getByRole('button', { name: 'Add selected sounds' }));
+    expect(undoWarning()).toHaveFocus();
+    await stop(user);
+    expect(told()).toEqual([expect.objectContaining({ message: expect.stringMatching(message) })]);
+  });
+
+  it('withdraws a question that opens in the very moment of a cancel', async () => {
+    const user = setup('zone', 48);
+    await replaceLarge(user, 'zone');
+    await user.click(await screen.findByRole('button', { name: 'Back to import' }));
+    act(() => {
+      screen.getByRole('button', { name: 'Add selected sounds' }).click();
+      screen.getByRole('button', { name: 'Cancel import' }).click();
+    });
+    expect(dialog()).not.toBeInTheDocument();
+    expect(context.state.undoQuestions).toEqual([]);
+    expect(told()).toMatchObject([{ message: 'Nothing was added.' }]);
+  });
+
+  it('says nothing for Back, for a yes, or for Done after a yes', async () => {
+    const user = setup('zone', 48);
+    await replaceLarge(user, 'zone');
+    await user.click(await screen.findByRole('button', { name: 'Back to import' }));
+    expect(context.state.undoQuestions).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Add selected sounds' }));
+    await applyWithoutUndo(user);
+    await waitFor(() => expect(dialog()).not.toBeInTheDocument());
+    expect(told()).toEqual([]);
+  });
+
+  it('is not told as stopped when the yes and a newer import come together', async () => {
+    const user = setup('zone', 48);
+    await replaceLarge(user, 'zone');
+    const confirm = await screen.findByRole('button', { name: 'Apply without Undo' });
+    await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled'));
+    act(() => {
+      confirm.click();
+      intake!.beginFiles([small.file], { instrument: 'drum' });
+    });
+    expect(large('zone').file).toBe(small.file);
+    expect(told()).toEqual([]);
+  });
 
   it.each(['button', 'Escape'])('says once that nothing was added (%s)', async (how) => {
     mocked.prepare.mockReturnValue(new Promise(() => {}));

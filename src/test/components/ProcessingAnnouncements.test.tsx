@@ -15,6 +15,7 @@ import * as audioFormats from '../../utils/audioFormats';
 import * as fit from '../../utils/fitToSize';
 import * as projectHistory from '../../utils/projectHistory';
 import { reviewWav } from '../fixtures/nativeReviewAudio';
+import { applyWithoutUndo } from '../fixtures/undoLossQuestion';
 
 let context: ReturnType<typeof useAppContext>;
 let intake: ReturnType<typeof useAudioImport>;
@@ -77,7 +78,7 @@ describe('cleanup announcements', () => {
     expect(confirm).toHaveAccessibleDescription(
       'This change is too large to keep in Undo. Applying it clears all Undo history for this session.',
     );
-    await user.click(confirm);
+    await applyWithoutUndo(user);
     expect(screen.getByRole('status', { name: 'Cleanup result' })).toBe(outcome);
     expect(outcome).toHaveTextContent('Cleanup applied to 1 sample. It cannot be undone.');
   });

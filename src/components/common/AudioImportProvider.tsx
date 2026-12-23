@@ -36,6 +36,7 @@ import type { ExpectedAssetIdentity } from '../../utils/recordingApplication';
 import { AudioImportContext, type AudioImportIntent } from './AudioImportContext';
 import { midiNoteToString } from '../../utils/audio';
 import { useOwnedDialog } from '../../hooks/useOwnedDialog';
+import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 
 type ReviewRow = {
   asset: PreparedImportAsset;
@@ -93,7 +94,10 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
   const generation = useRef(0),
     abort = useRef<AbortController | null>(null),
     ownedProjectGeneration = useRef<number | null>(null),
-    pendingCommit = useRef<{ id: string; prepared: PreparedAudioImport } | null>(null),
+    /** The import whose receipt is still to come. */
+    pendingCommit = useRef<string | null>(null),
+    /** The import that waits for an answer, because Undo could not keep it. */
+    openQuestion = useRef<string | null>(null),
     applySerial = useRef(0);
   const [phase, setPhase] = useState<'idle' | 'resolving' | 'preparing' | 'review' | 'applying'>(
     'idle',
@@ -107,25 +111,26 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
   });
   const [review, setReview] = useState<Review | null>(null);
   const [error, setError] = useState<string | null>(null);
-  /** An import waiting for an answer, because Undo could not keep it. */
-  const [undoLoss, setUndoLoss] = useState<PreparedAudioImport | null>(null);
+  const [question, setQuestion] = useState(false);
   const applyButton = useRef<HTMLButtonElement>(null);
-  const askedUndoLoss = useRef(false);
+  const wasAsked = useRef(false);
   const [directPad, setDirectPad] = useState(false);
   /** Someone who did not press Cancel must still learn that their import ended. */
   const tellStopped = useCallback(
     (message: string) => {
-      // Nothing is waiting once a commit is on its way; its own receipt reports the outcome.
-      if (!abort.current || pendingCommit.current) return;
-      dispatch({
-        type: 'ADD_NOTIFICATION',
-        payload: {
-          id: `import-stopped-${crypto.randomUUID()}`,
-          type: 'info',
-          title: 'import stopped',
-          message,
-        },
-      });
+      const notice = {
+        id: `import-stopped-${crypto.randomUUID()}`,
+        type: 'info' as const,
+        title: 'import stopped',
+        message,
+      };
+      // Once an import is handed over, only the project knows whether it is still unanswered or
+      // already added, so the notice goes with the withdrawal.
+      const operationId = pendingCommit.current ?? openQuestion.current;
+      if (operationId)
+        dispatch({ type: 'WITHDRAW_UNDO_QUESTION', payload: { operationId, notice } });
+      else if (abort.current) dispatch({ type: 'ADD_NOTIFICATION', payload: notice });
+      openQuestion.current = null;
     },
     [dispatch],
   );
@@ -136,29 +141,28 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
     abort.current = null;
     ownedProjectGeneration.current = null;
     pendingCommit.current = null;
+    openQuestion.current = null;
     setPhase('idle');
     setReview(null);
-    setUndoLoss(null);
+    setQuestion(false);
     setError(null);
     setReviewNotice('');
     setDirectPad(false);
     setProgress({ discovered: 0, prepared: 0, rejected: 0, capacityExcess: 0 });
   }, [cancelConsent]);
-  /** For Cancel, Escape and a declined question. After a partial import, closing means done. */
+  /** For Cancel and Escape. After a partial import, closing means done unless a question is open. */
   const cancelByUser = useCallback(() => {
     if (!reviewNotice) tellStopped('Nothing was added.');
+    else if (pendingCommit.current ?? openQuestion.current) tellStopped('Nothing more was added.');
     cancel();
   }, [cancel, reviewNotice, tellStopped]);
   const commit = useCallback(
-    (operationId: string, prepared: PreparedAudioImport, withoutUndo = false) => {
+    (operationId: string, prepared: PreparedAudioImport) => {
       const id = `${operationId}-apply-${++applySerial.current}`;
-      pendingCommit.current = { id, prepared };
-      setUndoLoss(null);
+      pendingCommit.current = id;
+      setError(null);
       setPhase('applying');
-      dispatch({
-        type: 'COMMIT_PREPARED_IMPORTS',
-        payload: { operationId: id, prepared, withoutUndo },
-      });
+      dispatch({ type: 'COMMIT_PREPARED_IMPORTS', payload: { operationId: id, prepared } });
     },
     [dispatch],
   );
@@ -183,7 +187,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
       ownedProjectGeneration.current = expectedProjectGeneration;
       pendingCommit.current = null;
       setReview(null);
-      setUndoLoss(null);
+      setQuestion(false);
       setError(null);
       setReviewNotice('');
       setDirectPad(Boolean(directCandidate));
@@ -493,15 +497,16 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
   );
   useEffect(() => {
     const receipt = state.importCommitResult;
-    if (!review || !receipt || receipt.operationId !== pendingCommit.current?.id) return;
-    const { prepared } = pendingCommit.current;
+    if (!review || !receipt || receipt.operationId !== pendingCommit.current) return;
     pendingCommit.current = null;
     if (receipt.status === 'undo-loss') {
+      openQuestion.current = receipt.operationId;
       setDirectPad(false);
       setPhase('review');
-      setUndoLoss(prepared);
+      setQuestion(true);
       return;
     }
+    setQuestion(false);
     if (receipt.status === 'rejected') {
       setDirectPad(false);
       setPhase('review');
@@ -525,11 +530,25 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
     });
   }, [cancel, review, state.importCommitResult]);
   useLayoutEffect(() => {
-    if (!undoLoss && askedUndoLoss.current && phase === 'review') applyButton.current?.focus();
-    askedUndoLoss.current = Boolean(undoLoss);
-  }, [undoLoss, phase]);
+    if (!question && wasAsked.current && phase === 'review') applyButton.current?.focus();
+    wasAsked.current = question;
+  }, [question, phase]);
+  const confirmWithoutUndo = () => {
+    if (!openQuestion.current) return;
+    pendingCommit.current = openQuestion.current;
+    openQuestion.current = null;
+    setPhase('applying');
+    dispatch({ type: 'APPLY_WITHOUT_UNDO', payload: { operationId: pendingCommit.current } });
+  };
+  const backToReview = () => {
+    if (!openQuestion.current) return;
+    const operationId = openQuestion.current;
+    openQuestion.current = null;
+    dispatch({ type: 'WITHDRAW_UNDO_QUESTION', payload: { operationId } });
+    setQuestion(false);
+  };
   const apply = () => {
-    if (!review || pendingCommit.current) return;
+    if (!review || pendingCommit.current || openQuestion.current) return;
     const selections = review.rows
       .filter((row) => row.include)
       .map((row) => {
@@ -723,7 +742,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                   </div>
                 )}
                 <fieldset
-                  disabled={phase === 'applying' || Boolean(undoLoss)}
+                  disabled={phase === 'applying' || question}
                   style={{ border: 0, padding: 0, margin: 0 }}
                 >
                   <ul style={{ padding: 0, listStyle: 'none' }}>
@@ -973,16 +992,17 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                           (review.instrument === 'drum' || row.destination !== 'unassigned'),
                       )
                     }
+                    onKeyDown={ignoreHeldEnter}
                     onClick={apply}
                   >
                     {phase === 'applying' ? 'Adding sounds…' : 'Add selected sounds'}
                   </button>
                 </fieldset>{' '}
-                {undoLoss && (
+                {question && (
                   <UndoLossWarning
                     backLabel="Back to import"
-                    onBack={() => setUndoLoss(null)}
-                    onConfirm={() => commit(review.operationId, undoLoss, true)}
+                    onBack={backToReview}
+                    onConfirm={confirmWithoutUndo}
                   />
                 )}
               </>
@@ -993,7 +1013,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
               disabled={phase === 'applying'}
               onClick={cancelByUser}
             >
-              {reviewNotice ? 'Done' : 'Cancel import'}
+              {reviewNotice && !question ? 'Done' : 'Cancel import'}
             </button>
           </div>
         </div>

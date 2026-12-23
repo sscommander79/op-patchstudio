@@ -1,20 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Checkbox, NumberInput, Select, SelectItem } from '@carbon/react';
-import { appReducer, useAppContext } from '../../context/AppContext';
-import { canRetainUndoSnapshot, matchesProject } from '../../utils/projectHistory';
+import { useAppContext } from '../../context/AppContext';
+import { matchesProject } from '../../utils/projectHistory';
 import {
   DEFAULT_CLEANUP_OPTIONS,
   prepareCleanup,
   samplesOf,
-  type CleanupCommit,
   type CleanupOptions,
 } from '../../utils/audioCleanup';
 import { AccessibleDialog } from './AccessibleDialog';
+import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { processingButtonStyle } from './processingButtonStyle';
 import { UndoLossWarning } from './UndoLossWarning';
 
 const SAMPLES_CHANGED =
   'Samples changed while Processing was open. Close and reopen it before applying.';
+const PROJECT_CHANGED =
+  'The project changed while this question was open. Your samples were not changed. Apply cleanup again to decide.';
 
 interface ProcessingProps {
   instrument: 'drum' | 'multisample';
@@ -83,14 +85,15 @@ export function ProcessingDialog({
   );
   const [options, setOptions] = useState<CleanupOptions>({ ...DEFAULT_CLEANUP_OPTIONS });
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState<CleanupCommit | null>(null);
-  const committing = useRef<{ operationId: string; message: string } | null>(null);
+  /** The cleanup offered to the project and not yet settled, also while its question is open. */
+  const offer = useRef<{ operationId: string; count: number; agreed: boolean } | null>(null);
+  const [question, setQuestion] = useState(false);
   const applyButton = useRef<HTMLButtonElement>(null);
-  const wasPending = useRef(false);
+  const wasAsked = useRef(false);
   useLayoutEffect(() => {
-    if (!pending && wasPending.current) applyButton.current?.focus();
-    wasPending.current = Boolean(pending);
-  }, [pending]);
+    if (!question && wasAsked.current) applyButton.current?.focus();
+    wasAsked.current = question;
+  }, [question]);
   const hasOperations =
     options.trim || options.fadeInMs > 0 || options.fadeOutMs > 0 || options.removeDc;
   const all = loaded.length > 0 && loaded.every(({ index }) => selected.has(index));
@@ -107,32 +110,32 @@ export function ProcessingDialog({
       (max === undefined || options[key] <= max),
   );
   const working = progress !== null;
-  const locked = Boolean(pending) || working;
+  const locked = question || working;
 
-  const commit = (action: CleanupCommit, undoable: boolean) => {
-    const count = selected.size;
-    committing.current = {
-      operationId: action.payload.operationId,
-      message: `Cleanup applied to ${count} ${count === 1 ? 'sample' : 'samples'}. ${
-        undoable ? `Undo restores ${count === 1 ? 'it' : 'them'}.` : 'It cannot be undone.'
-      }`,
-    };
-    dispatch(action);
-  };
   // Close only once the project confirms it took the result; a refusal is explained instead.
   const receipt = state.guardedEditResult;
   useEffect(() => {
-    const commitment = committing.current;
-    if (!receipt || receipt.operationId !== commitment?.operationId) return;
-    committing.current = null;
+    const offered = offer.current;
+    if (!receipt || receipt.operationId !== offered?.operationId) return;
+    if (receipt.status === 'undo-loss') {
+      setQuestion(true);
+      return;
+    }
+    offer.current = null;
     if (receipt.status === 'applied') {
-      onApplied?.(commitment.message);
+      const { count, agreed } = offered;
+      onApplied?.(
+        `Cleanup applied to ${count} ${count === 1 ? 'sample' : 'samples'}. ${
+          agreed ? 'It cannot be undone.' : `Undo restores ${count === 1 ? 'it' : 'them'}.`
+        }`,
+      );
       onClose();
     } else {
-      setPending(null);
-      setError(SAMPLES_CHANGED);
+      setQuestion(false);
+      const samplesNow = samplesOf(latestState.current, instrument);
+      setError(samplesNow === openingSamples.current ? PROJECT_CHANGED : SAMPLES_CHANGED);
     }
-  }, [receipt, onApplied, onClose]);
+  }, [receipt, instrument, onApplied, onClose]);
   useEffect(() => {
     if (samples === openingSamples.current || !job.current) return;
     job.current.abort();
@@ -143,24 +146,27 @@ export function ProcessingDialog({
   // Covers Cancel, Escape, the backdrop and leaving the page of this dialog.
   useEffect(
     () => () => {
-      if (!job.current) return;
-      job.current.abort();
-      job.current = null;
-      dispatch({
-        type: 'ADD_NOTIFICATION',
-        payload: {
-          id: `cleanup-stopped-${crypto.randomUUID()}`,
-          type: 'info',
-          title: 'cleanup stopped',
-          message: 'Your samples were not changed.',
-        },
-      });
+      const notice = {
+        id: `cleanup-stopped-${crypto.randomUUID()}`,
+        type: 'info' as const,
+        title: 'cleanup stopped',
+        message: 'Your samples were not changed.',
+      };
+      if (job.current) {
+        job.current.abort();
+        job.current = null;
+        dispatch({ type: 'ADD_NOTIFICATION', payload: notice });
+      } else if (offer.current) {
+        const { operationId } = offer.current;
+        offer.current = null;
+        dispatch({ type: 'WITHDRAW_UNDO_QUESTION', payload: { operationId, notice } });
+      }
     },
     [dispatch],
   );
 
   const apply = async () => {
-    if (job.current || pending) return;
+    if (job.current || offer.current) return;
     if (samples !== openingSamples.current) {
       setError(SAMPLES_CHANGED);
       return;
@@ -188,8 +194,8 @@ export function ProcessingDialog({
       // is now, not as it was when the job started.
       const current = latestState.current;
       if (!matchesProject(current, action.payload.expected)) throw new Error(SAMPLES_CHANGED);
-      if (canRetainUndoSnapshot(current, appReducer(current, action))) commit(action, true);
-      else setPending(action);
+      offer.current = { operationId: action.payload.operationId, count: total, agreed: false };
+      dispatch(action);
     } catch (failure) {
       if (job.current === controller)
         setError(failure instanceof Error ? failure.message : 'Cleanup failed.');
@@ -213,6 +219,7 @@ export function ProcessingDialog({
         history budget. Saved audio survives reload; Undo history resets.
       </p>
       <form
+        onKeyDown={ignoreHeldEnter}
         onSubmit={(event) => {
           event.preventDefault();
           void apply();
@@ -303,13 +310,21 @@ export function ProcessingDialog({
           Trim keeps the pre-roll before the first signal in either channel. Entirely quiet clips
           keep their length. DC removal runs last and can shift fade endpoint levels.
         </p>
-        {pending && (
+        {question && (
           <UndoLossWarning
             backLabel="Back to cleanup"
-            onBack={() => setPending(null)}
+            onBack={() => {
+              if (!offer.current) return;
+              const { operationId } = offer.current;
+              offer.current = null;
+              dispatch({ type: 'WITHDRAW_UNDO_QUESTION', payload: { operationId } });
+              setQuestion(false);
+            }}
             onConfirm={() => {
-              const current = latestState.current;
-              commit(pending, canRetainUndoSnapshot(current, appReducer(current, pending)));
+              if (!offer.current) return;
+              offer.current.agreed = true;
+              const { operationId } = offer.current;
+              dispatch({ type: 'APPLY_WITHOUT_UNDO', payload: { operationId } });
             }}
           />
         )}
@@ -333,7 +348,7 @@ export function ProcessingDialog({
             ref={applyButton}
             style={processingButtonStyle}
             type="submit"
-            disabled={!selected.size || !valid || !hasOperations || Boolean(pending)}
+            disabled={!selected.size || !valid || !hasOperations || question}
             aria-disabled={working || undefined}
           >
             {working ? 'Cleaning up…' : 'Apply cleanup'}

@@ -13,6 +13,20 @@ const musicalKeys = [
 ] as const;
 export type EditableProjectSnapshot = Pick<AppState, (typeof musicalKeys)[number]>;
 
+/** The very objects that make up the editable project, to recognise it later without a copy. */
+export function projectIdentity(state: EditableProjectSnapshot): EditableProjectSnapshot {
+  const { drumSettings, multisampleSettings, drumSamples, multisampleFiles } = state;
+  const { importedDrumPreset, importedMultisamplePreset, midiNoteMapping } = state;
+  return {
+    drumSettings,
+    multisampleSettings,
+    drumSamples,
+    multisampleFiles,
+    importedDrumPreset,
+    importedMultisamplePreset,
+    midiNoteMapping,
+  };
+}
 /** Whether these parts of the project are still the very ones a background job read. */
 export function matchesProject(
   state: EditableProjectSnapshot,

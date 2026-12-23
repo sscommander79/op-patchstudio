@@ -11,6 +11,7 @@ import {
 import { ProcessingButton } from '../../components/common/ProcessingDialog';
 import { FitToSize } from '../../components/common/FitToSize';
 import { getPeakSummary } from '../../utils/waveformPeaks';
+import { applyWithoutUndo, undoWarning } from '../fixtures/undoLossQuestion';
 
 let context: ReturnType<typeof useAppContext> & ReturnType<typeof useProjectHistory>;
 function Probe() {
@@ -142,12 +143,13 @@ it('F3: a cleanup over the Undo cap waits for explicit Apply without Undo confir
   expect(context.state.drumSamples[0].audioBuffer).toBe(original);
   expect(context.canUndo).toBe(false);
   expect(screen.getByRole('button', { name: 'Apply cleanup' })).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Apply without Undo' })).toHaveFocus();
+  expect(undoWarning()).toHaveFocus();
   await user.click(screen.getByRole('button', { name: 'Back to cleanup' }));
   expect(screen.getByRole('button', { name: 'Apply cleanup' })).toHaveFocus();
   await user.keyboard('{Enter}');
-  expect(await screen.findByRole('button', { name: 'Apply without Undo' })).toHaveFocus();
-  await user.click(screen.getByRole('button', { name: 'Apply without Undo' }));
+  await screen.findByRole('button', { name: 'Apply without Undo' });
+  expect(undoWarning()).toHaveFocus();
+  await applyWithoutUndo(user);
   expect(screen.queryByRole('dialog', { name: 'Processing' })).not.toBeInTheDocument();
   expect(context.state.drumSamples[0].audioBuffer).not.toBe(original);
 });
@@ -185,7 +187,7 @@ it('F5: confirming an over-cap cleanup clears real past and future, and Undo doe
   );
   expect(history!.past).toHaveLength(2);
   expect(history!.future).toHaveLength(1);
-  await user.click(screen.getByRole('button', { name: 'Apply without Undo' }));
+  await applyWithoutUndo(user);
   expect(history!.past).toEqual([]);
   expect(history!.future).toEqual([]);
   expect(context.canUndo).toBe(false);
@@ -210,13 +212,13 @@ it('all cleanup operations off disables Apply with no dispatch or history entry'
   expect(context.canUndo).toBe(false);
 });
 
-it('F6: cleanup focus moves to confirmation and returns on Back without manual focus', async () => {
+it('F6: cleanup focus moves to the warning and returns on Back without manual focus', async () => {
   vi.spyOn(projectHistory, 'canRetainUndoSnapshot').mockReturnValue(false);
   const user = userEvent.setup();
   setup(<ProcessingButton instrument="drum" focusedIndex={0} />);
   await user.click(screen.getByRole('button', { name: /^Processing$/ }));
   await user.click(screen.getByRole('button', { name: 'Apply cleanup' }));
-  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Apply without Undo' }));
+  expect(document.activeElement).toBe(undoWarning());
   await user.click(screen.getByRole('button', { name: 'Back to cleanup' }));
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Apply cleanup' }));
 });

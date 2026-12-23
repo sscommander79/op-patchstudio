@@ -10,6 +10,7 @@ import {
   canRetainUndoSnapshot,
   createHistory,
   matchesProject,
+  projectIdentity,
   reduceHistory,
   type EditableProjectSnapshot,
 } from '../utils/projectHistory';
@@ -145,10 +146,12 @@ export interface AppState {
     assignedCount?: number;
     overflowCount?: number;
   };
-  guardedEditResult?: { operationId: string; status: 'applied' | 'stale' };
+  guardedEditResult?: { operationId: string; status: 'applied' | 'stale' | 'undo-loss' };
+  /** Changes that wait for a yes, because Undo could not keep them. */
+  undoQuestions?: UndoQuestion[];
   importCommitResult?: {
     operationId: string;
-    /** `undo-loss`: nothing was added, because Undo could not keep it and nobody agreed to that. */
+    /** `undo-loss`: nothing was added yet. Undo could not keep it, so `undoQuestions` has it. */
     status: 'committed' | 'rejected' | 'undo-loss';
     error?: string;
     appliedIds?: string[];
@@ -278,6 +281,10 @@ export type AppAction =
         edits: AppAction[];
       };
     }
+  /** The person's yes. It only names a question; the change is the one that was asked about. */
+  | { type: 'APPLY_WITHOUT_UNDO'; payload: { operationId: string } }
+  /** Takes the question back. `notice` is given only if there still was one to take back. */
+  | { type: 'WITHDRAW_UNDO_QUESTION'; payload: { operationId: string; notice?: Notification } }
   | { type: 'IMPORT_PROJECT'; payload: RestoredProject }
   | { type: 'SET_TAB'; payload: 'drum' | 'multisample' | 'feedback' | 'library' | 'donate' }
   | { type: 'SET_DRUM_SAMPLE_RATE'; payload: number }
@@ -356,8 +363,7 @@ export type AppAction =
     }
   | {
       type: 'COMMIT_PREPARED_IMPORTS';
-      /** `withoutUndo`: the person agreed to lose Undo; otherwise such an import is refused. */
-      payload: { operationId: string; prepared: PreparedAudioImport; withoutUndo?: boolean };
+      payload: { operationId: string; prepared: PreparedAudioImport };
     }
   | { type: 'COMMIT_STUDIO_SEED'; payload: PreparedStudioSeedOperation }
   | { type: 'ASSIGN_DRUM_SAMPLE'; payload: { sampleIndex: number; targetKeyIndex: number } }
@@ -1345,65 +1351,8 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
       }
     }
 
-    case 'COMMIT_PREPARED_IMPORTS': {
-      try {
-        const committed = finalizeAudioImport(action.payload.prepared, state);
-        if (!committed.appliedIds.length)
-          throw new Error('No reviewed files could be added; the import review is unchanged.');
-        const { drumSamples, multisampleFiles } = committed;
-        // Decided here, on the project the import really lands in, so every route is covered.
-        if (
-          !action.payload.withoutUndo &&
-          !canRetainUndoSnapshot(state, { ...state, drumSamples, multisampleFiles })
-        )
-          return {
-            ...state,
-            importCommitResult: {
-              operationId: action.payload.operationId,
-              status: 'undo-loss',
-            },
-          };
-        return {
-          ...state,
-          drumSamples,
-          multisampleFiles,
-          importCommitResult: {
-            operationId: action.payload.operationId,
-            status: 'committed',
-            appliedIds: committed.appliedIds,
-            retainedIds: committed.retainedIds,
-            assignedCount: committed.assignedCount,
-            overflowCount: committed.overflowCount,
-          },
-          notifications: [
-            ...state.notifications,
-            {
-              id: crypto.randomUUID(),
-              type: 'success',
-              title: 'audio imported',
-              message: `${committed.appliedIds.length} file${committed.appliedIds.length === 1 ? '' : 's'} added${committed.retainedIds.length ? `; ${committed.retainedIds.length} retained in review` : ''}`,
-            },
-          ],
-        };
-      } catch (reason) {
-        const message =
-          reason instanceof Error
-            ? reason.message
-            : 'The project changed while importing. No files were added.';
-        return {
-          ...state,
-          importCommitResult: {
-            operationId: action.payload.operationId,
-            status: 'rejected',
-            error: message,
-          },
-          notifications: [
-            ...state.notifications,
-            { id: crypto.randomUUID(), type: 'error', title: 'audio not imported', message },
-          ],
-        };
-      }
-    }
+    case 'COMMIT_PREPARED_IMPORTS':
+      return commitImports(state, action);
 
     case 'COMMIT_STUDIO_SEED': {
       try {
@@ -1954,16 +1903,19 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     case 'TOGGLE_MULTISAMPLE_KEYBOARD_PIN':
       return { ...state, isMultisampleKeyboardPinned: !state.isMultisampleKeyboardPinned };
 
-    case 'COMMIT_GUARDED_EDIT': {
-      const { operationId, expected, edits } = action.payload;
-      // Decided here and not only by the caller: an edit can be queued before this action
-      // without any component having rendered it yet.
-      if (!matchesProject(state, expected))
-        return { ...state, guardedEditResult: { operationId, status: 'stale' } };
-      return {
-        ...edits.reduce(appReducer, state),
-        guardedEditResult: { operationId, status: 'applied' },
-      };
+    case 'COMMIT_GUARDED_EDIT':
+      return commitGuardedEdit(state, action);
+
+    case 'APPLY_WITHOUT_UNDO':
+      return applyWithoutUndo(state, action.payload.operationId);
+
+    case 'WITHDRAW_UNDO_QUESTION': {
+      const { operationId, notice } = action.payload;
+      if (!openQuestion(state, operationId)) return state;
+      const withdrawn = closeQuestion(state, operationId);
+      return notice
+        ? { ...withdrawn, notifications: [...withdrawn.notifications, notice] }
+        : withdrawn;
     }
 
     case 'SET_SESSION_SAVE_STATUS':
@@ -2179,6 +2131,119 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     default: {
       return state;
     }
+  }
+}
+
+/*
+ * Changes that can displace audio.
+ *
+ * All of them are decided here, on the project they really land in: an edit can be queued before
+ * them without any component having rendered it. One that Undo cannot keep is not applied but
+ * kept as a question, together with the whole project it was asked about. A yes can therefore
+ * only apply that very change to that very project, and answering uses the question up.
+ */
+type GuardedEdit = Extract<AppAction, { type: 'COMMIT_GUARDED_EDIT' }>;
+type PreparedImports = Extract<AppAction, { type: 'COMMIT_PREPARED_IMPORTS' }>;
+export interface UndoQuestion {
+  operationId: string;
+  project: EditableProjectSnapshot;
+  change: GuardedEdit | PreparedImports;
+}
+
+const openQuestion = (state: AppState, operationId: string) =>
+  state.undoQuestions?.find((question) => question.operationId === operationId);
+const closeQuestion = (state: AppState, operationId: string): AppState => ({
+  ...state,
+  undoQuestions: state.undoQuestions?.filter((question) => question.operationId !== operationId),
+});
+
+function askAboutUndo(state: AppState, change: UndoQuestion['change']): AppState {
+  const { operationId } = change.payload;
+  const receipt = { operationId, status: 'undo-loss' as const };
+  return {
+    ...state,
+    undoQuestions: [
+      ...(state.undoQuestions ?? []),
+      { operationId, project: projectIdentity(state), change },
+    ],
+    ...(change.type === 'COMMIT_GUARDED_EDIT'
+      ? { guardedEditResult: receipt }
+      : { importCommitResult: receipt }),
+  };
+}
+
+function applyWithoutUndo(state: AppState, operationId: string): AppState {
+  const question = openQuestion(state, operationId);
+  if (!question) return state;
+  const { change, project } = question;
+  const answered = closeQuestion(state, operationId);
+  if (matchesProject(state, project))
+    return change.type === 'COMMIT_GUARDED_EDIT'
+      ? commitGuardedEdit(answered, change, true)
+      : commitImports(answered, change, true);
+  if (change.type === 'COMMIT_GUARDED_EDIT')
+    return { ...answered, guardedEditResult: { operationId, status: 'stale' } };
+  const error =
+    'The project changed while this question was open. Nothing was added. Add the sounds again to decide.';
+  return { ...answered, importCommitResult: { operationId, status: 'rejected', error } };
+}
+
+function commitGuardedEdit(state: AppState, action: GuardedEdit, agreed = false): AppState {
+  const { operationId, expected, edits } = action.payload;
+  if (!matchesProject(state, expected))
+    return { ...state, guardedEditResult: { operationId, status: 'stale' } };
+  const next = edits.reduce(appReducer, state);
+  if (!agreed && !canRetainUndoSnapshot(state, next)) return askAboutUndo(state, action);
+  return { ...next, guardedEditResult: { operationId, status: 'applied' } };
+}
+
+function commitImports(state: AppState, action: PreparedImports, agreed = false): AppState {
+  try {
+    const committed = finalizeAudioImport(action.payload.prepared, state);
+    if (!committed.appliedIds.length)
+      throw new Error('No reviewed files could be added; the import review is unchanged.');
+    const { drumSamples, multisampleFiles } = committed;
+    if (!agreed && !canRetainUndoSnapshot(state, { ...state, drumSamples, multisampleFiles }))
+      return askAboutUndo(state, action);
+    return {
+      ...state,
+      drumSamples,
+      multisampleFiles,
+      importCommitResult: {
+        operationId: action.payload.operationId,
+        status: 'committed',
+        appliedIds: committed.appliedIds,
+        retainedIds: committed.retainedIds,
+        assignedCount: committed.assignedCount,
+        overflowCount: committed.overflowCount,
+      },
+      notifications: [
+        ...state.notifications,
+        {
+          id: crypto.randomUUID(),
+          type: 'success',
+          title: 'audio imported',
+          message: `${committed.appliedIds.length} file${committed.appliedIds.length === 1 ? '' : 's'} added${committed.retainedIds.length ? `; ${committed.retainedIds.length} retained in review` : ''}`,
+        },
+      ],
+    };
+  } catch (reason) {
+    const message =
+      reason instanceof Error
+        ? reason.message
+        : 'The project changed while importing. No files were added.';
+    return {
+      ...state,
+      importCommitResult: {
+        operationId: action.payload.operationId,
+        status: 'rejected',
+        error: message,
+      },
+      notifications: [
+        ...state.notifications,
+        { id: crypto.randomUUID(), type: 'error', title: 'audio not imported', message },
+      ],
+    };
   }
 }
 

@@ -14,6 +14,7 @@ import {
 } from '../../context/AppContext';
 import { DEFAULT_CLEANUP_OPTIONS, prepareCleanup } from '../../utils/audioCleanup';
 import * as projectHistory from '../../utils/projectHistory';
+import { applyWithoutUndo, undoWarning } from '../fixtures/undoLossQuestion';
 
 type Cleanup = PcmJobs['cleanup'];
 /** Each job waits until the test finishes it, whatever happens to the project meanwhile. */
@@ -196,7 +197,7 @@ describe('cleanup jobs and the live project', () => {
     eligible.mockReturnValue(false);
     await finish();
     expect(eligible.mock.calls[0][0].drumSettings.presetName).toBe('Renamed meanwhile');
-    expect(screen.getByRole('button', { name: 'Apply without Undo' })).toHaveFocus();
+    expect(undoWarning()).toHaveFocus();
     expect(context.state.drumSamples[0].audioBuffer).toBe(original);
   });
 
@@ -204,7 +205,6 @@ describe('cleanup jobs and the live project', () => {
     vi.spyOn(projectHistory, 'canRetainUndoSnapshot').mockReturnValue(false);
     const { user } = await startCleanup();
     await finish();
-    const confirm = screen.getByRole('button', { name: 'Apply without Undo' });
     act(() =>
       context.dispatch({
         type: 'UPDATE_DRUM_SAMPLE',
@@ -212,9 +212,121 @@ describe('cleanup jobs and the live project', () => {
       }),
     );
     const changed = context.state.drumSamples;
-    await user.click(confirm);
+    await applyWithoutUndo(user);
     expect(context.state.drumSamples).toBe(changed);
     expect(screen.getByText(/Samples changed while Processing was open/)).toBeVisible();
+  });
+
+  describe('with the question open', () => {
+    const ask = async () => {
+      vi.spyOn(projectHistory, 'canRetainUndoSnapshot').mockReturnValue(false);
+      const started = await startCleanup();
+      act(() => context.dispatch({ type: 'SET_DRUM_PRESET_NAME', payload: 'Earlier edit' }));
+      await finish();
+      expect(undoWarning()).toHaveFocus();
+      return started;
+    };
+    const told = () =>
+      context.state.notifications.filter(({ title }) => title === 'cleanup stopped');
+
+    it.each<[string, AppAction, RegExp]>([
+      [
+        'tuning on another sample',
+        { type: 'UPDATE_DRUM_SAMPLE', payload: { index: 1, updates: { transpose: 2 } } },
+        /^Samples changed while Processing was open/,
+      ],
+      [
+        'a setting',
+        { type: 'SET_DRUM_PRESET_NAME', payload: 'Later edit' },
+        /^The project changed while this question was open\. Your samples were not changed\./,
+      ],
+      [
+        'the other instrument',
+        { type: 'SET_MULTISAMPLE_GAIN', payload: 3 },
+        /^The project changed while this question was open/,
+      ],
+      [
+        'the note mapping',
+        { type: 'SET_MIDI_NOTE_MAPPING', payload: 'C4' },
+        /^The project changed while this question was open/,
+      ],
+    ])('a yes is refused after %s was queued just before it', async (_name, edit, message) => {
+      const { original } = await ask();
+      const confirm = screen.getByRole('button', { name: 'Apply without Undo' });
+      await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled'));
+      act(() => {
+        context.dispatch(edit);
+        confirm.click();
+      });
+      expect(context.state.drumSamples[0].audioBuffer).toBe(original);
+      expect(context.canUndo).toBe(true);
+      expect(screen.getByRole('alert')).toHaveTextContent(message);
+      expect(screen.getByRole('button', { name: 'Apply cleanup' })).toHaveFocus();
+    });
+
+    it('can be asked again after an unrelated edit, and then applies', async () => {
+      const { user, original } = await ask();
+      act(() => context.dispatch({ type: 'SET_MULTISAMPLE_GAIN', payload: 3 }));
+      await applyWithoutUndo(user);
+      expect(context.state.drumSamples[0].audioBuffer).toBe(original);
+      await user.click(screen.getByRole('button', { name: 'Apply cleanup' }));
+      await waitFor(() => expect(jobs.held).toHaveLength(2));
+      await finish(1);
+      await applyWithoutUndo(user);
+      expect(dialog()).not.toBeInTheDocument();
+      expect(context.state.drumSamples[0].audioBuffer).not.toBe(original);
+      expect(told()).toEqual([]);
+    });
+
+    it.each<[string, (user: ReturnType<typeof userEvent.setup>) => Promise<void>]>([
+      ['Cancel', (user) => user.click(screen.getByRole('button', { name: 'Cancel' }))],
+      ['Escape', (user) => user.keyboard('{Escape}')],
+      [
+        'the backdrop',
+        (user) =>
+          user.pointer({
+            keys: '[MouseLeft>]',
+            target: document.querySelector('.studio-dialog-backdrop')!,
+          }),
+      ],
+    ])('%s says once that nothing was changed', async (_way, stop) => {
+      const { user, original } = await ask();
+      await stop(user);
+      expect(dialog()).not.toBeInTheDocument();
+      expect(told()).toMatchObject([{ message: 'Your samples were not changed.' }]);
+      expect(context.state.undoQuestions).toEqual([]);
+      expect(context.state.drumSamples[0].audioBuffer).toBe(original);
+    });
+
+    it('says nothing for Back, nor when the dialog is closed after it', async () => {
+      const { user } = await ask();
+      await user.click(screen.getByRole('button', { name: 'Back to cleanup' }));
+      expect(context.state.undoQuestions).toEqual([]);
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(told()).toEqual([]);
+    });
+  });
+
+  it('says so when the page with an open question goes away', async () => {
+    vi.spyOn(projectHistory, 'canRetainUndoSnapshot').mockReturnValue(false);
+    const user = userEvent.setup();
+    const page = (shown: boolean) => (
+      <AppContextProvider>
+        <Probe />
+        {shown && <ProcessingButton instrument="drum" focusedIndex={0} />}
+      </AppContextProvider>
+    );
+    const view = render(page(true));
+    act(() => context.dispatch(restore(project())));
+    await user.click(screen.getByRole('button', { name: 'Processing' }));
+    await user.click(screen.getByRole('button', { name: 'Apply cleanup' }));
+    await finish();
+    expect(undoWarning()).toBeVisible();
+    view.rerender(page(false));
+    expect(context.state.notifications).toMatchObject([
+      { title: 'cleanup stopped', message: 'Your samples were not changed.' },
+    ]);
+    expect(context.state.undoQuestions).toEqual([]);
   });
 
   it('shows a refusal from the job and allows another attempt', async () => {
