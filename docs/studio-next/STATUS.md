@@ -22,10 +22,10 @@ Follow the wave table in `GRAPH.md`. Wave 1 is S1, X2, F1 and P1 in parallel, ea
 |---|---|---|---|---|---|---|
 | Plan | accepted (v5) | harness/studio-next | | | r5 clean | |
 | G0 | done | harness/next-g0 | 3fcbd4b | 57f0fe8 (landing candidate) | r1 SPEC 0/0/0, STANDARDS 0/0/0 (manifest 3992e9a4) | G-wave green on 52b0cb3: check (1,834), Chromium 433 (6 skipped, all 6 passed in the recording and stem suites), storage 5, dev-origin 1, recording 6, stem 1; G-ci green (run 51389425107) |
-| Q0 | building (S1 thread) | harness/next-q0 | | | | |
-| S1 | building | harness/next-s1 | | | | |
+| Q0 | fix waits for S1 r1 (same builder) | harness/next-q0 | | | r1 SPEC 0/1/0, STANDARDS 0/2/0, all accepted | own gate running |
+| S1 | in review (8e4db16, from Q0) | harness/next-s1 | | | r1 running | builder: check 1,924; recording 7/7; real Serum, Massive, Pigments |
 | X2 | restructuring after diagnosis (last fix allowed) | harness/next-x2 | | | r1 SPEC 1/2/0, STANDARDS 2/2/0, all accepted; r2 SPEC 2/2/0, STANDARDS 0/4/0, all accepted | builder: check 1,906; new e2e 35/35 in five browsers |
-| F1 | fixing after r1 | harness/next-f1 | | | r1 SPEC 2/2/0 (voluntary), STANDARDS 2/4/0, all accepted; quiet-channel floor lowered, not removed | builder: check 1,896; e2e 90/90 in five browsers |
+| F1 | diagnosis of the join metric (stop rule) | harness/next-f1 | | | r1 SPEC 2/2/0 (voluntary), STANDARDS 2/4/0, all accepted; quiet-channel floor lowered to 0.05, not removed; r2 SPEC 1/2/0, STANDARDS 1/4/0, all accepted | builder: check 1,919; e2e 45/45 in five browsers |
 | P1 | building | harness/next-p1 | | | | |
 | X1 | waiting | | | | | |
 | S2 | waiting | | | | | |
