@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { answerPcmRequest, type PcmRequest } from '../../../audio/processing/kernels';
 import { copyPcm } from '../../../audio/processing/pcm';
 import {
   PcmWorkerClient,
+  replyDeadlineMs,
   type PcmJobReport,
   type PcmWorkerPort,
 } from '../../../audio/processing/pcmWorkerClient';
@@ -244,5 +245,119 @@ describe('PCM worker client', () => {
     await rejected;
     await settle();
     expect(reports).toEqual([]);
+  });
+
+  it('frees the queue at once when a job is cancelled while the worker is starting', async () => {
+    const workers: TestWorker[] = [];
+    const { clean, ran } = harness(() => {
+      // The first worker never says anything, neither before nor after the abort.
+      workers.push(new TestWorker(true, workers.length > 0));
+      return workers.at(-1)!;
+    });
+    const controller = new AbortController();
+    const cancelled = clean(source(), controller.signal);
+    const rejected = expect(cancelled).rejects.toMatchObject({ name: 'AbortError' });
+    const next = clean(source(0.25));
+    await settle();
+    controller.abort();
+    await rejected;
+    await settle();
+    expect(workers).toHaveLength(2);
+    expect(workers[0].terminated).toBe(true);
+    expect((await next).audio.channels[0][0]).toBe(0.25);
+    expect(ran()).toEqual([['cleanup', 'worker']]);
+  });
+
+  it('uses the fallback when the worker says it could not read the job', async () => {
+    const worker = new TestWorker(false);
+    worker.postMessage = () => queueMicrotask(() => worker.emit({ type: 'unreadable' }));
+    const { clean, reports } = harness(() => worker);
+    expect((await clean(source())).startFrame).toBe(8);
+    expect(reports).toMatchObject([{ where: 'main', reason: expect.stringMatching(/read/) }]);
+    expect(worker.terminated).toBe(true);
+  });
+});
+
+describe('the reply deadline', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('ends a ready worker that never replies, and the next job still completes', async () => {
+    vi.useFakeTimers();
+    const workers: TestWorker[] = [];
+    const { clean, reports, ran } = harness(() => {
+      workers.push(new TestWorker(workers.length > 0));
+      return workers.at(-1)!;
+    });
+    const stuck = clean(source());
+    const next = clean(source(0.25));
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect((await stuck).startFrame).toBe(8);
+    expect((await next).audio.channels[0][0]).toBe(0.25);
+    expect(workers[0].terminated).toBe(true);
+    expect(ran()).toEqual([
+      ['cleanup', 'main'],
+      ['cleanup', 'worker'],
+    ]);
+    expect(reports[0].reason).toMatch(/in time/);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('lets a slow worker finish inside its deadline and leaves no timer behind', async () => {
+    vi.useFakeTimers();
+    const worker = new TestWorker(false);
+    const { clean, ran } = harness(() => worker);
+    const job = clean(source());
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(worker.terminated).toBe(false);
+    worker.release();
+    await job;
+    expect(ran()).toEqual([['cleanup', 'worker']]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('is cleared by an abort, a refusal and a crash', async () => {
+    vi.useFakeTimers();
+    for (const end of ['abort', 'refusal', 'crash']) {
+      const worker = new TestWorker(false);
+      const { clean } = harness(() => worker);
+      const audio = source();
+      if (end === 'refusal') audio.getChannelData(0)[0] = Number.NaN;
+      const controller = new AbortController();
+      const job = clean(audio, controller.signal).catch(() => {});
+      await vi.advanceTimersByTimeAsync(5);
+      expect(worker.received).toHaveLength(1);
+      if (end === 'abort') controller.abort();
+      else if (end === 'refusal') worker.release();
+      else worker.onerror?.({ message: 'crashed' } as ErrorEvent);
+      await vi.advanceTimersByTimeAsync(5);
+      await job;
+      expect(vi.getTimerCount(), end).toBe(0);
+    }
+  });
+
+  it('grows with the audio, far beyond what a slow phone needs', () => {
+    const fiveMinutesStereo = 300 * 44100 * 2 * 4;
+    expect(replyDeadlineMs(0)).toBeGreaterThanOrEqual(30_000);
+    // Measured: about 1.3 s of work on a desktop. Fifty times slower must still be allowed.
+    expect(replyDeadlineMs(fiveMinutesStereo)).toBeGreaterThan(65_000);
+    expect(replyDeadlineMs(2 * fiveMinutesStereo)).toBeGreaterThan(
+      1.5 * replyDeadlineMs(fiveMinutesStereo),
+    );
+  });
+});
+
+describe('the worker entry', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    globalThis.onmessage = null;
+    globalThis.onmessageerror = null;
+  });
+  it('answers a message it cannot read instead of staying silent', async () => {
+    const post = vi.fn();
+    vi.stubGlobal('postMessage', post);
+    await import('../../../audio/processing/pcmWorker');
+    expect(post).toHaveBeenLastCalledWith({ type: 'ready' });
+    (globalThis as { onmessageerror: unknown } as { onmessageerror: () => void }).onmessageerror();
+    expect(post).toHaveBeenLastCalledWith({ type: 'unreadable' });
   });
 });

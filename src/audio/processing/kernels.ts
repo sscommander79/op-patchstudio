@@ -45,6 +45,8 @@ export interface PcmRequest<K extends PcmJobKind = PcmJobKind> {
 }
 export type PcmReply =
   | { type: 'ready' }
+  /** A request arrived but could not be read, so its generation is unknown. */
+  | { type: 'unreadable' }
   | { type: 'done'; generation: number; output: PcmJobs[PcmJobKind]['output'] }
   | { type: 'failed'; generation: number; error: { name: string; message: string } };
 

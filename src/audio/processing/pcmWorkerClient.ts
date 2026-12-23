@@ -34,6 +34,16 @@ const READY_TIMEOUT_MS = 10_000;
 const FAILURE_LIMIT = 2;
 
 /**
+ * How long a ready worker may stay silent about one job before the main thread takes over.
+ *
+ * The slowest job measured on a desktop, a cleanup, takes about 12 ms per megabyte sent. One
+ * second per megabyte allows a device about 80 times slower: a five-minute stereo zone (about
+ * 106 MB) gets more than two minutes. The fixed 30 seconds cover short sounds on a busy device.
+ * It only has to end a worker that will never answer, so it errs on the long side.
+ */
+export const replyDeadlineMs = (bytes: number) => 30_000 + bytes / 1000;
+
+/**
  * Runs PCM jobs one at a time in a single worker.
  *
  * One at a time is what makes the rest simple: an abort can terminate a worker in the middle of a
@@ -95,8 +105,7 @@ export class PcmWorkerClient {
     if (this.failures < FAILURE_LIMIT) {
       try {
         const slot = (this.slot ??= this.open());
-        await slot.opened;
-        signal?.throwIfAborted();
+        await this.ready(slot, signal);
         const output = await this.exchange(slot, { generation, kind, input: prepare() }, signal);
         this.failures = 0;
         this.report({ kind, where: 'worker', startedAt });
@@ -115,6 +124,18 @@ export class PcmWorkerClient {
     const output = runPcmKernel(kind, prepare());
     this.report({ kind, where: 'main', reason, startedAt });
     return output;
+  }
+
+  /** An abort ends a worker that is still starting, so the next job does not wait for it. */
+  private async ready(slot: Slot, signal?: AbortSignal) {
+    const stop = () => slot.fail(new Error('Cancelled while the audio worker was starting'));
+    signal?.addEventListener('abort', stop, { once: true });
+    try {
+      await slot.opened;
+    } finally {
+      signal?.removeEventListener('abort', stop);
+    }
+    signal?.throwIfAborted();
   }
 
   private open(): Slot {
@@ -157,6 +178,7 @@ export class PcmWorkerClient {
   ): Promise<PcmJobs[K]['output']> {
     const { fail } = slot;
     let stop = () => {};
+    let deadline: ReturnType<typeof setTimeout> | undefined;
     return new Promise<PcmJobs[K]['output']>((resolve, reject) => {
       if (slot.closed) throw new Error('The audio worker failed');
       stop = () => {
@@ -168,6 +190,10 @@ export class PcmWorkerClient {
         reject(error);
       };
       slot.receive = (reply) => {
+        if (reply.type === 'unreadable') {
+          reject(new Error('The audio worker could not read the job'));
+          return;
+        }
         if (reply.type === 'ready' || reply.generation !== request.generation) return;
         if (reply.type === 'done') resolve(reply.output as PcmJobs[K]['output']);
         // Plain errors are the kernels' own messages. Anything else, such as a RangeError
@@ -176,8 +202,15 @@ export class PcmWorkerClient {
         else reject(new Error(reply.error.message));
       };
       signal?.addEventListener('abort', stop, { once: true });
-      slot.port.postMessage(request, [...transferables(request.input)]);
+      const buffers = [...transferables(request.input)];
+      const bytes = buffers.reduce((sum, buffer) => sum + buffer.byteLength, 0);
+      deadline = setTimeout(
+        () => slot.fail(new Error('The audio worker did not reply in time')),
+        replyDeadlineMs(bytes),
+      );
+      slot.port.postMessage(request, buffers);
     }).finally(() => {
+      clearTimeout(deadline);
       signal?.removeEventListener('abort', stop);
       slot.receive = undefined;
       slot.fail = fail;
