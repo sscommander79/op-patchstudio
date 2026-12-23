@@ -45,9 +45,10 @@ export const LISTENING = {
   /** Default Release tail: the longest round value that lets 24 notes start at 48 kHz stereo. */
   tailSeconds: 6,
   /**
-   * What a freshly opened input delivers first is not listened to. Opened 50 times on 2026-12-23,
-   * Chrome delivered zeros for up to 19 ms and gaps of 3 ms for up to 0.46 s. With the shortest
-   * listening after it, no note starts within 0.75 s of the first audio.
+   * What a freshly opened input delivers first is not listened to. Opened 65 times on 2026-12-23
+   * over a virtual device, Chrome began with up to 19 ms of zeros, and gaps of a few milliseconds
+   * followed for up to 0.46 s. With the shortest listening after it, no note starts within 0.75 s
+   * of the first audio.
    */
   inputStartSeconds: 0.5,
   /**
