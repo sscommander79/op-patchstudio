@@ -310,7 +310,8 @@ export async function restoreLibrarySamples(
           format: sample.metadata?.format,
           originalBitDepth: sample.originalBitDepth ?? sample.metadata?.bitDepth,
         },
-        file,
+        // The stored bytes behind `file`: the same object each time this preset is restored.
+        sample.file?.size ? sample.file : audioBlob,
       );
       return {
         ...rest,

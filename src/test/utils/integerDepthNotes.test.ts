@@ -246,6 +246,36 @@ const CASES: Case[] = [
     exported: 24,
   },
   {
+    title: '24 valid bits in a 32-bit container, saved as float with the container depth',
+    file: () => wavFile({ validBits: 24 }),
+    recorded: 32,
+    savedFloat: true,
+    isFloat: false,
+    restored: 24,
+    note: null,
+    exported: 24,
+  },
+  {
+    title: '28 valid bits, saved as float with the container depth',
+    file: () => wavFile({ validBits: 28 }),
+    recorded: 32,
+    savedFloat: true,
+    isFloat: false,
+    restored: 28,
+    note: integerNote(28),
+    exported: 24,
+  },
+  {
+    title: '32-bit integer, saved as float with the container depth',
+    file: () => wavFile('pcm'),
+    recorded: 32,
+    savedFloat: true,
+    isFloat: false,
+    restored: 32,
+    note: integerNote(32),
+    exported: 24,
+  },
+  {
     title: 'float file, saved as 28-bit integer',
     file: () => wavFile('float'),
     recorded: 28,
@@ -443,9 +473,68 @@ describe('depth notes follow the exported depth', () => {
         isFloat: false,
         originalBitDepth: 24,
       });
-    // The bounded first window, then at most a few dozen bytes.
-    expect(Math.max(...sizes)).toBe(65536);
-    expect(sizes.reduce((total, size) => total + size, 0)).toBeLessThan(24 * (65536 + 128));
+    // Read once for all of them: the first window, two chunk headers, then fmt alone.
+    expect(sizes).toEqual([65536, 8, 8, 36]);
+  });
+
+  // A library export restores one preset twice: once to check it, once to build it.
+  it('reads a header once for many samples that share a stored file', async () => {
+    const preset = savedPreset(CASES[0]);
+    const [sample] = preset.data.drumSamples;
+    const file = sample.file as File;
+    const slice = vi.spyOn(file, 'slice');
+    preset.data.drumSamples = Array.from({ length: 24 }, (_, originalIndex) => ({
+      ...sample,
+      originalIndex,
+    }));
+    for (let pass = 0; pass < 2; pass++) {
+      const restored = await deserializeLibraryPreset(preset);
+      expect(restored.drumSamples.map((item) => item.originalBitDepth)).toContain(24);
+    }
+    expect(slice).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads a header once when a project restores samples sharing a source', async () => {
+    const { session, samples } = serializeProject(project(CASES[0]));
+    const slice = vi.spyOn(samples[0].sourceFile as File, 'slice');
+    for (let pass = 0; pass < 2; pass++) {
+      const restored = await deserializeProject(session, async () => samples[0]);
+      expect(restored.drumSamples[0].originalBitDepth).toBe(24);
+    }
+    expect(slice).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not remember a failed read as an unreadable header', async () => {
+    const file = wavFile({ validBits: 24 });
+    vi.spyOn(file, 'slice').mockImplementationOnce(() => {
+      const broken = new Blob();
+      broken.arrayBuffer = () => Promise.reject(new DOMException('gone', 'NotReadableError'));
+      return broken;
+    });
+    const record = { originalBitDepth: 32 };
+    expect(await resolveSourceEncoding(record, file)).toEqual({
+      isFloat: false,
+      originalBitDepth: 32,
+    });
+    expect(await resolveSourceEncoding(record, file)).toEqual({
+      isFloat: false,
+      originalBitDepth: 24,
+    });
+  });
+
+  it.each([
+    { isFloat: true, originalBitDepth: 32 },
+    { isFloat: false, originalBitDepth: 28 },
+  ])('keeps a saved record ($isFloat, $originalBitDepth) beside no WAV header', async (record) => {
+    const bytes = new Blob(['not a wave file']);
+    expect(await resolveSourceEncoding(record, bytes)).toEqual(record);
+  });
+
+  it('keeps an explicit float flag when a readable header proves neither', async () => {
+    const aLaw = new Uint8Array(await wavFile('pcm').arrayBuffer());
+    aLaw[20] = 6;
+    const record = { isFloat: true, originalBitDepth: 32 };
+    expect(await resolveSourceEncoding(record, new Blob([aLaw]))).toEqual(record);
   });
 
   it('leaves the depth unknown when the header does not prove integer PCM', async () => {

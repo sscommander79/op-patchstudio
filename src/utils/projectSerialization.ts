@@ -161,7 +161,8 @@ export async function decodeSampleData(data: SampleData) {
   );
   const { isFloat, originalBitDepth } = await resolveSourceEncoding(
     { ...data.metadata, originalBitDepth: data.metadata.bitDepth },
-    file,
+    // The stored bytes behind `file`: the same object each time this record is restored.
+    data.sourceFile?.size ? data.sourceFile : data.data,
   );
   return {
     file,

@@ -28,8 +28,8 @@ function fmtCrossesWindow(view: DataView): boolean {
   return false;
 }
 
-/** A fmt chunk past the window: walk the chunk headers, then read only its own bytes. */
-async function readLateHeader(bytes: Blob): Promise<WavHeader | undefined> {
+/** A fmt chunk the window does not hold whole: chunk headers, then only its own bytes. */
+async function readHeaderByChunks(bytes: Blob): Promise<WavHeader | undefined> {
   for (let offset = 12, chunk = 0; chunk < MAX_CHUNKS && offset + 8 <= bytes.size; chunk++) {
     const head = new DataView(await bytes.slice(offset, offset + 8).arrayBuffer());
     const size = head.getUint32(4, true);
@@ -43,7 +43,7 @@ async function readLateHeader(bytes: Blob): Promise<WavHeader | undefined> {
   return undefined;
 }
 
-/** The original file's header, or nothing when these bytes cannot prove anything. */
+/** Nothing when these bytes are no usable WAV header. A read that fails is thrown. */
 async function readSourceHeader(bytes: Blob): Promise<WavHeader | undefined> {
   try {
     const raw = await bytes.slice(0, WINDOW_BYTES).arrayBuffer();
@@ -53,20 +53,39 @@ async function readSourceHeader(bytes: Blob): Promise<WavHeader | undefined> {
     try {
       header = parseWavHeader(view);
     } catch (error) {
+      // A legal fmt chunk may follow a large data or JUNK chunk, or run past the window.
       const message = error instanceof Error ? error.message : '';
-      // A legal fmt chunk may follow a large data or JUNK chunk.
-      if (beyond && message === 'Invalid WAV file: missing fmt chunk')
-        return await readLateHeader(bytes);
-      if (!beyond || !fmtCrossesWindow(view)) throw error;
-      return parseWavHeader(new DataView(await bytes.arrayBuffer()));
+      if (beyond && /(missing|truncated) fmt chunk$/.test(message))
+        return await readHeaderByChunks(bytes);
+      throw error;
     }
     if (beyond && header.format === 'Extensible' && fmtCrossesWindow(view))
-      header = parseWavHeader(new DataView(await bytes.arrayBuffer()));
+      return await readHeaderByChunks(bytes);
     return header;
-  } catch {
-    // Metadata repair must never prevent a decoded legacy record loading.
-    return undefined;
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Invalid WAV file')) return undefined;
+    throw error;
   }
+}
+
+const headers = new WeakMap<Blob, Promise<WavHeader | undefined>>();
+
+/**
+ * One read for each stored file: a library export restores a preset to check it and
+ * again to build it, and several samples may hold the same file.
+ */
+function sourceHeader(bytes: Blob): Promise<WavHeader | undefined> {
+  let header = headers.get(bytes);
+  if (!header) {
+    // Metadata repair must never prevent a decoded legacy record loading. A failed
+    // read is forgotten, so that a later restore tries again.
+    header = readSourceHeader(bytes).catch(() => {
+      headers.delete(bytes);
+      return undefined;
+    });
+    headers.set(bytes, header);
+  }
+  return header;
 }
 
 type StoredEncoding = SourceEncoding & { originalBitDepth?: number };
@@ -100,23 +119,15 @@ export async function resolveSourceEncoding(
 ): Promise<{ isFloat: boolean; originalBitDepth: number | undefined }> {
   const { originalBitDepth } = source;
   const saved = { isFloat: isFloatSource(source), originalBitDepth };
-  // A record that already says 32-bit (or wider) float is not read again.
-  if (source.isFloat === true && (originalBitDepth ?? 0) >= 32) return saved;
-  const header = bytes?.size ? await readSourceHeader(bytes) : undefined;
+  const header = bytes?.size ? await sourceHeader(bytes) : undefined;
   if (!header) return saved;
   if (header.isFloat) return { isFloat: true, originalBitDepth: header.bitDepth };
   if (mayBeStoredCopy(header, source)) return saved;
   const depth = integerDepth(header);
   if (depth !== undefined) return { isFloat: false, originalBitDepth: depth };
-  // Without proof of an integer depth, only a missing or 32-bit depth is in doubt.
-  return originalBitDepth === undefined || originalBitDepth >= 32
-    ? { isFloat: false, originalBitDepth }
-    : saved;
-}
-
-export async function restoreFloatSource(
-  source: StoredEncoding,
-  bytes?: Blob | null,
-): Promise<boolean> {
-  return (await resolveSourceEncoding(source, bytes)).isFloat;
+  // Without proof of an integer depth, only a missing depth, or a 32-bit one that no
+  // float flag vouches for, is in doubt.
+  const doubtful =
+    originalBitDepth === undefined || (originalBitDepth >= 32 && source.isFloat !== true);
+  return doubtful ? { isFloat: false, originalBitDepth } : saved;
 }
