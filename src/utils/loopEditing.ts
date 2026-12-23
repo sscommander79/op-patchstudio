@@ -93,36 +93,61 @@ export function normalizeSecondRanges(
 }
 
 /**
- * Make a browser-preview copy whose loop head fades from the matching tail.
- * This is an approximate overlap fade; export audio remains untouched and the
- * OP-XY receives only its loop.crossfade metadata.
+ * Length of the preview's crossfade. It only uses real audio between the in and out point, so it is
+ * at most as long as what leads into the loop, and at most half the loop.
+ * Half, so that the fade in never meets the way out; the editor says when it is less than the setting.
+ */
+export function loopFadeFrames(
+  { sample, loop }: NormalizedSampleAndLoop,
+  requestedFrames: number,
+  reverse: boolean,
+): number {
+  const leadIn = reverse ? sample.end - loop.end : loop.start - sample.start;
+  const longest = Math.min(leadIn, Math.floor((loop.end - loop.start) / 2));
+  return clamp(Math.round(finite(requestedFrames, 0)), 0, longest);
+}
+
+/**
+ * Make a browser-preview copy with a crossfade at the loop's join: before the jump back, the sound
+ * turns into the audio that leads into the loop. A loop that already matches stays as it is.
+ * This is only an approximation of the OP-XY, which receives loop.crossfade as metadata; the
+ * exported audio remains untouched.
  */
 export function crossfadeLoopChannels(
   channels: readonly Float32Array[],
-  loop: FrameRange,
+  bounds: NormalizedSampleAndLoop,
   requestedFrames: number,
+  reverse = false,
 ): Float32Array[] {
-  const output = channels.map((channel) => new Float32Array(channel));
-  if (channels.length === 0) return output;
-  const frameCount = channels[0].length;
-  if (frameCount === 0) return output;
-  const normalized = normalizeFrameRange(frameCount, loop);
-  const loopLength = normalized.end - normalized.start;
-  const fadeFrames = clamp(Math.round(finite(requestedFrames, 0)), 0, Math.floor(loopLength / 2));
-  if (fadeFrames === 0) return output;
-
-  for (let channelIndex = 0; channelIndex < output.length; channelIndex += 1) {
-    const source = channels[channelIndex];
-    const destination = output[channelIndex];
-    for (let index = 0; index < fadeFrames; index += 1) {
-      const headIndex = normalized.start + index;
-      const tailIndex = normalized.end - fadeFrames + index;
-      const headWeight = fadeFrames === 1 ? 0.5 : index / (fadeFrames - 1);
-      const tailValue = index === 0 ? source[normalized.end - 1] : source[tailIndex];
-      destination[headIndex] = tailValue * (1 - headWeight) + source[headIndex] * headWeight;
+  const { sample, loop } = bounds;
+  const fade = loopFadeFrames(bounds, requestedFrames, reverse);
+  // A released note may leave the loop and play on, so the way back to its own sound is faded too.
+  const wayOut = Math.min(fade, reverse ? loop.start - sample.start : sample.end - loop.end);
+  // In playing order: the first frame after the loop, and the first frame of the loop.
+  const exit = reverse ? loop.start - 1 : loop.end;
+  const entry = reverse ? loop.end - 1 : loop.start;
+  const direction = reverse ? -1 : 1;
+  return channels.map((source) => {
+    const output = new Float32Array(source);
+    for (let offset = -fade; offset < wayOut; offset += 1) {
+      const weight =
+        offset < 0 ? (fade + 1 + offset) / (fade + 1) : (wayOut - offset) / (wayOut + 1);
+      const frame = exit + direction * offset;
+      output[frame] += (source[entry + direction * offset] - source[frame]) * weight;
     }
-  }
-  return output;
+    return output;
+  });
+}
+
+/** Where to start playing so that the join is heard within `leadSeconds`, even in a long loop. */
+export function loopAuditionStart(
+  loop: FrameRange,
+  sampleRate: number,
+  reverse: boolean,
+  leadSeconds = 2,
+): number {
+  const lead = Math.round(leadSeconds * sampleRate);
+  return reverse ? Math.min(loop.end, loop.start + lead) : Math.max(loop.start, loop.end - lead);
 }
 
 export interface PreviewClock {

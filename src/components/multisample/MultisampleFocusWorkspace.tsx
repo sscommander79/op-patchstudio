@@ -145,6 +145,11 @@ export function MultisampleFocusWorkspace({
     playingNote.current = null;
     setIsPreviewing(false);
   };
+  // The editor plays sounds of its own, so nothing from here may go on under it.
+  const openEditor = () => {
+    stopPreview();
+    setZoomOpen(true);
+  };
   const suggestedBounds = (kind: 'trim' | 'loop') => {
     if (!sample?.audioBuffer || !suggestion) return null;
     const rate = sample.audioBuffer.sampleRate,
@@ -316,7 +321,7 @@ export function MultisampleFocusWorkspace({
             outPoint={Math.round(sample.outPoint * sample.audioBuffer.sampleRate)}
             loopStart={Math.round(sample.loopStart * sample.audioBuffer.sampleRate)}
             loopEnd={Math.round(sample.loopEnd * sample.audioBuffer.sampleRate)}
-            onZoomEdit={() => setZoomOpen(true)}
+            onZoomEdit={openEditor}
           />
         )}
         <div className="studio-sample-controls">
@@ -616,11 +621,7 @@ export function MultisampleFocusWorkspace({
           {isPreviewing ? 'Stop preview' : 'Play selected'}
         </button>
         {sample.audioBuffer && (
-          <button
-            type="button"
-            className="studio-button-secondary"
-            onClick={() => setZoomOpen(true)}
-          >
+          <button type="button" className="studio-button-secondary" onClick={openEditor}>
             Edit section
           </button>
         )}

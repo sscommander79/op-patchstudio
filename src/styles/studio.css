@@ -1277,3 +1277,17 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-library-export-progress p { min-width: 0; overflow-wrap: anywhere; }
 .studio-library-main .studio-message { overflow-wrap: anywhere; }
 /* End X2. */
+
+/* F1: automatic loop finder in the waveform editor. */
+.studio-loop-finder { margin-top: 1rem; padding: .75rem; }
+.studio-loop-finder h4 { margin: 0 0 .35rem; font-size: 1rem; font-weight: 600; }
+.studio-loop-finder p { margin: 0 0 .6rem; }
+.studio-loop-finder p:empty { margin: 0; }
+.studio-loop-finder-actions, .studio-loop-finder ul { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0 0 .6rem; }
+.studio-loop-finder ul { padding: 0; list-style: none; }
+.studio-loop-finder [aria-disabled="true"] { opacity: .5; cursor: default; }
+.studio-loop-finder [aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--studio-text); font-weight: 650; }
+.studio-loop-off-note { flex: 1 1 100%; margin: 0; }
+[role="alert"] > .studio-loop-off-note { margin-bottom: .75rem; }
+@media (max-width: 480px) { .studio-loop-finder li, .studio-loop-finder li button { width: 100%; } }
+/* End F1. */
