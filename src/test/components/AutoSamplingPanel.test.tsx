@@ -1241,7 +1241,11 @@ describe('AutoSamplingPanel', () => {
     expect(results).toHaveLength(1);
     await user.click(renew);
     expect(screen.getByRole('heading', { name: 'Connect and check' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Return to review retries' })).toBeDisabled();
+    // The warned take is in review, and looking at it needs no check.
+    const back = screen.getByRole('button', { name: 'Return to review retries' });
+    expect(back).toBeEnabled();
+    await user.click(back);
+    expect(screen.getByRole('button', { name: /^Retry MIDI note 48/ })).toBeDisabled();
     expect(midiRoutes.current('virtual')).toBeUndefined();
   });
 });

@@ -58,6 +58,10 @@ interface Script {
   reason?: CompletionReason;
   clipped?: boolean;
   silent?: boolean;
+  /** Level of the tone, 0.3 when left out. */
+  level?: number;
+  /** A sound of this level in the frames before the note, which then are 2,000. */
+  beforeNote?: number;
   /** The capture with this number loses its input as soon as it starts. */
   fail?: number;
 }
@@ -85,7 +89,11 @@ function listeningCapture(script: Script = {}) {
               ? 0.0005
               : script.clipped
                 ? 1
-                : (frame < 4_000 ? 0.3 : (script.end ?? 0)) * Math.sin(frame * 0.7),
+                : (script.beforeNote !== undefined && frame < 2_000
+                    ? script.beforeNote
+                    : frame < 4_000
+                      ? (script.level ?? 0.3)
+                      : (script.end ?? 0)) * Math.sin(frame * 0.7),
           ),
           0,
         );
@@ -97,6 +105,7 @@ function listeningCapture(script: Script = {}) {
           channels: 1,
           actualPreRollFrames: 0,
           completionReason: script.reason ?? 'fade',
+          ...(script.beforeNote === undefined ? {} : { framesBeforeNote: 2_000 }),
         });
       },
       stop: async () => {},
@@ -297,6 +306,31 @@ describe('Stop when the sound fades', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['passes', 0.1, /Sound check passed.*: -10\.5 dBFS peak/],
+    ['fails', 0.001, /Sound check needs attention: -60\.0 dBFS peak\..*not clearly louder/],
+  ])('%s a sound check by the level of the note alone', async (_name, level, said) => {
+    save({});
+    const user = userEvent.setup(),
+      { createCapture } = listeningCapture({
+        beforeNote: 0.02,
+        level: level === 0.1 ? 0.3 : level,
+      });
+    show({ createCapture });
+    await user.click(screen.getByRole('button', { name: 'Play a test note' }));
+    expect(await screen.findByText(said)).toBeInTheDocument();
+  });
+
+  it('shows the advice of a sound check that fails on its level', async () => {
+    save({});
+    const user = userEvent.setup(),
+      { createCapture } = listeningCapture({ level: 0.01, end: 0.01, reason: 'tail' });
+    show({ createCapture });
+    await user.click(screen.getByRole('button', { name: 'Play a test note' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/too quiet.*still ringing when recording stopped/);
+  });
+
   it('says that it is waiting once the wait is noticeable', async () => {
     save({});
     const user = userEvent.setup();
@@ -475,6 +509,39 @@ describe('Stop when the sound fades', () => {
       expect(await screen.findByText(/96 kHz/)).toBeInTheDocument();
       await waitFor(() => expect(start()).toBeEnabled());
       expect(missing()).toEqual(before);
+    });
+
+    it('suggests lowering End note when no step can make the range small enough', async () => {
+      save({ startNote: 0, endNote: 127, step: 127, holdSeconds: 0, tailSeconds: 15 });
+      const user = userEvent.setup(),
+        capture = listeningCapture({ rate: 96_000 });
+      show({
+        createCapture: capture.createCapture,
+        retainedCount: 1,
+        retainedBytes: 130 * 1024 * 1024,
+      });
+      await user.click(start());
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(/at most 1 at a time by lowering End note/);
+      expect(alert).not.toHaveTextContent(/Note step/);
+    });
+
+    it('lets the times be changed where a guided sound check is refused for them', async () => {
+      save({ holdSeconds: 0, tailSeconds: 17.9, readinessTimeoutSeconds: 10 });
+      const user = userEvent.setup(),
+        capture = listeningCapture();
+      show({ createCapture: capture.createCapture, guidedStep: 'connect' });
+      await user.click(screen.getByRole('button', { name: 'Play a test note' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(/within the 20 seconds/);
+      expect(screen.getByRole('button', { name: 'Continue to record' })).toBeDisabled();
+      act(() => {
+        screen.getByText('Hold and release times').closest('details')!.open = true;
+      });
+      expect(screen.getByLabelText('Hold duration')).toBeEnabled();
+      await user.clear(screen.getByLabelText('Release tail'));
+      await user.type(screen.getByLabelText('Release tail'), '3');
+      await user.click(screen.getByRole('button', { name: 'Play a test note' }));
+      expect(await screen.findByText(/Sound check passed/)).toBeInTheDocument();
     });
 
     it('starts the same range at 48 kHz', async () => {

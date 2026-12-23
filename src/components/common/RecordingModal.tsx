@@ -115,7 +115,9 @@ export function RecordingModal({
     [durationLimit, setDurationLimit] = useState(Math.min(20, maxDuration));
   const [status, setStatus] = useState<CaptureStatus>({ state: 'idle' }),
     [error, setError] = useState(''),
-    [feedback, setFeedback] = useState('');
+    [feedback, setFeedback] = useState(''),
+    /** What the app's notifications announce as well. It is shown here, but not announced twice. */
+    [announcedElsewhere, setAnnouncedElsewhere] = useState('');
   const [takes, setTakes] = useState<ReviewTake[]>([]),
     takesRef = useRef<ReviewTake[]>([]),
     [appliedTakeIds, setAppliedTakeIds] = useState<string[]>([]);
@@ -134,6 +136,10 @@ export function RecordingModal({
     setCheckBytes = useCallback((bytes: number) => {
       checkBytesRef.current = bytes;
       setCheckBytesState(bytes);
+    }, []),
+    openRetriesRef = useRef<string[]>([]),
+    setOpenRetries = useCallback((takeIds: string[]) => {
+      openRetriesRef.current = takeIds;
     }, []),
     guidedIntentRef = useRef(guidedIntent);
   guidedIntentRef.current = guidedIntent;
@@ -300,7 +306,9 @@ export function RecordingModal({
     operationRef.current = undefined;
     setApplying(false);
     if (receipt.status === 'rejected') {
-      setError(receipt.error || 'The project changed. No takes were added.');
+      const reason = receipt.error || 'The project changed. No takes were added.';
+      setError(reason);
+      setAnnouncedElsewhere(reason);
       return;
     }
     const appliedIds = new Set(receipt.appliedIds || []);
@@ -309,13 +317,13 @@ export function RecordingModal({
     const appliedCount = receipt.appliedIds?.length || 0,
       overflow = receipt.overflowCount || 0,
       retained = receipt.retainedIds?.length || 0;
-    setFeedback(
-      `${appliedCount} take${appliedCount === 1 ? '' : 's'} added${instrument === 'drum' && overflow ? `; ${overflow} kept unassigned` : ''}${retained ? `; ${retained} retained in review` : ''}.`,
-    );
+    const added = `${appliedCount} take${appliedCount === 1 ? '' : 's'} added${instrument === 'drum' && overflow ? `; ${overflow} kept unassigned` : ''}${retained ? `; ${retained} retained in review` : ''}.`;
+    setFeedback(added);
+    setAnnouncedElsewhere(added);
     if (guidedIntentRef.current && appliedCount > 0) {
       setCommittedCount((count) => count + appliedCount);
-      const remaining = takesRef.current.filter((take) => !appliedIds.has(take.id));
-      setGuidedStep(remaining.length ? 'review' : 'finish');
+      const open = [...takesRef.current.map(({ id }) => id), ...openRetriesRef.current];
+      setGuidedStep(open.some((id) => !appliedIds.has(id)) ? 'review' : 'finish');
     }
   }, [instrument, state.recordingCommitResult, updateTakes]);
   const projectAudio = useMemo(() => {
@@ -409,7 +417,7 @@ export function RecordingModal({
       },
     });
   const makeAutomaticCapture = useCallback(
-    (callbacks: AutoCaptureCallbacks, { maxSeconds }: AutoCaptureRequest) => {
+    (callbacks: AutoCaptureCallbacks, { maxSeconds, addsTake }: AutoCaptureRequest) => {
       const generation = generationRef.current;
       return new CaptureSession({
         mediaDevices: navigator.mediaDevices,
@@ -420,6 +428,7 @@ export function RecordingModal({
           new AudioWorkletNode(context, 'op-patchstudio-capture', options),
         capture: { mode: 'manual', preRollSeconds: 0, maxSeconds },
         getRetainedUsage: usage,
+        addsTake,
         onStatus: (value) => {
           callbacks.onStatus(value);
           if (generation === generationRef.current) setStatus(value);
@@ -674,6 +683,7 @@ export function RecordingModal({
     peak = Math.max(0, ...(status.peaks || [0])),
     takeSeconds = (status.elapsedFrames || 0) / (status.sampleRate || 1),
     inputName = devices.find((device) => device.deviceId === deviceId)?.label || 'Default input';
+  const reviewPosition = (index: number) => `${index + 1} of ${takes.length}`;
   const guidedPhase =
     guidedStep === 'connect'
       ? connectionReady
@@ -1039,6 +1049,7 @@ export function RecordingModal({
             {instrument === 'multisample' && (
               <AutoSamplingPanel
                 onUnfinishedCountChange={setUnfinishedCount}
+                onOpenRetriesChange={setOpenRetries}
                 source={guided ? guidedIntent?.source : undefined}
                 noteLabel={noteLabel}
                 onConnectionReadyChange={setConnectionReady}
@@ -1060,10 +1071,11 @@ export function RecordingModal({
                 ]}
                 projectAudio={projectAudio}
                 freeZones={24 - state.multisampleFiles.length + (occupied ? 1 : 0)}
-                reviewTakes={takes.map((take) => ({
+                reviewTakes={takes.map((take, index) => ({
                   id: take.id,
                   rootNote: take.rootNote,
                   bytes: takeBytes(take),
+                  position: reviewPosition(index),
                 }))}
                 appliedTakeIds={appliedTakeIds}
                 createCapture={makeAutomaticCapture}
@@ -1090,8 +1102,12 @@ export function RecordingModal({
                 previewActive={previewActive}
               />
             )}
-            {error && <p role="alert">{error}</p>}
-            {feedback && <p role="status">{feedback}</p>}
+            {error && <p role={error === announcedElsewhere ? undefined : 'alert'}>{error}</p>}
+            {feedback && (
+              <p role="status" aria-live={feedback === announcedElsewhere ? 'off' : undefined}>
+                {feedback}
+              </p>
+            )}
             <section
               hidden={guided && guidedStep !== 'review'}
               className={guided ? 'studio-guided-review' : undefined}
@@ -1117,7 +1133,7 @@ export function RecordingModal({
               {!takes.length ? (
                 <p>No takes yet. The project changes only after Add selected takes.</p>
               ) : (
-                takes.map((take) => (
+                takes.map((take, index) => (
                   <div
                     key={take.id}
                     role="group"
@@ -1131,6 +1147,7 @@ export function RecordingModal({
                       flexWrap: 'wrap',
                     }}
                   >
+                    <span>{reviewPosition(index)}</span>
                     <label>
                       <input
                         aria-label={'Select take ' + take.id}
