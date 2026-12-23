@@ -46,7 +46,8 @@ export const LISTENING = {
   lateTimerSeconds: 0.5,
 } as const;
 
-const NOISE_SLICES = 26;
+const NOISE_SLICES = 26,
+  LEAST_FLOOR_SHARE = 2 / 3;
 const gain = (db: number) => 10 ** (db / 20);
 const QUIET = gain(LISTENING.quietDb),
   LOWEST = gain(LISTENING.lowestDb),
@@ -137,27 +138,37 @@ export class QuietWait {
         this.slices.push(this.slicePeak);
         if (this.slices.length > NOISE_SLICES) this.slices.shift();
         this.slicePeak = this.sliceLength = 0;
-        if (isSteadyNoise(this.slices)) return { settled: true, noise: Math.max(...this.slices) };
+        const noise = steadyNoise(this.slices, Math.ceil(this.window / this.slice));
+        if (noise !== undefined) return { settled: true, noise };
       }
     }
     return this.waited >= this.limit ? { settled: false } : undefined;
   }
 }
 
-/** Background noise holds its level; a sound that is dying away is quieter in the second half. */
-function isSteadyNoise(slices: readonly number[]) {
-  if (slices.length < NOISE_SLICES) return false;
-  const loudest = Math.max(...slices),
+/**
+ * The loudest slice of steady background noise, or undefined when that is not what was heard.
+ * Clicks may stand out from the noise, but not within the last `quietSlices`. Noise holds its
+ * level; a sound that is dying away is quieter in the second half.
+ */
+function steadyNoise(slices: readonly number[], quietSlices: number) {
+  if (slices.length < NOISE_SLICES) return undefined;
+  const limit = Math.min(...slices) * STEADY_SPREAD,
+    isFloor = (level: number) => level <= limit,
     half = NOISE_SLICES / 2,
-    sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0),
-    first = sum(slices.slice(0, half)),
-    second = sum(slices.slice(half));
-  return (
-    couldBeNoise(loudest) &&
-    loudest <= Math.min(...slices) * STEADY_SPREAD &&
-    first <= second * STEADY_TREND &&
-    second <= first * STEADY_TREND
-  );
+    first = slices.slice(0, half).filter(isFloor),
+    second = slices.slice(half).filter(isFloor),
+    loudest = Math.max(...first, ...second),
+    mean = (values: readonly number[]) =>
+      values.reduce((total, value) => total + value, 0) / values.length;
+  return couldBeNoise(loudest) &&
+    first.length > 0 &&
+    first.length + second.length >= NOISE_SLICES * LEAST_FLOOR_SHARE &&
+    slices.slice(-quietSlices).every(isFloor) &&
+    mean(first) <= mean(second) * STEADY_TREND &&
+    mean(second) <= mean(first) * STEADY_TREND
+    ? loudest
+    : undefined;
 }
 
 /** Decides, frame by frame after note-off, when a take has faded or has used up its tail. */

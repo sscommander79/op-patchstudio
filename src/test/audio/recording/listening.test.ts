@@ -247,6 +247,29 @@ describe('waiting for quiet before a note', () => {
     expect(rig.seconds()).toBeCloseTo(LISTENING.noiseWindowSeconds, 1);
   });
 
+  it('hears the background noise between clicks, and still waits for a whole quiet window', () => {
+    const rig = harness(),
+      background = noise(db(-46)),
+      click = (time: number) => time % 1 >= 0.9;
+    rig.core.awaitQuiet(quiet);
+    const result = rig.play(20, (time) => (click(time) ? 0.5 : background()))!;
+    expect(result.quiet!.settled).toBe(true);
+    expect(20 * Math.log10(result.quiet!.noise!)).toBeCloseTo(-46, 0);
+    expect(rig.seconds()).toBeLessThan(LISTENING.noiseWindowSeconds + 1.1);
+    // The last click ended at least one quiet window ago.
+    expect(rig.seconds() % 1).toBeGreaterThan(LISTENING.fadeWindowSeconds - 0.02);
+    expect(rig.seconds() % 1).toBeLessThan(0.92);
+  });
+
+  it('does not mistake a slow fade with clicks in it for background noise', () => {
+    const rig = harness();
+    rig.core.awaitQuiet(quiet);
+    const result = rig.play(20, (time, frame) =>
+      time % 1 >= 0.9 ? 0.5 : db(-42 - time) * tone(frame),
+    )!;
+    expect(result.quiet).toEqual({ settled: false });
+  });
+
   it('does not accept a new steady sound once the background noise is known', () => {
     const rig = harness();
     rig.core.awaitQuiet({ ...quiet, noise: db(-70) });
