@@ -69,8 +69,6 @@ export function NotificationSystem({ notifications, onDismiss }: NotificationSys
     };
   }, []);
 
-  if (notifications.length === 0) return null;
-
   const getIcon = (type: NotificationType) => {
     switch (type) {
       case 'success':

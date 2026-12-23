@@ -123,7 +123,7 @@ export async function prepareAudioImportFiles(
         );
         check();
       }
-      const metadata = await decode(record.file, mapping, options.allowResampled);
+      const metadata = await decode(record.file, mapping, options.allowResampled, signal);
       check();
       if (!metadata.audioBuffer || metadata.audioBuffer.length < 1)
         throw new Error('decoder returned no audio frames');
@@ -325,8 +325,9 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
       throw new Error('Import selections must reference each prepared file once');
     ids.add(selection.id);
   }
-  let drums = [...state.drumSamples],
-    multis = [...state.multisampleFiles];
+  // Not copied: background work recognises an instrument that nobody touched by this reference.
+  let drums = state.drumSamples,
+    multis = state.multisampleFiles;
   const appliedIds: string[] = [],
     retainedIds: string[] = [];
   let assignedCount = 0,
