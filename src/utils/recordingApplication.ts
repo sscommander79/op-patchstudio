@@ -2,6 +2,8 @@ import {
   occupiedRootIndices,
   validateMultisampleZones,
   assertMultisampleOccupants,
+  chosenZoneIndex,
+  hasSameAudio,
 } from './multisampleZones';
 import { normalizeSection, type SampleSection } from './sampleSection';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
@@ -33,6 +35,8 @@ export type RecordingTarget =
       rootNote?: number;
       decision?: 'replace' | 'choose-free';
       expected?: ExpectedAssetIdentity;
+      /** Replace exactly this zone, in its place, instead of whatever is exported on `rootNote`. */
+      zone?: MultisampleFile;
     };
 export interface PreparedRecordingAsset {
   section?: SampleSection;
@@ -84,12 +88,7 @@ function assertIdentity(
   expected: ExpectedAssetIdentity | undefined,
   label: string,
 ) {
-  if (
-    !expected ||
-    !current ||
-    current.audioBuffer !== expected.audioBuffer ||
-    current.file !== expected.file
-  )
+  if (!hasSameAudio(current, expected))
     throw new Error(
       `${label} changed while recordings were preparing. No takes were added; review the destination again.`,
     );
@@ -170,7 +169,8 @@ export async function prepareRecordingApplication(options: {
   if (options.target.kind !== options.instrument)
     throw new Error('Recording target does not match the instrument');
   let candidates = [...options.takes],
-    retainedIds: string[] = [];
+    retainedIds: string[] = [],
+    existingZones = options.state.multisampleFiles;
   if (options.instrument === 'multisample') {
     const target = options.target as Extract<RecordingTarget, { kind: 'multisample' }>;
     const occupiedByNote = new Map(
@@ -178,8 +178,12 @@ export async function prepareRecordingApplication(options: {
         .filter((file) => file.included !== false)
         .map((file) => [file.rootNote, file]),
     );
-    const replace = target.decision === 'replace';
-    if (replace) {
+    const replace = target.decision === 'replace',
+      zone = replace ? target.zone : undefined;
+    if (zone) {
+      const index = chosenZoneIndex(existingZones, zone);
+      existingZones = existingZones.filter((_, other) => other !== index);
+    } else if (replace) {
       const existing = options.state.multisampleFiles.find(
         (file) => file.included !== false && file.rootNote === target.rootNote,
       );
@@ -190,15 +194,22 @@ export async function prepareRecordingApplication(options: {
         ),
         target.expectedOccupants ?? (target.expected ? [target.expected] : undefined),
       );
+      existingZones = existingZones.filter(
+        (file) => file.included === false || file.rootNote !== target.rootNote,
+      );
     }
-    const duplicates = validateMultisampleZones(candidates).conflicts;
+    // A take that goes into a chosen zone uses its key only if that zone is exported.
+    const uses = candidates.map((take, index) =>
+      zone && index === 0 ? { ...take, included: zone.included } : take,
+    );
+    const duplicates = validateMultisampleZones(uses).conflicts;
     if (duplicates.length)
       throw new Error(
         duplicates[0].reason === 'invalid-root'
           ? 'Invalid root note. Edit the root before adding this take.'
           : `Root note ${duplicates[0].rootNote} is assigned to more than one selected take`,
       );
-    for (const take of candidates) {
+    for (const take of zone ? candidates.slice(1) : candidates) {
       const occupied = occupiedByNote.get(take.rootNote);
       if (occupied && !(replace && take === candidates[0] && take.rootNote === target.rootNote))
         throw new Error(
@@ -218,21 +229,7 @@ export async function prepareRecordingApplication(options: {
     fileSize: 24 + take.audioBuffer.length * take.audioBuffer.numberOfChannels * 4,
     hasSourceFile: true,
   }));
-  let existing = [...options.state.drumSamples, ...options.state.multisampleFiles];
-  if (
-    options.instrument === 'multisample' &&
-    options.target.kind === 'multisample' &&
-    options.target.decision === 'replace'
-  ) {
-    const replacementRoot = options.target.rootNote;
-    existing = [
-      ...options.state.drumSamples,
-      ...options.state.multisampleFiles.filter(
-        (zone) => zone.included === false || zone.rootNote !== replacementRoot,
-      ),
-    ];
-  }
-  planProjectAudioCapacity(existing, estimates);
+  planProjectAudioCapacity([...options.state.drumSamples, ...existingZones], estimates);
   const assets: PreparedRecordingAsset[] = [];
   for (const take of candidates) {
     if (options.signal?.aborted) throw new DOMException('Recording Apply canceled', 'AbortError');
@@ -319,8 +316,15 @@ export function finalizeRecordingApplication(
     };
   }
   const target = prepared.target as Extract<RecordingTarget, { kind: 'multisample' }>;
-  let multis = [...state.multisampleFiles];
-  if (target.decision === 'replace') {
+  const multis = [...state.multisampleFiles];
+  const zone = target.decision === 'replace' ? target.zone : undefined;
+  if (zone) {
+    const index = chosenZoneIndex(multis, zone);
+    multis[index] = {
+      ...toMultisample({ ...prepared.assets[0], rootNote: zone.rootNote }, state.midiNoteMapping),
+      included: zone.included,
+    };
+  } else if (target.decision === 'replace') {
     const occupants = occupiedRootIndices(multis, target.rootNote ?? -1);
     const index = occupants[0] ?? -1;
     assertIdentity(multis[index], target.expected, 'The multisample replacement target');
@@ -332,9 +336,10 @@ export function finalizeRecordingApplication(
   }
   const checkedZones = [...multis];
   const capacity = Math.max(0, Math.max(24, state.multisampleFiles.length) - multis.length);
+  const inPlace = zone ? 1 : 0;
   const applying: PreparedRecordingAsset[] = [];
   const retained = [...prepared.retainedIds];
-  for (const asset of prepared.assets) {
+  for (const asset of prepared.assets.slice(inPlace)) {
     if (!validateMultisampleZones([{ rootNote: asset.rootNote }]).valid)
       throw new Error('Invalid root note. Edit the root before adding this take.');
     if (occupiedRootIndices(checkedZones, asset.rootNote).length)
@@ -348,17 +353,16 @@ export function finalizeRecordingApplication(
     checkedZones.push(toMultisample(asset, state.midiNoteMapping));
     applying.push(asset);
   }
-  multis = [
-    ...multis,
-    ...applying.map((asset) => toMultisample(asset, state.midiNoteMapping)),
-  ].sort((a, b) => b.rootNote - a.rootNote);
+  multis.push(...applying.map((asset) => toMultisample(asset, state.midiNoteMapping)));
+  // Nothing moves when a zone was only given a new recording.
+  if (applying.length) multis.sort((a, b) => b.rootNote - a.rootNote);
   planProjectAudioCapacity([...state.drumSamples, ...multis], []);
   return {
     drumSamples: state.drumSamples,
     multisampleFiles: multis,
-    appliedIds: applying.map((asset) => asset.id),
+    appliedIds: [...prepared.assets.slice(0, inPlace), ...applying].map((asset) => asset.id),
     retainedIds: retained,
-    assignedCount: applying.length,
+    assignedCount: inPlace + applying.length,
     overflowCount: retained.length,
   };
 }

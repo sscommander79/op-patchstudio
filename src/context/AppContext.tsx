@@ -139,8 +139,10 @@ export interface AppState {
   };
   recordingCommitResult?: {
     operationId: string;
-    status: 'committed' | 'rejected';
+    /** `undo-loss` and `untold` mean what they mean for an import, below. */
+    status: 'committed' | 'rejected' | 'undo-loss';
     error?: string;
+    untold?: boolean;
     appliedIds?: string[];
     retainedIds?: string[];
     assignedCount?: number;
@@ -1303,56 +1305,8 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
       }
     }
 
-    case 'COMMIT_PREPARED_RECORDINGS': {
-      try {
-        const committed = finalizeRecordingApplication(action.payload.prepared, state);
-        if (!committed.appliedIds.length)
-          throw new Error('No recording takes could be added; the review tray is unchanged.');
-        const candidate = {
-          ...state,
-          drumSamples: committed.drumSamples,
-          multisampleFiles: committed.multisampleFiles,
-        };
-        validateProjectArchiveMetadata(candidate);
-        return {
-          ...candidate,
-          recordingCommitResult: {
-            operationId: action.payload.operationId,
-            status: 'committed',
-            appliedIds: committed.appliedIds,
-            retainedIds: committed.retainedIds,
-            assignedCount: committed.assignedCount,
-            overflowCount: committed.overflowCount,
-          },
-          notifications: [
-            ...state.notifications,
-            {
-              id: crypto.randomUUID(),
-              type: 'success',
-              title: 'recorded takes added',
-              message: `${committed.appliedIds.length} take${committed.appliedIds.length === 1 ? '' : 's'} added${action.payload.prepared.instrument === 'drum' && committed.overflowCount ? `; ${committed.overflowCount} kept unassigned` : ''}${committed.retainedIds.length ? `; ${committed.retainedIds.length} retained in review` : ''}`,
-            },
-          ],
-        };
-      } catch (reason) {
-        const message =
-          reason instanceof Error
-            ? reason.message
-            : 'The project changed while recordings were preparing. No takes were added.';
-        return {
-          ...state,
-          recordingCommitResult: {
-            operationId: action.payload.operationId,
-            status: 'rejected',
-            error: message,
-          },
-          notifications: [
-            ...state.notifications,
-            { id: crypto.randomUUID(), type: 'error', title: 'recorded takes not added', message },
-          ],
-        };
-      }
-    }
+    case 'COMMIT_PREPARED_RECORDINGS':
+      return commitRecordings(state, action);
 
     case 'COMMIT_PREPARED_IMPORTS':
       return commitImports(state, action);
@@ -2155,10 +2109,11 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
  */
 type GuardedEdit = Extract<AppAction, { type: 'COMMIT_GUARDED_EDIT' }>;
 type PreparedImports = Extract<AppAction, { type: 'COMMIT_PREPARED_IMPORTS' }>;
+type PreparedRecordings = Extract<AppAction, { type: 'COMMIT_PREPARED_RECORDINGS' }>;
 export interface UndoQuestion {
   operationId: string;
   project: EditableProjectSnapshot;
-  change: GuardedEdit | PreparedImports;
+  change: GuardedEdit | PreparedImports | PreparedRecordings;
 }
 
 const openQuestion = (state: AppState, operationId: string) =>
@@ -2179,7 +2134,9 @@ function askAboutUndo(state: AppState, change: UndoQuestion['change']): AppState
     ],
     ...(change.type === 'COMMIT_GUARDED_EDIT'
       ? { guardedEditResult: receipt }
-      : { importCommitResult: receipt }),
+      : change.type === 'COMMIT_PREPARED_RECORDINGS'
+        ? { recordingCommitResult: receipt }
+        : { importCommitResult: receipt }),
   };
 }
 
@@ -2191,9 +2148,19 @@ function applyWithoutUndo(state: AppState, operationId: string): AppState {
   if (matchesProject(state, project))
     return change.type === 'COMMIT_GUARDED_EDIT'
       ? commitGuardedEdit(answered, change, true)
-      : commitImports(answered, change, true);
+      : change.type === 'COMMIT_PREPARED_RECORDINGS'
+        ? commitRecordings(answered, change, true)
+        : commitImports(answered, change, true);
   if (change.type === 'COMMIT_GUARDED_EDIT')
     return { ...answered, guardedEditResult: { operationId, status: 'stale' } };
+  if (change.type === 'COMMIT_PREPARED_RECORDINGS') {
+    const error =
+      'The project changed while this question was open. Nothing was added. Add the takes again to decide.';
+    return {
+      ...answered,
+      recordingCommitResult: { operationId, status: 'rejected', error, untold: true },
+    };
+  }
   const error =
     'The project changed while this question was open. Nothing was added. Add the sounds again to decide.';
   return {
@@ -2209,6 +2176,58 @@ function commitGuardedEdit(state: AppState, action: GuardedEdit, agreed = false)
   const next = edits.reduce(appReducer, state);
   if (!agreed && !canRetainUndoSnapshot(state, next)) return askAboutUndo(state, action);
   return { ...next, guardedEditResult: { operationId, status: 'applied' } };
+}
+
+function commitRecordings(state: AppState, action: PreparedRecordings, agreed = false): AppState {
+  try {
+    const committed = finalizeRecordingApplication(action.payload.prepared, state);
+    if (!committed.appliedIds.length)
+      throw new Error('No recording takes could be added; the review tray is unchanged.');
+    const candidate = {
+      ...state,
+      drumSamples: committed.drumSamples,
+      multisampleFiles: committed.multisampleFiles,
+    };
+    validateProjectArchiveMetadata(candidate);
+    if (!agreed && !canRetainUndoSnapshot(state, candidate)) return askAboutUndo(state, action);
+    return {
+      ...candidate,
+      recordingCommitResult: {
+        operationId: action.payload.operationId,
+        status: 'committed',
+        appliedIds: committed.appliedIds,
+        retainedIds: committed.retainedIds,
+        assignedCount: committed.assignedCount,
+        overflowCount: committed.overflowCount,
+      },
+      notifications: [
+        ...state.notifications,
+        {
+          id: crypto.randomUUID(),
+          type: 'success',
+          title: 'recorded takes added',
+          message: `${committed.appliedIds.length} take${committed.appliedIds.length === 1 ? '' : 's'} added${action.payload.prepared.instrument === 'drum' && committed.overflowCount ? `; ${committed.overflowCount} kept unassigned` : ''}${committed.retainedIds.length ? `; ${committed.retainedIds.length} retained in review` : ''}`,
+        },
+      ],
+    };
+  } catch (reason) {
+    const message =
+      reason instanceof Error
+        ? reason.message
+        : 'The project changed while recordings were preparing. No takes were added.';
+    return {
+      ...state,
+      recordingCommitResult: {
+        operationId: action.payload.operationId,
+        status: 'rejected',
+        error: message,
+      },
+      notifications: [
+        ...state.notifications,
+        { id: crypto.randomUUID(), type: 'error', title: 'recorded takes not added', message },
+      ],
+    };
+  }
 }
 
 function commitImports(state: AppState, action: PreparedImports, agreed = false): AppState {

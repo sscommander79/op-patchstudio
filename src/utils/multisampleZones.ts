@@ -161,6 +161,70 @@ export function multisampleAuditionRanges(
 export function zoneConflictLabel(conflict: ZoneConflict): string {
   return conflict.reason === 'invalid-root' ? 'Invalid root note' : 'Root-note conflict';
 }
+interface ZoneAudio {
+  file: File | null;
+  audioBuffer: AudioBuffer | null;
+}
+/** The same recording. Editing a sound keeps these two objects; a new recording replaces them. */
+export const hasSameAudio = (a: ZoneAudio | undefined, b: ZoneAudio | undefined) =>
+  Boolean(a && b && a.file === b.file && a.audioBuffer === b.audioBuffer);
+
+type ChosenZone = MultisampleZone & ZoneAudio;
+/**
+ * Where a zone that someone chose earlier is now, or why it cannot be replaced any more. It is
+ * known by itself or by its audio, never by its key or place, which other zones can have as well.
+ */
+export function locateChosenZone(
+  zones: readonly ChosenZone[],
+  chosen: ChosenZone,
+): { index: number } | { refusal: string } {
+  const itself = zones.indexOf(chosen);
+  if (itself >= 0) return { index: itself };
+  const matches =
+    chosen.file || chosen.audioBuffer
+      ? zones.flatMap((zone, index) => (hasSameAudio(zone, chosen) ? [index] : []))
+      : [];
+  return matches.length === 1
+    ? { index: matches[0] }
+    : {
+        refusal: `“${chosen.name}” can no longer be replaced: it was removed or changed after you chose it.`,
+      };
+}
+/** Tells what replacing a chosen zone does, naming that zone as it is now, or why it cannot. */
+export function chosenZoneText(
+  zones: readonly ChosenZone[],
+  chosen: ChosenZone,
+  noteLabel: (root: number) => string,
+  sentence: (zone: string) => string,
+): string {
+  const found = locateChosenZone(zones, chosen);
+  if ('refusal' in found) return found.refusal;
+  const zone = zones[found.index],
+    shared = zones.some((other) => other !== zone && other.rootNote === zone.rootNote);
+  return [
+    sentence(`“${zone.name}” at ${noteLabel(zone.rootNote)}`),
+    ...(zone.included === false ? ['That zone stays excluded from device export.'] : []),
+    ...(shared ? ['Other recordings on the same key are not changed.'] : []),
+  ].join(' ');
+}
+/**
+ * The place of a chosen zone, at the moment it is replaced. The replacement takes over its key and
+ * whether it is exported, so these must still be what was agreed to.
+ */
+export function chosenZoneIndex(zones: readonly ChosenZone[], chosen: ChosenZone): number {
+  const found = locateChosenZone(zones, chosen);
+  if ('refusal' in found) throw new Error(`${found.refusal} Nothing was added.`);
+  const zone = zones[found.index];
+  if (
+    zone.rootNote !== chosen.rootNote ||
+    (zone.included === false) !== (chosen.included === false)
+  )
+    throw new Error(
+      `The key or export setting of “${chosen.name}” changed before it could be replaced. Nothing was added. Check that zone, then add the sound again.`,
+    );
+  return found.index;
+}
+
 /** Every occupant removed by reviewed replacement must still be the reviewed audio. */
 export function assertMultisampleOccupants<
   T extends { file: File | null; audioBuffer: AudioBuffer | null },
