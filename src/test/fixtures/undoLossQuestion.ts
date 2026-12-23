@@ -1,14 +1,17 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
-import { expect } from 'vitest';
 
 /** The warning itself, which takes the focus when the question opens. */
 export const undoWarning = () =>
   screen.getByText(/^This change is too large to keep in Undo\. Applying it clears all Undo/);
+/** What the person agrees to give up. Nothing can be applied while this is not ticked. */
+export const undoAgreement = () =>
+  screen.getByRole<HTMLInputElement>('checkbox', {
+    name: 'Clear Undo history for this session',
+  });
 
-/** Answers yes the way a person can: the button accepts a press only after a moment. */
+/** Answers yes the way a person does: agree first, then apply. */
 export async function applyWithoutUndo(user: UserEvent) {
-  const confirm = screen.getByRole('button', { name: 'Apply without Undo' });
-  await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled'));
-  await user.click(confirm);
+  await user.click(undoAgreement());
+  await user.click(screen.getByRole('button', { name: 'Apply without Undo' }));
 }

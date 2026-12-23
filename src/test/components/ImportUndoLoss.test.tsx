@@ -12,7 +12,7 @@ import {
   type AppAction,
 } from '../../context/AppContext';
 import * as projectHistory from '../../utils/projectHistory';
-import { applyWithoutUndo, undoWarning } from '../fixtures/undoLossQuestion';
+import { applyWithoutUndo, undoAgreement, undoWarning } from '../fixtures/undoLossQuestion';
 
 const mocked = vi.hoisted(() => ({ prepare: vi.fn() }));
 vi.mock('../../utils/audioImport', async (importOriginal) => {
@@ -254,7 +254,7 @@ describe('a yes to the question', () => {
     const { file } = large('zone');
     await replaceLarge(user, 'zone');
     const confirm = await screen.findByRole('button', { name: 'Apply without Undo' });
-    await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled'));
+    await user.click(undoAgreement());
     act(() => {
       context.dispatch(edit);
       confirm.click();
@@ -269,6 +269,7 @@ describe('a yes to the question', () => {
 
     await user.click(screen.getByRole('button', { name: 'Add selected sounds' }));
     expect(undoWarning()).toHaveFocus();
+    expect(undoAgreement()).not.toBeChecked();
     expect(screen.queryByText(/The project changed/)).not.toBeInTheDocument();
     await applyWithoutUndo(user);
     await waitFor(() => expect(dialog()).not.toBeInTheDocument());
@@ -409,7 +410,7 @@ describe('cancelling an import', () => {
     const user = setup('zone', 48);
     await replaceLarge(user, 'zone');
     const confirm = await screen.findByRole('button', { name: 'Apply without Undo' });
-    await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled'));
+    await user.click(undoAgreement());
     act(() => {
       change();
       confirm.click();
@@ -422,11 +423,22 @@ describe('cancelling an import', () => {
     expect(about).toEqual([expect.objectContaining({ message: expect.stringMatching(message) })]);
   });
 
+  it('counts a yes only once, however often it is pressed', async () => {
+    const user = setup('zone', 48);
+    await replaceLarge(user, 'zone');
+    await screen.findByRole('button', { name: 'Apply without Undo' });
+    await user.click(undoAgreement());
+    await user.dblClick(confirmButton()!);
+    await waitFor(() => expect(dialog()).not.toBeInTheDocument());
+    expect(context.state.multisampleFiles).toHaveLength(1);
+    expect(context.state.notifications).toMatchObject([{ title: 'audio imported' }]);
+  });
+
   it('is not told as stopped when the yes and a newer import come together', async () => {
     const user = setup('zone', 48);
     await replaceLarge(user, 'zone');
     const confirm = await screen.findByRole('button', { name: 'Apply without Undo' });
-    await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled'));
+    await user.click(undoAgreement());
     act(() => {
       confirm.click();
       intake!.beginFiles([small.file], { instrument: 'drum' });

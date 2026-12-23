@@ -14,7 +14,7 @@ import {
 } from '../../context/AppContext';
 import { DEFAULT_CLEANUP_OPTIONS, prepareCleanup } from '../../utils/audioCleanup';
 import * as projectHistory from '../../utils/projectHistory';
-import { applyWithoutUndo, undoWarning } from '../fixtures/undoLossQuestion';
+import { applyWithoutUndo, undoAgreement, undoWarning } from '../fixtures/undoLossQuestion';
 
 type Cleanup = PcmJobs['cleanup'];
 /** Each job waits until the test finishes it, whatever happens to the project meanwhile. */
@@ -251,9 +251,9 @@ describe('cleanup jobs and the live project', () => {
         /^The project changed while this question was open/,
       ],
     ])('a yes is refused after %s was queued just before it', async (_name, edit, message) => {
-      const { original } = await ask();
+      const { user, original } = await ask();
       const confirm = screen.getByRole('button', { name: 'Apply without Undo' });
-      await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled'));
+      await user.click(undoAgreement());
       act(() => {
         context.dispatch(edit);
         confirm.click();
@@ -272,6 +272,7 @@ describe('cleanup jobs and the live project', () => {
       await user.click(screen.getByRole('button', { name: 'Apply cleanup' }));
       await waitFor(() => expect(jobs.held).toHaveLength(2));
       await finish(1);
+      expect(undoAgreement()).not.toBeChecked();
       await applyWithoutUndo(user);
       expect(dialog()).not.toBeInTheDocument();
       expect(context.state.drumSamples[0].audioBuffer).not.toBe(original);
@@ -326,7 +327,7 @@ describe('cleanup jobs and the live project', () => {
     await finish();
     expect(undoWarning()).toBeVisible();
     const confirm = screen.getByRole('button', { name: 'Apply without Undo' });
-    if (answered) await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled'));
+    if (answered) await user.click(undoAgreement());
     act(() => {
       if (answered) {
         context.dispatch({ type: 'SET_MULTISAMPLE_GAIN', payload: 3 });

@@ -1,10 +1,10 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRef } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { UndoLossWarning } from '../../components/common/UndoLossWarning';
 import { useOwnedDialog } from '../../hooks/useOwnedDialog';
-import { undoWarning } from '../fixtures/undoLossQuestion';
+import { undoAgreement, undoWarning } from '../fixtures/undoLossQuestion';
 
 /** Laid out like the import dialog: an area disabled as a whole, the question, then Cancel. */
 function Dialog({ question }: { question: boolean }) {
@@ -36,15 +36,24 @@ describe('focus in a dialog with a disabled area', () => {
     const user = userEvent.setup();
     render(<Dialog question />);
     await waitFor(() => expect(undoWarning()).toHaveFocus());
-    const names = ['Apply without Undo', 'Back', 'Cancel'];
-    for (const name of [...names, ...names]) {
-      await user.tab();
-      expect(button(name)).toHaveFocus();
-    }
-    for (const name of ['Back', 'Apply without Undo', 'Cancel', 'Back']) {
-      await user.tab({ shift: true });
-      expect(button(name)).toHaveFocus();
-    }
+    const goRound = async (stops: (() => HTMLElement)[]) => {
+      for (const stop of [...stops, ...stops]) {
+        await user.tab();
+        expect(stop()).toHaveFocus();
+      }
+      for (const stop of [...stops.slice(0, -1).reverse(), stops.at(-1)!]) {
+        await user.tab({ shift: true });
+        expect(stop()).toHaveFocus();
+      }
+    };
+    const [apply, back, cancel] = ['Apply without Undo', 'Back', 'Cancel'].map(
+      (name) => () => button(name),
+    );
+    // The answer that is still disabled is no stop; it becomes one with the tick.
+    await goRound([undoAgreement, back, cancel]);
+    await user.click(undoAgreement());
+    act(() => cancel().focus());
+    await goRound([undoAgreement, apply, back, cancel]);
   });
 
   it('goes back from the warning to the end of the dialog, not to the page', async () => {

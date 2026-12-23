@@ -227,6 +227,8 @@ test('the audio worker is precached and does the same work offline', async ({
 
 const question = (dialog: Locator) =>
   dialog.getByRole('button', { name: 'Apply without Undo', exact: true });
+const agreement = (dialog: Locator) =>
+  dialog.getByRole('checkbox', { name: 'Clear Undo history for this session', exact: true });
 const warning = (dialog: Locator) => dialog.getByText(/^This change is too large to keep in Undo/);
 
 /** Holds a real key: the browser repeats it before the question opens and long after. */
@@ -243,19 +245,15 @@ async function holdEnterThroughQuestion(page: Page, button: Locator, dialog: Loc
     await repeat(5);
     expect(await question(dialog).count()).toBe(1);
   }).toPass({ timeout: 60_000 });
-  // Longer than the moment in which the question accepts no press at all.
-  await repeat(40);
+  // And on, well after the question is there.
+  await repeat(20);
   await page.keyboard.up('Enter');
   await expect(warning(dialog)).toBeFocused();
 }
-async function moveTo(page: Page, button: Locator) {
-  const box = (await button.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-}
 /** Two real presses in the same place, as fast as a person makes them. */
-async function pressTwice(page: Page, button: Locator, touch: boolean) {
-  await button.scrollIntoViewIfNeeded();
-  const box = (await button.boundingBox())!;
+async function pressTwice(page: Page, control: Locator, touch: boolean) {
+  await control.scrollIntoViewIfNeeded();
+  const box = (await control.boundingBox())!;
   const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
   if (touch) {
     await page.touchscreen.tap(x, y);
@@ -273,10 +271,19 @@ async function expectTabStaysInside(page: Page, dialog: Locator, backLabel: stri
     });
   expect(await focused()).toBe(true);
   await warning(dialog).focus();
+  // The answer that is still disabled is no stop; it becomes one with the tick.
+  const back = dialog.getByRole('button', { name: backLabel, exact: true });
+  await page.keyboard.press('Tab');
+  await expect(agreement(dialog)).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(back).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Space');
+  await expect(agreement(dialog)).toBeChecked();
   await page.keyboard.press('Tab');
   await expect(question(dialog)).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(dialog.getByRole('button', { name: backLabel, exact: true })).toBeFocused();
+  await expect(back).toBeFocused();
   for (let press = 0; press < 6; press++) {
     await page.keyboard.press('Tab');
     expect(await focused()).toBe(true);
@@ -313,16 +320,22 @@ test('replacing a zone too large for Undo asks first, on a phone-sized screen', 
   const add = dialog.getByRole('button', { name: 'Add selected sounds' });
   const back = dialog.getByRole('button', { name: 'Back to import', exact: true });
   const confirm = question(dialog);
+  const box = agreement(dialog);
   await holdEnterThroughQuestion(page, add, dialog);
   await expect(confirm).toHaveAccessibleDescription(/too large to keep in Undo/);
-  for (const name of ['Apply without Undo', 'Back to import']) {
-    const box = (await dialog.getByRole('button', { name, exact: true }).boundingBox())!;
-    expect(box.height).toBeGreaterThanOrEqual(44);
-    expect(box.x + box.width).toBeLessThanOrEqual(390);
+  await expect(box).not.toBeChecked();
+  await expect(confirm).toBeDisabled();
+  // The label belongs to the box, so the whole row can be pressed. All of it is on the screen.
+  for (const target of [
+    dialog.locator('label', { hasText: 'Clear Undo history' }),
+    confirm,
+    back,
+  ]) {
+    const area = (await target.boundingBox())!;
+    expect(area.height).toBeGreaterThanOrEqual(44);
+    expect(area.x + area.width).toBeLessThanOrEqual(390);
+    await expect(target).toBeInViewport({ ratio: 1 });
   }
-  // Both answers are on the screen without scrolling.
-  await expect(confirm).toBeInViewport({ ratio: 1 });
-  await expect(back).toBeInViewport({ ratio: 1 });
   await dialog.screenshot({ path: testInfo.outputPath('undo-loss.png') });
   // Safari's own setting decides whether Tab stops at buttons, so its order is not ours to check.
   if (browserName !== 'webkit') await expectTabStaysInside(page, dialog, 'Back to import');
@@ -331,48 +344,25 @@ test('replacing a zone too large for Undo asks first, on a phone-sized screen', 
   await expect(add).toBeFocused();
   await pressTwice(page, add, Boolean(hasTouch));
   await expect(warning(dialog)).toBeVisible();
-  // Even if the second press of the pair lands on the button itself.
-  await moveTo(page, confirm);
-  await page.mouse.down({ clickCount: 2 });
-  await page.mouse.up({ clickCount: 2 });
-  await page.waitForTimeout(700);
-  await expect(confirm).toBeVisible();
-
-  // A press that begins while the button is not accepting yet, and ends when it does.
-  await page.evaluate(() => {
-    document.addEventListener(
-      'pointerdown',
-      ({ target }) => {
-        const button = (target as Element).closest('button');
-        document.body.dataset.pressedEarly = String(
-          button?.textContent === 'Apply without Undo' &&
-            button.getAttribute('aria-disabled') === 'true',
-        );
-      },
-      true,
-    );
-  });
-  await expect(async () => {
-    await back.click();
-    await add.press('Enter');
-    await moveTo(page, confirm);
-    await page.mouse.down();
-    const early = await page.evaluate(() => document.body.dataset.pressedEarly);
-    if (early !== 'true') {
-      // Too slow this time: let go somewhere else and ask again.
-      await page.mouse.move(1, 1);
-      await page.mouse.up();
-    }
-    expect(early).toBe('true');
-  }).toPass({ timeout: 30_000 });
-  await expect(confirm).not.toHaveAttribute('aria-disabled');
-  await page.mouse.up();
+  // Its second press may at most have ticked the box. Nor does one on the answer or the box apply.
+  await box.uncheck();
+  await pressTwice(page, confirm, Boolean(hasTouch));
+  await pressTwice(page, box, Boolean(hasTouch));
+  await expect(box).not.toBeChecked();
   await page.waitForTimeout(300);
-  await expect(confirm).toBeVisible();
+  await expect(confirm).toBeDisabled();
 
-  await confirm.focus();
-  await expect(confirm).not.toHaveAttribute('aria-disabled');
-  await page.keyboard.press('Enter');
+  await box.press('Space');
+  await expect(confirm).toBeEnabled();
+  await back.click();
+  await add.click();
+  await expect(box).not.toBeChecked();
+  await expect(confirm).toBeDisabled();
+
+  await box.press('Enter');
+  await expect(box).not.toBeChecked();
+  await box.press('Space');
+  await confirm.press('Enter');
   await expect(dialog).toBeHidden();
   await expect(page.getByText('small-C4.wav', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('large-C4.wav', { exact: true })).toHaveCount(0);
@@ -413,7 +403,7 @@ test('a cleanup too large for Undo waits for a separate yes', async ({
   await expect(apply).toBeFocused();
   await pressTwice(page, apply, Boolean(hasTouch));
   await expect(question(dialog)).toBeVisible({ timeout: 60_000 });
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(300);
   await expect(question(dialog)).toBeVisible();
   await expect(result).toBeEmpty();
 
@@ -426,6 +416,10 @@ test('a cleanup too large for Undo waits for a separate yes', async ({
   await page.getByRole('button', { name: 'Processing', exact: true }).click();
   await apply.click();
   await expect(question(dialog)).toBeVisible({ timeout: 60_000 });
+  // Enter in a box submits its form, which here must not start anything.
+  await agreement(dialog).press('Enter');
+  await expect(question(dialog)).toBeDisabled();
+  await dialog.getByText('Clear Undo history for this session', { exact: true }).click();
   await question(dialog).click();
   await expect(dialog).toBeHidden();
   await expect(result).toHaveText('Cleanup applied to 1 sample. It cannot be undone.');
