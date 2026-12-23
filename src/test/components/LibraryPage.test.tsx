@@ -1997,6 +1997,30 @@ describe('LibraryPage', () => {
       },
     );
 
+    it.each(['canceled', 'finished', 'failed'])(
+      'keeps focus on the page when the focused Cancel goes with a %s export',
+      async (how) => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const renders = holdRenders();
+        await open();
+        download('Drum Kit 1');
+        await started(renders, 1);
+        const cancel = screen.getByRole('button', { name: 'Cancel export' });
+        cancel.focus();
+        // Enter on a focused button arrives as a click.
+        if (how === 'canceled') fireEvent.click(cancel);
+        if (how === 'failed') await renders[0].reject('encoder broke');
+        else await renders[0].resolve();
+        expect(screen.queryByRole('button', { name: 'Cancel export' })).not.toBeInTheDocument();
+        // A failure leaves no export group behind, so focus goes to the heading above its error.
+        expect(
+          how === 'failed'
+            ? screen.getByRole('heading', { level: 1 })
+            : screen.getByRole('group', { name: 'Last export' }),
+        ).toHaveFocus();
+      },
+    );
+
     describe('presets that share a name', () => {
       const saved = (day: number) => new Date(2026, 0, day, 10, 30, 15).getTime();
       const kick = (id: string, type: 'drum' | 'multisample', day: number, rank: number) => ({

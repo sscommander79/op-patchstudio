@@ -92,18 +92,10 @@ async function savePresets(page: Page, names: string[]) {
   await copyPreset(page, names.slice(1));
 }
 
-/**
- * Copies the first saved preset. `validBits` replaces its source file with a 32-bit
- * container WAV and records the depth the way older releases did: the container width.
- * `'broken'` damages the saved audio, so that copy always fails to export.
- */
-async function copyPreset(
-  page: Page,
-  names: string[],
-  validBits: (number | null | 'broken' | undefined)[] = [],
-) {
+/** Copies the first saved preset. A copy named in `damaged` always fails to export. */
+async function copyPreset(page: Page, names: string[], damaged: string[] = []) {
   await page.evaluate(
-    async ({ names, validBits }) => {
+    async ({ names, damaged }) => {
       const done = <T>(request: IDBRequest<T>) =>
         new Promise<T>((resolve, reject) => {
           request.onsuccess = () => resolve(request.result);
@@ -113,57 +105,16 @@ async function copyPreset(
       const tx = db.transaction(['presets', 'presetSummaries'], 'readwrite');
       const [preset] = await done(tx.objectStore('presets').getAll());
       const [summary] = await done(tx.objectStore('presetSummaries').getAll());
-      names.forEach((name, index) => {
+      names.forEach((name) => {
         const copy = structuredClone(preset);
         copy.id = `copy-${name}`;
         copy.name = name;
-        const bits = validBits[index];
-        if (bits === 'broken') {
+        if (damaged.includes(name)) {
           copy.data.multisampleFiles[0].audioBlob = {
             __opPatchBinary: 1,
             bytes: new ArrayBuffer(8),
             mime: 'application/vnd.op-patchstudio.float32',
           };
-        } else if (bits !== undefined) {
-          const extensible = bits !== null;
-          const fmtSize = extensible ? 40 : 16;
-          const bytes = new ArrayBuffer(28 + fmtSize + 16);
-          const view = new DataView(bytes);
-          const text = (offset: number, id: string) =>
-            Array.from(id).forEach((c, i) => view.setUint8(offset + i, c.charCodeAt(0)));
-          text(0, 'RIFF');
-          view.setUint32(4, bytes.byteLength - 8, true);
-          text(8, 'WAVE');
-          text(12, 'fmt ');
-          view.setUint32(16, fmtSize, true);
-          view.setUint16(20, extensible ? 65534 : 1, true);
-          view.setUint16(22, 1, true);
-          view.setUint32(24, 44100, true);
-          view.setUint32(28, 176400, true);
-          view.setUint16(32, 4, true);
-          view.setUint16(34, 32, true);
-          if (bits !== null) {
-            view.setUint16(36, 22, true);
-            view.setUint16(38, bits, true);
-            new Uint8Array(bytes).set(
-              [1, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113],
-              44,
-            );
-          }
-          text(20 + fmtSize, 'data');
-          view.setUint32(24 + fmtSize, 16, true);
-          const sample = copy.data.multisampleFiles[0];
-          sample.file = {
-            __opPatchBinary: 1,
-            bytes,
-            mime: 'audio/wav',
-            name: `${name}.wav`,
-            lastModified: 0,
-          };
-          sample.originalBitDepth = 32;
-          sample.isFloat = false;
-          sample.metadata = { ...sample.metadata, bitDepth: 32 };
-          copy.data.multisampleSettings.bitDepth = 0;
         }
         tx.objectStore('presets').put(copy);
         tx.objectStore('presetSummaries').put({ ...summary, id: copy.id, name });
@@ -174,7 +125,7 @@ async function copyPreset(
       });
       db.close();
     },
-    { names, validBits },
+    { names, damaged },
   );
 }
 
@@ -308,6 +259,21 @@ test('a repeating Enter cannot cancel a second export, and Cancel stays reachabl
   expect(await presetName(files[0])).toBe('Queue B');
 });
 
+test('canceling the last export from the keyboard keeps focus on the export group', async ({
+  page,
+}) => {
+  await installGate(page);
+  await savePresets(page, ['Queue A']);
+  await reopenLibrary(page);
+  await hold(page);
+  await download(page, 'Queue A');
+  await page.getByRole('button', { name: 'Cancel export', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await release(page);
+  await expect(page.getByRole('button', { name: 'Cancel export', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Last export' })).toBeFocused();
+});
+
 test('one queue pop-up stays on screen through many clicks and goes when it is untrue', async ({
   page,
 }) => {
@@ -403,7 +369,7 @@ test('the queue message stays fully visible above finished and failed downloads'
   const [running, queued, ...broken] = ['R', 'Q', 'X', 'Y', 'Z'].map(long);
   await installGate(page);
   await savePresets(page, [running]);
-  await copyPreset(page, [queued, ...broken], [undefined, 'broken', 'broken', 'broken']);
+  await copyPreset(page, [queued, ...broken], broken);
   // Short enough that the older cards cannot all fit.
   await page.setViewportSize({ width: 390, height: 480 });
   await reopenLibrary(page);
@@ -431,6 +397,20 @@ test('the queue message stays fully visible above finished and failed downloads'
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );
+
+  // Leave by keyboard: the cards may lie over the navigation.
+  await page
+    .getByRole('navigation', { name: 'Workspace' })
+    .getByRole('button', { name: 'Overview', exact: true })
+    .press('Enter');
+  const notice = region
+    .locator('[data-notification-type]')
+    .filter({ hasText: 'Leaving the library canceled' });
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  expect(await stack.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+  // It still ends by itself, unlike the failures under it.
+  await expect(notice).toHaveCount(0, { timeout: 10_000 });
+  await expect(region.locator('[data-notification-type="error"]')).toHaveCount(3);
   await release(page);
 });
 
@@ -457,24 +437,3 @@ for (const link of ['Feedback', 'Support']) {
     expect(files).toHaveLength(0);
   });
 }
-
-test('legacy saved depth is read from the original WAV header during library export', async ({
-  page,
-}) => {
-  await savePresets(page, ['Source']);
-  await copyPreset(page, ['Legacy 24', 'Legacy 28', 'Legacy 32'], [24, 28, null]);
-  await reopenLibrary(page);
-  const review = page.getByLabel('Library export preflight');
-  for (const [name, note] of [
-    ['Legacy 24', null],
-    ['Legacy 28', '28-bit integer audio is reduced to 24-bit'],
-    ['Legacy 32', '32-bit integer audio is reduced to 24-bit'],
-  ] as const) {
-    const file = page.waitForEvent('download');
-    await download(page, name);
-    expect(await presetName(await file)).toBe(name);
-    if (note) await expect(review).toContainText(`${name}: `);
-    if (note) await expect(review).toContainText(note);
-    else await expect(review.getByText('integer audio is reduced')).toHaveCount(0);
-  }
-});

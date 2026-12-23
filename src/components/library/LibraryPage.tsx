@@ -54,6 +54,7 @@ export function LibraryPage() {
   // One export runs at a time; single downloads requested meanwhile wait in the queue.
   const cancelExportButton = useRef<HTMLButtonElement>(null);
   const exportControls = useRef<HTMLDivElement>(null);
+  const libraryHeading = useRef<HTMLHeadingElement>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState<'all' | 'drum' | 'multisample'>('all');
   const [filterFavorites, setFilterFavorites] = useState(false);
@@ -117,15 +118,20 @@ export function LibraryPage() {
   /** A focused control that is about to go hands focus to the export group. */
   const keepExportFocus = (previous: QueueState, next: QueueState) => {
     const focused = document.activeElement;
-    const handedOver = previous.active && next.active && previous.active.id !== next.active.id;
+    // The Cancel button goes with its export, whether another takes over or none does.
+    const cancelGoes =
+      focused === cancelExportButton.current && previous.active?.id !== next.active?.id;
     const rowRemoved = previous.waiting.some(
       (item) =>
         !next.waiting.some((other) => other.id === item.id) &&
         focused?.getAttribute('data-waiting-download') === String(item.id),
     );
     // Not onto the next Cancel button: a repeating key would cancel the new export.
-    if ((handedOver && focused === cancelExportButton.current) || rowRemoved)
-      exportControls.current?.focus();
+    if (cancelGoes || rowRemoved) {
+      // The export group goes too when nothing is left to say in it, as after a failure.
+      const groupStays = next.active || next.reports[next.reports.length - 1]?.line;
+      (groupStays ? exportControls : libraryHeading).current?.focus();
+    }
   };
   const queue = useExportQueue({
     known: presets,
@@ -919,7 +925,7 @@ export function LibraryPage() {
             <div className="studio-library-heading">
               <div>
                 <p className="studio-library-eyebrow">SAVED SOUNDS</p>
-                <h1>
+                <h1 ref={libraryHeading} tabIndex={-1}>
                   {activeCollection?.name ?? (scope === 'favorites' ? 'Favorites' : 'All presets')}
                 </h1>
                 <p>

@@ -211,6 +211,10 @@ export function useExportQueue(options: Options) {
               type: 'info',
               title: 'Download canceled',
               message: `Leaving the library canceled ${dropped.join(', ')}. Nothing was downloaded.`,
+              // Above the stack, so lasting failures cannot push it out of sight, and for
+              // as long as it would have had there.
+              pinned: true,
+              duration: 5000,
             },
           });
       },
