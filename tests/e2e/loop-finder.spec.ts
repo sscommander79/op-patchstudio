@@ -386,11 +386,13 @@ test.describe('on a device that runs at another rate than the sample', () => {
     );
     testInfo.annotations.push({
       type: 'measured',
-      description: `${joins} joins, unfaded jump ${Math.max(...jump).toFixed(1)}; error ${whole.toFixed(4)} on average, ${click.toFixed(4)} for the worst sample; largest step ${Math.max(...steps).toFixed(3)} of an ordinary one; joins ${joinSteps.map((value) => value.toFixed(3)).join(' and ')}`,
+      description: `${joins} joins, unfaded jump ${Math.max(...jump).toFixed(1)}; error ${whole.toFixed(4)} on average, ${click.toFixed(4)} for the worst sample; gain ${gain.toFixed(4)}; largest step ${Math.max(...steps).toFixed(3)} of an ordinary one; joins ${joinSteps.map((value) => value.toFixed(3)).join(' and ')}`,
     });
     expect(joins).toBeGreaterThanOrEqual(2);
     expect(whole).toBeLessThan(0.005);
     expect(click).toBeLessThan(0.02);
+    // Full velocity, full sustain and no gain: as loud as the file itself, not only the same shape.
+    expect(Math.abs(gain - 1)).toBeLessThan(0.01);
     // Independent of the model: nothing in the output moves faster than the sound itself.
     expect(Math.max(...steps)).toBeLessThan(1.1);
     for (const value of joinSteps) expect(value).toBeLessThan(CLEAN_JOIN);
