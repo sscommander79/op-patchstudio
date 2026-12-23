@@ -951,6 +951,113 @@ describe('useAudioPlayer', () => {
       },
     );
 
+    describe('a voice that ends by itself', () => {
+      const SECOND = 5982; // 0-32767, so that the release takes one second
+      const tail = { attack: 0, decay: 0, sustain: 32767, release: SECOND };
+      const sources: Array<typeof mockSource> = [];
+      const setAgent = (value: string) =>
+        Object.defineProperty(navigator, 'userAgent', { configurable: true, value });
+      const agent = navigator.userAgent;
+      beforeEach(() => {
+        sources.length = 0;
+        mockAudioContext.createBufferSource.mockImplementation(() => {
+          const source = { ...mockSource, playbackRate: { value: 1 }, stop: vi.fn() };
+          sources.push(source);
+          return source;
+        });
+      });
+      afterEach(() => setAgent(agent));
+      const start = async (options: object, id = 'voice') => {
+        const onEnded = vi.fn();
+        const { result, unmount } = renderHook(() => useAudioPlayer());
+        const play = (more: object = {}, noteId = id) =>
+          act(async () => {
+            await result.current.playWithADSR(mockBuffer, noteId, {
+              adsr: tail,
+              ...options,
+              ...more,
+            });
+          });
+        await play({ onEnded });
+        return { onEnded, play, player: result.current, unmount };
+      };
+      const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+
+      it.each([
+        ['a loop that goes on through its release', { loopEnabled: true, loopOnRelease: true }, ''],
+        ['the same in Firefox', { loopEnabled: true, loopOnRelease: true }, 'Firefox'],
+        ['a loop that is left on release', { loopEnabled: true }, ''],
+        ['a sample that is longer than its release', {}, ''],
+      ])('says once that it is gone: %s', async (_name, options, userAgent) => {
+        if (userAgent) setAgent(userAgent);
+        const { onEnded, player } = await start(options);
+        act(() => player.releaseNote('voice'));
+        wait(900);
+        expect(onEnded).not.toHaveBeenCalled();
+        const late = sources[0].onended;
+        wait(300);
+        expect(onEnded).toHaveBeenCalledTimes(1);
+        // The browser may still report the end of a source that was cut.
+        late?.();
+        wait(60_000);
+        expect(onEnded).toHaveBeenCalledTimes(1);
+      });
+
+      it.each([
+        ['without a loop', {}],
+        ['with a loop that goes on', { loopEnabled: true, loopOnRelease: true }],
+      ])('says so once when the release takes no time, %s', async (_name, options) => {
+        const { onEnded, player } = await start({ ...options, adsr: { ...tail, release: 0 } });
+        act(() => player.releaseNote('voice'));
+        wait(60_000);
+        expect(onEnded).toHaveBeenCalledTimes(1);
+      });
+
+      it('says so once when the sample runs out during the release', async () => {
+        const { onEnded, player } = await start({});
+        act(() => player.releaseNote('voice'));
+        sources[0].onended?.();
+        expect(onEnded).toHaveBeenCalledTimes(1);
+        wait(60_000);
+        expect(onEnded).toHaveBeenCalledTimes(1);
+      });
+
+      it.each(['while it plays', 'during its release'])(
+        'says nothing when its owner stops it %s',
+        async (when) => {
+          const { onEnded, player } = await start({ loopEnabled: true, loopOnRelease: true });
+          if (when === 'during its release') act(() => player.releaseNote('voice'));
+          act(() => player.releaseNote('voice', true));
+          wait(60_000);
+          expect(onEnded).not.toHaveBeenCalled();
+        },
+      );
+
+      it('says nothing when a new mono voice replaces it, or when the page is left', async () => {
+        const first = await start({ playMode: 'mono' });
+        act(() => first.player.releaseNote('voice'));
+        const newer = vi.fn();
+        await first.play({ onEnded: newer }, 'newer');
+        wait(60_000);
+        expect(first.onEnded).not.toHaveBeenCalled();
+        expect(newer).not.toHaveBeenCalled();
+        first.unmount();
+        wait(60_000);
+        expect(newer).not.toHaveBeenCalled();
+      });
+
+      it('leaves a newer voice with the same name alone', async () => {
+        const { play, player } = await start({ loopEnabled: true, loopOnRelease: true });
+        act(() => player.releaseNote('voice'));
+        const newer = vi.fn();
+        await play({ onEnded: newer });
+        wait(60_000);
+        expect(newer).not.toHaveBeenCalled();
+        expect(sources[1].stop).not.toHaveBeenCalled();
+        expect(player.getActiveNotesCount()).toBe(1);
+      });
+    });
+
     describe('envelope curves', () => {
       const steps = (values: number[]) => values.slice(1).map((value, i) => value - values[i]);
       const ramps = () =>

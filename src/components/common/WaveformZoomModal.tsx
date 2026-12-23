@@ -734,7 +734,6 @@ export function WaveformZoomModal({
   const release = useCallback(() => {
     const noteId = currentNoteIdRef.current;
     if (!noteId) return;
-    releaseNote(noteId, false);
     const voiceClock = previewClockRef.current;
     if (voiceClock) {
       previewClockRef.current = {
@@ -745,6 +744,8 @@ export function WaveformZoomModal({
       };
     }
     setTransport('released');
+    // Last, because a release that takes no time ends the voice, and says so, before this returns.
+    releaseNote(noteId, false);
   }, [playheadFrame, releaseNote]);
 
   useEffect(() => {

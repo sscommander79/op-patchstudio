@@ -110,6 +110,8 @@ interface NoteEnvelopeState {
   loopOnRelease: boolean;
   loopStart?: number;
   loopEnd?: number;
+  /** Tells the owner that the voice ended by itself. Taken away once used, or when it is stopped. */
+  onEnded?: () => void;
 }
 
 // Browser detection for Web Audio API compatibility
@@ -331,6 +333,8 @@ export function useAudioPlayer() {
 
       // Update envelope phase
       noteState.envelopePhase = 'finished';
+      // Whoever stops or replaces a voice knows that it is gone; a late timer must not say so.
+      noteState.onEnded = undefined;
 
       // Clear last note reference if this was the last note
       if (lastNoteRef.current === noteState) {
@@ -341,6 +345,16 @@ export function useAudioPlayer() {
       verifyCleanup(noteState);
     },
     [verifyCleanup, cleanupTimerRegistry],
+  );
+
+  // Clean up a voice whose release is over, and tell its owner, who did not stop it.
+  const finishNote = useCallback(
+    (noteId: string, noteState: NoteEnvelopeState) => {
+      const { onEnded } = noteState;
+      cleanupNoteState(noteId, noteState);
+      onEnded?.();
+    },
+    [cleanupNoteState],
   );
 
   const stopCurrentPlayback = useCallback(() => {
@@ -559,7 +573,7 @@ export function useAudioPlayer() {
                 adsrReleaseTime,
                 noteState.owner,
                 voiceTimersRef.current,
-                () => cleanupNoteState(noteId, noteState),
+                () => finishNote(noteId, noteState),
               );
             } else {
               createFirefoxFade(
@@ -583,13 +597,7 @@ export function useAudioPlayer() {
         }
       }
     },
-    [
-      cleanupNoteState,
-      convertADSRValues,
-      generateExponentialCurve,
-      handleAudioError,
-      isFirefoxBrowser,
-    ],
+    [finishNote, convertADSRValues, generateExponentialCurve, handleAudioError, isFirefoxBrowser],
   );
 
   // Trigger release phase for a note
@@ -630,7 +638,7 @@ export function useAudioPlayer() {
               adsrReleaseTime,
               noteState.owner,
               voiceTimersRef.current,
-              () => cleanupNoteState(noteId, noteState),
+              () => finishNote(noteId, noteState),
             );
           } else {
             // Chrome/other browsers: use the original Web Audio API approach
@@ -649,19 +657,19 @@ export function useAudioPlayer() {
 
               // Schedule cleanup after the release phase completes
               const timerId = setTimeout(() => {
-                cleanupNoteState(noteId, noteState);
+                finishNote(noteId, noteState);
                 removeTimer(timerId);
               }, adsrReleaseTime * 1000);
 
               addTimer(timerId);
             } catch (error) {
               handleAudioError(error, 'loop on release Web Audio API', () => {
-                cleanupNoteState(noteId, noteState);
+                finishNote(noteId, noteState);
               });
             }
           }
         } else {
-          cleanupNoteState(noteId, noteState);
+          finishNote(noteId, noteState);
         }
         return;
       }
@@ -674,7 +682,7 @@ export function useAudioPlayer() {
       } catch (error) {
         console.warn('Error during ADSR release, falling back to instant stop:', error);
         // Fallback: use centralized cleanup
-        cleanupNoteState(noteId, noteState);
+        finishNote(noteId, noteState);
         return;
       }
 
@@ -702,7 +710,7 @@ export function useAudioPlayer() {
         }
         // Small delay to ensure the gain change has been applied
         const timerId = setTimeout(() => {
-          cleanupNoteState(noteId, noteState);
+          finishNote(noteId, noteState);
           removeTimer(timerId);
         }, 10);
         addTimer(timerId);
@@ -728,7 +736,7 @@ export function useAudioPlayer() {
               }
             }
           }
-          cleanupNoteState(noteId, noteState);
+          finishNote(noteId, noteState);
           removeTimer(timerId);
         }, adsrReleaseTime * 1000);
         addTimer(timerId);
@@ -736,7 +744,7 @@ export function useAudioPlayer() {
     },
     [
       addTimer,
-      cleanupNoteState,
+      finishNote,
       convertADSRValues,
       generateExponentialCurve,
       handleAudioError,
@@ -948,6 +956,7 @@ export function useAudioPlayer() {
           loopOnRelease,
           loopStart,
           loopEnd,
+          onEnded: options.onEnded,
         };
 
         // Store note state
@@ -961,6 +970,8 @@ export function useAudioPlayer() {
 
         // Set up cleanup when source ends
         source.onended = () => {
+          const { onEnded } = noteState;
+          noteState.onEnded = undefined;
           const currentNoteState = activeNotesRef.current.get(noteId);
           // Only clean up if the note is not in release phase (ADSR will handle cleanup)
           if (currentNoteState === noteState && noteState.envelopePhase !== 'release') {
@@ -968,7 +979,7 @@ export function useAudioPlayer() {
           } else if (currentNoteState !== noteState) {
             disconnectVoiceNodes({ source, gain: gainNode, panner: panNode });
           }
-          options.onEnded?.();
+          onEnded?.();
         };
 
         return noteId;
