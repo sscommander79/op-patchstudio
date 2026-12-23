@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { isInTopDialog } from '../../hooks/useOwnedDialog';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 
 /**
@@ -23,7 +24,7 @@ export function UndoLossWarning({
   const [agreed, setAgreed] = useState(false);
   // Before paint, so focus never rests on a button this question has just disabled.
   useLayoutEffect(() => {
-    warning.current?.focus({ preventScroll: true });
+    if (isInTopDialog(warning.current)) warning.current?.focus({ preventScroll: true });
     // Focus alone would show the warning but leave the answers below the edge of a small screen.
     whole.current?.scrollIntoView?.({ block: 'nearest' });
   }, []);

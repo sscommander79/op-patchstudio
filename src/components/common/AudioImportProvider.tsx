@@ -3,6 +3,7 @@ import { resampledImportNotice } from '../../utils/sampleRateStatus';
 import {
   chosenZoneText,
   areExpectedOccupants,
+  fullInstrument,
   locateChosenZone,
   nearestFreeRoot,
   occupiedRootIndices,
@@ -1114,12 +1115,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                       (row) =>
                         row.destination === 'unassigned' ||
                         (row.destination === 'root' && row.include),
-                    ) && (
-                      <p role="status">
-                        This instrument has {zoneCount} zones and can have no more. Replace a
-                        recording, or remove a zone first.
-                      </p>
-                    )}
+                    ) && <p role="status">{fullInstrument(zoneCount).notice}</p>}
                   {review.instrument === 'multisample' && nothingToAdd(review.rows) && (
                     <p role="status">{nothingToAdd(review.rows)}</p>
                   )}

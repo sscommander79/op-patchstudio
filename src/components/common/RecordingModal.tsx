@@ -19,7 +19,7 @@ import {
   type RecordingTarget,
 } from '../../utils/recordingApplication';
 import { useAppContext, type MultisampleFile } from '../../context/AppContext';
-import { useOwnedDialog } from '../../hooks/useOwnedDialog';
+import { isInTopDialog, useOwnedDialog } from '../../hooks/useOwnedDialog';
 import { AutoSamplingPanel, type GuidedSamplingStep } from './AutoSamplingPanel';
 import type {
   AutoCaptureCallbacks,
@@ -28,7 +28,7 @@ import type {
   TakeDiagnostic,
 } from '../../audio/recording/autoSampler';
 import { planProjectAudioCapacity } from '../../utils/audioSlicing';
-import { chosenZoneText, locateChosenZone } from '../../utils/multisampleZones';
+import { chosenZoneText, fullInstrument, locateChosenZone } from '../../utils/multisampleZones';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { midiNoteToString } from '../../utils/audio';
 
@@ -190,6 +190,7 @@ export function RecordingModal({
     takesRef.current = next;
     setTakes(next);
   }, []);
+  const zoneCount = state.multisampleFiles.length;
   /** The one zone to replace, when that is not simply whatever is exported on the target's key. */
   const chosenZone = target.kind === 'multisample' && !targetUsed ? target.zone : undefined,
     located = chosenZone && locateChosenZone(state.multisampleFiles, chosenZone),
@@ -372,6 +373,7 @@ export function RecordingModal({
       setTargetUsed(true);
       setResolution('');
     }
+    setReplaceDropped(false);
     const appliedIds = new Set(receipt.appliedIds || []);
     updateTakes((current) => current.filter((take) => !appliedIds.has(take.id)));
     setAppliedTakeIds((current) => [...current, ...appliedIds]);
@@ -395,13 +397,15 @@ export function RecordingModal({
     }
     if (!wasBusy.current) return;
     // The question has gone, or the button that was pressed is disabled or has gone.
+    // Help can be open above the recorder. It gives the focus back itself when it closes.
     const focused = document.activeElement;
     if (
-      wasAsked.current ||
-      !focused ||
-      focused === document.body ||
-      focused.matches(':disabled') ||
-      !dialogRef.current?.contains(focused)
+      isInTopDialog(closeRef.current) &&
+      (wasAsked.current ||
+        !focused ||
+        focused === document.body ||
+        focused.matches(':disabled') ||
+        !dialogRef.current?.contains(focused))
     )
       [addRef, finishRef, closeRef]
         .find(({ current }) => current && !current.matches(':disabled'))
@@ -410,7 +414,14 @@ export function RecordingModal({
   }, [busy, question, guidedStep]);
   // Replace was agreed to for one take at one key. For anything else it has to be chosen again.
   useLayoutEffect(() => {
-    if (resolution !== 'replace' || target.kind !== 'multisample') return;
+    if (!resolution || target.kind !== 'multisample') return;
+    if (!occupied) {
+      // Nothing is there any more to replace or to leave alone, and the choices have gone with it.
+      setResolution('');
+      setReplaceDropped(resolution === 'replace');
+      return;
+    }
+    if (resolution !== 'replace') return;
     const first = takes.find((take) => take.selected),
       sameKey = targetRoot === replacingRootRef.current;
     if (first) replacingTakeRef.current ??= first.id;
@@ -421,7 +432,7 @@ export function RecordingModal({
       return;
     setResolution('');
     setReplaceDropped(true);
-  }, [resolution, takes, target, targetRoot]);
+  }, [occupied, resolution, takes, target, targetRoot]);
   const projectAudio = useMemo(() => {
     try {
       const plan = planProjectAudioCapacity([...state.drumSamples, ...state.multisampleFiles], []);
@@ -472,7 +483,8 @@ export function RecordingModal({
           throw new DOMException('Recording closed', 'AbortError');
         const existing = takesRef.current;
         if (existing.length >= 32) throw new Error('The review tray is full.');
-        let rootNote = 60;
+        let rootNote = 60,
+          hasKey = true;
         if (instrument === 'multisample') {
           const explicitRoot =
               existing.length === 0 && !targetUsedRef.current ? targetRootRef.current : undefined,
@@ -485,11 +497,13 @@ export function RecordingModal({
               start,
               existing.map((item) => item.rootNote),
             )[0];
-          if (proposed === undefined)
-            throw new Error(
-              'All MIDI root notes are already reserved. Remove or apply a reviewed take before recording another.',
+          // A finished recording is never thrown away. Without a key it only waits in review.
+          hasKey = proposed !== undefined;
+          rootNote = proposed ?? start;
+          if (!hasKey && generation === generationRef.current)
+            setError(
+              'All MIDI root notes are already reserved. The take is kept in review without a key, and is not selected.',
             );
-          rootNote = proposed;
         }
         if (generation === generationRef.current) {
           // Apply is waiting for the recording to end. It adds what was reviewed before that.
@@ -500,11 +514,11 @@ export function RecordingModal({
             {
               ...take,
               name: 'Take ' + (current.length + 1),
-              selected: !late,
+              selected: !late && hasKey,
               rootNote,
               noteConfirmed:
                 instrument === 'drum' ||
-                (!targetUsedRef.current && targetRootRef.current === rootNote),
+                (hasKey && !targetUsedRef.current && targetRootRef.current === rootNote),
             },
           ]);
         }
@@ -714,19 +728,30 @@ export function RecordingModal({
     dispatch({ type: 'WITHDRAW_UNDO_QUESTION', payload: { operationId } });
     setQuestion(false);
   };
-  /** The selected takes for which there is a place. The others stay in review, with any key. */
-  const takesToAdd = () => {
+  /**
+   * The one division of the selected takes, for the text, the Add button and what it does: which
+   * are added, and which stay in review, with any key, because there is no place for them.
+   */
+  const divideTakes = (replacing: boolean) => {
     const selected = takes.filter((take) => take.selected),
-      places = placesForTakes(state.multisampleFiles.length, resolution === 'replace' ? 1 : 0);
-    // Without any place nothing is added, and that is said when it is tried.
-    return instrument === 'multisample' && places ? selected.slice(0, places) : selected;
+      places =
+        instrument === 'multisample'
+          ? placesForTakes(state.multisampleFiles.length, replacing ? 1 : 0)
+          : Infinity;
+    return { selected, adding: selected.slice(0, places), staying: selected.slice(places) };
   };
+  /** Replacing is still possible, or chosen. Until it is ruled out the text tells what it does. */
+  const mayReplace = !!occupied && resolution !== 'choose-free',
+    isFull = !mayReplace && instrument === 'multisample' && !placesForTakes(zoneCount, 0);
   const apply = async () => {
     if (automaticActive || busy) return;
     // Only what the dialog shows now is added. A take that is still being recorded ends below.
-    const selected = takes.filter((take) => take.selected),
-      adding = takesToAdd();
+    const { selected, adding } = divideTakes(resolution === 'replace');
     if (!selected.length) return;
+    if (isFull) {
+      setError(fullInstrument(zoneCount).refusal);
+      return;
+    }
     if (instrument === 'multisample' && adding.some((take) => !take.noteConfirmed)) {
       setError('Confirm or choose the original note for each selected take.');
       return;
@@ -819,30 +844,34 @@ export function RecordingModal({
     inputName = devices.find((device) => device.deviceId === deviceId)?.label || 'Default input';
   /** Names the take and the zone that Replace swaps, from what is here now. */
   const zoneReplacementText = (zone: MultisampleFile) => {
-    const selected = takes.filter((take) => take.selected),
+    const { selected } = divideTakes(true),
       first = selected.length ? `“${selected[0].name}”` : 'the first selected take',
-      text = chosenZoneText(
-        state.multisampleFiles,
-        zone,
-        noteLabel,
-        (name) => `Replace puts ${first} in place of ${name}.`,
+      text = chosenZoneText(state.multisampleFiles, zone, noteLabel, (name) =>
+        mayReplace ? `Replace puts ${first} in place of ${name}.` : `${name} is not replaced.`,
       );
-    if (!currentZone || selected.length < 2) return text;
-    const others = selected.length - 1,
-      added = Math.min(others, placesForTakes(state.multisampleFiles.length, 1) - 1),
-      kept = others - added,
-      rest =
-        others === 1
-          ? added
-            ? 'The other selected take becomes a new zone.'
-            : 'The other selected take stays in review, because there is no free zone.'
-          : !kept
-            ? `The ${others} other selected takes become new zones.`
-            : !added
-              ? `The ${others} other selected takes stay in review, because there is no free zone.`
-              : `Of the ${others} other selected takes, ${added} become${added === 1 ? 's a new zone' : ' new zones'} and ${kept} stay${kept === 1 ? 's' : ''} in review, because there are no more free zones.`;
-    return `${text} ${rest}`;
+    return currentZone && mayReplace ? `${text} ${newZonesText()}`.trim() : text;
   };
+  /** Which of the selected takes become new zones, besides the one that Replace puts in place. */
+  const newZonesText = () => {
+    const { selected, adding, staying } = divideTakes(mayReplace),
+      replaced = mayReplace ? 1 : 0,
+      which = mayReplace ? 'other selected' : 'selected',
+      all = selected.length - replaced,
+      added = adding.length - replaced,
+      kept = staying.length;
+    if (all < 1) return '';
+    if (isFull) return fullInstrument(zoneCount).notice;
+    if (all === 1)
+      return added
+        ? `The ${which} take becomes a new zone.`
+        : `The ${which} take stays in review, because there is no free zone.`;
+    if (!kept) return `The ${all} ${which} takes become new zones.`;
+    if (!added) return `The ${all} ${which} takes stay in review, because there is no free zone.`;
+    return `Of the ${all} ${which} takes, ${added} become${added === 1 ? 's a new zone' : ' new zones'} and ${kept} stay${kept === 1 ? 's' : ''} in review, because there are no more free zones.`;
+  };
+  // With a chosen zone it is always told, otherwise only when not all takes can be added.
+  const showsNewZones =
+    chosenZone && occupied ? !mayReplace : isFull || divideTakes(mayReplace).staying.length > 0;
   const reviewPosition = (index: number) => `${index + 1} of ${takes.length}`;
   const guidedPhase =
     guidedStep === 'connect'
@@ -1239,11 +1268,7 @@ export function RecordingModal({
                   ...takes.map((take) => take.rootNote),
                 ]}
                 projectAudio={projectAudio}
-                freeZones={
-                  24 -
-                  state.multisampleFiles.length +
-                  ((chosenZone ? currentZone : occupied) ? 1 : 0)
-                }
+                freeZones={24 - zoneCount + (mayReplace && (!chosenZone || currentZone) ? 1 : 0)}
                 reviewTakes={takes.map((take, index) => ({
                   id: take.id,
                   rootNote: take.rootNote,
@@ -1564,6 +1589,13 @@ export function RecordingModal({
                   )}
                 </fieldset>
               )}
+              {showsNewZones && newZonesText() && <p role="status">{newZonesText()}</p>}
+              {!occupied && replaceDropped && (
+                <p role="status">
+                  The recording that you chose to replace is no longer on that key, so nothing is
+                  replaced.
+                </p>
+              )}
               {question && (
                 <UndoLossWarning
                   backLabel="Back to takes"
@@ -1661,8 +1693,11 @@ export function RecordingModal({
                 automaticActive ||
                 busy ||
                 !takes.some((take) => take.selected) ||
+                isFull ||
                 (instrument === 'multisample' &&
-                  takesToAdd().some((take) => !take.noteConfirmed)) ||
+                  divideTakes(resolution === 'replace').adding.some(
+                    (take) => !take.noteConfirmed,
+                  )) ||
                 resolution === 'cancel'
               }
               style={button}
