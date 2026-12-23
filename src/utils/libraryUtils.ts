@@ -1,4 +1,4 @@
-import { restoreFloatSource } from './floatSource';
+import { resolveSourceEncoding } from './floatSource';
 import { indexedDB } from './indexedDB';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import { sessionStorageIndexedDB } from './sessionStorageIndexedDB';
@@ -304,6 +304,14 @@ export async function restoreLibrarySamples(
             }
           : undefined,
       );
+      const encoding = await resolveSourceEncoding(
+        {
+          isFloat: sample.isFloat,
+          format: sample.metadata?.format,
+          originalBitDepth: sample.originalBitDepth ?? sample.metadata?.bitDepth,
+        },
+        file,
+      );
       return {
         ...rest,
         file,
@@ -317,15 +325,8 @@ export async function restoreLibrarySamples(
               loopEnd: framesToSeconds(bounds.loop.end, audioBuffer.sampleRate),
             }
           : {}),
-        isFloat: await restoreFloatSource(
-          {
-            isFloat: sample.isFloat,
-            format: sample.metadata?.format,
-            originalBitDepth: sample.originalBitDepth ?? sample.metadata?.bitDepth,
-          },
-          file,
-        ),
-        originalBitDepth: sample.originalBitDepth ?? sample.metadata?.bitDepth,
+        isFloat: encoding.isFloat,
+        originalBitDepth: encoding.originalBitDepth,
         originalSampleRate: sample.originalSampleRate ?? sample.metadata?.sampleRate,
         decodedSampleRate: audioBuffer.sampleRate,
         resampled: sample.resampled,
