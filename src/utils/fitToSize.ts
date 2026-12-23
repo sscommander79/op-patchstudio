@@ -152,9 +152,11 @@ export async function measureExportAudioBytes(
   const zip = await JSZip.loadAsync(await blob.arrayBuffer());
   signal?.throwIfAborted();
   let bytes = 0;
-  for (const entry of Object.values(zip.files))
-    if (!entry.dir && /\.(wav|aif|aiff)$/i.test(entry.name))
-      bytes += (await entry.async('uint8array')).byteLength;
+  for (const entry of Object.values(zip.files)) {
+    if (entry.dir || !/\.(wav|aif|aiff)$/i.test(entry.name)) continue;
+    bytes += (await entry.async('uint8array')).byteLength;
+    signal?.throwIfAborted();
+  }
   return bytes;
 }
 

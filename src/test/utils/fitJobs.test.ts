@@ -97,9 +97,13 @@ describe('export and fit jobs', () => {
 
   it('hands the fit signal to every job, so an abort reaches the worker', async () => {
     const controller = new AbortController();
-    await findFitPlan(fixture(), 'drum', false, { signal: controller.signal });
-    expect(seen.jobs.length).toBeGreaterThan(0);
-    expect(seen.jobs.every(({ signal }) => signal === controller.signal)).toBe(true);
+    const reason = new Error('closed');
+    seen.onJob = (kind) => kind === 'encode' && controller.abort(reason);
+    await expect(findFitPlan(fixture(), 'drum', false, { signal: controller.signal })).rejects.toBe(
+      reason,
+    );
+    expect(seen.jobs.length).toBeGreaterThan(2);
+    expect(seen.jobs.map(({ signal }) => signal?.reason)).toEqual(seen.jobs.map(() => reason));
   });
 
   it('an abort in the middle rejects as an abort, not as a failed sample, and starts no more jobs', async () => {
@@ -111,6 +115,29 @@ describe('export and fit jobs', () => {
     const started = seen.jobs.length;
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(seen.jobs).toHaveLength(started);
+  });
+
+  it('stops between two files of the measured archive', async () => {
+    const controller = new AbortController();
+    const second = vi.fn(async () => new Uint8Array(1));
+    const file = (name: string, read: () => Promise<Uint8Array>) => ({
+      name,
+      dir: false,
+      async: read,
+    });
+    vi.spyOn(JSZip, 'loadAsync').mockResolvedValueOnce({
+      files: {
+        first: file('first.wav', async () => {
+          controller.abort();
+          return new Uint8Array(1);
+        }),
+        second: file('second.wav', second),
+      },
+    } as unknown as JSZip);
+    await expect(
+      measureExportAudioBytes(fixture(), 'drum', false, controller.signal),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(second).not.toHaveBeenCalled();
   });
 
   it('a single conversion or encoding can be stopped too', async () => {

@@ -403,6 +403,29 @@ async function exportMultisampleAudio(
   }
 }
 
+/**
+ * Exports every sample under one signal of their own. The first failure is the one reported, and
+ * it stops the others: nobody can use their audio any more, and a retry must not wait for them.
+ */
+async function exportAll<Plan, Exported>(
+  plans: Plan[],
+  signal: AbortSignal | undefined,
+  exportOne: (plan: Plan, signal: AbortSignal) => Promise<Exported>,
+): Promise<Exported[]> {
+  signal?.throwIfAborted();
+  const shared = new AbortController();
+  const forward = () => shared.abort(signal?.reason);
+  signal?.addEventListener('abort', forward, { once: true });
+  try {
+    return await Promise.all(plans.map((plan) => exportOne(plan, shared.signal)));
+  } catch (error) {
+    shared.abort();
+    throw error;
+  } finally {
+    signal?.removeEventListener('abort', forward);
+  }
+}
+
 export async function generateDrumPatch(
   state: AppState,
   patchName: string = 'drum_patch',
@@ -419,17 +442,15 @@ export async function generateDrumPatch(
   mergeImportedDrumSettings(patchJson, state.importedDrumPreset);
   applyDrumSettings(patchJson, state);
   const plans = planDrumSamples(state, audioFormat);
-  const exported = await Promise.all(
-    plans.map((plan) =>
-      exportDrumAudio(
-        plan,
-        state,
-        targetSampleRate,
-        targetBitDepth,
-        targetChannels,
-        audioFormat,
-        signal,
-      ),
+  const exported = await exportAll(plans, signal, (plan, shared) =>
+    exportDrumAudio(
+      plan,
+      state,
+      targetSampleRate,
+      targetBitDepth,
+      targetChannels,
+      audioFormat,
+      shared,
     ),
   );
   const assigned = exported
@@ -500,17 +521,15 @@ export async function generateMultisamplePatch(
   mergeImportedMultisampleSettings(patchJson, state.importedMultisamplePreset);
   applyMultisampleSettings(patchJson, state);
   const plans = planMultisampleSamples(state, audioFormat);
-  const exported = await Promise.all(
-    plans.map((plan) =>
-      exportMultisampleAudio(
-        plan,
-        state,
-        targetSampleRate,
-        targetBitDepth,
-        targetChannels,
-        audioFormat,
-        signal,
-      ),
+  const exported = await exportAll(plans, signal, (plan, shared) =>
+    exportMultisampleAudio(
+      plan,
+      state,
+      targetSampleRate,
+      targetBitDepth,
+      targetChannels,
+      audioFormat,
+      shared,
     ),
   );
   patchJson.regions = exported.map(({ plan, buffer }) => {

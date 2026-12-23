@@ -396,6 +396,7 @@ export async function convertAudioFormat(
     }),
     options.signal,
   );
+  options.signal?.throwIfAborted();
   const processedBuffer = conditioned.audio ? toAudioBuffer(conditioned.audio) : audioBuffer;
 
   // Create offline context for conversion with correct duration
