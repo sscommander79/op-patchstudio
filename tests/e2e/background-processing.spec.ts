@@ -1,6 +1,6 @@
 import { test, expect, type BrowserContext, type Page } from './control-audit-test';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { applyAudioImport } from './import-helpers';
 import {
@@ -43,17 +43,19 @@ interface Job {
   where: string;
   reason: string | undefined;
 }
-/** The application records where each audio job really ran. */
-const jobs = (page: Page): Promise<Job[]> =>
-  page.evaluate(() =>
-    performance
-      .getEntriesByType('measure')
-      .filter((entry) => entry.name.startsWith('opstudio:audio-job:'))
-      .map((entry) => {
-        const [, , kind, where] = entry.name.split(':');
-        const detail = (entry as PerformanceMeasure).detail as { reason?: string } | null;
-        return { kind, where, reason: detail?.reason };
-      }),
+/** The application records where each audio job really ran. Only jobs begun at `since` or later. */
+const jobs = (page: Page, since = 0): Promise<Job[]> =>
+  page.evaluate(
+    (from) =>
+      performance
+        .getEntriesByType('measure')
+        .filter((entry) => entry.name.startsWith('opstudio:audio-job:') && entry.startTime >= from)
+        .map((entry) => {
+          const [, , kind, where] = entry.name.split(':');
+          const detail = (entry as PerformanceMeasure).detail as { reason?: string } | null;
+          return { kind, where, reason: detail?.reason };
+        }),
+    since,
   );
 const places = (list: Job[], kind: string) => [
   ...new Set(list.filter((job) => job.kind === kind).map((job) => job.where)),
@@ -88,9 +90,12 @@ async function cleanFitAndExport(page: Page, count: number) {
   await page.getByRole('textbox', { name: 'Instrument name', exact: true }).fill('Background');
   await page.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Export OP-XY preset', exact: true });
+  const beforeFit = await page.evaluate(() => performance.now());
   await dialog.getByRole('button', { name: 'Find fit plan', exact: true }).click();
   const fit = dialog.getByRole('status', { name: 'Fit plan' });
   await expect(fit).toContainText('Already fits.');
+  // Read before the download below, which runs the same kinds of job again.
+  const duringFit = await jobs(page, beforeFit);
   const measured = Number(
     (await fit.textContent())!.match(/([\d,]+) \/ [\d,]+ bytes/)![1].replaceAll(',', ''),
   );
@@ -112,7 +117,15 @@ async function cleanFitAndExport(page: Page, count: number) {
   expect(audio).toHaveLength(count);
   expect(audio.reduce((sum, { size }) => sum + size, 0)).toBe(measured);
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  return audio;
+  return { audio, duringFit };
+}
+/** Fit itself converted and encoded every sample, and did it in this one place. */
+function expectFitRanIn(where: 'worker' | 'main', duringFit: Job[], samples: number) {
+  for (const kind of ['condition', 'encode'])
+    expect(
+      duringFit.filter((job) => job.kind === kind).map((job) => job.where),
+      `${kind} during Fit`,
+    ).toEqual(Array(samples).fill(where));
 }
 
 async function wholeJourney(context: BrowserContext) {
@@ -122,8 +135,8 @@ async function wholeJourney(context: BrowserContext) {
   await gotoWorkspace(page, 'multisample');
   await importFile(page, stereoWav('first-C4.wav', 19));
   await expectMultisampleLoaded(page, 1);
-  const audio = await cleanFitAndExport(page, 1);
-  return { audio, workers, ran: await jobs(page) };
+  const { audio, duringFit } = await cleanFitAndExport(page, 1);
+  return { audio, duringFit, workers, ran: await jobs(page) };
 }
 
 test('import, cleanup, Fit and export run in the audio worker, and give the same files without it', async ({
@@ -146,6 +159,8 @@ test('import, cleanup, Fit and export run in the audio worker, and give the same
   for (const kind of ['decode', 'cleanup', 'condition', 'encode'])
     expect(places(normal.ran, kind), kind).toEqual(['worker']);
 
+  expectFitRanIn('worker', normal.duringFit, 1);
+
   const refused = await run((context) =>
     context.addInitScript(() => {
       const Native = window.Worker;
@@ -163,6 +178,7 @@ test('import, cleanup, Fit and export run in the audio worker, and give the same
   for (const broken of [refused, unloadable]) {
     for (const kind of ['decode', 'cleanup', 'condition', 'encode'])
       expect(places(broken.ran, kind), kind).toEqual(['main']);
+    expectFitRanIn('main', broken.duringFit, 1);
     expect(broken.ran.every(({ reason }) => Boolean(reason))).toBe(true);
     expect(broken.audio).toEqual(normal.audio);
   }
@@ -201,9 +217,51 @@ test('the audio worker is precached and does the same work offline', async ({
   await importFile(page, stereoWav('offline-C4.wav', 23));
   await importFile(page, stereoWav('offline-D4.wav', 29));
   await expectMultisampleLoaded(page, 2);
-  await cleanFitAndExport(page, 2);
+  const { duringFit } = await cleanFitAndExport(page, 2);
+  expectFitRanIn('worker', duringFit, 2);
   const ran = await jobs(page);
   for (const kind of ['decode', 'cleanup', 'condition', 'encode'])
     expect(places(ran, kind), kind).toEqual(['worker']);
   await context.setOffline(false);
+});
+
+test('replacing a zone too large for Undo asks first, on a phone-sized screen', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  // 48 MiB of 16-bit audio is 96 MiB once decoded; Undo keeps at most 128 MiB.
+  const big = Buffer.alloc(48 * 1024 * 1024);
+  const { buffer } = stereoWav('header', 19);
+  buffer.copy(big);
+  big.writeUInt32LE(big.length - 8, 4);
+  big.writeUInt32LE(big.length - 44, 40);
+  const path = testInfo.outputPath('large-C4.wav');
+  await writeFile(path, big);
+
+  await gotoWorkspace(page, 'multisample');
+  const input = page.getByLabel('choose multisample audio files');
+  await input.setInputFiles(path);
+  await applyAudioImport(page);
+  await expectMultisampleLoaded(page, 1);
+  await expect(page.getByText('large-C4.wav', { exact: true }).first()).toBeVisible();
+
+  await input.setInputFiles(stereoWav('small-C4.wav', 23));
+  const dialog = page.getByRole('dialog', { name: 'Import audio' });
+  await dialog.getByRole('button', { name: /^Yes, assign to / }).click();
+  await dialog.getByLabel('Assignment for small-C4.wav').selectOption('replace');
+  await dialog.getByRole('button', { name: 'Add selected sounds' }).click();
+  const confirm = dialog.getByRole('button', { name: 'Apply without Undo', exact: true });
+  await expect(confirm).toBeFocused();
+  await expect(confirm).toHaveAccessibleDescription(/too large to keep in Undo/);
+  for (const name of ['Apply without Undo', 'Back to import']) {
+    const box = (await dialog.getByRole('button', { name, exact: true }).boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+  }
+  await dialog.screenshot({ path: testInfo.outputPath('undo-loss.png') });
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('small-C4.wav', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('large-C4.wav', { exact: true })).toHaveCount(0);
 });
