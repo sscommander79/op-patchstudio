@@ -243,6 +243,41 @@ describe.each<Route>(['recorder', 'import'])('replacing one excluded zone (%s)',
     expect(receipt(route, after)).toMatchObject({ status: 'committed' });
   });
 
+  it('leaves the crossfade of a zone with the same name as it was, also after a reload', async () => {
+    const preset = {
+      type: 'multisampler',
+      regions: [{ sample: 'tone.wav', 'loop.crossfade': 4, framecount: 8 }],
+    } as never;
+    const target = excluded('tone.wav');
+    // Two sounds have the name, so the preset does not say which of them the crossfade is for.
+    const before = appReducer(
+      project([included('tone.wav', 48), target, included('own.wav', 36)]),
+      { type: 'SET_IMPORTED_MULTISAMPLE_PRESET', payload: preset },
+    );
+    before.multisampleFiles[2] = {
+      ...before.multisampleFiles[2],
+      loopCrossfade: { fraction: 0.2 },
+    };
+    const [sibling, chosen, own] = before.multisampleFiles;
+    expect(sibling.loopCrossfade).toBeUndefined();
+    const after = appReducer(before, await change(route, before, chosen));
+    expect(receipt(route, after)).toMatchObject({ status: 'committed' });
+    expect(after.multisampleFiles[0]).toEqual(sibling);
+    expect(after.multisampleFiles[2]).toEqual(own);
+
+    const saved = serializeProject(after);
+    const restored = appReducer(initialState, {
+      type: 'RESTORE_SESSION',
+      payload: await deserializeProject(
+        saved.session,
+        async (id) => saved.samples.find((sample) => sample.id === id) ?? null,
+      ),
+    });
+    expect(restored.multisampleFiles.map((zone) => zone.loopCrossfade?.fraction ?? 0)).toEqual([
+      0, 0, 0.2,
+    ]);
+  });
+
   it('asks before it drops audio that Undo cannot keep, and a yes replaces that zone only', async () => {
     const target = sized(excluded('target.wav'), HISTORY_ASSET_BYTES / 4 - 8);
     const before = project([included('kept.wav'), target]);
@@ -282,6 +317,78 @@ describe('recordings that Undo could not keep', () => {
     const withdrawn = appReducer(asked, { type: 'WITHDRAW_UNDO_QUESTION', payload });
     expect(withdrawn.undoQuestions).toEqual([]);
     expect(appReducer(withdrawn, { type: 'APPLY_WITHOUT_UNDO', payload })).toBe(withdrawn);
+  });
+});
+
+describe('an import with an imported preset', () => {
+  it('gives the new sound its crossfade, and no other zone one', async () => {
+    const preset = {
+      type: 'multisampler',
+      regions: ['new.wav', 'other.wav'].map((sample) => ({
+        sample,
+        'loop.crossfade': 4,
+        framecount: 8,
+      })),
+    } as never;
+    const target = excluded('target.wav');
+    const before = {
+      ...project([included('other.wav', 48), target]),
+      importedMultisamplePreset: preset,
+    };
+    const after = appReducer(before, await change('import', before, target));
+    expect(after.multisampleFiles[0]).toEqual(before.multisampleFiles[0]);
+    expect(after.multisampleFiles[1]).toMatchObject({
+      name: 'new.wav',
+      loopCrossfade: { fraction: 0.5 },
+    });
+  });
+
+  it('leaves the crossfade of a zone whose name the new sound has too, also after a reload', async () => {
+    const target = excluded('target.wav');
+    const before = appReducer(project([included('new.wav', 48), target]), {
+      type: 'SET_IMPORTED_MULTISAMPLE_PRESET',
+      payload: {
+        type: 'multisampler',
+        regions: [{ sample: 'new.wav', 'loop.crossfade': 4, framecount: 8 }],
+      } as never,
+    });
+    const [sibling, chosen] = before.multisampleFiles;
+    expect(sibling.loopCrossfade?.fraction).toBe(0.5);
+    const after = appReducer(before, await change('import', before, chosen));
+    expect(names(after)).toEqual(['new.wav', 'new.wav']);
+    expect(after.multisampleFiles[0]).toEqual(sibling);
+    const { session, samples } = serializeProject(after);
+    const restored = appReducer(initialState, {
+      type: 'RESTORE_SESSION',
+      payload: await deserializeProject(
+        session,
+        async (id) => samples.find((sample) => sample.id === id) ?? null,
+      ),
+    });
+    expect(restored.multisampleFiles.map((zone) => zone.loopCrossfade?.fraction ?? 0)).toEqual([
+      0.5, 0,
+    ]);
+  });
+
+  it('gives sessions saved earlier what they always got', async () => {
+    const before = {
+      ...project([included('tone.wav')]),
+      importedMultisamplePreset: {
+        type: 'multisampler',
+        regions: [{ sample: 'tone.wav', 'loop.crossfade': 4, framecount: 8 }],
+      } as never,
+    };
+    const { session, samples } = serializeProject(before);
+    // As it was written before a missing crossfade was told apart.
+    session.multisampleFiles[0].loopCrossfade = undefined;
+    const restored = appReducer(initialState, {
+      type: 'RESTORE_SESSION',
+      payload: await deserializeProject(
+        session,
+        async (id) => samples.find((sample) => sample.id === id) ?? null,
+      ),
+    });
+    expect(restored.multisampleFiles[0].loopCrossfade?.fraction).toBe(0.5);
   });
 });
 

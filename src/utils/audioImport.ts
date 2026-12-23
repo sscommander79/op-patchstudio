@@ -324,6 +324,7 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
   if (prepared.expectedProjectGeneration !== (state.projectGeneration ?? 0))
     throw new Error('The project was replaced while audio was preparing. Start this import again.');
   if (!prepared.assets.length) throw new Error('Prepared import is empty');
+  let replacedOne = false;
   const byId = new Map(prepared.assets.map((asset) => [asset.id, asset]));
   const ids = new Set<string>();
   for (const selection of prepared.selections) {
@@ -432,8 +433,10 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
           loopEnd: adjusted.loopEnd ?? added.loopEnd,
         };
       }
-      if (chosen) trial.splice(chosenIndex, 0, added);
-      else {
+      if (chosen) {
+        trial.splice(chosenIndex, 0, added);
+        replacedOne = true;
+      } else {
         trial.push(added);
         trial.sort((a, b) => b.rootNote - a.rootNote);
       }
@@ -450,8 +453,16 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
       }
     }
   }
-  if (prepared.instrument === 'multisample')
-    multis = associateImportedCrossfades(multis, state.importedMultisamplePreset).files;
+  if (prepared.instrument === 'multisample') {
+    const associated = associateImportedCrossfades(multis, state.importedMultisamplePreset).files;
+    // A name can have become unique because a chosen zone gave its place to another sound. That is
+    // no reason to change the zones that nobody chose.
+    multis = replacedOne
+      ? multis.map((zone, index) =>
+          state.multisampleFiles.includes(zone) ? zone : associated[index],
+        )
+      : associated;
+  }
   validateProjectArchiveMetadata({ ...state, drumSamples: drums, multisampleFiles: multis });
   return {
     drumSamples: drums,
