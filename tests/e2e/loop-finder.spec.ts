@@ -254,13 +254,35 @@ function compareWithLoop(output: number[][], repeated: readonly Float32Array[], 
       const model = between(loop[channel], (phase + frame * step) % length);
       click = Math.max(click, Math.abs(output[channel][frame] / gain - model) / level);
     }
+  // Independent of what the loop should sound like: at every join, how much the step differs from
+  // the one beside it, compared with the largest step of the sound itself. Per channel.
+  const joins = Math.floor((phase + frames * step) / length);
+  const joinSteps = output.map((data) => {
+    let ordinary = 0;
+    let highest = 0;
+    let previous = 0;
+    for (let frame = 1; frame < frames; frame += 1) {
+      const change = data[frame] - data[frame - 1];
+      const turns = (phase + frame * step) / length;
+      const nearest = Math.round(turns);
+      const away = Math.abs(turns - nearest) * (length / step);
+      if (nearest < 1 || away > 3) ordinary = Math.max(ordinary, Math.abs(change));
+      else highest = Math.max(highest, Math.abs(change - previous));
+      previous = change;
+    }
+    return highest / ordinary;
+  });
   return {
-    joins: Math.floor((phase + frames * step) / length),
+    joins,
+    joinSteps,
     whole: errorAt(phase, 0, frames),
     click,
     gain,
   };
 }
+
+/** Highest `joinSteps` that passes for a clean join. */
+const CLEAN_JOIN = 0.2;
 
 /** The largest change from one value to the next. */
 const largestStep = (data: ArrayLike<number>) => {
@@ -297,15 +319,16 @@ test.describe('on a device that runs at another rate than the sample', () => {
     const loop = [0, 1].map((channel) =>
       Float32Array.from({ length }, (_, frame) => voices((start + frame) / SOURCE_RATE, channel)),
     );
-    const { joins, whole, click } = compareWithLoop(output, loop, 44_100);
+    const { joins, whole, click, joinSteps } = compareWithLoop(output, loop, 44_100);
     expect(joins).toBeGreaterThanOrEqual(2);
     expect(frames / 44_100).toBeGreaterThan(seconds);
     testInfo.annotations.push({
       type: 'measured',
-      description: `${joins} joins in ${(frames / 44_100).toFixed(2)} s; error ${whole.toFixed(4)} on average, ${click.toFixed(4)} for the worst sample`,
+      description: `${joins} joins in ${(frames / 44_100).toFixed(2)} s; error ${whole.toFixed(4)} on average, ${click.toFixed(4)} for the worst sample; joins ${joinSteps.map((value) => value.toFixed(3)).join(' and ')}`,
     });
     expect(whole).toBeLessThan(0.005);
     expect(click).toBeLessThan(0.02);
+    for (const value of joinSteps) expect(value).toBeLessThan(CLEAN_JOIN);
 
     // Independent of the source file: the body comes back unchanged after exactly one loop length.
     const period = length / step;
@@ -354,19 +377,47 @@ test.describe('on a device that runs at another rate than the sample', () => {
     const jump = source.map((data, side) => Math.abs(data[start] - data[end - 1]) / ordinary[side]);
     expect(Math.max(...jump)).toBeGreaterThan(3);
 
-    const { joins, whole, click, gain } = compareWithLoop(output, loop, 44_100);
+    const { joins, whole, click, gain, joinSteps } = compareWithLoop(output, loop, 44_100);
     const steps = output.map(
       (data, side) => largestStep(data) / gain / (ordinary[side] * (SOURCE_RATE / 44_100)),
     );
     testInfo.annotations.push({
       type: 'measured',
-      description: `${joins} joins, unfaded jump ${Math.max(...jump).toFixed(1)}; error ${whole.toFixed(4)} on average, ${click.toFixed(4)} for the worst sample; largest step ${Math.max(...steps).toFixed(3)} of an ordinary one`,
+      description: `${joins} joins, unfaded jump ${Math.max(...jump).toFixed(1)}; error ${whole.toFixed(4)} on average, ${click.toFixed(4)} for the worst sample; largest step ${Math.max(...steps).toFixed(3)} of an ordinary one; joins ${joinSteps.map((value) => value.toFixed(3)).join(' and ')}`,
     });
     expect(joins).toBeGreaterThanOrEqual(2);
     expect(whole).toBeLessThan(0.005);
     expect(click).toBeLessThan(0.02);
     // Independent of the model: nothing in the output moves faster than the sound itself.
     expect(Math.max(...steps)).toBeLessThan(1.1);
+    for (const value of joinSteps) expect(value).toBeLessThan(CLEAN_JOIN);
+  });
+
+  test('can tell a bad join in the recording, on both channels', async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    const record = await recordOutput(page);
+    const dialog = await openEditorWith(page, pad(3), false);
+    const [start, end] = defaultLoop(3);
+    await expectLoopFrames(dialog, [start, end]);
+    // No crossfade and no search: this loop jumps, and the player repeats it faithfully.
+    await dialog.getByRole('button', { name: 'Play loop', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: 'Stop loop', exact: true })).toBeVisible();
+    const output = await record((3 * (end - start)) / SOURCE_RATE + 0.5, 44_100);
+    await dialog.getByRole('button', { name: 'Stop loop', exact: true }).click();
+    const loop = [0, 1].map((channel) =>
+      Float32Array.from({ length: end - start }, (_, frame) =>
+        voices((start + frame) / SOURCE_RATE, channel),
+      ),
+    );
+    const { joins, whole, click, joinSteps } = compareWithLoop(output, loop, 44_100);
+    testInfo.annotations.push({
+      type: 'measured',
+      description: `${joins} joins; error ${whole.toFixed(4)} on average, ${click.toFixed(4)} for the worst sample; joins ${joinSteps.map((value) => value.toFixed(1)).join(' and ')}`,
+    });
+    expect(joins).toBeGreaterThanOrEqual(2);
+    // Equal to the source, so only the join itself gives it away.
+    expect(whole).toBeLessThan(0.005);
+    for (const value of joinSteps) expect(value).toBeGreaterThan(CLEAN_JOIN);
   });
 
   test('finds a loop, repeats it with looping off, and saves it as one Undo step', async ({
