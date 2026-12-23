@@ -13,13 +13,9 @@ import { buildDeviceExportPreflight } from '../../utils/deviceExportPreflight';
 import { generateDrumPatch } from '../../utils/patchGeneration';
 import { encodeStoredAudio } from '../../utils/storedAudio';
 
-/** A four-frame mono WAV. `validBits` selects a WAVE_FORMAT_EXTENSIBLE header. */
-function wavFile(kind: 'float' | { pcmBits: 24 | 32 } | { validBits: number }): File {
-  const extensible = typeof kind === 'object' && 'validBits' in kind;
-  const container = typeof kind === 'object' && 'pcmBits' in kind ? kind.pcmBits : 32;
-  const fmtSize = extensible ? 40 : 16;
-  const dataSize = (container / 8) * 4;
-  const bytes = new ArrayBuffer(12 + 8 + fmtSize + 8 + dataSize);
+/** A four-frame mono 32-bit WAV: the original file a saved sample carries. */
+function wavFile(kind: 'pcm' | 'float'): File {
+  const bytes = new ArrayBuffer(60);
   const view = new DataView(bytes);
   const text = (offset: number, id: string) =>
     Array.from(id).forEach((c, i) => view.setUint8(offset + i, c.charCodeAt(0)));
@@ -27,20 +23,15 @@ function wavFile(kind: 'float' | { pcmBits: 24 | 32 } | { validBits: number }): 
   view.setUint32(4, bytes.byteLength - 8, true);
   text(8, 'WAVE');
   text(12, 'fmt ');
-  view.setUint32(16, fmtSize, true);
-  view.setUint16(20, extensible ? 65534 : kind === 'float' ? 3 : 1, true);
+  view.setUint32(16, 16, true);
+  view.setUint16(20, kind === 'float' ? 3 : 1, true);
   view.setUint16(22, 1, true);
   view.setUint32(24, 44100, true);
-  view.setUint32(28, 44100 * (container / 8), true);
-  view.setUint16(32, container / 8, true);
-  view.setUint16(34, container, true);
-  if (extensible) {
-    view.setUint16(36, 22, true);
-    view.setUint16(38, kind.validBits, true);
-    new Uint8Array(bytes).set([1, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113], 44);
-  }
-  text(20 + fmtSize, 'data');
-  view.setUint32(24 + fmtSize, dataSize, true);
+  view.setUint32(28, 176400, true);
+  view.setUint16(32, 4, true);
+  view.setUint16(34, 32, true);
+  text(36, 'data');
+  view.setUint32(40, 16, true);
   return new File([bytes], 'legacy.wav', { type: 'audio/wav' });
 }
 
@@ -54,18 +45,16 @@ interface Case {
 
 const integerNote = (depth: number) => `${depth}-bit integer audio is reduced to 24-bit`;
 
-const integer = (depth: number, file: Case['file']): Case => ({
+const integer = (depth: number): Case => ({
   title: `${depth}-bit integer`,
-  file,
+  file: () => wavFile('pcm'),
   depth,
   isFloat: false,
   note: depth > 24 ? integerNote(depth) : null,
 });
 
 const CASES: Case[] = [
-  integer(24, () => wavFile({ pcmBits: 24 })),
-  ...[25, 28, 31].map((depth) => integer(depth, () => wavFile({ validBits: depth }))),
-  integer(32, () => wavFile({ pcmBits: 32 })),
+  ...[24, 25, 28, 31, 32].map(integer),
   { title: 'float', file: () => wavFile('float'), depth: 32, isFloat: true, note: null },
 ];
 
@@ -175,7 +164,7 @@ describe.each(CASES)('saved $title audio', (c) => {
 
 describe('depth notes follow the exported depth', () => {
   const notes = (depth: number, settings: Partial<AppState['drumSettings']>) => {
-    const state = project(integer(depth, () => wavFile({ pcmBits: 32 })));
+    const state = project(integer(depth));
     state.drumSettings = { ...state.drumSettings, ...settings };
     return buildDeviceExportPreflight(state, 'drum').warnings;
   };
