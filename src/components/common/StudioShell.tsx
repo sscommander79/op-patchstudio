@@ -476,8 +476,6 @@ export function StudioShell({
     recorderRequestRef.current = recorderRequest;
   }, [recorderRequest]);
   useEffect(() => {
-    if (view === 'workspace' && recorderRequestRef.current) return;
-    if (document.querySelector('[data-recording-modal="true"], [data-workspace-modal]')) return;
     // Lazy workspaces (Library) may render their heading a few frames after navigation.
     let attempts = 0;
     let frame = 0;
@@ -493,8 +491,31 @@ export function StudioShell({
       heading.focus({ preventScroll: true });
       window.scrollTo({ top: 0, behavior: 'instant' });
     };
-    frame = requestAnimationFrame(focusHeading);
-    return () => cancelAnimationFrame(frame);
+    const recorderIsNext = view === 'workspace' && !!recorderRequestRef.current;
+    let opened = !!document.querySelector('[data-recording-modal="true"], [data-workspace-modal]');
+    if (!opened && !recorderIsNext) {
+      frame = requestAnimationFrame(focusHeading);
+      return () => cancelAnimationFrame(frame);
+    }
+    // The dialog that is open, or about to be, keeps the focus. When it closes, what opened it may
+    // have gone with the previous view (the guided setup's Add audio file), so nothing else would
+    // take the focus. The heading does then.
+    const observer = new MutationObserver(() => {
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) {
+        opened = true;
+        return;
+      }
+      if (!opened) return;
+      observer.disconnect();
+      frame = requestAnimationFrame(() => {
+        if (!document.activeElement || document.activeElement === document.body) focusHeading();
+      });
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, [view, state.currentTab]);
   const workspace = (
     tab: Tab,
