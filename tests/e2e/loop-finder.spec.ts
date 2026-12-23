@@ -109,8 +109,189 @@ async function listenToOutput(page: Page) {
     page.evaluate(() => (window as unknown as { outputLevel: () => number }).outputLevel());
 }
 
+/** Records the samples that reach the speakers, without gaps, from the audio thread itself. */
+async function recordOutput(page: Page) {
+  await page.addInitScript(() => {
+    const connect = AudioNode.prototype.connect as (...args: unknown[]) => unknown;
+    const recorders = new WeakMap<BaseAudioContext, Promise<AudioWorkletNode>>();
+    const blocks: Float32Array[][] = [];
+    let recording = false;
+    const module = `registerProcessor('output-recorder', class extends AudioWorkletProcessor {
+      process([input]) {
+        this.port.postMessage(input.map((channel) => channel.slice()));
+        return true;
+      }
+    })`;
+    const recorderFor = (context: AudioContext) => {
+      let recorder = recorders.get(context);
+      if (!recorder) {
+        const url = URL.createObjectURL(new Blob([module], { type: 'text/javascript' }));
+        recorder = context.audioWorklet.addModule(url).then(() => {
+          const node = new AudioWorkletNode(context, 'output-recorder', {
+            numberOfOutputs: 1,
+            channelCount: 2,
+            channelCountMode: 'explicit',
+          });
+          node.port.onmessage = ({ data }) => {
+            if (recording) blocks.push(data);
+          };
+          // The recorder itself is silent; connected, so that every browser keeps it running.
+          connect.call(node, context.destination);
+          return node;
+        });
+        recorders.set(context, recorder);
+      }
+      return recorder;
+    };
+    AudioNode.prototype.connect = function (this: AudioNode, ...args: unknown[]) {
+      if (args[0] instanceof AudioDestinationNode && this.context instanceof AudioContext)
+        void recorderFor(this.context).then((node) => connect.call(this, node));
+      return connect.apply(this, args);
+    } as typeof AudioNode.prototype.connect;
+    Object.assign(window, {
+      startRecording: () => {
+        blocks.length = 0;
+        recording = true;
+      },
+      recordedFrames: () => blocks.reduce((sum, block) => sum + (block[0]?.length ?? 0), 0),
+      stopRecording: () => {
+        recording = false;
+        return [0, 1].map((channel) =>
+          blocks.flatMap((block) => Array.from(block[channel] ?? block[0] ?? [])),
+        );
+      },
+    });
+  });
+  type Recorder = {
+    startRecording: () => void;
+    recordedFrames: () => number;
+    stopRecording: () => number[][];
+  };
+  return async (seconds: number, rate: number) => {
+    await page.evaluate(() => (window as unknown as Recorder).startRecording());
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as Recorder).recordedFrames()), {
+        timeout: 60_000,
+      })
+      .toBeGreaterThanOrEqual(seconds * rate);
+    return page.evaluate(() => (window as unknown as Recorder).stopRecording());
+  };
+}
+
+/** One value between frames; the output runs at another rate than the sample. */
+const between = (data: ArrayLike<number>, position: number) => {
+  const frame = Math.floor(position);
+  return data[frame] + (data[frame + 1] - data[frame]) * (position - frame);
+};
+
 test.describe('on a device that runs at another rate than the sample', () => {
   test.use({ audioSampleRate: 44_100 });
+
+  test('sends the loop itself to the speakers, again and again, while looping is off', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(120_000);
+    const record = await recordOutput(page);
+    const seconds = 3;
+    const dialog = await openEditorWith(page, pad(seconds), false);
+    await dialog.getByRole('button', { name: 'Find loop', exact: true }).click();
+    await dialog.getByRole('button', { name: /^Loop 1:/ }).click({ timeout: 20_000 });
+    await expect(dialog.getByRole('button', { name: 'Stop loop', exact: true })).toBeVisible();
+    const [start, end] = await loopFrames(dialog);
+
+    // Long enough for two joins wherever the recording begins, and longer than the whole sample.
+    const loopSeconds = (end - start) / SOURCE_RATE;
+    const output = await record(Math.max(seconds, 3 * loopSeconds) + 0.5, 44_100);
+    await dialog.getByRole('button', { name: 'Stop loop', exact: true }).click();
+    const frames = output[0].length;
+
+    // What the loop should sound like: the frames of the source file from start to end, repeated.
+    const length = end - start;
+    const step = SOURCE_RATE / 44_100;
+    const loop = [0, 1].map((channel) =>
+      Float32Array.from({ length: length + 2 }, (_, frame) =>
+        voices((start + (frame % length)) / SOURCE_RATE, channel),
+      ),
+    );
+    /** RMS error relative to the sound, for output from `from`, when the loop is at `phase` there. */
+    const errorAt = (phase: number, from: number, count: number, every = 1) => {
+      let cross = 0;
+      let expected = 0;
+      let heard = 0;
+      for (let frame = from; frame < from + count; frame += every)
+        for (const channel of [0, 1]) {
+          const model = between(loop[channel], (phase + frame * step) % length);
+          cross += model * output[channel][frame];
+          expected += model * model;
+          heard += output[channel][frame] ** 2;
+        }
+      // The best gain is fitted, so only the shape counts, but silence never matches.
+      return heard > 0 ? Math.sqrt(Math.max(0, 1 - cross ** 2 / (expected * heard))) : 1;
+    };
+    // Where in the loop the recording begins. One wave period off looks almost right in a short
+    // stretch, so the best guesses are compared again over two seconds.
+    const closest = (phases: number[], count: number, every: number) =>
+      phases
+        .map((value) => (value + length) % length)
+        .map((phase) => ({ phase, error: errorAt(phase, 0, count, every) }))
+        .sort((a, b) => a.error - b.error);
+    const around = (center: number, reach: number, by: number) =>
+      Array.from({ length: Math.round((2 * reach) / by) + 1 }, (_, n) => center - reach + n * by);
+    const guesses = closest(
+      Array.from({ length: Math.ceil(length / 8) }, (_, n) => n * 8),
+      8000,
+      20,
+    ).slice(0, 60);
+    const [near] = closest(
+      guesses.flatMap(({ phase }) => around(phase, 4, 2)),
+      88_200,
+      47,
+    );
+    const [{ phase }] = closest(around(near.phase, 2, 0.1), 88_200, 13);
+
+    // The whole recording follows the repeating loop, on both sides and across every join.
+    const joins = Math.floor((phase + frames * step) / length);
+    expect(joins).toBeGreaterThanOrEqual(2);
+    expect(frames / 44_100).toBeGreaterThan(seconds);
+    const whole = errorAt(phase, 0, frames);
+    // An average hides a click, so the largest difference of any single sample counts too.
+    let cross = 0;
+    let expected = 0;
+    for (let frame = 0; frame < frames; frame += 1)
+      for (const channel of [0, 1]) {
+        const model = between(loop[channel], (phase + frame * step) % length);
+        cross += model * output[channel][frame];
+        expected += model * model;
+      }
+    const level = Math.sqrt(expected / (2 * frames));
+    let click = 0;
+    for (let frame = 0; frame < frames; frame += 1)
+      for (const channel of [0, 1]) {
+        const model = between(loop[channel], (phase + frame * step) % length);
+        click = Math.max(
+          click,
+          Math.abs((output[channel][frame] * expected) / cross - model) / level,
+        );
+      }
+    testInfo.annotations.push({
+      type: 'measured',
+      description: `${joins} joins in ${(frames / 44_100).toFixed(2)} s; error ${whole.toFixed(4)} on average, ${click.toFixed(4)} for the worst sample`,
+    });
+    expect(whole).toBeLessThan(0.03);
+    expect(click).toBeLessThan(0.1);
+
+    // Independent of the source file: the body comes back unchanged after exactly one loop length.
+    const period = length / step;
+    let difference = 0;
+    let energy = 0;
+    for (let frame = 0; frame + 2 * period + 1 < frames; frame += 1)
+      for (const channel of output)
+        for (const later of [period, 2 * period]) {
+          difference += (between(channel, frame + later) - channel[frame]) ** 2;
+          energy += channel[frame] ** 2;
+        }
+    expect(Math.sqrt(difference / energy)).toBeLessThan(0.05);
+  });
 
   test('finds a loop, repeats it with looping off, and saves it as one Undo step', async ({
     page,
