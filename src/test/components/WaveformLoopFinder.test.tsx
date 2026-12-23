@@ -347,6 +347,11 @@ describe('Find loop in the waveform editor', () => {
     expect(notice()).not.toBeInTheDocument();
     setStart('1200');
     expect(notice()).toHaveTextContent('The preview can only crossfade 5% here.');
+    // 24 of 24,000 frames are 0.1 percent.
+    setStart('24');
+    expect(notice()).toHaveTextContent('The preview can only crossfade 0.1% here.');
+    setStart('23');
+    expect(notice()).toHaveTextContent('The preview can only crossfade less than 0.1% here.');
     setStart('0');
     expect(notice()).toHaveTextContent('The preview cannot crossfade here.');
     expect(notice()).toHaveTextContent('Your setting and the export stay as they are.');

@@ -712,7 +712,10 @@ export function WaveformZoomModal({
     return cancelAnimation;
   }, [cancelAnimation, tickPlayhead, transport, voice]);
   const pause = useCallback(() => {
+    // A paused loop still belongs to its markers and crossfade: an edit ends it too.
+    const inputs = auditionInputsRef.current;
     stopCurrentNote(true);
+    auditionInputsRef.current = inputs;
     setTransport('paused');
   }, [stopCurrentNote]);
   const stop = useCallback(() => {
@@ -723,7 +726,7 @@ export function WaveformZoomModal({
     setTransport('stopped');
     setAuditioning(false);
   }, [draft, reverse, stopCurrentNote]);
-  // An edit ends the loop that is being tried out, also one that is still starting.
+  // An edit ends the loop that is being tried out, also one that is still starting or is paused.
   useEffect(() => {
     const heard = auditionInputsRef.current;
     if (heard !== null && heard !== auditionInputs(draft, crossfade.fraction)) stop();
@@ -1142,7 +1145,7 @@ export function WaveformZoomModal({
               {previewFrames < settingFrames && (
                 <p role="status" style={{ margin: '.5rem 0 0' }}>
                   {previewFrames > 0
-                    ? `The preview can only crossfade ${Math.floor((previewFrames / frameCount) * 1000) / 10}% here.`
+                    ? `The preview can only crossfade ${previewFrames / frameCount < 0.001 ? 'less than 0.1' : Math.floor((previewFrames / frameCount) * 1000) / 10}% here.`
                     : 'The preview cannot crossfade here.'}{' '}
                   Your setting and the export stay as they are.
                 </p>

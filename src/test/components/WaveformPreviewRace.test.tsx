@@ -332,6 +332,33 @@ describe('a preview that is still starting', () => {
     expect(device.sources).toHaveLength(0);
     expect(screen.queryByText(/could not be played/)).not.toBeInTheDocument();
   });
+  it.each(EDITS)('forgets a paused loop when %s changes', async (_name, edit) => {
+    openEditor();
+    press('Play loop');
+    await wakeUp();
+    press('Pause');
+    edit();
+    expect(screen.getByRole('button', { name: 'Play loop' })).toBeInTheDocument();
+    // Looping is off, so Play plays the sample once.
+    press('Play');
+    await wakeUp();
+    expect(device.sources).toHaveLength(2);
+    expect(device.sources[1]).toMatchObject({ loop: false });
+  });
+  it('goes on with a paused loop when nothing was changed, however often', async () => {
+    openEditor();
+    press('Play loop');
+    await wakeUp();
+    for (const count of [2, 3]) {
+      press('Pause');
+      change('Loop crossfade percent', '0.0');
+      press('Play');
+      await wakeUp();
+      expect(device.sources).toHaveLength(count);
+      expect(device.sources[count - 1]).toMatchObject({ loop: true });
+      expect(screen.getByRole('button', { name: 'Stop loop' })).toBeInTheDocument();
+    }
+  });
   it('leaves ordinary Play alone, and a loop when an edit changes nothing', async () => {
     openEditor();
     press('Play');
