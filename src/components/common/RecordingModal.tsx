@@ -168,6 +168,8 @@ export function RecordingModal({
     replacingZoneRef = useRef(false),
     /** The take that Replace was chosen for, if there was one already. */
     replacingTakeRef = useRef<string | undefined>(undefined),
+    /** The key that Replace was chosen for. */
+    replacingRootRef = useRef<number | undefined>(undefined),
     generationRef = useRef(0),
     applyGenerationRef = useRef(0),
     applyAbortRef = useRef<AbortController | undefined>(undefined),
@@ -409,10 +411,14 @@ export function RecordingModal({
   // Replace was agreed to for one take at one key. For anything else it has to be chosen again.
   useLayoutEffect(() => {
     if (resolution !== 'replace' || target.kind !== 'multisample') return;
-    const first = takes.find((take) => take.selected);
-    if (!first) return;
-    replacingTakeRef.current ??= first.id;
-    if (first.id === replacingTakeRef.current && first.rootNote === targetRoot) return;
+    const first = takes.find((take) => take.selected),
+      sameKey = targetRoot === replacingRootRef.current;
+    if (first) replacingTakeRef.current ??= first.id;
+    if (
+      sameKey &&
+      (!first || (first.id === replacingTakeRef.current && first.rootNote === targetRoot))
+    )
+      return;
     setResolution('');
     setReplaceDropped(true);
   }, [resolution, takes, target, targetRoot]);
@@ -708,12 +714,20 @@ export function RecordingModal({
     dispatch({ type: 'WITHDRAW_UNDO_QUESTION', payload: { operationId } });
     setQuestion(false);
   };
+  /** The selected takes for which there is a place. The others stay in review, with any key. */
+  const takesToAdd = () => {
+    const selected = takes.filter((take) => take.selected),
+      places = placesForTakes(state.multisampleFiles.length, resolution === 'replace' ? 1 : 0);
+    // Without any place nothing is added, and that is said when it is tried.
+    return instrument === 'multisample' && places ? selected.slice(0, places) : selected;
+  };
   const apply = async () => {
     if (automaticActive || busy) return;
     // Only what the dialog shows now is added. A take that is still being recorded ends below.
-    const selected = takes.filter((take) => take.selected);
+    const selected = takes.filter((take) => take.selected),
+      adding = takesToAdd();
     if (!selected.length) return;
-    if (instrument === 'multisample' && selected.some((take) => !take.noteConfirmed)) {
+    if (instrument === 'multisample' && adding.some((take) => !take.noteConfirmed)) {
       setError('Confirm or choose the original note for each selected take.');
       return;
     }
@@ -775,6 +789,7 @@ export function RecordingModal({
         })),
         state: stateRef.current,
         target: effective,
+        atMost: adding.length,
         signal: controller.signal,
       });
       if (generation !== generationRef.current || applyGeneration !== applyGenerationRef.current)
@@ -1456,6 +1471,7 @@ export function RecordingModal({
                         replacingTakeRef.current = takesRef.current.find(
                           (take) => take.selected,
                         )?.id;
+                        replacingRootRef.current = targetRoot;
                         setReplaceDropped(false);
                         setResolution('replace');
                         if (target.kind === 'multisample' && targetRoot !== undefined)
@@ -1646,7 +1662,7 @@ export function RecordingModal({
                 busy ||
                 !takes.some((take) => take.selected) ||
                 (instrument === 'multisample' &&
-                  takes.some((take) => take.selected && !take.noteConfirmed)) ||
+                  takesToAdd().some((take) => !take.noteConfirmed)) ||
                 resolution === 'cancel'
               }
               style={button}

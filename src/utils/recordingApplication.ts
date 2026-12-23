@@ -133,15 +133,18 @@ function toMultisample(
   };
 }
 
-function validateDrafts(takes: readonly RecordingTakeDraft[], instrument: 'drum' | 'multisample') {
+/** What holds for all selected takes, also for those that stay in review. */
+function validateSelection(takes: readonly RecordingTakeDraft[]) {
   if (!takes.length) throw new Error('Select at least one take to add');
   if (takes.length > 32) throw new Error('A recording tray can retain at most 32 takes');
-  const ids = new Set<string>();
+  if (takes.some(({ id }) => !id) || new Set(takes.map(({ id }) => id)).size < takes.length)
+    throw new Error('Every selected take must have a distinct identity');
+}
+
+/** What holds for the takes that are added. */
+function validateDrafts(takes: readonly RecordingTakeDraft[], instrument: 'drum' | 'multisample') {
   let owned = 0;
   for (const take of takes) {
-    if (!take.id || ids.has(take.id))
-      throw new Error('Every selected take must have a distinct identity');
-    ids.add(take.id);
     const pcm = take.audioBuffer.length * take.audioBuffer.numberOfChannels * 4;
     if (
       !Number.isSafeInteger(pcm) ||
@@ -170,16 +173,32 @@ export async function prepareRecordingApplication(options: {
   takes: readonly RecordingTakeDraft[];
   state: AppState;
   target: RecordingTarget;
+  /** How many of the takes were agreed to. More places can have become free since. */
+  atMost?: number;
   signal?: AbortSignal;
 }) {
-  validateDrafts(options.takes, options.instrument);
+  validateSelection(options.takes);
   if (options.target.kind !== options.instrument)
     throw new Error('Recording target does not match the instrument');
   let candidates = [...options.takes],
     retainedIds: string[] = [],
     existingZones = options.state.multisampleFiles;
-  if (options.instrument === 'multisample') {
-    const target = options.target as Extract<RecordingTarget, { kind: 'multisample' }>;
+  if (options.target.kind === 'multisample') {
+    // First, because a take that stays in review may have any key, and need not be prepared.
+    const places = Math.min(
+      placesForTakes(existingZones.length, options.target.decision === 'replace' ? 1 : 0),
+      options.atMost ?? Infinity,
+    );
+    retainedIds = candidates.slice(places).map((take) => take.id);
+    candidates = candidates.slice(0, places);
+    if (!candidates.length)
+      throw new Error(
+        'The multisample has no remaining zone capacity; remove a zone or explicitly replace one',
+      );
+  }
+  validateDrafts(candidates, options.instrument);
+  if (options.target.kind === 'multisample') {
+    const target = options.target;
     const occupiedByNote = new Map(
       options.state.multisampleFiles
         .filter((file) => file.included !== false)
@@ -223,13 +242,6 @@ export async function prepareRecordingApplication(options: {
           `Root note ${take.rootNote} is occupied. Choose another note or explicitly replace it.`,
         );
     }
-    const remaining = placesForTakes(options.state.multisampleFiles.length, replace ? 1 : 0);
-    retainedIds = candidates.slice(remaining).map((take) => take.id);
-    candidates = candidates.slice(0, remaining);
-    if (!candidates.length)
-      throw new Error(
-        'The multisample has no remaining zone capacity; remove a zone or explicitly replace one',
-      );
   }
   const estimates = candidates.map((take) => ({
     audioBuffer: take.audioBuffer,
@@ -350,16 +362,17 @@ export function finalizeRecordingApplication(
   const applying: PreparedRecordingAsset[] = [];
   const retained = [...prepared.retainedIds];
   for (const asset of prepared.assets.slice(inPlace)) {
+    // Before its key is checked: it stays in review, so nothing has to be right with it yet.
+    if (applying.length >= capacity) {
+      retained.push(asset.id);
+      continue;
+    }
     if (!validateMultisampleZones([{ rootNote: asset.rootNote }]).valid)
       throw new Error('Invalid root note. Edit the root before adding this take.');
     if (occupiedRootIndices(checkedZones, asset.rootNote).length)
       throw new Error(
         `Root note ${asset.rootNote} became occupied while recordings were preparing.`,
       );
-    if (applying.length >= capacity) {
-      retained.push(asset.id);
-      continue;
-    }
     checkedZones.push(toMultisample(asset, state.midiNoteMapping));
     applying.push(asset);
   }
