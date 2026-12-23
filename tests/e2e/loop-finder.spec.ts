@@ -184,6 +184,87 @@ const between = (data: ArrayLike<number>, position: number) => {
   return data[frame] + (data[frame + 1] - data[frame]) * (position - frame);
 };
 
+/**
+ * Compares a recording with a loop that repeats: finds where in the loop the recording begins, then
+ * measures the difference over all of it, on both sides and across every join.
+ */
+function compareWithLoop(output: number[][], repeated: readonly Float32Array[], rate: number) {
+  const frames = output[0].length;
+  const length = repeated[0].length;
+  const step = SOURCE_RATE / rate;
+  // Two frames more, to read between the last frame and the first.
+  const loop = repeated.map((data) =>
+    Float32Array.from({ length: length + 2 }, (_, frame) => data[frame % length]),
+  );
+  /** RMS error relative to the sound, for output from `from`, when the loop is at `phase` there. */
+  const errorAt = (phase: number, from: number, count: number, every = 1) => {
+    let cross = 0;
+    let expected = 0;
+    let heard = 0;
+    for (let frame = from; frame < from + count; frame += every)
+      for (const channel of [0, 1]) {
+        const model = between(loop[channel], (phase + frame * step) % length);
+        cross += model * output[channel][frame];
+        expected += model * model;
+        heard += output[channel][frame] ** 2;
+      }
+    // The best gain is fitted, so only the shape counts, but silence never matches.
+    return heard > 0 ? Math.sqrt(Math.max(0, 1 - cross ** 2 / (expected * heard))) : 1;
+  };
+  // Where in the loop the recording begins. One wave period off looks almost right in a short
+  // stretch, so the best guesses are compared again over two seconds.
+  const closest = (phases: number[], count: number, every: number) =>
+    phases
+      .map((value) => (value + length) % length)
+      .map((phase) => ({ phase, error: errorAt(phase, 0, count, every) }))
+      .sort((a, b) => a.error - b.error);
+  const around = (center: number, reach: number, by: number) =>
+    Array.from({ length: Math.round((2 * reach) / by) + 1 }, (_, n) => center - reach + n * by);
+  const guesses = closest(
+    Array.from({ length: Math.ceil(length / 8) }, (_, n) => n * 8),
+    8000,
+    20,
+  ).slice(0, 60);
+  const [near] = closest(
+    guesses.flatMap(({ phase }) => around(phase, 4, 2)),
+    88_200,
+    47,
+  );
+  const [{ phase }] = closest(around(near.phase, 2, 0.1), 88_200, 13);
+
+  // An average hides a click, so the largest difference of any single sample counts too.
+  let cross = 0;
+  let expected = 0;
+  for (let frame = 0; frame < frames; frame += 1)
+    for (const channel of [0, 1]) {
+      const model = between(loop[channel], (phase + frame * step) % length);
+      cross += model * output[channel][frame];
+      expected += model * model;
+    }
+  const level = Math.sqrt(expected / (2 * frames));
+  const gain = cross / expected;
+  let click = 0;
+  for (let frame = 0; frame < frames; frame += 1)
+    for (const channel of [0, 1]) {
+      const model = between(loop[channel], (phase + frame * step) % length);
+      click = Math.max(click, Math.abs(output[channel][frame] / gain - model) / level);
+    }
+  return {
+    joins: Math.floor((phase + frames * step) / length),
+    whole: errorAt(phase, 0, frames),
+    click,
+    gain,
+  };
+}
+
+/** The largest change from one value to the next. */
+const largestStep = (data: ArrayLike<number>) => {
+  let largest = 0;
+  for (let frame = 1; frame < data.length; frame += 1)
+    largest = Math.max(largest, Math.abs(data[frame] - data[frame - 1]));
+  return largest;
+};
+
 test.describe('on a device that runs at another rate than the sample', () => {
   test.use({ audioSampleRate: 44_100 });
 
@@ -209,70 +290,11 @@ test.describe('on a device that runs at another rate than the sample', () => {
     const length = end - start;
     const step = SOURCE_RATE / 44_100;
     const loop = [0, 1].map((channel) =>
-      Float32Array.from({ length: length + 2 }, (_, frame) =>
-        voices((start + (frame % length)) / SOURCE_RATE, channel),
-      ),
+      Float32Array.from({ length }, (_, frame) => voices((start + frame) / SOURCE_RATE, channel)),
     );
-    /** RMS error relative to the sound, for output from `from`, when the loop is at `phase` there. */
-    const errorAt = (phase: number, from: number, count: number, every = 1) => {
-      let cross = 0;
-      let expected = 0;
-      let heard = 0;
-      for (let frame = from; frame < from + count; frame += every)
-        for (const channel of [0, 1]) {
-          const model = between(loop[channel], (phase + frame * step) % length);
-          cross += model * output[channel][frame];
-          expected += model * model;
-          heard += output[channel][frame] ** 2;
-        }
-      // The best gain is fitted, so only the shape counts, but silence never matches.
-      return heard > 0 ? Math.sqrt(Math.max(0, 1 - cross ** 2 / (expected * heard))) : 1;
-    };
-    // Where in the loop the recording begins. One wave period off looks almost right in a short
-    // stretch, so the best guesses are compared again over two seconds.
-    const closest = (phases: number[], count: number, every: number) =>
-      phases
-        .map((value) => (value + length) % length)
-        .map((phase) => ({ phase, error: errorAt(phase, 0, count, every) }))
-        .sort((a, b) => a.error - b.error);
-    const around = (center: number, reach: number, by: number) =>
-      Array.from({ length: Math.round((2 * reach) / by) + 1 }, (_, n) => center - reach + n * by);
-    const guesses = closest(
-      Array.from({ length: Math.ceil(length / 8) }, (_, n) => n * 8),
-      8000,
-      20,
-    ).slice(0, 60);
-    const [near] = closest(
-      guesses.flatMap(({ phase }) => around(phase, 4, 2)),
-      88_200,
-      47,
-    );
-    const [{ phase }] = closest(around(near.phase, 2, 0.1), 88_200, 13);
-
-    // The whole recording follows the repeating loop, on both sides and across every join.
-    const joins = Math.floor((phase + frames * step) / length);
+    const { joins, whole, click } = compareWithLoop(output, loop, 44_100);
     expect(joins).toBeGreaterThanOrEqual(2);
     expect(frames / 44_100).toBeGreaterThan(seconds);
-    const whole = errorAt(phase, 0, frames);
-    // An average hides a click, so the largest difference of any single sample counts too.
-    let cross = 0;
-    let expected = 0;
-    for (let frame = 0; frame < frames; frame += 1)
-      for (const channel of [0, 1]) {
-        const model = between(loop[channel], (phase + frame * step) % length);
-        cross += model * output[channel][frame];
-        expected += model * model;
-      }
-    const level = Math.sqrt(expected / (2 * frames));
-    let click = 0;
-    for (let frame = 0; frame < frames; frame += 1)
-      for (const channel of [0, 1]) {
-        const model = between(loop[channel], (phase + frame * step) % length);
-        click = Math.max(
-          click,
-          Math.abs((output[channel][frame] * expected) / cross - model) / level,
-        );
-      }
     testInfo.annotations.push({
       type: 'measured',
       description: `${joins} joins in ${(frames / 44_100).toFixed(2)} s; error ${whole.toFixed(4)} on average, ${click.toFixed(4)} for the worst sample`,
@@ -291,6 +313,55 @@ test.describe('on a device that runs at another rate than the sample', () => {
           energy += channel[frame] ** 2;
         }
     expect(Math.sqrt(difference / energy)).toBeLessThan(0.05);
+  });
+
+  test('fades a loop that does not match, so that no join is heard as a jump', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(120_000);
+    const record = await recordOutput(page);
+    const seconds = 3;
+    const dialog = await openEditorWith(page, pad(seconds), false);
+    const [start, end] = defaultLoop(seconds);
+    await expectLoopFrames(dialog, [start, end]);
+    await dialog.getByLabel('Loop crossfade percent').fill('10');
+    await dialog.getByRole('button', { name: 'Play loop', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: 'Stop loop', exact: true })).toBeVisible();
+    const output = await record((3 * (end - start)) / SOURCE_RATE + 0.5, 44_100);
+    await dialog.getByRole('button', { name: 'Stop loop', exact: true }).click();
+
+    const source = [0, 1].map((channel) =>
+      Float32Array.from({ length: seconds * SOURCE_RATE }, (_, frame) =>
+        voices(frame / SOURCE_RATE, channel),
+      ),
+    );
+    // The last tenth of the recording's length before the end turns into what leads into the start.
+    const fade = Math.round(0.1 * seconds * SOURCE_RATE);
+    const loop = source.map((data) =>
+      Float32Array.from({ length: end - start }, (_, frame) => {
+        const weight = Math.max(0, (frame - (end - start) + fade + 1) / (fade + 1));
+        const own = data[start + frame];
+        return weight > 0 ? own + (data[2 * start - end + frame] - own) * weight : own;
+      }),
+    );
+    // Without the fade this loop would jump on at least one side.
+    const ordinary = source.map((data) => largestStep(data.subarray(start, end)));
+    const jump = source.map((data, side) => Math.abs(data[start] - data[end - 1]) / ordinary[side]);
+    expect(Math.max(...jump)).toBeGreaterThan(3);
+
+    const { joins, whole, click, gain } = compareWithLoop(output, loop, 44_100);
+    const steps = output.map(
+      (data, side) => largestStep(data) / gain / (ordinary[side] * (SOURCE_RATE / 44_100)),
+    );
+    testInfo.annotations.push({
+      type: 'measured',
+      description: `${joins} joins, unfaded jump ${Math.max(...jump).toFixed(1)}; error ${whole.toFixed(4)} on average, ${click.toFixed(4)} for the worst sample; largest step ${Math.max(...steps).toFixed(3)} of an ordinary one`,
+    });
+    expect(joins).toBeGreaterThanOrEqual(2);
+    expect(whole).toBeLessThan(0.03);
+    expect(click).toBeLessThan(0.1);
+    // Independent of the model: nothing in the output moves faster than the sound itself.
+    expect(Math.max(...steps)).toBeLessThan(1.1);
   });
 
   test('finds a loop, repeats it with looping off, and saves it as one Undo step', async ({
