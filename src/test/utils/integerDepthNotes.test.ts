@@ -13,9 +13,10 @@ import { buildDeviceExportPreflight } from '../../utils/deviceExportPreflight';
 import { generateDrumPatch } from '../../utils/patchGeneration';
 import { encodeStoredAudio } from '../../utils/storedAudio';
 import { audioBufferToWav } from '../../utils/wavExport';
+import { resolveSourceEncoding } from '../../utils/floatSource';
 
 /** A four-frame mono WAV. `validBits` selects a WAVE_FORMAT_EXTENSIBLE header. */
-function wavFile(kind: 'pcm' | 'float' | { validBits: number } | { pcmBits: 8 | 16 }): File {
+function wavFile(kind: 'pcm' | 'float' | { validBits: number } | { pcmBits: 8 | 16 | 24 }): File {
   const extensible = typeof kind === 'object' && 'validBits' in kind;
   const container = typeof kind === 'object' && 'pcmBits' in kind ? kind.pcmBits : 32;
   const fmtSize = extensible ? 40 : 16;
@@ -49,6 +50,9 @@ interface Case {
   title: string;
   file: () => File;
   recorded: number | undefined;
+  /** What the saved record says about float; most legacy records say integer. */
+  savedFloat?: boolean;
+  savedFormat?: string;
   isFloat: boolean;
   restored: number | undefined;
   note: string | null;
@@ -221,6 +225,45 @@ const CASES: Case[] = [
     note: integerNote(32),
     exported: 24,
   },
+  {
+    title: '28 valid bits, saved as float with a 28-bit depth',
+    file: () => wavFile({ validBits: 28 }),
+    recorded: 28,
+    savedFloat: true,
+    isFloat: false,
+    restored: 28,
+    note: integerNote(28),
+    exported: 24,
+  },
+  {
+    title: '28 valid bits, saved as float without a depth',
+    file: () => wavFile({ validBits: 28 }),
+    recorded: undefined,
+    savedFloat: true,
+    isFloat: false,
+    restored: 28,
+    note: integerNote(28),
+    exported: 24,
+  },
+  {
+    title: 'float file, saved as 28-bit integer',
+    file: () => wavFile('float'),
+    recorded: 28,
+    isFloat: true,
+    restored: 32,
+    note: null,
+    exported: 24,
+  },
+  {
+    title: '16-bit stored copy of a source saved as float',
+    file: () => wavFile({ pcmBits: 16 }),
+    recorded: 32,
+    savedFloat: true,
+    isFloat: true,
+    restored: 32,
+    note: null,
+    exported: 24,
+  },
 ];
 
 function audioBuffer(): AudioBuffer {
@@ -250,7 +293,8 @@ function storedSample(c: Case, audio: AudioBuffer) {
     originalBitDepth: c.recorded,
     originalSampleRate: 44100,
     originalChannels: 1,
-    isFloat: false,
+    isFloat: c.savedFloat ?? false,
+    ...(c.savedFormat ? { format: c.savedFormat } : {}),
     inPoint: 0,
     outPoint: audio.duration,
     duration: audio.duration,
@@ -363,6 +407,46 @@ describe('depth notes follow the exported depth', () => {
       expect(sample.metadata).toEqual({ bitDepth: depth });
     },
   );
+
+  // Older library records name float only in their metadata format.
+  it.each([32, undefined])(
+    'keeps the float class of a 16-bit copy whose record says float (saved depth %s)',
+    async (depth) => {
+      const preset = savedPreset({ ...CASES[0], file: () => wavFile({ pcmBits: 16 }) });
+      const sample = preset.data.drumSamples[0];
+      sample.originalBitDepth = depth;
+      delete sample.isFloat;
+      sample.metadata = { format: 'IEEE Float' };
+      const restored = await deserializeLibraryPreset(preset);
+      expect(restored.drumSamples[0].isFloat).toBe(true);
+      expect(restored.drumSamples[0].originalBitDepth).toBe(depth);
+    },
+  );
+
+  it('reads only chunk headers and fmt from a shared source whose fmt is late', async () => {
+    const original = new Uint8Array(await wavFile({ pcmBits: 24 }).arrayBuffer());
+    const padding = 300_000;
+    const raw = new Uint8Array(12 + 8 + padding + 24);
+    raw.set(original.subarray(0, 12));
+    raw.set(new TextEncoder().encode('data'), 12);
+    new DataView(raw.buffer).setUint32(16, padding, true);
+    raw.set(original.subarray(12, 36), 20 + padding);
+    const shared = new Blob([raw]);
+    const sizes: number[] = [];
+    const read = Blob.prototype.arrayBuffer;
+    vi.spyOn(Blob.prototype, 'arrayBuffer').mockImplementation(function (this: Blob) {
+      sizes.push(this.size);
+      return read.call(this);
+    });
+    for (let sample = 0; sample < 24; sample++)
+      expect(await resolveSourceEncoding({ originalBitDepth: 32 }, shared)).toEqual({
+        isFloat: false,
+        originalBitDepth: 24,
+      });
+    // The bounded first window, then at most a few dozen bytes.
+    expect(Math.max(...sizes)).toBe(65536);
+    expect(sizes.reduce((total, size) => total + size, 0)).toBeLessThan(24 * (65536 + 128));
+  });
 
   it('leaves the depth unknown when the header does not prove integer PCM', async () => {
     const aLaw = new Uint8Array(await wavFile('pcm').arrayBuffer());
