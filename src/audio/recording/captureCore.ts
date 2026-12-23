@@ -1,3 +1,11 @@
+import {
+  FadeWatch,
+  QuietWait,
+  type FadeRequest,
+  type QuietRequest,
+  type QuietResult,
+} from './listening';
+
 export type CaptureMode = 'manual' | 'sound';
 export type CaptureState =
   | 'monitoring'
@@ -7,7 +15,11 @@ export type CaptureState =
   | 'stopped'
   | 'closed'
   | 'error';
-export type CompletionReason = 'silence' | 'length' | 'manual';
+/**
+ * 'fade' and 'tail' end an automatic take after note-off: the sound faded, or it was still
+ * going when the longest allowed tail was used up.
+ */
+export type CompletionReason = 'silence' | 'length' | 'manual' | 'fade' | 'tail';
 
 export interface CaptureOptions {
   mode: CaptureMode;
@@ -56,6 +68,8 @@ export interface CaptureProcessResult {
   takes: CompletedTakeFrames[];
   /** Set once, when a manual capture completes without a single nonzero sample. */
   silence?: CompletedSilence;
+  /** Set once, when a wait for quiet ends. */
+  quiet?: QuietResult;
   meter?: { frame: number; peaks: number[]; recordedFrames: number };
   state: CaptureState;
 }
@@ -133,6 +147,9 @@ export class CaptureCore {
   private rearmQuietFrames = 0;
   private lastTakeEnd = 0;
   private silence?: CompletedSilence;
+  private activePeak = 0;
+  private quietWait?: QuietWait;
+  private fadeWatch?: FadeWatch;
   private meterOutstanding = false;
 
   constructor(options: CaptureOptions) {
@@ -169,6 +186,19 @@ export class CaptureCore {
     this.beginTake(this.expectedFrame ?? 0, false);
   }
 
+  /** Listens without recording. The result arrives with the block that settles or outlasts it. */
+  awaitQuiet(request: QuietRequest) {
+    if (this.state !== 'monitoring')
+      throw new Error('Waiting for quiet is only possible while monitoring');
+    this.quietWait = new QuietWait(request, this.options.sampleRate);
+  }
+
+  /** From the next frame on, ends the current take when it fades or its tail runs out. */
+  finishWhenFaded(request: FadeRequest) {
+    if (this.state !== 'recording') return;
+    this.fadeWatch = new FadeWatch(request, this.options.sampleRate, this.activePeak);
+  }
+
   acknowledgeTake(replacement?: Float32Array[]) {
     if (!this.pendingTake) return;
     const supplied =
@@ -196,6 +226,7 @@ export class CaptureCore {
     this.expectedFrame = null;
     this.ringWrite = 0;
     this.ringLength = 0;
+    this.quietWait?.interrupt();
   }
 
   process(channels: readonly Float32Array[], firstFrame: number): CaptureProcessResult {
@@ -221,6 +252,7 @@ export class CaptureCore {
     }
     const peaks = channels.map(() => 0);
     const takes: CompletedTakeFrames[] = [];
+    let quiet: QuietResult | undefined;
     for (let offset = 0; offset < length; offset += 1) {
       const frame = firstFrame + offset;
       let peak = 0;
@@ -248,6 +280,9 @@ export class CaptureCore {
         else this.rearmQuietFrames = 0;
         if (!this.pendingTake && this.rearmQuietFrames >= this.options.rearmFrames)
           this.state = 'armed';
+      } else if (this.quietWait) {
+        quiet = this.quietWait.push(peak);
+        if (quiet) this.quietWait = undefined;
       }
     }
     this.expectedFrame = firstFrame + length;
@@ -259,7 +294,7 @@ export class CaptureCore {
           recordedFrames: this.state === 'recording' ? this.activeLength : 0,
         };
     if (meter) this.meterOutstanding = true;
-    return { takes, silence: this.takeSilence(), meter, state: this.state };
+    return { takes, silence: this.takeSilence(), quiet, meter, state: this.state };
   }
 
   stop(): CaptureProcessResult {
@@ -283,6 +318,8 @@ export class CaptureCore {
       throw new Error('No take buffer credit is available');
     this.activeLength = 0;
     this.activeNonzero = false;
+    this.activePeak = 0;
+    this.quietWait = this.fadeWatch = undefined;
     this.quietFrames = 0;
     let available = includePreRoll
       ? Math.min(this.ringLength, this.options.preRollFrames, onsetFrame - this.lastTakeEnd)
@@ -318,6 +355,9 @@ export class CaptureCore {
   private maybeComplete(peak: number) {
     if (peak < this.options.low) this.quietFrames += 1;
     else this.quietFrames = 0;
+    const ending = this.fadeWatch?.push(peak);
+    if (ending) return this.complete(ending);
+    this.activePeak = Math.max(this.activePeak, peak);
     if (this.activeLength >= this.options.maxFrames) return this.complete('length');
     if (this.options.mode === 'sound' && this.quietFrames >= this.options.silenceFrames)
       return this.complete('silence');

@@ -1,3 +1,4 @@
+import type { FadeRequest, QuietRequest, QuietResult } from './listening';
 import type { CaptureOptions, CompletedSilence, CompletionReason } from './captureCore';
 
 export const RECORDING_LIMITS = { takes: 32, ownedBytes: 256 * 1024 * 1024, flushMs: 500 } as const;
@@ -75,6 +76,7 @@ interface ProcessorTakeMessage {
 type ProcessorMessage =
   | ProcessorTakeMessage
   | { type: 'silence'; silence: SessionSilence }
+  | { type: 'quiet'; quiet: QuietResult }
   | { type: 'stopped' }
   | { type: 'error'; message?: string }
   | { type: 'format'; channels: number; sampleRate: number }
@@ -127,6 +129,7 @@ export class CaptureSession {
   private stopResolver?: () => void;
   private forceStopResolver?: () => void;
   private stopTimer?: number;
+  private quietResolver?: (result: QuietResult) => void;
   private processorStopped = false;
   private pendingMaterializations = 0;
   private flushTimedOut = false;
@@ -162,7 +165,11 @@ export class CaptureSession {
       }));
   }
 
-  async enableInput(deviceId: string) {
+  /**
+   * `admit` is asked as soon as the real input rate is known. If it returns false the input is
+   * closed again without an error, because the caller already knows why.
+   */
+  async enableInput(deviceId: string, admit?: (sampleRate: number) => boolean) {
     if (this.disposed) this.disposed = false;
     this.terminalError = false;
     const generation = ++this.generation;
@@ -220,6 +227,11 @@ export class CaptureSession {
         'Choose a mono or stereo input. Multichannel capture is not yet supported.',
       );
     }
+    if (reportedRate !== undefined && admit && !admit(reportedRate)) {
+      await this.releaseSetupAttempt(attempt);
+      if (generation === this.generation) this.setStatus({ state: 'stopped' });
+      return false;
+    }
     const retained = this.deps.getRetainedUsage?.() ?? { count: 0, bytes: 0 };
     // The processor discovers the delivered layout, which may differ from track settings.
     const reservation = this.reservationBytes(reportedRate ?? 48_000, 2);
@@ -243,6 +255,11 @@ export class CaptureSession {
         throw new Error(
           `The browser could not preserve the reported ${reportedRate} Hz input rate.`,
         );
+      if (reportedRate === undefined && admit && !admit(context.sampleRate)) {
+        await this.releaseSetupAttempt(attempt);
+        if (generation === this.generation) this.setStatus({ state: 'stopped' });
+        return false;
+      }
       if (
         retained.bytes + this.reservationBytes(context.sampleRate, 2) >
         RECORDING_LIMITS.ownedBytes
@@ -337,6 +354,20 @@ export class CaptureSession {
     if (!this.node) throw new Error('Enable input before recording');
     this.node.port.postMessage({ type: 'start' });
     this.setStatus({ ...this.status, state: 'recording' });
+  }
+  /** Listens to the input without recording it, until it is quiet or the wait runs out. */
+  awaitQuiet(request: QuietRequest): Promise<QuietResult> {
+    if (!this.node) throw new Error('Enable input before listening for quiet');
+    this.quietResolver?.({ settled: false });
+    return new Promise((resolve) => {
+      this.quietResolver = resolve;
+      this.node!.port.postMessage({ type: 'await-quiet', request });
+    });
+  }
+  /** Leaves the end of the current take to the processor, which sees every frame. */
+  finishWhenFaded(request: FadeRequest) {
+    if (!this.node) throw new Error('Enable input before finishing a take');
+    this.node.port.postMessage({ type: 'finish-when-faded', request });
   }
   clockSnapshot(): CaptureClockSnapshot {
     if (!this.context) throw new Error('Enable input before reading the capture clock');
@@ -450,6 +481,12 @@ export class CaptureSession {
         peaks: data.peaks,
       });
       this.node?.port.postMessage({ type: 'ack-meter' });
+      return;
+    }
+    if (data?.type === 'quiet') {
+      const resolve = this.quietResolver;
+      this.quietResolver = undefined;
+      resolve?.(data.quiet);
       return;
     }
     if (data?.type === 'silence') {
@@ -574,6 +611,8 @@ export class CaptureSession {
     return ring + 5 * maxPcm + 48;
   }
   private async releaseGraph(closePort: boolean) {
+    this.quietResolver?.({ settled: false });
+    this.quietResolver = undefined;
     const clear = this.deps.clearTimer ?? window.clearTimeout;
     if (this.stopTimer) {
       clear(this.stopTimer);

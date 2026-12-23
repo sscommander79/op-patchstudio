@@ -1,3 +1,4 @@
+import type { FadeRequest, QuietRequest } from './listening';
 import { CaptureCore, type CaptureOptions, type CaptureProcessResult } from './captureCore';
 
 declare const AudioWorkletProcessor: { new (options?: unknown): { port: MessagePort } };
@@ -7,6 +8,11 @@ declare function registerProcessor(name: string, ctor: unknown): void;
 
 type ProcessorConfig = Omit<CaptureOptions, 'sampleRate' | 'channels'> & { channels?: number };
 
+type CaptureCommand =
+  | { type: 'arm' | 'start' | 'stop' | 'close' | 'ack-take' | 'ack-meter' }
+  | { type: 'await-quiet'; request: QuietRequest }
+  | { type: 'finish-when-faded'; request: FadeRequest };
+
 class OpPatchCaptureProcessor extends AudioWorkletProcessor {
   private core: CaptureCore | null = null;
   private requested: 'monitoring' | 'armed' | 'recording' = 'monitoring';
@@ -14,18 +20,26 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
   private missingFrames = 0;
   private failed = false;
   private formatSent = false;
+  private quietRequest?: QuietRequest;
 
   constructor(options?: { processorOptions?: ProcessorConfig }) {
     super();
     this.config = options?.processorOptions ?? { mode: 'manual' };
-    this.port.onmessage = (event: MessageEvent<{ type: string }>) => {
+    this.port.onmessage = (event: MessageEvent<CaptureCommand>) => {
       try {
         if (event.data.type === 'arm') {
           this.requested = 'armed';
           this.core?.arm();
         } else if (event.data.type === 'start') {
           this.requested = 'recording';
+          this.quietRequest = undefined;
           this.core?.startManual();
+        } else if (event.data.type === 'await-quiet') {
+          // The core exists only once audio has arrived.
+          if (this.core) this.core.awaitQuiet(event.data.request);
+          else this.quietRequest = event.data.request;
+        } else if (event.data.type === 'finish-when-faded') {
+          this.core?.finishWhenFaded(event.data.request);
         } else if (event.data.type === 'ack-take') this.core?.acknowledgeTake();
         else if (event.data.type === 'ack-meter') this.core?.acknowledgeMeter();
         else if (event.data.type === 'stop') {
@@ -76,6 +90,8 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
         this.core = new CaptureCore({ ...this.config, sampleRate, channels: input.length });
         if (this.requested === 'armed') this.core.arm();
         else if (this.requested === 'recording') this.core.startManual();
+        else if (this.quietRequest) this.core.awaitQuiet(this.quietRequest);
+        this.quietRequest = undefined;
       }
       if (!this.formatSent) {
         this.formatSent = true;
@@ -89,6 +105,7 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
       const result = this.core.process(input, currentFrame);
       if (result.meter)
         this.port.postMessage({ type: 'meter', ...result.meter, state: result.state });
+      if (result.quiet) this.port.postMessage({ type: 'quiet', quiet: result.quiet });
       this.publish(result);
     } catch (error) {
       this.failed = true;

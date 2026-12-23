@@ -1,0 +1,262 @@
+import { describe, expect, it } from 'vitest';
+import { CaptureCore, type CaptureOptions } from '../../../audio/recording/captureCore';
+import {
+  LISTENING,
+  fadeThreshold,
+  quietThreshold,
+  type FadeRequest,
+  type QuietRequest,
+} from '../../../audio/recording/listening';
+
+const RATE = 8_000;
+const db = (value: number) => 10 ** (value / 20);
+const fade: FadeRequest = { windowSeconds: LISTENING.fadeWindowSeconds, maxSeconds: 6 };
+const quiet: QuietRequest = {
+  windowSeconds: LISTENING.fadeWindowSeconds,
+  maxSeconds: LISTENING.quietWaitSeconds,
+};
+/** Repeatable noise, so a failure can be reproduced. */
+function noise(level: number) {
+  let seed = 7;
+  return () => {
+    seed = (seed * 16_807) % 2_147_483_647;
+    return level * ((seed / 2_147_483_647) * 2 - 1);
+  };
+}
+const tone = (frame: number) => Math.sin(frame * 0.7);
+
+function harness(options: Partial<CaptureOptions> = {}) {
+  const core = new CaptureCore({
+    mode: 'manual',
+    sampleRate: RATE,
+    channels: 1,
+    preRollSeconds: 0,
+    maxSeconds: 20,
+    ...options,
+  });
+  let frame = 0;
+  return {
+    core,
+    seconds: () => frame / RATE,
+    /** Plays `sound(seconds since this call)` until the core reports something or time runs out. */
+    play(seconds: number, sound: (time: number, frame: number) => number, acknowledge = true) {
+      const from = frame,
+        end = frame + Math.round(seconds * RATE);
+      while (frame < end) {
+        const size = Math.min(128, end - frame),
+          block = Float32Array.from({ length: size }, (_, index) =>
+            sound((frame + index - from) / RATE, frame + index),
+          ),
+          result = core.process([block], frame);
+        frame += size;
+        if (acknowledge && result.meter) core.acknowledgeMeter();
+        if (result.takes.length || result.silence || result.quiet) return result;
+      }
+      return undefined;
+    },
+  };
+}
+/** A held note, then the fade watch, exactly as the sampler drives the core. */
+function held(request: FadeRequest = fade, level = db(-10), options?: Partial<CaptureOptions>) {
+  const rig = harness(options);
+  rig.core.startManual();
+  rig.play(0.5, (_time, frame) => level * tone(frame));
+  rig.core.finishWhenFaded(request);
+  return rig;
+}
+
+describe('ending a take when the sound fades', () => {
+  it('follows an exponential decay to the threshold and adds one quiet window', () => {
+    // 40 dB per second from -10 dBFS crosses the -60 dBFS threshold after 1.25 s.
+    const result = held().play(8, (time, frame) => db(-10 - 40 * time) * tone(frame));
+    const [take] = result!.takes;
+    expect(take.reason).toBe('fade');
+    expect(take.frames / RATE).toBeCloseTo(0.5 + 1.25 + LISTENING.fadeWindowSeconds, 1);
+  });
+
+  it('ends one window after an instant stop, to the frame', () => {
+    const [take] = held().play(8, () => 0)!.takes;
+    expect(take.reason).toBe('fade');
+    expect(take.frames).toBe((0.5 + LISTENING.fadeWindowSeconds) * RATE);
+  });
+
+  it('ends over a steady noise floor that is louder than the absolute threshold', () => {
+    const background = noise(db(-46)),
+      rig = harness();
+    rig.core.awaitQuiet(quiet);
+    const measured = rig.play(10, () => background())!.quiet!;
+    expect(measured.settled).toBe(true);
+    expect(measured.noise).toBeLessThanOrEqual(db(-46));
+    rig.core.startManual();
+    rig.play(0.5, (_time, frame) => db(-10) * tone(frame) + background());
+    rig.core.finishWhenFaded({ ...fade, noise: measured.noise });
+    const [take] = rig.play(
+      8,
+      (time, frame) => db(-10 - 60 * time) * tone(frame) + background(),
+    )!.takes;
+    expect(take.reason).toBe('fade');
+    expect(take.frames / RATE).toBeLessThan(0.5 + 2);
+  });
+
+  it('does not end in the dips of a tremolo', () => {
+    // Fully closed for a third of every 1.5 s cycle.
+    const result = held().play(8, (time, frame) => (time % 1.5 < 1 ? db(-20) * tone(frame) : 0));
+    expect(result!.takes[0].reason).toBe('tail');
+  });
+
+  it('does not end in the gap before a delay repeat', () => {
+    const echo = (time: number, frame: number) =>
+      time < 3 && time % 0.7 >= 0.6 ? db(-20 - 10 * time) * tone(frame) : 0;
+    const [take] = held().play(8, echo)!.takes;
+    expect(take.reason).toBe('fade');
+    // The last repeat ends at 2.8 s; nothing before it may end the take.
+    expect(take.frames / RATE).toBeCloseTo(0.5 + 2.8 + LISTENING.fadeWindowSeconds, 1);
+  });
+
+  it('records a drone up to the maximum tail and says so', () => {
+    const [take] = held().play(8, (_time, frame) => db(-20) * tone(frame))!.takes;
+    expect(take.reason).toBe('tail');
+    expect(take.frames).toBe((0.5 + 6) * RATE);
+  });
+
+  it('is reset by a loud block that no meter message reports', () => {
+    const rig = held();
+    // The page never acknowledges a meter, so every later meter message is suppressed.
+    const meters: number[] = [];
+    const process = rig.core.process.bind(rig.core);
+    rig.core.process = (channels, first) => {
+      const result = process(channels, first);
+      if (result.meter) meters.push(Math.max(...result.meter.peaks));
+      return result;
+    };
+    const [take] = rig.play(
+      8,
+      (time, frame) => (time >= 0.6 && time < 0.616 ? db(-20) * tone(frame) : 0),
+      false,
+    )!.takes;
+    expect(meters.every((peak) => peak === 0)).toBe(true);
+    expect(take.reason).toBe('fade');
+    expect(take.frames / RATE).toBeCloseTo(0.5 + 0.616 + LISTENING.fadeWindowSeconds, 2);
+  });
+
+  it('completes a take that uses the whole recorder instead of failing it for length', () => {
+    const rig = held({ ...fade, maxSeconds: 19.5 });
+    const [take] = rig.play(25, (_time, frame) => db(-20) * tone(frame))!.takes;
+    expect(take).toMatchObject({ frames: 20 * RATE, reason: 'tail' });
+  });
+
+  it('still reports the length limit when it comes before the maximum tail', () => {
+    const rig = held({ ...fade, maxSeconds: 30 });
+    expect(rig.play(25, (_time, frame) => db(-20) * tone(frame))!.takes[0]).toMatchObject({
+      frames: 20 * RATE,
+      reason: 'length',
+    });
+  });
+
+  it('completes a note that never sounded as silence', () => {
+    const rig = harness();
+    rig.core.startManual();
+    rig.play(0.5, () => 0);
+    rig.core.finishWhenFaded(fade);
+    expect(rig.play(8, () => 0)).toMatchObject({ takes: [], silence: { reason: 'fade' } });
+  });
+
+  it('listens for longer when the instrument itself is quiet', () => {
+    const soft = held(fade, db(-25)).play(8, (time, frame) => db(-25 - 20 * time) * tone(frame));
+    // 50 dB below its own peak is -75 dBFS, reached after 2.5 s.
+    expect(soft!.takes[0].frames / RATE).toBeCloseTo(0.5 + 2.5 + 0.75, 1);
+  });
+
+  it('watches every channel', () => {
+    const core = new CaptureCore({ mode: 'manual', sampleRate: RATE, channels: 2, maxSeconds: 5 });
+    core.startManual();
+    core.process([new Float32Array(800).fill(0.3), new Float32Array(800).fill(0.3)], 0);
+    core.finishWhenFaded({ windowSeconds: 0.5, maxSeconds: 1 });
+    const result = core.process([new Float32Array(8_000), new Float32Array(8_000).fill(0.1)], 800);
+    expect(result.takes[0].reason).toBe('tail');
+  });
+
+  it('ignores a late request once the take is already complete', () => {
+    const rig = harness({ maxSeconds: 1 });
+    rig.core.startManual();
+    expect(rig.play(1, () => 0.5)!.takes[0].reason).toBe('length');
+    expect(() => rig.core.finishWhenFaded(fade)).not.toThrow();
+    expect(rig.play(2, () => 0)).toBeUndefined();
+  });
+});
+
+describe('waiting for quiet before a note', () => {
+  it('settles after one unbroken window of digital silence and records nothing', () => {
+    const rig = harness();
+    rig.core.awaitQuiet(quiet);
+    const result = rig.play(5, () => 0)!;
+    expect(result.quiet).toEqual({ settled: true, noise: 0 });
+    expect(rig.core.state).toBe('monitoring');
+    expect(rig.seconds()).toBeCloseTo(LISTENING.fadeWindowSeconds, 1);
+  });
+
+  it('waits for the previous sound to die away', () => {
+    const rig = harness();
+    rig.core.awaitQuiet(quiet);
+    // 10 dB per second from -20 dBFS needs 4 s to reach -60 dBFS.
+    const result = rig.play(20, (time, frame) => db(-20 - 10 * time) * tone(frame))!;
+    expect(result.quiet!.settled).toBe(true);
+    expect(rig.seconds()).toBeCloseTo(4 + LISTENING.fadeWindowSeconds, 0);
+  });
+
+  it('gives up on a sound that never ends, at the limit', () => {
+    const rig = harness();
+    rig.core.awaitQuiet(quiet);
+    expect(rig.play(20, (_time, frame) => db(-30) * tone(frame))!.quiet).toEqual({
+      settled: false,
+    });
+    expect(rig.seconds()).toBeCloseTo(LISTENING.quietWaitSeconds, 1);
+  });
+
+  it('is reset by a single loud frame', () => {
+    const rig = harness();
+    rig.core.awaitQuiet(quiet);
+    const loud = 0.5 * RATE;
+    rig.play(20, (_time, frame) => (frame === loud ? 0.2 : 0));
+    expect(rig.seconds()).toBeCloseTo(0.5 + LISTENING.fadeWindowSeconds, 1);
+  });
+
+  it('does not mistake a quiet but fading sound for background noise', () => {
+    const rig = harness();
+    rig.core.awaitQuiet(quiet);
+    rig.play(20, (time, frame) => db(-42 - 6 * time) * tone(frame));
+    expect(rig.seconds()).toBeCloseTo(3 + LISTENING.fadeWindowSeconds, 0);
+  });
+
+  it('does not accept a new steady sound once the background noise is known', () => {
+    const rig = harness();
+    rig.core.awaitQuiet({ ...quiet, noise: db(-70) });
+    expect(rig.play(20, (_time, frame) => db(-45) * tone(frame))!.quiet!.settled).toBe(false);
+  });
+
+  it('starts counting again after a gap in the input', () => {
+    const rig = harness();
+    rig.core.awaitQuiet(quiet);
+    rig.play(0.5, () => 0);
+    rig.core.invalidateMonitoringTimeline();
+    expect(rig.play(0.5, () => 0)).toBeUndefined();
+    expect(rig.play(0.5, () => 0)!.quiet!.settled).toBe(true);
+  });
+
+  it('is only available while monitoring', () => {
+    const rig = harness();
+    rig.core.startManual();
+    expect(() => rig.core.awaitQuiet(quiet)).toThrow(/monitoring/);
+  });
+});
+
+describe('thresholds', () => {
+  it('stays between the documented limits and above the noise', () => {
+    expect(quietThreshold()).toBeCloseTo(db(-60));
+    expect(quietThreshold(db(-50))).toBeCloseTo(db(-44));
+    expect(fadeThreshold(db(-3))).toBeCloseTo(db(-60));
+    expect(fadeThreshold(db(-20))).toBeCloseTo(db(-70));
+    expect(fadeThreshold(db(-60))).toBeCloseTo(db(-80));
+    expect(fadeThreshold(db(-3), db(-50))).toBeCloseTo(db(-44));
+  });
+});
