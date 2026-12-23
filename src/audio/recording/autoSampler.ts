@@ -362,7 +362,8 @@ export class AutoSampler {
     remaining: number,
     heard: Heard,
   ): Promise<AutoSampleResult | { silence: SessionSilence }> {
-    let candidate: SessionTake | undefined,
+    let opened = false,
+      candidate: SessionTake | undefined,
       silence: SessionSilence | undefined,
       refusal: string | undefined,
       quietBefore: boolean | undefined,
@@ -389,7 +390,8 @@ export class AutoSampler {
         },
         onError: (message) => {
           if (generation !== this.generation) return;
-          if (this.runState) this.runState.captureFailure = { code: 'capture', note, message };
+          if (this.runState)
+            this.runState.captureFailure = { code: opened ? 'capture' : 'input', note, message };
           this.deps.onError?.(message);
           void this.cancel();
         },
@@ -398,18 +400,19 @@ export class AutoSampler {
     );
     this.active = { capture, channel: settings.channel };
     try {
-      const enabled = await capture.enableInput(deviceId, (sampleRate) => {
+      opened = await capture.enableInput(deviceId, (sampleRate) => {
         refusal = this.deps.admit?.({ sampleRate, notes: remaining });
         return refusal === undefined;
       });
-      if (!enabled) {
+      // A run that was stopped, or whose capture already gave its reason, must not blame the input.
+      this.assertCurrent(generation);
+      if (!opened) {
         if (refusal !== undefined) throw new AutoSampleError('capacity', refusal);
         throw new AutoSampleError(
           'input',
           'Audio input could not be enabled. Check permission and the selected device, then retry.',
         );
       }
-      this.assertCurrent(generation);
       const listening =
         settings.stopWhenFaded === true && !!capture.awaitQuiet && !!capture.finishWhenFaded;
       if (listening) quietBefore = await this.waitForQuiet(capture, note, settings, generation);

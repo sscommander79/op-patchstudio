@@ -110,6 +110,32 @@ describe('completed silence through core, session and sampler', () => {
     });
   });
 
+  it('treats silence that ran into the length limit as a capture that never finished', async () => {
+    const rig = await virtualInstrument({ sound: () => 0, capture: { maxSeconds: 1 } });
+    const errors: string[] = [],
+      results: AutoSampleResult[] = [];
+    const sampler = new AutoSampler({
+      ...rig,
+      createCapture: (callbacks) => rig.createCapture(callbacks),
+      onTake: (value) => results.push(value),
+      onError: (value) => errors.push(value),
+    });
+    const outcome = await rig.finish(sampler.run({ ...settings, holdSeconds: 1.5 }, 'input'));
+    expect(outcome).toEqual({
+      status: 'failed',
+      notes: [],
+      failure: {
+        code: 'incomplete',
+        note: 60,
+        message: 'MIDI note 60 did not produce a complete take.',
+      },
+    });
+    expect(errors).toEqual(['MIDI note 60 did not produce a complete take.']);
+    expect(results).toEqual([]);
+    expect(rig.takes).toEqual([]);
+    expect(rig.midiLog).toEqual(['on:60', 'off:60']);
+  });
+
   it('does not call an interrupted capture silent, even when only zeros had arrived', async () => {
     const rig = await virtualInstrument({ sound: () => 0 });
     const errors: string[] = [];
@@ -120,6 +146,73 @@ describe('completed silence through core, session and sampler', () => {
     expect(await running).toEqual({ status: 'stopped', notes: [] });
     expect(errors).toEqual([]);
     expect(rig.midiLog).toEqual(['on:60', 'off:60']);
+  });
+});
+
+describe('opening the audio input', () => {
+  const refused = () =>
+    Object.assign(new Error('Permission denied by the user'), { name: 'NotAllowedError' });
+
+  it.each(['grants', 'refuses'])(
+    'reports a stop, not an input failure, when the user stops first and then %s permission',
+    async (answer) => {
+      let grant!: () => void, refuse!: (reason: Error) => void;
+      const rig = await virtualInstrument({
+        sound: () => 0,
+        permission: () =>
+          new Promise((resolve, reject) => {
+            grant = resolve;
+            refuse = reject;
+          }),
+      });
+      const errors: string[] = [];
+      const sampler = new AutoSampler({ ...rig, onError: (value) => errors.push(value) });
+      const running = sampler.run(settings, 'input');
+      await vi.waitFor(() => expect(grant).toBeTypeOf('function'));
+      await sampler.cancel();
+      if (answer === 'grants') grant();
+      else refuse(refused());
+      expect(await running).toEqual({ status: 'stopped', notes: [] });
+      expect(errors).toEqual([]);
+      expect(rig.midiLog).toEqual([]);
+    },
+  );
+
+  it('gives one message, the specific one, when permission is refused', async () => {
+    const rig = await virtualInstrument({
+      sound: () => 0,
+      permission: () => Promise.reject(refused()),
+    });
+    const errors: string[] = [];
+    const sampler = new AutoSampler({ ...rig, onError: (value) => errors.push(value) });
+    const outcome = await sampler.run(settings, 'input');
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('NotAllowedError');
+    expect(outcome).toEqual({
+      status: 'failed',
+      notes: [],
+      failure: { code: 'input', note: 60, message: errors[0] },
+    });
+    expect(rig.midiLog).toEqual([]);
+  });
+
+  it('still says something when a capture refuses without giving a reason', async () => {
+    const errors: string[] = [];
+    const sampler = new AutoSampler({
+      createCapture: () => ({
+        enableInput: async () => false,
+        start: vi.fn(),
+        stop: async () => {},
+        dispose: async () => {},
+      }),
+      midi: { isConnected: () => true, noteOn: vi.fn(), noteOff: vi.fn() },
+      onError: (value) => errors.push(value),
+    });
+    expect(await sampler.run(settings, 'input')).toMatchObject({
+      status: 'failed',
+      failure: { code: 'input' },
+    });
+    expect(errors).toHaveLength(1);
   });
 });
 

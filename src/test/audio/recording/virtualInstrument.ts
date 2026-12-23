@@ -27,9 +27,13 @@ export interface VirtualInstrumentOptions {
   sound: (frame: number, notes: readonly PlayedNote[], sampleRate: number) => number;
   /** How long the page takes to answer each meter message. */
   meterAcknowledgementSeconds?: number;
+  /** Used by a capture that is created without a request. */
+  capture?: { maxSeconds?: number };
   /** False for an input that omits its sample rate. */
   reportRate?: boolean;
   retained?: () => { count: number; bytes: number };
+  /** Settles when the user answers the browser's microphone question; rejects when they refuse. */
+  permission?: () => Promise<void>;
 }
 interface PortMessage {
   type: string;
@@ -125,7 +129,10 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
     let own: Processor | undefined;
     return new CaptureSession({
       mediaDevices: {
-        getUserMedia: async () => stream,
+        getUserMedia: async () => {
+          await options.permission?.();
+          return stream;
+        },
         enumerateDevices: async () => [],
       } as unknown as MediaDevices,
       workletUrl: 'virtual',
@@ -156,6 +163,7 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
         mode: 'manual',
         preRollSeconds: 0,
         maxSeconds: 20,
+        ...options.capture,
         ...request,
       },
       getRetainedUsage: options.retained,
