@@ -116,17 +116,17 @@ export async function resolveSourceEncoding(
   const saved = { isFloat: isFloatSource(source), originalBitDepth };
   const header = bytes?.size ? await sourceHeader(bytes) : undefined;
   if (!header) return saved;
+  // Where the header proves no depth, the saved depth stands. An explicit float flag
+  // stands too; otherwise the header's class settles a record with a missing or 32-bit depth.
+  const doubtful =
+    source.isFloat !== true && (originalBitDepth === undefined || originalBitDepth >= 32);
+  const unproven = doubtful ? { isFloat: header.isFloat === true, originalBitDepth } : saved;
   // Float samples are 32 or 64 bits wide; any other depth means a damaged header.
   if (header.isFloat)
     return header.bitDepth === 32 || header.bitDepth === 64
       ? { isFloat: true, originalBitDepth: header.bitDepth }
-      : saved;
+      : unproven;
   if (mayBeStoredCopy(header, source)) return saved;
   const depth = integerDepth(header);
-  if (depth !== undefined) return { isFloat: false, originalBitDepth: depth };
-  // Without proof of an integer depth, an explicit float flag stands; otherwise only a
-  // missing or 32-bit depth is in doubt.
-  const doubtful =
-    source.isFloat !== true && (originalBitDepth === undefined || originalBitDepth >= 32);
-  return doubtful ? { isFloat: false, originalBitDepth } : saved;
+  return depth !== undefined ? { isFloat: false, originalBitDepth: depth } : unproven;
 }

@@ -20,6 +20,7 @@ import { resolveSourceEncoding } from '../../utils/floatSource';
 /** A four-frame mono WAV. `validBits` selects a WAVE_FORMAT_EXTENSIBLE header. */
 function wavFile(
   kind: 'pcm' | 'float' | { validBits: number; container?: 64 } | { pcmBits: 8 | 16 | 24 },
+  damagedDepth?: number,
 ): File {
   const extensible = typeof kind === 'object' && 'validBits' in kind;
   const container =
@@ -40,7 +41,7 @@ function wavFile(
   view.setUint32(24, 44100, true);
   view.setUint32(28, 44100 * (container / 8), true);
   view.setUint16(32, container / 8, true);
-  view.setUint16(34, container, true);
+  view.setUint16(34, damagedDepth ?? container, true);
   if (extensible) {
     view.setUint16(36, 22, true);
     view.setUint16(38, kind.validBits, true);
@@ -297,6 +298,15 @@ const CASES: Case[] = [
     isFloat: false,
     restored: 40,
     note: integerNote(40),
+    exported: 24,
+  },
+  {
+    title: 'float file with a damaged depth, saved without a float flag or a depth',
+    file: () => wavFile('float', 17),
+    recorded: undefined,
+    isFloat: true,
+    restored: undefined,
+    note: null,
     exported: 24,
   },
   {
@@ -590,7 +600,7 @@ describe('depth notes follow the exported depth', () => {
     },
   );
 
-  it.each([0, 17, 128])(
+  it.each([0, 16, 17, 128])(
     'does not believe a float header with a %s-bit depth, and the backup stays valid',
     async (depth) => {
       const damaged = new Uint8Array(await wavFile('float').arrayBuffer());
@@ -616,6 +626,14 @@ describe('depth notes follow the exported depth', () => {
   ])('keeps a saved record ($isFloat, $originalBitDepth) beside no WAV header', async (record) => {
     const bytes = new Blob(['not a wave file']);
     expect(await resolveSourceEncoding(record, bytes)).toEqual(record);
+  });
+
+  it('takes the float class, not the depth, of a damaged header claiming 16 bits', async () => {
+    const record = { isFloat: false, originalBitDepth: 32 };
+    expect(await resolveSourceEncoding(record, wavFile('float', 16))).toEqual({
+      isFloat: true,
+      originalBitDepth: 32,
+    });
   });
 
   it.each([32, undefined])(
@@ -730,7 +748,12 @@ const EXPECTED: Record<string, Record<SavedClass, Row>> = {
   'integer 24': all(['i24', 'i24', 'i24', 'i24']),
   '28 valid in 32': all(['i28', 'i28', 'i28', 'i28']),
   'float 32': all(['f32', 'f32', 'f32', 'f32']),
-  'float, damaged depth': asSaved,
+  // Only the depth is disbelieved: a record in doubt still takes the header's class.
+  'float, damaged depth': {
+    ...asSaved,
+    'integer flag': ['f-', 'i16', 'i24', 'f32'],
+    'no flag': ['f-', 'i16', 'i24', 'f32'],
+  },
 };
 
 async function headerBytes(kind: string): Promise<Blob | undefined> {
