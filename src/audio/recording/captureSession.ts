@@ -3,7 +3,7 @@ import type { CaptureOptions, CompletedSilence, CompletionReason } from './captu
 
 export const RECORDING_LIMITS = { takes: 32, ownedBytes: 256 * 1024 * 1024, flushMs: 500 } as const;
 
-/** Both are left out by a recorder that cannot tell. */
+/** Left out by a recorder that cannot tell. Infinite when the wall clock was set back meanwhile. */
 export interface CaptureClockGap {
   /** Time for which the audio clock stood still, as far as it was still missing at the end. */
   clockGapSeconds?: number;

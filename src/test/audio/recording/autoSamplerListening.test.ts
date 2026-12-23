@@ -726,22 +726,34 @@ describe('automatic sampling that listens', () => {
       });
     });
 
-    it('is not covered up by a wall clock that is set back', async () => {
-      const { rig, results, running } = await begin();
+    // How much is missing cannot be known then, not even that nothing is.
+    it.each([
+      ['alone', 0, false],
+      ['after it stood still for 0.3 s', 0.3, true],
+      ['before it goes on after 0.3 s', 0.3, false],
+    ])('leaves no good take when the wall clock is set back %s', async (_when, pause, resumed) => {
+      const { rig, results, errors, running } = await begin();
       await rig.until(() => playing(rig));
-      rig.stopClock(0.3);
-      await rig.until(() => released(rig));
+      if (pause) rig.stopClock(pause);
+      if (resumed) await rig.until(() => released(rig));
       vi.setSystemTime(Date.now() - 60_000);
       expect(await rig.finish(running)).toMatchObject({
         status: 'failed',
-        failure: { code: 'incomplete', message: expect.stringMatching(/about 0\.3 seconds/) },
+        notes: [],
+        failure: {
+          code: 'incomplete',
+          note: 60,
+          message: expect.stringMatching(/clock.*set back/),
+        },
       });
+      expect(errors).toHaveLength(1);
       expect(results).toEqual([]);
     });
 
-    it('is not suspected when only the wall clock is set back', async () => {
+    it('trusts the input again after the wall clock was set back before the recording', async () => {
       const { rig, results, running } = await begin();
-      await rig.until(() => playing(rig));
+      await rig.until(() => rig.toProcessor.includes('await-quiet'));
+      await rig.until(() => rig.seconds() > 0.2);
       vi.setSystemTime(Date.now() - 60_000);
       expect(await rig.finish(running)).toMatchObject({ status: 'completed' });
       expect(kinds(results[0])).toEqual([]);
@@ -854,13 +866,36 @@ describe('automatic sampling that listens', () => {
       });
     });
 
-    it('asks for a mark at most three times, and then plays the note', async () => {
-      const { rig, results, run } = await start(
-        { sound: decaying(50), markAnswerDelaySeconds: [0.1, 0.1, 0.1, 0.1] },
+    it('is not taken for the note when one answer uses up most of the start time', async () => {
+      const { rig, results } = await knocking({
+        startReportDelaySeconds: 0,
+        markAnswerDelaySeconds: [0.6],
+      });
+      expect(rig.toProcessor.filter((type) => type === 'mark-note')).toHaveLength(2);
+      expect(rig.midiLog).toEqual(['on:60', 'off:60']);
+      expect(results[0]).toMatchObject({ selected: false });
+      expect(kinds(results[0])).toEqual(['silent', 'previous-sound']);
+    });
+
+    it('plays nothing when every answer to its mark is late', async () => {
+      const { rig, results, errors, run } = await start(
+        { sound: decaying(50), markAnswerDelaySeconds: Array<number>(50).fill(0.15) },
         { stopWhenFaded },
       );
+      expect(await rig.finish(run())).toMatchObject({
+        status: 'failed',
+        notes: [],
+        failure: { code: 'readiness', message: expect.stringMatching(/recorder did not start/) },
+      });
+      expect(rig.midiLog).toEqual([]);
+      expect(results).toEqual([]);
+      expect(errors).toHaveLength(1);
+    });
+
+    it('asks for one mark when that is answered at once', async () => {
+      const { rig, results, run } = await start({ sound: decaying(50) }, { stopWhenFaded });
       expect(await rig.finish(run())).toMatchObject({ status: 'completed' });
-      expect(rig.toProcessor.filter((type) => type === 'mark-note')).toHaveLength(3);
+      expect(rig.toProcessor.filter((type) => type === 'mark-note')).toHaveLength(1);
       expect(kinds(results[0])).toEqual([]);
     });
 
@@ -958,6 +993,26 @@ describe('automatic sampling that listens', () => {
       );
       await rig.finish(run());
       expect(kinds(results[0])).toEqual(expected);
+    });
+
+    it('hears a repeating sound before every note of an instrument that ignores MIDI', async () => {
+      const { rig, results, run } = await start(
+        { sound: (frame) => (frame % 5_600 < 2_000 ? db(-25) * tone(frame) : 0) },
+        { endNote: 71, holdSeconds: 0.5, tailSeconds: 0.2, stopWhenFaded: false },
+      );
+      expect(await rig.finish(run())).toMatchObject({ status: 'completed' });
+      expect(results).toHaveLength(12);
+      for (const result of results) expect(kinds(result)).toContain('previous-sound');
+    });
+
+    it('listens briefly before later notes when the input was quiet', async () => {
+      const { rig, run } = await start(
+        { sound: decaying(200) },
+        { endNote: 61, tailSeconds: 1, settleSeconds: 0, stopWhenFaded: false },
+      );
+      await rig.finish(run());
+      const pause = (rig.notes[1].on - rig.notes[0].off!) / 8_000 - 1;
+      expect(pause).toBeLessThan(LISTENING.inputStartSeconds + LISTENING.briefWindowSeconds + 0.1);
     });
 
     it('still says when a note was cut off or started over the previous one', async () => {

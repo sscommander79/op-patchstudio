@@ -57,9 +57,8 @@ export const LISTENING = {
    */
   startConfirmSeconds: 1,
   /**
-   * The recorder marks where a note begins and answers, and only then the note is played. A slower
-   * answer than this has it marked again, up to three times: what is heard in between counts as
-   * the note.
+   * The recorder marks where a note begins and answers, and only then the note is played. After a
+   * slower answer than this it is marked again: what is heard in between counts as the note.
    */
   noteMarkSeconds: 0.05,
   /**

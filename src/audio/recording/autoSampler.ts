@@ -292,6 +292,8 @@ interface RunInput {
   measured?: boolean;
   /** The last take ended in a full window of quiet. */
   endedQuiet?: boolean;
+  /** The input was quiet before the last note. */
+  settled?: boolean;
 }
 /** Shown when the instrument may be left with a sounding note. */
 const stuckNote = (note: number, reason: Error) =>
@@ -541,7 +543,9 @@ export class AutoSampler {
         paused = (seconds: number, consequence: string) =>
           new AutoSampleError(
             'incomplete',
-            `The audio input paused for about ${seconds.toFixed(1)} seconds during MIDI note ${note}, so ${consequence}. Record this note again.`,
+            Number.isFinite(seconds)
+              ? `The audio input paused for about ${seconds.toFixed(1)} seconds during MIDI note ${note}, so ${consequence}. Record this note again.`
+              : `The computer's clock was set back during MIDI note ${note}, so it is not known whether part of the sound is missing. Record this note again.`,
           ),
         // Nothing was heard, but the sound may have come and gone while the input stood still.
         unheard = () => paused(Math.max(missing, greatest), 'its sound may have been missed');
@@ -597,7 +601,8 @@ export class AutoSampler {
     const input = this.runState!.input,
       { fadeWindowSeconds, briefWindowSeconds, quietWaitSeconds, noiseWindowSeconds } = LISTENING,
       waiting = settings.stopWhenFaded === true,
-      brief = !!input.measured && (!waiting || !!input.endedQuiet),
+      // A short look is enough where quiet is already known; it could miss a sound that repeats.
+      brief = waiting ? !!input.endedQuiet : input.noise !== undefined && !!input.settled,
       windowSeconds = brief ? briefWindowSeconds : fadeWindowSeconds,
       maxSeconds = waiting
         ? quietWaitSeconds
@@ -630,6 +635,7 @@ export class AutoSampler {
         input.measured = true;
         input.noise = result.noise;
       }
+      input.settled = result.settled;
       if (announced) this.deps.onWaiting?.(note, false);
       return result;
     } finally {
@@ -639,8 +645,8 @@ export class AutoSampler {
 
   /**
    * Has the recorder mark where the note begins, just before it is played. The answer comes first,
-   * so nothing recorded before the mark can be the note. Slow answers leave a stretch between mark
-   * and note, so those are asked for again while there is time.
+   * so nothing recorded before the mark can be the note. A slow answer leaves a stretch between mark
+   * and note in which another sound could pass for it, so only a prompt one lets the note be played.
    */
   private async markNote(
     capture: AutoCapture,
@@ -649,18 +655,11 @@ export class AutoSampler {
     generation: number,
   ) {
     if (!capture.markNote) return;
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
-      const asked = performance.now();
-      await this.withTimeout(
-        capture.markNote(),
-        Math.max(0, startBy - asked),
-        notStarted,
-        generation,
-      );
-      const answered = performance.now(),
-        took = answered - asked;
-      if (took <= LISTENING.noteMarkSeconds * 1000 || answered + took >= startBy) return;
+    for (let asked = performance.now(); asked < startBy; asked = performance.now()) {
+      await this.withTimeout(capture.markNote(), startBy - asked, notStarted, generation);
+      if (performance.now() - asked <= LISTENING.noteMarkSeconds * 1000) return;
     }
+    throw new AutoSampleError('readiness', notStarted);
   }
 
   private assertCurrent(generation: number) {

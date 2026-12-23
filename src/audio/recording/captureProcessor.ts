@@ -138,11 +138,11 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
   /**
    * Seconds that the audio clock lost against the wall clock, since quiet once that was heard.
    * Only this thread can tell: the page also gets its messages late when nothing is wrong.
+   * Infinite once the wall clock was set back, because then the loss cannot be known.
    */
   private clockGap() {
     const now = Date.now() / 1000;
-    // A wall clock that was set back is not audio that caught up.
-    if (now < this.lastTime) this.leastBehind -= this.lastTime - now;
+    if (this.lastTime - now > LISTENING.clockGapSeconds) this.leastBehind = -Infinity;
     this.lastTime = now;
     const behind = now - currentFrame / sampleRate;
     this.leastBehind = Math.min(this.leastBehind, behind);
