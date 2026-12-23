@@ -377,6 +377,29 @@ describe('one record owns a job until it settles', () => {
   });
 });
 
+describe('a report that throws', () => {
+  it.each<[string, () => PcmWorkerPort]>([
+    ['the worker', () => new TestWorker()],
+    [
+      'the main thread',
+      () => {
+        throw new Error('blocked');
+      },
+    ],
+  ])('does not hold up the job or the next one (%s)', async (_where, create) => {
+    const report = vi.fn(() => {
+      throw new Error('No timeline here');
+    });
+    const client = new PcmWorkerClient(create, report);
+    const clean = (value: number) =>
+      client.run('cleanup', () => ({ audio: copyPcm(source(value)), options }));
+    const [first, second] = await Promise.all([clean(0.5), clean(0.25)]);
+    expect(first.audio.channels[0][0]).toBe(0.5);
+    expect(second.audio.channels[0][0]).toBe(0.25);
+    expect(report).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('the failure limit', () => {
   /** Each entry is one job: how the worker treats it. */
   type Fate = 'crash' | 'refusal' | 'done';
@@ -452,6 +475,7 @@ function suspendablePage() {
     return serial;
   });
   vi.stubGlobal('clearTimeout', (id: number) => timers.delete(id));
+  vi.spyOn(Date, 'now').mockImplementation(() => now);
   const flush = async () => {
     for (let turn = 0; turn < 20; turn++) await Promise.resolve();
   };
@@ -489,6 +513,7 @@ describe('the reply deadline', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it.each(['reply', 'start'])('does not count the time a page slept (%s)', async (waitingFor) => {
@@ -505,6 +530,55 @@ describe('the reply deadline', () => {
     expect((await job).startFrame).toBe(8);
     expect(ran()).toEqual([['cleanup', 'worker']]);
     expect(page.timers.size).toBe(0);
+  });
+
+  // The deadline here is just over 30 s: thirty full ticks and a very short last one.
+  it.each([29_500, 30_000.2])(
+    'gives the worker another tick after a sleep that began at %i ms',
+    async (asleepAt) => {
+      const page = suspendablePage();
+      const worker = new TestWorker(false);
+      const { clean, ran } = harness(() => worker);
+      const job = clean(source());
+      await page.run(asleepAt);
+      await page.sleep(60 * 60_000);
+      await page.run(900);
+      expect(worker.terminated).toBe(false);
+      worker.release();
+      expect((await job).startFrame).toBe(8);
+      expect(ran()).toEqual([['cleanup', 'worker']]);
+      expect(page.timers.size).toBe(0);
+    },
+  );
+
+  it('ends a silent worker one tick after such a sleep, and also on a page that is always late', async () => {
+    const page = suspendablePage();
+    for (const [name, wait] of [
+      [
+        'sleep',
+        async () => {
+          await page.run(29_500);
+          await page.sleep(60 * 60_000);
+          await page.run(1_100);
+        },
+      ],
+      [
+        'busy',
+        async () => {
+          await page.run(0);
+          for (let tick = 0; tick < 60; tick++) await page.sleep(3_000);
+        },
+      ],
+    ] as const) {
+      const worker = new TestWorker(false);
+      const { clean, ran } = harness(() => worker);
+      const job = clean(source());
+      await wait();
+      expect(worker.terminated, name).toBe(true);
+      await page.run(1);
+      await job;
+      expect(ran()).toEqual([['cleanup', 'main']]);
+    }
   });
 
   it('still ends a silent worker after enough running time, sleep or not', async () => {

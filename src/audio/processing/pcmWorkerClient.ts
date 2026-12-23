@@ -47,6 +47,10 @@ const READY_TIMEOUT_MS = 10_000;
 /** A worker that fails this often in a row is left alone until reload, so jobs do not wait for it. */
 const FAILURE_LIMIT = 2;
 const TICK_MS = 1000;
+/** A tick this much too late means that the page slept or was busy. */
+const OVERDUE_MS = 250;
+/** How often a late tick may buy another one, so a page that is always late gets there too. */
+const OVERDUE_LIMIT = 10;
 
 /**
  * How long a ready worker may stay silent about one job before the main thread takes over.
@@ -62,15 +66,19 @@ export const replyDeadlineMs = (bytes: number) => 30_000 + bytes / 1000;
 /**
  * Calls back once the page has really been running for `ms`, and returns how to stop that. Time is
  * counted in ticks of at most a second, each worth no more than its own length however late it
- * comes, so a suspended tab or a sleeping phone does not use up a worker's time.
+ * comes, so a suspended tab or a sleeping phone does not use up a worker's time. After a late tick
+ * there is always a full one to come: a page that has just woken up has not heard the worker yet.
  */
 function afterRunning(ms: number, callback: () => void): () => void {
   let left = ms;
+  let extra = OVERDUE_LIMIT;
   let timer: ReturnType<typeof setTimeout>;
   const wait = () => {
     const step = Math.min(TICK_MS, left);
+    const due = Date.now() + step;
     timer = setTimeout(() => {
       left -= step;
+      if (left < TICK_MS && Date.now() - due > OVERDUE_MS && extra-- > 0) left = TICK_MS;
       if (left > 0) wait();
       else callback();
     }, step);
@@ -227,7 +235,7 @@ export class PcmWorkerClient {
     if (reply.generation !== job.generation) return;
     if (reply.type === 'done') {
       this.failures = 0;
-      this.report({ kind: job.kind, where: 'worker', startedAt: job.startedAt });
+      this.tell({ kind: job.kind, where: 'worker', startedAt: job.startedAt });
       this.settle(job, () => job.resolve(reply.output));
       return;
     }
@@ -261,10 +269,19 @@ export class PcmWorkerClient {
         return;
       }
       if (!job.prepare) return;
-      this.report({ kind: job.kind, where: 'main', reason, startedAt: job.startedAt });
+      this.tell({ kind: job.kind, where: 'main', reason, startedAt: job.startedAt });
       this.settle(job, () => job.resolve(output));
     }, 0);
     job.stopTimer = () => clearTimeout(timer);
+  }
+
+  /** Reports are for diagnosis only, so a failing one must not hold up the job. */
+  private tell(report: PcmJobReport) {
+    try {
+      this.report(report);
+    } catch {
+      // Nothing depends on it.
+    }
   }
 
   private abort(job: Job) {
