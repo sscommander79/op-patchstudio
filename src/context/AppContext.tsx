@@ -1,6 +1,8 @@
 import { MultisampleRootChoiceProvider } from '../components/multisample/MultisampleRootChoiceProvider';
 import {
   assignMultisampleZone,
+  fullInstrument,
+  selectionAfter,
   validateMultisampleZones,
   zoneConflictMessages,
   type RootResolution,
@@ -2182,13 +2184,12 @@ function commitRecordings(state: AppState, action: PreparedRecordings, agreed = 
   try {
     const committed = finalizeRecordingApplication(action.payload.prepared, state);
     if (!committed.appliedIds.length)
-      throw new Error(
-        'No takes were added, because the instrument had no place left for a new zone. Replace a recording, or remove a zone first.',
-      );
+      throw new Error(fullInstrument(state.multisampleFiles.length).refusal);
     const candidate = {
       ...state,
       drumSamples: committed.drumSamples,
       multisampleFiles: committed.multisampleFiles,
+      selectedMultisample: selectionAfter(state, committed),
     };
     validateProjectArchiveMetadata(candidate);
     if (!agreed && !canRetainUndoSnapshot(state, candidate)) return askAboutUndo(state, action);
@@ -2237,9 +2238,7 @@ function commitImports(state: AppState, action: PreparedImports, agreed = false)
     const committed = finalizeAudioImport(action.payload.prepared, state);
     if (!committed.appliedIds.length)
       throw new Error(
-        committed.noRoom
-          ? `Nothing was added, because ${committed.noRoom}`
-          : 'No reviewed files could be added; the import review is unchanged.',
+        committed.noRoom ?? 'No reviewed files could be added; the import review is unchanged.',
       );
     const { drumSamples, multisampleFiles } = committed;
     if (!agreed && !canRetainUndoSnapshot(state, { ...state, drumSamples, multisampleFiles }))
@@ -2248,6 +2247,7 @@ function commitImports(state: AppState, action: PreparedImports, agreed = false)
       ...state,
       drumSamples,
       multisampleFiles,
+      selectedMultisample: selectionAfter(state, committed),
       importCommitResult: {
         operationId: action.payload.operationId,
         status: 'committed',

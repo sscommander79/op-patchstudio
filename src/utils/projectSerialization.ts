@@ -1,5 +1,5 @@
 import { restoreFloatSource } from './floatSource';
-import { associateImportedCrossfades } from './importedCrossfade';
+import { keepCrossfades } from './importedCrossfade';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import type { SessionData, SampleData } from './indexedDB';
 import { defaultDrumSettings, defaultMultisampleSettings } from './defaultSettings';
@@ -38,19 +38,6 @@ export function createProjectSnapshot(state: ProjectSnapshot): ProjectSnapshot {
     importedMultisamplePreset: structuredClone(state.importedMultisamplePreset ?? null),
     midiNoteMapping: state.midiNoteMapping,
   };
-}
-
-/**
- * Loading matches crossfades from the imported preset to zones by name again. Where that would give
- * a zone another crossfade than it has now, it is saved like one that was set in the editor, which
- * loading leaves alone. None is then a crossfade of zero.
- */
-function savedCrossfade(
-  current: MultisampleFile['loopCrossfade'],
-  loaded: MultisampleFile['loopCrossfade'],
-): MultisampleFile['loopCrossfade'] {
-  if (current?.fraction !== loaded?.fraction) return { fraction: current?.fraction ?? 0 };
-  return current && { ...current };
 }
 
 export function serializeProject(
@@ -117,11 +104,11 @@ export function serializeProject(
     }
   });
   const multisampleFiles: SessionData['multisampleFiles'] = [];
-  const associated = associateImportedCrossfades(
-    state.multisampleFiles,
+  // Only what is stored is matched again.
+  keepCrossfades(
+    state.multisampleFiles.filter((s) => s.isLoaded && s.audioBuffer),
     state.importedMultisamplePreset,
-  ).files;
-  state.multisampleFiles.forEach((s, index) => {
+  ).forEach((s, index) => {
     if (s.isLoaded && s.audioBuffer) {
       const bounds = serializeAudioBounds(
         s.audioBuffer,
@@ -140,7 +127,7 @@ export function serializeProject(
         outPoint: bounds.sample.end,
         loopStart: bounds.loop!.start,
         loopEnd: bounds.loop!.end,
-        loopCrossfade: savedCrossfade(s.loopCrossfade, associated[index].loopCrossfade),
+        loopCrossfade: s.loopCrossfade && { ...s.loopCrossfade },
       });
     }
   });

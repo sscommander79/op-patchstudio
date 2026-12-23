@@ -3,6 +3,7 @@ import {
   occupiedRootIndices,
   assertMultisampleOccupants,
   chosenZoneIndex,
+  fullInstrument,
 } from './multisampleZones';
 import { normalizeSection, type SampleSection } from './sampleSection';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
@@ -12,7 +13,7 @@ import { midiNoteToString } from './audio';
 import { planProjectAudioCapacity } from './audioSlicing';
 import type { ExpectedAssetIdentity } from './recordingApplication';
 import { applyZeroCrossingToMarkers } from './audio';
-import { associateImportedCrossfades } from './importedCrossfade';
+import { associateImportedCrossfades, keepCrossfades } from './importedCrossfade';
 import { validateProjectArchiveMetadata } from './projectArchive';
 import { preflightAudioImport } from './audioImportPreflight';
 import { audioContextManager } from './audioContext';
@@ -55,7 +56,7 @@ export interface ImportCommit {
   multisampleFiles: MultisampleFile[];
   appliedIds: string[];
   retainedIds: string[];
-  /** Set when a new zone was not added because the instrument is full. */
+  /** Why a new zone was not added to an instrument that is full. */
   noRoom?: string;
   assignedCount: number;
   overflowCount: number;
@@ -397,6 +398,7 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
       if (!Number.isInteger(rootNote) || rootNote < 0 || rootNote > 127)
         throw new Error('Invalid root note. Edit the root to a whole MIDI value from 0 to 127');
       const trial = [...multis];
+      let replaces = Boolean(chosen);
       const chosenIndex = chosen ? chosenZoneIndex(trial, chosen) : -1;
       const occupants = occupiedRootIndices(trial, rootNote);
       const index = occupants[0] ?? -1;
@@ -409,13 +411,14 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
             (destination.expected ? [destination.expected] : undefined),
         );
         for (const occupied of [...occupants].reverse()) trial.splice(occupied, 1);
+        replaces = true;
       } else if (index >= 0) {
         retainedIds.push(asset.id);
         continue;
       }
       const capacity = Math.max(0, Math.max(24, multis.length) - trial.length);
       if (capacity < 1) {
-        noRoom ??= `the instrument already had ${multis.length} zones. Replace a recording, or remove a zone first.`;
+        noRoom ??= fullInstrument(multis.length).refusal;
         retainedIds.push(asset.id);
         continue;
       }
@@ -437,10 +440,8 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
           loopEnd: adjusted.loopEnd ?? added.loopEnd,
         };
       }
-      if (chosen) {
-        trial.splice(chosenIndex, 0, added);
-        replacedOne = true;
-      } else {
+      if (chosen) trial.splice(chosenIndex, 0, added);
+      else {
         trial.push(added);
         trial.sort((a, b) => b.rootNote - a.rootNote);
       }
@@ -450,6 +451,7 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
         multis = trial;
         appliedIds.push(asset.id);
         assignedCount++;
+        replacedOne ||= replaces;
       } catch (reason) {
         // It was meant for one zone and nothing else, so whoever chose that is told why.
         if (chosen) throw reason;
@@ -459,11 +461,12 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
   }
   if (prepared.instrument === 'multisample') {
     const associated = associateImportedCrossfades(multis, state.importedMultisamplePreset).files;
-    // A name can have become unique because a chosen zone gave its place to another sound. That is
-    // no reason to change the zones that nobody chose.
+    // A name can have become unique because a zone gave its place to another sound. That is
+    // no reason to change the zones that nobody chose, now or at a later import.
+    const kept = keepCrossfades(multis, state.importedMultisamplePreset);
     multis = replacedOne
-      ? multis.map((zone, index) =>
-          state.multisampleFiles.includes(zone) ? zone : associated[index],
+      ? multis.map(
+          (zone, index) => (state.multisampleFiles.includes(zone) ? kept : associated)[index],
         )
       : associated;
   }

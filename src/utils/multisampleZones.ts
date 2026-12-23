@@ -161,6 +161,14 @@ export function multisampleAuditionRanges(
 export function zoneConflictLabel(conflict: ZoneConflict): string {
   return conflict.reason === 'invalid-root' ? 'Invalid root note' : 'Root-note conflict';
 }
+/** The one way to say that no zone can be added, before it is tried and when it was refused. */
+export const fullInstrument = (zones: number) => {
+  const wayOut = 'Replace a recording, or remove a zone first.';
+  return {
+    notice: `This instrument has ${zones} zones and can have no more. ${wayOut}`,
+    refusal: `Nothing was added, because the instrument already had ${zones} zones. ${wayOut}`,
+  };
+};
 interface ZoneAudio {
   file: File | null;
   audioBuffer: AudioBuffer | null;
@@ -170,6 +178,30 @@ export const hasSameAudio = (a: ZoneAudio | undefined, b: ZoneAudio | undefined)
   Boolean(a && b && a.file === b.file && a.audioBuffer === b.audioBuffer);
 
 type ChosenZone = MultisampleZone & ZoneAudio;
+/**
+ * The place of the selected zone after zones were replaced, sorted or put back: where it is now, or
+ * else where the sound is that took its place. The number alone would point at a neighbour.
+ */
+export function selectionAfter(
+  before: { selectedMultisample: number | null; multisampleFiles: readonly ChosenZone[] },
+  { multisampleFiles: after }: { multisampleFiles: readonly ChosenZone[] },
+): number | null {
+  const index = before.selectedMultisample,
+    selected = before.multisampleFiles[index ?? -1];
+  if (index === null || !selected) return index;
+  const itself = after.indexOf(selected);
+  if (itself >= 0) return itself;
+  if (hasSameAudio(after[index], selected)) return index;
+  const same = after.findIndex((zone) => hasSameAudio(zone, selected));
+  if (same >= 0) return same;
+  const successor = after.findIndex(
+    (zone) =>
+      zone.rootNote === selected.rootNote &&
+      (zone.included === false) === (selected.included === false) &&
+      !before.multisampleFiles.some((old) => hasSameAudio(old, zone)),
+  );
+  return successor >= 0 ? successor : index;
+}
 /**
  * Where a zone that someone chose earlier is now, or why it cannot be replaced any more. It is
  * known by itself or by its audio, never by its key or place, which other zones can have as well.

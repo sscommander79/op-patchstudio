@@ -3,8 +3,10 @@ import {
   validateMultisampleZones,
   assertMultisampleOccupants,
   chosenZoneIndex,
+  fullInstrument,
   hasSameAudio,
 } from './multisampleZones';
+import { keepCrossfades } from './importedCrossfade';
 import { normalizeSection, type SampleSection } from './sampleSection';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import { SLICE_LIMITS, planProjectAudioCapacity } from './audioSlicing';
@@ -191,10 +193,7 @@ export async function prepareRecordingApplication(options: {
     );
     retainedIds = candidates.slice(places).map((take) => take.id);
     candidates = candidates.slice(0, places);
-    if (!candidates.length)
-      throw new Error(
-        'The multisample has no remaining zone capacity; remove a zone or explicitly replace one',
-      );
+    if (!candidates.length) throw new Error(fullInstrument(existingZones.length).refusal);
   }
   validateDrafts(candidates, options.instrument);
   if (options.target.kind === 'multisample') {
@@ -335,7 +334,7 @@ export function finalizeRecordingApplication(
     };
   }
   const target = prepared.target as Extract<RecordingTarget, { kind: 'multisample' }>;
-  const multis = [...state.multisampleFiles];
+  let multis = [...state.multisampleFiles];
   const zone = target.decision === 'replace' ? target.zone : undefined;
   if (zone) {
     const index = chosenZoneIndex(multis, zone);
@@ -379,6 +378,9 @@ export function finalizeRecordingApplication(
   multis.push(...applying.map((asset) => toMultisample(asset, state.midiNoteMapping)));
   // Nothing moves when a zone was only given a new recording.
   if (applying.length) multis.sort((a, b) => b.rootNote - a.rootNote);
+  // The name of the sound that went can be unique now. The other zones keep their crossfade.
+  if (target.decision === 'replace')
+    multis = keepCrossfades(multis, state.importedMultisamplePreset);
   planProjectAudioCapacity([...state.drumSamples, ...multis], []);
   return {
     drumSamples: state.drumSamples,
