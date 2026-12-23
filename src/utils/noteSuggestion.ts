@@ -8,13 +8,15 @@ export interface NoteEstimate {
   cents: number;
 }
 const FRAME = 2048;
+/** Both note checks look at the sound at about 12 kHz, enough for notes up to C7. */
+const ANALYSIS_RATE = 12000;
 const WINDOWS = 7;
 const MIN_HZ = 32;
 const MAX_HZ = 2100;
-function check(signal?: AbortSignal) {
+export function checkNoteAnalysis(signal?: AbortSignal) {
   if (signal?.aborted) throw new DOMException('Note analysis canceled', 'AbortError');
 }
-function filter(stride: number) {
+function lowPass(stride: number) {
   if (stride === 1) return Float64Array.of(1);
   const radius = 8 * stride,
     cutoff = 0.45 / stride;
@@ -29,21 +31,48 @@ function filter(stride: number) {
   const sum = taps.reduce((a, b) => a + b, 0);
   return taps.map((t) => t / sum);
 }
-function windowNote(samples: Float64Array, rate: number): number | null {
+/** Prepares filtered, slower copies of short stretches of a sound. */
+export function analysisReader(sampleRate: number) {
+  const stride = Math.max(1, Math.ceil(sampleRate / ANALYSIS_RATE)),
+    taps = lowPass(stride),
+    radius = (taps.length - 1) / 2;
+  return {
+    stride,
+    rate: sampleRate / stride,
+    read(data: Float32Array, offset: number, length: number): Float64Array {
+      const samples = new Float64Array(length);
+      for (let i = 0; i < length; i++) {
+        const center = offset + i * stride;
+        let value = 0;
+        for (let t = 0; t < taps.length; t++) value += (data[center + t - radius] ?? 0) * taps[t];
+        samples[i] = value;
+      }
+      return samples;
+    },
+  };
+}
+/**
+ * Length in samples of the shortest stretch after which the sound repeats itself (YIN), or null.
+ * Removes any constant offset from `samples`. A repeat is not yet a note: a chord repeats too, and
+ * a rough repeat can be half or a multiple of the real one. Callers check the harmonics.
+ */
+export function repeatLength(
+  samples: Float64Array,
+  rate: number,
+  tolerance: number,
+  lowestHz: number,
+  highestHz: number,
+): number | null {
   const mean = samples.reduce((a, b) => a + b, 0) / samples.length;
-  let energy = 0;
-  for (let i = 0; i < samples.length; i++) {
-    samples[i] -= mean;
-    energy += samples[i] * samples[i];
-  }
-  if (!Number.isFinite(energy) || energy / samples.length < 1e-6) return null;
-  const maxLag = Math.min(Math.ceil(rate / MIN_HZ), FRAME / 2 - 1),
-    minLag = Math.max(2, Math.floor(rate / MAX_HZ));
+  for (let i = 0; i < samples.length; i++) samples[i] -= mean;
+  const half = Math.floor(samples.length / 2);
+  const maxLag = Math.min(Math.ceil(rate / lowestHz), half - 1),
+    minLag = Math.max(2, Math.floor(rate / highestHz));
   const difference = new Float64Array(maxLag + 1);
   let sum = 0;
   for (let lag = 1; lag <= maxLag; lag++) {
     let d = 0;
-    for (let i = 0; i < FRAME / 2; i++) {
+    for (let i = 0; i < half; i++) {
       const delta = samples[i] - samples[i + lag];
       d += delta * delta;
     }
@@ -51,45 +80,50 @@ function windowNote(samples: Float64Array, rate: number): number | null {
     difference[lag] = sum > 0 ? (d * lag) / sum : 1;
   }
   for (let lag = minLag; lag < maxLag; lag++) {
-    if (difference[lag] > 0.06) continue;
+    if (difference[lag] > tolerance) continue;
     while (lag + 1 < maxLag && difference[lag + 1] < difference[lag]) lag++;
     const left = difference[lag - 1],
       center = difference[lag],
       right = difference[lag + 1];
     const denominator = left - 2 * center + right;
-    const period = lag + (denominator ? (0.5 * (left - right)) / denominator : 0);
-    const hz = rate / period;
-    if (hz < MIN_HZ || hz > MAX_HZ) return null;
-    // A chord can repeat at a common subharmonic. Refuse absent/very weak fundamentals.
-    let re = 0,
-      im = 0;
-    for (let i = 0; i < samples.length; i++) {
-      const angle = (2 * Math.PI * hz * i) / rate;
-      re += samples[i] * Math.cos(angle);
-      im += samples[i] * Math.sin(angle);
-    }
-    if ((2 * (re * re + im * im)) / (samples.length * energy) < 0.08) return null;
-    return 69 + 12 * Math.log2(hz / 440);
+    return lag + (denominator ? (0.5 * (left - right)) / denominator : 0);
   }
   return null;
+}
+function windowNote(samples: Float64Array, rate: number): number | null {
+  const period = repeatLength(samples, rate, 0.06, MIN_HZ, MAX_HZ);
+  let energy = 0;
+  for (const sample of samples) energy += sample * sample;
+  if (period === null || !Number.isFinite(energy) || energy / samples.length < 1e-6) return null;
+  const hz = rate / period;
+  if (hz < MIN_HZ || hz > MAX_HZ) return null;
+  // A chord can repeat at a common subharmonic. Refuse absent/very weak fundamentals.
+  let re = 0,
+    im = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const angle = (2 * Math.PI * hz * i) / rate;
+    re += samples[i] * Math.cos(angle);
+    im += samples[i] * Math.sin(angle);
+  }
+  if ((2 * (re * re + im * im)) / (samples.length * energy) < 0.08) return null;
+  return 69 + 12 * Math.log2(hz / 440);
 }
 export async function suggestOriginalNote(
   buffer: Pick<AudioBuffer, 'length' | 'sampleRate' | 'numberOfChannels' | 'getChannelData'>,
   signal?: AbortSignal,
 ): Promise<NoteEstimate | null> {
-  check(signal);
+  checkNoteAnalysis(signal);
   if (
     !Number.isFinite(buffer.sampleRate) ||
     buffer.sampleRate < 4000 ||
     buffer.length < buffer.sampleRate * 0.18
   )
     return null;
-  const stride = Math.max(1, Math.ceil(buffer.sampleRate / 12000)),
-    rate = buffer.sampleRate / stride,
-    taps = filter(stride);
+  const reader = analysisReader(buffer.sampleRate),
+    { stride, rate } = reader;
   const channelResults: number[] = [];
   for (let channel = 0; channel < Math.min(2, buffer.numberOfChannels); channel++) {
-    check(signal);
+    checkNoteAnalysis(signal);
     const data = buffer.getChannelData(channel);
     const hop = Math.max(16, Math.floor(data.length / 2048));
     let first = -1,
@@ -112,17 +146,9 @@ export async function suggestOriginalNote(
     for (let w = 0; w < WINDOWS; w++) {
       // Yield between bounded windows so import cancel and recording controls stay responsive.
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
-      check(signal);
-      const offset = Math.round(start + ((end - start) * w) / (WINDOWS - 1)),
-        samples = new Float64Array(FRAME),
-        radius = (taps.length - 1) / 2;
-      for (let i = 0; i < FRAME; i++) {
-        const center = offset + i * stride;
-        let value = 0;
-        for (let t = 0; t < taps.length; t++) value += (data[center + t - radius] ?? 0) * taps[t];
-        samples[i] = value;
-      }
-      const note = windowNote(samples, rate);
+      checkNoteAnalysis(signal);
+      const offset = Math.round(start + ((end - start) * w) / (WINDOWS - 1));
+      const note = windowNote(reader.read(data, offset, FRAME), rate);
       if (note !== null) candidates.push(note);
     }
     if (candidates.length < 4) return null;
