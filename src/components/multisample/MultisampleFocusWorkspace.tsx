@@ -21,7 +21,7 @@ interface Props {
   selectedIndex: number;
   onSelect: (index: number) => void;
   onBrowse: () => void;
-  onReplace: (index: number, file: File) => void;
+  onReplace: (index: number, file: File, chosen?: MultisampleFile) => void;
   onClear: (index: number) => void;
   onRecord: (index: number) => void;
   /**
@@ -51,6 +51,7 @@ export function MultisampleFocusWorkspace({
   const conflicting = Boolean(selectedConflict);
   const { playWithADSR, releaseNote } = useAudioPlayer();
   const input = useRef<HTMLInputElement>(null);
+  const replacing = useRef<MultisampleFile | undefined>(undefined);
   const playingNote = useRef<string | null>(null);
   const previewAbort = useRef<AbortController | null>(null);
   const sample = state.multisampleFiles[selectedIndex];
@@ -603,7 +604,8 @@ export function MultisampleFocusWorkspace({
         aria-label="Choose replacement multisample"
         onChange={(event) => {
           const file = event.target.files?.[0];
-          if (file) onReplace(selectedIndex, file);
+          if (file) onReplace(selectedIndex, file, replacing.current);
+          replacing.current = undefined;
           event.target.value = '';
         }}
       />
@@ -627,7 +629,10 @@ export function MultisampleFocusWorkspace({
         <button
           type="button"
           className="studio-button-secondary"
-          onClick={() => input.current?.click()}
+          onClick={() => {
+            replacing.current = sample;
+            input.current?.click();
+          }}
         >
           Replace sample
         </button>

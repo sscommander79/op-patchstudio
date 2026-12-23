@@ -480,6 +480,7 @@ export function MultisampleSampleTable({
                   <div
                     data-audio-import="multisample"
                     data-multisample-root={sample?.rootNote}
+                    data-multisample-zone={index}
                     style={{
                       background: c.bg,
                       border: `1px solid ${c.border}`,
@@ -945,6 +946,7 @@ export function MultisampleSampleTable({
                   draggable={sample?.isLoaded}
                   data-audio-import="multisample"
                   data-multisample-root={sample?.rootNote}
+                  data-multisample-zone={index}
                   onDragStart={(e) => handleDragStart(e, index)}
                   onDragOver={(e) => handleDragOver(e, index)}
                   onDragLeave={handleDragLeave}

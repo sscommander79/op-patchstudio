@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import type { MultisampleFile } from '../../context/AppContext';
 import type { ExpectedAssetIdentity } from '../../utils/recordingApplication';
 
 export interface AudioImportIntent {
@@ -7,6 +8,8 @@ export interface AudioImportIntent {
   drumReplacement?: ExpectedAssetIdentity;
   drumPadReplacement?: { padIndex: number; expected: ExpectedAssetIdentity };
   multisampleRoot?: number;
+  /** An excluded zone that a single file replaces. It holds no key, so its key cannot name it. */
+  multisampleZone?: MultisampleFile;
 }
 
 export interface AudioImportController {
