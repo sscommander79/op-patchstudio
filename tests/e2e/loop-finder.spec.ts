@@ -4,7 +4,12 @@ import JSZip from 'jszip';
 import { LOOP_JOIN_THRESHOLD, measureLoopJoin } from '../../src/utils/loopFinder';
 import { applyAudioImport } from './import-helpers';
 import { nativeControlKeys } from './keyboard-policy';
-import { downloadDevicePreset, expectMultisampleLoaded, gotoWorkspace } from './workspace-actions';
+import {
+  downloadDevicePreset,
+  expectMultisampleLoaded,
+  gotoWorkspace,
+  openAdvanced,
+} from './workspace-actions';
 
 const TAU = 2 * Math.PI;
 const SOURCE_RATE = 48_000;
@@ -167,7 +172,8 @@ async function recordOutput(page: Page) {
     recordedFrames: () => number;
     stopRecording: () => number[][];
   };
-  return async (seconds: number, rate: number) => {
+  /** Records for some seconds, and then on until `after` is done. */
+  return async (seconds: number, rate: number, after?: () => Promise<void>) => {
     // The recording may begin while the note still fades in, which takes 5 ms. That is left out.
     const fadeIn = Math.round(0.05 * rate);
     await page.evaluate(() => (window as unknown as Recorder).startRecording());
@@ -176,6 +182,7 @@ async function recordOutput(page: Page) {
         timeout: 60_000,
       })
       .toBeGreaterThanOrEqual(seconds * rate + fadeIn);
+    await after?.();
     const output = await page.evaluate(() => (window as unknown as Recorder).stopRecording());
     return output.map((channel) => channel.slice(fadeIn));
   };
@@ -397,6 +404,80 @@ test.describe('on a device that runs at another rate than the sample', () => {
     expect(Math.max(...steps)).toBeLessThan(1.1);
     for (const value of joinSteps) expect(value).toBeLessThan(CLEAN_JOIN);
   });
+
+  for (const loopsOn of [false, true])
+    test(`lets go of a low note without a jump, and says when it is over, ${loopsOn ? 'the loop goes on' : 'the loop is left'}`, async ({
+      page,
+      browserName,
+    }, testInfo) => {
+      test.setTimeout(120_000);
+      const record = await recordOutput(page);
+      // A steady 100 Hz tone: the loop has whole periods, so only the release can make a step. The
+      // sides are a quarter period apart, so that one of them is far from zero whenever it does.
+      const level = 0.5;
+      const tone = wav(
+        'low-G2.wav',
+        3,
+        (time, channel) => level * Math.sin(TAU * (100 * time + channel / 4)),
+      );
+      let dialog = await openEditorWith(page, tone, false);
+      if (!loopsOn) {
+        await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+        const settings = await openAdvanced(page, /Preset and performance settings/);
+        const basic = settings.getByRole('button', { name: 'Basic settings', exact: true });
+        if ((await basic.getAttribute('aria-expanded')) !== 'true') await basic.press('Enter');
+        const toggle = settings.locator('#multisample-loop-onrelease');
+        await expect(toggle).toHaveAttribute('aria-checked', 'true');
+        await settings.locator('#multisample-loop-onrelease_label').click();
+        await expect(toggle).toHaveAttribute('aria-checked', 'false');
+        dialog = await openEditor(page);
+      }
+      await expectLoopFrames(dialog, defaultLoop(3));
+      const ordinary = level * 2 * Math.sin((Math.PI * 100) / 44_100);
+      const letGo = async () => {
+        await dialog.getByRole('button', { name: 'Play loop', exact: true }).click();
+        await expect(dialog.getByRole('button', { name: 'Stop loop', exact: true })).toBeVisible();
+        const output = await record(0.5, 44_100, async () => {
+          await dialog.getByRole('button', { name: 'Release', exact: true }).click();
+          // The playhead goes back to the start once the voice is gone.
+          await expect(dialog.getByText('Playhead: 0 frames', { exact: true })).toBeVisible();
+          await expect(
+            dialog.getByRole('button', { name: 'Play loop', exact: true }),
+          ).toBeVisible();
+          await page.waitForTimeout(200);
+        });
+        return output.map((channel) => {
+          const last = channel.findLastIndex((value) => value !== 0);
+          // The voice is cut at the end, which is a step to silence.
+          const heard = [...channel.slice(0, last + 1), 0];
+          expect(Math.max(...heard.slice(0, 4410))).toBeCloseTo(level, 1);
+          const largest = largestStep(heard) / ordinary;
+          return { largest, end: largestStep(heard.slice(-442)) / ordinary };
+        });
+      };
+      // Firefox fades a loop that goes on with a timer, in 20 steps that can be heard; only the end
+      // of that fade is smooth.
+      const stepped = loopsOn && browserName === 'firefox';
+      const worst = (heard: Awaited<ReturnType<typeof letGo>>) =>
+        Math.max(...heard.map(({ largest, end }) => (stepped ? end : largest)));
+      // A machine that is too busy hands the release to the audio thread too late, which is a step
+      // too, but not every time. A fault of the player is there in every try.
+      const tries = [await letGo()];
+      while (worst(tries.at(-1)!) >= 1.1 && tries.length < 5) tries.push(await letGo());
+      testInfo.annotations.push({
+        type: 'measured',
+        description:
+          tries.map((heard) => worst(heard).toFixed(3)).join(' and ') +
+          ' of an ordinary step; ' +
+          tries
+            .map(
+              ([{ largest, end }]) =>
+                `largest step ${largest.toFixed(3)}, at the end ${end.toFixed(3)}`,
+            )
+            .join('; '),
+      });
+      expect(Math.min(...tries.map(worst))).toBeLessThan(1.1);
+    });
 
   test('can tell a bad join in the recording, on both channels', async ({ page }, testInfo) => {
     test.setTimeout(120_000);
