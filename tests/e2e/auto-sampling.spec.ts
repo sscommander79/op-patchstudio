@@ -123,12 +123,13 @@ test('production Chromium captures an exact synthetic MIDI range through only ex
     window.__autoSampleMidi.length = 0;
   });
   await openDetails(dialog, 'Optional timing details');
+  // Long enough for each take to hold one of the input's bursts: noise alone is not a take.
   for (const [label, value] of [
     ['Start note', '60'],
     ['End note', '66'],
     ['Note step', '6'],
     ['Hold duration', '0.1'],
-    ['Release tail', '0.1'],
+    ['Release tail', '1'],
     ['Between-note settling', '0'],
   ] as const)
     await dialog.getByLabel(label).fill(value);
