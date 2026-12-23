@@ -61,7 +61,15 @@ export function LibraryPage() {
   const [waitingDownloads, setWaitingDownloads] = useState<PresetSummary[]>([]);
   const [queueNotice, setQueueNotice] = useState({ text: '', sequence: 0 });
   const queueNotificationCount = useRef(0);
+  // Each export gets its own Cancel control, bound to that export and no other.
+  const [cancelTarget, setCancelTarget] = useState<{
+    key: number;
+    controller: AbortController;
+    label: string;
+  } | null>(null);
+  const exportCount = useRef(0);
   const cancelExportButton = useRef<HTMLButtonElement>(null);
+  const exportControls = useRef<HTMLDivElement>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState<'all' | 'drum' | 'multisample'>('all');
   const [filterFavorites, setFilterFavorites] = useState(false);
@@ -434,6 +442,7 @@ export function LibraryPage() {
     const controller = new AbortController();
     exportController.current = controller;
     runningExport.current = { presetId, label };
+    setCancelTarget({ key: ++exportCount.current, controller, label });
     setExportBusy(true);
     setExportStatus(status);
     return controller;
@@ -450,9 +459,14 @@ export function LibraryPage() {
       announceQueue('');
       return;
     }
-    // Its waiting row is about to disappear; do not strand keyboard focus on it.
-    if (document.activeElement?.getAttribute('data-waiting-download') === next.id)
-      cancelExportButton.current?.focus();
+    // The focused control is about to go. Move to the export group rather than onto the
+    // next Cancel button, so a late or repeating key press cannot cancel the new export.
+    const focused = document.activeElement;
+    if (
+      focused === cancelExportButton.current ||
+      focused?.getAttribute('data-waiting-download') === next.id
+    )
+      exportControls.current?.focus();
     setWaitingDownloads([...downloadQueue.current]);
     announceQueue(
       `${controller.signal.aborted ? 'Export canceled. ' : ''}Starting the waiting download of “${next.name}”.`,
@@ -552,12 +566,19 @@ export function LibraryPage() {
     }
   };
 
+  const cancelRunningExport = (controller: AbortController) => {
+    if (exportController.current !== controller) return;
+    controller.abort();
+    setExportStatus('Canceling after the current preset…');
+  };
+
   const cancelWaitingDownload = (summary: PresetSummary) => {
+    if (!downloadQueue.current.some((preset) => preset.id === summary.id)) return;
     downloadQueue.current = downloadQueue.current.filter((preset) => preset.id !== summary.id);
     setWaitingDownloads([...downloadQueue.current]);
     announceQueue(`Canceled the waiting download of “${summary.name}”.`);
     // The focused button is about to disappear; keep keyboard users among the export controls.
-    cancelExportButton.current?.focus();
+    exportControls.current?.focus();
   };
 
   const handleToggleFavorite = async (preset: PresetSummary) => {
@@ -1098,19 +1119,23 @@ export function LibraryPage() {
               </div>
             )}
             {exportStatus && (
-              <div className="studio-library-export-progress">
+              <div
+                ref={exportControls}
+                className="studio-library-export-progress"
+                role="group"
+                aria-label={`Current export: ${cancelTarget?.label}`}
+                tabIndex={-1}
+              >
                 <p role="status" aria-label="Library export status">
                   {exportStatus}
                 </p>
-                {exportBusy && (
+                {exportBusy && cancelTarget && (
                   <button
+                    key={cancelTarget.key}
                     ref={cancelExportButton}
                     type="button"
                     className="studio-button-secondary"
-                    onClick={() => {
-                      exportController.current?.abort();
-                      setExportStatus('Canceling after the current preset…');
-                    }}
+                    onClick={() => cancelRunningExport(cancelTarget.controller)}
                   >
                     Cancel export
                   </button>

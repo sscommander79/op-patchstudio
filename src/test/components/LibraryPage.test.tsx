@@ -1254,6 +1254,8 @@ describe('LibraryPage', () => {
       waitFor(() => expect(renders).toHaveLength(count));
     const downloaded = () => mockDownloadBlob.mock.calls.map(([, filename]) => filename);
     const waiting = () => screen.queryByRole('list', { name: 'Waiting downloads' });
+    const currentExport = (name: string) =>
+      screen.getByRole('group', { name: `Current export: “${name}”` });
     const announced = (text: RegExp) =>
       expect(screen.getByText(text).closest('[aria-live="polite"]')).not.toBeNull();
     const notified = (title: string, message: RegExp) =>
@@ -1367,7 +1369,7 @@ describe('LibraryPage', () => {
       );
       announced(/Canceled the waiting download of “Drum Kit 2”/);
       expect(waiting()).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Cancel export' })).toHaveFocus();
+      expect(currentExport('Drum Kit 1')).toHaveFocus();
       await renders[0].resolve();
       expect(renders).toHaveLength(1);
       expect(downloaded()).toEqual(['Drum Kit 1.preset.zip']);
@@ -1381,7 +1383,22 @@ describe('LibraryPage', () => {
       await started(renders, 1);
       screen.getByRole('button', { name: 'Cancel waiting download of Drum Kit 2' }).focus();
       await renders[0].resolve();
-      expect(screen.getByRole('button', { name: 'Cancel export' })).toHaveFocus();
+      expect(currentExport('Drum Kit 2')).toHaveFocus();
+    });
+
+    it('gives each export its own Cancel control, so an old one does nothing', async () => {
+      const renders = holdRenders();
+      await open();
+      download('Drum Kit 1');
+      download('Drum Kit 2');
+      await started(renders, 1);
+      const cancelFirst = screen.getByRole('button', { name: 'Cancel export' });
+      await renders[0].resolve();
+      await started(renders, 2);
+      expect(cancelFirst).not.toBeInTheDocument();
+      fireEvent.click(cancelFirst);
+      await renders[1].resolve();
+      expect(downloaded()).toEqual(['Drum Kit 1.preset.zip', 'Drum Kit 2.preset.zip']);
     });
 
     it('runs the waiting download after the running batch is canceled', async () => {

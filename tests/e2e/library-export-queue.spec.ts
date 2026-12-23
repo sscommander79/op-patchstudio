@@ -2,30 +2,37 @@ import { test, expect, type Download, type Page } from './control-audit-test';
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { applyAudioImport } from './import-helpers';
+import { nativeControlKeys } from './keyboard-policy';
 import { openWorkspace, projectAction } from './workspace-actions';
 
 interface Gate {
   holdAudioReads(): void;
   releaseAudioReads(): void;
+  advanceAudioReads(): void;
+  heldAudioReads(): number;
 }
 
 /** Holds decoding of saved audio, so one export stays in progress for as long as needed. */
 async function installGate(page: Page) {
   await page.addInitScript(() => {
     const read = Blob.prototype.arrayBuffer;
-    let gate: Promise<void> | null = null;
-    let open = () => {};
+    let holding = false;
+    const waiting: Array<() => void> = [];
+    const advance = () => waiting.splice(0).forEach((resume) => resume());
     Object.assign(window, {
       holdAudioReads() {
-        gate = new Promise<void>((resolve) => (open = resolve));
+        holding = true;
       },
       releaseAudioReads() {
-        open();
-        gate = null;
+        holding = false;
+        advance();
       },
+      advanceAudioReads: advance,
+      heldAudioReads: () => waiting.length,
     });
     Blob.prototype.arrayBuffer = async function () {
-      if (gate && this.type === 'application/vnd.op-patchstudio.float32') await gate;
+      if (holding && this.type === 'application/vnd.op-patchstudio.float32')
+        await new Promise<void>((resume) => waiting.push(resume));
       return read.call(this);
     };
   });
@@ -33,6 +40,19 @@ async function installGate(page: Page) {
 const hold = (page: Page) => page.evaluate(() => (window as unknown as Gate).holdAudioReads());
 const release = (page: Page) =>
   page.evaluate(() => (window as unknown as Gate).releaseAudioReads());
+const heldReads = (page: Page) => page.evaluate(() => (window as unknown as Gate).heldAudioReads());
+
+/** Lets the running export finish while the next one stays held at its first decode. */
+async function finishRunningExport(page: Page, files: Download[]) {
+  const finished = files.length + 1;
+  // An export decodes once to check the preset and once to build it.
+  for (let decode = 0; decode < 2; decode++) {
+    await expect.poll(() => heldReads(page)).toBe(1);
+    await page.evaluate(() => (window as unknown as Gate).advanceAudioReads());
+  }
+  await expect.poll(() => files.length).toBe(finished);
+  await expect.poll(() => heldReads(page)).toBe(1);
+}
 
 function tone() {
   const rate = 44100,
@@ -165,7 +185,9 @@ async function presetName(file: Download) {
 
 test('a download clicked during an export waits, can be canceled, and runs once', async ({
   page,
+  context,
 }) => {
+  const keys = await nativeControlKeys(context);
   await installGate(page);
   await savePresets(page, ['Queue A', 'Queue B', 'Queue C']);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -200,6 +222,8 @@ test('a download clicked during an export waits, can be canceled, and runs once'
   await cancel.focus();
   await page.keyboard.press('Enter');
   await expect(waiting.getByRole('listitem')).toHaveCount(1);
+  await expect(page.getByRole('group', { name: 'Current export: “Queue A”' })).toBeFocused();
+  await page.keyboard.press(keys.forward);
   await expect(page.getByRole('button', { name: 'Cancel export', exact: true })).toBeFocused();
   expect(files).toHaveLength(0);
 
@@ -208,6 +232,67 @@ test('a download clicked during an export waits, can be canceled, and runs once'
   expect(await Promise.all(files.map(presetName))).toEqual(['Queue A', 'Queue B']);
   await expect(waiting).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Cancel export', exact: true })).toHaveCount(0);
+});
+
+async function startTwoHeld(page: Page) {
+  await installGate(page);
+  await savePresets(page, ['Queue A', 'Queue B']);
+  await reopenLibrary(page);
+  const files: Download[] = [];
+  page.on('download', (file) => files.push(file));
+  await hold(page);
+  await download(page, 'Queue A');
+  await download(page, 'Queue B');
+  return files;
+}
+
+/** The export that took over is still running and delivers its file. */
+async function expectBothDownloaded(page: Page, files: Download[]) {
+  await expect(page.getByRole('status', { name: 'Library export status' })).toContainText(
+    'Preparing saved preset',
+  );
+  await release(page);
+  await expect.poll(() => files.length).toBe(2);
+  expect(await Promise.all(files.map(presetName))).toEqual(['Queue A', 'Queue B']);
+}
+
+test('Space held across the hand-over cannot cancel the next export', async ({ page }) => {
+  const files = await startTwoHeld(page);
+  await page.getByRole('button', { name: 'Cancel export', exact: true }).focus();
+  await page.keyboard.down('Space');
+  await finishRunningExport(page, files);
+  await page.keyboard.up('Space');
+  await expect(page.getByRole('group', { name: 'Current export: “Queue B”' })).toBeFocused();
+  await expectBothDownloaded(page, files);
+});
+
+test('a mouse press held across the hand-over cannot cancel the next export', async ({ page }) => {
+  const files = await startTwoHeld(page);
+  await page.getByRole('button', { name: 'Cancel export', exact: true }).hover();
+  await page.mouse.down();
+  await finishRunningExport(page, files);
+  await page.mouse.up();
+  await expectBothDownloaded(page, files);
+});
+
+test('a repeating Enter cannot cancel a second export, and Cancel stays reachable', async ({
+  page,
+}) => {
+  const files = await startTwoHeld(page);
+  await page.getByRole('button', { name: 'Cancel export', exact: true }).focus();
+  // The first keydown cancels Queue A, which was asked for. Repeats arrive after the hand-over.
+  await page.keyboard.down('Enter');
+  await expect.poll(() => heldReads(page)).toBe(1);
+  // Resume only Queue A, so Queue B is held when it starts.
+  await page.evaluate(() => (window as unknown as Gate).advanceAudioReads());
+  await expect.poll(() => heldReads(page)).toBe(1);
+  await expect(page.getByRole('group', { name: 'Current export: “Queue B”' })).toBeFocused();
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await release(page);
+  await expect.poll(() => files.length).toBe(1);
+  expect(await presetName(files[0])).toBe('Queue B');
 });
 
 test('leaving the library cancels the running and waiting downloads and says so', async ({
