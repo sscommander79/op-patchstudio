@@ -18,13 +18,16 @@ Follow the wave table in `GRAPH.md`. Wave 1 is S1, X2, F1 and P1 in parallel, ea
 
 - Follow-up: X2's builder found `export-workflow.spec.ts` "resample NaN" failing in local Firefox on the base commit too (0.50033 instead of 0.5). Not caused by this run; look at it in Z.
 
+- **Deviation from the stop rule (X2, 2026-12-23).** The plan says to drop a node whose third review still has a blocker. X2 r3 had blockers and gets one extra round instead, under the owner's standing authorization for extra review and fix rounds. Reason: the r3 blockers are local and separate (a failure message without a name, a card that expires early, records that contradict their own file, leaving through the browser's back-forward cache); the r2 fault, messages and queue disagreeing by design, did not come back. This is the last one: a blocker in r4 drops X2.
+- Lead decision (X2): a plain 16-bit header does not lower a deeper saved depth. Such a file cannot be told apart from the 16-bit copies that older versions stored, and this is today's behaviour.
+
 | Node | State | Branch | Integration and repair commits | Preceding green SHA | Reviews | Gates |
 |---|---|---|---|---|---|---|
 | Plan | accepted (v5) | harness/studio-next | | | r5 clean | |
 | G0 | done | harness/next-g0 | 3fcbd4b | 57f0fe8 (landing candidate) | r1 SPEC 0/0/0, STANDARDS 0/0/0 (manifest 3992e9a4) | G-wave green on 52b0cb3: check (1,834), Chromium 433 (6 skipped, all 6 passed in the recording and stem suites), storage 5, dev-origin 1, recording 6, stem 1; G-ci green (run 51389425107) |
 | Q0 | fixing after r1 (last commit first, then S1) | harness/next-q0 | | | r1 SPEC 0/1/0, STANDARDS 0/2/0 (manifest 646730be), all accepted | own gate on 5b56c99: check exit 0 (1,845), recording 5 |
 | S1 | fixing after r1 | harness/next-s1 | | | r1 SPEC 4/4/0, STANDARDS 3/4/0 (manifest 0c6028cc), accepted except one: clipped takes stay selectable by hand, as today | builder: check 1,924; recording 7/7; real Serum, Massive, Pigments |
-| X2 | in its last review (f21cf2b) | harness/next-x2 | | | r1 SPEC 1/2/0, STANDARDS 2/2/0; r2 SPEC 2/2/0, STANDARDS 0/4/0; all accepted; r3 running (manifest 522c74d2) | builder: check 1,981; queue spec 50/50 in five browsers; wider specs 608 passed, 40 failed (39 also on the base, 1 WebKit case intermittent, cause not proven) |
+| X2 | extra fix round (see deviation below) | harness/next-x2 | | | r1 SPEC 1/2/0, STANDARDS 2/2/0; r2 SPEC 2/2/0, STANDARDS 0/4/0; r3 SPEC 4/4/0, STANDARDS 3/5/0 (manifest 522c74d2); all accepted except the 16-bit rule (lead decision) | builder on f21cf2b: check 1,981; queue spec 50/50 in five browsers; wider specs 608 passed, 40 failed (39 also on the base, 1 WebKit case intermittent, cause not proven) |
 | F1 | last allowed fix after the join-metric diagnosis | harness/next-f1 | | | r1 SPEC 2/2/0 (voluntary), STANDARDS 2/4/0, all accepted; quiet-channel floor lowered to 0.05, not removed; r2 SPEC 1/2/0, STANDARDS 1/4/0, all accepted | builder: check 1,919; e2e 45/45 in five browsers |
 | P1 | fixing after r1 | harness/next-p1 | | | r1 SPEC 3/2/0, STANDARDS 3/2/0 (manifest 4e3fd372), same three blockers, all accepted | builder: check 1,882; new e2e 8 (2 WebKit offline cases skipped); ten nearby specs 69; longest cleanup task 1,163-1,316 ms before, under 100 ms after; 125 golden audio digests unchanged |
 | X1 | waiting | | | | | |
