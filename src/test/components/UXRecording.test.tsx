@@ -271,7 +271,7 @@ describe('automatic recording check and plan', () => {
     await user.click(screen.getByRole('button', { name: 'Record missing MIDI note 54' }));
     await waitFor(() => expect(onTake).toHaveBeenCalledTimes(2));
     expect(onTake.mock.calls[1][0].rootNote).toBe(54);
-    expect(onTake.mock.calls[1][1]).toBe(false);
+    expect(onTake.mock.calls[1][1]).toBeUndefined();
     expect(screen.getByRole('button', { name: 'Record missing MIDI note 60' })).toBeEnabled();
     expect(
       screen.queryByRole('button', { name: 'Record missing MIDI note 54' }),

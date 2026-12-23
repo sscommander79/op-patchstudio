@@ -4,14 +4,17 @@ import { WebMidi } from 'webmidi';
 import {
   AUTO_SAMPLE_LIMITS,
   AutoSampler,
+  notePeak,
   noteSequence,
   validateAutoSampleSettings,
   type AutoCapture,
   type AutoCaptureCallbacks,
+  type AutoCaptureRequest,
   type AutoSampleResult,
   type AutoSampleSettings,
 } from '../../audio/recording/autoSampler';
-import { RECORDING_LIMITS } from '../../audio/recording/captureSession';
+import { autoSampleRefusal, type ProjectAudioUse } from '../../audio/recording/autoSampleCapacity';
+import { LISTENING } from '../../audio/recording/listening';
 import { midiRoutes, type RouteLease } from '../../midi/routeLease';
 
 interface AudioDevice {
@@ -19,6 +22,23 @@ interface AudioDevice {
   label: string;
 }
 export type GuidedSamplingStep = 'connect' | 'capture' | 'review' | 'finish';
+/** A take in review, as far as a retry needs to know it. */
+interface ReviewedTake {
+  id: string;
+  rootNote: number;
+  /** Tray space it uses, which a successful retry gives back. */
+  bytes: number;
+  /** Its place as review shows it, such as "2 of 5". Several takes can have the same note. */
+  position?: string;
+}
+interface Retry {
+  /** The take that asked for it. */
+  takeId: string;
+  note: number;
+  /** Tray space of that take while it is in review. Without it, the retry adds a take. */
+  replacedBytes?: number;
+  position?: string;
+}
 interface Props {
   audioDeviceId: string;
   audioDevices?: AudioDevice[];
@@ -29,8 +49,20 @@ interface Props {
   retainedCount: number;
   retainedBytes: number;
   existingRoots: number[];
-  createCapture: (callbacks: AutoCaptureCallbacks) => AutoCapture;
-  onTake: (result: AutoSampleResult, replaceRoot: boolean) => void;
+  /** Audio already in the project, which limits what Apply can add. */
+  projectAudio?: ProjectAudioUse;
+  /** Zones Apply could still fill. Left out where that does not limit anything. */
+  freeZones?: number;
+  /**
+   * The takes now in review, which the user can remove or give another note. Left out where that
+   * is not possible: then a warned take is always still there to be replaced.
+   */
+  reviewTakes?: readonly ReviewedTake[];
+  /** Takes that were added to the project. Nothing is left to retry for them. */
+  appliedTakeIds?: readonly string[];
+  createCapture: (callbacks: AutoCaptureCallbacks, request: AutoCaptureRequest) => AutoCapture;
+  /** `replaces` names the one take in review that this result takes the place of. */
+  onTake: (result: AutoSampleResult, replaces?: string) => void;
   onRunningChange: (running: boolean) => void;
   guidedStep?: GuidedSamplingStep;
   onGuidedStepChange?: (step: GuidedSamplingStep) => void;
@@ -44,6 +76,12 @@ interface Props {
   noteLabel?: (note: number) => string;
   onConnectionReadyChange?: (ready: boolean) => void;
   onUnfinishedCountChange?: (count: number) => void;
+  /** The takes that still ask for a retry, also when they were removed from review. */
+  onOpenRetriesChange?: (takeIds: string[]) => void;
+  /** Something covers this panel, so what it says now is not seen until that is gone. */
+  covered?: boolean;
+  /** A note could not be released, and this panel closed before it could say so itself. */
+  onStuckNote?: (message: string) => void;
 }
 type Profile = 'custom' | 'nina-digitakt' | 'ableton';
 interface RouteConfig {
@@ -60,6 +98,8 @@ interface CheckEvidence {
   audioBuffer: AudioBuffer;
   rootNote: number;
   level: string;
+  /** Things worth knowing that do not fail the check. */
+  notices: string[];
 }
 const defaults: AutoSampleSettings = {
   startNote: 48,
@@ -68,9 +108,10 @@ const defaults: AutoSampleSettings = {
   velocity: 100,
   channel: 1,
   holdSeconds: 1,
-  tailSeconds: 1,
+  tailSeconds: LISTENING.tailSeconds,
   settleSeconds: 0.25,
   readinessTimeoutSeconds: 2,
+  stopWhenFaded: true,
 };
 const blankRoute = (): RouteConfig => ({
   audioDeviceId: '',
@@ -105,7 +146,11 @@ function loadPreferences(): Preferences {
         fallback.routes[profile] = {
           audioDeviceId: typeof route.audioDeviceId === 'string' ? route.audioDeviceId : '',
           outputId: typeof route.outputId === 'string' ? route.outputId : '',
-          settings: { ...defaults, ...route.settings },
+          settings: {
+            ...defaults,
+            ...route.settings,
+            stopWhenFaded: route.settings?.stopWhenFaded !== false,
+          },
         };
     }
     if (typeof value.profile === 'string' && profiles.includes(value.profile as Profile))
@@ -134,16 +179,6 @@ function connectHelp(source?: 'hardware' | 'software') {
   if (source === 'hardware')
     return 'This app sends notes to your synth over MIDI. Connect the synth’s audio output to an audio input on this computer; a USB connection may carry MIDI without carrying audio.';
   return 'This app sends notes to your instrument over MIDI and records the sound that comes back through the audio input.';
-}
-function peakLevel(result: AutoSampleResult) {
-  let peak = 0;
-  const buffer = result.take.audioBuffer;
-  for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
-    const data = buffer.getChannelData(channel);
-    for (let frame = 0; frame < result.take.frames; frame++)
-      peak = Math.max(peak, Math.abs(data[frame]));
-  }
-  return peak;
 }
 function levelLabel(peak: number) {
   return `${(20 * Math.log10(Math.max(peak, 1e-6))).toFixed(1)} dBFS peak`;
@@ -195,8 +230,11 @@ function createCleanupBarrier(): CleanupBarrier {
 function joinAutoCaptureCleanup(capture: AutoCapture, barrier: CleanupBarrier): AutoCapture {
   let stopping: Promise<void> | undefined, disposing: Promise<void> | undefined;
   return {
-    enableInput: (deviceId) => capture.enableInput(deviceId),
+    enableInput: (deviceId, admit) => capture.enableInput(deviceId, admit),
     start: () => capture.start(),
+    awaitQuiet: capture.awaitQuiet && ((request) => capture.awaitQuiet!(request)),
+    finishWhenFaded: capture.finishWhenFaded && ((request) => capture.finishWhenFaded!(request)),
+    markNote: capture.markNote && (() => capture.markNote!()),
     stop: () => (stopping ??= barrier.track(capture.stop())),
     dispose: () => (disposing ??= barrier.track(capture.dispose())),
   };
@@ -213,6 +251,10 @@ export function AutoSamplingPanel(props: Props) {
     retainedCount,
     retainedBytes,
     existingRoots,
+    projectAudio,
+    freeZones,
+    reviewTakes,
+    appliedTakeIds,
     createCapture,
     onTake,
     onRunningChange,
@@ -227,6 +269,9 @@ export function AutoSamplingPanel(props: Props) {
     noteLabel,
     onConnectionReadyChange,
     onUnfinishedCountChange,
+    onOpenRetriesChange,
+    covered = false,
+    onStuckNote,
   } = props;
   const guided = guidedStep !== undefined;
   const parentAccountsForCheck = props.onCheckBytesChange !== undefined;
@@ -240,7 +285,10 @@ export function AutoSamplingPanel(props: Props) {
     [running, setRunning] = useState(false),
     [progress, setProgress] = useState(''),
     [error, setError] = useState(''),
-    [retryNotes, setRetryNotes] = useState<number[]>([]),
+    [warnedTakes, setWarnedTakes] = useState<Array<{ takeId: string; note: number }>>([]),
+    [failedRetry, setFailedRetry] = useState<
+      { takeId: string; note: number; messages: string[] } | undefined
+    >(),
     [unfinishedNotes, setUnfinishedNotes] = useState<number[]>([]),
     [inputResolutionRequired, setInputResolutionRequired] = useState(false),
     [checkEvidence, setCheckEvidence] = useState<CheckEvidence | undefined>(),
@@ -251,7 +299,6 @@ export function AutoSamplingPanel(props: Props) {
     leaseRef = useRef<RouteLease | undefined>(undefined),
     cleanupBarrierRef = useRef<CleanupBarrier | undefined>(undefined),
     stopOperationRef = useRef<Promise<void> | undefined>(undefined),
-    retryRef = useRef<number | undefined>(undefined),
     mountedRef = useRef(true),
     runIdRef = useRef(0),
     evidenceGenerationRef = useRef(0),
@@ -259,7 +306,21 @@ export function AutoSamplingPanel(props: Props) {
     checkBytesRef = useRef(0),
     desiredAudioRef = useRef<string | null>(initial.audioDeviceId || null),
     audioSelectionVersionRef = useRef(audioSelectionVersion),
-    routeKeyRef = useRef('');
+    routeKeyRef = useRef(''),
+    unseenStuckNoteRef = useRef<string | undefined>(undefined),
+    coveredRef = useRef(covered),
+    onStuckNoteRef = useRef(onStuckNote);
+  coveredRef.current = covered;
+  onStuckNoteRef.current = onStuckNote;
+  // Read while a run is going on, when takes have been added since it began.
+  const spaceRef = useRef({ retained: { count: 0, bytes: 0 }, projectAudio });
+  spaceRef.current = {
+    retained: {
+      count: retainedCount,
+      bytes: retainedBytes - (parentAccountsForCheck ? checkBytesRef.current : 0),
+    },
+    projectAudio,
+  };
   const invalidateCheck = useCallback(() => {
     evidenceGenerationRef.current += 1;
     checkBytesRef.current = 0;
@@ -326,6 +387,8 @@ export function AutoSamplingPanel(props: Props) {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (unseenStuckNoteRef.current) onStuckNoteRef.current?.(unseenStuckNoteRef.current);
+      unseenStuckNoteRef.current = undefined;
       runIdRef.current += 1;
       evidenceGenerationRef.current += 1;
       checkBytesRef.current = 0;
@@ -352,7 +415,20 @@ export function AutoSamplingPanel(props: Props) {
       }
     };
   }, [onCheckBytesChange, onStopAudition]);
-  const setNumber = (key: keyof AutoSampleSettings, value: number) =>
+  useEffect(() => {
+    if (!covered) unseenStuckNoteRef.current = undefined;
+  }, [covered]);
+  // A warned take can be given another note, and may be gone the next moment. Keep its last one.
+  useEffect(() => {
+    setWarnedTakes((current) => {
+      const next = current.map((warned) => {
+        const note = reviewTakes?.find(({ id }) => id === warned.takeId)?.rootNote ?? warned.note;
+        return note === warned.note ? warned : { ...warned, note };
+      });
+      return next.some((warned, index) => warned !== current[index]) ? next : current;
+    });
+  }, [reviewTakes]);
+  const setNumber = (key: Exclude<keyof AutoSampleSettings, 'stopWhenFaded'>, value: number) =>
     setSettings((current) => ({ ...current, [key]: value }));
   const enableMidi = async () => {
     setError('');
@@ -387,6 +463,7 @@ export function AutoSamplingPanel(props: Props) {
     settings.tailSeconds,
     settings.settleSeconds,
     settings.readinessTimeoutSeconds,
+    settings.stopWhenFaded,
   ].join('|');
   routeKeyRef.current = routeKey;
   useEffect(() => {
@@ -406,7 +483,31 @@ export function AutoSamplingPanel(props: Props) {
     const name = noteLabel?.(note);
     return name ? `${name} (MIDI ${note})` : `MIDI note ${note}`;
   };
-  const begin = async (onlyNote?: number, replace = false, checkSound = false) => {
+  // A retry belongs to one take and follows it. While that take is in review, its present note is
+  // recorded again and only that take is replaced. Once it was removed, its last note is recorded
+  // as a new take, unless something else has the note by now. Applying it settles the matter.
+  const retries = warnedTakes.reduce<Retry[]>((all, { takeId, note }) => {
+    const take = reviewTakes?.find(({ id }) => id === takeId);
+    if (appliedTakeIds?.includes(takeId)) return all;
+    if (take)
+      all.push({
+        takeId,
+        note: take.rootNote,
+        replacedBytes: take.bytes,
+        position: take.position,
+      });
+    else if (!reviewTakes) all.push({ takeId, note, replacedBytes: 0 });
+    else if (![...existingRoots, ...all.map((retry) => retry.note)].includes(note))
+      all.push({ takeId, note });
+    return all;
+  }, []);
+  const describeRetry = ({ note, position }: Retry) =>
+    `${describeNote(note)}${position ? ` (take ${position} in review)` : ''}`;
+  const openRetries = retries.map(({ takeId }) => takeId).join('|');
+  useEffect(() => {
+    onOpenRetriesChange?.(openRetries ? openRetries.split('|') : []);
+  }, [onOpenRetriesChange, openRetries]);
+  const begin = async (onlyNote?: number, retry?: Retry, checkSound = false) => {
     if (samplerRef.current || stopOperationRef.current) return;
     setError('');
     if (checkSound) {
@@ -418,37 +519,51 @@ export function AutoSamplingPanel(props: Props) {
       pendingCheck: CheckEvidence | undefined,
       lease: RouteLease | undefined,
       barrier: CleanupBarrier | undefined;
-    const runId = ++runIdRef.current,
+    const replacing = retry?.replacedBytes !== undefined,
+      runId = ++runIdRef.current,
       evidenceGeneration = evidenceGenerationRef.current,
       runRouteKey = routeKey;
     runTakeCountRef.current = 0;
+    let refusedAtStart = false,
+      passing = '';
+    /** Says what is going on right now. It goes when the run ends, unless a result took its place. */
+    const setPassing = (message: string) => {
+      passing = message;
+      setProgress(message);
+    };
+    const refusal = (sampleRate: number | undefined, noteCount: number) =>
+      autoSampleRefusal({
+        purpose: checkSound ? 'check' : 'range',
+        notes: noteCount,
+        // What is left of a range that has begun is recorded note by note.
+        range: onlyNote === undefined && noteCount === notes.length ? settings : undefined,
+        sampleRate,
+        holdSeconds: settings.holdSeconds,
+        tailSeconds: settings.tailSeconds,
+        retained: spaceRef.current.retained,
+        replacedBytes: retry?.replacedBytes,
+        checkBytes: checkBytesRef.current,
+        project: spaceRef.current.projectAudio,
+        freeZones,
+      });
     try {
       notes = onlyNote === undefined ? validateAutoSampleSettings(settings) : [onlyNote];
-      if (checkSound) {
-        const estimatedCheck =
-          Math.ceil((settings.holdSeconds + settings.tailSeconds) * 48_000) * 2 * 4;
-        if (retainedBytes + estimatedCheck > RECORDING_LIMITS.ownedBytes)
-          throw new Error('The 256 MiB recording budget does not have room for a sound check.');
-      } else {
+      // The real rate is only known once the input is open; `admit` below decides then.
+      const refused = refusal(undefined, notes.length);
+      if (refused && checkSound) throw new Error(refused);
+      if (!checkSound) {
         const conflict = notes.find(
-          (note) => existingRoots.includes(note) && !(replace && note === onlyNote),
+          (note) => existingRoots.includes(note) && !(replacing && note === onlyNote),
         );
         if (conflict !== undefined)
           throw new Error(
             `MIDI root ${conflict} is already occupied. Resolve the destination before capture.`,
           );
-        if (retainedCount + notes.length > RECORDING_LIMITS.takes)
-          throw new Error('The review tray does not have room for this range.');
-        const estimated =
-            notes.length *
-            Math.ceil((settings.holdSeconds + settings.tailSeconds) * 48_000) *
-            2 *
-            8,
-          checkBytes = parentAccountsForCheck ? 0 : checkBytesRef.current;
-        if (retainedBytes + checkBytes + estimated > RECORDING_LIMITS.ownedBytes)
+        if (!replacing && freeZones !== undefined && freeZones <= 0)
           throw new Error(
-            'The 256 MiB recording budget does not have room for this range and its retained sound check.',
+            'This instrument has no free zone, so new takes could not be added. Remove a zone first.',
           );
+        if (refused) throw new Error(refused);
         if ((guided || (onlyNote === undefined && profile !== 'custom')) && !checkReady)
           throw new Error(
             'Check sound first: play a test note, listen to the test recording, and confirm the intended instrument before recording with the current settings.',
@@ -463,17 +578,38 @@ export function AutoSamplingPanel(props: Props) {
         throw new Error('Choose a connected MIDI output before starting.');
       lease = midiRoutes.acquire(outputId, 'autosampling');
       if (!lease) throw new Error('This MIDI output is busy with track capture.');
-      pendingNotesRef.current = checkSound || replace ? [] : [...notes];
+      pendingNotesRef.current = checkSound || retry ? [] : [...notes];
+      const earlierUnfinished = unfinishedNotes;
       if (onlyNote === undefined) setUnfinishedNotes([]);
+      if (!checkSound) setFailedRetry(undefined);
       barrier = createCleanupBarrier();
       leaseRef.current = lease;
       cleanupBarrierRef.current = barrier;
       setRunning(true);
       onRunningChange(true);
-      setProgress(`Preparing ${describeNote(notes[0])}...`);
-      retryRef.current = replace ? onlyNote : undefined;
+      setPassing(`Preparing ${describeNote(notes[0])}...`);
       sampler = new AutoSampler({
-        createCapture: (callbacks) => joinAutoCaptureCleanup(createCapture(callbacks), barrier!),
+        createCapture: (callbacks, request) =>
+          joinAutoCaptureCleanup(
+            createCapture(callbacks, {
+              ...request,
+              ...(checkSound || replacing ? { addsTake: false } : {}),
+            }),
+            barrier!,
+          ),
+        admit: ({ sampleRate, notes: remaining }) => {
+          const reason = refusal(sampleRate, remaining);
+          refusedAtStart = reason !== undefined && remaining === notes.length;
+          return reason;
+        },
+        onWaiting: (note, waiting) => {
+          if (runId === runIdRef.current)
+            setPassing(
+              waiting
+                ? `Waiting for the input to become quiet before ${describeNote(note)}...`
+                : `Recording ${describeNote(note)}...`,
+            );
+        },
         midi: {
           isConnected: () => WebMidi.getOutputById(outputId)?.state === 'connected',
           noteOn: (note, velocity, channel) => output.send([0x90 | (channel - 1), note, velocity]),
@@ -482,7 +618,7 @@ export function AutoSamplingPanel(props: Props) {
         onTake: (result) => {
           if (runId !== runIdRef.current) return;
           if (checkSound) {
-            const peak = peakLevel(result),
+            const peak = notePeak(result.take),
               level = levelLabel(peak);
             if (
               result.selected &&
@@ -497,15 +633,17 @@ export function AutoSamplingPanel(props: Props) {
                 audioBuffer: result.take.audioBuffer,
                 rootNote: result.rootNote,
                 level,
+                notices: result.warnings,
               };
             else if (evidenceGenerationRef.current === evidenceGeneration) {
               invalidateCheck();
-              const concern = result.warnings.length
+              const concern = !result.selected
                 ? result.warnings.join(' ')
                 : peak < 0.02
                   ? 'The sound coming back is too quiet. Turn the instrument up or check the audio input, then play the test note again.'
                   : 'The sound coming back is too loud. Turn the instrument down, then play the test note again.';
-              setError(`Sound check needs attention: ${level}. ${concern}`);
+              const advice = result.selected ? result.warnings : [];
+              setError(`Sound check needs attention: ${level}. ${[concern, ...advice].join(' ')}`);
             }
             return;
           }
@@ -514,27 +652,42 @@ export function AutoSamplingPanel(props: Props) {
           );
           setUnfinishedNotes((current) => current.filter((note) => note !== result.rootNote));
           runTakeCountRef.current += 1;
-          const replacing = retryRef.current === result.rootNote;
-          if (!replacing || result.selected) onTake(result, replacing);
-          setRetryNotes((current) =>
-            result.warnings.length
-              ? [...new Set([...current, result.rootNote])]
-              : current.filter((note) => note !== result.rootNote),
-          );
+          if (replacing && !result.selected) {
+            setFailedRetry({
+              takeId: retry.takeId,
+              note: result.rootNote,
+              messages: result.warnings,
+            });
+            return;
+          }
+          onTake(result, replacing ? retry.takeId : undefined);
+          setWarnedTakes((current) => [
+            ...current.filter(({ takeId }) => takeId !== retry?.takeId),
+            ...(result.selected ? [] : [{ takeId: result.take.id, note: result.rootNote }]),
+          ]);
         },
         onProgress: (completed, total, note) => {
           if (runId === runIdRef.current && !checkSound)
             setProgress(`Recorded ${completed} of ${total}: ${describeNote(note)}.`);
         },
         onError: (message) => {
+          if (coveredRef.current && mountedRef.current && sampler?.noteMaySound)
+            unseenStuckNoteRef.current = message;
           if (runId === runIdRef.current) {
             if (checkSound) invalidateCheck();
-            else
+            else if (refusedAtStart) {
+              // Nothing was played, so there is nothing new to finish.
+              pendingNotesRef.current = [];
+              setUnfinishedNotes(earlierUnfinished);
+            } else
               setUnfinishedNotes((current) => [
                 ...new Set([...current, ...pendingNotesRef.current]),
               ]);
             setError(message);
-          }
+          } else if (!mountedRef.current) onStuckNote?.(message);
+          else if (samplerRef.current === sampler)
+            // Already stopping. All that is still reported is a note that may be left sounding.
+            setError((current) => [current, message].filter(Boolean).join(' '));
         },
       });
       samplerRef.current = sampler;
@@ -553,7 +706,7 @@ export function AutoSamplingPanel(props: Props) {
         setCheckEvidence(pendingCheck);
         setHeardConfirmed(false);
         setProgress(
-          `Sound check passed on ${describeNote(pendingCheck.rootNote)}: ${pendingCheck.level}. Listen to the test recording and confirm what you heard.`,
+          `Sound check passed on ${describeNote(pendingCheck.rootNote)}: ${pendingCheck.level}. ${pendingCheck.notices.map((notice) => `${notice} `).join('')}Listen to the test recording and confirm what you heard.`,
         );
       } else if (checkSound && evidenceGenerationRef.current === evidenceGeneration)
         invalidateCheck();
@@ -569,10 +722,16 @@ export function AutoSamplingPanel(props: Props) {
       if (cleanupBarrierRef.current === barrier) cleanupBarrierRef.current = undefined;
       if (mountedRef.current && runId === runIdRef.current && samplerRef.current === sampler) {
         samplerRef.current = undefined;
+        setProgress((current) => (current === passing ? '' : current));
         setRunning(false);
         onRunningChange(false);
-        retryRef.current = undefined;
-        if (sampler && guided && !checkSound && (runTakeCountRef.current > 0 || retainedCount > 0))
+        if (
+          sampler &&
+          guided &&
+          !checkSound &&
+          !refusedAtStart &&
+          (runTakeCountRef.current > 0 || retainedCount > 0)
+        )
           onCaptureReview?.();
       }
     }
@@ -621,6 +780,7 @@ export function AutoSamplingPanel(props: Props) {
       setProgress('');
       refreshOutputs();
       if (outputId && WebMidi.getOutputById(outputId)?.state !== 'connected') {
+        // The output is gone, so its note-off is refused as well. This message covers both.
         void stop();
         setError(
           'The selected MIDI output disconnected. Reconnect it, then retry. If the instrument is still sounding, stop the note on the instrument.',
@@ -635,10 +795,10 @@ export function AutoSamplingPanel(props: Props) {
   useEffect(() => {
     const visibility = () => {
       if (document.hidden && samplerRef.current) {
-        void stop();
         setError(
           'Automatic recording stopped because the page was hidden. Finished takes remain in review.',
         );
+        void stop();
       }
     };
     document.addEventListener('visibilitychange', visibility);
@@ -682,6 +842,62 @@ export function AutoSamplingPanel(props: Props) {
     showReview = guided && guidedStep === 'review';
   const hasEvidence = checkEvidence?.routeKey === routeKey,
     lastNote = notes[notes.length - 1];
+  /** Going back to review only shows what is there, so it needs no valid sound check. */
+  const returnToReview = () => {
+    onStopAudition();
+    onGuidedStepChange?.('review');
+  };
+  const continueWithRetries = retries.length > 0 || missingNotes.length > 0;
+  const holdField = (
+    <NumberField
+      label="Hold duration"
+      hint="seconds each note is held"
+      value={settings.holdSeconds}
+      min={0}
+      max={17.9}
+      step={0.05}
+      disabled={running}
+      set={(value) => setNumber('holdSeconds', value)}
+    />
+  );
+  const timingFields = (
+    <>
+      <NumberField
+        label="Release tail"
+        hint={
+          settings.stopWhenFaded
+            ? 'longest time to record after release, in seconds'
+            : 'seconds recorded after release'
+        }
+        value={settings.tailSeconds}
+        min={0}
+        max={17.9}
+        step={0.05}
+        disabled={running}
+        set={(value) => setNumber('tailSeconds', value)}
+      />
+      <NumberField
+        label="Between-note settling"
+        hint="seconds between notes"
+        value={settings.settleSeconds}
+        min={0}
+        max={5}
+        step={0.05}
+        disabled={running}
+        set={(value) => setNumber('settleSeconds', value)}
+      />
+      <NumberField
+        label="Audio readiness timeout"
+        hint="seconds to wait for the input"
+        value={settings.readinessTimeoutSeconds}
+        min={0.1}
+        max={10}
+        step={0.1}
+        disabled={running}
+        set={(value) => setNumber('readinessTimeoutSeconds', value)}
+      />
+    </>
+  );
   const emphasis = (primary: boolean) =>
     primary ? { className: 'studio-button-primary' } : { style: button };
   return (
@@ -804,6 +1020,17 @@ export function AutoSamplingPanel(props: Props) {
               settings. Changing these details means the sound check must be repeated.
             </p>
           </details>
+          {guided && (
+            // A check can be refused because of these, and the Record step is only open after it.
+            <details>
+              <summary style={summary}>Hold and release times</summary>
+              <div className="studio-guided-fields">
+                {holdField}
+                {timingFields}
+              </div>
+              <p>The test note uses the same times as the recording.</p>
+            </details>
+          )}
           <details>
             <summary style={summary}>Connection checklist</summary>
             <ol>
@@ -842,7 +1069,7 @@ export function AutoSamplingPanel(props: Props) {
           <div className="studio-action-row">
             <button
               type="button"
-              onClick={() => void begin(settings.startNote, false, true)}
+              onClick={() => void begin(settings.startNote, undefined, true)}
               disabled={running || disabled || previewActive}
               {...emphasis(guided && midiEnabled && !hasEvidence)}
             >
@@ -896,20 +1123,37 @@ export function AutoSamplingPanel(props: Props) {
           )}
           {guided && (
             <div className="studio-guided-actions">
-              <button
-                type="button"
-                onClick={() =>
-                  onGuidedStepChange?.(
-                    retryNotes.length || missingNotes.length ? 'review' : 'capture',
-                  )
-                }
-                disabled={!checkReady || running || previewActive}
-                {...emphasis(checkReady)}
-              >
-                {retryNotes.length || missingNotes.length
-                  ? 'Return to review retries'
-                  : 'Continue to record'}
-              </button>
+              {continueWithRetries ? (
+                <button
+                  type="button"
+                  onClick={returnToReview}
+                  disabled={running || (!checkReady && !retainedCount)}
+                  {...emphasis(checkReady)}
+                >
+                  Return to review retries
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onGuidedStepChange?.('capture')}
+                    disabled={!checkReady || running || previewActive}
+                    {...emphasis(checkReady)}
+                  >
+                    Continue to record
+                  </button>
+                  {retainedCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={returnToReview}
+                      disabled={running}
+                      style={button}
+                    >
+                      Return to review
+                    </button>
+                  )}
+                </>
+              )}
             </div>
           )}
         </section>
@@ -952,16 +1196,7 @@ export function AutoSamplingPanel(props: Props) {
               disabled={running}
               set={(value) => setNumber('step', value)}
             />
-            <NumberField
-              label="Hold duration"
-              hint="seconds each note is held"
-              value={settings.holdSeconds}
-              min={0}
-              max={17.9}
-              step={0.05}
-              disabled={running}
-              set={(value) => setNumber('holdSeconds', value)}
-            />
+            {holdField}
           </div>
           <p data-studio-range-summary>
             {lastNote === undefined ? (
@@ -970,8 +1205,10 @@ export function AutoSamplingPanel(props: Props) {
               <>
                 Records {notes.length} note{notes.length === 1 ? '' : 's'} from{' '}
                 {describeNote(notes[0])} to {describeNote(lastNote)}, every {settings.step} semitone
-                {settings.step === 1 ? '' : 's'}. About {captureSeconds.toFixed(1)} seconds, plus a
-                short wait for the audio input before each note.
+                {settings.step === 1 ? '' : 's'}.{' '}
+                {settings.stopWhenFaded
+                  ? `Each take ends when the sound has faded, or after ${settings.tailSeconds} seconds of release tail. At most about ${captureSeconds.toFixed(0)} seconds, plus the wait for quiet before each note.`
+                  : `About ${captureSeconds.toFixed(1)} seconds, plus a short wait for the audio input before each note.`}
               </>
             )}
             {notes.length > AUTO_SAMPLE_LIMITS.notes &&
@@ -979,43 +1216,29 @@ export function AutoSamplingPanel(props: Props) {
           </p>
           <details>
             <summary style={summary}>Optional timing details</summary>
-            <div className="studio-guided-fields">
-              <NumberField
-                label="Release tail"
-                hint="seconds recorded after release"
-                value={settings.tailSeconds}
-                min={0}
-                max={17.9}
-                step={0.05}
+            <label className="studio-guided-confirm" style={{ minHeight: 44 }}>
+              <input
+                type="checkbox"
+                checked={settings.stopWhenFaded === true}
                 disabled={running}
-                set={(value) => setNumber('tailSeconds', value)}
+                onChange={(event) => {
+                  const stopWhenFaded = event.target.checked;
+                  setSettings((current) => ({ ...current, stopWhenFaded }));
+                }}
               />
-              <NumberField
-                label="Between-note settling"
-                hint="seconds between notes"
-                value={settings.settleSeconds}
-                min={0}
-                max={5}
-                step={0.05}
-                disabled={running}
-                set={(value) => setNumber('settleSeconds', value)}
-              />
-              <NumberField
-                label="Audio readiness timeout"
-                hint="seconds to wait for the input"
-                value={settings.readinessTimeoutSeconds}
-                min={0.1}
-                max={10}
-                step={0.1}
-                disabled={running}
-                set={(value) => setNumber('readinessTimeoutSeconds', value)}
-              />
-            </div>
+              Stop when the sound fades
+            </label>
+            <p>
+              {settings.stopWhenFaded
+                ? 'Each note waits until the input is quiet, and its take ends once the sound has faded. Release tail is the longest it waits for that.'
+                : 'Every take lasts exactly the hold duration and the release tail, whether or not the sound has ended.'}
+            </p>
+            <div className="studio-guided-fields">{timingFields}</div>
             <p>
               Each note starts only after audio is actually arriving from the input. Timing follows
-              the browser and audio interface; it is not sample-accurate. Changing hold or these
-              timing values means the sound check must be repeated; changing the end note or note
-              step does not.
+              the browser and audio interface; it is not sample-accurate. Changing hold or anything
+              here means the sound check must be repeated; changing the end note or note step does
+              not.
             </p>
           </details>
           {guided && !checkReady && (
@@ -1032,6 +1255,11 @@ export function AutoSamplingPanel(props: Props) {
                 disabled={running}
               >
                 Back to Connect and check
+              </button>
+            )}
+            {guided && retainedCount > 0 && (
+              <button type="button" onClick={returnToReview} disabled={running} style={button}>
+                Return to review
               </button>
             )}
             <button
@@ -1059,15 +1287,15 @@ export function AutoSamplingPanel(props: Props) {
               Record first note only
             </button>
             {!guided &&
-              retryNotes.map((note) => (
+              retries.map((retry) => (
                 <button
-                  key={note}
+                  key={retry.takeId}
                   type="button"
-                  onClick={() => void begin(note, true)}
+                  onClick={() => void begin(retry.note, retry)}
                   disabled={running || disabled || previewActive}
                   style={button}
                 >
-                  Retry {describeNote(note)}
+                  Retry {describeRetry(retry)}
                 </button>
               ))}
           </div>
@@ -1075,7 +1303,7 @@ export function AutoSamplingPanel(props: Props) {
             Stop ends the note being played and keeps the takes that already finished. The note in
             progress is not kept.
           </p>
-          {!guided && retryNotes.length > 0 && (
+          {!guided && retries.length > 0 && (
             <p>
               A take that came back silent or clipped can be retried on its own. The first take
               stays in review until a retry comes back clean.
@@ -1086,22 +1314,22 @@ export function AutoSamplingPanel(props: Props) {
       {showReview && (
         <section aria-labelledby="guided-retry-heading">
           <h3 id="guided-retry-heading">Review and retry</h3>
-          {retryNotes.length ? (
+          {retries.length ? (
             <>
               <p>
                 Takes that came back silent or clipped stay in review until a retry comes back
                 clean. Retries use the current settings and need a current confirmed sound check.
               </p>
               <div className="studio-action-row">
-                {retryNotes.map((note) => (
+                {retries.map((retry) => (
                   <button
-                    key={note}
+                    key={retry.takeId}
                     type="button"
-                    onClick={() => void begin(note, true)}
+                    onClick={() => void begin(retry.note, retry)}
                     disabled={running || disabled || previewActive || !checkReady}
                     style={button}
                   >
-                    Retry {describeNote(note)} with current settings
+                    Retry {describeRetry(retry)} with current settings
                   </button>
                 ))}
               </div>
@@ -1165,6 +1393,12 @@ export function AutoSamplingPanel(props: Props) {
         </section>
       )}
       {progress && <p role="status">{progress}</p>}
+      {failedRetry && (!reviewTakes || reviewTakes.some(({ id }) => id === failedRetry.takeId)) && (
+        <p role="alert">
+          The new attempt for {describeNote(failedRetry.note)} was not used, and the first take
+          stays in review. {failedRetry.messages.join(' ')}
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
     </fieldset>
   );

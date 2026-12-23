@@ -1,4 +1,14 @@
+import { autoSampleTakeSeconds } from './autoSampleCapacity';
 import type { CaptureStatus, SessionSilence, SessionTake } from './captureSession';
+import {
+  LISTENING,
+  fadeThreshold,
+  heardThreshold,
+  quietThreshold,
+  type FadeRequest,
+  type QuietRequest,
+  type QuietResult,
+} from './listening';
 
 export const AUTO_SAMPLE_LIMITS = { notes: 24, captureSeconds: 20 } as const;
 
@@ -12,6 +22,11 @@ export interface AutoSampleSettings {
   tailSeconds: number;
   settleSeconds: number;
   readinessTimeoutSeconds: number;
+  /**
+   * Wait for quiet before each note and end each take when its sound fades, with the release
+   * tail as the maximum. Off or missing: fixed timing.
+   */
+  stopWhenFaded?: boolean;
 }
 export interface AutoCaptureCallbacks {
   onStatus: (status: CaptureStatus) => void;
@@ -20,9 +35,27 @@ export interface AutoCaptureCallbacks {
   onSilence?: (silence: SessionSilence) => void;
   onError: (message: string) => void;
 }
+export interface AutoCaptureRequest {
+  /** Longest take the recorder may make. Space was planned for exactly this. */
+  maxSeconds: number;
+  /** False when the take will not make the review tray fuller. */
+  addsTake?: boolean;
+}
 export interface AutoCapture {
-  enableInput: (deviceId: string) => Promise<boolean>;
+  /** `admit` is asked once the real input rate is known; false closes the input again. */
+  enableInput: (deviceId: string, admit?: (sampleRate: number) => boolean) => Promise<boolean>;
   start: () => void;
+  /**
+   * A capture that cannot listen leaves both of these out. It is given fixed timing, and its takes
+   * cannot be compared with what was sounding before the note.
+   */
+  awaitQuiet?: (request: QuietRequest) => Promise<QuietResult>;
+  finishWhenFaded?: (request: FadeRequest) => void;
+  /**
+   * Resolves once the recorder has marked where the note begins. A capture without it has its
+   * whole take judged as the note.
+   */
+  markNote?: () => Promise<void>;
   stop: () => Promise<void>;
   dispose: () => Promise<void>;
 }
@@ -31,18 +64,40 @@ export interface AutoSampleMidiOutput {
   noteOn: (note: number, velocity: number, channel: number) => void;
   noteOff: (note: number, channel: number) => void;
 }
+export type TakeDiagnosticKind =
+  | 'silent'
+  | 'clipped'
+  | 'previous-sound'
+  | 'input-paused'
+  | 'tail-cut';
+export interface TakeDiagnostic {
+  kind: TakeDiagnosticKind;
+  /** 'retry': not usable as it is. 'advisory': usable, but worth knowing before keeping it. */
+  severity: 'retry' | 'advisory';
+  message: string;
+}
 export interface AutoSampleResult {
   take: SessionTake;
   rootNote: number;
+  /** False when any diagnostic asks for a retry. */
   selected: boolean;
+  diagnostics: TakeDiagnostic[];
+  /** The diagnostics' messages, in the same order. */
   warnings: string[];
 }
 /** What became of one requested note. Holds no audio, so a long run can be summarised cheaply. */
 export type AutoSampleNoteOutcome =
-  | { kind: 'take'; note: number; takeId: string; selected: boolean }
+  | {
+      kind: 'take';
+      note: number;
+      takeId: string;
+      selected: boolean;
+      diagnostics: TakeDiagnosticKind[];
+    }
   | { kind: 'silent'; note: number; frames: number; sampleRate: number };
 export type AutoSampleFailureCode =
   | 'busy'
+  | 'capacity'
   | 'input'
   | 'readiness'
   | 'midi-output'
@@ -60,7 +115,14 @@ export type AutoSampleRunOutcome =
   | { status: 'failed'; notes: AutoSampleNoteOutcome[]; failure: AutoSampleFailure };
 
 interface Dependencies {
-  createCapture: (callbacks: AutoCaptureCallbacks) => AutoCapture;
+  createCapture: (callbacks: AutoCaptureCallbacks, request: AutoCaptureRequest) => AutoCapture;
+  /**
+   * Decides, at the real input rate and before each note is played, whether the notes still to
+   * come fit. Returns the reason when they do not.
+   */
+  admit?: (request: { sampleRate: number; notes: number }) => string | undefined;
+  /** True once a wait for the previous sound becomes noticeable, false when it is over. */
+  onWaiting?: (note: number, waiting: boolean) => void;
   midi: AutoSampleMidiOutput;
   sleep?: (ms: number) => Promise<void>;
   onTake?: (result: AutoSampleResult) => void;
@@ -116,24 +178,101 @@ export function validateAutoSampleSettings(settings: AutoSampleSettings) {
   return notes;
 }
 
-function inspectTake(take: SessionTake) {
-  let peak = 0,
-    clipped = 0,
+const DIAGNOSTICS: Record<TakeDiagnosticKind, Omit<TakeDiagnostic, 'kind'>> = {
+  silent: { severity: 'retry', message: 'Capture appears silent.' },
+  clipped: { severity: 'retry', message: 'Capture appears clipped.' },
+  'previous-sound': {
+    severity: 'advisory',
+    message:
+      'The input was not quiet when this note started. The previous sound may still have been ringing.',
+  },
+  'input-paused': {
+    severity: 'advisory',
+    message:
+      'The audio input paused for a moment during this note and then caught up. Listen for a gap in the sound before you keep it.',
+  },
+  'tail-cut': {
+    severity: 'advisory',
+    message:
+      'The sound was still ringing when recording stopped, so its end may be cut off. Raise Release tail to record more of it.',
+  },
+};
+
+const NOT_ABOVE_PREVIOUS =
+  'The note was not clearly louder than what was already sounding before it. Stop that sound first.';
+
+/** The loudest sample from one frame of a take up to another. */
+function peakBetween(take: SessionTake, from: number, to: number) {
+  let peak = 0;
+  for (let channel = 0; channel < take.audioBuffer.numberOfChannels; channel += 1) {
+    const data = take.audioBuffer.getChannelData(channel);
+    for (let frame = from; frame < to; frame += 1)
+      peak = Math.max(peak, Math.abs(data[frame] || 0));
+  }
+  return peak;
+}
+/** The first frame that can hold the note. What was recorded before it says nothing about it. */
+const noteStart = (take: SessionTake) => Math.min(take.framesBeforeNote ?? 0, take.frames);
+/** The loudest sample of the note itself. */
+export const notePeak = (take: SessionTake) => peakBetween(take, noteStart(take), take.frames);
+
+/**
+ * The loudest sample at the end of a take. Undefined when the take is too short to tell. It covers
+ * at most the later half of the tail, so a short tail is not judged by the held note.
+ */
+function endLevel(take: SessionTake, tailSeconds: number) {
+  const { shortestEndCheckSeconds, endCheckSeconds } = LISTENING,
+    last = Math.round(
+      Math.max(shortestEndCheckSeconds, Math.min(endCheckSeconds, tailSeconds / 2)) *
+        take.sampleRate,
+    );
+  return take.frames - noteStart(take) < 2 * last
+    ? undefined
+    : peakBetween(take, take.frames - last, take.frames);
+}
+
+/** `before` is what listening found before the note was recorded, if the capture could listen. */
+function inspectTake(
+  take: SessionTake,
+  tailSeconds: number,
+  noise: number | undefined,
+  before: QuietResult | undefined,
+) {
+  const from = noteStart(take),
+    peak = notePeak(take),
+    /** The note is played a moment after recording starts, or up to a second when that is slow. */
+    lead = peakBetween(take, 0, from);
+  let clipped = 0,
     total = 0;
   for (let channel = 0; channel < take.audioBuffer.numberOfChannels; channel += 1) {
     const data = take.audioBuffer.getChannelData(channel);
-    for (let frame = 0; frame < take.frames; frame += 1) {
-      const value = Math.abs(data[frame] || 0);
-      peak = Math.max(peak, value);
-      if (value >= 0.999) clipped += 1;
+    for (let frame = from; frame < take.frames; frame += 1) {
+      if (Math.abs(data[frame] || 0) >= 0.999) clipped += 1;
       total += 1;
     }
   }
-  const warnings: string[] = [];
-  if (peak < 0.001) warnings.push('Capture appears silent.');
-  if (total > 0 && clipped / total >= 0.01) warnings.push('Capture appears clipped.');
-  return warnings;
+  const kinds: TakeDiagnosticKind[] = [],
+    end = endLevel(take, tailSeconds),
+    ringing = before?.settled === false || lead >= quietThreshold(noise);
+  // The noise is the same for the whole run. The level before this note may well be above it.
+  if (peak < heardThreshold(Math.max(noise ?? 0, before?.level ?? 0, lead))) kinds.push('silent');
+  if (total > 0 && clipped / total >= 0.01) kinds.push('clipped');
+  if (ringing) kinds.push('previous-sound');
+  if ((take.greatestClockGapSeconds ?? 0) > LISTENING.clockGapSeconds) kinds.push('input-paused');
+  if (take.completionReason !== 'fade' && end !== undefined && end >= fadeThreshold(peak, noise))
+    kinds.push('tail-cut');
+  return kinds.map(
+    (kind): TakeDiagnostic => ({
+      kind,
+      ...DIAGNOSTICS[kind],
+      ...(kind === 'silent' && ringing ? { message: NOT_ABOVE_PREVIOUS } : {}),
+    }),
+  );
 }
+const delay = (ms: number) =>
+  new Promise<void>((resolve) => {
+    window.setTimeout(resolve, ms);
+  });
 function abortError() {
   return new DOMException('Automatic capture stopped.', 'AbortError');
 }
@@ -145,12 +284,32 @@ class AutoSampleError extends Error {
   }
 }
 
+/** What a run knows about its input. The first two are set before its first note, then frozen. */
+interface RunInput {
+  sampleRate?: number;
+  /** Background noise. `measured` without a `noise` means that it could not be told. */
+  noise?: number;
+  measured?: boolean;
+  /** The last take ended in a full window of quiet. */
+  endedQuiet?: boolean;
+  /** The input was quiet before the last note. */
+  settled?: boolean;
+}
+/** Shown when the instrument may be left with a sounding note. */
+const stuckNote = (note: number, reason: Error) =>
+  `Note-off for MIDI note ${note} could not be sent, so it may still be sounding. Stop the note on the instrument, check the MIDI output, then retry. (${reason.message})`;
+const kHz = (rate: number) => `${Number((rate / 1000).toFixed(1))} kHz`;
+const NOTICEABLE_WAIT_MS = 1_000 + LISTENING.inputStartSeconds * 1000;
+
 export class AutoSampler {
+  /** True once the output has refused a note-off: that note may still be sounding. */
+  noteMaySound = false;
   private generation = 0;
   private active?: { capture: AutoCapture; note?: number; channel: number };
   private runState?: {
     generation: number;
     abort: AbortController;
+    input: RunInput;
     captureFailure?: AutoSampleFailure;
   };
   private readonly deps: Dependencies;
@@ -174,7 +333,11 @@ export class AutoSampler {
       validateAutoSampleSettings({ ...settings, startNote: onlyNote, endNote: onlyNote });
     }
     const generation = ++this.generation,
-      runState: NonNullable<AutoSampler['runState']> = { generation, abort: new AbortController() },
+      runState: NonNullable<AutoSampler['runState']> = {
+        generation,
+        abort: new AbortController(),
+        input: {},
+      },
       outcomes: AutoSampleNoteOutcome[] = [];
     let current: number | undefined;
     this.runState = runState;
@@ -183,14 +346,27 @@ export class AutoSampler {
         if (generation !== this.generation) throw abortError();
         const note = notes[index];
         current = note;
-        const result = await this.captureNote(generation, note, settings, deviceId);
+        const result = await this.captureNote(
+          generation,
+          note,
+          settings,
+          deviceId,
+          notes.length - index,
+          runState.input,
+        );
         if (generation !== this.generation) throw abortError();
         if ('silence' in result) {
           const { frames, sampleRate } = result.silence;
           outcomes.push({ kind: 'silent', note, frames, sampleRate });
           throw new AutoSampleError('silent', `MIDI note ${note} did not produce a complete take.`);
         }
-        outcomes.push({ kind: 'take', note, takeId: result.take.id, selected: result.selected });
+        outcomes.push({
+          kind: 'take',
+          note,
+          takeId: result.take.id,
+          selected: result.selected,
+          diagnostics: result.diagnostics.map((item) => item.kind),
+        });
         this.deps.onTake?.(result);
         this.deps.onProgress?.(index + 1, notes.length, note);
         if (index < notes.length - 1) await this.wait(settings.settleSeconds * 1000, generation);
@@ -217,10 +393,13 @@ export class AutoSampler {
     }
   }
 
+  /** Stops at once. Reports only a note that could not be released. */
   async cancel() {
     ++this.generation;
     this.runState?.abort.abort();
-    await this.cleanupActive();
+    const stuck = this.releaseOwnedNote();
+    if (stuck) this.deps.onError?.(stuck);
+    await this.disposeActive();
   }
   outputDisconnected() {
     void this.cancel();
@@ -231,49 +410,98 @@ export class AutoSampler {
     note: number,
     settings: AutoSampleSettings,
     deviceId: string,
+    remaining: number,
+    input: RunInput,
   ): Promise<AutoSampleResult | { silence: SessionSilence }> {
     let opened = false,
       candidate: SessionTake | undefined,
       silence: SessionSilence | undefined,
-      readyResolve: (() => void) | undefined;
-    const ready = new Promise<void>((resolve) => {
-      readyResolve = resolve;
+      refusal: string | undefined,
+      changedRate: number | undefined,
+      before: QuietResult | undefined,
+      sealedResolve: (() => void) | undefined,
+      arrivingResolve: (() => void) | undefined,
+      recordingResolve: (() => void) | undefined;
+    const arriving = new Promise<void>((resolve) => {
+      arrivingResolve = resolve;
     });
-    const capture = this.deps.createCapture({
-      onStatus: (status) => {
-        if (generation === this.generation && (status.elapsedFrames ?? 0) > 0) readyResolve?.();
-      },
-      onTake: (take) => {
-        if (generation === this.generation) candidate = take;
-      },
-      onSilence: (value) => {
-        if (generation === this.generation) silence = value;
-      },
-      onError: (message) => {
-        if (generation !== this.generation) return;
-        if (this.runState)
-          this.runState.captureFailure = { code: opened ? 'capture' : 'input', note, message };
-        this.deps.onError?.(message);
-        void this.cancel();
-      },
+    const recording = new Promise<void>((resolve) => {
+      recordingResolve = resolve;
     });
+    const sealed = new Promise<void>((resolve) => {
+      sealedResolve = resolve;
+    });
+    const capture = this.deps.createCapture(
+      {
+        onStatus: (status) => {
+          if (generation !== this.generation) return;
+          if (status.peaks) arrivingResolve?.();
+          if ((status.elapsedFrames ?? 0) > 0) recordingResolve?.();
+        },
+        onTake: (take) => {
+          if (generation === this.generation) candidate = take;
+          sealedResolve?.();
+        },
+        onSilence: (value) => {
+          if (generation === this.generation) silence = value;
+          sealedResolve?.();
+        },
+        onError: (reason) => {
+          if (generation !== this.generation) return;
+          const message = [reason, this.releaseOwnedNote()].filter(Boolean).join(' ');
+          if (this.runState)
+            this.runState.captureFailure = { code: opened ? 'capture' : 'input', note, message };
+          this.deps.onError?.(message);
+          void this.cancel();
+        },
+      },
+      { maxSeconds: autoSampleTakeSeconds(settings) },
+    );
     this.active = { capture, channel: settings.channel };
     try {
-      opened = await capture.enableInput(deviceId);
+      // The browser's permission question has no time limit, so stopping must not wait for it.
+      opened = await Promise.race([
+        this.abortPromise(generation),
+        capture.enableInput(deviceId, (sampleRate) => {
+          if (generation !== this.generation) return false;
+          input.sampleRate ??= sampleRate;
+          if (input.sampleRate !== sampleRate) {
+            changedRate = sampleRate;
+            return false;
+          }
+          refusal = this.deps.admit?.({ sampleRate, notes: remaining });
+          return refusal === undefined;
+        }),
+      ]);
       // A run that was stopped, or whose capture already gave its reason, must not blame the input.
       this.assertCurrent(generation);
-      if (!opened)
+      if (!opened) {
+        if (refusal !== undefined) throw new AutoSampleError('capacity', refusal);
+        if (changedRate !== undefined)
+          throw new AutoSampleError(
+            'input',
+            `The audio input changed from ${kHz(input.sampleRate!)} to ${kHz(changedRate)} during the run. The finished takes are kept. Set the input back to ${kHz(input.sampleRate!)} or keep the new rate, then record the remaining notes.`,
+          );
         throw new AutoSampleError(
           'input',
           'Audio input could not be enabled. Check permission and the selected device, then retry.',
         );
+      }
+      const listening = !!capture.awaitQuiet && !!capture.finishWhenFaded,
+        stopWhenFaded = listening && settings.stopWhenFaded === true,
+        late = 'No captured audio frames arrived before the readiness timeout.';
+      // Audio is known to arrive before recording starts, so waiting for it is never in the take.
+      if (listening)
+        before = await this.listen(capture, note, settings, arriving, late, generation);
       capture.start();
-      await this.withTimeout(
-        ready,
-        settings.readinessTimeoutSeconds * 1000,
-        'No captured audio frames arrived before the readiness timeout.',
-        generation,
-      );
+      const startMs =
+          (listening ? LISTENING.startConfirmSeconds : settings.readinessTimeoutSeconds) * 1000,
+        notStarted = listening
+          ? 'The recorder did not start in time, so the note was not played. Check the audio input, then retry.'
+          : late,
+        startBy = performance.now() + startMs;
+      await this.withTimeout(recording, startMs, notStarted, generation);
+      await this.markNote(capture, startBy, notStarted, generation);
       if (!this.deps.midi.isConnected())
         throw new AutoSampleError(
           'midi-output',
@@ -289,12 +517,42 @@ export class AutoSampler {
       }
       this.active.note = note;
       await this.wait(settings.holdSeconds * 1000, generation);
-      this.releaseOwnedNote();
-      await this.wait(settings.tailSeconds * 1000, generation);
+      const stuck = this.releaseOwnedNote();
+      if (stuck) throw new AutoSampleError('midi-output', stuck);
+      if (stopWhenFaded && settings.tailSeconds > 0) {
+        capture.finishWhenFaded!({
+          windowSeconds: LISTENING.fadeWindowSeconds,
+          maxSeconds: settings.tailSeconds,
+          noise: input.noise,
+        });
+        // The recorder ends the take on its own clock. The timeout only covers a clock that froze.
+        await this.withTimeout(
+          sealed,
+          (settings.tailSeconds + LISTENING.takeOverheadSeconds) * 1000,
+          `MIDI note ${note} did not produce a complete take.`,
+          generation,
+          'incomplete',
+        );
+      } else await this.wait(settings.tailSeconds * 1000, generation);
       await capture.stop();
       this.assertCurrent(generation);
       // Silence that ran into the length limit is a capture that never finished, like any other.
-      if (silence && silence.reason !== 'length') return { silence };
+      input.endedQuiet = (candidate?.completionReason ?? silence?.reason) === 'fade';
+      const { clockGapSeconds: missing = 0, greatestClockGapSeconds: greatest = 0 } =
+          candidate ?? silence ?? {},
+        paused = (seconds: number, consequence: string) =>
+          new AutoSampleError(
+            'incomplete',
+            Number.isFinite(seconds)
+              ? `The audio input paused for about ${seconds.toFixed(1)} seconds during MIDI note ${note}, so ${consequence}. Record this note again.`
+              : `The computer's clock was set back during MIDI note ${note}, so it is not known whether part of the sound is missing. Record this note again.`,
+          ),
+        // Nothing was heard, but the sound may have come and gone while the input stood still.
+        unheard = () => paused(Math.max(missing, greatest), 'its sound may have been missed');
+      if (silence && silence.reason !== 'length') {
+        if (Math.max(missing, greatest) > LISTENING.clockGapSeconds) throw unheard();
+        return { silence };
+      }
       if (!candidate)
         throw new AutoSampleError(
           'incomplete',
@@ -305,13 +563,103 @@ export class AutoSampler {
           'incomplete',
           `MIDI note ${note} capture ended before its intended release tail.`,
         );
-      const warnings = inspectTake(candidate);
-      return { take: candidate, rootNote: note, selected: warnings.length === 0, warnings };
+      if (missing > LISTENING.clockGapSeconds)
+        throw paused(missing, 'part of the sound is missing');
+      const diagnostics = inspectTake(candidate, settings.tailSeconds, input.noise, before),
+        found = (kind: TakeDiagnosticKind) => diagnostics.some((item) => item.kind === kind);
+      if (found('silent') && found('input-paused')) throw unheard();
+      return {
+        take: candidate,
+        rootNote: note,
+        selected: !diagnostics.some((item) => item.severity === 'retry'),
+        diagnostics,
+        warnings: diagnostics.map((item) => item.message),
+      };
+    } catch (reason) {
+      const stuck = this.releaseOwnedNote();
+      if (!stuck) throw reason;
+      const message = reason instanceof Error ? reason.message : String(reason);
+      throw new AutoSampleError('midi-output', `${message} ${stuck}`);
     } finally {
-      this.releaseOwnedNote();
       await capture.dispose().catch(() => undefined);
       if (this.active?.capture === capture) this.active = undefined;
     }
+  }
+
+  /**
+   * Listens before the note is recorded: until the previous sound is gone or, with fixed timing,
+   * just long enough to know what is there. Before the first note it also measures the noise.
+   */
+  private async listen(
+    capture: AutoCapture,
+    note: number,
+    settings: AutoSampleSettings,
+    arriving: Promise<void>,
+    late: string,
+    generation: number,
+  ) {
+    const input = this.runState!.input,
+      { fadeWindowSeconds, briefWindowSeconds, quietWaitSeconds, noiseWindowSeconds } = LISTENING,
+      waiting = settings.stopWhenFaded === true,
+      // A short look is enough where quiet is already known; it could miss a sound that repeats.
+      brief = waiting ? !!input.endedQuiet : input.noise !== undefined && !!input.settled,
+      windowSeconds = brief ? briefWindowSeconds : fadeWindowSeconds,
+      maxSeconds = waiting
+        ? quietWaitSeconds
+        : input.measured
+          ? windowSeconds
+          : noiseWindowSeconds + windowSeconds;
+    let announced = false;
+    const notice = window.setTimeout(() => {
+      if (generation !== this.generation) return;
+      announced = true;
+      this.deps.onWaiting?.(note, true);
+    }, NOTICEABLE_WAIT_MS);
+    try {
+      const quiet = capture.awaitQuiet!({
+        windowSeconds,
+        maxSeconds,
+        noise: input.measured ? (input.noise ?? 0) : undefined,
+      });
+      await this.withTimeout(
+        Promise.race([arriving, quiet]),
+        settings.readinessTimeoutSeconds * 1000,
+        late,
+        generation,
+      );
+      // The recorder keeps the time. This limit only covers a clock that froze.
+      const { inputStartSeconds, takeOverheadSeconds } = LISTENING,
+        limit = (inputStartSeconds + maxSeconds + takeOverheadSeconds) * 1000,
+        result = await this.withTimeout(quiet, limit, late, generation);
+      if (!input.measured) {
+        input.measured = true;
+        input.noise = result.noise;
+      }
+      input.settled = result.settled;
+      if (announced) this.deps.onWaiting?.(note, false);
+      return result;
+    } finally {
+      window.clearTimeout(notice);
+    }
+  }
+
+  /**
+   * Has the recorder mark where the note begins, just before it is played. The answer comes first,
+   * so nothing recorded before the mark can be the note. A slow answer leaves a stretch between mark
+   * and note in which another sound could pass for it, so only a prompt one lets the note be played.
+   */
+  private async markNote(
+    capture: AutoCapture,
+    startBy: number,
+    notStarted: string,
+    generation: number,
+  ) {
+    if (!capture.markNote) return;
+    for (let asked = performance.now(); asked < startBy; asked = performance.now()) {
+      await this.withTimeout(capture.markNote(), startBy - asked, notStarted, generation);
+      if (performance.now() - asked <= LISTENING.noteMarkSeconds * 1000) return;
+    }
+    throw new AutoSampleError('readiness', notStarted);
   }
 
   private assertCurrent(generation: number) {
@@ -328,51 +676,53 @@ export class AutoSampler {
       signal.addEventListener('abort', () => reject(abortError()), { once: true });
     });
   }
+  private async unlessStopped<T>(operation: Promise<T>, generation: number) {
+    const value = await Promise.race([operation, this.abortPromise(generation)]);
+    this.assertCurrent(generation);
+    return value;
+  }
   private async wait(ms: number, generation: number) {
-    if (ms > 0)
-      await Promise.race([
-        (
-          this.deps.sleep ??
-          ((value) => new Promise((resolve) => window.setTimeout(resolve, value)))
-        )(ms),
-        this.abortPromise(generation),
-      ]);
+    if (ms > 0) await this.unlessStopped((this.deps.sleep ?? delay)(ms), generation);
     this.assertCurrent(generation);
   }
-  private async withTimeout(
-    operation: Promise<void>,
+  private async withTimeout<T>(
+    operation: Promise<T>,
     ms: number,
     message: string,
     generation: number,
+    code: AutoSampleFailureCode = 'readiness',
   ) {
     let timer: number | undefined;
     try {
-      await Promise.race([
+      const value = await Promise.race([
         operation,
         this.abortPromise(generation),
         new Promise<never>((_, reject) => {
-          timer = window.setTimeout(() => reject(new AutoSampleError('readiness', message)), ms);
+          timer = window.setTimeout(() => reject(new AutoSampleError(code, message)), ms);
         }),
       ]);
       this.assertCurrent(generation);
+      return value;
     } finally {
       if (timer !== undefined) window.clearTimeout(timer);
     }
   }
-  private releaseOwnedNote() {
+  /** Tries once per note. Returns what to tell the user when the output refused it. */
+  private releaseOwnedNote(): string | undefined {
     const owned = this.active;
-    if (owned?.note === undefined) return;
+    if (owned?.note === undefined) return undefined;
     const note = owned.note;
     owned.note = undefined;
     try {
       this.deps.midi.noteOff(note, owned.channel);
-    } catch {
-      /* disconnected output */
+      return undefined;
+    } catch (reason) {
+      this.noteMaySound = true;
+      return stuckNote(note, reason instanceof Error ? reason : new Error(String(reason)));
     }
   }
-  private async cleanupActive() {
+  private async disposeActive() {
     const owned = this.active;
-    this.releaseOwnedNote();
     await owned?.capture.dispose().catch(() => undefined);
     if (this.active === owned) this.active = undefined;
   }
