@@ -1,4 +1,3 @@
-import { flushSync } from 'react-dom';
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { ConfirmationModal } from '../common/ConfirmationModal';
 import { AccessibleDialog } from '../common/AccessibleDialog';
@@ -12,6 +11,14 @@ import { downloadBlob } from '../../utils/patchGeneration';
 import type { LibraryPreset } from '../../utils/libraryUtils';
 import { deserializeLibraryPreset } from '../../utils/libraryUtils';
 import { useLibraryPreview } from './useLibraryPreview';
+import { noticeId, useExportQueue, type ExportRun } from './useExportQueue';
+import {
+  presetDetail,
+  reportLabel,
+  type Identity,
+  type QueueState,
+  type Target,
+} from './exportQueue';
 import {
   buildLibraryBatchArchive,
   libraryPresetFolderNames,
@@ -50,11 +57,10 @@ export function LibraryPage() {
   const [collectionError, setCollectionError] = useState('');
   const [collectionBusy, setCollectionBusy] = useState(false);
   const [deleteCollectionOpen, setDeleteCollectionOpen] = useState(false);
-  const [exportStatus, setExportStatus] = useState('');
-  const [exportError, setExportError] = useState('');
-  const [exportWarnings, setExportWarnings] = useState<string[]>([]);
-  const [exportBusy, setExportBusy] = useState(false);
-  const exportController = useRef<AbortController | null>(null);
+  // One export runs at a time; single downloads requested meanwhile wait in the queue.
+  const cancelExportButton = useRef<HTMLButtonElement>(null);
+  const exportControls = useRef<HTMLDivElement>(null);
+  const libraryHeading = useRef<HTMLHeadingElement>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState<'all' | 'drum' | 'multisample'>('all');
   const [filterFavorites, setFilterFavorites] = useState(false);
@@ -65,6 +71,8 @@ export function LibraryPage() {
   const [loadError, setLoadError] = useState(false);
   const [presetToDelete, setPresetToDelete] = useState<PresetSummary | null>(null);
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
+  /** The presets the open bulk question is about, whatever the selection shows by then. */
+  const [askedIds, setAskedIds] = useState<string[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [isMobile, setIsMobile] = useState(() => window.innerWidth <= 1100);
   const pageSize = isMobile ? 10 : 15;
@@ -109,7 +117,39 @@ export function LibraryPage() {
     mountedRef.current = true;
     return invalidateAsyncRequests;
   }, [invalidateAsyncRequests]);
-  useEffect(() => () => exportController.current?.abort(), []);
+  const identity = ({ id, name, type, createdAt }: PresetSummary): Identity => ({
+    id,
+    name,
+    type,
+    createdAt,
+  });
+  /** A focused control that is about to go hands focus to the export group. */
+  const keepExportFocus = (previous: QueueState, next: QueueState) => {
+    const focused = document.activeElement;
+    // The Cancel button goes with its export, whether another takes over or none does.
+    const cancelGoes =
+      focused === cancelExportButton.current && previous.active?.id !== next.active?.id;
+    const rowRemoved = previous.waiting.some(
+      (item) =>
+        !next.waiting.some((other) => other.id === item.id) &&
+        focused?.getAttribute('data-waiting-download') === String(item.id),
+    );
+    // The export group goes too when nothing is left to say in it, as after a failure.
+    const groupStays = next.active || next.reports[next.reports.length - 1]?.line;
+    const groupGoes = !groupStays && exportControls.current?.contains(focused);
+    // Not onto the next Cancel button: a repeating key would cancel the new export.
+    if (cancelGoes || rowRemoved || groupGoes)
+      (groupStays ? exportControls : libraryHeading).current?.focus();
+  };
+  const queue = useExportQueue({
+    known: presets,
+    beforeChange: keepExportFocus,
+    perform: (run) =>
+      run.target.kind === 'preset'
+        ? downloadPreset(run, run.target.preset)
+        : downloadBatch(run, run.target),
+  });
+  const { present: presentPresets, remove: removeFromQueue } = queue;
 
   // Ref to track current state for async operations
   const currentStateRef = useRef(state);
@@ -143,7 +183,7 @@ export function LibraryPage() {
           dispatch({
             type: 'ADD_NOTIFICATION',
             payload: {
-              id: Date.now().toString(),
+              id: noticeId(),
               type: 'error',
               title: 'Preview failed',
               message: failureMessage,
@@ -243,6 +283,7 @@ export function LibraryPage() {
       if (requestId === latestPresetRequestRef.current) {
         setPresets(allPresets);
         setLoadError(false);
+        presentPresets(allPresets);
       }
     } catch (error) {
       if (requestId !== latestPresetRequestRef.current) return;
@@ -251,7 +292,7 @@ export function LibraryPage() {
       dispatch({
         type: 'ADD_NOTIFICATION',
         payload: {
-          id: Date.now().toString(),
+          id: noticeId(),
           type: 'error',
           title: 'Library unavailable',
           message: 'Could not load saved presets from this browser. Use Retry loading library.',
@@ -263,7 +304,7 @@ export function LibraryPage() {
         setIsLoading(false);
       }
     }
-  }, [dispatch]);
+  }, [dispatch, presentPresets]);
 
   const loadCollections = useCallback(async () => {
     const requestId = ++latestCollectionRequestRef.current;
@@ -352,7 +393,7 @@ export function LibraryPage() {
       dispatch({
         type: 'ADD_NOTIFICATION',
         payload: {
-          id: Date.now().toString(),
+          id: noticeId(),
           type: 'success',
           title: 'Preset loaded',
           message: `Loaded "${preset.name}" into the ${preset.type === 'drum' ? 'drum' : 'multisample'} editor.`,
@@ -363,7 +404,7 @@ export function LibraryPage() {
       dispatch({
         type: 'ADD_NOTIFICATION',
         payload: {
-          id: Date.now().toString(),
+          id: noticeId(),
           type: 'error',
           title: 'Load failed',
           message: 'Could not load this preset. Your current project is unchanged.',
@@ -372,75 +413,131 @@ export function LibraryPage() {
     }
   };
 
-  const publishExportWarnings = (controller: AbortController, name: string, warnings: string[]) => {
-    if (controller.signal.aborted || exportController.current !== controller || !mountedRef.current)
-      return;
-    flushSync(() =>
-      setExportWarnings((current) => [
-        ...current,
-        ...warnings.map((warning) => `${name}: ${warning}`),
-      ]),
-    );
-  };
-
-  const handleDownloadPreset = async (summary: PresetSummary) => {
-    if (exportController.current) return;
-    const controller = new AbortController();
-    exportController.current = controller;
-    setExportBusy(true);
-    setExportWarnings([]);
-    setExportError('');
-    setExportStatus('Preparing saved preset…');
+  const downloadPreset = async (run: ExportRun, summary: Identity) => {
+    let read = false;
+    let missing = false;
+    // What the export is called: as requested until the saved preset has been read.
+    let target: Target = { kind: 'preset', preset: summary };
     try {
       const preset = (await indexedDB.getPreset(summary.id)) as LibraryPreset | null;
-      if (!preset) throw new Error('Saved preset no longer exists');
-      if (preset.type !== 'drum' && preset.type !== 'multisample')
-        throw new Error('Unsupported saved preset type');
+      read = true;
+      if (!preset) {
+        missing = true;
+        throw new Error('Saved preset no longer exists');
+      }
+      run.check();
+      // It may have been renamed since it was listed.
+      const supported = preset.type === 'drum' || preset.type === 'multisample';
+      target = {
+        kind: 'preset',
+        preset: {
+          ...summary,
+          name: preset.name,
+          type: supported ? preset.type : summary.type,
+          createdAt: preset.createdAt,
+        },
+      };
+      run.resolve(target);
+      if (!supported) throw new Error('Unsupported saved preset type');
       const preflight = await preflightSavedPreset(preset);
-      if (controller.signal.aborted) throw new DOMException('Export canceled', 'AbortError');
-      publishExportWarnings(controller, preset.name, preflight.warnings);
+      run.check();
+      const label = queue.label(target);
+      run.warn(preflight.warnings.map((warning) => `${label}: ${warning}`));
       if (preflight.errors.length) throw new Error(preflight.errors.join(' '));
       await waitForExportPaint();
-      if (controller.signal.aborted) throw new DOMException('Export canceled', 'AbortError');
-      const patchBlob = await renderSavedPreset(preset);
-      if (controller.signal.aborted) throw new DOMException('Export canceled', 'AbortError');
+      run.check();
+      const patchBlob = await renderSavedPreset(preset, run.signal);
+      run.check();
       downloadBlob(patchBlob, `${libraryPresetFolderNames([preset])[0]}.zip`);
-      setExportStatus(
-        `Download requested for ${preset.name}. Check your downloads; nothing has been copied to the OP-XY.`,
-      );
-
+      // Not the label from before the render: a namesake may have appeared meanwhile.
+      const published = queue.label(target);
       dispatch({
         type: 'ADD_NOTIFICATION',
         payload: {
-          id: Date.now().toString(),
+          id: noticeId(),
           type: 'success',
           title: 'Download requested',
-          message: `The browser was asked to download "${preset.name}". This does not copy it to your OP-XY.`,
+          message: `The browser was asked to download "${preset.name}"${published.slice(preset.name.length)}. This does not copy it to your OP-XY.`,
+          // The status line, or the hand-over notice, announces it.
+          silent: true,
         },
       });
+      return `Download requested for ${published}. Check your downloads; nothing has been copied to the OP-XY.`;
     } catch (error) {
-      if (controller.signal.aborted) {
-        setExportStatus('Export canceled. No ZIP was downloaded.');
-        return;
-      }
-      setExportError(error instanceof Error ? error.message : 'Export failed');
-      setExportStatus('');
+      if (run.signal.aborted) throw error;
       console.error('Failed to download preset:', error);
       dispatch({
         type: 'ADD_NOTIFICATION',
         payload: {
-          id: Date.now().toString(),
+          id: noticeId(),
           type: 'error',
           title: 'Download failed',
-          message: 'Could not prepare this preset for download. It is still saved in your library.',
+          message: missing
+            ? `${queue.quoted(target)} is no longer in the library. Nothing was downloaded.`
+            : read
+              ? `Could not prepare ${queue.quoted(target)} for download. Nothing was downloaded.`
+              : `Could not read ${queue.quoted(target)} from the library. Nothing was downloaded.`,
+          // The alert on the page announces the failure.
+          silent: true,
         },
       });
-    } finally {
-      if (exportController.current === controller) {
-        exportController.current = null;
-        setExportBusy(false);
-      }
+      throw error;
     }
+  };
+
+  const downloadBatch = async (run: ExportRun, target: Target) => {
+    let collection: LibraryCollection | undefined;
+    // Batch warnings and failures name the batch, so they read apart from single downloads.
+    let reportName = queue.label(target);
+    if (target.kind === 'collection') {
+      collection = (await indexedDB.getLibraryCollections()).find(
+        (item) => item.id === target.collectionId,
+      );
+      if (!collection) throw new Error('Collection no longer exists');
+      run.check();
+      const fetched: Target = { ...target, name: collection.name };
+      run.resolve(fetched);
+      reportName = queue.label(fetched);
+    }
+    const ids = collection
+      ? [...collection.presetIds]
+      : target.kind === 'selected'
+        ? target.presetIds
+        : [];
+    if (!ids.length) throw new Error('Choose at least one preset to export');
+    const snapshot: LibraryPreset[] = [];
+    for (const id of ids) {
+      run.check();
+      const preset = (await indexedDB.getPreset(id)) as LibraryPreset | null;
+      if (!preset)
+        throw new Error('A saved preset is missing. Refresh the library before exporting.');
+      snapshot.push(preset);
+    }
+    const archive = await buildLibraryBatchArchive(snapshot, {
+      signal: run.signal,
+      // Commit warnings synchronously, then let the browser paint before archive work.
+      onPreflight: waitForExportPaint,
+      onWarnings: (name, warnings) =>
+        run.warn(warnings.map((warning) => `${reportName}, ${name}: ${warning}`)),
+      onProgress: ({ completed, total, name }) =>
+        run.progress(`Exporting ${completed} of ${total}: ${name}`),
+    });
+    run.check();
+    const stem =
+      sanitizeName(collection?.name ?? 'Selected presets')
+        .trim()
+        .replace(/^[. ]+|[. ]+$/g, '') || 'Library presets';
+    downloadBlob(archive, `${stem}.zip`);
+    return `${reportName}: Download requested for ${snapshot.length} ${snapshot.length === 1 ? 'preset' : 'presets'} in one ZIP. Check your downloads; nothing has been copied to the OP-XY.`;
+  };
+
+  const handleDownloadPreset = (summary: PresetSummary) =>
+    queue.request({ kind: 'preset', preset: identity(summary) });
+
+  const cancelWaitingDownload = (attempt: number) => {
+    queue.cancel(attempt);
+    // The focused button is about to disappear; keep keyboard users among the export controls.
+    exportControls.current?.focus();
   };
 
   const handleToggleFavorite = async (preset: PresetSummary) => {
@@ -450,11 +547,12 @@ export function LibraryPage() {
       });
       latestPresetRequestRef.current++;
       setPresets((prev) => prev.map((p) => (p.id === preset.id ? updatedPreset : p)));
+      queue.renamed(updatedPreset);
 
       dispatch({
         type: 'ADD_NOTIFICATION',
         payload: {
-          id: Date.now().toString(),
+          id: noticeId(),
           type: 'success',
           title: updatedPreset.isFavorite ? 'Added to favorites' : 'Removed from favorites',
           message: `"${preset.name}" was ${updatedPreset.isFavorite ? 'added to' : 'removed from'} favorites.`,
@@ -465,7 +563,7 @@ export function LibraryPage() {
       dispatch({
         type: 'ADD_NOTIFICATION',
         payload: {
-          id: Date.now().toString(),
+          id: noticeId(),
           type: 'error',
           title: 'Update failed',
           message: 'Could not change the favorite. Try again.',
@@ -511,6 +609,7 @@ export function LibraryPage() {
       });
       latestPresetRequestRef.current++;
       setPresets((prev) => prev.map((preset) => (preset.id === updated.id ? updated : preset)));
+      queue.renamed(updated);
       setEditing(null);
     } catch {
       setEditError(
@@ -527,6 +626,7 @@ export function LibraryPage() {
   };
 
   const handleBulkDelete = () => {
+    setAskedIds([...visibleSelection]);
     setPresetToDelete({ id: 'bulk', name: 'Selected Presets' } as PresetSummary);
     setIsConfirmModalOpen(true);
   };
@@ -535,20 +635,21 @@ export function LibraryPage() {
     try {
       if (
         presetToDelete?.id === 'bulk'
-          ? visibleSelection.has(previewingId ?? '')
+          ? askedIds.includes(previewingId ?? '')
           : presetToDelete?.id === previewingId
       )
         stopLibraryPreview(false);
       if (presetToDelete?.id === 'bulk') {
         // Bulk delete
-        const presetIds = Array.from(visibleSelection);
+        const presetIds = askedIds;
         await indexedDB.deletePresetsFromLibrary(presetIds);
+        removeFromQueue(presetIds);
         setSelectedPresets(new Set());
 
         dispatch({
           type: 'ADD_NOTIFICATION',
           payload: {
-            id: Date.now().toString(),
+            id: noticeId(),
             type: 'success',
             title: presetIds.length === 1 ? 'Preset deleted' : 'Presets deleted',
             message: `Deleted ${presetIds.length} ${presetIds.length === 1 ? 'preset' : 'presets'} from the library.`,
@@ -557,11 +658,12 @@ export function LibraryPage() {
       } else if (presetToDelete) {
         // Single delete
         await indexedDB.deletePresetFromLibrary(presetToDelete.id);
+        removeFromQueue([presetToDelete.id]);
 
         dispatch({
           type: 'ADD_NOTIFICATION',
           payload: {
-            id: Date.now().toString(),
+            id: noticeId(),
             type: 'success',
             title: 'Preset deleted',
             message: `Deleted "${presetToDelete.name}" from the library.`,
@@ -577,7 +679,7 @@ export function LibraryPage() {
       dispatch({
         type: 'ADD_NOTIFICATION',
         payload: {
-          id: Date.now().toString(),
+          id: noticeId(),
           type: 'error',
           title: 'Delete failed',
           message:
@@ -644,6 +746,7 @@ export function LibraryPage() {
   };
 
   const openCollectionDialog = (kind: 'create' | 'rename' | 'add') => {
+    if (kind === 'add') setAskedIds([...visibleSelection]);
     setCollectionError('');
     setCollectionDialog(kind);
     setCollectionName(kind === 'rename' ? (activeCollection?.name ?? '') : '');
@@ -668,7 +771,7 @@ export function LibraryPage() {
         if (!collectionTarget) throw new Error('Choose a collection');
         await indexedDB.changeLibraryCollection(collectionTarget, {
           type: 'add',
-          presetIds: [...visibleSelection],
+          presetIds: askedIds,
         });
         await loadCollections();
         setSelectedPresets(new Set());
@@ -718,67 +821,37 @@ export function LibraryPage() {
       setCollectionBusy(false);
     }
   };
-  const startBatchExport = async (kind: 'selected' | 'collection') => {
-    if (exportController.current) return;
-    const controller = new AbortController();
-    exportController.current = controller;
-    setExportBusy(true);
-    setExportError('');
-    setExportWarnings([]);
-    setExportStatus('Preparing saved presets…');
-    try {
-      const collection =
-        kind === 'collection'
-          ? (await indexedDB.getLibraryCollections()).find(
-              (item) => item.id === activeCollection?.id,
-            )
-          : undefined;
-      if (kind === 'collection' && !collection) throw new Error('Collection no longer exists');
-      const ids = kind === 'collection' ? [...collection!.presetIds] : [...visibleSelection];
-      if (!ids.length) throw new Error('Choose at least one preset to export');
-      const snapshot: LibraryPreset[] = [];
-      for (const id of ids) {
-        if (controller.signal.aborted)
-          throw new DOMException('Batch export canceled', 'AbortError');
-        const preset = (await indexedDB.getPreset(id)) as LibraryPreset | null;
-        if (!preset)
-          throw new Error('A saved preset is missing. Refresh the library before exporting.');
-        snapshot.push(preset);
-      }
-      const archive = await buildLibraryBatchArchive(snapshot, {
-        signal: controller.signal,
-        // Commit warnings synchronously, then let the browser paint before archive work.
-        onPreflight: waitForExportPaint,
-        onWarnings: (name, warnings) => publishExportWarnings(controller, name, warnings),
-        onProgress: ({ completed, total, name }) => {
-          if (!controller.signal.aborted && exportController.current === controller)
-            setExportStatus(`Exporting ${completed} of ${total}: ${name}`);
-        },
+  const startBatchExport = (kind: 'selected' | 'collection') => {
+    if (kind === 'selected') queue.request({ kind: 'selected', presetIds: [...visibleSelection] });
+    else if (activeCollection)
+      queue.request({
+        kind: 'collection',
+        collectionId: activeCollection.id,
+        name: activeCollection.name,
       });
-      if (controller.signal.aborted) throw new DOMException('Batch export canceled', 'AbortError');
-      const stem =
-        sanitizeName(collection?.name ?? 'Selected presets')
-          .trim()
-          .replace(/^[. ]+|[. ]+$/g, '') || 'Library presets';
-      downloadBlob(archive, `${stem}.zip`);
-      setExportStatus(
-        `Download requested for ${snapshot.length} ${snapshot.length === 1 ? 'preset' : 'presets'} in one ZIP. Check your downloads; nothing has been copied to the OP-XY.`,
-      );
-    } catch (error) {
-      if (controller.signal.aborted) setExportStatus('Export canceled. No ZIP was downloaded.');
-      else {
-        setExportError(error instanceof Error ? error.message : 'Batch export failed');
-        setExportStatus('');
-      }
-    } finally {
-      exportController.current = null;
-      setExportBusy(false);
-    }
   };
+
+  const { active, waiting, reports } = queue.snapshot;
+  const exportBusy = active !== null;
+  const lastReport = reports[reports.length - 1];
+  const exportStatus = active
+    ? active.cancelling
+      ? `Canceling ${queue.quoted(active.target)}…`
+      : active.progress
+        ? `${queue.label(active.target)}: ${active.progress}`
+        : `Preparing ${queue.quoted(active.target)}…`
+    : (lastReport?.line ?? '');
+  // Outcomes the status line is not currently showing stay listed.
+  const finishedReports = reports.filter(
+    (report) => report.line && (active || report !== lastReport),
+  );
+  const exportWarnings = reports.flatMap((report) => report.warnings);
+  const queueFeedback = queue.feedback(queue.snapshot);
 
   const tableContent = (
     <LibraryTableContent
       presets={paginatedPresets}
+      allPresets={presets}
       selectedPresets={visibleSelection}
       onToggleSelection={togglePresetSelection}
       onSelectAll={selectAllPresets}
@@ -865,7 +938,7 @@ export function LibraryPage() {
             <div className="studio-library-heading">
               <div>
                 <p className="studio-library-eyebrow">SAVED SOUNDS</p>
-                <h1>
+                <h1 ref={libraryHeading} tabIndex={-1}>
                   {activeCollection?.name ?? (scope === 'favorites' ? 'Favorites' : 'All presets')}
                 </h1>
                 <p>
@@ -897,7 +970,7 @@ export function LibraryPage() {
                   type="button"
                   className="studio-button-primary"
                   disabled={exportBusy || activeCollection.presetIds.length === 0}
-                  onClick={() => void startBatchExport('collection')}
+                  onClick={() => startBatchExport('collection')}
                 >
                   Export collection ({activeCollection.presetIds.length})
                 </button>
@@ -939,7 +1012,7 @@ export function LibraryPage() {
                   type="button"
                   className="studio-button-primary"
                   disabled={exportBusy}
-                  onClick={() => void startBatchExport('selected')}
+                  onClick={() => startBatchExport('selected')}
                 >
                   Export selected
                 </button>
@@ -960,42 +1033,106 @@ export function LibraryPage() {
                 {collectionError}
               </p>
             )}
-            {exportError && (
-              <p role="alert" className="studio-message studio-message-error">
-                {exportError}
-              </p>
+            {reports.map(
+              (report) =>
+                report.error && (
+                  <p
+                    key={report.attempt}
+                    role="alert"
+                    className="studio-message studio-message-error"
+                  >
+                    {report.error}
+                  </p>
+                ),
             )}
-            {exportWarnings.length > 0 && (
-              <div
-                aria-label="Library export preflight"
-                className="studio-message studio-message-warning"
-              >
-                <strong>Review</strong>
-                <ul>
-                  {exportWarnings.map((warning, index) => (
-                    <li key={`${index}-${warning}`}>{warning}</li>
-                  ))}
-                </ul>
-              </div>
+            {/* There from the start, so that each warning added to it is announced, and only it. */}
+            <div
+              role="log"
+              aria-label="Export warnings"
+              aria-live="polite"
+              aria-relevant="additions"
+            >
+              {exportWarnings.length > 0 && (
+                <div
+                  aria-label="Library export preflight"
+                  className="studio-message studio-message-warning"
+                >
+                  <strong>Review</strong>
+                  <ul>
+                    {exportWarnings.map((warning, index) => (
+                      <li key={`${index}-${warning}`}>{warning}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+            {finishedReports.length > 0 && (
+              <ul className="studio-library-finished" aria-label="Finished exports">
+                {finishedReports.map((report) => (
+                  <li key={report.attempt}>{report.line}</li>
+                ))}
+              </ul>
             )}
             {exportStatus && (
-              <div className="studio-library-export-progress">
-                <p role="status" aria-label="Library export status">
+              <div
+                ref={exportControls}
+                className="studio-library-export-progress"
+                role="group"
+                aria-label={
+                  active ? `Current export: ${queue.quoted(active.target)}` : 'Last export'
+                }
+                tabIndex={-1}
+              >
+                {/* Announced by the region below, so only one region ever speaks a change. */}
+                <p role="status" aria-label="Library export status" aria-live="off">
                   {exportStatus}
                 </p>
-                {exportBusy && (
+                {active && (
                   <button
+                    key={active.id}
+                    ref={cancelExportButton}
                     type="button"
                     className="studio-button-secondary"
-                    onClick={() => {
-                      exportController.current?.abort();
-                      setExportStatus('Canceling after the current preset…');
-                    }}
+                    // Stays focusable while canceling, so keyboard users are not dropped.
+                    aria-disabled={active.cancelling || undefined}
+                    onClick={() => queue.cancel(active.id)}
                   >
                     Cancel export
                   </button>
                 )}
               </div>
+            )}
+            {/* Mounted from the start, so that what appears in it is announced. */}
+            <p className="studio-visually-hidden" aria-live="polite" aria-atomic="true">
+              {queue.snapshot.speaking === 'status' && exportStatus}
+            </p>
+            <p className="studio-library-queue-notice" aria-live="polite" aria-atomic="true">
+              {queueFeedback && (
+                <span key={queue.snapshot.feedback!.sequence}>{queueFeedback.message}</span>
+              )}
+            </p>
+            {waiting.length > 0 && (
+              <ul className="studio-library-queue" aria-label="Waiting downloads">
+                {waiting.map(({ id, target }) => {
+                  if (target.kind !== 'preset') return null;
+                  const { preset } = target;
+                  const described = `${preset.name} (${presetDetail(preset, queue.identities(queue.snapshot))})`;
+                  return (
+                    <li key={id}>
+                      <span>Waiting to download: {described}</span>
+                      <button
+                        type="button"
+                        className="studio-button-secondary"
+                        data-waiting-download={id}
+                        aria-label={`Cancel waiting download of ${described}`}
+                        onClick={() => cancelWaitingDownload(id)}
+                      >
+                        Cancel
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
             <LibraryTable
               title={`${filteredPresets.length} ${filteredPresets.length === 1 ? 'preset' : 'presets'}`}
@@ -1229,8 +1366,8 @@ export function LibraryPage() {
           {collectionDialog === 'add' ? (
             <>
               <p>
-                Add {visibleSelection.size} selected{' '}
-                {visibleSelection.size === 1 ? 'preset' : 'presets'} without copying audio.
+                Add {askedIds.length} selected {askedIds.length === 1 ? 'preset' : 'presets'}{' '}
+                without copying audio.
               </p>
               <label className="studio-name-field">
                 Choose collection
@@ -1403,8 +1540,8 @@ export function LibraryPage() {
         onCancel={handleCancelDelete}
         message={
           presetToDelete?.id === 'bulk'
-            ? `Delete the ${visibleSelection.size} selected ${visibleSelection.size === 1 ? 'preset' : 'presets'} from the library? This cannot be undone.`
-            : `Delete "${presetToDelete?.name}" from the library? This cannot be undone.`
+            ? `Delete the ${askedIds.length} selected ${askedIds.length === 1 ? 'preset' : 'presets'} from the library? This cannot be undone.`
+            : `Delete "${presetToDelete ? reportLabel({ kind: 'preset', preset: presetToDelete }, presets) : ''}" from the library? This cannot be undone.`
         }
       />
       {/* Confirmation for preset loading */}
