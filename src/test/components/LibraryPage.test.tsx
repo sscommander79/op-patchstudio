@@ -1551,7 +1551,8 @@ describe('LibraryPage', () => {
       const ids = stableDispatch.mock.calls
         .filter(([action]) => action.payload?.title === 'Download waiting')
         .map(([action]) => action.payload.id);
-      expect(new Set(ids).size).toBe(1);
+      // Each card has its own id; the lists above show only one is ever up.
+      expect(new Set(ids).size).toBe(ids.length);
       await started(renders, 1);
     });
 
@@ -1652,7 +1653,7 @@ describe('LibraryPage', () => {
         if (action.type === 'REMOVE_NOTIFICATION')
           shown = shown.filter((item) => item.id !== action.payload);
       }
-      return shown.filter((item) => item.id === 'library-download-queue');
+      return shown.filter((item) => item.id.startsWith('library-download-queue'));
     }
     const liveText = () => document.querySelector('.studio-library-queue-notice')!.textContent;
     const status = () => screen.getByRole('status', { name: 'Library export status' });
@@ -1972,6 +1973,30 @@ describe('LibraryPage', () => {
       notified('Download canceled', /“Drum Kit 1”, “Fresh Kit”, “Multisample 1”/);
     });
 
+    it.each(['favorite', 'details'])(
+      'takes a newer name from a %s update for what is waiting',
+      async (how) => {
+        holdRenders();
+        await open();
+        download('Drum Kit 1');
+        download('Drum Kit 2');
+        mockIndexedDB.updatePresetMetadata.mockResolvedValue({
+          ...mockPresets[2],
+          name: 'Fresh Kit',
+          isFavorite: true,
+        });
+        if (how === 'favorite')
+          fireEvent.click(screen.getByRole('button', { name: 'Add Drum Kit 2 to favorites' }));
+        else {
+          fireEvent.click(screen.getByRole('button', { name: 'Edit details for Drum Kit 2' }));
+          fireEvent.click(screen.getByRole('button', { name: 'Save details' }));
+        }
+        await waitFor(() => expect(waiting()).toHaveTextContent('Fresh Kit'));
+        expect(card().map((item) => item.message)).toEqual([liveText()]);
+        expect(liveText()).toBe('“Fresh Kit” will download when the current export finishes.');
+      },
+    );
+
     describe('presets that share a name', () => {
       const saved = (day: number) => new Date(2026, 0, day, 10, 30, 15).getTime();
       const kick = (id: string, type: 'drum' | 'multisample', day: number, rank: number) => ({
@@ -2049,6 +2074,21 @@ describe('LibraryPage', () => {
         buttons.forEach((button) => fireEvent.click(button));
         expect(cancel(`Kick (Drum, ${at(2)}, ID 1111)`)).toBeInTheDocument();
         expect(cancel(`Kick (Drum, ${at(2)}, ID 2222)`)).toBeInTheDocument();
+      });
+
+      it('keeps removed twins apart once both are gone from the list', async () => {
+        const twins = [kick('first', 'drum', 2, 30), kick('second', 'drum', 3, 20)];
+        const { buttons } = await openKicks(twins);
+        download('Drum Kit 2');
+        buttons.forEach((button) => fireEvent.click(button));
+        mockIndexedDB.getPresetSummaries.mockResolvedValue([mockPresets[2]]);
+        await act(async () => {
+          window.dispatchEvent(new Event('library-refresh'));
+        });
+        expect(screen.queryByRole('button', { name: 'Download Kick' })).not.toBeInTheDocument();
+        const message = `“Kick” (Drum, ${at(2)}), “Kick” (Drum, ${at(3)}) are no longer in the library and will not be downloaded.`;
+        expect(liveText()).toBe(message);
+        expect(card().map((item) => item.message)).toEqual([message]);
       });
 
       it('keeps failure notices apart after their inline reports are cleared', async () => {

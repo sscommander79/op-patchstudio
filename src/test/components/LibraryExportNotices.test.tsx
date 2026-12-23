@@ -241,3 +241,18 @@ it('speaks a success and a failure from one region each', async () => {
   await act(async () => renders[1].reject(new Error('encoder broke')));
   expect(spoken(/encoder broke|Could not prepare “Kit B”/)).toBe(1);
 });
+
+it('does not let a press begun on a replaced card close its replacement', async () => {
+  await open();
+  download('Kit A');
+  download('Kit B');
+  await started(1);
+  const pressed = card('Download waiting')!;
+  // A newer message takes the card's place before the press is released.
+  download('Kit B');
+  expect(cards()[0]).toHaveTextContent('“Kit B” is already waiting to download.');
+  fireEvent.click(pressed);
+  expect(card('Download waiting')).toBeInTheDocument();
+  fireEvent.click(card('Download waiting')!);
+  expect(card('Download waiting')).not.toBeInTheDocument();
+});

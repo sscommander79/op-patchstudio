@@ -16,7 +16,7 @@ import {
   type Target,
 } from './exportQueue';
 
-/** One queue card exists at a time; a newer one replaces it. */
+/** One queue card exists at a time. Each has its own id, so a press cannot reach the next. */
 const CARD_ID = 'library-download-queue';
 const CANCELED = 'Export canceled. No ZIP was downloaded.';
 /** How long a message about something that already happened stays up. */
@@ -55,7 +55,8 @@ export function useExportQueue(options: Options) {
   const current = useRef(emptyQueue);
   const latest = useRef(options);
   latest.current = options;
-  const card = useRef('');
+  /** What the last card said, and under which id it was added. */
+  const card = useRef({ key: '', id: '' });
   /** The message whose card the user closed: it does not come back. */
   const dismissed = useRef<number | undefined>(undefined);
   /** The card as last added, until the queue removes or replaces it. */
@@ -72,19 +73,32 @@ export function useExportQueue(options: Options) {
     ];
     const quoted = (target: Target) => quotedTarget(target, identities(current.current));
     const label = (target: Target) => reportLabel(target, identities(current.current));
-    const feedback = (state: QueueState) => describeFeedback(state, quoted, label);
+    const feedback = (state: QueueState) => {
+      // A removed preset is in no list any more, yet has to stay told apart from its twin.
+      const removed = state.feedback && 'targets' in state.feedback ? state.feedback.targets : [];
+      const listed = [
+        ...identities(state),
+        ...removed.flatMap((target) => (target.kind === 'preset' ? [target.preset] : [])),
+      ];
+      return describeFeedback(
+        state,
+        (target) => quotedTarget(target, listed),
+        (target) => reportLabel(target, listed),
+      );
+    };
 
     /** The pinned card is the visible copy of the page's one announced message. */
     const showCard = (state: QueueState) => {
       const view = feedback(state);
       const key = view ? `${state.feedback!.sequence} ${view.message}` : '';
-      if (key === card.current) return;
-      if (card.current) dispatch({ type: 'REMOVE_NOTIFICATION', payload: CARD_ID });
-      card.current = key;
+      if (key === card.current.key) return;
+      if (card.current.id) dispatch({ type: 'REMOVE_NOTIFICATION', payload: card.current.id });
+      card.current = { key, id: '' };
       added.current = null;
       if (!view || state.feedback!.sequence === dismissed.current) return;
+      card.current.id = `${CARD_ID}-${++notices}`;
       const payload = {
-        id: CARD_ID,
+        id: card.current.id,
         type: 'info' as const,
         ...view,
         pinned: true,
@@ -165,6 +179,8 @@ export function useExportQueue(options: Options) {
       },
       remove: (presetIds: string[]) => send({ type: 'gone', presetIds }),
       present,
+      renamed: ({ id, name, type, createdAt }: Identity) =>
+        send({ type: 'renamed', preset: { id, name, type, createdAt } }),
       expire: (sequence: number) => send({ type: 'expire', sequence }),
       /** Rewords the card when the listed presets change how a name must be told apart. */
       reword: () => showCard(current.current),

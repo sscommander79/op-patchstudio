@@ -212,6 +212,14 @@ describe('library export queue', () => {
     expect(transition(after, { type: 'present', presets: fresh })).toBe(after);
   });
 
+  it('renames one preset without treating the others as gone', () => {
+    const before = run([request('a'), request('b'), request('c')]).state;
+    const after = transition(before, { type: 'renamed', preset: identity('b', 'B2') });
+    expect(after.waiting.map((item) => quotedTarget(item.target, []))).toEqual(['“B2”', '“C”']);
+    expect(after.feedback).toEqual(before.feedback);
+    expect(transition(after, { type: 'renamed', preset: identity('b', 'B2') })).toBe(after);
+  });
+
   it('keeps the name actually read for the running export', () => {
     const read = run([
       request('a'),

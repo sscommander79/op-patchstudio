@@ -531,6 +531,7 @@ export function LibraryPage() {
       });
       latestPresetRequestRef.current++;
       setPresets((prev) => prev.map((p) => (p.id === preset.id ? updatedPreset : p)));
+      queue.renamed(updatedPreset);
 
       dispatch({
         type: 'ADD_NOTIFICATION',
@@ -592,6 +593,7 @@ export function LibraryPage() {
       });
       latestPresetRequestRef.current++;
       setPresets((prev) => prev.map((preset) => (preset.id === updated.id ? updated : preset)));
+      queue.renamed(updated);
       setEditing(null);
     } catch {
       setEditError(

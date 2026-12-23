@@ -66,6 +66,8 @@ export type QueueEvent =
   | { type: 'gone'; presetIds: string[] }
   /** A fresh read of the library: new names, and anything waiting and not in it is gone. */
   | { type: 'present'; presets: Identity[] }
+  /** One preset was read again after an update here: its name may be newer. */
+  | { type: 'renamed'; preset: Identity }
   /** A message about something that happened has been up long enough. */
   | { type: 'expire'; sequence: number }
   | { type: 'leave' };
@@ -228,6 +230,8 @@ export function transition(state: QueueState, event: QueueEvent): QueueState {
       const fresh = new Map(event.presets.map((preset) => [preset.id, preset]));
       return drop(rename(state, fresh), (id) => !fresh.has(id));
     }
+    case 'renamed':
+      return rename(state, new Map([[event.preset.id, event.preset]]));
     case 'expire':
       return state.feedback?.sequence === event.sequence ? { ...state, feedback: null } : state;
     case 'leave':
