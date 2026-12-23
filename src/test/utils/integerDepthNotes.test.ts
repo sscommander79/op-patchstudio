@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import JSZip from 'jszip';
+import { IDBFactory } from 'fake-indexeddb';
+import { indexedDB as database, STORES } from '../../utils/indexedDB';
 import { initialState, type AppState } from '../../context/AppContext';
 import { serializeProject, deserializeProject } from '../../utils/projectSerialization';
 import { exportProjectArchive, importProjectArchive } from '../../utils/projectArchive';
@@ -16,9 +18,12 @@ import { audioBufferToWav } from '../../utils/wavExport';
 import { resolveSourceEncoding } from '../../utils/floatSource';
 
 /** A four-frame mono WAV. `validBits` selects a WAVE_FORMAT_EXTENSIBLE header. */
-function wavFile(kind: 'pcm' | 'float' | { validBits: number } | { pcmBits: 8 | 16 | 24 }): File {
+function wavFile(
+  kind: 'pcm' | 'float' | { validBits: number; container?: 64 } | { pcmBits: 8 | 16 | 24 },
+): File {
   const extensible = typeof kind === 'object' && 'validBits' in kind;
-  const container = typeof kind === 'object' && 'pcmBits' in kind ? kind.pcmBits : 32;
+  const container =
+    typeof kind !== 'object' ? 32 : 'pcmBits' in kind ? kind.pcmBits : (kind.container ?? 32);
   const fmtSize = extensible ? 40 : 16;
   const dataSize = (container / 8) * 4;
   const bytes = new ArrayBuffer(12 + 8 + fmtSize + 8 + dataSize);
@@ -276,6 +281,25 @@ const CASES: Case[] = [
     exported: 24,
   },
   {
+    title: '16-bit stored copy, saved as float with a 16-bit depth',
+    file: () => wavFile({ pcmBits: 16 }),
+    recorded: 16,
+    savedFloat: true,
+    isFloat: true,
+    restored: 16,
+    note: null,
+    exported: 24,
+  },
+  {
+    title: '40 valid bits in a 64-bit container',
+    file: () => wavFile({ validBits: 40, container: 64 }),
+    recorded: 64,
+    isFloat: false,
+    restored: 40,
+    note: integerNote(40),
+    exported: 24,
+  },
+  {
     title: 'float file, saved as 28-bit integer',
     file: () => wavFile('float'),
     recorded: 28,
@@ -356,6 +380,9 @@ function savedPreset(c: Case): LibraryPreset {
 function expectNotes(warnings: string[], c: Case) {
   const notes = warnings.filter((warning) => warning.includes('integer audio is reduced'));
   expect(notes).toEqual(c.note ? [expect.stringContaining(c.note)] : []);
+  expect(warnings.some((warning) => warning.includes('float audio will be converted'))).toBe(
+    c.isFloat,
+  );
 }
 
 async function expectExportDepth(archive: Blob, prefix = '') {
@@ -439,7 +466,7 @@ describe('depth notes follow the exported depth', () => {
   );
 
   // Older library records name float only in their metadata format.
-  it.each([32, undefined])(
+  it.each([32, 16, undefined])(
     'keeps the float class of a 16-bit copy whose record says float (saved depth %s)',
     async (depth) => {
       const preset = savedPreset({ ...CASES[0], file: () => wavFile({ pcmBits: 16 }) });
@@ -504,23 +531,84 @@ describe('depth notes follow the exported depth', () => {
     expect(slice).toHaveBeenCalledTimes(1);
   });
 
-  it('does not remember a failed read as an unreadable header', async () => {
-    const file = wavFile({ validBits: 24 });
+  /** The next header read of this file fails, as a browser does for a Blob it lost. */
+  const failNextRead = (file: File) =>
     vi.spyOn(file, 'slice').mockImplementationOnce(() => {
       const broken = new Blob();
       broken.arrayBuffer = () => Promise.reject(new DOMException('gone', 'NotReadableError'));
       return broken;
     });
+
+  it('keeps one answer for a stored file, even a failed read', async () => {
+    const file = wavFile({ validBits: 24 });
+    failNextRead(file);
     const record = { originalBitDepth: 32 };
-    expect(await resolveSourceEncoding(record, file)).toEqual({
-      isFloat: false,
-      originalBitDepth: 32,
-    });
-    expect(await resolveSourceEncoding(record, file)).toEqual({
+    const saved = { isFloat: false, originalBitDepth: 32 };
+    expect(await resolveSourceEncoding(record, file)).toEqual(saved);
+    expect(await resolveSourceEncoding(record, file)).toEqual(saved);
+    // A later export fetches the preset again, and reads its new file.
+    expect(await resolveSourceEncoding(record, wavFile({ validBits: 24 }))).toEqual({
       isFloat: false,
       originalBitDepth: 24,
     });
   });
+
+  // Unread, this record writes 16-bit with no note; read, 24-bit with the 28-bit note.
+  const unreadableOnce: Case = {
+    ...CASES[0],
+    file: () => wavFile({ validBits: 28 }),
+    recorded: 16,
+  };
+  const integerNotes = (warnings: string[]) =>
+    warnings.filter((warning) => warning.includes('integer audio is reduced'));
+
+  it.each(['single', 'batch'])(
+    'writes what its note says when a read fails once during a %s export',
+    async (kind) => {
+      const exported = async (preset: LibraryPreset) => {
+        if (kind === 'single') {
+          const { warnings } = await preflightSavedPreset(preset);
+          return {
+            notes: integerNotes(warnings),
+            depth: await expectExportDepth(await renderSavedPreset(preset)),
+          };
+        }
+        const onWarnings = vi.fn<(name: string, warnings: string[]) => void>();
+        const archive = await buildLibraryBatchArchive([preset], { onWarnings });
+        return {
+          notes: integerNotes(onWarnings.mock.calls[0][1]),
+          depth: await expectExportDepth(archive, 'Legacy kit.preset/'),
+        };
+      };
+      const first = savedPreset(unreadableOnce);
+      failNextRead(first.data.drumSamples[0].file as File);
+      expect(await exported(first)).toEqual({ notes: [], depth: 16 });
+      expect(await exported(savedPreset(unreadableOnce))).toEqual({
+        notes: [expect.stringContaining(integerNote(28))],
+        depth: 24,
+      });
+    },
+  );
+
+  it.each([0, 17, 128])(
+    'does not believe a float header with a %s-bit depth, and the backup stays valid',
+    async (depth) => {
+      const damaged = new Uint8Array(await wavFile('float').arrayBuffer());
+      damaged[34] = depth;
+      const preset = savedPreset({
+        ...CASES[0],
+        file: () => new File([damaged], 'legacy.wav'),
+        recorded: 24,
+      });
+      const restored = await deserializeLibraryPreset(preset);
+      const saved = { isFloat: false, originalBitDepth: 24 };
+      expect(restored.drumSamples[0]).toMatchObject(saved);
+      const reopened = await importProjectArchive(
+        await exportProjectArchive({ ...initialState, ...restored, drumSettings }),
+      );
+      expect(reopened.drumSamples[0]).toMatchObject(saved);
+    },
+  );
 
   it.each([
     { isFloat: true, originalBitDepth: 32 },
@@ -530,12 +618,15 @@ describe('depth notes follow the exported depth', () => {
     expect(await resolveSourceEncoding(record, bytes)).toEqual(record);
   });
 
-  it('keeps an explicit float flag when a readable header proves neither', async () => {
-    const aLaw = new Uint8Array(await wavFile('pcm').arrayBuffer());
-    aLaw[20] = 6;
-    const record = { isFloat: true, originalBitDepth: 32 };
-    expect(await resolveSourceEncoding(record, new Blob([aLaw]))).toEqual(record);
-  });
+  it.each([32, undefined])(
+    'keeps an explicit float flag when a readable header proves neither (depth %s)',
+    async (originalBitDepth) => {
+      const aLaw = new Uint8Array(await wavFile('pcm').arrayBuffer());
+      aLaw[20] = 6;
+      const record = { isFloat: true, originalBitDepth };
+      expect(await resolveSourceEncoding(record, new Blob([aLaw]))).toEqual(record);
+    },
+  );
 
   it('leaves the depth unknown when the header does not prove integer PCM', async () => {
     const aLaw = new Uint8Array(await wavFile('pcm').arrayBuffer());
@@ -574,5 +665,111 @@ describe('depth notes follow the exported depth', () => {
     const state = project({ ...CASES[3], recorded: 24 });
     state.drumSettings = { ...state.drumSettings, bitDepth: 16 };
     expect(buildDeviceExportPreflight(state, 'drum').warnings.join(' ')).not.toContain('reduced');
+  });
+});
+
+/** The assumption behind remembering a read per Blob. */
+describe('a stored preset', () => {
+  it('brings new Blobs every time it is fetched', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    await database.init();
+    await database.add(STORES.PRESETS, savedPreset(CASES[0]));
+    const fetch = async () => {
+      const preset = (await database.getPreset('legacy')) as unknown as LibraryPreset;
+      return preset.data.drumSamples[0];
+    };
+    const [first, second] = [await fetch(), await fetch()];
+    expect(first.file).toBeInstanceOf(Blob);
+    expect(second.file).not.toBe(first.file);
+    expect(second.audioBlob).not.toBe(first.audioBlob);
+    vi.unstubAllGlobals();
+  });
+});
+
+/**
+ * Every saved class and depth beside every kind of header, written out by hand. Cells are
+ * the saved depth absent, 16, 24 and 32: "f" float or "i" integer, then the depth ("-" unknown).
+ */
+type Row = [string, string, string, string];
+const SAVED_CLASS = {
+  'float flag': { isFloat: true },
+  'integer flag': { isFloat: false },
+  'no flag': {},
+  'float in metadata only': { format: 'IEEE Float' },
+};
+type SavedClass = keyof typeof SAVED_CLASS;
+const AS_SAVED_FLOAT: Row = ['f-', 'f16', 'f24', 'f32'];
+const AS_SAVED_INTEGER: Row = ['i-', 'i16', 'i24', 'i32'];
+const all = (row: Row): Record<SavedClass, Row> => ({
+  'float flag': row,
+  'integer flag': row,
+  'no flag': row,
+  'float in metadata only': row,
+});
+const asSaved: Record<SavedClass, Row> = {
+  'float flag': AS_SAVED_FLOAT,
+  'integer flag': AS_SAVED_INTEGER,
+  'no flag': AS_SAVED_INTEGER,
+  'float in metadata only': AS_SAVED_FLOAT,
+};
+const EXPECTED: Record<string, Record<SavedClass, Row>> = {
+  none: asSaved,
+  unreadable: asSaved,
+  // Proves neither: the flag stands; a float named only in metadata yields to it as before.
+  'unknown subformat': {
+    ...asSaved,
+    'float in metadata only': ['i-', 'f16', 'f24', 'i32'],
+  },
+  // May be this app's own copy: a float class is kept, and a deeper depth is kept.
+  'plain 16-bit': {
+    'float flag': AS_SAVED_FLOAT,
+    'integer flag': ['i16', 'i16', 'i24', 'i32'],
+    'no flag': ['i16', 'i16', 'i24', 'i32'],
+    'float in metadata only': AS_SAVED_FLOAT,
+  },
+  'integer 24': all(['i24', 'i24', 'i24', 'i24']),
+  '28 valid in 32': all(['i28', 'i28', 'i28', 'i28']),
+  'float 32': all(['f32', 'f32', 'f32', 'f32']),
+  'float, damaged depth': asSaved,
+};
+
+async function headerBytes(kind: string): Promise<Blob | undefined> {
+  const patched = async (file: File, offset: number, value: number) => {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    bytes[offset] = value;
+    return new Blob([bytes]);
+  };
+  switch (kind) {
+    case 'unreadable':
+      return new Blob(['not a wave file']);
+    case 'unknown subformat':
+      // The subformat GUID no longer matches anything the parser knows.
+      return patched(wavFile({ validBits: 24 }), 59, 0);
+    case 'plain 16-bit':
+      return wavFile({ pcmBits: 16 });
+    case 'integer 24':
+      return wavFile({ pcmBits: 24 });
+    case '28 valid in 32':
+      return wavFile({ validBits: 28 });
+    case 'float 32':
+      return wavFile('float');
+    case 'float, damaged depth':
+      return patched(wavFile('float'), 34, 17);
+    default:
+      return undefined;
+  }
+}
+
+describe.each(Object.keys(EXPECTED))('source encoding beside header: %s', (header) => {
+  it.each(Object.keys(SAVED_CLASS) as SavedClass[])('saved %s', async (saved) => {
+    const cells: string[] = [];
+    for (const originalBitDepth of [undefined, 16, 24, 32]) {
+      const result = await resolveSourceEncoding(
+        { ...SAVED_CLASS[saved], originalBitDepth },
+        await headerBytes(header),
+      );
+      cells.push(`${result.isFloat ? 'f' : 'i'}${result.originalBitDepth ?? '-'}`);
+    }
+    expect(cells).toEqual(EXPECTED[header][saved]);
   });
 });

@@ -43,7 +43,7 @@ async function readHeaderByChunks(bytes: Blob): Promise<WavHeader | undefined> {
   return undefined;
 }
 
-/** Nothing when these bytes are no usable WAV header. A read that fails is thrown. */
+/** Nothing when these bytes are no usable WAV header, or cannot be read. */
 async function readSourceHeader(bytes: Blob): Promise<WavHeader | undefined> {
   try {
     const raw = await bytes.slice(0, WINDOW_BYTES).arrayBuffer();
@@ -62,27 +62,23 @@ async function readSourceHeader(bytes: Blob): Promise<WavHeader | undefined> {
     if (beyond && header.format === 'Extensible' && fmtCrossesWindow(view))
       return await readHeaderByChunks(bytes);
     return header;
-  } catch (error) {
-    if (error instanceof Error && error.message.startsWith('Invalid WAV file')) return undefined;
-    throw error;
+  } catch {
+    // Metadata repair must never prevent a decoded legacy record loading.
+    return undefined;
   }
 }
 
 const headers = new WeakMap<Blob, Promise<WavHeader | undefined>>();
 
 /**
- * One read for each stored file: a library export restores a preset to check it and
- * again to build it, and several samples may hold the same file.
+ * One read for each stored file, failures included: a library export restores a preset
+ * to check it and again to build it, and both must get the same answer. Every new export
+ * fetches the preset again, so it has new Blobs and reads again.
  */
 function sourceHeader(bytes: Blob): Promise<WavHeader | undefined> {
   let header = headers.get(bytes);
   if (!header) {
-    // Metadata repair must never prevent a decoded legacy record loading. A failed
-    // read is forgotten, so that a later restore tries again.
-    header = readSourceHeader(bytes).catch(() => {
-      headers.delete(bytes);
-      return undefined;
-    });
+    header = readSourceHeader(bytes);
     headers.set(bytes, header);
   }
   return header;
@@ -92,7 +88,7 @@ type StoredEncoding = SourceEncoding & { originalBitDepth?: number };
 
 /** The valid bits, only when the header proves this is integer PCM. */
 function integerDepth(header: WavHeader): number | undefined {
-  return header.format === 'PCM' && header.bitDepth >= 1 && header.bitDepth <= 32
+  return header.format === 'PCM' && header.bitDepth >= 1 && header.bitDepth <= 64
     ? header.bitDepth
     : undefined;
 }
@@ -101,12 +97,11 @@ function integerDepth(header: WavHeader): number | undefined {
  * This app has stored 16-bit PCM copies of deeper and of float sources as a sample's
  * file (OP-1 import, and library loads before the Studio rewrite). A plain 16-bit
  * header cannot be told apart from such a copy, so it neither lowers a deeper saved
- * depth nor removes a saved float class.
+ * depth nor removes a saved float class, whatever depth was saved with it.
  */
 function mayBeStoredCopy(header: WavHeader, saved: StoredEncoding): boolean {
   if (header.bitDepth !== 16 || header.containerBitDepth !== 16) return false;
-  const { originalBitDepth } = saved;
-  return originalBitDepth === undefined ? isFloatSource(saved) : originalBitDepth > 16;
+  return isFloatSource(saved) || (saved.originalBitDepth ?? 0) > 16;
 }
 
 /**
@@ -121,13 +116,17 @@ export async function resolveSourceEncoding(
   const saved = { isFloat: isFloatSource(source), originalBitDepth };
   const header = bytes?.size ? await sourceHeader(bytes) : undefined;
   if (!header) return saved;
-  if (header.isFloat) return { isFloat: true, originalBitDepth: header.bitDepth };
+  // Float samples are 32 or 64 bits wide; any other depth means a damaged header.
+  if (header.isFloat)
+    return header.bitDepth === 32 || header.bitDepth === 64
+      ? { isFloat: true, originalBitDepth: header.bitDepth }
+      : saved;
   if (mayBeStoredCopy(header, source)) return saved;
   const depth = integerDepth(header);
   if (depth !== undefined) return { isFloat: false, originalBitDepth: depth };
-  // Without proof of an integer depth, only a missing depth, or a 32-bit one that no
-  // float flag vouches for, is in doubt.
+  // Without proof of an integer depth, an explicit float flag stands; otherwise only a
+  // missing or 32-bit depth is in doubt.
   const doubtful =
-    originalBitDepth === undefined || (originalBitDepth >= 32 && source.isFloat !== true);
+    source.isFloat !== true && (originalBitDepth === undefined || originalBitDepth >= 32);
   return doubtful ? { isFloat: false, originalBitDepth } : saved;
 }
