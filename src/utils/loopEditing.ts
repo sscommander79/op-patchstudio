@@ -92,36 +92,70 @@ export function normalizeSecondRanges(
   );
 }
 
+/** Fades the end of a loop that is played forward. Writes only around `end`; reads `source`. */
+function fadeLoopEnd(
+  source: Float32Array,
+  output: Float32Array,
+  { start, end }: FrameRange,
+  fadeFrames: number,
+) {
+  // The part before `end` turns into the audio that leads into `start`, so the jump back arrives
+  // where that audio was going anyway. Where the file starts too late for that, the end of the loop
+  // only moves by the size of the jump. Without a frame at `end` that is estimated from the two
+  // frames on each side of the join.
+  const jump =
+    end < source.length
+      ? source[0] - source[end - start]
+      : (3 * (source[start] - source[end - 1]) + source[end - 2] - source[start + 1]) / 2;
+  for (let distance = 1; distance <= fadeFrames; distance += 1) {
+    const weight = (fadeFrames - distance + 1) / (fadeFrames + 1);
+    const own = source[end - distance];
+    const leadIn = distance <= start ? source[start - distance] : own + jump;
+    output[end - distance] = own + (leadIn - own) * weight;
+  }
+  // A released note may leave the loop and play on past `end`, so the way back is faded too.
+  const exitFrames = Math.min(fadeFrames, source.length - end);
+  for (let index = 0; index < exitFrames; index += 1) {
+    const weight = (exitFrames - index) / (exitFrames + 1);
+    output[end + index] += (source[start + index] - source[end + index]) * weight;
+  }
+}
+
 /**
- * Make a browser-preview copy whose loop head fades from the matching tail.
- * This is an approximate overlap fade; export audio remains untouched and the
- * OP-XY receives only its loop.crossfade metadata.
+ * Make a browser-preview copy with a crossfade at the loop's join. A loop that already matches
+ * stays as it is. Backwards, the join is left at `loop.start`, so there everything is mirrored.
+ * This is only an approximation of the OP-XY, which receives loop.crossfade as metadata; the
+ * exported audio remains untouched.
  */
 export function crossfadeLoopChannels(
   channels: readonly Float32Array[],
   loop: FrameRange,
   requestedFrames: number,
+  reverse = false,
 ): Float32Array[] {
   const output = channels.map((channel) => new Float32Array(channel));
   if (channels.length === 0) return output;
   const frameCount = channels[0].length;
   if (frameCount === 0) return output;
-  const normalized = normalizeFrameRange(frameCount, loop);
-  const loopLength = normalized.end - normalized.start;
-  const fadeFrames = clamp(Math.round(finite(requestedFrames, 0)), 0, Math.floor(loopLength / 2));
+  const { start, end } = normalizeFrameRange(frameCount, loop);
+  const fadeFrames = clamp(
+    Math.round(finite(requestedFrames, 0)),
+    0,
+    Math.floor((end - start) / 2),
+  );
   if (fadeFrames === 0) return output;
 
-  for (let channelIndex = 0; channelIndex < output.length; channelIndex += 1) {
-    const source = channels[channelIndex];
-    const destination = output[channelIndex];
-    for (let index = 0; index < fadeFrames; index += 1) {
-      const headIndex = normalized.start + index;
-      const tailIndex = normalized.end - fadeFrames + index;
-      const headWeight = fadeFrames === 1 ? 0.5 : index / (fadeFrames - 1);
-      const tailValue = index === 0 ? source[normalized.end - 1] : source[tailIndex];
-      destination[headIndex] = tailValue * (1 - headWeight) + source[headIndex] * headWeight;
+  output.forEach((data, channel) => {
+    if (!reverse) {
+      fadeLoopEnd(channels[channel], data, { start, end }, fadeFrames);
+      return;
     }
-  }
+    const mirrored = { start: frameCount - end, end: frameCount - start };
+    const source = data.slice().reverse();
+    data.reverse();
+    fadeLoopEnd(source, data, mirrored, fadeFrames);
+    data.reverse();
+  });
   return output;
 }
 
