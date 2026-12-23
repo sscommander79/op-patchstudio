@@ -609,6 +609,10 @@ describe('findLoops', () => {
     ['100 Hz, 60 percent high', 480, 288],
     ['100 Hz, 40 percent high', 480, 192],
     ['55 Hz, 10 percent high', 873, 87],
+    // Constant for one, two and three whole steps of 10 ms.
+    ['50 Hz, half high', 960, 480],
+    ['25 Hz, half high', 1920, 960],
+    ['16.67 Hz, half high', 2880, 1440],
   ])('sees silence between notes of a lopsided wave: %s', async (_name, period, high) => {
     // 340 ms with 100 ms of digital silence in the middle, right in the only normal loop.
     const data = Float32Array.from({ length: 16_320 }, (_, frame) =>
@@ -618,6 +622,73 @@ describe('findLoops', () => {
     for (const { start, end } of candidates)
       expect(end <= 5760 + 480 || start >= 10_560, `${start} to ${end}`).toBe(true);
     expect(candidates).not.toContainEqual(expect.objectContaining({ start: 960, end: 15_360 }));
+  });
+
+  it.each([
+    [50, 1],
+    [25, 2],
+    [16.67, 3],
+  ])(
+    'sees silence between notes whose wave stands still for whole steps of 10 ms: %d Hz',
+    async (_hz, hopsPerHalf) => {
+      const rate = 12_000;
+      const hop = rate / 100;
+      const crossed: string[] = [];
+      // Where the gap begins between two steps, and where between two halves of the wave.
+      for (const note of [12, 20, 50])
+        for (const gap of [10, 15])
+          for (const [shift, phase] of [
+            [0, 0],
+            [0, 1],
+            [0.29, 0],
+          ])
+            for (const kind of ['mono', 'offset', 'stereo']) {
+              const from = Math.round((note + shift) * hop);
+              const to = from + gap * hop;
+              const wave = (width: number) =>
+                Float32Array.from({ length: to + note * hop }, (_, frame) => {
+                  const high = Math.floor((frame / hop + phase) / width) % 2 === 0;
+                  const sound = frame >= from && frame < to ? 0 : high ? 0.5 : -0.5;
+                  return kind === 'offset' ? 0.3 + sound : sound;
+                });
+              const channels =
+                kind === 'stereo' ? [wave(hopsPerHalf), wave(1)] : [wave(hopsPerHalf)];
+              const { candidates } = await findLoops(channels, rate, {
+                start: 0,
+                end: channels[0].length,
+              });
+              for (const { start, end } of candidates)
+                if (end > from + hop && start < to - hop)
+                  crossed.push(`${kind}, ${note}+${gap}, ${shift}/${phase}: ${start} to ${end}`);
+            }
+      expect(crossed).toEqual([]);
+    },
+  );
+
+  it('sees a soft-edged gap that is not quite silent but holds a slow rumble', async () => {
+    const rate = 48_000;
+    for (const hz of [30, 50])
+      for (const gap of [0.1, 0.11]) {
+        const from = 0.8;
+        const to = from + gap;
+        // 38 dB below the tone, whose fades take 65 ms.
+        const rumble = 0.5 * 10 ** (-38 / 20);
+        const data = Float32Array.from({ length: 1.7 * rate }, (_, frame) => {
+          const time = frame / rate;
+          const loudness = Math.min(1, Math.max(from - time, time - to, 0) / 0.065);
+          return (
+            0.5 * loudness * Math.sin(2 * Math.PI * 440 * time) +
+            rumble * Math.sin(2 * Math.PI * hz * time)
+          );
+        });
+        const { candidates } = await findLoops([data], rate, { start: 0, end: data.length });
+        expect(candidates.length).toBeGreaterThan(0);
+        for (const { start, end } of candidates)
+          expect(
+            end <= (from + 0.01) * rate || start >= (to - 0.01) * rate,
+            `${hz} Hz, ${gap} s: ${start} to ${end}`,
+          ).toBe(true);
+      }
   });
 
   it('never loops across silence between notes that fade out and in, however soft the fades', async () => {

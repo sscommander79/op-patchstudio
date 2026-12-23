@@ -407,6 +407,8 @@ async function findSustain(
   // of a low note.
   const hopPower = new Float64Array(hops);
   const power = new Float64Array(hops);
+  // Variation between a hop and the one before it, for a slow wave that stands still within a hop.
+  const stepPower = new Float64Array(hops);
   for (const data of channels) {
     const means = new Float64Array(hops);
     const squares = new Float64Array(hops);
@@ -425,6 +427,7 @@ async function findSustain(
     for (let frame = range.start + hops * hop; frame < range.end; frame += 1)
       if (!Number.isFinite(data[frame])) return 'invalid';
     for (let index = 0; index < hops; index += 1) {
+      if (index > 0) stepPower[index] += ((means[index] - means[index - 1]) / 2) ** 2;
       const from = Math.max(0, index - 2);
       const near = Math.min(hops, index + 3) - from;
       let mean = 0;
@@ -455,32 +458,36 @@ async function findSustain(
   // all, but more of a tremolo's dips too, so there one side must be a clear edge, unlike a tremolo.
   // Real silence needs no edge: a tremolo that dips to nothing is that quiet for a tenth of a second
   // only when it is slower than 1 Hz, and then the averaged level already shows a gap.
+  // Hops that stand still at different values are a slow wave, so a step as loud as the sound ends a
+  // run of quiet hops. Silence stays at one value, whatever its offset, but for some faint rumble.
   const inGap = new Uint8Array(hops);
   const markGaps = (
     levelAt: (index: number) => number,
     limit: number,
     shortest: number,
     edge: number,
+    stepAt: (index: number) => number = () => 0,
   ) => {
     const hasEdge = (index: number, direction: number) =>
       [1, 2].some((distance) => {
         const beside = index + direction * distance;
         return beside >= 0 && beside < hops && levelAt(beside) >= edge * levelAt(index);
       });
-    for (let from = 0; from < hops; from += 1) {
+    for (let from = 0; from < hops; ) {
       let to = from;
-      while (to < hops && levelAt(to) < limit) to += 1;
+      while (to < hops && levelAt(to) < limit && (to === from || stepAt(to) < floor)) to += 1;
       if (to - from >= shortest && (hasEdge(from, -1) || hasEdge(to - 1, 1)))
         inGap.fill(1, from, to);
-      from = to;
+      from = Math.max(to, from + 1);
     }
   };
   markGaps((index) => level[index], floor, Math.round(GAP_SECONDS / HOP_SECONDS), 0);
   // The whole hops that fit in a gap at any position.
   const wholeHops = Math.floor((GAP_SECONDS * sampleRate) / hop) - 1;
   const hopLevel = (index: number) => Math.sqrt(hopPower[index] / channels.length);
-  markGaps(hopLevel, floor, wholeHops, GAP_EDGE);
-  markGaps(hopLevel, typical * GAP_SILENCE, wholeHops, 0);
+  const stepLevel = (index: number) => Math.sqrt(stepPower[index] / channels.length);
+  markGaps(hopLevel, floor, wholeHops, GAP_EDGE, stepLevel);
+  markGaps(hopLevel, typical * GAP_SILENCE, wholeHops, 0, stepLevel);
   const nextGap = new Int32Array(hops + 1).fill(hops);
   for (let index = hops - 1; index >= 0; index -= 1)
     nextGap[index] = inGap[index] ? index : nextGap[index + 1];
