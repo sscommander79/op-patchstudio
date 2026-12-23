@@ -53,6 +53,13 @@ export interface PreparedRecordingApplication {
   target: RecordingTarget;
 }
 
+/**
+ * How many takes a multisample has a place for, of which `replaced` places are those of zones that
+ * go. The rest stays in review. A project from an earlier version may have more than 24 zones.
+ */
+export const placesForTakes = (zoneCount: number, replaced: number) =>
+  Math.max(0, 24 - zoneCount) + replaced;
+
 function filename(value: string) {
   const base = (value.trim() || 'Recorded take').replace(/\.opfloat$/i, '').slice(0, 120);
   return `${base}.opfloat`;
@@ -216,7 +223,7 @@ export async function prepareRecordingApplication(options: {
           `Root note ${take.rootNote} is occupied. Choose another note or explicitly replace it.`,
         );
     }
-    const remaining = (replace ? 1 : 0) + Math.max(0, 24 - options.state.multisampleFiles.length);
+    const remaining = placesForTakes(options.state.multisampleFiles.length, replace ? 1 : 0);
     retainedIds = candidates.slice(remaining).map((take) => take.id);
     candidates = candidates.slice(0, remaining);
     if (!candidates.length)
@@ -335,7 +342,10 @@ export function finalizeRecordingApplication(
     for (const occupied of [...occupants].reverse()) multis.splice(occupied, 1);
   }
   const checkedZones = [...multis];
-  const capacity = Math.max(0, Math.max(24, state.multisampleFiles.length) - multis.length);
+  const capacity = placesForTakes(
+    state.multisampleFiles.length,
+    state.multisampleFiles.length - multis.length,
+  );
   const inPlace = zone ? 1 : 0;
   const applying: PreparedRecordingAsset[] = [];
   const retained = [...prepared.retainedIds];

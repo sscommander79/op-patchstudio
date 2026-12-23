@@ -327,7 +327,8 @@ export function MultisampleTool({
   );
 
   const handleCloseRecording = () => {
-    setRecordingModal((current) => ({ ...current, isOpen: false, guidedIntent: undefined }));
+    // The target holds the zone that was replaced, with its audio.
+    setRecordingModal({ isOpen: false, target: { kind: 'multisample' } });
   };
 
   useEffect(() => {

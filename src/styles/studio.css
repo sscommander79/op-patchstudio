@@ -1280,4 +1280,6 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 
 /* X1: replace an excluded zone or add a new one. Safari ignores min-height on a styled select, but not height. */
 .studio-import-zone-choice { height: max(44px, 2.2em); max-width: 100%; box-sizing: border-box; padding: 0 .5rem; border: 1px solid var(--studio-border); background: var(--studio-panel); color: var(--studio-text); }
+/* A recorder button that waits while takes are being added. It keeps the focus, so it is not disabled. */
+[data-recording-modal] button[data-paused] { opacity: .5; cursor: default; }
 /* End X1. */

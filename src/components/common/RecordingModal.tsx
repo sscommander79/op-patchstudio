@@ -14,6 +14,7 @@ import {
 } from '../../audio/recording/captureSession';
 import {
   prepareRecordingApplication,
+  placesForTakes,
   proposeUnusedRootNotes,
   type RecordingTarget,
 } from '../../utils/recordingApplication';
@@ -73,6 +74,9 @@ const statusGrid: React.CSSProperties = {
   gap: 10,
   marginTop: 10,
 };
+/** Turned off for a moment. Unlike a disabled button it keeps the focus. */
+const pausedButton = (paused: boolean) =>
+  paused ? { 'aria-disabled': true, 'data-paused': true } : {};
 const emphasis = (primary: boolean) =>
   primary ? { className: 'studio-button-primary' } : { style: button };
 const stateText: Record<CaptureStatus['state'], string> = {
@@ -131,8 +135,12 @@ export function RecordingModal({
     [confirmDiscard, setConfirmDiscard] = useState(false);
   /** The added takes wait for an answer, because Undo could not keep what they replace. */
   const [question, setQuestion] = useState(false),
-    /** The target whose zone this recorder has already replaced. */
-    [usedTarget, setUsedTarget] = useState<RecordingTarget>(),
+    /** The zone that the recorder was opened for has been replaced, so nothing is left to replace. */
+    [targetUsed, setTargetUsed] = useState(false),
+    /** Replace was chosen, and no longer holds because the takes or keys are different now. */
+    [replaceDropped, setReplaceDropped] = useState(false),
+    /** Takes that ended only because others were added. Nobody had reviewed them. */
+    [lateTakeIds, setLateTakeIds] = useState<string[]>([]),
     busy = applying || question;
   const [guidedStep, setGuidedStep] = useState<GuidedSamplingStep>('connect'),
     [committedCount, setCommittedCount] = useState(0),
@@ -157,7 +165,9 @@ export function RecordingModal({
     >(undefined),
     operationRef = useRef<string | undefined>(undefined),
     openQuestionRef = useRef<string | undefined>(undefined),
-    replacingRef = useRef<RecordingTarget | undefined>(undefined),
+    replacingZoneRef = useRef(false),
+    /** The take that Replace was chosen for, if there was one already. */
+    replacingTakeRef = useRef<string | undefined>(undefined),
     generationRef = useRef(0),
     applyGenerationRef = useRef(0),
     applyAbortRef = useRef<AbortController | undefined>(undefined),
@@ -179,8 +189,7 @@ export function RecordingModal({
     setTakes(next);
   }, []);
   /** The one zone to replace, when that is not simply whatever is exported on the target's key. */
-  const chosenZone =
-      target.kind === 'multisample' && target !== usedTarget ? target.zone : undefined,
+  const chosenZone = target.kind === 'multisample' && !targetUsed ? target.zone : undefined,
     located = chosenZone && locateChosenZone(state.multisampleFiles, chosenZone),
     currentZone = located && 'index' in located ? state.multisampleFiles[located.index] : undefined,
     targetRoot =
@@ -189,7 +198,7 @@ export function RecordingModal({
   const targetRootRef = useRef(targetRoot),
     targetUsedRef = useRef(false);
   targetRootRef.current = targetRoot;
-  targetUsedRef.current = target.kind === 'multisample' && !!target.zone && target === usedTarget;
+  targetUsedRef.current = targetUsed;
   const occupied = useMemo(
     () =>
       target.kind === 'drum' && target.padIndex !== undefined
@@ -296,7 +305,9 @@ export function RecordingModal({
     setAutomaticActive(false);
     setConfirmDiscard(false);
     setQuestion(false);
-    setUsedTarget(undefined);
+    setTargetUsed(false);
+    setReplaceDropped(false);
+    setLateTakeIds([]);
     setGuidedStep('connect');
     setCommittedCount(0);
     setGuidedAudioVersion(0);
@@ -355,8 +366,8 @@ export function RecordingModal({
       setAnnouncedElsewhere(receipt.untold ? '' : reason);
       return;
     }
-    if (replacingRef.current) {
-      setUsedTarget(replacingRef.current);
+    if (replacingZoneRef.current) {
+      setTargetUsed(true);
       setResolution('');
     }
     const appliedIds = new Set(receipt.appliedIds || []);
@@ -395,6 +406,16 @@ export function RecordingModal({
         ?.current?.focus();
     wasBusy.current = wasAsked.current = false;
   }, [busy, question, guidedStep]);
+  // Replace was agreed to for one take at one key. For anything else it has to be chosen again.
+  useLayoutEffect(() => {
+    if (resolution !== 'replace' || target.kind !== 'multisample') return;
+    const first = takes.find((take) => take.selected);
+    if (!first) return;
+    replacingTakeRef.current ??= first.id;
+    if (first.id === replacingTakeRef.current && first.rootNote === targetRoot) return;
+    setResolution('');
+    setReplaceDropped(true);
+  }, [resolution, takes, target, targetRoot]);
   const projectAudio = useMemo(() => {
     try {
       const plan = planProjectAudioCapacity([...state.drumSamples, ...state.multisampleFiles], []);
@@ -464,19 +485,23 @@ export function RecordingModal({
             );
           rootNote = proposed;
         }
-        if (generation === generationRef.current)
+        if (generation === generationRef.current) {
+          // Apply is waiting for the recording to end. It adds what was reviewed before that.
+          const late = !!applyAbortRef.current;
+          if (late) setLateTakeIds((current) => [...current, take.id]);
           updateTakes((current) => [
             ...current,
             {
               ...take,
               name: 'Take ' + (current.length + 1),
-              selected: true,
+              selected: !late,
               rootNote,
               noteConfirmed:
                 instrument === 'drum' ||
                 (!targetUsedRef.current && targetRootRef.current === rootNote),
             },
           ]);
+        }
       },
     });
   const makeAutomaticCapture = useCallback(
@@ -541,16 +566,20 @@ export function RecordingModal({
     [dispose],
   );
   const enable = async () => {
+    if (busy) return;
     if (!supported) {
       setError('Recording requires a supported browser on HTTPS; import an audio file instead.');
       return;
     }
-    const generation = generationRef.current;
+    const generation = generationRef.current,
+      applyGeneration = applyGenerationRef.current;
     setError('');
     await stopPreview();
-    if (generation !== generationRef.current) return;
+    if (generation !== generationRef.current || applyGeneration !== applyGenerationRef.current)
+      return;
     await dispose();
-    if (generation !== generationRef.current) return;
+    if (generation !== generationRef.current || applyGeneration !== applyGenerationRef.current)
+      return;
     const session = makeSession(generation);
     sessionRef.current = session;
     const enabled = await session.enableInput(deviceId);
@@ -565,11 +594,19 @@ export function RecordingModal({
     }
   };
   const start = async (kind: 'start' | 'arm') => {
-    const generation = generationRef.current;
+    if (busy) return;
+    const generation = generationRef.current,
+      // Takes that are added meanwhile end every recording, also one that is about to begin.
+      applyGeneration = applyGenerationRef.current;
     await stopPreview();
-    if (generation !== generationRef.current) return;
+    if (generation !== generationRef.current || applyGeneration !== applyGenerationRef.current)
+      return;
     if (!sessionRef.current) await enable();
-    if (generation !== generationRef.current || sessionRef.current?.status.state === 'error')
+    if (
+      generation !== generationRef.current ||
+      applyGeneration !== applyGenerationRef.current ||
+      sessionRef.current?.status.state === 'error'
+    )
       return;
     try {
       if (kind === 'arm') sessionRef.current?.arm();
@@ -651,8 +688,10 @@ export function RecordingModal({
       rootNote !== targetRoot &&
       // Only the first selected take goes into a chosen zone; another key for others is no change.
       (!chosenZone || takesRef.current.find((take) => take.selected)?.id === id)
-    )
+    ) {
       setResolution('');
+      setReplaceDropped(true);
+    }
   };
   const confirmWithoutUndo = () => {
     if (!openQuestionRef.current) return;
@@ -671,10 +710,10 @@ export function RecordingModal({
   };
   const apply = async () => {
     if (automaticActive || busy) return;
-    if (
-      instrument === 'multisample' &&
-      takesRef.current.some((take) => take.selected && !take.noteConfirmed)
-    ) {
+    // Only what the dialog shows now is added. A take that is still being recorded ends below.
+    const selected = takes.filter((take) => take.selected);
+    if (!selected.length) return;
+    if (instrument === 'multisample' && selected.some((take) => !take.noteConfirmed)) {
       setError('Confirm or choose the original note for each selected take.');
       return;
     }
@@ -691,20 +730,16 @@ export function RecordingModal({
     const controller = new AbortController();
     applyAbortRef.current = controller;
     setApplying(true);
+    // Before the recording ends, which can itself have something to report.
+    setError('');
+    setFeedback('');
+    setLateTakeIds([]);
     await stopPreview();
     if (generation !== generationRef.current || applyGeneration !== applyGenerationRef.current)
       return;
     await stop();
     if (generation !== generationRef.current || applyGeneration !== applyGenerationRef.current)
       return;
-    const selected = takesRef.current.filter((take) => take.selected);
-    if (!selected.length) {
-      if (applyGeneration === applyGenerationRef.current) {
-        applyAbortRef.current = undefined;
-        setApplying(false);
-      }
-      return;
-    }
     const effective: RecordingTarget =
       target.kind === 'drum'
         ? resolution === 'choose-empty'
@@ -721,9 +756,7 @@ export function RecordingModal({
                   ? 'choose-free'
                   : target.decision,
           };
-    setError('');
-    setFeedback('');
-    replacingRef.current = zone && target;
+    replacingZoneRef.current = !!zone;
     try {
       const prepared = await prepareRecordingApplication({
         instrument,
@@ -779,9 +812,21 @@ export function RecordingModal({
         noteLabel,
         (name) => `Replace puts ${first} in place of ${name}.`,
       );
-    return currentZone && selected.length > 1
-      ? `${text} The other selected takes are added as new zones.`
-      : text;
+    if (!currentZone || selected.length < 2) return text;
+    const others = selected.length - 1,
+      added = Math.min(others, placesForTakes(state.multisampleFiles.length, 1) - 1),
+      kept = others - added,
+      rest =
+        others === 1
+          ? added
+            ? 'The other selected take becomes a new zone.'
+            : 'The other selected take stays in review, because there is no free zone.'
+          : !kept
+            ? `The ${others} other selected takes become new zones.`
+            : !added
+              ? `The ${others} other selected takes stay in review, because there is no free zone.`
+              : `Of the ${others} other selected takes, ${added} become${added === 1 ? 's a new zone' : ' new zones'} and ${kept} stay${kept === 1 ? 's' : ''} in review, because there are no more free zones.`;
+    return `${text} ${rest}`;
   };
   const reviewPosition = (index: number) => `${index + 1} of ${takes.length}`;
   const guidedPhase =
@@ -1037,6 +1082,7 @@ export function RecordingModal({
                     <button
                       onClick={() => void start('start')}
                       disabled={automaticActive || active || status.state === 'error'}
+                      {...pausedButton(busy)}
                       {...emphasis(!active)}
                     >
                       Start recording
@@ -1045,6 +1091,7 @@ export function RecordingModal({
                     <button
                       onClick={() => void start('arm')}
                       disabled={automaticActive || active || status.state === 'error'}
+                      {...pausedButton(busy)}
                       {...emphasis(!active)}
                     >
                       Wait for sound
@@ -1060,6 +1107,7 @@ export function RecordingModal({
                   <button
                     onClick={() => void enable()}
                     disabled={!supported || active || automaticActive}
+                    {...pausedButton(busy)}
                     style={button}
                   >
                     Enable input
@@ -1218,6 +1266,14 @@ export function RecordingModal({
                 {feedback}
               </p>
             )}
+            {takes
+              .filter((take) => lateTakeIds.includes(take.id))
+              .map((take) => (
+                <p key={take.id} role="status">
+                  “{take.name}” was still being recorded when you chose Add selected takes. It was
+                  not added and stays in review.
+                </p>
+              ))}
             <section
               hidden={guided && guidedStep !== 'review'}
               className={guided ? 'studio-guided-review' : undefined}
@@ -1397,6 +1453,10 @@ export function RecordingModal({
                       name="resolution"
                       checked={resolution === 'replace'}
                       onChange={() => {
+                        replacingTakeRef.current = takesRef.current.find(
+                          (take) => take.selected,
+                        )?.id;
+                        setReplaceDropped(false);
                         setResolution('replace');
                         if (target.kind === 'multisample' && targetRoot !== undefined)
                           updateTakes((current) => {
@@ -1419,6 +1479,7 @@ export function RecordingModal({
                       name="resolution"
                       checked={resolution === 'choose-empty' || resolution === 'choose-free'}
                       onChange={() => {
+                        setReplaceDropped(false);
                         setResolution(target.kind === 'drum' ? 'choose-empty' : 'choose-free');
                         if (target.kind === 'multisample') {
                           updateTakes((current) => {
@@ -1466,10 +1527,18 @@ export function RecordingModal({
                       type="radio"
                       name="resolution"
                       checked={resolution === 'cancel'}
-                      onChange={() => setResolution('cancel')}
+                      onChange={() => {
+                        setReplaceDropped(false);
+                        setResolution('cancel');
+                      }}
                     />{' '}
                     Cancel
                   </label>
+                  {replaceDropped && (
+                    <p role="status">
+                      The takes or keys have changed since you chose Replace. Choose again.
+                    </p>
+                  )}
                   {resolution === 'cancel' && (
                     <p role="status" data-studio-resolution-cancel>
                       Cancel is chosen, so Add selected takes is turned off and nothing here
