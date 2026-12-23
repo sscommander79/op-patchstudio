@@ -14,14 +14,16 @@ Follow the wave table in `GRAPH.md`. Wave 1 is S1, X2, F1 and P1 in parallel, ea
 - For the F3 brief (r5 nice-to-have): stored presets carry only timestamps, so an outside edit in the same millisecond must still be refused. Test it with the clock held constant.
 - Baseline at `f2ea66f`: `npm run check` exit 0, 1,834 unit tests.
 
+- For P1 (owns `patchGeneration.ts`): F1 reports that exporting at another sample rate rounds loop points again and can worsen a join (worst above about 1 kHz at 44.1 kHz). Follow-up after both are integrated.
+
 | Node | State | Branch | Integration and repair commits | Preceding green SHA | Reviews | Gates |
 |---|---|---|---|---|---|---|
 | Plan | accepted (v5) | harness/studio-next | | | r5 clean | |
-| G0 | integrated, gates running | harness/next-g0 | 3fcbd4b | 57f0fe8 (landing candidate) | r1 SPEC 0/0/0, STANDARDS 0/0/0 (manifest 3992e9a4) | builder: check + recording 6/6 |
+| G0 | done | harness/next-g0 | 3fcbd4b | 57f0fe8 (landing candidate) | r1 SPEC 0/0/0, STANDARDS 0/0/0 (manifest 3992e9a4) | G-wave green on 52b0cb3: check (1,834), Chromium 433 (6 skipped, all 6 passed in the recording and stem suites), storage 5, dev-origin 1, recording 6, stem 1; G-ci green (run 51389425107) |
 | Q0 | building (S1 thread) | harness/next-q0 | | | | |
 | S1 | building | harness/next-s1 | | | | |
-| X2 | building | harness/next-x2 | | | | |
-| F1 | building | harness/next-f1 | | | | |
+| X2 | fixing after r1 | harness/next-x2 | | | r1 SPEC 1/2/0, STANDARDS 2/2/0, all accepted | builder: check 1,882; e2e 15/15 in five browsers |
+| F1 | in review (4f37cf8) | harness/next-f1 | | | r1 running (SPEC added voluntarily) | builder: check 1,896; e2e 90/90 in five browsers |
 | P1 | building | harness/next-p1 | | | | |
 | X1 | waiting | | | | | |
 | S2 | waiting | | | | | |
