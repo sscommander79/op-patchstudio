@@ -44,8 +44,18 @@ export interface CompletedTakeFrames {
   channels: Float32Array[];
 }
 
+/** A manual capture that ran to its end but only ever received digital zeros. */
+export interface CompletedSilence {
+  startFrame: number;
+  endFrame: number;
+  frames: number;
+  reason: CompletionReason;
+}
+
 export interface CaptureProcessResult {
   takes: CompletedTakeFrames[];
+  /** Set once, when a manual capture completes without a single nonzero sample. */
+  silence?: CompletedSilence;
   meter?: { frame: number; peaks: number[]; recordedFrames: number };
   state: CaptureState;
 }
@@ -122,6 +132,7 @@ export class CaptureCore {
   private quietFrames = 0;
   private rearmQuietFrames = 0;
   private lastTakeEnd = 0;
+  private silence?: CompletedSilence;
   private meterOutstanding = false;
 
   constructor(options: CaptureOptions) {
@@ -248,17 +259,17 @@ export class CaptureCore {
           recordedFrames: this.state === 'recording' ? this.activeLength : 0,
         };
     if (meter) this.meterOutstanding = true;
-    return { takes, meter, state: this.state };
+    return { takes, silence: this.takeSilence(), meter, state: this.state };
   }
 
   stop(): CaptureProcessResult {
     const takes: CompletedTakeFrames[] = [];
-    if (this.state === 'recording' && this.activeLength > 0 && this.activeNonzero) {
+    if (this.state === 'recording' && this.activeLength > 0) {
       const completed = this.complete('manual');
       if (completed) takes.push(completed);
     }
     this.state = 'stopped';
-    return { takes, state: this.state };
+    return { takes, silence: this.takeSilence(), state: this.state };
   }
 
   close() {
@@ -313,9 +324,21 @@ export class CaptureCore {
     return undefined;
   }
 
+  private takeSilence() {
+    const silence = this.silence;
+    this.silence = undefined;
+    return silence;
+  }
+
   private complete(reason: CompletionReason): CompletedTakeFrames | undefined {
     if (!this.activeNonzero && this.options.mode === 'manual') {
       this.lastTakeEnd = this.activeStart + this.activeLength;
+      this.silence = {
+        startFrame: this.activeStart,
+        endFrame: this.lastTakeEnd,
+        frames: this.activeLength,
+        reason,
+      };
       this.activeLength = 0;
       this.state = 'monitoring';
       return undefined;

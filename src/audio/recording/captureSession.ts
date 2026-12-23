@@ -1,4 +1,4 @@
-import type { CaptureOptions, CompletionReason } from './captureCore';
+import type { CaptureOptions, CompletedSilence, CompletionReason } from './captureCore';
 
 export const RECORDING_LIMITS = { takes: 32, ownedBytes: 256 * 1024 * 1024, flushMs: 500 } as const;
 
@@ -12,6 +12,11 @@ export interface SessionTake {
   completionReason: CompletionReason;
   sourceStartFrame?: number;
   sourceEndFrame?: number;
+}
+
+/** The capture ran to its end and the input delivered nothing but digital silence. */
+export interface SessionSilence extends CompletedSilence {
+  sampleRate: number;
 }
 
 export interface CaptureClockSnapshot {
@@ -47,6 +52,8 @@ interface CaptureSessionDependencies {
   capture?: Omit<CaptureOptions, 'sampleRate' | 'channels'>;
   onStatus?: (status: CaptureStatus) => void;
   onTake?: (take: SessionTake) => void | Promise<void>;
+  /** Only automatic capture listens; a silent manual recording is simply discarded. */
+  onSilence?: (silence: SessionSilence) => void;
   onError?: (message: string) => void;
   getRetainedUsage?: () => { count: number; bytes: number };
   setTimer?: (callback: () => void, ms: number) => number;
@@ -67,6 +74,7 @@ interface ProcessorTakeMessage {
 }
 type ProcessorMessage =
   | ProcessorTakeMessage
+  | { type: 'silence'; silence: SessionSilence }
   | { type: 'stopped' }
   | { type: 'error'; message?: string }
   | { type: 'format'; channels: number; sampleRate: number }
@@ -442,6 +450,10 @@ export class CaptureSession {
         peaks: data.peaks,
       });
       this.node?.port.postMessage({ type: 'ack-meter' });
+      return;
+    }
+    if (data?.type === 'silence') {
+      this.deps.onSilence?.(data.silence);
       return;
     }
     if (data?.type === 'take') {
