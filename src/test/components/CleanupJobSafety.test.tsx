@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runPcmKernel, type PcmJobs } from '../../audio/processing/kernels';
@@ -96,7 +96,9 @@ afterEach(() => {
 describe('cleanup jobs and the live project', () => {
   it('says that it is working, takes no second Apply, then commits one Undo step', async () => {
     const { user, original } = await startCleanup();
-    expect(screen.getByRole('status')).toHaveTextContent('Cleaning up 1 sample…');
+    expect(within(screen.getByRole('dialog')).getByRole('status')).toHaveTextContent(
+      'Cleaning up 1 sample…',
+    );
     const apply = screen.getByRole('button', { name: 'Cleaning up…' });
     expect(apply).toHaveFocus();
     expect(apply).toHaveAttribute('aria-disabled', 'true');

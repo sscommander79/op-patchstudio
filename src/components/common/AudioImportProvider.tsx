@@ -96,6 +96,23 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
   const [review, setReview] = useState<Review | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [directPad, setDirectPad] = useState(false);
+  /** Someone who did not press Cancel must still learn that their import ended. */
+  const tellStopped = useCallback(
+    (reason: string) => {
+      // Nothing is waiting once a commit is on its way; its own receipt reports the outcome.
+      if (!abort.current || pendingCommit.current) return;
+      dispatch({
+        type: 'ADD_NOTIFICATION',
+        payload: {
+          id: `import-stopped-${crypto.randomUUID()}`,
+          type: 'info',
+          title: 'import stopped',
+          message: `${reason} Files still waiting to be imported were not added.`,
+        },
+      });
+    },
+    [dispatch],
+  );
   const cancel = useCallback(() => {
     cancelConsent();
     generation.current++;
@@ -113,6 +130,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
   const start = useCallback(
     (captured: CapturedExternalTransfer, intent: AudioImportIntent) => {
       if (captured.kind === 'internal') return;
+      tellStopped('A newer import was started.');
       cancelConsent();
       generation.current++;
       const owned = generation.current;
@@ -398,13 +416,14 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
           }
         } catch (reason) {
           if (owned !== generation.current || controller.signal.aborted) return;
+          abort.current = null;
           setDirectPad(false);
           setError(reason instanceof Error ? reason.message : 'Import preparation failed');
           setPhase('review');
         }
       })();
     },
-    [cancel, cancelConsent, dispatch, requestConsent],
+    [cancel, cancelConsent, dispatch, requestConsent, tellStopped],
   );
   const beginFiles = useCallback(
     (files: ArrayLike<File>, intent: AudioImportIntent) => start(captureFileList(files), intent),
@@ -432,9 +451,11 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
     if (
       ownedProjectGeneration.current !== null &&
       (state.projectGeneration ?? 0) !== ownedProjectGeneration.current
-    )
+    ) {
+      tellStopped('The project was replaced or reset.');
       cancel();
-  }, [cancel, state.projectGeneration]);
+    }
+  }, [cancel, state.projectGeneration, tellStopped]);
   useEffect(
     () => () => {
       generation.current++;

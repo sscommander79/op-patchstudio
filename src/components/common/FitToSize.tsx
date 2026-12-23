@@ -70,8 +70,23 @@ export function FitToSize({
       if (!request.signal.aborted) setBusy(false);
     }
   };
+  let message = '';
+  if (busy) message = 'Measuring encoded audio files…';
+  else if (result) {
+    const bytes = `${result.bytes.toLocaleString('en-US')} / ${result.budget.toLocaleString('en-US')} bytes`;
+    if (result.status === 'cannot-fit')
+      message = `Cannot fit. Shortfall: ${result.shortfall.toLocaleString('en-US')} bytes (${bytes} at ${describeSettings(result.measuredSettings)}).`;
+    else {
+      const plan = `${describeSettings(result.plan)}. ${bytes}.`;
+      if (applied)
+        message = `Fit plan applied. ${plan} Undo restores the previous export settings during this session.`;
+      else message = `${result.status === 'already-fits' ? 'Already fits. ' : ''}${plan}`;
+    }
+    if (!applied && !current)
+      message += ' Samples or settings changed. Find a new fit plan before applying.';
+  }
   return (
-    <section aria-labelledby="fit-size-title" aria-busy={busy}>
+    <section aria-labelledby="fit-size-title">
       <h3 id="fit-size-title">Fit to size</h3>
       <p>
         Find one export plan for all included samples. Budget:{' '}
@@ -88,48 +103,33 @@ export function FitToSize({
       >
         {busy ? 'Measuring export…' : 'Find fit plan'}
       </Button>
-      {busy && <p role="status">Measuring encoded audio files…</p>}
-      {result && !applied && (
-        <>
-          <p role="status" aria-label="Fit plan">
-            {result.status !== 'cannot-fit'
-              ? `${result.status === 'already-fits' ? 'Already fits. ' : ''}${describeSettings(result.plan)}. ${result.bytes.toLocaleString('en-US')} / ${result.budget.toLocaleString('en-US')} bytes.`
-              : `Cannot fit. Shortfall: ${result.shortfall.toLocaleString('en-US')} bytes (${result.bytes.toLocaleString('en-US')} / ${result.budget.toLocaleString('en-US')} bytes at ${describeSettings(result.measuredSettings)}).`}
-          </p>
-          {!current && (
-            <p role="status">Samples or settings changed. Find a new fit plan before applying.</p>
-          )}
-          {result.status === 'fits' && (
-            <Button
-              style={processingButtonStyle}
-              size="sm"
-              disabled={!current || busy || disabled}
-              onClick={() => {
-                try {
-                  if (result.source.includeUnassigned !== includeUnassigned)
-                    throw new Error('Export membership changed. Find a new fit plan.');
-                  const action = fitAction(state, result);
-                  if (action) {
-                    justApplied.current = true;
-                    dispatch(action);
-                    setApplied(true);
-                  }
-                } catch (failure) {
-                  setError(failure instanceof Error ? failure.message : 'Could not apply fit.');
-                }
-              }}
-            >
-              Apply fit plan
-            </Button>
-          )}
-        </>
-      )}
-      {applied && result?.status === 'fits' && (
-        <p role="status">
-          Fit plan applied. {describeSettings(result.plan)}. {result.bytes.toLocaleString('en-US')}{' '}
-          / {result.budget.toLocaleString('en-US')} bytes. Undo restores the previous export
-          settings during this session.
-        </p>
+      {/* One region, mounted before it has anything to say and never inside aria-busy: screen
+          readers may skip text that arrives together with its region or in a busy one. */}
+      <p role="status" aria-label="Fit plan">
+        {message}
+      </p>
+      {result?.status === 'fits' && !applied && (
+        <Button
+          style={processingButtonStyle}
+          size="sm"
+          disabled={!current || busy || disabled}
+          onClick={() => {
+            try {
+              if (result.source.includeUnassigned !== includeUnassigned)
+                throw new Error('Export membership changed. Find a new fit plan.');
+              const action = fitAction(state, result);
+              if (action) {
+                justApplied.current = true;
+                dispatch(action);
+                setApplied(true);
+              }
+            } catch (failure) {
+              setError(failure instanceof Error ? failure.message : 'Could not apply fit.');
+            }
+          }}
+        >
+          Apply fit plan
+        </Button>
       )}
       {error && <p role="alert">{error}</p>}
     </section>

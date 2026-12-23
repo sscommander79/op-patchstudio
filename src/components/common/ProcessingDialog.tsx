@@ -22,6 +22,7 @@ interface ProcessingProps {
 
 export function ProcessingButton({ instrument, focusedIndex }: ProcessingProps) {
   const [open, setOpen] = useState(false);
+  const [outcome, setOutcome] = useState('');
   const trigger = useRef<HTMLElement | null>(null);
   return (
     <>
@@ -31,16 +32,22 @@ export function ProcessingButton({ instrument, focusedIndex }: ProcessingProps) 
         size="sm"
         onClick={(event) => {
           trigger.current = event.currentTarget;
+          setOutcome('');
           setOpen(true);
         }}
       >
         Processing
       </Button>
+      {/* Always mounted, and outside the dialog: the dialog is gone when there is a result to tell. */}
+      <span className="studio-visually-hidden" role="status" aria-label="Cleanup result">
+        {outcome}
+      </span>
       {open && (
         <ProcessingDialog
           instrument={instrument}
           focusedIndex={focusedIndex}
           onClose={() => setOpen(false)}
+          onApplied={setOutcome}
           returnFocus={trigger.current}
         />
       )}
@@ -52,8 +59,13 @@ export function ProcessingDialog({
   instrument,
   focusedIndex,
   onClose,
+  onApplied,
   returnFocus,
-}: ProcessingProps & { onClose: () => void; returnFocus?: HTMLElement | null }) {
+}: ProcessingProps & {
+  onClose: () => void;
+  onApplied?: (message: string) => void;
+  returnFocus?: HTMLElement | null;
+}) {
   const { state, dispatch } = useAppContext();
   const latestState = useRef(state);
   latestState.current = state;
@@ -71,7 +83,7 @@ export function ProcessingDialog({
   const [options, setOptions] = useState<CleanupOptions>({ ...DEFAULT_CLEANUP_OPTIONS });
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<CleanupCommit | null>(null);
-  const committing = useRef<string | null>(null);
+  const committing = useRef<{ operationId: string; message: string } | null>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
   const applyButton = useRef<HTMLButtonElement>(null);
   const wasPending = useRef(false);
@@ -99,21 +111,30 @@ export function ProcessingDialog({
   const working = progress !== null;
   const locked = Boolean(pending) || working;
 
-  const commit = (action: CleanupCommit) => {
-    committing.current = action.payload.operationId;
+  const commit = (action: CleanupCommit, undoable: boolean) => {
+    const count = selected.size;
+    committing.current = {
+      operationId: action.payload.operationId,
+      message: `Cleanup applied to ${count} ${count === 1 ? 'sample' : 'samples'}. ${
+        undoable ? `Undo restores ${count === 1 ? 'it' : 'them'}.` : 'It cannot be undone.'
+      }`,
+    };
     dispatch(action);
   };
   // Close only once the project confirms it took the result; a refusal is explained instead.
   const receipt = state.cleanupCommitResult;
   useEffect(() => {
-    if (!receipt || receipt.operationId !== committing.current) return;
+    const commitment = committing.current;
+    if (!receipt || receipt.operationId !== commitment?.operationId) return;
     committing.current = null;
-    if (receipt.status === 'applied') onClose();
-    else {
+    if (receipt.status === 'applied') {
+      onApplied?.(commitment.message);
+      onClose();
+    } else {
       setPending(null);
       setError(SAMPLES_CHANGED);
     }
-  }, [receipt, onClose]);
+  }, [receipt, onApplied, onClose]);
   useEffect(() => {
     if (samples === openingSamples.current || !job.current) return;
     job.current.abort();
@@ -170,7 +191,7 @@ export function ProcessingDialog({
       const current = latestState.current;
       if (samplesOf(current, instrument) !== action.payload.expectedSamples)
         throw new Error(SAMPLES_CHANGED);
-      if (canRetainUndoSnapshot(current, appReducer(current, action))) commit(action);
+      if (canRetainUndoSnapshot(current, appReducer(current, action))) commit(action, true);
       else setPending(action);
     } catch (failure) {
       if (job.current === controller)
@@ -287,7 +308,7 @@ export function ProcessingDialog({
         </p>
         {pending && (
           <div role="alert">
-            <p>
+            <p id="processing-undo-warning">
               This change is too large to keep in Undo. Applying it clears all Undo history for this
               session.
             </p>
@@ -295,7 +316,16 @@ export function ProcessingDialog({
               ref={confirmButton}
               style={processingButtonStyle}
               type="button"
-              onClick={() => commit(pending)}
+              aria-describedby="processing-undo-warning"
+              onClick={() =>
+                commit(
+                  pending,
+                  canRetainUndoSnapshot(
+                    latestState.current,
+                    appReducer(latestState.current, pending),
+                  ),
+                )
+              }
             >
               Apply without Undo
             </Button>
