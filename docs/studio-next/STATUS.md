@@ -10,12 +10,13 @@
 
 Follow the wave table in `GRAPH.md`. Wave 1 is S1, X2, F1 and P1 in parallel, each with `isolation: "worktree"`; X1 is wave 2.
 
-- Plan review: r1 SPEC 6/8/0, STANDARDS 7/10/0; r2 SPEC 1/5/0, STANDARDS 2/5/1 (blocker/should-fix/nice), rung 1, `gpt-6.3-astra`. r3 SPEC 1/2/0, STANDARDS 2/2/0. All accepted. r3 and the r4 delta use the owner's standing authorization. No r3 blocker concerned a wave 1 build, so wave 1 started while r4 checked the v4 delta. r4 SPEC 0/2/0, STANDARDS 1/1/1, all accepted in v5: the silence outcome is now its own node (Q0), G0 and Q0 cannot be dropped, and corrections to a saved preset can follow each other. The running S1 build already makes that outcome its separate first commit, so its brief still holds.
+- Plan review: r1 SPEC 6/8/0, STANDARDS 7/10/0; r2 SPEC 1/5/0, STANDARDS 2/5/1 (blocker/should-fix/nice), rung 1, `gpt-6.3-astra`. r3 SPEC 1/2/0, STANDARDS 2/2/0. All accepted. r3 and the r4 delta use the owner's standing authorization. No r3 blocker concerned a wave 1 build, so wave 1 started while r4 checked the v4 delta. r4 SPEC 0/2/0, STANDARDS 1/1/1, all accepted in v5: the silence outcome is now its own node (Q0), G0 and Q0 cannot be dropped, and corrections to a saved preset can follow each other. The running S1 build already makes that outcome its separate first commit, so its brief still holds. r5 SPEC 0/0/0, STANDARDS 0/0/1: plan v5 (`5da9cbd`, manifest `8958454e`) is accepted and frozen.
+- For the F3 brief (r5 nice-to-have): stored presets carry only timestamps, so an outside edit in the same millisecond must still be refused. Test it with the clock held constant.
 - Baseline at `f2ea66f`: `npm run check` exit 0, 1,834 unit tests.
 
 | Node | State | Branch | Integration and repair commits | Preceding green SHA | Reviews | Gates |
 |---|---|---|---|---|---|---|
-| Plan | r5 | harness/studio-next | | | see above | |
+| Plan | accepted (v5) | harness/studio-next | | | r5 clean | |
 | G0 | building | harness/next-g0 | | | | |
 | Q0 | building (S1 thread) | harness/next-q0 | | | | |
 | S1 | building | harness/next-s1 | | | | |
