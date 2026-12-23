@@ -95,6 +95,7 @@ export function normalizeSecondRanges(
 /**
  * Length of the preview's crossfade. It only uses real audio between the in and out point, so it is
  * at most as long as what leads into the loop, and at most half the loop.
+ * Half, so that the fade in never meets the way out; the editor says when it is less than the setting.
  */
 export function loopFadeFrames(
   { sample, loop }: NormalizedSampleAndLoop,
