@@ -1268,6 +1268,18 @@ describe('LibraryPage', () => {
           }),
         }),
       );
+    /** The queue pop-ups on screen, applying adds and removes as the reducer does. */
+    function queuePopups() {
+      let shown: Array<{ id: string; title: string; message: string }> = [];
+      for (const [action] of stableDispatch.mock.calls) {
+        if (action.type === 'ADD_NOTIFICATION') shown = [...shown, action.payload];
+        if (action.type === 'REMOVE_NOTIFICATION')
+          shown = shown.filter((item) => item.id !== action.payload);
+      }
+      return shown
+        .filter((item) => ['Download waiting', 'Already downloading'].includes(item.title))
+        .map((item) => item.message);
+    }
     async function open() {
       const view = render(<LibraryPage />);
       await screen.findByText('Drum Kit 1');
@@ -1510,6 +1522,102 @@ describe('LibraryPage', () => {
         expect(warnings()).toEqual(expected);
       },
     );
+
+    it('keeps one queue pop-up, replaced by the latest click', async () => {
+      const renders = holdRenders();
+      await open();
+      download('Drum Kit 1');
+      download('Drum Kit 2');
+      expect(queuePopups()).toEqual([
+        '“Drum Kit 2” will download when the current export finishes.',
+      ]);
+      download('Multisample 1');
+      expect(queuePopups()).toEqual([
+        '“Multisample 1” will download after the downloads ahead of it.',
+      ]);
+      for (let click = 0; click < 5; click++) download('Drum Kit 2');
+      expect(queuePopups()).toEqual(['“Drum Kit 2” is already waiting to download.']);
+      const ids = stableDispatch.mock.calls
+        .filter(([action]) => action.payload?.title === 'Download waiting')
+        .map(([action]) => action.payload.id);
+      expect(new Set(ids).size).toBe(1);
+      await started(renders, 1);
+    });
+
+    it('withdraws the promise when that waiting download is canceled', async () => {
+      holdRenders();
+      await open();
+      download('Drum Kit 1');
+      download('Drum Kit 2');
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Cancel waiting download of Drum Kit 2' }),
+      );
+      expect(queuePopups()).toEqual([]);
+    });
+
+    it('keeps a promise that is still true when another download is canceled or starts', async () => {
+      const renders = holdRenders();
+      await open();
+      download('Drum Kit 1');
+      download('Drum Kit 2');
+      download('Multisample 1');
+      const promise = queuePopups();
+      await started(renders, 1);
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Cancel waiting download of Drum Kit 2' }),
+      );
+      expect(queuePopups()).toEqual(promise);
+    });
+
+    it('removes the promise when the download starts', async () => {
+      const renders = holdRenders();
+      await open();
+      download('Drum Kit 1');
+      download('Drum Kit 2');
+      await started(renders, 1);
+      await renders[0].resolve();
+      expect(queuePopups()).toEqual([]);
+    });
+
+    it.each(['it finishes', 'it is canceled'])(
+      'removes "already downloading" when %s',
+      async (how) => {
+        const renders = holdRenders();
+        await open();
+        download('Drum Kit 1');
+        download('Drum Kit 1');
+        expect(queuePopups()).toHaveLength(1);
+        await started(renders, 1);
+        if (how === 'it is canceled')
+          fireEvent.click(screen.getByRole('button', { name: 'Cancel export' }));
+        else await renders[0].resolve();
+        expect(queuePopups()).toEqual([]);
+      },
+    );
+
+    it('keeps the promise for a preset queued again behind another while it cancels', async () => {
+      const renders = holdRenders();
+      await open();
+      download('Drum Kit 1');
+      download('Drum Kit 2');
+      await started(renders, 1);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel export' }));
+      download('Drum Kit 1');
+      const promise = queuePopups();
+      await renders[0].resolve();
+      await started(renders, 2);
+      expect(renders[1].name).toBe('Drum Kit 2');
+      expect(queuePopups()).toEqual(promise);
+    });
+
+    it('removes the promise when the library is left', async () => {
+      holdRenders();
+      const view = await open();
+      download('Drum Kit 1');
+      download('Drum Kit 2');
+      view.unmount();
+      expect(queuePopups()).toEqual([]);
+    });
 
     it('reports a preset deleted while it was waiting and carries on', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});

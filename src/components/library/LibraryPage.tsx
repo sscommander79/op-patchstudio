@@ -24,6 +24,9 @@ import {
   projectEditIdentityMatches,
 } from '../../utils/projectEditIdentity';
 
+/** One queue pop-up exists at a time; a newer one replaces it. */
+const QUEUE_NOTIFICATION_ID = 'library-download-queue';
+
 /** Allow a visible paint, but keep exports moving when hidden tabs suspend rAF. */
 async function waitForExportPaint(): Promise<void> {
   let timeout: ReturnType<typeof setTimeout>;
@@ -60,7 +63,8 @@ export function LibraryPage() {
   const downloadQueue = useRef<PresetSummary[]>([]);
   const [waitingDownloads, setWaitingDownloads] = useState<PresetSummary[]>([]);
   const [queueNotice, setQueueNotice] = useState({ text: '', sequence: 0 });
-  const queueNotificationCount = useRef(0);
+  // What the current queue pop-up says, so it can be withdrawn when that stops being true.
+  const queuePopup = useRef<{ presetId: string; state: 'waiting' | 'running' } | null>(null);
   // Each export gets its own Cancel control, bound to that export and no other.
   const [cancelTarget, setCancelTarget] = useState<{
     key: number;
@@ -124,6 +128,17 @@ export function LibraryPage() {
     mountedRef.current = true;
     return invalidateAsyncRequests;
   }, [invalidateAsyncRequests]);
+  const withdrawQueuePopup = useCallback(
+    (presetId?: string | null, state?: 'waiting' | 'running') => {
+      const shown = queuePopup.current;
+      if (!shown) return;
+      if (presetId !== undefined && shown.presetId !== presetId) return;
+      if (state && shown.state !== state) return;
+      queuePopup.current = null;
+      dispatch({ type: 'REMOVE_NOTIFICATION', payload: QUEUE_NOTIFICATION_ID });
+    },
+    [dispatch],
+  );
   // Leaving the page cancels the running and waiting exports, and says which.
   useEffect(
     () => () => {
@@ -136,6 +151,7 @@ export function LibraryPage() {
       ];
       downloadQueue.current = [];
       controller?.abort();
+      withdrawQueuePopup();
       if (canceled.length)
         dispatch({
           type: 'ADD_NOTIFICATION',
@@ -147,7 +163,7 @@ export function LibraryPage() {
           },
         });
     },
-    [dispatch],
+    [dispatch, withdrawQueuePopup],
   );
 
   // Ref to track current state for async operations
@@ -451,6 +467,7 @@ export function LibraryPage() {
   /** Only the export that still owns the page releases it, then starts the next one. */
   const finishExport = (controller: AbortController) => {
     if (exportController.current !== controller) return;
+    withdrawQueuePopup(runningExport.current?.presetId, 'running');
     exportController.current = null;
     runningExport.current = null;
     const next = mountedRef.current ? downloadQueue.current.shift() : undefined;
@@ -467,6 +484,7 @@ export function LibraryPage() {
       focused?.getAttribute('data-waiting-download') === next.id
     )
       exportControls.current?.focus();
+    withdrawQueuePopup(next.id, 'waiting');
     setWaitingDownloads([...downloadQueue.current]);
     announceQueue(
       `${controller.signal.aborted ? 'Export canceled. ' : ''}Starting the waiting download of “${next.name}”.`,
@@ -530,15 +548,17 @@ export function LibraryPage() {
     }
   };
 
-  /** Visible wherever the row is (notification), and announced from an always-mounted region. */
-  const reportQueuedClick = (title: string, message: string) => {
+  /** Visible wherever the row is (pop-up), and announced from an always-mounted region. */
+  const reportQueuedClick = (presetId: string, state: 'waiting' | 'running', message: string) => {
     announceQueue(message);
+    withdrawQueuePopup();
+    queuePopup.current = { presetId, state };
     dispatch({
       type: 'ADD_NOTIFICATION',
       payload: {
-        id: `library-queue-${Date.now()}-${++queueNotificationCount.current}`,
+        id: QUEUE_NOTIFICATION_ID,
         type: 'info',
-        title,
+        title: state === 'running' ? 'Already downloading' : 'Download waiting',
         message,
       },
     });
@@ -551,30 +571,34 @@ export function LibraryPage() {
       void runDownload(summary);
     } else if (runningExport.current?.presetId === summary.id && !controller.signal.aborted) {
       reportQueuedClick(
-        'Already downloading',
+        summary.id,
+        'running',
         `“${summary.name}” is already being prepared. It will download once.`,
       );
     } else if (downloadQueue.current.some((preset) => preset.id === summary.id)) {
-      reportQueuedClick('Download waiting', `“${summary.name}” is already waiting to download.`);
+      reportQueuedClick(summary.id, 'waiting', `“${summary.name}” is already waiting to download.`);
     } else {
       downloadQueue.current.push(summary);
       setWaitingDownloads([...downloadQueue.current]);
-      reportQueuedClick(
-        'Download waiting',
-        `“${summary.name}” will download when the current export finishes.`,
-      );
+      const when =
+        downloadQueue.current.length === 1
+          ? 'when the current export finishes'
+          : 'after the downloads ahead of it';
+      reportQueuedClick(summary.id, 'waiting', `“${summary.name}” will download ${when}.`);
     }
   };
 
   const cancelRunningExport = (controller: AbortController) => {
     if (exportController.current !== controller) return;
     controller.abort();
+    withdrawQueuePopup(runningExport.current?.presetId, 'running');
     setExportStatus('Canceling after the current preset…');
   };
 
   const cancelWaitingDownload = (summary: PresetSummary) => {
     if (!downloadQueue.current.some((preset) => preset.id === summary.id)) return;
     downloadQueue.current = downloadQueue.current.filter((preset) => preset.id !== summary.id);
+    withdrawQueuePopup(summary.id, 'waiting');
     setWaitingDownloads([...downloadQueue.current]);
     announceQueue(`Canceled the waiting download of “${summary.name}”.`);
     // The focused button is about to disappear; keep keyboard users among the export controls.

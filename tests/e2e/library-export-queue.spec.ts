@@ -295,6 +295,32 @@ test('a repeating Enter cannot cancel a second export, and Cancel stays reachabl
   expect(await presetName(files[0])).toBe('Queue B');
 });
 
+test('one queue pop-up stays on screen through many clicks and goes when it is untrue', async ({
+  page,
+}) => {
+  await installGate(page);
+  await savePresets(page, ['Queue A', 'Queue B', 'Queue C']);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await reopenLibrary(page);
+  await hold(page);
+  await download(page, 'Queue A');
+  await download(page, 'Queue B');
+  for (let click = 0; click < 12; click++) await download(page, 'Queue B');
+  await download(page, 'Queue C');
+
+  const popups = page
+    .getByRole('region', { name: 'Notifications' })
+    .locator('[data-notification-type="info"]')
+    .filter({ hasText: /waiting|download/i });
+  await expect(popups).toHaveCount(1);
+  await expect(popups).toContainText('“Queue C” will download after the downloads ahead of it.');
+  await expect(popups).toBeInViewport({ ratio: 1 });
+
+  await page.getByRole('button', { name: /^Cancel waiting download of Queue C/ }).click();
+  await expect(popups).toHaveCount(0);
+  await release(page);
+});
+
 test('leaving the library cancels the running and waiting downloads and says so', async ({
   page,
 }) => {
