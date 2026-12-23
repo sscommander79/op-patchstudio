@@ -16,14 +16,16 @@ Follow the wave table in `GRAPH.md`. Wave 1 is S1, X2, F1 and P1 in parallel, ea
 
 - For P1 (owns `patchGeneration.ts`): F1 reports that exporting at another sample rate rounds loop points again and can worsen a join (worst above about 1 kHz at 44.1 kHz). Follow-up after both are integrated.
 
+- Follow-up: X2's builder found `export-workflow.spec.ts` "resample NaN" failing in local Firefox on the base commit too (0.50033 instead of 0.5). Not caused by this run; look at it in Z.
+
 | Node | State | Branch | Integration and repair commits | Preceding green SHA | Reviews | Gates |
 |---|---|---|---|---|---|---|
 | Plan | accepted (v5) | harness/studio-next | | | r5 clean | |
 | G0 | done | harness/next-g0 | 3fcbd4b | 57f0fe8 (landing candidate) | r1 SPEC 0/0/0, STANDARDS 0/0/0 (manifest 3992e9a4) | G-wave green on 52b0cb3: check (1,834), Chromium 433 (6 skipped, all 6 passed in the recording and stem suites), storage 5, dev-origin 1, recording 6, stem 1; G-ci green (run 51389425107) |
 | Q0 | building (S1 thread) | harness/next-q0 | | | | |
 | S1 | building | harness/next-s1 | | | | |
-| X2 | fixing after r1 | harness/next-x2 | | | r1 SPEC 1/2/0, STANDARDS 2/2/0, all accepted | builder: check 1,882; e2e 15/15 in five browsers |
-| F1 | in review (4f37cf8) | harness/next-f1 | | | r1 running (SPEC added voluntarily) | builder: check 1,896; e2e 90/90 in five browsers |
+| X2 | restructuring after diagnosis (last fix allowed) | harness/next-x2 | | | r1 SPEC 1/2/0, STANDARDS 2/2/0, all accepted; r2 SPEC 2/2/0, STANDARDS 0/4/0, all accepted | builder: check 1,906; new e2e 35/35 in five browsers |
+| F1 | fixing after r1 | harness/next-f1 | | | r1 SPEC 2/2/0 (voluntary), STANDARDS 2/4/0, all accepted; quiet-channel floor lowered, not removed | builder: check 1,896; e2e 90/90 in five browsers |
 | P1 | building | harness/next-p1 | | | | |
 | X1 | waiting | | | | | |
 | S2 | waiting | | | | | |
