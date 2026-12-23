@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   appReducer,
   initialState,
@@ -7,12 +7,20 @@ import {
   type MultisampleFile,
 } from '../../context/AppContext';
 import type { PreparedAudioImport } from '../../utils/audioImport';
+import { indexedDB } from '../../utils/indexedDB';
+import {
+  deserializeLibraryPreset,
+  savePresetToLibrary,
+  type LibraryPreset,
+} from '../../utils/libraryUtils';
+import { exportProjectArchive, importProjectArchive } from '../../utils/projectArchive';
 import { SLICE_LIMITS } from '../../utils/audioSlicing';
 import { validateMultisampleZones } from '../../utils/multisampleZones';
 import * as projectHistory from '../../utils/projectHistory';
 import { createHistory, HISTORY_ASSET_BYTES, reduceHistory } from '../../utils/projectHistory';
 import { deserializeProject, serializeProject } from '../../utils/projectSerialization';
 import { prepareRecordingApplication } from '../../utils/recordingApplication';
+import { sessionStorageIndexedDB } from '../../utils/sessionStorageIndexedDB';
 import { duplicateZone } from '../fixtures/n5aLegacyDuplicates';
 
 type Route = 'recorder' | 'import';
@@ -27,6 +35,11 @@ const project = (multisampleFiles: MultisampleFile[]): AppState => ({
 });
 const names = (state: AppState) => state.multisampleFiles.map((zone) => zone.name);
 const fresh = duplicateZone('new.wav');
+/** A zone with the crossfade it has, written down so that no later matching by name changes it. */
+const settled = (zone: MultisampleFile): MultisampleFile => ({
+  ...zone,
+  loopCrossfade: { fraction: zone.loopCrossfade?.fraction ?? 0 },
+});
 /** The recorder names its files itself. */
 const newName = (route: Route) => (route === 'recorder' ? 'new.wav.opfloat' : 'new.wav');
 const receipt = (route: Route, state: AppState) =>
@@ -262,7 +275,7 @@ describe.each<Route>(['recorder', 'import'])('replacing one excluded zone (%s)',
     expect(sibling.loopCrossfade).toBeUndefined();
     const after = appReducer(before, await change(route, before, chosen));
     expect(receipt(route, after)).toMatchObject({ status: 'committed' });
-    expect(after.multisampleFiles[0]).toEqual(sibling);
+    expect(after.multisampleFiles[0]).toEqual(settled(sibling));
     expect(after.multisampleFiles[2]).toEqual(own);
 
     const saved = serializeProject(after);
@@ -336,7 +349,7 @@ describe('an import with an imported preset', () => {
       importedMultisamplePreset: preset,
     };
     const after = appReducer(before, await change('import', before, target));
-    expect(after.multisampleFiles[0]).toEqual(before.multisampleFiles[0]);
+    expect(after.multisampleFiles[0]).toEqual(settled(before.multisampleFiles[0]));
     expect(after.multisampleFiles[1]).toMatchObject({
       name: 'new.wav',
       loopCrossfade: { fraction: 0.5 },
@@ -356,7 +369,7 @@ describe('an import with an imported preset', () => {
     expect(sibling.loopCrossfade?.fraction).toBe(0.5);
     const after = appReducer(before, await change('import', before, chosen));
     expect(names(after)).toEqual(['new.wav', 'new.wav']);
-    expect(after.multisampleFiles[0]).toEqual(sibling);
+    expect(after.multisampleFiles[0]).toEqual(settled(sibling));
     const { session, samples } = serializeProject(after);
     const restored = appReducer(initialState, {
       type: 'RESTORE_SESSION',
@@ -535,7 +548,7 @@ describe('several takes with one excluded target', () => {
     expect(after.recordingCommitResult).toMatchObject({
       status: 'rejected',
       error:
-        'No takes were added, because the instrument had no place left for a new zone. Replace a recording, or remove a zone first.',
+        'Nothing was added, because the instrument already had 24 zones. Replace a recording, or remove a zone first.',
     });
   });
 
@@ -638,7 +651,8 @@ describe.each<Route>(['recorder', 'import'])(
         appReducer,
       );
       expect(names(history.present)[1]).toBe(newName(route));
-      expect(siblings(history.present)).toEqual(siblings(before));
+      const [named, ...others] = siblings(before);
+      expect(siblings(history.present)).toEqual([settled(named), ...others]);
       expect(fades(history.present)).toEqual(becomes);
 
       history = reduceHistory(history, { type: 'UNDO' }, appReducer);
@@ -648,10 +662,270 @@ describe.each<Route>(['recorder', 'import'])(
 
       history = reduceHistory(history, { type: 'REDO' }, appReducer);
       expect(names(history.present)[1]).toBe(newName(route));
-      expect(siblings(history.present)).toEqual(siblings(before));
+      expect(siblings(history.present)).toEqual([settled(named), ...others]);
       const restored = await reload(history.present);
       expect(fades(restored)).toEqual(becomes);
       expect(fades(await reload(restored))).toEqual(becomes);
     });
   },
 );
+
+type Way = (state: AppState) => Promise<AppState>;
+const preset = (...samples: string[]) =>
+  ({
+    type: 'multisampler',
+    regions: samples.map((sample) => ({ sample, 'loop.crossfade': 4, framecount: 8 })),
+  }) as never;
+const withPreset = (files: MultisampleFile[], ...samples: string[]) =>
+  appReducer(project(files), {
+    type: 'SET_IMPORTED_MULTISAMPLE_PRESET',
+    payload: preset(...samples),
+  });
+async function inLibrary(state: AppState) {
+  const save = vi.spyOn(indexedDB, 'savePreset').mockResolvedValue(undefined);
+  vi.spyOn(sessionStorageIndexedDB, 'markSessionAsSavedToLibrary').mockResolvedValue(undefined);
+  expect(await savePresetToLibrary(state, 'Saved', 'multisample')).toEqual({ success: true });
+  return save.mock.calls.at(-1)![0] as LibraryPreset;
+}
+/** Every way in which zones are stored and come back. */
+const stores: [string, Way][] = [
+  [
+    'the saved session and its recovery',
+    async (state) => {
+      const replace = vi.spyOn(indexedDB, 'replaceSessionWithSamples').mockResolvedValue(undefined);
+      const get = vi.spyOn(indexedDB, 'getSession').mockResolvedValue(null);
+      const manager = sessionStorageIndexedDB;
+      manager.resetForTesting();
+      await manager.saveSession(state);
+      const [session, samples] = replace.mock.calls.at(-1)!;
+      get.mockResolvedValue(session);
+      vi.spyOn(indexedDB, 'getSessionWithSamples').mockResolvedValue({
+        session,
+        samples: new Map(samples.map((sample) => [sample.id, sample])),
+      });
+      return appReducer(initialState, {
+        type: 'RESTORE_SESSION',
+        payload: await manager.restoreSession(),
+      });
+    },
+  ],
+  [
+    'a project file',
+    async (state) =>
+      appReducer(initialState, {
+        type: 'IMPORT_PROJECT',
+        payload: await importProjectArchive(await exportProjectArchive(state)),
+      }),
+  ],
+  [
+    'the Library',
+    async (state) =>
+      appReducer(initialState, {
+        type: 'RESTORE_LIBRARY',
+        payload: {
+          mode: 'multisample',
+          project: await deserializeLibraryPreset(await inLibrary(state)),
+        },
+      }),
+  ],
+  [
+    // It renders what was read from the Library, and matches no names.
+    'a batch export from the Library',
+    async (state) => ({
+      ...initialState,
+      ...(await deserializeLibraryPreset(await inLibrary(state))),
+      drumSamples: initialState.drumSamples,
+    }),
+  ],
+];
+/** Ways that match names again without storing anything. */
+const later: [string, Way][] = [
+  [
+    'the import of another file',
+    async (state) => {
+      const action = await change('import', state, excluded('unused.wav'));
+      if (action.type !== 'COMMIT_PREPARED_IMPORTS') throw new Error('Not an import');
+      const [asset] = action.payload.prepared.assets;
+      asset.file = new File(['later'], 'later.wav');
+      action.payload.prepared.selections = [
+        {
+          id: 'new',
+          destination: { kind: 'multisample-root', rootNote: 20, decision: 'choose-free' },
+        },
+      ];
+      return appReducer(state, action);
+    },
+  ],
+  [
+    'another file that is loaded without a review',
+    async (state) => {
+      const { audioBuffer } = duplicateZone('later.wav');
+      return appReducer(state, {
+        type: 'LOAD_MULTISAMPLE_FILE',
+        payload: {
+          file: new File(['later'], 'later.wav'),
+          audioBuffer: audioBuffer!,
+          metadata: { duration: 1, midiNote: 20 } as never,
+          rootNoteOverride: 20,
+        },
+      });
+    },
+  ],
+  [
+    'saved advanced settings, which hold no regions',
+    async (state) =>
+      appReducer(state, {
+        type: 'SET_IMPORTED_MULTISAMPLE_PRESET',
+        payload: { engine: { playmode: 'poly' } } as never,
+      }),
+  ],
+];
+const fadeOf = (state: AppState, rootNote: number) =>
+  state.multisampleFiles.find((zone) => zone.rootNote === rootNote)?.loopCrossfade?.fraction ?? 0;
+
+describe('the crossfade of a zone that nobody chose', () => {
+  afterEach(() => void vi.restoreAllMocks());
+
+  describe.each<Route>(['recorder', 'import'])('after a replacement (%s)', (route) => {
+    it.each([...stores, ...later])('stays none through %s', async (_, way) => {
+      const before = withPreset([included('tone.wav', 48), excluded('tone.wav')], 'tone.wav');
+      expect(fadeOf(before, 48)).toBe(0);
+      const after = appReducer(before, await change(route, before, before.multisampleFiles[1]));
+      const back = await way(after);
+      expect(back.multisampleFiles.length).toBeGreaterThan(1);
+      expect(fadeOf(back, 48)).toBe(0);
+      expect(fadeOf(back, 60)).toBe(0);
+    });
+    it.each([...stores, ...later])('stays what it was through %s', async (_, way) => {
+      const name = newName(route);
+      const before = withPreset([included(name, 48), excluded('old.wav')], name);
+      expect(fadeOf(before, 48)).toBe(0.5);
+      const after = appReducer(before, await change(route, before, before.multisampleFiles[1]));
+      expect(names(after)).toEqual([name, name]);
+      expect(fadeOf(await way(after), 48)).toBe(0.5);
+    });
+    it('stays none when the other zone with that name is replaced by its key', async () => {
+      const there = included('tone.wav');
+      const before = withPreset([excluded('tone.wav', 48), there], 'tone.wav');
+      const { file, audioBuffer } = there;
+      const action = await change(route, before, there);
+      const byKey = { rootNote: 60, decision: 'replace', expected: { file, audioBuffer } } as const;
+      if (action.type === 'COMMIT_PREPARED_RECORDINGS')
+        action.payload.prepared.target = { kind: 'multisample', ...byKey };
+      else if (action.type === 'COMMIT_PREPARED_IMPORTS')
+        action.payload.prepared.selections[0].destination = { kind: 'multisample-root', ...byKey };
+      const after = appReducer(before, action);
+      expect(receipt(route, after)).toMatchObject({ status: 'committed' });
+      expect(fadeOf(after, 48)).toBe(0);
+      for (const [, way] of [...stores, ...later]) expect(fadeOf(await way(after), 48)).toBe(0);
+    });
+    it('comes from a preset that is loaded again, which is asked for all zones', async () => {
+      const before = withPreset([included('tone.wav', 48), excluded('tone.wav')], 'tone.wav');
+      const after = appReducer(before, await change(route, before, before.multisampleFiles[1]));
+      const again = appReducer(after, {
+        type: 'IMPORT_MULTISAMPLE_PRESET',
+        payload: preset('tone.wav'),
+      });
+      expect(fadeOf(again, 48)).toBe(0.5);
+    });
+  });
+
+  // Here nothing wrote the crossfade down before, so this is the rule of the store itself.
+  it.each(stores)('is stored as it is in %s', async (_, way) => {
+    const both = withPreset([included('tone.wav', 48), included('tone.wav', 50)], 'tone.wav');
+    const one = appReducer(both, { type: 'CLEAR_MULTISAMPLE_FILE', payload: 1 });
+    expect(one.multisampleFiles[0].loopCrossfade).toBeUndefined();
+    expect(fadeOf(await way(one), 48)).toBe(0);
+    const matched = withPreset([included('tone.wav', 48)], 'tone.wav');
+    const twice = project([...matched.multisampleFiles, included('tone.wav', 50)]);
+    twice.importedMultisamplePreset = matched.importedMultisamplePreset;
+    expect(fadeOf(await way(twice), 48)).toBe(0.5);
+  });
+
+  it.each(stores)('from a folder is not found by its name alone after %s', async (_, way) => {
+    const inFolder = included('tone.wav', 48);
+    Object.defineProperty(inFolder.file!, 'webkitRelativePath', { value: 'kit/tone.wav' });
+    const before = withPreset([inFolder], 'tone.wav');
+    expect(before.multisampleFiles[0].loopCrossfade).toBeUndefined();
+    expect(fadeOf(await way(before), 48)).toBe(0);
+  });
+
+  it('is found by name as before for a sound that was saved to the Library earlier', async () => {
+    const saved = await inLibrary(project([included('tone.wav', 48)]));
+    saved.data.importedMultisamplePreset = preset('tone.wav');
+    expect(saved.data.multisampleFiles[0]).not.toHaveProperty('loopCrossfade');
+    const back = appReducer(initialState, {
+      type: 'RESTORE_LIBRARY',
+      payload: { mode: 'multisample', project: await deserializeLibraryPreset(saved) },
+    });
+    expect(back.multisampleFiles[0].loopCrossfade).toMatchObject({
+      fraction: 0.5,
+      importedRaw: 4,
+    });
+  });
+
+  it('keeps its origin in the preset where matching finds the same again', async () => {
+    const before = withPreset([included('tone.wav', 48)], 'tone.wav');
+    const saved = await inLibrary(before);
+    expect(saved.data.multisampleFiles[0].loopCrossfade).toEqual(
+      before.multisampleFiles[0].loopCrossfade,
+    );
+  });
+});
+
+describe('the selected zone after recordings were added', () => {
+  const take = (id: string, rootNote: number) => ({
+    id,
+    name: id,
+    rootNote,
+    audioBuffer: duplicateZone(id).audioBuffer!,
+  });
+  /** An excluded and an included zone share a key. A second take sorts the zones again. */
+  const replace = async (selectedMultisample: number, decision: 'zone' | 'key') => {
+    const target = decision === 'zone' ? excluded('target.wav') : included('target.wav');
+    const before = {
+      ...project([
+        included('high.wav', 90),
+        target,
+        excluded('spare.wav'),
+        included('low.wav', 20),
+      ]),
+      selectedMultisample,
+    };
+    const { file, audioBuffer } = target;
+    const prepared = await prepareRecordingApplication({
+      instrument: 'multisample',
+      state: before,
+      target: {
+        kind: 'multisample',
+        rootNote: 60,
+        decision: 'replace',
+        ...(decision === 'zone' ? { zone: target } : { expected: { file, audioBuffer } }),
+      },
+      takes: [take('first', 60), take('second', 100)],
+    });
+    let history = createHistory(before);
+    history = reduceHistory(
+      history,
+      { type: 'COMMIT_PREPARED_RECORDINGS', payload: { operationId: 'two', prepared } },
+      appReducer,
+    );
+    return history;
+  };
+  const selected = ({ multisampleFiles, selectedMultisample }: AppState) =>
+    multisampleFiles[selectedMultisample!].name;
+  it.each(['zone', 'key'] as const)('is the new sound when it was replaced by %s', async (by) => {
+    const history = await replace(1, by);
+    expect(names(history.present)[0]).toBe('second.opfloat');
+    expect(selected(history.present)).toBe('first.opfloat');
+    const undone = reduceHistory(history, { type: 'UNDO' }, appReducer);
+    expect(selected(undone.present)).toBe('target.wav');
+    expect(selected(reduceHistory(undone, { type: 'REDO' }, appReducer).present)).toBe(
+      'first.opfloat',
+    );
+  });
+  it.each([0, 2, 3])('stays selected when it is another one (%i)', async (index) => {
+    const history = await replace(index, 'zone');
+    expect(selected(history.present)).toBe(['high.wav', '', 'spare.wav', 'low.wav'][index]);
+  });
+});
