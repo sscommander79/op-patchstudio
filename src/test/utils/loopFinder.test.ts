@@ -316,6 +316,20 @@ describe('clicks at the join', () => {
       expect(refused(score(partial)), `${partial}: ${score(partial)}`).toBe(true);
   });
 
+  it('hears a partial that has faded away come back at once', () => {
+    const score = (partial: number) => {
+      const data = Float32Array.from({ length: 16_320 }, (_, frame) => {
+        const time = (frame - 960) / 48_000;
+        const fade = Math.min(1, Math.max(0, (frame / 48_000 - 0.04) / 0.26));
+        const envelope = 0.5 * (1 + Math.cos(Math.PI * fade));
+        return 0.5 * Math.sin(TAU * 500 * time) + partial * envelope * Math.cos(TAU * 8000 * time);
+      });
+      return measureLoopJoin([data], 48_000, { start: 960, end: 15_360 });
+    };
+    expect(score(0)).toBeLessThan(0.001);
+    expect(refused(score(0.07)), `${score(0.07)}`).toBe(true);
+  });
+
   it.each([22_050, 44_100, 48_000, 96_000])(
     'refuses the same joins with a quiet partial on either side or both, at %d Hz',
     (rate) => {
@@ -595,6 +609,37 @@ describe('findLoops', () => {
         expect(end <= from + 480 || start >= to, `${seconds}: ${start} to ${end}`).toBe(true);
     }
   }, 30_000);
+
+  it.each([
+    ['500 Hz, a quarter high', 96, 24],
+    ['100 Hz, 60 percent high', 480, 288],
+    ['100 Hz, 40 percent high', 480, 192],
+    ['55 Hz, 10 percent high', 873, 87],
+  ])('sees silence between notes of a lopsided wave: %s', async (_name, period, high) => {
+    // 340 ms with 100 ms of digital silence in the middle, right in the only normal loop.
+    const data = Float32Array.from({ length: 16_320 }, (_, frame) =>
+      frame >= 5760 && frame < 10_560 ? 0 : frame % period < high ? 0.5 : -0.5,
+    );
+    const { candidates } = await findLoops([data], 48_000, { start: 0, end: data.length });
+    for (const { start, end } of candidates)
+      expect(end <= 5760 + 480 || start >= 10_560, `${start} to ${end}`).toBe(true);
+    expect(candidates).not.toContainEqual(expect.objectContaining({ start: 960, end: 15_360 }));
+  });
+
+  it('is not misled by a constant offset, however large', async () => {
+    // A sound that changes, so that no two loops are equally good.
+    const plain = positiveSignals().find((item) => item.name.startsWith('slowly changing'))!;
+    const moved = plain.channels.map((data) => data.map((value) => value * 0.4 + 0.5));
+    const lengths = async (channels: Float32Array[]) =>
+      (await findLoops(channels, plain.sampleRate, whole(plain))).candidates.map(
+        ({ start, end }) => [start, end],
+      );
+    expect(await lengths(moved)).toEqual(
+      await lengths(plain.channels.map((data) => data.map((value) => value * 0.4))),
+    );
+    const only = Float32Array.from({ length: 48_000 }, () => 0.7);
+    expect((await findLoops([only], 48_000, { start: 0, end: 48_000 })).reason).toBe('silent');
+  });
 
   it('does not take the dips of a deep tremolo for gaps, from 2.5 Hz on', async () => {
     for (const hz of [2.5, 3, 4, 6, 9]) {

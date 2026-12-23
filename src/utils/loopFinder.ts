@@ -187,7 +187,7 @@ function kinkOfWidth(window: JoinWindow, width: number) {
 /**
  * The same for single frames, compared with those `distance` before and after. Of all `distances`
  * the one with the smallest usual kink is taken: there a partial repeats and cancels itself, so
- * that it cannot hide a click.
+ * that it cannot hide a click. At the join it only cancels where it goes on.
  */
 function kinkAtBestDistance(window: JoinWindow, distances: readonly number[]) {
   const { half, seam } = window;
@@ -211,10 +211,19 @@ function kinkAtBestDistance(window: JoinWindow, distances: readonly number[]) {
   }
   for (let index = best; index + best < half * 2; index += 1)
     kinks[index] = Math.abs(errors[index - best] - 2 * errors[index] + errors[index + best]);
+  const usual = usualHighest(window, kinks, best, best, 1);
+
+  // As in `kinkOfWidth`, each of the two errors is zero on its own side of the join.
+  const after = (offset: number) => (offset >= 0 ? errors[half + offset] : 0);
+  const before = (offset: number) => (offset < 0 ? errors[half + offset] : 0);
   let highest = 0;
-  for (let index = half - seam; index < half + seam; index += 1)
-    if (kinks[index] > highest) highest = kinks[index];
-  return { highest, usual: usualHighest(window, kinks, best, best, 1) };
+  for (let offset = -seam; offset < seam; offset += 1)
+    highest = Math.max(
+      highest,
+      Math.abs(after(offset - best) - 2 * after(offset) + after(offset + best)),
+      Math.abs(before(offset - best) - 2 * before(offset) + before(offset + best)),
+    );
+  return { highest, usual };
 }
 
 /**
@@ -391,41 +400,38 @@ async function findSustain(
 ): Promise<Sustain | 'invalid' | 'silent'> {
   const hop = Math.max(1, Math.round(HOP_SECONDS * sampleRate));
   const hops = Math.max(1, Math.floor((range.end - range.start) / hop));
+  // Variation around the local mean, so that no offset, not even that of a lopsided wave, makes
+  // silence look active. Over single hops, and over 50 ms, so that it does not follow single cycles
+  // of a low note.
+  const hopPower = new Float64Array(hops);
   const power = new Float64Array(hops);
   for (const data of channels) {
     const means = new Float64Array(hops);
     const squares = new Float64Array(hops);
-    let total = 0;
     for (let index = 0; index < hops; index += 1) {
-      let sum = 0;
-      let square = 0;
       const from = range.start + index * hop;
       const to = Math.min(range.end, from + hop);
       for (let frame = from; frame < to; frame += 1) {
-        sum += data[frame];
-        square += data[frame] * data[frame];
+        means[index] += data[frame] / (to - from);
+        squares[index] += (data[frame] * data[frame]) / (to - from);
       }
-      if (!Number.isFinite(square)) return 'invalid';
-      means[index] = sum / (to - from);
-      squares[index] = square / (to - from);
-      total += means[index];
+      if (!Number.isFinite(squares[index])) return 'invalid';
+      hopPower[index] += Math.max(0, squares[index] - means[index] ** 2);
       if (checkpoint.due()) await checkpoint.rest();
     }
-    // Around the mean of the whole range, so low notes keep their level.
-    const offset = total / hops;
-    for (let index = 0; index < hops; index += 1)
-      power[index] += Math.max(0, squares[index] - 2 * offset * means[index] + offset * offset);
+    for (let index = 0; index < hops; index += 1) {
+      const from = Math.max(0, index - 2);
+      const near = Math.min(hops, index + 3) - from;
+      let mean = 0;
+      let square = 0;
+      for (let other = from; other < from + near; other += 1) {
+        mean += means[other] / near;
+        square += squares[other] / near;
+      }
+      power[index] += Math.max(0, square - mean ** 2);
+    }
   }
-
-  // Averaged over 50 ms, so the level does not follow single cycles of a low note.
-  const level = new Float64Array(hops);
-  for (let index = 0; index < hops; index += 1) {
-    const from = Math.max(0, index - 2);
-    const to = Math.min(hops, index + 3);
-    let sum = 0;
-    for (let near = from; near < to; near += 1) sum += power[near];
-    level[index] = Math.sqrt(sum / (to - from) / channels.length);
-  }
+  const level = power.map((value) => Math.sqrt(value / channels.length));
   let peak = 0;
   for (const value of level) peak = Math.max(peak, value);
   if (!(peak > SILENCE_RMS)) return 'silent';
@@ -460,7 +466,7 @@ async function findSustain(
   markGaps((index) => level[index], Math.round(GAP_SECONDS / HOP_SECONDS), 0);
   // The whole hops that fit in a gap at any position.
   const wholeHops = Math.floor((GAP_SECONDS * sampleRate) / hop) - 1;
-  markGaps((index) => Math.sqrt(power[index] / channels.length), wholeHops, GAP_EDGE);
+  markGaps((index) => Math.sqrt(hopPower[index] / channels.length), wholeHops, GAP_EDGE);
   const nextGap = new Int32Array(hops + 1).fill(hops);
   for (let index = hops - 1; index >= 0; index -= 1)
     nextGap[index] = inGap[index] ? index : nextGap[index + 1];
