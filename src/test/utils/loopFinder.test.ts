@@ -549,6 +549,48 @@ describe('findLoops', () => {
       expect(end <= 2 * 48_000 || start >= 2.3 * 48_000).toBe(true);
   });
 
+  // At 22.05 kHz a gap does not divide into whole steps of 10 ms.
+  it.each([22_050, 48_000])(
+    'never loops across a gap from a tenth of a second on, wherever it is, at %d Hz',
+    async (rate) => {
+      const crossed: string[] = [];
+      for (const hz of [55, 440])
+        for (const seconds of [0.1, 0.11, 0.12, 0.14])
+          for (const shift of [0, 0.0037])
+            for (const left of [0, 0.05]) {
+              const signal = sine(hz, 1.8, rate);
+              const [data] = signal.channels;
+              const start = Math.round((0.8 + shift) * rate);
+              const end = start + Math.round(seconds * rate);
+              // Silent, or with what is left of the sound 26 dB below it.
+              for (let frame = start; frame < end; frame += 1) data[frame] *= left;
+              const { candidates } = await find(signal);
+              const name = `${hz} Hz, ${seconds} s at ${0.8 + shift} s, ${left}`;
+              expect(candidates.length, name).toBeGreaterThan(0);
+              if (!candidates.every((loop) => loop.end <= start + 0.01 * rate || loop.start >= end))
+                crossed.push(name);
+            }
+      expect(crossed).toEqual([]);
+    },
+    60_000,
+  );
+
+  it('does not take the dips of a deep tremolo for gaps, from 2.5 Hz on', async () => {
+    for (const hz of [2.5, 3, 4, 6, 9]) {
+      const signal = sine(440, 5);
+      const [data] = signal.channels;
+      // Down to silence once per cycle.
+      for (let frame = 0; frame < data.length; frame += 1)
+        data[frame] *= 0.5 - 0.5 * Math.cos((2 * Math.PI * hz * frame) / 48_000);
+      const { candidates } = await find(signal);
+      expect(candidates.length, `${hz} Hz`).toBeGreaterThan(0);
+      // A loop has to contain whole cycles, dips included.
+      const cycles = ((candidates[0].end - candidates[0].start) / 48_000) * hz;
+      expect(cycles, `${hz} Hz`).toBeGreaterThan(0.9);
+      expect(Math.abs(cycles - Math.round(cycles)), `${hz} Hz`).toBeLessThan(0.1);
+    }
+  }, 60_000);
+
   it('stays inside the playback range, including the audio it compares', async () => {
     const signal = positiveSignals()[1];
     const range = { start: 60_000, end: 130_000 };

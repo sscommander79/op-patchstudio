@@ -55,6 +55,10 @@ const SILENCE_RMS = 0.0005;
 const HOP_SECONDS = 0.01;
 /** Parts more than 20 dB below the loudest are not the sustained sound. */
 const SUSTAIN_FLOOR = 0.1;
+/** Quiet from this long on separates two notes. */
+const GAP_SECONDS = 0.1;
+/** Within 20 ms of a gap the sound is back above this part of the highest level. */
+const GAP_EDGE = 0.4;
 const MAX_LOOP_SECONDS = 10;
 const PREFERRED_LOOP_SECONDS = 2;
 const COARSE_RATE = 6000;
@@ -435,13 +439,30 @@ async function findSustain(
   let last = hops - 1;
   while (last > attackEnd && level[last] < floor) last -= 1;
 
-  // A tenth of a second of quiet is a gap between notes; the dips of a deep tremolo are not.
-  const gapHops = Math.round(0.1 / HOP_SECONDS);
+  // A tenth of a second of quiet is a gap between notes; the dips of a deep tremolo of 2.5 Hz or
+  // faster are not. The averaged level hides up to 40 ms of a gap. The level of single hops shows it
+  // all, but more of a tremolo's dips too, so there one side must be a clear edge, unlike a tremolo.
+  const inGap = new Uint8Array(hops);
+  const markGaps = (levelAt: (index: number) => number, shortest: number, edge: number) => {
+    for (let from = 0; from < hops; from += 1) {
+      let to = from;
+      while (to < hops && levelAt(to) < floor) to += 1;
+      const beside = Math.max(
+        ...[from - 2, from - 1, to, to + 1].map((index) =>
+          index >= 0 && index < hops ? levelAt(index) : 0,
+        ),
+      );
+      if (to - from >= shortest && beside >= edge) inGap.fill(1, from, to);
+      from = to;
+    }
+  };
+  markGaps((index) => level[index], Math.round(GAP_SECONDS / HOP_SECONDS), 0);
+  // The whole hops that fit in a gap at any position.
+  const wholeHops = Math.floor((GAP_SECONDS * sampleRate) / hop) - 1;
+  markGaps((index) => Math.sqrt(power[index] / channels.length), wholeHops, peak * GAP_EDGE);
   const nextGap = new Int32Array(hops + 1).fill(hops);
-  for (let index = hops - 1, quiet = 0; index >= 0; index -= 1) {
-    quiet = level[index] >= floor ? 0 : quiet + 1;
-    nextGap[index] = quiet >= gapHops ? index : nextGap[index + 1];
-  }
+  for (let index = hops - 1; index >= 0; index -= 1)
+    nextGap[index] = inGap[index] ? index : nextGap[index + 1];
   const settle = Math.round(0.05 / HOP_SECONDS);
   return {
     // Settling time only where the sound really starts inside the range.
