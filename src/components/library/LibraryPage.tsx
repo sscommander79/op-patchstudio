@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { flushSync } from 'react-dom';
 import { ConfirmationModal } from '../common/ConfirmationModal';
 import { AccessibleDialog } from '../common/AccessibleDialog';
 import { LibraryTable } from './LibraryTable';
@@ -13,7 +12,13 @@ import type { LibraryPreset } from '../../utils/libraryUtils';
 import { deserializeLibraryPreset } from '../../utils/libraryUtils';
 import { useLibraryPreview } from './useLibraryPreview';
 import { noticeId, useExportQueue, type ExportRun } from './useExportQueue';
-import { presetDetail, type Identity, type QueueState, type Target } from './exportQueue';
+import {
+  presetDetail,
+  reportLabel,
+  type Identity,
+  type QueueState,
+  type Target,
+} from './exportQueue';
 import {
   buildLibraryBatchArchive,
   libraryPresetFolderNames,
@@ -66,6 +71,8 @@ export function LibraryPage() {
   const [loadError, setLoadError] = useState(false);
   const [presetToDelete, setPresetToDelete] = useState<PresetSummary | null>(null);
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
+  /** The presets the open bulk question is about, whatever the selection shows by then. */
+  const [askedIds, setAskedIds] = useState<string[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [isMobile, setIsMobile] = useState(() => window.innerWidth <= 1100);
   const pageSize = isMobile ? 10 : 15;
@@ -97,8 +104,6 @@ export function LibraryPage() {
     latestPreviewRequestRef.current++;
   }, []);
   const hasLoadedPresetsRef = useRef(false);
-  /** The card saying the list could not be read, so that another failure replaces it. */
-  const unreadableCard = useRef('');
   const activeCollection = useMemo(
     () => collections.find((collection) => collection.id === scope),
     [collections, scope],
@@ -276,27 +281,18 @@ export function LibraryPage() {
       if (!hasLoadedPresetsRef.current) setIsLoading(true);
       const allPresets = await indexedDB.getPresetSummaries();
       if (requestId === latestPresetRequestRef.current) {
-        const focused = document.activeElement;
-        // Rendered at once, to see whether the focused control was in a row that has gone.
-        flushSync(() => {
-          setPresets(allPresets);
-          setLoadError(false);
-        });
-        if (focused && !focused.isConnected) libraryHeading.current?.focus({ preventScroll: true });
+        setPresets(allPresets);
+        setLoadError(false);
         presentPresets(allPresets);
       }
     } catch (error) {
       if (requestId !== latestPresetRequestRef.current) return;
       console.error('Failed to load presets:', error);
       setLoadError(true);
-      // Every return to the page reads again; these cards do not expire on their own.
-      if (unreadableCard.current)
-        dispatch({ type: 'REMOVE_NOTIFICATION', payload: unreadableCard.current });
-      unreadableCard.current = noticeId();
       dispatch({
         type: 'ADD_NOTIFICATION',
         payload: {
-          id: unreadableCard.current,
+          id: noticeId(),
           type: 'error',
           title: 'Library unavailable',
           message: 'Could not load saved presets from this browser. Use Retry loading library.',
@@ -328,31 +324,6 @@ export function LibraryPage() {
     loadPresets();
     loadCollections();
   }, [loadPresets, loadCollections]);
-
-  // Another tab can change the library. It is read again on coming back to this one: once for
-  // each absence, although a browser may report both focus and visibility.
-  useEffect(() => {
-    if (state.currentTab !== 'library') return;
-    let away = false;
-    const leave = () => {
-      away = true;
-    };
-    const back = () => {
-      if (!away || document.visibilityState === 'hidden') return;
-      away = false;
-      loadPresets();
-      loadCollections();
-    };
-    const visibility = () => (document.visibilityState === 'hidden' ? leave() : back());
-    window.addEventListener('blur', leave);
-    window.addEventListener('focus', back);
-    document.addEventListener('visibilitychange', visibility);
-    return () => {
-      window.removeEventListener('blur', leave);
-      window.removeEventListener('focus', back);
-      document.removeEventListener('visibilitychange', visibility);
-    };
-  }, [state.currentTab, loadPresets, loadCollections]);
 
   // Listen for library refresh events
   useEffect(() => {
@@ -452,8 +423,6 @@ export function LibraryPage() {
       read = true;
       if (!preset) {
         missing = true;
-        // Takes its row, and anything else deleted elsewhere, off the list.
-        void loadPresets();
         throw new Error('Saved preset no longer exists');
       }
       run.check();
@@ -480,18 +449,20 @@ export function LibraryPage() {
       const patchBlob = await renderSavedPreset(preset, run.signal);
       run.check();
       downloadBlob(patchBlob, `${libraryPresetFolderNames([preset])[0]}.zip`);
+      // Not the label from before the render: a namesake may have appeared meanwhile.
+      const published = queue.label(target);
       dispatch({
         type: 'ADD_NOTIFICATION',
         payload: {
           id: noticeId(),
           type: 'success',
           title: 'Download requested',
-          message: `The browser was asked to download "${preset.name}"${label.slice(preset.name.length)}. This does not copy it to your OP-XY.`,
+          message: `The browser was asked to download "${preset.name}"${published.slice(preset.name.length)}. This does not copy it to your OP-XY.`,
           // The status line, or the hand-over notice, announces it.
           silent: true,
         },
       });
-      return `Download requested for ${label}. Check your downloads; nothing has been copied to the OP-XY.`;
+      return `Download requested for ${published}. Check your downloads; nothing has been copied to the OP-XY.`;
     } catch (error) {
       if (run.signal.aborted) throw error;
       console.error('Failed to download preset:', error);
@@ -522,10 +493,7 @@ export function LibraryPage() {
       collection = (await indexedDB.getLibraryCollections()).find(
         (item) => item.id === target.collectionId,
       );
-      if (!collection) {
-        void loadCollections();
-        throw new Error('Collection no longer exists');
-      }
+      if (!collection) throw new Error('Collection no longer exists');
       run.check();
       const fetched: Target = { ...target, name: collection.name };
       run.resolve(fetched);
@@ -541,11 +509,8 @@ export function LibraryPage() {
     for (const id of ids) {
       run.check();
       const preset = (await indexedDB.getPreset(id)) as LibraryPreset | null;
-      if (!preset) {
-        void loadPresets();
-        void loadCollections();
+      if (!preset)
         throw new Error('A saved preset is missing. Refresh the library before exporting.');
-      }
       snapshot.push(preset);
     }
     const archive = await buildLibraryBatchArchive(snapshot, {
@@ -661,6 +626,7 @@ export function LibraryPage() {
   };
 
   const handleBulkDelete = () => {
+    setAskedIds([...visibleSelection]);
     setPresetToDelete({ id: 'bulk', name: 'Selected Presets' } as PresetSummary);
     setIsConfirmModalOpen(true);
   };
@@ -669,13 +635,13 @@ export function LibraryPage() {
     try {
       if (
         presetToDelete?.id === 'bulk'
-          ? visibleSelection.has(previewingId ?? '')
+          ? askedIds.includes(previewingId ?? '')
           : presetToDelete?.id === previewingId
       )
         stopLibraryPreview(false);
       if (presetToDelete?.id === 'bulk') {
         // Bulk delete
-        const presetIds = Array.from(visibleSelection);
+        const presetIds = askedIds;
         await indexedDB.deletePresetsFromLibrary(presetIds);
         removeFromQueue(presetIds);
         setSelectedPresets(new Set());
@@ -780,6 +746,7 @@ export function LibraryPage() {
   };
 
   const openCollectionDialog = (kind: 'create' | 'rename' | 'add') => {
+    if (kind === 'add') setAskedIds([...visibleSelection]);
     setCollectionError('');
     setCollectionDialog(kind);
     setCollectionName(kind === 'rename' ? (activeCollection?.name ?? '') : '');
@@ -804,7 +771,7 @@ export function LibraryPage() {
         if (!collectionTarget) throw new Error('Choose a collection');
         await indexedDB.changeLibraryCollection(collectionTarget, {
           type: 'add',
-          presetIds: [...visibleSelection],
+          presetIds: askedIds,
         });
         await loadCollections();
         setSelectedPresets(new Set());
@@ -1399,8 +1366,8 @@ export function LibraryPage() {
           {collectionDialog === 'add' ? (
             <>
               <p>
-                Add {visibleSelection.size} selected{' '}
-                {visibleSelection.size === 1 ? 'preset' : 'presets'} without copying audio.
+                Add {askedIds.length} selected {askedIds.length === 1 ? 'preset' : 'presets'}{' '}
+                without copying audio.
               </p>
               <label className="studio-name-field">
                 Choose collection
@@ -1573,8 +1540,8 @@ export function LibraryPage() {
         onCancel={handleCancelDelete}
         message={
           presetToDelete?.id === 'bulk'
-            ? `Delete the ${visibleSelection.size} selected ${visibleSelection.size === 1 ? 'preset' : 'presets'} from the library? This cannot be undone.`
-            : `Delete "${presetToDelete?.name}" from the library? This cannot be undone.`
+            ? `Delete the ${askedIds.length} selected ${askedIds.length === 1 ? 'preset' : 'presets'} from the library? This cannot be undone.`
+            : `Delete "${presetToDelete ? reportLabel({ kind: 'preset', preset: presetToDelete }, presets) : ''}" from the library? This cannot be undone.`
         }
       />
       {/* Confirmation for preset loading */}

@@ -932,6 +932,64 @@ describe('LibraryPage', () => {
     );
   });
 
+  describe('a question keeps the presets it was opened for', () => {
+    const onlyFavorite = (id: string) =>
+      mockPresets.slice(0, 2).map((preset) => ({ ...preset, isFavorite: preset.id === id }));
+    const box = (name: string) => screen.getByRole('checkbox', { name, hidden: true });
+    /** Two selected, one shown as a favorite. The other becomes it while the question is open. */
+    async function askThenSwapTheSelection(action: string) {
+      mockIndexedDB.getPresetSummaries.mockResolvedValue(onlyFavorite('preset-1'));
+      render(<LibraryPage />);
+      await screen.findByText('Drum Kit 1');
+      fireEvent.click(box('Select Drum Kit 1'));
+      fireEvent.click(box('Select Multisample 1'));
+      fireEvent.click(box('Favorites only'));
+      fireEvent.click(screen.getByRole('button', { name: action }));
+      const question = screen.getByRole('dialog');
+      mockIndexedDB.getPresetSummaries.mockResolvedValue(onlyFavorite('preset-2'));
+      await act(async () => {
+        window.dispatchEvent(new Event('library-refresh'));
+      });
+      expect(box('Select Multisample 1')).toBeChecked();
+      return question;
+    }
+
+    it('deletes only what the delete question was about', async () => {
+      const question = await askThenSwapTheSelection('Delete selected');
+      expect(question).toHaveTextContent('Delete the 1 selected preset from the library?');
+      fireEvent.click(within(question).getByRole('button', { name: 'ok' }));
+      await waitFor(() =>
+        expect(stableDispatch).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: 'ADD_NOTIFICATION',
+            payload: expect.objectContaining({ message: 'Deleted 1 preset from the library.' }),
+          }),
+        ),
+      );
+      expect(mockIndexedDB.deletePresetsFromLibrary.mock.calls).toEqual([[['preset-1']]]);
+    });
+
+    it('adds only what the collection question was about', async () => {
+      const collection = {
+        key: 'library-collection:evening',
+        id: 'evening',
+        name: 'Evening set',
+        presetIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+      };
+      mockIndexedDB.getLibraryCollections.mockResolvedValue([collection]);
+      mockIndexedDB.changeLibraryCollection.mockResolvedValue(collection);
+      const question = await askThenSwapTheSelection('Add to collection');
+      expect(question).toHaveTextContent('Add 1 selected preset without copying audio.');
+      fireEvent.click(within(question).getByRole('button', { name: 'Add to collection' }));
+      await waitFor(() => expect(mockIndexedDB.changeLibraryCollection).toHaveBeenCalled());
+      expect(mockIndexedDB.changeLibraryCollection.mock.calls).toEqual([
+        ['evening', { type: 'add', presetIds: ['preset-1'] }],
+      ]);
+    });
+  });
+
   describe('Empty State', () => {
     it('should show empty state when no presets exist', async () => {
       mockIndexedDB.getPresetSummaries.mockResolvedValue([]);
@@ -2221,6 +2279,19 @@ describe('LibraryPage', () => {
         notified('Download requested', /download "Kick" \(Drum\)\./);
       });
 
+      it('asks about one of two namesakes by the label of its row', async () => {
+        await openKicks([kick('drum', 'drum', 2, 30), kick('keys', 'multisample', 3, 20)]);
+        fireEvent.click(screen.getByRole('button', { name: 'Delete Kick (Multisample)' }));
+        expect(screen.getByRole('dialog')).toHaveTextContent(
+          'Delete "Kick (Multisample)" from the library?',
+        );
+        fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'cancel' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Delete Drum Kit 2' }));
+        expect(screen.getByRole('dialog')).toHaveTextContent(
+          'Delete "Drum Kit 2" from the library?',
+        );
+      });
+
       it.each([1280, 820])(
         'names every action of same-named rows apart at %ipx, and shows what differs',
         async (width) => {
@@ -2254,6 +2325,24 @@ describe('LibraryPage', () => {
           expect(screen.getByRole('button', { name: 'Download Drum Kit 2' })).toBeInTheDocument();
         },
       );
+    });
+
+    it('names a success by what is known when it is published', async () => {
+      const renders = holdRenders();
+      await open();
+      download('Drum Kit 1');
+      await started(renders, 1);
+      // A namesake appears while the preset is rendering.
+      mockIndexedDB.getPresetSummaries.mockResolvedValue([
+        ...mockPresets,
+        { ...mockPresets[1], id: 'namesake', name: 'Drum Kit 1' },
+      ]);
+      await act(async () => {
+        window.dispatchEvent(new Event('library-refresh'));
+      });
+      await renders[0].resolve();
+      expect(status()).toHaveTextContent('Download requested for Drum Kit 1 (Drum).');
+      notified('Download requested', /download "Drum Kit 1" \(Drum\)\./);
     });
 
     it('reports a preset deleted while it was waiting and carries on', async () => {
@@ -2337,134 +2426,6 @@ describe('LibraryPage', () => {
       observer.disconnect();
       expect(added).toEqual(['Drum Kit 2: Drum Kit 2 note']);
       expect(within(log).getByText('Drum Kit 1: Drum Kit 1 note')).toBe(first);
-    });
-
-    describe('after the library changed in another tab', () => {
-      let visibility: DocumentVisibilityState = 'visible';
-      beforeEach(() => {
-        visibility = 'visible';
-        vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
-      });
-      const see = (state: DocumentVisibilityState) => {
-        visibility = state;
-        document.dispatchEvent(new Event('visibilitychange'));
-      };
-      /** What a browser does on leaving for another tab and coming back. */
-      const leaveAndReturn = () =>
-        act(async () => {
-          window.dispatchEvent(new Event('blur'));
-          see('hidden');
-          see('visible');
-          window.dispatchEvent(new Event('focus'));
-        });
-      const deleteElsewhere = (...ids: string[]) => {
-        const left = mockPresets.filter((preset) => !ids.includes(preset.id));
-        mockIndexedDB.getPresetSummaries.mockResolvedValue(left);
-        mockIndexedDB.getPreset.mockImplementation(
-          async (id: string) => left.find((preset) => preset.id === id) ?? null,
-        );
-      };
-      const reads = () => [
-        mockIndexedDB.getPresetSummaries.mock.calls.length,
-        mockIndexedDB.getLibraryCollections.mock.calls.length,
-      ];
-
-      it('reads the list once on returning and keeps the selection and focus', async () => {
-        await open();
-        fireEvent.click(screen.getByRole('checkbox', { name: 'Select Drum Kit 1' }));
-        const kept = screen.getByRole('button', { name: 'Download Drum Kit 1' });
-        kept.focus();
-        deleteElsewhere('preset-3');
-        const before = reads();
-        await leaveAndReturn();
-        expect(reads()).toEqual(before.map((count) => count + 1));
-        expect(screen.queryByText('Drum Kit 2')).not.toBeInTheDocument();
-        expect(screen.getByRole('checkbox', { name: 'Select Drum Kit 1' })).toBeChecked();
-        expect(kept).toHaveFocus();
-      });
-
-      it.each([
-        [
-          'the window losing and regaining focus',
-          () => window.dispatchEvent(new Event('blur')),
-          () => window.dispatchEvent(new Event('focus')),
-        ],
-        ['the page hiding and showing', () => see('hidden'), () => see('visible')],
-      ])('reads it again after %s alone', async (_how, leave, back) => {
-        await open();
-        deleteElsewhere('preset-3');
-        const before = reads();
-        await act(async () => {
-          leave();
-          back();
-        });
-        expect(reads()).toEqual(before.map((count) => count + 1));
-        expect(screen.queryByText('Drum Kit 2')).not.toBeInTheDocument();
-      });
-
-      it('does not read it again for a focus event without having been away', async () => {
-        await open();
-        const before = reads();
-        await act(async () => {
-          window.dispatchEvent(new Event('focus'));
-        });
-        expect(reads()).toEqual(before);
-      });
-
-      it('shows one failure card however many returns cannot read the list', async () => {
-        vi.spyOn(console, 'error').mockImplementation(() => {});
-        await open();
-        mockIndexedDB.getPresetSummaries.mockRejectedValue(new Error('blocked'));
-        await leaveAndReturn();
-        await leaveAndReturn();
-        const added = stableDispatch.mock.calls
-          .map(([action]) => action)
-          .filter((action) => action.payload?.title === 'Library unavailable');
-        expect(added).toHaveLength(2);
-        expect(stableDispatch).toHaveBeenCalledWith({
-          type: 'REMOVE_NOTIFICATION',
-          payload: added[0].payload.id,
-        });
-      });
-
-      it('moves focus to the heading when the focused row has gone', async () => {
-        await open();
-        screen.getByRole('button', { name: 'Download Drum Kit 2' }).focus();
-        deleteElsewhere('preset-3');
-        await leaveAndReturn();
-        expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
-      });
-
-      it('withdraws a waiting download of a preset that is gone', async () => {
-        holdRenders();
-        await open();
-        download('Drum Kit 1');
-        download('Drum Kit 2');
-        deleteElsewhere('preset-3');
-        await leaveAndReturn();
-        expect(waiting()).not.toBeInTheDocument();
-        announced(/“Drum Kit 2” is no longer in the library and will not be downloaded/);
-      });
-
-      it.each(['single', 'selected'])(
-        'drops the row when a %s download finds its preset gone',
-        async (kind) => {
-          vi.spyOn(console, 'error').mockImplementation(() => {});
-          await open();
-          deleteElsewhere('preset-3');
-          if (kind === 'single') download('Drum Kit 2');
-          else {
-            fireEvent.click(screen.getByRole('checkbox', { name: 'Select Drum Kit 2' }));
-            fireEvent.click(screen.getByRole('button', { name: 'Export selected' }));
-          }
-          await waitFor(() =>
-            expect(
-              screen.queryByRole('button', { name: 'Download Drum Kit 2' }),
-            ).not.toBeInTheDocument(),
-          );
-          expect(screen.getByRole('alert')).toBeInTheDocument();
-        },
-      );
     });
   });
 });
