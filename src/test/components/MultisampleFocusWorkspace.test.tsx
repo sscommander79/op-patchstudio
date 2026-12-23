@@ -17,9 +17,15 @@ vi.mock('../../context/AppContext', async (importOriginal) => {
 });
 vi.mock('../../hooks/useAudioPlayer');
 vi.mock('../../components/common/SmallWaveform', () => ({
-  SmallWaveform: () => <div>waveform</div>,
+  SmallWaveform: ({ onZoomEdit }: { onZoomEdit?: () => void }) => (
+    <button type="button" onClick={onZoomEdit}>
+      waveform
+    </button>
+  ),
 }));
-vi.mock('../../components/common/WaveformZoomModal', () => ({ WaveformZoomModal: () => null }));
+vi.mock('../../components/common/WaveformZoomModal', () => ({
+  WaveformZoomModal: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <p>editor is open</p> : null),
+}));
 
 const render = (ui: ReactNode) => rtlRender(ui, { wrapper: MultisampleRootChoiceProvider });
 const dispatch = vi.fn(),
@@ -126,6 +132,24 @@ describe('MultisampleFocusWorkspace', () => {
     expect(end).toHaveValue(6);
     expect(dispatch).not.toHaveBeenCalled();
   });
+  it.each(['waveform', 'Edit section'])(
+    'silences its own preview when the editor opens from %s',
+    async (name) => {
+      renderFocus();
+      playWithADSR.mockResolvedValueOnce('playing');
+      fireEvent.click(screen.getByRole('button', { name: 'Play selected' }));
+      await waitFor(() => expect(playWithADSR).toHaveBeenCalledTimes(1));
+      const [, noteId, { signal }] = playWithADSR.mock.calls[0];
+      expect(screen.getByRole('button', { name: 'Stop preview' })).toBeVisible();
+      expect(screen.queryByText('editor is open')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name }));
+      expect(screen.getByText('editor is open')).toBeInTheDocument();
+      // Released if it sounds already, cancelled if the device is still waking up.
+      expect(releaseNote).toHaveBeenCalledWith(noteId, true);
+      expect(signal.aborted).toBe(true);
+      expect(screen.getByRole('button', { name: 'Play selected' })).toBeVisible();
+    },
+  );
   it('places the looping switch beside loop points and changes only the loop setting', () => {
     renderFocus();
     const toggle = screen.getByRole('switch', { name: 'Looping' });
