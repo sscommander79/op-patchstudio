@@ -55,6 +55,8 @@ export interface ImportCommit {
   multisampleFiles: MultisampleFile[];
   appliedIds: string[];
   retainedIds: string[];
+  /** Set when a new zone was not added because the instrument is full. */
+  noRoom?: string;
   assignedCount: number;
   overflowCount: number;
 }
@@ -338,7 +340,8 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
   const appliedIds: string[] = [],
     retainedIds: string[] = [];
   let assignedCount = 0,
-    overflowCount = 0;
+    overflowCount = 0,
+    noRoom: string | undefined;
   for (const selection of prepared.selections) {
     const asset = byId.get(selection.id)!;
     const destination = selection.destination;
@@ -412,6 +415,7 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
       }
       const capacity = Math.max(0, Math.max(24, multis.length) - trial.length);
       if (capacity < 1) {
+        noRoom ??= `the instrument already had ${multis.length} zones. Replace a recording, or remove a zone first.`;
         retainedIds.push(asset.id);
         continue;
       }
@@ -469,6 +473,7 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
     multisampleFiles: multis,
     appliedIds,
     retainedIds,
+    noRoom,
     assignedCount,
     overflowCount,
   };

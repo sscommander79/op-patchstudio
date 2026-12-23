@@ -225,21 +225,20 @@ export function chosenZoneIndex(zones: readonly ChosenZone[], chosen: ChosenZone
   return found.index;
 }
 
+/** Whether the recordings on a key are exactly the ones that were there when it was reviewed. */
+export const areExpectedOccupants = (
+  occupants: readonly ZoneAudio[],
+  expected: readonly ZoneAudio[] | undefined,
+) =>
+  expected?.length === occupants.length &&
+  occupants.every((zone, index) => hasSameAudio(zone, expected[index]));
+
 /** Every occupant removed by reviewed replacement must still be the reviewed audio. */
-export function assertMultisampleOccupants<
-  T extends { file: File | null; audioBuffer: AudioBuffer | null },
->(
-  occupants: readonly T[],
-  expected: readonly { file: File | null; audioBuffer: AudioBuffer | null }[] | undefined,
+export function assertMultisampleOccupants(
+  occupants: readonly ZoneAudio[],
+  expected: readonly ZoneAudio[] | undefined,
 ) {
-  if (
-    !expected ||
-    expected.length !== occupants.length ||
-    occupants.some(
-      (zone, index) =>
-        zone.file !== expected[index].file || zone.audioBuffer !== expected[index].audioBuffer,
-    )
-  )
+  if (!areExpectedOccupants(occupants, expected))
     throw new Error(
       'The multisample replacement target changed. Review every occupying recording again.',
     );

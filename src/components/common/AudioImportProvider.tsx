@@ -2,7 +2,7 @@ import { useResampleConsent } from '../../hooks/useResampleConsent';
 import { resampledImportNotice } from '../../utils/sampleRateStatus';
 import {
   chosenZoneText,
-  hasSameAudio,
+  areExpectedOccupants,
   locateChosenZone,
   nearestFreeRoot,
   occupiedRootIndices,
@@ -549,9 +549,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
       if (remaining.length) {
         setDirectPad(false);
         setPhase('review');
-        setReviewNotice(
-          `${applied.size} added; ${remaining.length} not added. Choose their notes to add them, or close this review without adding the remaining files.`,
-        );
+        setReviewNotice(`${applied.size} added; ${remaining.length} not added.`);
         return { ...current, rows: remaining };
       }
       queueMicrotask(cancel);
@@ -588,18 +586,27 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
   /** What a file replaces at a key, after it was first chosen for one zone. */
   const replacedAtKey = (row: ReviewRow) => {
     const key = midiNoteToString(row.rootNote, state.midiNoteMapping),
-      names = state.multisampleFiles
-        .filter((zone) => row.expectedOccupants?.some((occupant) => hasSameAudio(occupant, zone)))
-        .map(({ name }) => `“${name}”`);
-    return names.length
-      ? {
-          option: `Replace ${names.join(' and ')} at ${key}`,
-          text: `This replaces ${names.join(' and ')} at ${key}.`,
-        }
+      there = occupiedRootIndices(state.multisampleFiles, row.rootNote).map(
+        (index) => state.multisampleFiles[index],
+      ),
+      names = there.map(({ name }) => `“${name}”`).join(' and ');
+    return areExpectedOccupants(there, row.expectedOccupants)
+      ? { option: `Replace ${names} at ${key}`, text: `This replaces ${names} at ${key}.` }
       : {
-          option: `Replace at ${key}`,
-          text: `What this would replace at ${key} has gone. Choose again.`,
+          option: 'Choose a key again',
+          text: `What is at ${key} has changed since you chose to replace it. Choose Change to assign a key again.`,
         };
+  };
+  const zoneCount = state.multisampleFiles.length;
+  const isFull = review?.instrument === 'multisample' && zoneCount >= 24;
+  /** Why no sound can be added yet. */
+  const nothingToAdd = (rows: ReviewRow[]) => {
+    if (rows.some((row) => row.include && row.destination !== 'unassigned')) return '';
+    const leftOut = rows.filter((row) => row.destination !== 'unassigned').length;
+    if (!leftOut) return 'Assign a key to a sound before adding it.';
+    return leftOut === rows.length
+      ? 'Select a sound again to add it.'
+      : 'Select a sound again, or assign a key to one that has none.';
   };
   const apply = () => {
     if (!review || pendingCommit.current || openQuestion.current) return;
@@ -778,7 +785,14 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
               </p>
             )}
             {error && <p role="alert">{error}</p>}
-            {reviewNotice && <p role="status">{reviewNotice}</p>}
+            {reviewNotice && (
+              <p role="status">
+                {reviewNotice}{' '}
+                {isFull
+                  ? 'Replace recordings to add them, or close this review without adding the remaining files.'
+                  : 'Choose their notes to add them, or close this review without adding the remaining files.'}
+              </p>
+            )}
             {review && (
               <>
                 <p>
@@ -1095,10 +1109,20 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                       </li>
                     ))}
                   </ul>
-                  {review.instrument === 'multisample' &&
-                    !review.rows.some((row) => row.include && row.destination !== 'unassigned') && (
-                      <p role="status">Assign a key to a sound before adding it.</p>
+                  {isFull &&
+                    review.rows.some(
+                      (row) =>
+                        row.destination === 'unassigned' ||
+                        (row.destination === 'root' && row.include),
+                    ) && (
+                      <p role="status">
+                        This instrument has {zoneCount} zones and can have no more. Replace a
+                        recording, or remove a zone first.
+                      </p>
                     )}
+                  {review.instrument === 'multisample' && nothingToAdd(review.rows) && (
+                    <p role="status">{nothingToAdd(review.rows)}</p>
+                  )}
                   <button
                     ref={applyButton}
                     type="button"

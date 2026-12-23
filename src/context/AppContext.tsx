@@ -2182,7 +2182,9 @@ function commitRecordings(state: AppState, action: PreparedRecordings, agreed = 
   try {
     const committed = finalizeRecordingApplication(action.payload.prepared, state);
     if (!committed.appliedIds.length)
-      throw new Error('No recording takes could be added; the review tray is unchanged.');
+      throw new Error(
+        'No takes were added, because the instrument had no place left for a new zone. Replace a recording, or remove a zone first.',
+      );
     const candidate = {
       ...state,
       drumSamples: committed.drumSamples,
@@ -2234,7 +2236,11 @@ function commitImports(state: AppState, action: PreparedImports, agreed = false)
   try {
     const committed = finalizeAudioImport(action.payload.prepared, state);
     if (!committed.appliedIds.length)
-      throw new Error('No reviewed files could be added; the import review is unchanged.');
+      throw new Error(
+        committed.noRoom
+          ? `Nothing was added, because ${committed.noRoom}`
+          : 'No reviewed files could be added; the import review is unchanged.',
+      );
     const { drumSamples, multisampleFiles } = committed;
     if (!agreed && !canRetainUndoSnapshot(state, { ...state, drumSamples, multisampleFiles }))
       return askAboutUndo(state, action);
