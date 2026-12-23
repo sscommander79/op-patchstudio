@@ -626,6 +626,39 @@ describe('findLoops', () => {
     expect(candidates).not.toContainEqual(expect.objectContaining({ start: 960, end: 15_360 }));
   });
 
+  it('never loops across silence between notes that fade out and in, however soft the fades', async () => {
+    const rate = 24_000;
+    const ms = rate / 1000;
+    // How loud a note is `x` of the way from silence to full level.
+    const fades = {
+      straight: (x: number) => x,
+      cosine: (x: number) => 0.5 - 0.5 * Math.cos(Math.PI * x),
+      exponential: (x: number) => 10 ** (3 * (x - 1)),
+    };
+    const crossed: string[] = [];
+    for (const [shape, level] of Object.entries(fades))
+      for (const note of [120, 200, 500])
+        for (const gap of [100, 110, 200, 300])
+          for (const fade of [5, 20, 35, 50, 65, 80, 100]) {
+            // A note that ends in a fade, digital silence, and the same note the other way round.
+            const from = note * ms;
+            const to = from + gap * ms;
+            const data = Float32Array.from({ length: to + note * ms }, (_, frame) => {
+              const inside = frame < from ? from - frame : frame - to;
+              if (inside <= 0) return 0;
+              const loudness = inside < fade * ms ? level(inside / (fade * ms)) : 1;
+              return 0.5 * loudness * Math.sin((2 * Math.PI * 500 * frame) / rate);
+            });
+            const { candidates } = await findLoops([data], rate, { start: 0, end: data.length });
+            for (const { start, end } of candidates)
+              if (end > from + 10 * ms && start < to - 10 * ms)
+                crossed.push(
+                  `${shape}, ${note} ms notes, ${gap} ms gap, ${fade} ms fade: ${start} to ${end}`,
+                );
+          }
+    expect(crossed).toEqual([]);
+  }, 60_000);
+
   it('is not misled by a constant offset, however large', async () => {
     // A sound that changes, so that no two loops are equally good.
     const plain = positiveSignals().find((item) => item.name.startsWith('slowly changing'))!;
@@ -790,6 +823,17 @@ describe('findLoops', () => {
       candidates: [],
       reason: 'invalid',
     });
+    // Also in the frames after the last whole step of 10 ms, in either channel.
+    const uneven = { start: 0, end: 47_900 };
+    for (const frame of [47_520, 47_899]) {
+      const late = Float32Array.from(tone);
+      late[frame] = Number.NaN;
+      for (const channels of [[late], [tone, late]])
+        expect(await findLoops(channels, 48_000, uneven)).toMatchObject({
+          candidates: [],
+          reason: 'invalid',
+        });
+    }
     expect(await findLoops([], 48_000, range)).toMatchObject({ reason: 'invalid' });
     expect(await findLoops([tone], 0, range)).toMatchObject({ reason: 'invalid' });
     expect(await findLoops([tone], 48_000, { start: 100, end: 100 })).toMatchObject({
