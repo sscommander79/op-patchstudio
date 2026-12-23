@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Checkbox, NumberInput, Select, SelectItem } from '@carbon/react';
 import { useAppContext } from '../../context/AppContext';
 import { matchesProject } from '../../utils/projectHistory';
@@ -144,27 +144,31 @@ export function ProcessingDialog({
     setProgress(null);
     setError(SAMPLES_CHANGED);
   }, [samples]);
-  // Covers Cancel, Escape, the backdrop and leaving the page of this dialog.
-  useEffect(
-    () => () => {
-      const notice = {
-        id: `cleanup-stopped-${crypto.randomUUID()}`,
-        type: 'info' as const,
-        title: 'cleanup stopped',
-        message: 'Your samples were not changed.',
-      };
-      if (job.current) {
-        job.current.abort();
-        job.current = null;
-        dispatch({ type: 'ADD_NOTIFICATION', payload: notice });
-      } else if (offer.current) {
-        const { operationId } = offer.current;
-        offer.current = null;
-        dispatch({ type: 'WITHDRAW_UNDO_QUESTION', payload: { operationId, notice } });
-      }
-    },
-    [dispatch],
-  );
+  /** Ends the running job or the open question, and says so once. */
+  const stop = useCallback(() => {
+    const notice = {
+      id: `cleanup-stopped-${crypto.randomUUID()}`,
+      type: 'info' as const,
+      title: 'cleanup stopped',
+      message: 'Your samples were not changed.',
+    };
+    if (job.current) {
+      job.current.abort();
+      job.current = null;
+      dispatch({ type: 'ADD_NOTIFICATION', payload: notice });
+    } else if (offer.current) {
+      const { operationId } = offer.current;
+      offer.current = null;
+      dispatch({ type: 'WITHDRAW_UNDO_QUESTION', payload: { operationId, notice } });
+    }
+  }, [dispatch]);
+  /** Cancel, Escape and the backdrop. Stops first: the dialog may be there a moment longer. */
+  const close = () => {
+    stop();
+    onClose();
+  };
+  // Leaving the page takes the dialog away without closing it.
+  useEffect(() => stop, [stop]);
 
   const apply = async () => {
     if (job.current || offer.current) return;
@@ -211,7 +215,7 @@ export function ProcessingDialog({
     <AccessibleDialog
       className="studio-dialog studio-processing-dialog"
       labelledBy="processing-title"
-      onClose={onClose}
+      onClose={close}
       returnFocus={returnFocus}
     >
       <h2 id="processing-title">Processing</h2>
@@ -354,7 +358,7 @@ export function ProcessingDialog({
           >
             {working ? 'Cleaning up…' : 'Apply cleanup'}
           </Button>
-          <Button style={processingButtonStyle} type="button" kind="secondary" onClick={onClose}>
+          <Button style={processingButtonStyle} type="button" kind="secondary" onClick={close}>
             Cancel
           </Button>
         </div>

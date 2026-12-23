@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runPcmKernel, type PcmJobs } from '../../audio/processing/kernels';
-import { ProcessingButton } from '../../components/common/ProcessingDialog';
+import { ProcessingButton, ProcessingDialog } from '../../components/common/ProcessingDialog';
 import {
   AppContextProvider,
   appReducer,
@@ -130,6 +130,44 @@ describe('cleanup jobs and the live project', () => {
       ]);
     },
   );
+
+  it.each<[string, (user: ReturnType<typeof userEvent.setup>) => Promise<void>]>([
+    ['Cancel', (user) => user.click(screen.getByRole('button', { name: 'Cancel' }))],
+    ['Escape', (user) => user.keyboard('{Escape}')],
+    [
+      'the backdrop',
+      (user) =>
+        user.pointer({
+          keys: '[MouseLeft>]',
+          target: document.querySelector('.studio-dialog-backdrop')!,
+        }),
+    ],
+  ])('%s wins over a result that arrives while the dialog is still there', async (_way, close) => {
+    const user = userEvent.setup();
+    // The page may take the dialog away in its own time; here only when the test says so.
+    const stoppedFirst: boolean[] = [];
+    const onClose = () => void stoppedFirst.push(jobs.held[0].signal!.aborted);
+    const page = (shown: boolean) => (
+      <AppContextProvider>
+        <Probe />
+        {shown && <ProcessingDialog instrument="drum" focusedIndex={0} onClose={onClose} />}
+      </AppContextProvider>
+    );
+    const view = render(page(false));
+    act(() => context.dispatch(restore(project())));
+    const original = context.state.drumSamples[0].audioBuffer;
+    view.rerender(page(true));
+    await user.click(screen.getByRole('button', { name: 'Apply cleanup' }));
+    await close(user);
+    await finish();
+    expect(context.state.drumSamples[0].audioBuffer).toBe(original);
+    expect(context.canUndo).toBe(false);
+    expect(stoppedFirst).toEqual([true]);
+    view.rerender(page(false));
+    expect(context.state.notifications).toMatchObject([
+      { title: 'cleanup stopped', message: 'Your samples were not changed.' },
+    ]);
+  });
 
   it('unmounting stops the job, says so and never applies its result', async () => {
     const user = userEvent.setup();
