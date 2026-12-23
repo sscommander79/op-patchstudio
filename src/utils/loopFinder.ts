@@ -11,23 +11,27 @@ import type { FrameRange } from './loopEditing';
  */
 
 /**
- * Worst join that is ever offered (0 = identical, about 1.41 = unrelated). See `measureLoopJoin`.
- * 0.15 is a mismatch about 16 dB below the sound itself.
+ * Worst join that is ever offered. 0 is identical; unrelated sounds score above 1.4. As an average
+ * mismatch 0.15 is about 16 dB below the sound itself, as a click 20 dB. See `measureLoopJoin`.
  */
 export const LOOP_JOIN_THRESHOLD = 0.15;
 /** Below this a repeat is heard as a flutter or buzz, unless the sound does not change at all. */
 export const MIN_LOOP_SECONDS = 0.3;
-/** Shortest loop for a truly static sound that has no room for a longer one. */
+/** Shortest loop, only for a truly static stretch of sound where no normal loop fits. */
 export const SHORTEST_STATIC_LOOP_SECONDS = 0.05;
 
 const SHAPE_HALF_SECONDS = 0.02;
 const SEAM_HALF_SECONDS = 0.001;
-/** The few frames where one side of the join meets the other. */
-const LOCAL_HALF_SECONDS = 0.0001;
 /** 0.15 on the join metric is then a level step of about 0.45 dB, below what is usually heard. */
 const LEVEL_WEIGHT = 3;
-/** Differences up to this many times the usual one are ordinary variation, even in noise. */
-const USUAL_SPREAD = 3;
+/** Makes 0.15 on the join metric a click of a tenth of the sound's level, 20 dB below it. */
+const CLICK_WEIGHT = 1.5;
+/** How far the highest peak at the join may exceed the usual highest peak by chance. */
+const USUAL_SPREAD = 1.25;
+/** The most that noise can excuse, relative to the level: the peaks of noise at -26 dB. */
+const NOISE_CEILING = 0.3;
+/** The second difference of white noise is this many times larger than the noise itself. */
+const NOISE_KINK = Math.sqrt(6);
 /**
  * Channels more than 26 dB below the loudest are judged against that level, not their own.
  * Lower catches fainter mismatches; higher forgives more noise in an otherwise empty channel.
@@ -35,8 +39,11 @@ const USUAL_SPREAD = 3;
  * or more below the sound does not cost a one-sided recording its loop.
  */
 const QUIET_CHANNEL_RATIO = 0.05;
-/** A static sound must repeat over the whole loop this much better than the join requires. */
-const STATIC_THRESHOLD = LOOP_JOIN_THRESHOLD / 3;
+/**
+ * A short loop repeats up to 20 times a second, so any change inside it turns into a buzz. The sound
+ * must repeat ten times better than the join requires, about 36 dB below its level.
+ */
+const STATIC_THRESHOLD = LOOP_JOIN_THRESHOLD / 10;
 
 const SILENCE_RMS = 0.0005;
 const HOP_SECONDS = 0.01;
@@ -63,7 +70,7 @@ export interface LoopSearchResult {
   candidates: LoopCandidate[];
   /** Why there are no candidates, or null when there are some. */
   reason: NoLoopReason | null;
-  /** Best join measured, including rejected ones; null when nothing was worth measuring. */
+  /** Best join measured, including rejected ones; null when no normal loop could be measured. */
   bestJoin: number | null;
 }
 
@@ -76,17 +83,47 @@ export interface LoopSearchOptions {
 }
 
 /**
- * How badly a loop joins, 0 being perfect. For each channel, the largest of:
- * - shape: RMS difference between the 40 ms around `start` and around `end`;
- * - seam: the same over the 2 ms at the join;
- * - level: three times the relative difference in level;
- * - step and slope: jump and change of direction in the few frames at the join itself.
+ * The highest peak and kink of each ordinary 2 ms stretch, sorted. At most 20 per channel.
+ * Shared, because a search measures many thousand joins.
+ */
+const usualPeaks = new Float64Array(32);
+const usualKinks = new Float64Array(32);
+
+function insertSorted(values: Float64Array, count: number, value: number) {
+  let index = count;
+  for (; index > 0 && values[index - 1] > value; index -= 1) values[index] = values[index - 1];
+  values[index] = value;
+}
+
+/**
+ * How badly a loop joins, 0 being perfect. A player hears the frames before `end` and then the
+ * frames from `start`. The recording holds two sounds without a join to compare that with: the one
+ * that runs on past `end`, and the one that leads into `start`. What is played differs from the
+ * first only after the join and from the second only before it, both times by
+ * `data[start + n] - data[end + n]`. For each channel, the result is the largest of:
+ * - shape: RMS of that difference over the 40 ms around the join;
+ * - seam: the same over the 2 ms around the join;
+ * - level: three times the relative difference in level over the 40 ms;
+ * - peak: 1.5 times the largest single difference in the 2 ms around the join;
+ * - kink: 1.5 times the largest second difference (`x[n - 1] - 2 x[n] + x[n + 1]`) of the two
+ *   errors there. It is twice the height of a one-frame click and the full height of a step.
  *
- * The first three are relative to the channel's own level without its DC offset; slope is relative
- * to the channel's own usual slope. Step and slope count only as far as they stand out from the
- * differences elsewhere in the 40 ms: breath, hiss and bright overtones differ everywhere, a click
- * differs in one place. The worst channel counts. No crossfade is considered.
- * Infinity when the join is silent or too close to the ends to measure.
+ * All are relative to the channel's own level without its DC offset. The worst channel counts.
+ *
+ * Peak and kink first lose what is ordinary for this sound: 1.25 times the median of the highest
+ * values in the other 2 ms stretches of the 40 ms, so breath and hiss are not taken for clicks. A
+ * median, so that a second click nearby excuses nothing; and never more than fits noise about 26 dB
+ * below the sound, so that noise cannot excuse everything.
+ *
+ * On a clean tone, any difference that reaches a tenth of the sound's level (-20 dB) within 1 ms of
+ * the join is therefore refused, and a one-frame click from half of that. Noise and other ordinary
+ * differences hide more, but never anything above 0.4 of the level.
+ *
+ * What this cannot see:
+ * - events elsewhere in the loop, or further than 1 ms from the join unless they show in the 40 ms;
+ * - a click or edge that is the same at both markers, because it belongs to the sound;
+ * - whether a slow change over the whole loop is noticed when it starts again.
+ * No crossfade is considered. Infinity when the join is silent or too close to the ends to measure.
  */
 export function measureLoopJoin(
   channels: readonly Float32Array[],
@@ -95,9 +132,12 @@ export function measureLoopJoin(
 ): number {
   const half = Math.max(8, Math.round(SHAPE_HALF_SECONDS * sampleRate));
   const seam = Math.max(4, Math.round(SEAM_HALF_SECONDS * sampleRate));
-  const local = Math.max(3, Math.round(LOCAL_HALF_SECONDS * sampleRate));
   const { start, end } = loop;
   if (start - half < 0 || channels.some((data) => end + half > data.length)) return Infinity;
+  const count = half * 2;
+  // Stretches as long as the seam, side by side from the seam outwards; the outer rest is not used.
+  const stretch = seam * 2;
+  const rest = (half - seam) % stretch;
 
   const measured = channels.map((data) => {
     let sumA = 0;
@@ -105,57 +145,73 @@ export function measureLoopJoin(
     let squareA = 0;
     let squareB = 0;
     let difference = 0;
-    let seamDifference = 0;
+    let stretches = 0;
+    let seamSquares = 0;
+    let seamPeak = 0;
+    let seamKink = 0;
+
+    let squares = 0;
+    let peak = 0;
+    let kink = 0;
+    let stretchStart = rest > 0 ? rest - half - stretch : -half;
+    let before = 0;
+    let current = data[start - half] - data[end - half];
     for (let offset = -half; offset < half; offset += 1) {
       const a = data[start + offset];
       const b = data[end + offset];
-      const error = (a - b) * (a - b);
       sumA += a;
       sumB += b;
       squareA += a * a;
       squareB += b * b;
-      difference += error;
-      if (offset >= -seam && offset < seam) seamDifference += error;
+      squares += current * current;
+      const size = Math.abs(current);
+      if (size > peak) peak = size;
+
+      const inside = offset + 1 < half;
+      const next = inside ? data[start + offset + 1] - data[end + offset + 1] : 0;
+      if (inside && offset > -half) {
+        // Each error is zero on its own side of the join, so it starts or ends there.
+        const left = offset === 0 ? 0 : before;
+        const right = offset === -1 ? 0 : next;
+        const bend = Math.abs(left - 2 * current + right);
+        if (bend > kink) kink = bend;
+        if ((offset === 0 || offset === -1) && size > kink) kink = size;
+      }
+      before = current;
+      current = next;
+
+      if (offset + 1 === stretchStart + stretch) {
+        difference += squares;
+        if (stretchStart === -seam) {
+          seamSquares = squares;
+          seamPeak = peak;
+          seamKink = kink;
+        } else if (stretchStart >= -half) {
+          insertSorted(usualPeaks, stretches, peak);
+          insertSorted(usualKinks, stretches, kink);
+          stretches += 1;
+        }
+        stretchStart += stretch;
+        squares = 0;
+        peak = 0;
+        kink = 0;
+      }
     }
-    const count = half * 2;
+    difference += squares;
+
     const varianceA = Math.max(0, squareA / count - (sumA / count) ** 2);
     const varianceB = Math.max(0, squareB / count - (sumB / count) ** 2);
-    const usualDifference = Math.sqrt(
-      Math.max(0, difference - seamDifference) / (count - seam * 2),
-    );
-
-    // Least-squares slope over the local frames, in amplitude per frame.
-    const slopeAt = (center: number) => {
-      let rise = 0;
-      for (let offset = 1; offset <= local; offset += 1)
-        rise += offset * (data[center + offset] - data[center - offset]);
-      return rise / ((local * (local + 1) * (2 * local + 1)) / 3);
-    };
-    let slopes = 0;
-    let slopeSquares = 0;
-    let slopeDifferences = 0;
-    for (let offset = -half + local; offset < half - local; offset += local) {
-      if (Math.abs(offset) < seam) continue;
-      const a = slopeAt(start + offset);
-      const b = slopeAt(end + offset);
-      slopeSquares += (a * a + b * b) / 2;
-      slopeDifferences += (a - b) * (a - b);
-      slopes += 1;
-    }
-    let step = 0;
-    for (let offset = -local; offset <= local; offset += 1)
-      step += (data[start + offset] - data[end + offset]) ** 2;
+    const median = (stretches - 1) >> 1;
     return {
       levelA: Math.sqrt(varianceA),
       levelB: Math.sqrt(varianceB),
       level: Math.sqrt((varianceA + varianceB) / 2),
       shape: Math.sqrt(difference / count),
-      seam: Math.sqrt(seamDifference / (seam * 2)),
-      step: Math.sqrt(step / (local * 2 + 1)) - USUAL_SPREAD * usualDifference,
-      usualSlope: Math.sqrt(slopeSquares / slopes),
-      slope:
-        Math.abs(slopeAt(start) - slopeAt(end)) -
-        USUAL_SPREAD * Math.sqrt(slopeDifferences / slopes),
+      seam: Math.sqrt(seamSquares / stretch),
+      peak: seamPeak,
+      kink: seamKink,
+      usualPeak: stretches > 0 ? usualPeaks[median] : 0,
+      usualKink: stretches > 0 ? usualKinks[median] : 0,
     };
   });
   let loudest = 0;
@@ -167,16 +223,18 @@ export function measureLoopJoin(
     const reference = Math.max(channel.level, floor);
     const levelStep =
       Math.abs(channel.levelA - channel.levelB) / Math.max(channel.levelA, channel.levelB, floor);
+    const ordinaryPeak = Math.min(USUAL_SPREAD * channel.usualPeak, NOISE_CEILING * reference);
+    const ordinaryKink = Math.min(
+      USUAL_SPREAD * channel.usualKink,
+      NOISE_CEILING * NOISE_KINK * reference,
+    );
     worst = Math.max(
       worst,
       channel.shape / reference,
       channel.seam / reference,
       levelStep * LEVEL_WEIGHT,
-      channel.step / reference,
-      // A quiet channel counts for less here too, by the same factor as its level.
-      channel.usualSlope > 0
-        ? ((channel.slope / channel.usualSlope) * channel.level) / reference
-        : 0,
+      (CLICK_WEIGHT * (channel.peak - ordinaryPeak)) / reference,
+      (CLICK_WEIGHT * (channel.kink - ordinaryKink)) / reference,
     );
   }
   return worst;
@@ -316,30 +374,37 @@ async function reduceRate(
   return { data: reduced, energy };
 }
 
-/** Mismatch over whole loops, for sounds too short for a normal loop. Worst channel. */
-function bodyMismatch(channels: readonly Float32Array[], loop: FrameRange): number {
+/**
+ * Whether the audio after a loop is the same as the whole loop, on every channel and without a click.
+ * Only then is a sound static enough for a loop shorter than `MIN_LOOP_SECONDS`.
+ */
+function repeatsThroughout(channels: readonly Float32Array[], loop: FrameRange): boolean {
   const length = loop.end - loop.start;
   let loudest = 0;
   const parts = channels.map((data) => {
     let sum = 0;
     let square = 0;
     let difference = 0;
+    let peak = 0;
     for (let index = 0; index < length; index += 1) {
       const a = data[loop.start + index];
-      const error = a - data[loop.end + index];
+      const error = Math.abs(a - data[loop.end + index]);
       sum += a;
       square += a * a;
       difference += error * error;
+      if (error > peak) peak = error;
     }
     const level = Math.sqrt(Math.max(0, square / length - (sum / length) ** 2));
     loudest = Math.max(loudest, level);
-    return { level, difference: Math.sqrt(difference / length) };
+    return { level, difference: Math.sqrt(difference / length), peak };
   });
-  return Math.max(
-    ...parts.map(
-      ({ level, difference }) => difference / Math.max(level, loudest * QUIET_CHANNEL_RATIO),
-    ),
-  );
+  return parts.every(({ level, difference, peak }) => {
+    const reference = Math.max(level, loudest * QUIET_CHANNEL_RATIO);
+    return (
+      difference <= STATIC_THRESHOLD * reference &&
+      peak * CLICK_WEIGHT <= LOOP_JOIN_THRESHOLD * reference
+    );
+  });
 }
 
 interface ScoredLoop extends LoopCandidate {
@@ -530,14 +595,15 @@ export async function findLoops(
     (start) => start + Math.floor(MAX_LOOP_SECONDS * sampleRate),
   );
   if (normal.candidates.length > 0) return { ...normal, reason: null };
-  if (room >= minimum * 2) return none('no-match', normal.bestJoin);
-  // Too little room for a normal loop: only a sound that does not change may repeat faster.
-  // The audio after the loop must equal the whole loop, so it has to fit in the range twice.
+  // No normal loop, perhaps because each steady stretch is shorter than one. A sound that does not
+  // change may repeat faster. The audio after such a loop must equal the whole loop, so what matters
+  // is that it fits in the range twice, not how much room the sound has in all.
+  if (range.end - low < shortest * 2) return none('no-match', normal.bestJoin);
   const quick = await search(
     shortest,
-    (start) => Math.floor((start + range.end) / 2),
-    (loop) => bodyMismatch(channels, loop) <= STATIC_THRESHOLD,
+    (start) => Math.min(start + minimum, Math.floor((start + range.end) / 2)),
+    (loop) => repeatsThroughout(channels, loop),
   );
   if (quick.candidates.length > 0) return { ...quick, reason: null };
-  return none('no-match', normal.bestJoin ?? quick.bestJoin);
+  return none('no-match', normal.bestJoin);
 }

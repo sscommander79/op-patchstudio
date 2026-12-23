@@ -67,6 +67,32 @@ export function noiseFloor(frames: number, dbfs: number, seed = 0x5eed1e): Float
   return Float32Array.from({ length: frames }, () => peak * next());
 }
 
+/** Normally distributed noise with a given RMS, like the hiss of a preamp. */
+export function gaussianNoise(frames: number, rms: number, seed: number): Float32Array {
+  const next = noiseSource(Math.imul(seed, 0x9e3779b1));
+  // Neighbouring seeds start alike.
+  for (let skip = 0; skip < 8; skip += 1) next();
+  const uniform = () => (next() + 1) / 2;
+  return Float32Array.from(
+    { length: frames },
+    () => rms * Math.sqrt(-2 * Math.log(1 - uniform())) * Math.cos(TAU * uniform()),
+  );
+}
+
+/** Two steady notes played without a gap; the pitch changes, the level does not. */
+export function legatoNotes(secondsEach: number): LoopSignal {
+  const phase = TAU * 440 * secondsEach;
+  return signal(
+    `two legato notes, ${secondsEach} s each`,
+    48_000,
+    render(2 * secondsEach, 48_000, (t) =>
+      t < secondsEach
+        ? 0.5 * Math.sin(TAU * 440 * t)
+        : 0.5 * Math.sin(phase + TAU * 523.25 * (t - secondsEach)),
+    ),
+  );
+}
+
 /** Loud left tone; quiet right tone whose phase is reversed by a loop of exactly 300 ms. */
 export function quietReversedPhase(): LoopSignal {
   return signal(

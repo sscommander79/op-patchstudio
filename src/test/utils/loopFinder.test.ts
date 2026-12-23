@@ -7,6 +7,8 @@ import {
   SHORTEST_STATIC_LOOP_SECONDS,
 } from '../../utils/loopFinder';
 import {
+  gaussianNoise,
+  legatoNotes,
   negativeSignals,
   noiseFloor,
   positiveSignals,
@@ -34,8 +36,21 @@ describe('loop join metric', () => {
   it('is zero for a perfect repeat and grows with a phase error', () => {
     expect(measureLoopJoin([tone], rate, loop)).toBeLessThan(1e-4);
     const tenth = measureLoopJoin([tone], rate, { start: 12_000, end: 36_010 });
-    // A phase error p gives a normalised difference of 2 sin(p/2).
-    expect(tenth).toBeCloseTo(2 * Math.sin(Math.PI / 10), 2);
+    // A phase error p gives a normalised difference of 2 sin(p/2), and a step at the join on top.
+    const difference = 2 * Math.sin(Math.PI / 10);
+    expect(tenth).toBeGreaterThan(difference);
+    // Without the step: the same phase error, but only from 2 ms away from the join.
+    const away = Float32Array.from(tone);
+    let changed = 0;
+    for (let offset = -960; offset < 960; offset += 1)
+      if (Math.abs(offset) > 96) {
+        away[loop.end + offset] = tone[loop.end + offset + 10];
+        changed += 1;
+      }
+    expect(measureLoopJoin([away], rate, loop)).toBeCloseTo(
+      difference * Math.sqrt(changed / 1920),
+      2,
+    );
   });
 
   it('rejects equal values with opposite slope', () => {
@@ -148,6 +163,219 @@ describe('loop join metric', () => {
     expect(measureLoopJoin([tone], rate, { start: 0, end: 24_000 })).toBe(Infinity);
     expect(measureLoopJoin([tone], rate, { start: 12_000, end: rate })).toBe(Infinity);
     expect(measureLoopJoin([], rate, loop)).toBe(Infinity);
+  });
+});
+
+describe('clicks at the join', () => {
+  const TAU = 2 * Math.PI;
+  const LEVEL = 0.5 * Math.SQRT1_2;
+  const refused = (score: number) => score > LOOP_JOIN_THRESHOLD;
+
+  /** 340 ms with the only 300 ms loop in the middle, and room for exactly 20 ms on both sides. */
+  const only = (rate: number) => {
+    const half = Math.round(0.02 * rate);
+    const start = half;
+    const end = half + Math.round(0.3 * rate);
+    return { frames: end + half, loop: { start, end } };
+  };
+  const sineAt = (rate: number, hz: number, phase = 0) =>
+    Float32Array.from(
+      { length: only(rate).frames },
+      (_, frame) => 0.5 * Math.sin((TAU * hz * (frame - only(rate).loop.start)) / rate + phase),
+    );
+  /** The defect at either marker, with either sign, also reversed in time and in one channel only. */
+  const everyWay = (
+    clean: Float32Array,
+    rate: number,
+    damage: (data: Float32Array, frame: number, sign: number) => void,
+  ) => {
+    const { loop, frames } = only(rate);
+    const scores: Array<[string, number]> = [];
+    for (const marker of ['start', 'end'] as const)
+      for (const sign of [1, -1]) {
+        const data = Float32Array.from(clean);
+        damage(data, loop[marker], sign);
+        const name = `${marker} ${sign}`;
+        const reversed = Float32Array.from(data).reverse();
+        const mirrored = { start: frames - loop.end, end: frames - loop.start };
+        scores.push(
+          [name, measureLoopJoin([data], rate, loop)],
+          [`${name} reversed`, measureLoopJoin([reversed], rate, mirrored)],
+          [`${name} left`, measureLoopJoin([data, clean], rate, loop)],
+          [`${name} right`, measureLoopJoin([clean, data], rate, loop)],
+        );
+      }
+    return scores;
+  };
+
+  const SHAPES = {
+    'raised cosine': (k: number, width: number) => 0.5 * (1 + Math.cos((Math.PI * k) / width)),
+    rectangular: () => 1,
+    triangular: (k: number, width: number) => 1 - Math.abs(k) / width,
+    'alternating sign': (k: number) => (k % 2 === 0 ? 1 : -1),
+  };
+  /** Adds a pulse of `height` that is zero from `width` frames away from `center`. */
+  const addPulse = (
+    data: Float32Array,
+    center: number,
+    width: number,
+    height: number,
+    shape: (k: number, width: number) => number,
+  ) => {
+    for (let k = 1 - width; k < width; k += 1) data[center + k] += height * shape(k, width);
+  };
+
+  it.each([44_100, 48_000])('refuses the clicks that averages missed, at %d Hz', (rate) => {
+    const oneFrame = everyWay(sineAt(rate, 500), rate, (data, frame, sign) => {
+      data[frame] += sign * 0.15;
+    });
+    const smooth = everyWay(sineAt(rate, 100), rate, (data, frame, sign) =>
+      addPulse(data, frame, 4, sign * 0.09, SHAPES['raised cosine']),
+    );
+    // The recording runs backwards for ten frames, for a wave that rises or falls there.
+    const turned = [0, Math.PI].flatMap((phase) =>
+      everyWay(sineAt(rate, 100, phase), rate, (data, frame) => {
+        for (let k = -5; k <= 4; k += 1) data[frame + k] *= -1;
+      }),
+    );
+    for (const [name, score] of [...oneFrame, ...smooth, ...turned])
+      expect(refused(score), `${name}: ${score}`).toBe(true);
+  });
+
+  it.each([44_100, 48_000])(
+    'refuses every pulse from a tenth of the level, wherever it is near the join, at %d Hz',
+    (rate) => {
+      const { loop } = only(rate);
+      const reach = Math.round(0.001 * rate);
+      const missed: string[] = [];
+      let measured = 0;
+      for (const hz of [100, 500])
+        for (const phase of [0, 1, 2.5, 4]) {
+          const clean = sineAt(rate, hz, phase);
+          const data = Float32Array.from(clean);
+          for (const [name, shape] of Object.entries(SHAPES))
+            for (const width of [1, 2, 3, 4, 6, 8, 12, 16])
+              for (const height of [0.105, 0.15, 0.25, 0.5])
+                for (const position of [-1, -0.6, -0.25, -0.02, 0, 0.02, 0.25, 0.6, 1])
+                  for (const marker of ['start', 'end'] as const) {
+                    // The last frame within 1 ms is one before `reach`.
+                    const offset = Math.min(reach - 1, Math.round(position * reach));
+                    const sign = measured % 2 === 0 ? 1 : -1;
+                    addPulse(data, loop[marker] + offset, width, sign * height * LEVEL, shape);
+                    measured += 1;
+                    if (!refused(measureLoopJoin([data], rate, loop)))
+                      missed.push(`${name} ${width} frames, ${height} at ${marker} ${offset}`);
+                    const from = loop[marker] - 100;
+                    data.set(clean.subarray(from, from + 200), from);
+                  }
+        }
+      expect(measured).toBe(2 * 4 * 4 * 8 * 4 * 9 * 2);
+      expect(missed).toEqual([]);
+    },
+    60_000,
+  );
+
+  it.each([44_100, 48_000])('draws the line at a tenth of the level, at %d Hz', (rate) => {
+    const pulse = (width: number, height: number) =>
+      everyWay(sineAt(rate, 500), rate, (data, frame, sign) =>
+        addPulse(data, frame, width, sign * height * LEVEL, SHAPES['raised cosine']),
+      ).map(([, score]) => refused(score));
+    // A smooth pulse, the hardest to find, just above and just below 0.1.
+    expect(new Set(pulse(16, 0.103))).toEqual(new Set([true]));
+    expect(new Set(pulse(16, 0.097))).toEqual(new Set([false]));
+    // A single frame is sharper, so half of that is enough.
+    expect(new Set(pulse(1, 0.053))).toEqual(new Set([true]));
+    expect(new Set(pulse(1, 0.047))).toEqual(new Set([false]));
+  });
+
+  it('is not talked out of a click by another sharp event close to it', () => {
+    const { loop } = only(48_000);
+    const data = sineAt(48_000, 500);
+    for (const offset of [-700, -400, 300, 600]) data[loop.start + offset] += 0.3;
+    const others = measureLoopJoin([data], 48_000, loop);
+    expect(refused(others)).toBe(false);
+    data[loop.start] += 0.06;
+    expect(refused(measureLoopJoin([data], 48_000, loop))).toBe(true);
+  });
+
+  it.each([44_100, 48_000])('accepts clean, bright and naturally sharp sounds at %d Hz', (rate) => {
+    const { loop, frames } = only(rate);
+    const at = (value: (time: number) => number) =>
+      Float32Array.from({ length: frames }, (_, frame) => value((frame - loop.start) / rate));
+    const score = (data: Float32Array) => measureLoopJoin([data], rate, loop);
+    const limited = (t: number) => {
+      let sum = 0;
+      for (let n = 1; n * 110 < rate / 2; n += 1) sum += Math.sin(TAU * 110 * n * t) / n;
+      return 0.3 * sum;
+    };
+    // The naive saw jumps from 1 to -1 between two frames, right at both markers.
+    const naive = (t: number) => {
+      const turns = 110 * t + 1e-9;
+      return 0.5 * (2 * (turns - Math.floor(turns)) - 1);
+    };
+    expect(score(at((t) => 0.5 * Math.sin(TAU * 440 * t)))).toBeLessThan(0.001);
+    expect(score(at(limited))).toBeLessThan(0.001);
+    expect(at(naive)[loop.start - 1] - at(naive)[loop.start]).toBeGreaterThan(0.9);
+    expect(score(at(naive))).toBeLessThan(0.001);
+    // Any click that is the same at both markers belongs to the sound.
+    const ticking = sineAt(rate, 500);
+    ticking[loop.start] += 0.3;
+    ticking[loop.end] += 0.3;
+    expect(score(ticking)).toBeLessThan(0.001);
+    // Two detuned voices that have drifted a little.
+    expect(
+      score(
+        at((t) => 0.3 * Math.sin(TAU * 220 * t) + 0.3 * Math.sin(TAU * (220 + 0.05) * t + 0.4)),
+      ),
+    ).toBeLessThan(LOOP_JOIN_THRESHOLD);
+  });
+
+  it.each([44_100, 48_000])(
+    'does not take breath and hiss for clicks at %d Hz',
+    (rate) => {
+      const { loop, frames } = only(rate);
+      const clean = sineAt(rate, 440);
+      const passed = (db: number) => {
+        let count = 0;
+        for (let seed = 1; seed <= 400; seed += 1) {
+          const hiss = gaussianNoise(frames, LEVEL * 10 ** (db / 20), seed);
+          const data = clean.map((value, frame) => value + hiss[frame]);
+          if (!refused(measureLoopJoin([data], rate, loop))) count += 1;
+        }
+        return count / 400;
+      };
+      expect(passed(-30)).toBeGreaterThan(0.98);
+      expect(passed(-26)).toBeGreaterThan(0.96);
+    },
+    30_000,
+  );
+
+  it('never excuses more than 0.4 of the level, however noisy the sound is', () => {
+    const { loop, frames } = only(48_000);
+    const clean = sineAt(48_000, 440);
+    for (const db of [-40, -26, -21, -18])
+      for (let seed = 1; seed <= 100; seed += 1) {
+        const hiss = gaussianNoise(frames, LEVEL * 10 ** (db / 20), seed);
+        const data = clean.map((value, frame) => value + hiss[frame]);
+        // Slightly more than 0.4, because the noise adds a little to the level.
+        data[loop.start] = data[loop.end] + 0.42 * LEVEL;
+        const score = measureLoopJoin([data], 48_000, loop);
+        expect(refused(score), `noise at ${db} dB, seed ${seed}: ${score}`).toBe(true);
+      }
+  });
+
+  it('hears a step at the join even when both sides differ everywhere', () => {
+    const { loop } = only(48_000);
+    // A faint 90 Hz tone that is only there around the end of the loop.
+    const drifted = (phase: number) => {
+      const data = sineAt(48_000, 500);
+      for (let k = -960; k < 960; k += 1)
+        data[loop.end + k] += 0.14 * LEVEL * Math.sin((TAU * 90 * k) / 48_000 + phase);
+      return measureLoopJoin([data], 48_000, loop);
+    };
+    expect(refused(drifted(0))).toBe(false);
+    expect(refused(drifted(Math.PI / 2))).toBe(true);
+    expect(refused(drifted(-Math.PI / 2))).toBe(true);
   });
 });
 
@@ -285,6 +513,48 @@ describe('findLoops', () => {
       start: Math.round(0.02 * rate),
       end: frames - Math.round(0.02 * rate),
     });
+  });
+
+  it('uses the steady part of notes that are each too short for a normal loop', async () => {
+    // Together there is plenty of room, but every 300 ms loop would join two different notes.
+    const signal = legatoNotes(0.32);
+    const { candidates, reason } = await find(signal);
+    expect(reason).toBeNull();
+    const change = 0.32 * signal.sampleRate;
+    for (const candidate of candidates) {
+      expect(candidate.end <= change || candidate.start >= change).toBe(true);
+      expect(candidate.end - candidate.start).toBeLessThan(MIN_LOOP_SECONDS * signal.sampleRate);
+      expect(measureLoopJoin(signal.channels, signal.sampleRate, candidate)).toBeLessThan(0.05);
+    }
+  });
+
+  it('finds a short loop when the only normal one does not fit the pitch', async () => {
+    // 300 ms is 112.5 periods, so the only normal loop turns the wave upside down.
+    const data = Float32Array.from(
+      { length: 16_320 },
+      (_, frame) => 0.5 * Math.sin((2 * Math.PI * 375 * frame) / 48_000),
+    );
+    const search = (input: Float32Array) =>
+      findLoops([input], 48_000, { start: 0, end: input.length });
+    const { candidates } = await search(data);
+    expect(candidates.length).toBeGreaterThan(0);
+    for (const { join } of candidates) expect(join).toBeLessThan(0.01);
+
+    // With clicks all over the sound, a short loop would repeat them as a buzz.
+    for (let frame = 500; frame < data.length; frame += 1777) data[frame] += 0.15;
+    expect((await search(data)).candidates).toEqual([]);
+  });
+
+  it('does not freeze a moment of a sound that keeps changing', async () => {
+    // It fades by 3% in 50 ms: a short loop would join well and still flutter.
+    const fading = Float32Array.from(
+      { length: 96_000 },
+      (_, frame) =>
+        0.5 * Math.exp(-frame / 80_000) * Math.sin((2 * Math.PI * 220 * frame) / 48_000),
+    );
+    expect(
+      (await findLoops([fading], 48_000, { start: 0, end: fading.length })).candidates,
+    ).toEqual([]);
   });
 
   it('offers the best join first when nothing else differs', async () => {
