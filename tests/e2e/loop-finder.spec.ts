@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { LOOP_JOIN_THRESHOLD, measureLoopJoin } from '../../src/utils/loopFinder';
 import { applyAudioImport } from './import-helpers';
+import { nativeControlKeys } from './keyboard-policy';
 import { downloadDevicePreset, expectMultisampleLoaded, gotoWorkspace } from './workspace-actions';
 
 const TAU = 2 * Math.PI;
@@ -72,6 +73,11 @@ const loopFrames = async (dialog: Dialog) => [
 /** Retries, because the editor fills its fields just after it appears. */
 const expectLoopFrames = (dialog: Dialog, frames: number[]) =>
   expect.poll(() => loopFrames(dialog)).toEqual(frames);
+/** An imported sample starts with its loop from 20% to 80% of its length. */
+const defaultLoop = (seconds: number) => [
+  Math.round(seconds * SOURCE_RATE * 0.2),
+  Math.round(seconds * SOURCE_RATE * 0.8),
+];
 const status = (dialog: Dialog) =>
   dialog.getByRole('region', { name: 'Find a loop' }).getByRole('status');
 
@@ -111,7 +117,8 @@ test.describe('on a device that runs at another rate than the sample', () => {
   }) => {
     const outputLevel = await listenToOutput(page);
     let dialog = await openEditorWith(page, pad(3), false);
-    const original = await loopFrames(dialog);
+    const original = defaultLoop(3);
+    await expectLoopFrames(dialog, original);
     await dialog.getByRole('button', { name: 'Find loop', exact: true }).click();
     await expect(status(dialog)).toHaveText(/^Found/, { timeout: 20_000 });
     await expectLoopFrames(dialog, original);
@@ -203,7 +210,8 @@ test('says so when nothing repeats cleanly, and Cancel keeps the old markers', a
     (time) => 0.8 * Math.exp(-time / 0.12) * Math.sin(TAU * 130 * time),
   );
   let dialog = await openEditorWith(page, hit, true);
-  const original = await loopFrames(dialog);
+  const original = defaultLoop(1.5);
+  await expectLoopFrames(dialog, original);
   await dialog.getByRole('button', { name: 'Find loop', exact: true }).click();
   await expect(status(dialog)).toHaveText(/^No clean loop found.*not changed\.$/, {
     timeout: 20_000,
@@ -218,7 +226,8 @@ test('says so when nothing repeats cleanly, and Cancel keeps the old markers', a
 
 test('a found loop is dropped again by Cancel', async ({ page }) => {
   let dialog = await openEditorWith(page, pad(3), true);
-  const original = await loopFrames(dialog);
+  const original = defaultLoop(3);
+  await expectLoopFrames(dialog, original);
   await dialog.getByRole('button', { name: 'Find loop', exact: true }).click();
   await dialog.getByRole('button', { name: /^Loop 1:/ }).click({ timeout: 20_000 });
   expect(await loopFrames(dialog)).not.toEqual(original);
@@ -227,7 +236,8 @@ test('a found loop is dropped again by Cancel', async ({ page }) => {
   await expectLoopFrames(dialog, original);
 });
 
-test('works at phone width and by keyboard alone', async ({ page }) => {
+test('works at phone width and by keyboard alone', async ({ page, context }) => {
+  const { forward } = await nativeControlKeys(context);
   await page.setViewportSize({ width: 390, height: 844 });
   const dialog = await openEditorWith(page, pad(3), false);
   const find = dialog.getByRole('button', { name: 'Find loop', exact: true });
@@ -251,9 +261,9 @@ test('works at phone width and by keyboard alone', async ({ page }) => {
     }),
   ).toBeLessThanOrEqual(0);
 
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(forward);
   await expect(dialog.getByRole('button', { name: 'Play loop', exact: true })).toBeFocused();
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(forward);
   const first = dialog.getByRole('button', { name: /^Loop 1:/ });
   await expect(first).toBeFocused();
   await page.keyboard.press('Space');
@@ -280,7 +290,7 @@ test('a 20 second stereo sample keeps the page responsive and can be cancelled',
   });
   const find = dialog.getByRole('button', { name: 'Find loop', exact: true });
   await find.click();
-  await dialog.getByRole('button', { name: 'Cancel search', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Cancel search', exact: true }).press('Enter');
   await expect(status(dialog)).toHaveText(/^Search cancelled/);
   await expect(find).toBeFocused();
 

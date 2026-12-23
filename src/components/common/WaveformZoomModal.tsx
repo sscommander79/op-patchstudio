@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 import { audioContextManager } from '../../utils/audioContext';
 import {
@@ -237,7 +237,8 @@ export function WaveformZoomModal({
     });
   }, []);
 
-  useEffect(() => {
+  // Before the first paint, so nothing can be read, searched or saved from an earlier draft.
+  useLayoutEffect(() => {
     const opening = isOpen && !wasOpenRef.current;
     const changedBuffer = isOpen && audioBuffer !== initializedBufferRef.current;
     if ((opening || changedBuffer) && audioBuffer) {
