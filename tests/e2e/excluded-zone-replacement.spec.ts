@@ -112,6 +112,8 @@ for (const end of ['Add selected sounds', 'Cancel import'])
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: 'Choose a source', exact: true }).click();
     const start = page.getByRole('button', { name: 'Add audio file', exact: true });
+    // Opening the page moves the focus to its heading, a frame later.
+    await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
     await start.focus();
     const chooser = page.waitForEvent('filechooser');
     await page.keyboard.press('Enter');
@@ -137,6 +139,8 @@ test('keyboard focus moves to the page heading after a replacement in the guided
     .click();
   await page.getByRole('button', { name: 'Choose a source', exact: true }).click();
   const start = page.getByRole('button', { name: 'Add audio file', exact: true });
+  // Opening the page moves the focus to its heading, a frame later.
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
   await start.focus();
   const chooser = page.waitForEvent('filechooser');
   await page.keyboard.press('Enter');
