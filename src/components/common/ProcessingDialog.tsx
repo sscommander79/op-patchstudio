@@ -1,14 +1,22 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Checkbox, NumberInput, Select, SelectItem } from '@carbon/react';
-import { appReducer, useAppContext, type AppAction } from '../../context/AppContext';
-import { canRetainUndoSnapshot } from '../../utils/projectHistory';
+import { useAppContext } from '../../context/AppContext';
+import { matchesProject } from '../../utils/projectHistory';
 import {
-  buildCleanupAction,
   DEFAULT_CLEANUP_OPTIONS,
+  prepareCleanup,
+  samplesOf,
   type CleanupOptions,
 } from '../../utils/audioCleanup';
 import { AccessibleDialog } from './AccessibleDialog';
+import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { processingButtonStyle } from './processingButtonStyle';
+import { UndoLossWarning } from './UndoLossWarning';
+
+const SAMPLES_CHANGED =
+  'Samples changed while Processing was open. Close and reopen it before applying.';
+const PROJECT_CHANGED =
+  'The project changed while this question was open. Your samples were not changed. Apply cleanup again to decide.';
 
 interface ProcessingProps {
   instrument: 'drum' | 'multisample';
@@ -17,6 +25,7 @@ interface ProcessingProps {
 
 export function ProcessingButton({ instrument, focusedIndex }: ProcessingProps) {
   const [open, setOpen] = useState(false);
+  const [outcome, setOutcome] = useState('');
   const trigger = useRef<HTMLElement | null>(null);
   return (
     <>
@@ -26,16 +35,22 @@ export function ProcessingButton({ instrument, focusedIndex }: ProcessingProps) 
         size="sm"
         onClick={(event) => {
           trigger.current = event.currentTarget;
+          setOutcome('');
           setOpen(true);
         }}
       >
         Processing
       </Button>
+      {/* Always mounted, and outside the dialog: the dialog is gone when there is a result to tell. */}
+      <span className="studio-visually-hidden" role="status" aria-label="Cleanup result">
+        {outcome}
+      </span>
       {open && (
         <ProcessingDialog
           instrument={instrument}
           focusedIndex={focusedIndex}
           onClose={() => setOpen(false)}
+          onApplied={setOutcome}
           returnFocus={trigger.current}
         />
       )}
@@ -47,11 +62,21 @@ export function ProcessingDialog({
   instrument,
   focusedIndex,
   onClose,
+  onApplied,
   returnFocus,
-}: ProcessingProps & { onClose: () => void; returnFocus?: HTMLElement | null }) {
+}: ProcessingProps & {
+  onClose: () => void;
+  onApplied?: (message: string) => void;
+  returnFocus?: HTMLElement | null;
+}) {
   const { state, dispatch } = useAppContext();
-  const samples = instrument === 'drum' ? state.drumSamples : state.multisampleFiles;
+  const latestState = useRef(state);
+  latestState.current = state;
+  const samples = samplesOf(state, instrument);
   const openingSamples = useRef(samples);
+  /** The one running job. Only its owner may offer a result, and aborting it stops the worker. */
+  const job = useRef<AbortController | null>(null);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const loaded = samples.flatMap((sample, index) =>
     sample?.isLoaded && sample.audioBuffer ? [{ sample, index }] : [],
   );
@@ -60,17 +85,15 @@ export function ProcessingDialog({
   );
   const [options, setOptions] = useState<CleanupOptions>({ ...DEFAULT_CLEANUP_OPTIONS });
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState<{ action: AppAction; samples: typeof samples } | null>(
-    null,
-  );
-  const confirmButton = useRef<HTMLButtonElement>(null);
+  /** The cleanup offered to the project and not yet settled, also while its question is open. */
+  const offer = useRef<{ operationId: string; count: number; agreed: boolean } | null>(null);
+  const [question, setQuestion] = useState(false);
   const applyButton = useRef<HTMLButtonElement>(null);
-  const wasPending = useRef(false);
-  useEffect(() => {
-    if (pending) confirmButton.current?.focus();
-    else if (wasPending.current) applyButton.current?.focus();
-    wasPending.current = Boolean(pending);
-  }, [pending]);
+  const wasAsked = useRef(false);
+  useLayoutEffect(() => {
+    if (!question && wasAsked.current) applyButton.current?.focus();
+    wasAsked.current = question;
+  }, [question]);
   const hasOperations =
     options.trim || options.fadeInMs > 0 || options.fadeOutMs > 0 || options.removeDc;
   const all = loaded.length > 0 && loaded.every(({ index }) => selected.has(index));
@@ -86,37 +109,113 @@ export function ProcessingDialog({
       options[key] >= min &&
       (max === undefined || options[key] <= max),
   );
-  const apply = (withoutUndo = false) => {
-    try {
-      if (samples !== openingSamples.current || (withoutUndo && pending?.samples !== samples))
-        throw new Error(
-          'Samples changed while Processing was open. Close and reopen it before applying.',
-        );
-      if (!valid || !selected.size || !hasOperations)
-        throw new Error('Choose samples and enable at least one valid cleanup operation.');
-      const action =
-        withoutUndo && pending
-          ? pending.action
-          : buildCleanupAction(state, instrument, [...selected], options);
-      const next =
-        action.type === 'BATCH_EDIT'
-          ? action.payload.reduce(appReducer, state)
-          : appReducer(state, action);
-      if (!withoutUndo && !canRetainUndoSnapshot(state, next)) {
-        setPending({ action, samples });
-        return;
-      }
-      dispatch(action);
+  const working = progress !== null;
+  const locked = question || working;
+
+  // Close only once the project confirms it took the result; a refusal is explained instead.
+  // Before paint, so no frame shows neither the progress nor the answer.
+  const receipt = state.guardedEditResult;
+  useLayoutEffect(() => {
+    const offered = offer.current;
+    if (!receipt || receipt.operationId !== offered?.operationId) return;
+    if (receipt.status === 'undo-loss') {
+      setQuestion(true);
+      return;
+    }
+    offer.current = null;
+    if (receipt.status === 'applied') {
+      const { count, agreed } = offered;
+      onApplied?.(
+        `Cleanup applied to ${count} ${count === 1 ? 'sample' : 'samples'}. ${
+          agreed ? 'It cannot be undone.' : `Undo restores ${count === 1 ? 'it' : 'them'}.`
+        }`,
+      );
       onClose();
+    } else {
+      setQuestion(false);
+      const samplesNow = samplesOf(latestState.current, instrument);
+      setError(samplesNow === openingSamples.current ? PROJECT_CHANGED : SAMPLES_CHANGED);
+    }
+  }, [receipt, instrument, onApplied, onClose]);
+  useEffect(() => {
+    if (samples === openingSamples.current || !job.current) return;
+    job.current.abort();
+    job.current = null;
+    setProgress(null);
+    setError(SAMPLES_CHANGED);
+  }, [samples]);
+  /** Ends the running job or the open question, and says so once. */
+  const stop = useCallback(() => {
+    const notice = {
+      id: `cleanup-stopped-${crypto.randomUUID()}`,
+      type: 'info' as const,
+      title: 'cleanup stopped',
+      message: 'Your samples were not changed.',
+    };
+    if (job.current) {
+      job.current.abort();
+      job.current = null;
+      dispatch({ type: 'ADD_NOTIFICATION', payload: notice });
+    } else if (offer.current) {
+      const { operationId } = offer.current;
+      offer.current = null;
+      dispatch({ type: 'WITHDRAW_UNDO_QUESTION', payload: { operationId, notice } });
+    }
+  }, [dispatch]);
+  /** Cancel, Escape and the backdrop. Stops first: the dialog may be there a moment longer. */
+  const close = () => {
+    stop();
+    onClose();
+  };
+  // Leaving the page takes the dialog away without closing it.
+  useEffect(() => stop, [stop]);
+
+  const apply = async () => {
+    if (job.current || offer.current) return;
+    if (samples !== openingSamples.current) {
+      setError(SAMPLES_CHANGED);
+      return;
+    }
+    if (!valid || !selected.size || !hasOperations) {
+      setError('Choose samples and enable at least one valid cleanup operation.');
+      return;
+    }
+    const controller = new AbortController();
+    job.current = controller;
+    const total = selected.size;
+    setError(null);
+    setProgress({ done: 0, total });
+    // Enter in a field also submits, and that field is about to be disabled.
+    applyButton.current?.focus();
+    try {
+      const action = await prepareCleanup(state, instrument, [...selected], options, {
+        signal: controller.signal,
+        onProgress: (done) => {
+          if (job.current === controller) setProgress({ done, total });
+        },
+      });
+      if (job.current !== controller) return;
+      // From here to the dispatch nothing waits, and everything is read from the project as it
+      // is now, not as it was when the job started.
+      const current = latestState.current;
+      if (!matchesProject(current, action.payload.expected)) throw new Error(SAMPLES_CHANGED);
+      offer.current = { operationId: action.payload.operationId, count: total, agreed: false };
+      dispatch(action);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Cleanup failed.');
+      if (job.current === controller)
+        setError(failure instanceof Error ? failure.message : 'Cleanup failed.');
+    } finally {
+      if (job.current === controller) {
+        job.current = null;
+        setProgress(null);
+      }
     }
   };
   return (
     <AccessibleDialog
       className="studio-dialog studio-processing-dialog"
       labelledBy="processing-title"
-      onClose={onClose}
+      onClose={close}
       returnFocus={returnFocus}
     >
       <h2 id="processing-title">Processing</h2>
@@ -125,9 +224,10 @@ export function ProcessingDialog({
         history budget. Saved audio survives reload; Undo history resets.
       </p>
       <form
+        onKeyDown={ignoreHeldEnter}
         onSubmit={(event) => {
           event.preventDefault();
-          apply();
+          void apply();
         }}
       >
         <fieldset>
@@ -137,7 +237,7 @@ export function ProcessingDialog({
             labelText="Select all"
             checked={all}
             indeterminate={selected.size > 0 && !all}
-            disabled={!loaded.length || Boolean(pending)}
+            disabled={!loaded.length || locked}
             onChange={(_event, { checked }) =>
               setSelected(new Set(checked ? loaded.map(({ index }) => index) : []))
             }
@@ -145,7 +245,7 @@ export function ProcessingDialog({
           {loaded.map(({ sample, index }) => (
             <Checkbox
               key={index}
-              disabled={Boolean(pending)}
+              disabled={locked}
               id={`processing-sample-${index}`}
               labelText={`${index + 1}. ${sample.name}`}
               checked={selected.has(index)}
@@ -162,7 +262,7 @@ export function ProcessingDialog({
           {!loaded.length && <p>No loaded samples.</p>}
         </fieldset>
         <Checkbox
-          disabled={Boolean(pending)}
+          disabled={locked}
           id="processing-trim"
           labelText="Trim silence"
           checked={options.trim}
@@ -172,7 +272,7 @@ export function ProcessingDialog({
           {numericControls.map(([key, label, min, max]) => (
             <NumberInput
               key={key}
-              disabled={Boolean(pending)}
+              disabled={locked}
               id={`processing-${key}`}
               label={label}
               value={Number.isNaN(options[key]) ? '' : options[key]}
@@ -192,7 +292,7 @@ export function ProcessingDialog({
             />
           ))}
           <Select
-            disabled={Boolean(pending)}
+            disabled={locked}
             id="processing-curve"
             labelText="Fade curve"
             value={options.curve}
@@ -205,7 +305,7 @@ export function ProcessingDialog({
           </Select>
         </div>
         <Checkbox
-          disabled={Boolean(pending)}
+          disabled={locked}
           id="processing-dc"
           labelText="Remove DC offset"
           checked={options.removeDc}
@@ -215,30 +315,37 @@ export function ProcessingDialog({
           Trim keeps the pre-roll before the first signal in either channel. Entirely quiet clips
           keep their length. DC removal runs last and can shift fade endpoint levels.
         </p>
-        {pending && (
-          <div role="alert">
-            <p>
-              This change is too large to keep in Undo. Applying it clears all Undo history for this
-              session.
-            </p>
-            <Button
-              ref={confirmButton}
-              style={processingButtonStyle}
-              type="button"
-              onClick={() => apply(true)}
-            >
-              Apply without Undo
-            </Button>
-            <Button
-              style={processingButtonStyle}
-              type="button"
-              kind="secondary"
-              onClick={() => setPending(null)}
-            >
-              Back to cleanup
-            </Button>
-          </div>
+        {question && (
+          <UndoLossWarning
+            backLabel="Back to cleanup"
+            onBack={() => {
+              if (!offer.current) return;
+              const { operationId } = offer.current;
+              offer.current = null;
+              dispatch({ type: 'WITHDRAW_UNDO_QUESTION', payload: { operationId } });
+              setQuestion(false);
+            }}
+            onConfirm={() => {
+              if (!offer.current) return;
+              offer.current.agreed = true;
+              const { operationId } = offer.current;
+              dispatch({ type: 'APPLY_WITHOUT_UNDO', payload: { operationId } });
+            }}
+          />
         )}
+        <p role="status">
+          {progress && (
+            <>
+              Cleaning up {progress.total} {progress.total === 1 ? 'sample' : 'samples'}…
+              {progress.total > 1 && (
+                <span aria-hidden="true">
+                  {' '}
+                  {progress.done} of {progress.total} done
+                </span>
+              )}
+            </>
+          )}
+        </p>
         {!hasOperations && <p>Enable at least one cleanup operation.</p>}
         {error && <p role="alert">{error}</p>}
         <div className="studio-utility-actions">
@@ -246,11 +353,12 @@ export function ProcessingDialog({
             ref={applyButton}
             style={processingButtonStyle}
             type="submit"
-            disabled={!selected.size || !valid || !hasOperations || Boolean(pending)}
+            disabled={!selected.size || !valid || !hasOperations || question}
+            aria-disabled={working || undefined}
           >
-            Apply cleanup
+            {working ? 'Cleaning up…' : 'Apply cleanup'}
           </Button>
-          <Button style={processingButtonStyle} type="button" kind="secondary" onClick={onClose}>
+          <Button style={processingButtonStyle} type="button" kind="secondary" onClick={close}>
             Cancel
           </Button>
         </div>

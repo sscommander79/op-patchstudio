@@ -15,6 +15,7 @@ export interface AudioExportOptions {
   loopEnd?: number;
   sampleRate?: number; // Target sample rate (11025, 22050, 44100)
   channels?: number; // Target channel count (1 for mono, 2 for stereo)
+  signal?: AbortSignal;
 }
 
 export interface AudioExportMetadata {
@@ -42,6 +43,7 @@ export async function exportAudioBuffer(
     loopEnd,
     sampleRate,
     channels,
+    signal,
   } = options;
 
   const metadata = {
@@ -50,6 +52,7 @@ export async function exportAudioBuffer(
     loopEnd,
     sampleRate,
     channels,
+    signal,
   };
 
   switch (format) {
