@@ -136,7 +136,7 @@ it('F3: a cleanup over the Undo cap waits for explicit Apply without Undo confir
   await user.click(screen.getByRole('button', { name: /^Processing$/ }));
   await user.click(screen.getByRole('checkbox', { name: 'Select all' }));
   await user.click(screen.getByRole('button', { name: 'Apply cleanup' }));
-  expect(screen.getByRole('alert')).toHaveTextContent(
+  expect(await screen.findByRole('alert')).toHaveTextContent(
     'Applying it clears all Undo history for this session',
   );
   expect(context.state.drumSamples[0].audioBuffer).toBe(original);
@@ -146,7 +146,7 @@ it('F3: a cleanup over the Undo cap waits for explicit Apply without Undo confir
   await user.click(screen.getByRole('button', { name: 'Back to cleanup' }));
   expect(screen.getByRole('button', { name: 'Apply cleanup' })).toHaveFocus();
   await user.keyboard('{Enter}');
-  expect(screen.getByRole('button', { name: 'Apply without Undo' })).toHaveFocus();
+  expect(await screen.findByRole('button', { name: 'Apply without Undo' })).toHaveFocus();
   await user.click(screen.getByRole('button', { name: 'Apply without Undo' }));
   expect(screen.queryByRole('dialog', { name: 'Processing' })).not.toBeInTheDocument();
   expect(context.state.drumSamples[0].audioBuffer).not.toBe(original);

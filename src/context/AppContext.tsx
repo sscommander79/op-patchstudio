@@ -139,6 +139,7 @@ export interface AppState {
     assignedCount?: number;
     overflowCount?: number;
   };
+  cleanupCommitResult?: { operationId: string; status: 'applied' | 'stale' };
   importCommitResult?: {
     operationId: string;
     status: 'committed' | 'rejected';
@@ -261,6 +262,16 @@ export type AppAction =
   | { type: 'BUMP_PROJECT_GENERATION' }
   | { type: 'BEGIN_EDIT' | 'END_EDIT' | 'CANCEL_EDIT'; payload: string }
   | { type: 'BATCH_EDIT'; payload: AppAction[] }
+  | {
+      type: 'COMMIT_CLEANUP';
+      payload: {
+        operationId: string;
+        instrument: 'drum' | 'multisample';
+        /** The very array the edits were computed from; any change to the samples replaces it. */
+        expectedSamples: readonly (DrumSample | MultisampleFile)[];
+        edits: AppAction[];
+      };
+    }
   | { type: 'IMPORT_PROJECT'; payload: RestoredProject }
   | { type: 'SET_TAB'; payload: 'drum' | 'multisample' | 'feedback' | 'library' | 'donate' }
   | { type: 'SET_DRUM_SAMPLE_RATE'; payload: number }
@@ -1922,6 +1933,19 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
 
     case 'TOGGLE_MULTISAMPLE_KEYBOARD_PIN':
       return { ...state, isMultisampleKeyboardPinned: !state.isMultisampleKeyboardPinned };
+
+    case 'COMMIT_CLEANUP': {
+      const { operationId, instrument, expectedSamples, edits } = action.payload;
+      const samples = instrument === 'drum' ? state.drumSamples : state.multisampleFiles;
+      // Decided here and not only by the caller: an edit can be queued before this action
+      // without any component having rendered it yet.
+      if (samples !== expectedSamples)
+        return { ...state, cleanupCommitResult: { operationId, status: 'stale' } };
+      return {
+        ...edits.reduce(appReducer, state),
+        cleanupCommitResult: { operationId, status: 'applied' },
+      };
+    }
 
     case 'SET_SESSION_SAVE_STATUS':
       return {
