@@ -17,7 +17,7 @@ Follow the wave table in `GRAPH.md`. Wave 1 is S1, X2, F1 and P1 in parallel, ea
 | Node | State | Branch | Integration and repair commits | Preceding green SHA | Reviews | Gates |
 |---|---|---|---|---|---|---|
 | Plan | accepted (v5) | harness/studio-next | | | r5 clean | |
-| G0 | building | harness/next-g0 | | | | |
+| G0 | integrated, gates running | harness/next-g0 | 3fcbd4b | 57f0fe8 (landing candidate) | r1 SPEC 0/0/0, STANDARDS 0/0/0 (manifest 3992e9a4) | builder: check + recording 6/6 |
 | Q0 | building (S1 thread) | harness/next-q0 | | | | |
 | S1 | building | harness/next-s1 | | | | |
 | X2 | building | harness/next-x2 | | | | |
