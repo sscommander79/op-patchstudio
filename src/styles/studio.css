@@ -1277,3 +1277,7 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-library-export-progress p { min-width: 0; overflow-wrap: anywhere; }
 .studio-library-main .studio-message { overflow-wrap: anywhere; }
 /* End X2. */
+
+/* X1: replace an excluded zone or add a new one. Safari ignores min-height on a styled select, but not height. */
+.studio-import-zone-choice { height: max(44px, 2.2em); max-width: 100%; box-sizing: border-box; padding: 0 .5rem; border: 1px solid var(--studio-border); background: var(--studio-panel); color: var(--studio-text); }
+/* End X1. */

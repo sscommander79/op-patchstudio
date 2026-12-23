@@ -827,7 +827,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                               Use this sound to{' '}
                               <select
                                 aria-label={`Destination for ${row.asset.file.name}`}
-                                style={{ minHeight: 44, maxWidth: '100%' }}
+                                className="studio-import-zone-choice"
                                 value={row.destination === 'replace-zone' ? 'replace-zone' : 'new'}
                                 onChange={(event) =>
                                   update(
