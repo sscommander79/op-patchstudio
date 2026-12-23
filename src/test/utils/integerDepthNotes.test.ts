@@ -12,12 +12,15 @@ import {
 import { buildDeviceExportPreflight } from '../../utils/deviceExportPreflight';
 import { generateDrumPatch } from '../../utils/patchGeneration';
 import { encodeStoredAudio } from '../../utils/storedAudio';
+import { audioBufferToWav } from '../../utils/wavExport';
 
 /** A four-frame mono WAV. `validBits` selects a WAVE_FORMAT_EXTENSIBLE header. */
-function wavFile(kind: 'pcm' | 'float' | { validBits: number }): File {
-  const extensible = typeof kind === 'object';
+function wavFile(kind: 'pcm' | 'float' | { validBits: number } | { pcmBits: 8 | 16 }): File {
+  const extensible = typeof kind === 'object' && 'validBits' in kind;
+  const container = typeof kind === 'object' && 'pcmBits' in kind ? kind.pcmBits : 32;
   const fmtSize = extensible ? 40 : 16;
-  const bytes = new ArrayBuffer(12 + 8 + fmtSize + 8 + 16);
+  const dataSize = (container / 8) * 4;
+  const bytes = new ArrayBuffer(12 + 8 + fmtSize + 8 + dataSize);
   const view = new DataView(bytes);
   const text = (offset: number, id: string) =>
     Array.from(id).forEach((c, i) => view.setUint8(offset + i, c.charCodeAt(0)));
@@ -29,16 +32,16 @@ function wavFile(kind: 'pcm' | 'float' | { validBits: number }): File {
   view.setUint16(20, extensible ? 65534 : kind === 'float' ? 3 : 1, true);
   view.setUint16(22, 1, true);
   view.setUint32(24, 44100, true);
-  view.setUint32(28, 176400, true);
-  view.setUint16(32, 4, true);
-  view.setUint16(34, 32, true);
+  view.setUint32(28, 44100 * (container / 8), true);
+  view.setUint16(32, container / 8, true);
+  view.setUint16(34, container, true);
   if (extensible) {
     view.setUint16(36, 22, true);
     view.setUint16(38, kind.validBits, true);
     new Uint8Array(bytes).set([1, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113], 44);
   }
   text(20 + fmtSize, 'data');
-  view.setUint32(24 + fmtSize, 16, true);
+  view.setUint32(24 + fmtSize, dataSize, true);
   return new File([bytes], 'legacy.wav', { type: 'audio/wav' });
 }
 
@@ -49,6 +52,8 @@ interface Case {
   isFloat: boolean;
   restored: number | undefined;
   note: string | null;
+  /** Bit depth of the WAV member the device export writes at "original" quality. */
+  exported: number;
 }
 
 const integerNote = (depth: number) => `${depth}-bit integer audio is reduced to 24-bit`;
@@ -61,6 +66,7 @@ const CASES: Case[] = [
     isFloat: false,
     restored: 24,
     note: null,
+    exported: 24,
   },
   {
     title: '28 valid bits, saved with the stale container depth',
@@ -69,6 +75,7 @@ const CASES: Case[] = [
     isFloat: false,
     restored: 28,
     note: integerNote(28),
+    exported: 24,
   },
   {
     title: '28 valid bits, saved with the true depth',
@@ -77,6 +84,7 @@ const CASES: Case[] = [
     isFloat: false,
     restored: 28,
     note: integerNote(28),
+    exported: 24,
   },
   {
     title: '32-bit integer',
@@ -85,6 +93,7 @@ const CASES: Case[] = [
     isFloat: false,
     restored: 32,
     note: integerNote(32),
+    exported: 24,
   },
   {
     title: 'float',
@@ -93,6 +102,7 @@ const CASES: Case[] = [
     isFloat: true,
     restored: 32,
     note: null,
+    exported: 24,
   },
   {
     title: 'unavailable header',
@@ -101,6 +111,7 @@ const CASES: Case[] = [
     isFloat: false,
     restored: 32,
     note: integerNote(32),
+    exported: 24,
   },
   {
     title: '24 valid bits in a 32-bit container, saved without a depth',
@@ -109,6 +120,7 @@ const CASES: Case[] = [
     isFloat: false,
     restored: 24,
     note: null,
+    exported: 24,
   },
   {
     title: '28 valid bits, saved without a depth',
@@ -117,6 +129,7 @@ const CASES: Case[] = [
     isFloat: false,
     restored: 28,
     note: integerNote(28),
+    exported: 24,
   },
   {
     title: 'no saved depth and an unavailable header',
@@ -125,6 +138,88 @@ const CASES: Case[] = [
     isFloat: false,
     restored: undefined,
     note: null,
+    exported: 16,
+  },
+  {
+    title: '24 valid bits, saved as 28',
+    file: () => wavFile({ validBits: 24 }),
+    recorded: 28,
+    isFloat: false,
+    restored: 24,
+    note: null,
+    exported: 24,
+  },
+  {
+    title: '28 valid bits, saved as 24',
+    file: () => wavFile({ validBits: 28 }),
+    recorded: 24,
+    isFloat: false,
+    restored: 28,
+    note: integerNote(28),
+    exported: 24,
+  },
+  {
+    title: '25 valid bits, saved as 24',
+    file: () => wavFile({ validBits: 25 }),
+    recorded: 24,
+    isFloat: false,
+    restored: 25,
+    note: integerNote(25),
+    exported: 24,
+  },
+  {
+    title: '31 valid bits, saved with the stale container depth',
+    file: () => wavFile({ validBits: 31 }),
+    recorded: 32,
+    isFloat: false,
+    restored: 31,
+    note: integerNote(31),
+    exported: 24,
+  },
+  {
+    title: '8-bit, saved without a depth',
+    file: () => wavFile({ pcmBits: 8 }),
+    recorded: undefined,
+    isFloat: false,
+    restored: 8,
+    note: null,
+    exported: 8,
+  },
+  {
+    title: '8-bit, saved as 16',
+    file: () => wavFile({ pcmBits: 8 }),
+    recorded: 16,
+    isFloat: false,
+    restored: 8,
+    note: null,
+    exported: 8,
+  },
+  {
+    title: '16-bit, saved without a depth',
+    file: () => wavFile({ pcmBits: 16 }),
+    recorded: undefined,
+    isFloat: false,
+    restored: 16,
+    note: null,
+    exported: 16,
+  },
+  {
+    title: '16-bit stored copy of a 24-bit source',
+    file: () => wavFile({ pcmBits: 16 }),
+    recorded: 24,
+    isFloat: false,
+    restored: 24,
+    note: null,
+    exported: 24,
+  },
+  {
+    title: '16-bit stored copy of a 32-bit source',
+    file: () => wavFile({ pcmBits: 16 }),
+    recorded: 32,
+    isFloat: false,
+    restored: 32,
+    note: integerNote(32),
+    exported: 24,
   },
 ];
 
@@ -197,9 +292,6 @@ async function expectExportDepth(archive: Blob, prefix = '') {
   return new DataView(await member.async('arraybuffer')).getUint16(34, true);
 }
 
-/** Everything the exporter does with an unknown depth stays as it was: 16-bit. */
-const exportDepth = (c: Case) => (c.restored === undefined ? 16 : 24);
-
 describe.each(CASES)('saved $title audio', (c) => {
   it('through session restore and device export', async () => {
     const { session, samples } = serializeProject(project(c));
@@ -210,15 +302,17 @@ describe.each(CASES)('saved $title audio', (c) => {
     expect(samples[0].metadata).toEqual(metadata);
     const state: AppState = { ...initialState, ...restored, drumSamples: restored.drumSamples };
     expectNotes(buildDeviceExportPreflight(state, 'drum').warnings, c);
-    expect(await expectExportDepth(await generateDrumPatch(state, 'Legacy'))).toBe(exportDepth(c));
+    expect(await expectExportDepth(await generateDrumPatch(state, 'Legacy'))).toBe(c.exported);
   });
 
   it('through project archive restore and device export', async () => {
-    const restored = await importProjectArchive(await exportProjectArchive(project(c)));
+    const saved = project(c);
+    const restored = await importProjectArchive(await exportProjectArchive(saved));
     expect(restored.drumSamples[0].originalBitDepth).toBe(c.restored);
+    expect(saved.drumSamples[0].originalBitDepth).toBe(c.recorded);
     const state: AppState = { ...initialState, ...restored, drumSamples: restored.drumSamples };
     expectNotes(buildDeviceExportPreflight(state, 'drum').warnings, c);
-    expect(await expectExportDepth(await generateDrumPatch(state, 'Legacy'))).toBe(exportDepth(c));
+    expect(await expectExportDepth(await generateDrumPatch(state, 'Legacy'))).toBe(c.exported);
   });
 
   it('through library single export', async () => {
@@ -226,15 +320,17 @@ describe.each(CASES)('saved $title audio', (c) => {
     const restored = await deserializeLibraryPreset(preset);
     expect(restored.drumSamples[0].originalBitDepth).toBe(c.restored);
     expectNotes((await preflightSavedPreset(preset)).warnings, c);
-    expect(await expectExportDepth(await renderSavedPreset(preset))).toBe(exportDepth(c));
+    expect(await expectExportDepth(await renderSavedPreset(preset))).toBe(c.exported);
     expect(preset.data.drumSamples[0].originalBitDepth).toBe(c.recorded);
   });
 
   it('through library batch export', async () => {
     const onWarnings = vi.fn<(name: string, warnings: string[]) => void>();
-    const archive = await buildLibraryBatchArchive([savedPreset(c)], { onWarnings });
+    const preset = savedPreset(c);
+    const archive = await buildLibraryBatchArchive([preset], { onWarnings });
     expectNotes(onWarnings.mock.calls[0][1], c);
-    expect(await expectExportDepth(archive, 'Legacy kit.preset/')).toBe(exportDepth(c));
+    expect(await expectExportDepth(archive, 'Legacy kit.preset/')).toBe(c.exported);
+    expect(preset.data.drumSamples[0].originalBitDepth).toBe(c.recorded);
   });
 });
 
@@ -249,6 +345,24 @@ describe('depth notes follow the exported depth', () => {
     expect(sample.metadata).toEqual({ bitDepth: 32 });
     expectNotes((await preflightSavedPreset(preset)).warnings, CASES[0]);
   });
+
+  // Before the Studio rewrite a library load replaced the sample's file with the 16-bit
+  // copy the library had written, while keeping the true depth beside it.
+  it.each([24, 32])(
+    'keeps a saved %s-bit depth beside the 16-bit copy this app writes',
+    async (depth) => {
+      const preset = savedPreset({ ...CASES[0], recorded: undefined });
+      const sample = preset.data.drumSamples[0];
+      const copy = await audioBufferToWav(audioBuffer());
+      delete sample.file;
+      sample.audioBlob = copy;
+      sample.metadata = { bitDepth: depth };
+      const restored = await deserializeLibraryPreset(preset);
+      expect(restored.drumSamples[0].originalBitDepth).toBe(depth);
+      expect(restored.drumSamples[0].isFloat).toBe(false);
+      expect(sample.metadata).toEqual({ bitDepth: depth });
+    },
+  );
 
   it('leaves the depth unknown when the header does not prove integer PCM', async () => {
     const aLaw = new Uint8Array(await wavFile('pcm').arrayBuffer());

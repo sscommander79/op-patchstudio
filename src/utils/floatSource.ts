@@ -66,9 +66,17 @@ function integerDepth(header: WavHeader): number | undefined {
 }
 
 /**
+ * This app has stored 16-bit PCM copies of deeper sources as a sample's file (OP-1
+ * import, and library loads before the Studio rewrite). Such a header cannot
+ * disprove the deeper depth that was saved beside it.
+ */
+function mayBeStoredCopy(header: WavHeader, savedDepth: number | undefined): boolean {
+  return header.bitDepth === 16 && header.containerBitDepth === 16 && (savedDepth ?? 0) > 16;
+}
+
+/**
  * Repair only the loaded record; original bytes outrank stale legacy metadata.
- * An integer file takes its depth from the header when none was saved, or when an
- * older import saved the container width instead of the fewer valid bits.
+ * A header that proves integer PCM decides the depth, whatever was saved.
  */
 export async function resolveSourceEncoding(
   source: StoredEncoding,
@@ -76,17 +84,15 @@ export async function resolveSourceEncoding(
 ): Promise<{ isFloat: boolean; originalBitDepth: number | undefined }> {
   const { originalBitDepth } = source;
   if (source.isFloat === true) return { isFloat: true, originalBitDepth };
-  if ((originalBitDepth === undefined || originalBitDepth >= 32) && bytes?.size) {
+  if (bytes?.size) {
     const header = await readSourceHeader(bytes);
     if (header) {
       const headerDepth = integerDepth(header);
-      const headerOutranks =
-        originalBitDepth === undefined || originalBitDepth === header.containerBitDepth;
-      return {
-        isFloat: isFloatSource(header),
-        originalBitDepth:
-          headerDepth !== undefined && headerOutranks ? headerDepth : originalBitDepth,
-      };
+      if (headerDepth !== undefined && !mayBeStoredCopy(header, originalBitDepth))
+        return { isFloat: false, originalBitDepth: headerDepth };
+      // Without proof of an integer depth, only a missing or 32-bit depth is in doubt.
+      if (originalBitDepth === undefined || originalBitDepth >= 32)
+        return { isFloat: isFloatSource(header), originalBitDepth };
     }
   }
   return { isFloat: isFloatSource(source), originalBitDepth };
