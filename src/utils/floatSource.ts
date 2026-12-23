@@ -58,10 +58,17 @@ async function readSourceHeader(bytes: Blob): Promise<WavHeader | undefined> {
 
 type StoredEncoding = SourceEncoding & { originalBitDepth?: number };
 
+/** The valid bits, only when the header proves this is integer PCM. */
+function integerDepth(header: WavHeader): number | undefined {
+  return header.format === 'PCM' && header.bitDepth >= 1 && header.bitDepth <= 32
+    ? header.bitDepth
+    : undefined;
+}
+
 /**
  * Repair only the loaded record; original bytes outrank stale legacy metadata.
- * Older imports saved the container width as the depth, so an integer file with
- * fewer valid bits than its container gets its true depth back.
+ * An integer file takes its depth from the header when none was saved, or when an
+ * older import saved the container width instead of the fewer valid bits.
  */
 export async function resolveSourceEncoding(
   source: StoredEncoding,
@@ -72,13 +79,14 @@ export async function resolveSourceEncoding(
   if ((originalBitDepth === undefined || originalBitDepth >= 32) && bytes?.size) {
     const header = await readSourceHeader(bytes);
     if (header) {
-      const isFloat = isFloatSource(header);
-      const savedContainerWidth =
-        !isFloat &&
-        header.format === 'PCM' &&
-        originalBitDepth === header.containerBitDepth &&
-        header.bitDepth < header.containerBitDepth;
-      return { isFloat, originalBitDepth: savedContainerWidth ? header.bitDepth : originalBitDepth };
+      const headerDepth = integerDepth(header);
+      const headerOutranks =
+        originalBitDepth === undefined || originalBitDepth === header.containerBitDepth;
+      return {
+        isFloat: isFloatSource(header),
+        originalBitDepth:
+          headerDepth !== undefined && headerOutranks ? headerDepth : originalBitDepth,
+      };
     }
   }
   return { isFloat: isFloatSource(source), originalBitDepth };

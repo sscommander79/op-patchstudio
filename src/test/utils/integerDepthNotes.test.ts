@@ -103,8 +103,24 @@ const CASES: Case[] = [
     note: integerNote(32),
   },
   {
-    title: 'unknown saved depth',
+    title: '24 valid bits in a 32-bit container, saved without a depth',
     file: () => wavFile({ validBits: 24 }),
+    recorded: undefined,
+    isFloat: false,
+    restored: 24,
+    note: null,
+  },
+  {
+    title: '28 valid bits, saved without a depth',
+    file: () => wavFile({ validBits: 28 }),
+    recorded: undefined,
+    isFloat: false,
+    restored: 28,
+    note: integerNote(28),
+  },
+  {
+    title: 'no saved depth and an unavailable header',
+    file: () => new File(['not a wave file'], 'legacy.wav'),
     recorded: undefined,
     isFloat: false,
     restored: undefined,
@@ -232,6 +248,18 @@ describe('depth notes follow the exported depth', () => {
     expect(restored.drumSamples[0].originalBitDepth).toBe(24);
     expect(sample.metadata).toEqual({ bitDepth: 32 });
     expectNotes((await preflightSavedPreset(preset)).warnings, CASES[0]);
+  });
+
+  it('leaves the depth unknown when the header does not prove integer PCM', async () => {
+    const aLaw = new Uint8Array(await wavFile('pcm').arrayBuffer());
+    aLaw[20] = 6;
+    const preset = savedPreset({
+      ...CASES[0],
+      file: () => new File([aLaw], 'legacy.wav'),
+      recorded: undefined,
+    });
+    const restored = await deserializeLibraryPreset(preset);
+    expect(restored.drumSamples[0].originalBitDepth).toBeUndefined();
   });
 
   it.each([25, 28, 31])('names a %s-bit integer source reduced to 24-bit WAV', (depth) => {
