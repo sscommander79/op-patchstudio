@@ -6,7 +6,12 @@ import {
   type RootResolution,
 } from '../utils/multisampleZones';
 import { createContext, useContext, useReducer, useCallback, useMemo } from 'react';
-import { createHistory, reduceHistory } from '../utils/projectHistory';
+import {
+  createHistory,
+  matchesProject,
+  reduceHistory,
+  type EditableProjectSnapshot,
+} from '../utils/projectHistory';
 import type { ReactNode } from 'react';
 import type { AudioMetadata } from '../utils/audioFormats';
 import { midiNoteToString, parseFilename } from '../utils/audio';
@@ -139,7 +144,7 @@ export interface AppState {
     assignedCount?: number;
     overflowCount?: number;
   };
-  cleanupCommitResult?: { operationId: string; status: 'applied' | 'stale' };
+  guardedEditResult?: { operationId: string; status: 'applied' | 'stale' };
   importCommitResult?: {
     operationId: string;
     status: 'committed' | 'rejected';
@@ -263,12 +268,11 @@ export type AppAction =
   | { type: 'BEGIN_EDIT' | 'END_EDIT' | 'CANCEL_EDIT'; payload: string }
   | { type: 'BATCH_EDIT'; payload: AppAction[] }
   | {
-      type: 'COMMIT_CLEANUP';
+      type: 'COMMIT_GUARDED_EDIT';
       payload: {
         operationId: string;
-        instrument: 'drum' | 'multisample';
-        /** The very array the edits were computed from; any change to the samples replaces it. */
-        expectedSamples: readonly (DrumSample | MultisampleFile)[];
+        /** The very parts of the project the edits were computed from; any change replaces them. */
+        expected: Partial<EditableProjectSnapshot>;
         edits: AppAction[];
       };
     }
@@ -1934,16 +1938,15 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     case 'TOGGLE_MULTISAMPLE_KEYBOARD_PIN':
       return { ...state, isMultisampleKeyboardPinned: !state.isMultisampleKeyboardPinned };
 
-    case 'COMMIT_CLEANUP': {
-      const { operationId, instrument, expectedSamples, edits } = action.payload;
-      const samples = instrument === 'drum' ? state.drumSamples : state.multisampleFiles;
+    case 'COMMIT_GUARDED_EDIT': {
+      const { operationId, expected, edits } = action.payload;
       // Decided here and not only by the caller: an edit can be queued before this action
       // without any component having rendered it yet.
-      if (samples !== expectedSamples)
-        return { ...state, cleanupCommitResult: { operationId, status: 'stale' } };
+      if (!matchesProject(state, expected))
+        return { ...state, guardedEditResult: { operationId, status: 'stale' } };
       return {
         ...edits.reduce(appReducer, state),
-        cleanupCommitResult: { operationId, status: 'applied' },
+        guardedEditResult: { operationId, status: 'applied' },
       };
     }
 

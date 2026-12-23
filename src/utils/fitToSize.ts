@@ -215,24 +215,49 @@ export function fitSourceIsCurrent(state: AppState, result: FitResult): boolean 
   );
 }
 
-/** Synchronous source check immediately before dispatch; no intervening await. */
-export function fitAction(state: AppState, result: FitResult): AppAction | null {
+export type FitCommit = Extract<AppAction, { type: 'COMMIT_GUARDED_EDIT' }>;
+
+/**
+ * The plan as one guarded edit. The check here ties the measurement to the state the caller has;
+ * the reducer then checks that this state is still the project, which an edit can change unseen.
+ */
+export function fitAction(state: AppState, result: FitResult): FitCommit | null {
   if (result.status === 'cannot-fit') return null;
   if (!fitSourceIsCurrent(state, result))
     throw new Error('Samples or settings changed. Measure the fit again.');
   if (result.status === 'already-fits') return null;
   const { sampleRate, channels, bitDepth } = result.plan;
-  const payload: AppAction[] =
-    result.source.instrument === 'drum'
-      ? [
-          { type: 'SET_DRUM_SAMPLE_RATE', payload: sampleRate },
-          { type: 'SET_DRUM_CHANNELS', payload: channels },
-          { type: 'SET_DRUM_BIT_DEPTH', payload: bitDepth },
-        ]
-      : [
-          { type: 'SET_MULTISAMPLE_SAMPLE_RATE', payload: sampleRate },
-          { type: 'SET_MULTISAMPLE_CHANNELS', payload: channels },
-          { type: 'SET_MULTISAMPLE_BIT_DEPTH', payload: bitDepth },
-        ];
-  return { type: 'BATCH_EDIT', payload };
+  const drum = result.source.instrument === 'drum';
+  const edits: AppAction[] = drum
+    ? [
+        { type: 'SET_DRUM_SAMPLE_RATE', payload: sampleRate },
+        { type: 'SET_DRUM_CHANNELS', payload: channels },
+        { type: 'SET_DRUM_BIT_DEPTH', payload: bitDepth },
+      ]
+    : [
+        { type: 'SET_MULTISAMPLE_SAMPLE_RATE', payload: sampleRate },
+        { type: 'SET_MULTISAMPLE_CHANNELS', payload: channels },
+        { type: 'SET_MULTISAMPLE_BIT_DEPTH', payload: bitDepth },
+      ];
+  const { midiNoteMapping } = state;
+  return {
+    type: 'COMMIT_GUARDED_EDIT',
+    payload: {
+      operationId: crypto.randomUUID(),
+      expected: drum
+        ? {
+            midiNoteMapping,
+            drumSettings: state.drumSettings,
+            drumSamples: state.drumSamples,
+            importedDrumPreset: state.importedDrumPreset,
+          }
+        : {
+            midiNoteMapping,
+            multisampleSettings: state.multisampleSettings,
+            multisampleFiles: state.multisampleFiles,
+            importedMultisamplePreset: state.importedMultisamplePreset,
+          },
+      edits,
+    },
+  };
 }

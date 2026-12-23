@@ -183,7 +183,7 @@ describe('cleanup jobs and the live project', () => {
       await finishWithoutRendering();
       expect(jobs.held[0].signal!.aborted).toBe(false);
     });
-    expect(context.state.cleanupCommitResult).toMatchObject({ status: 'stale' });
+    expect(context.state.guardedEditResult).toMatchObject({ status: 'stale' });
     expect(context.state.drumSamples[0].audioBuffer).toBe(replacement);
     expect(screen.getByRole('alert')).toHaveTextContent(/Samples changed while Processing/);
   });
@@ -227,7 +227,7 @@ describe('cleanup jobs and the live project', () => {
   });
 });
 
-describe('COMMIT_CLEANUP', () => {
+describe('COMMIT_GUARDED_EDIT', () => {
   const prepare = async (state: AppState) => {
     const commit = prepareCleanup(state, 'drum', [0, 1], DEFAULT_CLEANUP_OPTIONS);
     for (let index = 0; index < 2; index++) {
@@ -240,12 +240,12 @@ describe('COMMIT_CLEANUP', () => {
     const state = project();
     const commit = await prepare(state);
     const applied = appReducer(state, commit);
-    expect(applied.cleanupCommitResult).toMatchObject({ status: 'applied' });
+    expect(applied.guardedEditResult).toMatchObject({ status: 'applied' });
     expect(applied.drumSamples.every(({ hasBeenEdited }) => hasBeenEdited)).toBe(true);
 
     const edited = { ...state, drumSamples: [...state.drumSamples] };
     const refused = appReducer(edited, commit);
-    expect(refused.cleanupCommitResult).toMatchObject({ status: 'stale' });
+    expect(refused.guardedEditResult).toMatchObject({ status: 'stale' });
     expect(refused.drumSamples).toBe(edited.drumSamples);
   });
 

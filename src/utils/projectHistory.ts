@@ -13,6 +13,14 @@ const musicalKeys = [
 ] as const;
 export type EditableProjectSnapshot = Pick<AppState, (typeof musicalKeys)[number]>;
 
+/** Whether these parts of the project are still the very ones a background job read. */
+export function matchesProject(
+  state: EditableProjectSnapshot,
+  expected: Partial<EditableProjectSnapshot>,
+): boolean {
+  return musicalKeys.every((key) => !(key in expected) || state[key] === expected[key]);
+}
+
 /** AudioBuffer and File are immutable assets. Editing audio must replace the asset;
  * the waveform peak cache also depends on this buffer-identity immutability contract. */
 export function selectEditableProject(state: EditableProjectSnapshot): EditableProjectSnapshot {

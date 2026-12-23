@@ -12,6 +12,8 @@ import {
 import { AUDIO_CONSTANTS } from '../../utils/constants';
 import { processingButtonStyle } from './processingButtonStyle';
 
+const NOT_APPLIED = 'Samples or settings changed. The fit plan was not applied.';
+
 function describeSettings(plan: FitSettings) {
   return `${plan.sampleRate ? `${plan.sampleRate / 1000} kHz` : 'original sample rate (unchanged)'} / ${plan.channels === 1 ? 'mono' : 'original channels (unchanged)'} / ${plan.bitDepth ? `${plan.bitDepth}-bit` : 'original bit depth (unchanged)'}`;
 }
@@ -30,20 +32,45 @@ export function FitToSize({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [applied, setApplied] = useState(false);
+  const [committing, setCommitting] = useState<string | null>(null);
+  /** The running measurement, and nothing once it has settled. */
   const controller = useRef<AbortController | null>(null);
-  const justApplied = useRef(false);
   const settings = instrument === 'drum' ? state.drumSettings : state.multisampleSettings;
   const samples = instrument === 'drum' ? state.drumSamples : state.multisampleFiles;
   const importedPreset =
     instrument === 'drum' ? state.importedDrumPreset : state.importedMultisamplePreset;
+  useEffect(
+    () => setApplied(false),
+    [instrument, settings, samples, importedPreset, state.midiNoteMapping, includeUnassigned],
+  );
+  // Success is announced only once the project confirms it. This runs after the effect above, so
+  // the change made by the plan itself does not count as a later edit.
+  const receipt =
+    state.guardedEditResult?.operationId === committing ? state.guardedEditResult : undefined;
   useEffect(() => {
-    if (justApplied.current) {
-      justApplied.current = false;
-      return;
-    }
-    setApplied(false);
-  }, [instrument, settings, samples, importedPreset, state.midiNoteMapping, includeUnassigned]);
-  useEffect(() => () => controller.current?.abort(), []);
+    if (!receipt) return;
+    setCommitting(null);
+    if (receipt.status === 'applied') setApplied(true);
+    else setError(NOT_APPLIED);
+  }, [receipt]);
+  // Closing the dialog or leaving the page ends the job, and its own status region with it.
+  useEffect(
+    () => () => {
+      if (!controller.current) return;
+      controller.current.abort();
+      controller.current = null;
+      dispatch({
+        type: 'ADD_NOTIFICATION',
+        payload: {
+          id: `fit-stopped-${crypto.randomUUID()}`,
+          type: 'info',
+          title: 'fit stopped',
+          message: 'Nothing was changed.',
+        },
+      });
+    },
+    [dispatch],
+  );
   const current =
     result &&
     result.source.instrument === instrument &&
@@ -51,7 +78,6 @@ export function FitToSize({
     result.source.includeUnassigned === includeUnassigned;
   const measure = async () => {
     if (busy || disabled) return;
-    controller.current?.abort();
     const request = new AbortController();
     controller.current = request;
     setBusy(true);
@@ -67,7 +93,10 @@ export function FitToSize({
       if (!request.signal.aborted)
         setError(failure instanceof Error ? failure.message : 'Could not measure export.');
     } finally {
-      if (!request.signal.aborted) setBusy(false);
+      if (!request.signal.aborted) {
+        controller.current = null;
+        setBusy(false);
+      }
     }
   };
   let message = '';
@@ -78,11 +107,11 @@ export function FitToSize({
       message = `Cannot fit. Shortfall: ${result.shortfall.toLocaleString('en-US')} bytes (${bytes} at ${describeSettings(result.measuredSettings)}).`;
     else {
       const plan = `${describeSettings(result.plan)}. ${bytes}.`;
-      if (applied)
+      if (applied || receipt?.status === 'applied')
         message = `Fit plan applied. ${plan} Undo restores the previous export settings during this session.`;
       else message = `${result.status === 'already-fits' ? 'Already fits. ' : ''}${plan}`;
     }
-    if (!applied && !current)
+    if (!applied && !receipt && !current)
       message += ' Samples or settings changed. Find a new fit plan before applying.';
   }
   return (
@@ -108,7 +137,7 @@ export function FitToSize({
       <p role="status" aria-label="Fit plan">
         {message}
       </p>
-      {result?.status === 'fits' && !applied && (
+      {result?.status === 'fits' && !applied && receipt?.status !== 'applied' && (
         <Button
           style={processingButtonStyle}
           size="sm"
@@ -119,9 +148,9 @@ export function FitToSize({
                 throw new Error('Export membership changed. Find a new fit plan.');
               const action = fitAction(state, result);
               if (action) {
-                justApplied.current = true;
+                setError(null);
+                setCommitting(action.payload.operationId);
                 dispatch(action);
-                setApplied(true);
               }
             } catch (failure) {
               setError(failure instanceof Error ? failure.message : 'Could not apply fit.');

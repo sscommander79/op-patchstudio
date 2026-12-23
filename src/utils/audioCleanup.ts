@@ -47,7 +47,7 @@ export function removeDcOffset(input: AudioBuffer): AudioBuffer {
 type Instrument = 'drum' | 'multisample';
 type Sample = DrumSample | MultisampleFile;
 /** The finished audio for every chosen sample, tied to the exact samples it was made from. */
-export type CleanupCommit = Extract<AppAction, { type: 'COMMIT_CLEANUP' }>;
+export type CleanupCommit = Extract<AppAction, { type: 'COMMIT_GUARDED_EDIT' }>;
 
 export const samplesOf = (state: AppState, instrument: Instrument): readonly Sample[] =>
   instrument === 'drum' ? state.drumSamples : state.multisampleFiles;
@@ -141,17 +141,24 @@ export async function prepareCleanup(
   options: CleanupOptions,
   { signal, onProgress }: { signal?: AbortSignal; onProgress?: (done: number) => void } = {},
 ): Promise<CleanupCommit> {
-  const expectedSamples = samplesOf(state, instrument);
+  const samples = samplesOf(state, instrument);
   const edits: AppAction[] = [];
   for (const index of new Set(indices)) {
-    const sample = expectedSamples[index];
+    const sample = samples[index];
     const source = loadedAudio(sample);
     const result = await runPcmJob('cleanup', () => ({ audio: copyPcm(source), options }), signal);
     edits.push(cleanupEdit(instrument, index, sample, result));
     onProgress?.(edits.length);
   }
   return {
-    type: 'COMMIT_CLEANUP',
-    payload: { operationId: crypto.randomUUID(), instrument, expectedSamples, edits },
+    type: 'COMMIT_GUARDED_EDIT',
+    payload: {
+      operationId: crypto.randomUUID(),
+      expected:
+        instrument === 'drum'
+          ? { drumSamples: state.drumSamples }
+          : { multisampleFiles: state.multisampleFiles },
+      edits,
+    },
   };
 }

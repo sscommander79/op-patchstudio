@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Checkbox, NumberInput, Select, SelectItem } from '@carbon/react';
 import { appReducer, useAppContext } from '../../context/AppContext';
-import { canRetainUndoSnapshot } from '../../utils/projectHistory';
+import { canRetainUndoSnapshot, matchesProject } from '../../utils/projectHistory';
 import {
   DEFAULT_CLEANUP_OPTIONS,
   prepareCleanup,
@@ -11,6 +11,7 @@ import {
 } from '../../utils/audioCleanup';
 import { AccessibleDialog } from './AccessibleDialog';
 import { processingButtonStyle } from './processingButtonStyle';
+import { UndoLossWarning } from './UndoLossWarning';
 
 const SAMPLES_CHANGED =
   'Samples changed while Processing was open. Close and reopen it before applying.';
@@ -84,13 +85,10 @@ export function ProcessingDialog({
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<CleanupCommit | null>(null);
   const committing = useRef<{ operationId: string; message: string } | null>(null);
-  const confirmButton = useRef<HTMLButtonElement>(null);
   const applyButton = useRef<HTMLButtonElement>(null);
   const wasPending = useRef(false);
-  // Before paint, so focus never rests on the button this change has just disabled.
   useLayoutEffect(() => {
-    if (pending) confirmButton.current?.focus();
-    else if (wasPending.current) applyButton.current?.focus();
+    if (!pending && wasPending.current) applyButton.current?.focus();
     wasPending.current = Boolean(pending);
   }, [pending]);
   const hasOperations =
@@ -122,7 +120,7 @@ export function ProcessingDialog({
     dispatch(action);
   };
   // Close only once the project confirms it took the result; a refusal is explained instead.
-  const receipt = state.cleanupCommitResult;
+  const receipt = state.guardedEditResult;
   useEffect(() => {
     const commitment = committing.current;
     if (!receipt || receipt.operationId !== commitment?.operationId) return;
@@ -189,8 +187,7 @@ export function ProcessingDialog({
       // From here to the dispatch nothing waits, and everything is read from the project as it
       // is now, not as it was when the job started.
       const current = latestState.current;
-      if (samplesOf(current, instrument) !== action.payload.expectedSamples)
-        throw new Error(SAMPLES_CHANGED);
+      if (!matchesProject(current, action.payload.expected)) throw new Error(SAMPLES_CHANGED);
       if (canRetainUndoSnapshot(current, appReducer(current, action))) commit(action, true);
       else setPending(action);
     } catch (failure) {
@@ -307,37 +304,14 @@ export function ProcessingDialog({
           keep their length. DC removal runs last and can shift fade endpoint levels.
         </p>
         {pending && (
-          <div role="alert">
-            <p id="processing-undo-warning">
-              This change is too large to keep in Undo. Applying it clears all Undo history for this
-              session.
-            </p>
-            <Button
-              ref={confirmButton}
-              style={processingButtonStyle}
-              type="button"
-              aria-describedby="processing-undo-warning"
-              onClick={() =>
-                commit(
-                  pending,
-                  canRetainUndoSnapshot(
-                    latestState.current,
-                    appReducer(latestState.current, pending),
-                  ),
-                )
-              }
-            >
-              Apply without Undo
-            </Button>
-            <Button
-              style={processingButtonStyle}
-              type="button"
-              kind="secondary"
-              onClick={() => setPending(null)}
-            >
-              Back to cleanup
-            </Button>
-          </div>
+          <UndoLossWarning
+            backLabel="Back to cleanup"
+            onBack={() => setPending(null)}
+            onConfirm={() => {
+              const current = latestState.current;
+              commit(pending, canRetainUndoSnapshot(current, appReducer(current, pending)));
+            }}
+          />
         )}
         <p role="status">
           {progress && (
