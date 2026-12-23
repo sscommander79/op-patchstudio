@@ -9,7 +9,7 @@ declare function registerProcessor(name: string, ctor: unknown): void;
 type ProcessorConfig = Omit<CaptureOptions, 'sampleRate' | 'channels'> & { channels?: number };
 
 type CaptureCommand =
-  | { type: 'arm' | 'start' | 'stop' | 'close' | 'ack-take' | 'ack-meter' }
+  | { type: 'arm' | 'start' | 'stop' | 'close' | 'ack-take' | 'ack-meter' | 'mark-note' }
   | { type: 'await-quiet'; request: QuietRequest }
   | { type: 'finish-when-faded'; request: FadeRequest };
 
@@ -21,7 +21,10 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
   private failed = false;
   private formatSent = false;
   private quietRequest?: QuietRequest;
+  /** The clock comparison: see `clockGap`. */
   private leastBehind = Infinity;
+  private greatestGap = 0;
+  private lastTime = 0;
 
   constructor(options?: { processorOptions?: ProcessorConfig }) {
     super();
@@ -39,13 +42,18 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
           // The core exists only once audio has arrived.
           if (this.core) this.core.awaitQuiet(event.data.request);
           else this.quietRequest = event.data.request;
+        } else if (event.data.type === 'mark-note') {
+          this.core?.markNote();
+          // A pause that was made up for before the note cost the note nothing.
+          this.greatestGap = 0;
+          this.port.postMessage({ type: 'note-marked' });
         } else if (event.data.type === 'finish-when-faded') {
           this.core?.finishWhenFaded(event.data.request);
         } else if (event.data.type === 'ack-take') this.core?.acknowledgeTake();
         else if (event.data.type === 'ack-meter') this.core?.acknowledgeMeter();
         else if (event.data.type === 'stop') {
           const result = this.core?.stop();
-          if (result) this.publish(result, this.clockGap());
+          if (result) this.publish(result);
           this.port.postMessage({ type: 'stopped' });
           this.requested = 'monitoring';
         } else if (event.data.type === 'close') {
@@ -106,17 +114,16 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
       if (this.core.state === 'monitoring' && this.clockGap() > LISTENING.clockGapSeconds) {
         // The input stood still and starts again, so what it delivers first is not trusted again.
         this.core.invalidateMonitoringTimeline();
-        this.leastBehind = Infinity;
+        this.restartClockGap();
       }
       const result = this.core.process(input, currentFrame);
       if (result.recordingFrames)
         this.port.postMessage({ type: 'recording', recordedFrames: result.recordingFrames });
-      if (result.quiet) this.leastBehind = Infinity;
-      const clockGap = this.clockGap();
+      if (result.quiet) this.restartClockGap();
       if (result.meter)
         this.port.postMessage({ type: 'meter', ...result.meter, state: result.state });
       if (result.quiet) this.port.postMessage({ type: 'quiet', quiet: result.quiet });
-      this.publish(result, clockGap);
+      this.publish(result);
     } catch (error) {
       this.failed = true;
       this.core?.close();
@@ -133,19 +140,34 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
    * Only this thread can tell: the page also gets its messages late when nothing is wrong.
    */
   private clockGap() {
-    const behind = Date.now() / 1000 - currentFrame / sampleRate;
+    const now = Date.now() / 1000;
+    // A wall clock that was set back is not audio that caught up.
+    if (now < this.lastTime) this.leastBehind -= this.lastTime - now;
+    this.lastTime = now;
+    const behind = now - currentFrame / sampleRate;
     this.leastBehind = Math.min(this.leastBehind, behind);
-    return behind - this.leastBehind;
+    const gap = behind - this.leastBehind;
+    this.greatestGap = Math.max(this.greatestGap, gap);
+    return gap;
+  }
+  private restartClockGap() {
+    this.leastBehind = Infinity;
+    this.greatestGap = 0;
   }
 
-  private publish({ takes, silence }: CaptureProcessResult, clockGapSeconds: number) {
-    if (silence) this.port.postMessage({ type: 'silence', silence: { ...silence, sampleRate } });
+  private publish({ takes, silence }: CaptureProcessResult) {
+    const clock = {
+      clockGapSeconds: this.clockGap(),
+      greatestClockGapSeconds: this.greatestGap,
+    };
+    if (silence)
+      this.port.postMessage({ type: 'silence', silence: { ...silence, sampleRate, ...clock } });
     for (const take of takes) {
       const transfer = take.channels.map((channel) => channel.buffer);
       this.port.postMessage(
         {
           type: 'take',
-          take: { ...take, sampleRate, channelCount: take.channels.length, clockGapSeconds },
+          take: { ...take, sampleRate, channelCount: take.channels.length, ...clock },
         },
         transfer,
       );

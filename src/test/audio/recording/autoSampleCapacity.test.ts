@@ -48,6 +48,8 @@ async function applies(takes: AudioBuffer[], state: AppState = initialState) {
 const range = (value: Partial<AutoSampleBudget>): AutoSampleBudget => ({
   purpose: 'range',
   notes: 24,
+  // Every fewer number of notes can be had here by a larger step.
+  range: { startNote: 48, endNote: 48 + (value.notes ?? 24) - 1, step: 1 },
   sampleRate: 48_000,
   holdSeconds: 1,
   tailSeconds: LISTENING.tailSeconds,
@@ -367,6 +369,84 @@ describe('capacity of an automatic run', () => {
         refusal = autoSampleRefusal(budget)!;
       expect(refusal).toMatch(/^There is not enough space to record and add this note/);
       expect(autoSampleRefusal(follow(refusal.split(', or ')[0], budget))).toBeUndefined();
+    });
+  });
+
+  describe('advice about the range', () => {
+    const tooLong = (startNote: number, endNote: number, step: number) => {
+      const notes = Math.floor((endNote - startNote) / step) + 1;
+      return range({
+        notes,
+        range: { startNote, endNote, step },
+        sampleRate: 96_000,
+        holdSeconds: 1,
+        tailSeconds: 15,
+        // Leaves room for one note, but not for two.
+        retained: { count: 1, bytes: 130 * MiB },
+      });
+    };
+    it.each([
+      [0, 127, 127],
+      [0, 127, 64],
+    ])('names End note when no step gives few enough notes (%i to %i, step %i)', (...notes) => {
+      const refusal = autoSampleRefusal(tooLong(...notes));
+      expect(refusal).toMatch(/record at most 1 at a time by lowering End note/);
+      expect(refusal).not.toMatch(/Note step/);
+    });
+    it('names Note step when a larger one is enough', () => {
+      expect(autoSampleRefusal(tooLong(0, 126, 64))).toMatch(
+        /record at most 1 at a time by raising Note step/,
+      );
+    });
+    it('gives none for notes that do not come from the range settings', () => {
+      expect(autoSampleRefusal({ ...tooLong(0, 126, 64), range: undefined })).not.toMatch(
+        /at a time/,
+      );
+    });
+  });
+
+  describe('a full tray', () => {
+    const project = { decodedBytes: 0, archiveBytes: 0, samples: 0 },
+      full = (value: Partial<AutoSampleBudget> = {}) =>
+        range({ notes: 1, retained: { count: 32, bytes: 32 * 32 }, project, ...value });
+    it.each([undefined, 48_000])('has room for the retry of one of its takes at %s Hz', (rate) => {
+      expect(autoSampleRefusal(full({ sampleRate: rate, replacedBytes: 32 }))).toBeUndefined();
+      expect(autoSampleRefusal(full({ sampleRate: rate }))).toMatch(/review tray/);
+      // One take gives its place to one take, not to two.
+      expect(autoSampleRefusal(full({ sampleRate: rate, replacedBytes: 32, notes: 2 }))).toMatch(
+        /review tray/,
+      );
+    });
+    it('has room for a sound check', () => {
+      expect(autoSampleRefusal(full({ purpose: 'check' }))).toBeUndefined();
+    });
+    it('counts a retry once in a full project too', () => {
+      const one = {
+        retained: { count: 1, bytes: 32 },
+        project: { ...project, samples: 255 },
+      };
+      expect(autoSampleRefusal(full({ ...one, replacedBytes: 32 }))).toBeUndefined();
+      expect(autoSampleRefusal(full(one))).toMatch(/project does not have room/);
+      expect(
+        autoSampleRefusal(
+          full({ ...one, replacedBytes: 32, project: { ...project, samples: 256 } }),
+        ),
+      ).toMatch(/project does not have room/);
+    });
+    it('keeps the replaced take in memory until the retry has succeeded', () => {
+      const long = trayBytes(buffer(20, 96_000)),
+        // Applying does not need the replaced take, so only recording can run out of space for it.
+        retry = (replacedBytes: number) =>
+          autoSampleRefusal(
+            full({
+              sampleRate: 96_000,
+              tailSeconds: 17,
+              retained: { count: 5, bytes: 4 * long + replacedBytes },
+              replacedBytes,
+            }),
+          );
+      expect(retry(2 * long)).toBeUndefined();
+      expect(retry(3 * long)).toMatch(/not enough space/);
     });
   });
 

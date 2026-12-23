@@ -5,6 +5,7 @@ import { RECORDING_LIMITS } from './captureSession';
 /** The recorder may deliver stereo whatever the device reports, so space is planned for stereo. */
 const BYTES_PER_FRAME = 2 * 4;
 const HEADER = 24;
+const GREATEST_NOTE_STEP = 127;
 
 export interface AutoSampleTiming {
   holdSeconds: number;
@@ -25,16 +26,24 @@ export interface AutoSampleBudget extends AutoSampleTiming {
   /** A sound check is kept in memory but never applied. */
   purpose: 'range' | 'check';
   notes: number;
+  /** The settings that gave these notes. Without them no advice about the range is given. */
+  range?: { startNote: number; endNote: number; step: number };
   /** Leave it out while unknown: then only what holds at every rate is checked. */
   sampleRate?: number;
   /** Takes in review, as the recorder counts them: twice the PCM plus a header, per take. */
   retained: { count: number; bytes: number };
-  /** The part of `retained` that a successful retry replaces. */
+  /**
+   * Given when this is a retry that replaces one take: the part of `retained` which that take uses.
+   * It stays in memory until the retry has succeeded, but its place in the tray is free for it.
+   */
   replacedBytes?: number;
   checkBytes: number;
   project?: ProjectAudioUse;
 }
 const EMPTY_PROJECT: ProjectAudioUse = { decodedBytes: 0, archiveBytes: 0, samples: 0 };
+/** Takes that are in review next to the new ones. */
+const keptTakes = ({ retained, replacedBytes }: AutoSampleBudget) =>
+  Math.max(0, retained.count - (replacedBytes === undefined ? 0 : 1));
 
 /**
  * The longest take, in bytes of PCM, for which every note can be both recorded and applied.
@@ -52,7 +61,7 @@ function longestTakeBytes(budget: AutoSampleBudget) {
       (owned - retained.bytes - checkBytes - (notes - 1) * HEADER - 2 * HEADER) / (2 * notes + 3);
   if (budget.purpose === 'check') return recorder;
   const replaced = budget.replacedBytes ?? 0,
-    kept = retained.count - (replaced ? 1 : 0),
+    kept = keptTakes(budget),
     keptPcm = Math.max(0, retained.bytes - replaced - kept * HEADER) / 2,
     total = kept + notes;
   return Math.min(
@@ -66,10 +75,11 @@ function longestTakeBytes(budget: AutoSampleBudget) {
 
 /** The one admission check. Every suggestion below is replayed through it before it is made. */
 function obstacle(budget: AutoSampleBudget): 'tray' | 'project' | 'space' | undefined {
-  const { purpose, notes, retained, sampleRate } = budget;
+  const { purpose, notes, sampleRate } = budget,
+    kept = keptTakes(budget);
   if (purpose === 'range') {
-    if (retained.count + notes > RECORDING_LIMITS.takes) return 'tray';
-    if ((budget.project?.samples ?? 0) + retained.count + notes > SLICE_LIMITS.projectSamples)
+    if (kept + notes > RECORDING_LIMITS.takes) return 'tray';
+    if ((budget.project?.samples ?? 0) + kept + notes > SLICE_LIMITS.projectSamples)
       return 'project';
   }
   const needed =
@@ -107,6 +117,15 @@ function shorter(budget: AutoSampleBudget) {
     : hold;
 }
 
+/** How to get at most this many notes from the range. A large enough step may not exist. */
+function smallerRange(
+  { startNote, endNote }: NonNullable<AutoSampleBudget['range']>,
+  most: number,
+) {
+  const fewestNotes = Math.floor((endNote - startNote) / GREATEST_NOTE_STEP) + 1;
+  return fewestNotes <= most ? 'raising Note step' : 'lowering End note';
+}
+
 /** What the user can do about a refusal. Each entry is enough on its own. */
 function remedies(budget: AutoSampleBudget): string[] {
   const { retained, project = EMPTY_PROJECT, notes } = budget,
@@ -124,11 +143,12 @@ function remedies(budget: AutoSampleBudget): string[] {
     },
     timing = shorter(budget),
     fewer =
-      budget.purpose === 'range'
+      budget.purpose === 'range' && budget.range
         ? greatest(notes, 1, 1, (value) => fits({ ...budget, notes: value }))
         : undefined;
   if (timing) found.push(timing);
-  if (fewer !== undefined) found.push(`record at most ${fewer} at a time by raising Note step`);
+  if (fewer !== undefined)
+    found.push(`record at most ${fewer} at a time by ${smallerRange(budget.range!, fewer)}`);
   if (retained.count) {
     if (fits({ ...budget, ...added })) found.push('add or remove the takes in review');
     else if (fits({ ...budget, ...emptyTray })) found.push('remove the takes in review');
@@ -170,8 +190,8 @@ export function autoSampleRefusal(budget: AutoSampleBudget): string | undefined 
         ...(purpose === 'range' && inProject ? ['audio from the project'] : []),
       ].join(' or '),
       known = {
-        tray: `: it holds at most ${RECORDING_LIMITS.takes} takes and has ${retained.count} now.`,
-        project: `: it holds at most ${SLICE_LIMITS.projectSamples} samples, and there are ${inProject + retained.count} now, counting the takes in review.`,
+        tray: `: it holds at most ${RECORDING_LIMITS.takes} takes and has ${keptTakes(budget)} now.`,
+        project: `: it holds at most ${SLICE_LIMITS.projectSamples} samples, and there are ${inProject + keptTakes(budget)} now, counting the takes in review.`,
         space: `, whatever the input rate.${users ? ` Remove ${users} first.` : ''}`,
       }[reason];
     return `${problem}${known} Whether recordings also fit by size is checked once the audio input is open.`;

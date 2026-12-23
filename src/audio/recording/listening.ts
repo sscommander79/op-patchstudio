@@ -57,6 +57,12 @@ export const LISTENING = {
    */
   startConfirmSeconds: 1,
   /**
+   * The recorder marks where a note begins and answers, and only then the note is played. A slower
+   * answer than this has it marked again, up to three times: what is heard in between counts as
+   * the note.
+   */
+  noteMarkSeconds: 0.05,
+  /**
    * The audio clock may fall this far behind the wall clock during a take. More means that a part
    * of the sound is missing. Normal jitter was 12 ms at most, also on an overloaded computer.
    */

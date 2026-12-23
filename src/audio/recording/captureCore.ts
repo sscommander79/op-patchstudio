@@ -57,6 +57,8 @@ export interface CompletedTakeFrames {
   frames: number;
   preRollFrames: number;
   reason: CompletionReason;
+  /** How many of the frames were recorded before the note was played, if that was marked. */
+  framesBeforeNote?: number;
   channels: Float32Array[];
 }
 
@@ -156,7 +158,9 @@ export class CaptureCore {
   private rearmQuietFrames = 0;
   private lastTakeEnd = 0;
   private silence?: CompletedSilence;
+  /** Loudest sample of the note: of the whole take, or from its mark on. */
   private activePeak = 0;
+  private framesBeforeNote?: number;
   private quietWait?: QuietWait;
   private fadeWatch?: FadeWatch;
   private meterOutstanding = false;
@@ -200,6 +204,13 @@ export class CaptureCore {
     if (this.state !== 'monitoring')
       throw new Error('Waiting for quiet is only possible while monitoring');
     this.quietWait = new QuietWait(request, this.options.sampleRate);
+  }
+
+  /** What is recorded from here on may be the note; what came before cannot be. */
+  markNote() {
+    if (this.state !== 'recording') return;
+    this.framesBeforeNote = this.activeLength;
+    this.activePeak = 0;
   }
 
   /** From the next frame on, ends the current take when it fades or its tail runs out. */
@@ -336,6 +347,7 @@ export class CaptureCore {
     this.activeNonzero = false;
     this.announceStart = this.options.mode === 'manual';
     this.activePeak = 0;
+    this.framesBeforeNote = undefined;
     this.quietWait = this.fadeWatch = undefined;
     this.quietFrames = 0;
     let available = includePreRoll
@@ -407,6 +419,7 @@ export class CaptureCore {
       frames,
       preRollFrames: this.activePreRoll,
       reason,
+      ...(this.framesBeforeNote === undefined ? {} : { framesBeforeNote: this.framesBeforeNote }),
       // Ownership of these preallocated arrays is handed off whole. The receiver
       // materializes only [0, frames) and returns credit with a fresh buffer set.
       channels: this.active,
