@@ -1,8 +1,8 @@
-# Studio next: task graph (v2)
+# Studio next: task graph (v3)
 
 Source of truth for this autonomous run. Owner: Steven. Lead: Claude (coordinates, integrates, verifies; does not write product code).
 Started 2026-12-23. Method: `harness-lite`. Claude builds; Codex reviews cold. Live status: `STATUS.md` next to this file.
-v2 revises v1 after plan review round 1 (SPEC 6 blockers / 8 should-fix; STANDARDS 7 / 10; all accepted).
+v2 revises v1 after plan review round 1 (SPEC 6 blockers / 8 should-fix; STANDARDS 7 / 10; all accepted). v3 revises v2 after round 2 (SPEC 1 / 5; STANDARDS 2 / 5; all accepted).
 
 ## Goal
 
@@ -29,15 +29,17 @@ If a merge needs conflict resolution in product code, the node's builder does it
 **Stop rules (no owner question; other nodes continue):**
 - A blocker still open after two review rounds, or the same gate failing twice after fixes: one independent diagnosis (X-ASTRA-DIAG, advice only, no code), then one more fix and review. If that still fails, drop the node. Counters belong to the node and carry across repairs.
 - **Dropping an unmerged node:** do not merge; keep its branch.
-- **Dropping a merged node:** revert its merge and every dependent node's merge, newest first; keep the branches; rerun G-wave and G-ci on the reverted SHA. If the revert is not clean, it is a repair with its own review.
+- **Dropping a merged node:** `STATUS.md` lists every integration and repair commit against the node that caused it. Revert that node's complete list, plus the lists of every node that functionally needs it, newest first (merges against the integration parent). Then check that the diff from the base contains only retained work, and rerun G-wave and G-ci. If the revert is not clean, or later retained work touched the same lines, it is a repair with its own review.
+- **Order is not need.** The table separates nodes that functionally need each other from nodes that only share files. When a node is dropped, only nodes that need it are blocked (transitively) and marked "blocked by <node>". Nodes that merely came after it continue from the last green SHA.
+- Z always runs, on whatever was retained, and lists dropped and blocked outcomes as such.
 - Code that contradicts this plan: the builder reports; the lead decides and records it.
 - Only physical checks (OP-XY, iPhone, listening) go to the owner.
 
 ## Gates
 
 - **G-node:** `npm run check` exits 0, plus every e2e spec the node adds or touches, run under the config that actually executes it. The builder reports executed and skipped counts; a skipped test is not evidence. Recording specs need `playwright.recording-device.config.ts`; stem specs need `playwright.stem-recording.config.ts`.
-- **G-wave:** `npm run check`; full Chromium production e2e; recording, stem-recording, storage-integration and dev-origin suites, with the environment CI gives them. 0 failed, and no new skips against the previous wave.
-- **G-ci:** the `Quality` push run on the exact SHA with every push job green: quality-and-chromium, macos-visual, and every other job not limited to the schedule, listed by name in `STATUS.md`. For the final SHA, the PR run on the merge result with `harness/studio-landing` must also be green. At most one rerun per job, with a written infrastructure cause. If a runner is not acquired within 60 minutes the node is "awaiting CI": work may continue, but the run cannot be complete until it is green.
+- **G-wave:** `npm run check`; full Chromium production e2e; recording, stem-recording, storage-integration and dev-origin suites, with the environment CI gives them. 0 failed. Every applicable recording test must be shown, by name, to have **run and passed in some configuration**; a skip in the ordinary suite is acceptable only when the same test ran in another. S1 adds the existing `guided-missing-notes.spec.ts` to the recording configuration, where it is missing today.
+- **G-ci:** the `Quality` push run on the exact SHA with these six jobs green: quality-and-chromium, macos-visual, and browser-regressions for firefox, webkit, Mobile Chrome and Mobile Safari. The scheduled/manual matrix is not part of the gate. For the final SHA, the PR run on the merge result with `harness/studio-landing` must also be green. At most one rerun per job, with a written infrastructure cause. If a runner is not acquired within 60 minutes the node is "awaiting CI": work may continue, but the run cannot be complete until it is green.
 - **G-instruments:** see Z. IAC Bus 1 and Loopback Audio 2 are one shared resource: only one job uses them at a time, and only the sampler lane or the lead.
 - **Port lock:** Playwright uses fixed port 5187. Every run, by anyone, goes through `lockf -k "$HOME/.harness/opstudio-e2e.lock" <command>`.
 - **Test integrity:** no test is deleted, skipped or weakened. A changed assertion is shown old/new in the packet with its reason. A visual baseline changes only for an intended difference, one image at a time, with before/after shown to the reviewer.
@@ -54,26 +56,26 @@ If a merge needs conflict resolution in product code, the node's builder does it
 
 Tier: Standard = one STANDARDS review. Gated = separate SPEC and STANDARDS reviews.
 
-| Wave | ID | Node | Route | Tier | Depends on |
+| Wave | ID | Node | Route | Tier | Needs / only shares files with |
 |---|---|---|---|---|---|
 | 1 | S1 | Smarter note endings | C-OPUS-JUDGE | Gated (sends MIDI) | – |
 | 1 | X2 | Library downloads during an export; bit-depth notes | C-SONNET-BUILD | Gated (reads stored data) | – |
 | 1 | F1 | Automatic loop finder | C-OPUS-JUDGE | Standard | – |
 | 1 | P1 | Background processing and announcements | C-OPUS-JUDGE | Gated (project data and Undo) | – |
-| 2 | X1 | Recording and replacing on an excluded zone | C-OPUS-JUDGE | Gated (project data and Undo) | S1, P1 (shared files) |
-| 3 | S2 | Wrong-octave warning | C-OPUS-JUDGE | Gated | S1, X1 (shared files) |
-| 4 | F2 | Auto-sample drum kits | C-OPUS-JUDGE | Gated (sends MIDI) | S1, X1, S2 |
-| 5 | F3 | Sample several sounds in one run | C-OPUS-JUDGE | Gated (MIDI, library data) | S1, S2, F2 |
-| 6 | Z | Integration, instrument evidence, owner sheet, draft PR | lead | Gated | all |
+| 2 | X1 | Recording and replacing on an excluded zone | C-OPUS-JUDGE | Gated (project data and Undo) | – / S1, P1 |
+| 3 | S2 | Wrong-octave warning | C-OPUS-JUDGE | Gated | – / S1, X1 |
+| 4 | F2 | Auto-sample drum kits | C-OPUS-JUDGE | Gated (sends MIDI) | – / S1, X1, S2 |
+| 5 | F3 | Sample several sounds in one run | C-OPUS-JUDGE | Gated (MIDI, library data) | S2 for its correction step only / S1, F2 |
+| 6 | Z | Integration, instrument evidence, owner sheet, draft PR | lead | Gated | whatever was retained |
 
-Wave 1 ownership. S1: `src/audio/recording/**`, `AutoSamplingPanel.tsx`, `RecordingModal.tsx`. X2: `LibraryPage.tsx`, `libraryBatchExport.ts`, `libraryUtils.ts`, `projectSerialization.ts`, `deviceExportPreflight.ts`, `wavHeader.ts`, `floatSource.ts`. F1: `loopFinder.ts`, `loopEditing.ts`, `WaveformZoomModal.tsx`. P1: `audioCleanup.ts`, `fitToSize.ts`, `nativeAudioDecoder.ts`, `audio.ts`, `audioFormats.ts`, `audioImport.ts`, `AudioImportProvider.tsx`, `patchGeneration.ts`, encoders, `ProcessingDialog.tsx`, `FitToSize.tsx`, workers. `src/styles/studio.css`: each node appends one marked block; the lead resolves order only.
+Wave 1 ownership. S1: `src/audio/recording/**`, `AutoSamplingPanel.tsx`, `RecordingModal.tsx`. X2: `LibraryPage.tsx`, `libraryBatchExport.ts`, `libraryUtils.ts`, `projectSerialization.ts`, `deviceExportPreflight.ts`, `wavHeader.ts`, `floatSource.ts`. F1: `loopFinder.ts`, `loopEditing.ts`, `WaveformZoomModal.tsx`. P1: `audioCleanup.ts`, `fitToSize.ts`, `nativeAudioDecoder.ts`, `audio.ts`, `audioFormats.ts`, `audioImport.ts`, `AudioImportProvider.tsx`, `patchGeneration.ts`, encoders, `ProcessingDialog.tsx`, `FitToSize.tsx`, workers. S1 also owns the Playwright recording configuration. Shared test helpers and any other configuration file: a node that must change one reports first. `src/styles/studio.css`: each node appends one marked block; the lead resolves order only.
 
 ### S1: smarter note endings
 - Option "Stop when the sound fades", on by default. After note-off, recording continues until the input stays below a fade threshold for a continuous window, or until the maximum tail. The existing Release tail value is that maximum. Option off: timing behaves as today.
 - **Detection is frame-contiguous**, inside the capture processor/core, not inferred from meter messages, which are dropped while an acknowledgement is pending. A loud block between two meter messages must reset the window.
 - **Quiet wait before each note happens while monitoring, before recording starts**, so the previous sound is neither recorded nor charged to the 20 s take limit. It is bounded; on timeout the note is still recorded, with a warning.
 - The threshold works with a steady noise floor and with digital silence. Dips shorter than the window (tremolo, delay gaps) do not end a take.
-- Take diagnostics are typed as **retry-required** (silent, clipped: today's behaviour) or **advisory** ("tail still sounding when recording stopped", "previous sound was still ringing at the start"). Advisory takes stay selected, do not enter the retry queue, and get their own wording.
+- Take diagnostics are typed as **retry-required** (silent, clipped: today's behaviour) or **advisory** ("tail still sounding when recording stopped", "previous sound was still ringing at the start"). Advisory takes stay selected, do not enter the retry queue, and get their own wording. When a take has both kinds, retry-required wins for selection, retry and saving, and all warnings are still shown.
 - **Capacity:** one shared conservative calculation covers the actual input rate (learned before the first note is sent), capture reservation, retained takes, the retained sound check, and what Apply later requires (`recordingApplication.ts` counts about three times PCM). A run that starts can always be applied. A refusal happens before any note is sent and names the setting to lower. Boundary tests at 48 and 96 kHz stereo.
 - Stop, disconnect, page hidden and errors in every phase, including the new waits, attempt note-off once per owned note, send nothing afterwards, and release the route.
 - Saved preferences without the new field load with the default.
@@ -81,7 +83,7 @@ Wave 1 ownership. S1: `src/audio/recording/**`, `AutoSamplingPanel.tsx`, `Record
 - Report on the unexplained Pigments result: in one run it faded in about 7 s; in another it stayed near −20 dBFS for 4 s after note-off. Say whether the app contributes, with evidence, or that it is still unexplained.
 
 ### X2: library downloads and bit-depth notes
-- A single download requested while another export runs gives immediate visible and announced feedback, then runs once when the first finishes, or can be cancelled. No click is silently ignored; no double download. An export's cleanup never clears a newer export's controller or status.
+- A single download requested while another export runs gives immediate visible and announced feedback, then runs once when the first finishes, or can be cancelled. No click is silently ignored; no double download. An export's cleanup never clears a newer export's controller or status. Warnings and failures of a finished export stay visible, labelled with its name, while the queued one runs and after it.
 - Integer WAV sources above 24 valid bits exported at a lower depth show a note naming the source depth, including 25–31. Exactly 32 keeps today's wording.
 - Legacy records whose original WAV header proves 24 valid bits in a 32-bit container get no false note. The true depth is resolved in memory during asynchronous restore (session, library and archive), using the existing WAV parser. Stored records are not rewritten. A missing or unreadable header keeps today's behaviour.
 - Tests go through real restore and export for session, archive, library single and library batch: 24-in-32, 28 valid bits, 32-bit integer, float, unavailable header.
@@ -118,7 +120,7 @@ Wave 1 ownership. S1: `src/audio/recording/**`, `AutoSamplingPanel.tsx`, `Record
 - After an automatic take, the detector compares the heard note with the sent note. A confident difference of one or more semitones shows both on that take, with one action to use the heard note.
 - When every confident take differs by the same amount, one action corrects them all. Corrections never create duplicate roots (within the tray or against the project) or roots outside 0–127; a conflict is explained and nothing changes.
 - Nothing changes automatically. Low confidence, noise, chords and very short takes stay silent.
-- **Identity:** each take keeps an immutable take ID and sent note, separate from its editable root. Retry replaces by take identity. Analysis results are bound to take, audio and section; a late result never overwrites a newer user decision. Tests: correct then retry, manual edit, removal, trim, bulk correction with a conflict, Apply.
+- **Identity:** each take keeps an immutable take ID and sent note, separate from its editable root. Retry replaces by take identity. Analysis results are bound to take, audio and section; a late result never overwrites a newer user decision. A successful retry keeps the root the user corrected and analyses the new audio; a failed retry leaves the previous take intact. Unfinished notes are tracked by the note requested, not by which roots are occupied, so correcting one take never hides a note that was not captured. Tests (through Apply and export): correct then retry, correct then recover an interrupted run, manual edit, removal, trim, bulk correction with a conflict, Apply.
 - Detector: signals from 32.7 Hz to 2093 Hz, including harmonic-rich and weak-fundamental tones, resolve to the right note or give no answer. A wrong octave is a failure. To stop abstention hiding missing function, these must give a confident answer: sine, saw and square at C2, C3, C4, C5, and the recorded cases one and two octaves below the sent note.
 
 ### F2: auto-sample drum kits
@@ -133,16 +135,16 @@ Wave 1 ownership. S1: `src/audio/recording/**`, `AutoSamplingPanel.tsx`, `Record
 - The user lists 2–16 sounds with names and picks how the sound changes: MIDI program change (1–128 shown, 0–127 sent, optional bank select sent first, on the chosen channel), or pause so the user changes it by hand and continues.
 - **Ownership:** one controller holds the MIDI route and capture exclusively from the first message to the last, including between sounds. After a program change it waits a bounded, adjustable loading time (default 2 s) before any note.
 - `AutoSampler` returns structured outcomes; an error reported through a callback can never look like success to the controller.
-- Each sound is recorded over the current range. Only usable takes are saved; omitted notes are listed; a sound with none is skipped. Advisory and wrong-octave warnings appear in the summary; roots are never corrected automatically.
+- Each sound is recorded over the current range. Only usable takes (no retry-required diagnostic) are saved; omitted notes are listed; a sound with none is skipped. Advisory and wrong-octave warnings appear in the summary; roots are never corrected automatically. For a sound saved with a consistent difference, the summary offers one action that corrects the roots in that exact saved preset, in one transaction, with the same conflict checks and without touching the open project. A preset changed or deleted since the run is refused with a reason. If S2 was dropped, this step is dropped with it.
 - **Detached save:** presets are built from the sound's own takes and default instrument settings through a path that does not touch the open project, its history, its session, the saved marker or imported-preset metadata. Tests assert all of these are unchanged after success, Stop and quota failure.
-- **Atomic save:** choosing a free name and inserting the preset with its summary happen in one read-write transaction, so existing presets are never overwritten, even from another tab. A sound counts as saved only when the transaction completes. Stop before that aborts it; Stop after it keeps the preset and says so.
+- **Atomic save:** choosing a free name and inserting the preset with its summary happen in one read-write transaction, so existing presets are never overwritten, even from another tab. A sound counts as saved only when the transaction completes. Stop immediately prevents any further work and tries to abort, then **waits for the transaction's real outcome and reports that**: a transaction already committing may still complete, and is then reported as saved. Tests cover Stop during preparation, an active transaction, committing (both outcomes) and after completion.
 - Stop, page hidden, leaving, disconnect or capture failure at any transition sends no further messages, attempts note-off once per owned note, keeps completed presets, and reports the rest. A storage failure stops the run the same way.
 - At most one sound's audio is held at a time (asserted).
 - Tests reopen and export every saved preset and check roots and audio, and that successive presets contain different, intended sounds.
 
 ### Z: integration
 - G-wave and G-ci green on the final SHA.
-- **G-instruments**, on that SHA, in real Chrome. A case passes when it has: every expected take or pad; correct roots or pads; pitch class within 35 cents where the patch is pitched; no clipped samples; the attack intact; each ending faded or carrying the tail warning; no residual sound at the start or the warning shown.
+- **G-instruments**, on that SHA, in real Chrome. A case passes when it has: every expected take or pad; correct roots or pads; measured pitch within 35 cents of the reference recorded beforehand for that patch (absolute frequency, including any known transposition), and the exported root matching that sound; no clipped samples; the attack intact; each ending faded or carrying the tail warning; no residual sound at the start or the warning shown.
   - Required: Serum, Massive, Analog Lab V, Live Keys, one Drum Rack kit, one multi-sound run.
   - Mariana and Live Bass must also trigger the octave warning, and correcting it must fix the exported roots.
   - Pigments must end cleanly or show the right warnings.

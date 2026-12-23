@@ -8,19 +8,20 @@
 
 ## Next step
 
-1. Copy `GRAPH.md` and `STATUS.md` into `docs/studio-next/` on `harness/studio-next`, commit.
-2. Plan review: two separate cold Codex reviews (SPEC, STANDARDS), X-ASTRA-REVIEW. Fix, at most two rounds.
-3. Wave 1: S1, X1, X2, F1 in parallel, `isolation: "worktree"`.
+Follow the wave table in `GRAPH.md`. Wave 1 is S1, X2, F1 and P1 in parallel, each with `isolation: "worktree"`; X1 is wave 2.
 
-| Node | State | Branch | Commits | Reviews | Gates |
-|---|---|---|---|---|---|
-| Plan | review next | harness/studio-next | | | |
-| S1 | waiting | | | | |
-| X1 | waiting | | | | |
-| X2 | waiting | | | | |
-| F1 | waiting | | | | |
-| S2 | waiting | | | | |
-| P1 | waiting | | | | |
-| F2 | waiting | | | | |
-| F3 | waiting | | | | |
-| Z | waiting | | | | |
+- Plan review: r1 SPEC 6/8/0, STANDARDS 7/10/0; r2 SPEC 1/5/0, STANDARDS 2/5/1 (blocker/should-fix/nice), rung 1, `gpt-6.3-astra`. All accepted. r3 covers v3; the extra round uses the owner's standing authorization.
+- Baseline at `f2ea66f`: `npm run check` exit 0, 1,834 unit tests.
+
+| Node | State | Branch | Integration and repair commits | Preceding green SHA | Reviews | Gates |
+|---|---|---|---|---|---|---|
+| Plan | r3 | harness/studio-next | | | see above | |
+| S1 | waiting | | | | | |
+| X2 | waiting | | | | | |
+| F1 | waiting | | | | | |
+| P1 | waiting | | | | | |
+| X1 | waiting | | | | | |
+| S2 | waiting | | | | | |
+| F2 | waiting | | | | | |
+| F3 | waiting | | | | | |
+| Z | waiting | | | | | |
