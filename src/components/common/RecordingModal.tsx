@@ -19,7 +19,13 @@ import {
 import { useAppContext } from '../../context/AppContext';
 import { useOwnedDialog } from '../../hooks/useOwnedDialog';
 import { AutoSamplingPanel, type GuidedSamplingStep } from './AutoSamplingPanel';
-import type { AutoCaptureCallbacks, AutoSampleResult } from '../../audio/recording/autoSampler';
+import type {
+  AutoCaptureCallbacks,
+  AutoCaptureRequest,
+  AutoSampleResult,
+  TakeDiagnostic,
+} from '../../audio/recording/autoSampler';
+import { planProjectAudioCapacity } from '../../utils/audioSlicing';
 import { midiNoteToString } from '../../utils/audio';
 
 export interface GuidedRecordingIntent {
@@ -40,7 +46,7 @@ interface ReviewTake extends SessionTake {
   selected: boolean;
   rootNote: number;
   noteConfirmed?: boolean;
-  warnings?: string[];
+  diagnostics?: TakeDiagnostic[];
 }
 type Resolution = '' | 'replace' | 'choose-empty' | 'choose-free' | 'cancel';
 const box: React.CSSProperties = {
@@ -78,6 +84,10 @@ const stateText: Record<CaptureStatus['state'], string> = {
   stopped: 'stopped',
   error: 'problem, see the message below',
 };
+/** A take in review is counted with the stored copy that adding it will need. */
+function takeBytes(take: SessionTake) {
+  return 2 * take.frames * take.channels * 4 + 24;
+}
 const guidedPhases = [
   ['connect', 'Connect'],
   ['check', 'Check'],
@@ -105,9 +115,12 @@ export function RecordingModal({
     [durationLimit, setDurationLimit] = useState(Math.min(20, maxDuration));
   const [status, setStatus] = useState<CaptureStatus>({ state: 'idle' }),
     [error, setError] = useState(''),
-    [feedback, setFeedback] = useState('');
+    [feedback, setFeedback] = useState(''),
+    /** What the app's notifications announce as well. It is shown here, but not announced twice. */
+    [announcedElsewhere, setAnnouncedElsewhere] = useState('');
   const [takes, setTakes] = useState<ReviewTake[]>([]),
-    takesRef = useRef<ReviewTake[]>([]);
+    takesRef = useRef<ReviewTake[]>([]),
+    [appliedTakeIds, setAppliedTakeIds] = useState<string[]>([]);
   const [resolution, setResolution] = useState<Resolution>(''),
     [applying, setApplying] = useState(false),
     [previewActive, setPreviewActive] = useState(false),
@@ -123,6 +136,10 @@ export function RecordingModal({
     setCheckBytes = useCallback((bytes: number) => {
       checkBytesRef.current = bytes;
       setCheckBytesState(bytes);
+    }, []),
+    openRetriesRef = useRef<string[]>([]),
+    setOpenRetries = useCallback((takeIds: string[]) => {
+      openRetriesRef.current = takeIds;
     }, []),
     guidedIntentRef = useRef(guidedIntent);
   guidedIntentRef.current = guidedIntent;
@@ -289,32 +306,44 @@ export function RecordingModal({
     operationRef.current = undefined;
     setApplying(false);
     if (receipt.status === 'rejected') {
-      setError(receipt.error || 'The project changed. No takes were added.');
+      const reason = receipt.error || 'The project changed. No takes were added.';
+      setError(reason);
+      setAnnouncedElsewhere(reason);
       return;
     }
     const appliedIds = new Set(receipt.appliedIds || []);
     updateTakes((current) => current.filter((take) => !appliedIds.has(take.id)));
+    setAppliedTakeIds((current) => [...current, ...appliedIds]);
     const appliedCount = receipt.appliedIds?.length || 0,
       overflow = receipt.overflowCount || 0,
       retained = receipt.retainedIds?.length || 0;
-    setFeedback(
-      `${appliedCount} take${appliedCount === 1 ? '' : 's'} added${instrument === 'drum' && overflow ? `; ${overflow} kept unassigned` : ''}${retained ? `; ${retained} retained in review` : ''}.`,
-    );
+    const added = `${appliedCount} take${appliedCount === 1 ? '' : 's'} added${instrument === 'drum' && overflow ? `; ${overflow} kept unassigned` : ''}${retained ? `; ${retained} retained in review` : ''}.`;
+    setFeedback(added);
+    setAnnouncedElsewhere(added);
     if (guidedIntentRef.current && appliedCount > 0) {
       setCommittedCount((count) => count + appliedCount);
-      const remaining = takesRef.current.filter((take) => !appliedIds.has(take.id));
-      setGuidedStep(remaining.length ? 'review' : 'finish');
+      const open = [...takesRef.current.map(({ id }) => id), ...openRetriesRef.current];
+      setGuidedStep(open.some((id) => !appliedIds.has(id)) ? 'review' : 'finish');
     }
   }, [instrument, state.recordingCommitResult, updateTakes]);
+  const projectAudio = useMemo(() => {
+    try {
+      const plan = planProjectAudioCapacity([...state.drumSamples, ...state.multisampleFiles], []);
+      return {
+        decodedBytes: plan.decodedBytes,
+        archiveBytes: plan.projectedArchiveBytes,
+        samples: plan.sampleCount,
+      };
+    } catch {
+      // The project is over a limit already, so Apply would refuse any addition.
+      return { decodedBytes: Infinity, archiveBytes: Infinity, samples: 0 };
+    }
+  }, [state.drumSamples, state.multisampleFiles]);
   const usage = useCallback(
     () => ({
       count: takesRef.current.length,
       bytes:
-        checkBytesRef.current +
-        takesRef.current.reduce((sum, take) => {
-          const pcm = take.frames * take.channels * 4;
-          return sum + pcm + 24 + pcm;
-        }, 0),
+        checkBytesRef.current + takesRef.current.reduce((sum, take) => sum + takeBytes(take), 0),
     }),
     [],
   );
@@ -383,13 +412,12 @@ export function RecordingModal({
                 (target.kind === 'multisample' &&
                   target.rootNote !== undefined &&
                   target.rootNote === rootNote),
-              warnings: [],
             },
           ]);
       },
     });
   const makeAutomaticCapture = useCallback(
-    (callbacks: AutoCaptureCallbacks) => {
+    (callbacks: AutoCaptureCallbacks, { maxSeconds, addsTake }: AutoCaptureRequest) => {
       const generation = generationRef.current;
       return new CaptureSession({
         mediaDevices: navigator.mediaDevices,
@@ -398,8 +426,9 @@ export function RecordingModal({
           audioContextManager.createContext(rate ? { sampleRate: rate } : undefined),
         createWorkletNode: (context, options) =>
           new AudioWorkletNode(context, 'op-patchstudio-capture', options),
-        capture: { mode: 'manual', preRollSeconds: 0, maxSeconds: 20 },
+        capture: { mode: 'manual', preRollSeconds: 0, maxSeconds },
         getRetainedUsage: usage,
+        addsTake,
         onStatus: (value) => {
           callbacks.onStatus(value);
           if (generation === generationRef.current) setStatus(value);
@@ -413,29 +442,40 @@ export function RecordingModal({
     [usage],
   );
   const retainAutomaticTake = useCallback(
-    (result: AutoSampleResult, replaceRoot: boolean) => {
+    (result: AutoSampleResult, replaces?: string) => {
       if (generationRef.current < 1) return;
-      updateTakes((current) => {
-        const review: ReviewTake = {
+      const review: ReviewTake = {
           ...result.take,
           name: `MIDI ${result.rootNote}`,
           rootNote: result.rootNote,
           selected: result.selected,
           noteConfirmed: true,
-          warnings: result.warnings,
-        };
-        if (replaceRoot) {
-          const existing = current.findIndex((take) => take.rootNote === result.rootNote);
-          if (existing >= 0) {
-            const next = [...current];
-            next[existing] = review;
-            return next;
-          }
-        }
-        return [...current, review];
-      });
+          diagnostics: result.diagnostics,
+        },
+        replaced = takesRef.current.some(
+          (take) => take.id === replaces && take.rootNote === result.rootNote,
+        );
+      updateTakes((current) =>
+        replaced
+          ? current.map((take) => (take.id === replaces ? review : take))
+          : [...current, review],
+      );
+      if (replaces && !replaced)
+        setFeedback(
+          'The take to replace has changed, so the new recording was added as a separate take.',
+        );
     },
     [updateTakes],
+  );
+  const changeAutomatic = useCallback(
+    (running: boolean) => {
+      setAutomaticActive(running);
+      if (!running) return;
+      // Manual recording can only have left a failed input behind. It is not part of this run.
+      setError('');
+      void dispose();
+    },
+    [dispose],
   );
   const enable = async () => {
     if (!supported) {
@@ -643,6 +683,7 @@ export function RecordingModal({
     peak = Math.max(0, ...(status.peaks || [0])),
     takeSeconds = (status.elapsedFrames || 0) / (status.sampleRate || 1),
     inputName = devices.find((device) => device.deviceId === deviceId)?.label || 'Default input';
+  const reviewPosition = (index: number) => `${index + 1} of ${takes.length}`;
   const guidedPhase =
     guidedStep === 'connect'
       ? connectionReady
@@ -1008,6 +1049,7 @@ export function RecordingModal({
             {instrument === 'multisample' && (
               <AutoSamplingPanel
                 onUnfinishedCountChange={setUnfinishedCount}
+                onOpenRetriesChange={setOpenRetries}
                 source={guided ? guidedIntent?.source : undefined}
                 noteLabel={noteLabel}
                 onConnectionReadyChange={setConnectionReady}
@@ -1027,9 +1069,30 @@ export function RecordingModal({
                   ...state.multisampleFiles.map((file) => file.rootNote),
                   ...takes.map((take) => take.rootNote),
                 ]}
+                projectAudio={projectAudio}
+                freeZones={24 - state.multisampleFiles.length + (occupied ? 1 : 0)}
+                reviewTakes={takes.map((take, index) => ({
+                  id: take.id,
+                  rootNote: take.rootNote,
+                  bytes: takeBytes(take),
+                  position: reviewPosition(index),
+                }))}
+                appliedTakeIds={appliedTakeIds}
                 createCapture={makeAutomaticCapture}
                 onTake={retainAutomaticTake}
-                onRunningChange={setAutomaticActive}
+                covered={confirmDiscard}
+                onStuckNote={(message) =>
+                  dispatch({
+                    type: 'ADD_NOTIFICATION',
+                    payload: {
+                      id: crypto.randomUUID(),
+                      type: 'error',
+                      title: 'A note may still be sounding',
+                      message,
+                    },
+                  })
+                }
+                onRunningChange={changeAutomatic}
                 guidedStep={guided ? guidedStep : undefined}
                 onGuidedStepChange={setGuidedStep}
                 onCaptureReview={() => setGuidedStep('review')}
@@ -1039,8 +1102,12 @@ export function RecordingModal({
                 previewActive={previewActive}
               />
             )}
-            {error && <p role="alert">{error}</p>}
-            {feedback && <p role="status">{feedback}</p>}
+            {error && <p role={error === announcedElsewhere ? undefined : 'alert'}>{error}</p>}
+            {feedback && (
+              <p role="status" aria-live={feedback === announcedElsewhere ? 'off' : undefined}>
+                {feedback}
+              </p>
+            )}
             <section
               hidden={guided && guidedStep !== 'review'}
               className={guided ? 'studio-guided-review' : undefined}
@@ -1066,7 +1133,7 @@ export function RecordingModal({
               {!takes.length ? (
                 <p>No takes yet. The project changes only after Add selected takes.</p>
               ) : (
-                takes.map((take) => (
+                takes.map((take, index) => (
                   <div
                     key={take.id}
                     role="group"
@@ -1080,6 +1147,7 @@ export function RecordingModal({
                       flexWrap: 'wrap',
                     }}
                   >
+                    <span>{reviewPosition(index)}</span>
                     <label>
                       <input
                         aria-label={'Select take ' + take.id}
@@ -1183,11 +1251,17 @@ export function RecordingModal({
                     >
                       Remove
                     </button>
-                    {take.warnings?.map((warning) => (
-                      <span key={warning} role="alert">
-                        {warning} Retry this note before selecting it.
-                      </span>
-                    ))}
+                    {take.diagnostics?.map(({ kind, severity, message }) =>
+                      severity === 'retry' ? (
+                        <span key={kind} role="alert">
+                          {message} Retry this note before selecting it.
+                        </span>
+                      ) : (
+                        <span key={kind} role="note" data-take-advisory={kind}>
+                          Good to know: {message}
+                        </span>
+                      ),
+                    )}
                   </div>
                 ))
               )}

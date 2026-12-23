@@ -108,7 +108,7 @@ describe('AutoSampler', () => {
     });
     const running = sampler.run(settings, 'audio');
     await vi.waitFor(() => expect(r.callbacks).toHaveLength(1));
-    expect(r.events).toEqual(['start']);
+    await vi.waitFor(() => expect(r.events).toEqual(['start']));
     r.callbacks[0].onStatus({ state: 'recording', elapsedFrames: 0 });
     expect(r.events).toEqual(['start']);
     r.callbacks[0].onStatus({ state: 'recording', elapsedFrames: 128 });

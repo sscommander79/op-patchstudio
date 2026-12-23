@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useState } from 'react';
 import {
@@ -11,6 +11,7 @@ import {
 import { RecordingModal, type RecordingTarget } from '../../components/common/RecordingModal';
 import { StudioShell } from '../../components/common/StudioShell';
 import type { SessionSilence, SessionTake } from '../../audio/recording/captureSession';
+import type { QuietResult } from '../../audio/recording/listening';
 import * as recordingApplication from '../../utils/recordingApplication';
 
 const midi = vi.hoisted(() => ({
@@ -44,7 +45,17 @@ let sequence = 0,
   captureOnStart = true;
 let enableError: string | undefined;
 let capturedTone = false;
+let capturedLevel = 0.3;
+/** Levels of the next takes, in order; after that `capturedLevel` again. */
+let nextLevels: number[] = [];
+/** What a session that can listen hears before a note. Left out, sessions cannot listen. */
+let heardBefore: QuietResult | undefined;
+/** Rate of the input, when the page is asked whether it admits that. */
+let inputRate: number | undefined;
+/** Length of the next tones, in seconds, always in stereo. Left out, they last a second in mono. */
+let longTake: number | undefined;
 interface FakeDeps {
+  addsTake?: boolean;
   onStatus: (status: { state: string; elapsedFrames?: number }) => void;
   onTake: (take: SessionTake) => void | Promise<void>;
   onSilence?: (silence: SessionSilence) => void;
@@ -57,12 +68,24 @@ vi.mock('../../audio/recording/captureSession', () => ({
     status = { state: 'idle' };
     deps: FakeDeps;
     disposed = false;
+    awaitQuiet?: () => Promise<QuietResult>;
+    finishWhenFaded?: () => void;
     constructor(deps: FakeDeps) {
       this.deps = deps;
+      const before = heardBefore;
+      if (before) {
+        this.awaitQuiet = async () => before;
+        this.finishWhenFaded = () => {};
+      }
       sessions.push(this);
     }
-    async enableInput() {
+    async enableInput(_id: string, admit?: (rate: number) => boolean) {
       await enableGate;
+      if (inputRate !== undefined && admit && !admit(inputRate)) {
+        this.status = { state: 'stopped' };
+        this.deps.onStatus(this.status);
+        return false;
+      }
       if (enableError) {
         this.status = { state: 'error' };
         this.deps.onStatus(this.status);
@@ -81,15 +104,17 @@ vi.mock('../../audio/recording/captureSession', () => ({
       this.status = { state: 'recording' };
       this.deps.onStatus({ ...this.status, elapsedFrames: 128 });
       if (!captureOnStart) return;
-      const buffer = new OriginalAudioContext().createBuffer(
-        1,
-        capturedTone ? 44100 : 2,
-        capturedTone ? 44100 : 8_000,
-      );
+      const rate = longTake ? inputRate! : 44100,
+        buffer = new OriginalAudioContext().createBuffer(
+          longTake ? 2 : 1,
+          capturedTone ? (longTake ?? 1) * rate : 2,
+          capturedTone ? rate : 8_000,
+        );
       if (capturedTone) {
-        const data = buffer.getChannelData(0);
+        const data = buffer.getChannelData(0),
+          level = nextLevels.shift() ?? capturedLevel;
         for (let i = 0; i < data.length; i++)
-          data[i] = 0.3 * Math.sin((2 * Math.PI * 440 * i) / 44100);
+          data[i] = level * Math.sin((2 * Math.PI * 440 * i) / 44100);
       } else buffer.copyToChannel(Float32Array.from([0.125, -0.25]), 0);
       void Promise.resolve(
         this.deps.onTake({
@@ -97,7 +122,7 @@ vi.mock('../../audio/recording/captureSession', () => ({
           audioBuffer: buffer,
           frames: buffer.length,
           sampleRate: buffer.sampleRate,
-          channels: 1,
+          channels: buffer.numberOfChannels,
           actualPreRollFrames: 0,
           completionReason: 'manual',
         }),
@@ -157,6 +182,29 @@ function Harness({
       <ProjectCount />
       <RecordingModal isOpen onClose={vi.fn()} instrument={instrument} target={target} />
     </AppContextProvider>
+  );
+}
+/** Closes as the app does, and shows what the app itself then says. */
+function NotifyingHarness() {
+  const [open, setOpen] = useState(true);
+  return (
+    <AppContextProvider>
+      <Notifications />
+      <RecordingModal
+        isOpen={open}
+        onClose={() => setOpen(false)}
+        instrument="multisample"
+        target={{ kind: 'multisample' }}
+      />
+    </AppContextProvider>
+  );
+}
+function Notifications() {
+  const { state } = useAppContext();
+  return (
+    <output aria-label="Notifications">
+      {state.notifications.map(({ message }) => message).join(' ')}
+    </output>
   );
 }
 function GuidedHarness() {
@@ -445,6 +493,11 @@ describe('RecordingModal review workflow', () => {
   beforeEach(() => {
     enableError = undefined;
     capturedTone = false;
+    capturedLevel = 0.3;
+    nextLevels = [];
+    heardBefore = undefined;
+    inputRate = longTake = undefined;
+    sessions.length = 0;
   });
   it.each(['Enable input', 'Start recording'])(
     'keeps the failed setup explanation and permits recovery after %s',
@@ -480,7 +533,7 @@ describe('RecordingModal review workflow', () => {
     captureOnStart = true;
     sessions.length = 0;
     midi.enabled = false;
-    midi.outputs[0].send.mockClear();
+    midi.outputs[0].send.mockReset();
     autoSamplingPreferences = null;
     vi.mocked(localStorage.getItem)
       .mockReset()
@@ -964,6 +1017,39 @@ describe('RecordingModal review workflow', () => {
     ]);
   });
 
+  it.each([
+    ['advisory', 0.3, true],
+    ['retry-required and advisory', 1.5, false],
+  ])('shows every %s diagnostic of a take with its own wording', async (_name, level, selected) => {
+    capturedTone = true;
+    capturedLevel = level;
+    heardBefore = { settled: false, level: 0.01 };
+    const user = userEvent.setup();
+    render(<Harness instrument="multisample" />);
+    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
+    openDetails('Optional timing details');
+    for (const label of ['Hold duration', 'Release tail']) {
+      await user.clear(screen.getByLabelText(label));
+      await user.type(screen.getByLabelText(label), '0');
+    }
+    await user.click(screen.getByRole('button', { name: 'Record first note only' }));
+    const take = await screen.findByRole('group', { name: /^Take MIDI 48/ });
+    const notes = within(take).getAllByText(/^Good to know:/);
+    expect(notes.map((note) => note.dataset.takeAdvisory)).toEqual(['previous-sound', 'tail-cut']);
+    notes.forEach((note) => expect(note).not.toHaveTextContent(/Retry/));
+    expect(within(take).getByRole('checkbox', { name: /^Select take/ })).toHaveProperty(
+      'checked',
+      selected,
+    );
+    if (selected) expect(within(take).queryByRole('alert')).not.toBeInTheDocument();
+    else
+      expect(within(take).getByRole('alert')).toHaveTextContent(
+        'Capture appears clipped. Retry this note before selecting it.',
+      );
+    expect(screen.queryAllByRole('button', { name: /^Retry .*48/ })).toHaveLength(selected ? 0 : 1);
+  });
+
   it('hands completed silence to automatic capture and still reports the note as missing', async () => {
     captureOnStart = false;
     const user = userEvent.setup();
@@ -989,6 +1075,332 @@ describe('RecordingModal review workflow', () => {
     );
     expect(screen.getByRole('button', { name: /^Record missing .*48/ })).toBeEnabled();
     expect(screen.queryByLabelText(/Root note for take/)).not.toBeInTheDocument();
+  });
+
+  it('never selects a take that needs a retry by itself, but lets the user do it', async () => {
+    const user = userEvent.setup();
+    capturedTone = true;
+    capturedLevel = 0.0005;
+    render(<Harness instrument="multisample" />);
+    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
+    openDetails('Optional timing details');
+    for (const [label, value] of [
+      ['End note', '54'],
+      ['Hold duration', '0'],
+      ['Release tail', '0'],
+      ['Between-note settling', '0'],
+    ] as const) {
+      await user.clear(screen.getByLabelText(label));
+      await user.type(screen.getByLabelText(label), value);
+    }
+    await user.click(screen.getByRole('button', { name: 'Start automatic recording' }));
+    await waitFor(() => expect(screen.getAllByLabelText(/Root note for take/)).toHaveLength(2));
+    const boxes = () => screen.getAllByRole('checkbox', { name: /^Select/ });
+    const add = screen.getByRole('button', { name: 'Add selected takes' });
+    for (const box of boxes()) expect(box).not.toBeChecked();
+    expect(add).toBeDisabled();
+    // Editing a take, or a manual recording beside it, does not select it either.
+    await user.type(screen.getAllByLabelText(/^Name for take/)[0], ' edited');
+    for (const box of boxes()) expect(box).not.toBeChecked();
+    await user.click(boxes()[0]);
+    await user.click(add);
+    await waitFor(() =>
+      expect(screen.getByLabelText('Loaded multisample count')).toHaveTextContent('1'),
+    );
+    expect(boxes()).toHaveLength(1);
+    expect(boxes()[0]).not.toBeChecked();
+  });
+
+  describe('retrying one take of a reviewed range', () => {
+    const quietLevel = 0.0005,
+      root = (id: string) => screen.getByLabelText('Root note for take ' + id),
+      peaks = () =>
+        screen
+          .getAllByRole('group', { name: /^Take / })
+          .map((group) => within(group).queryByRole('alert') === null);
+    const retryButtons = () =>
+      screen.queryAllByRole('button', { name: /^Retry / }).map((button) => button.textContent);
+    async function setNote(user: ReturnType<typeof userEvent.setup>, id: string, note: string) {
+      await user.clear(root(id));
+      await user.type(root(id), note);
+    }
+    /** Records 48 (good, take-1) and 54 (too quiet, take-2). */
+    async function recordRange() {
+      const user = userEvent.setup();
+      capturedTone = true;
+      nextLevels = [0.3, quietLevel];
+      render(<Harness instrument="multisample" />);
+      await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+      await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
+      openDetails('Optional timing details');
+      for (const [label, value] of [
+        ['End note', '54'],
+        ['Hold duration', '0'],
+        ['Release tail', '0'],
+        ['Between-note settling', '0'],
+      ] as const) {
+        await user.clear(screen.getByLabelText(label));
+        await user.type(screen.getByLabelText(label), value);
+      }
+      await user.click(screen.getByRole('button', { name: 'Start automatic recording' }));
+      await waitFor(() => expect(retryButtons()).toHaveLength(1));
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Retry / })).toBeEnabled());
+      expect(peaks()).toEqual([true, false]);
+      midi.outputs[0].send.mockClear();
+      return { user };
+    }
+    const notesOn = () =>
+      midi.outputs[0].send.mock.calls.map(([data]) => data).filter(([status]) => status === 0x90);
+
+    it('replaces that take and no other, also after two roots were swapped', async () => {
+      const { user } = await recordRange();
+      await setNote(user, 'take-1', '54');
+      await setNote(user, 'take-2', '48');
+      expect(retryButtons()).toEqual([expect.stringMatching(/48/)]);
+      await user.click(screen.getByRole('button', { name: /^Retry / }));
+      await screen.findByLabelText('Root note for take take-3');
+      // The good recording is still there, under the note it was given.
+      expect(root('take-1')).toHaveValue(54);
+      expect(root('take-3')).toHaveValue(48);
+      expect(screen.queryByLabelText('Root note for take take-2')).not.toBeInTheDocument();
+      expect(notesOn()).toEqual([[0x90, 48, 100]]);
+      await waitFor(() => expect(retryButtons()).toEqual([]));
+    });
+
+    it('records the note that the take has now', async () => {
+      const { user } = await recordRange();
+      await setNote(user, 'take-2', '60');
+      await user.click(screen.getByRole('button', { name: /^Retry .*60/ }));
+      await screen.findByLabelText('Root note for take take-3');
+      expect(root('take-1')).toHaveValue(48);
+      expect(root('take-3')).toHaveValue(60);
+      expect(screen.getAllByLabelText(/^Root note for take/)).toHaveLength(2);
+    });
+
+    it('is no longer offered once the take was given another note and then applied', async () => {
+      const { user } = await recordRange();
+      await setNote(user, 'take-2', '60');
+      await user.click(screen.getByRole('checkbox', { name: 'Select take take-1' }));
+      await user.click(screen.getByRole('checkbox', { name: 'Select take take-2' }));
+      await user.click(screen.getByRole('button', { name: 'Add selected takes' }));
+      await waitFor(() =>
+        expect(screen.getByLabelText('Loaded multisample count')).toHaveTextContent('1'),
+      );
+      expect(screen.queryByLabelText('Root note for take take-2')).not.toBeInTheDocument();
+      expect(retryButtons()).toEqual([]);
+    });
+
+    it('records the last note of a take that was given another note and then removed', async () => {
+      const { user } = await recordRange();
+      await setNote(user, 'take-2', '60');
+      await user.click(screen.getByRole('button', { name: 'Remove take take-2' }));
+      expect(retryButtons()).toEqual([expect.stringMatching(/60/)]);
+      await user.click(screen.getByRole('button', { name: /^Retry .*60/ }));
+      await screen.findByLabelText('Root note for take take-3');
+      expect(root('take-1')).toHaveValue(48);
+      expect(root('take-3')).toHaveValue(60);
+      expect(notesOn()).toEqual([[0x90, 60, 100]]);
+      await waitFor(() => expect(retryButtons()).toEqual([]));
+    });
+
+    it('adds a take when the one that asked for it was removed', async () => {
+      const { user } = await recordRange();
+      await user.click(screen.getByRole('button', { name: 'Remove take take-2' }));
+      await user.click(screen.getByRole('button', { name: /^Retry .*54/ }));
+      await screen.findByLabelText('Root note for take take-3');
+      expect(root('take-1')).toHaveValue(48);
+      expect(root('take-3')).toHaveValue(54);
+      await waitFor(() => expect(retryButtons()).toEqual([]));
+    });
+
+    it('is no longer offered for a removed take whose note another take has now', async () => {
+      const { user } = await recordRange();
+      await user.click(screen.getByRole('button', { name: 'Remove take take-2' }));
+      await setNote(user, 'take-1', '54');
+      expect(retryButtons()).toEqual([]);
+    });
+
+    it('is no longer offered once the take was applied', async () => {
+      const { user } = await recordRange();
+      await user.click(screen.getByRole('checkbox', { name: 'Select take take-1' }));
+      await user.click(screen.getByRole('checkbox', { name: 'Select take take-2' }));
+      await user.click(screen.getByRole('button', { name: 'Add selected takes' }));
+      await waitFor(() =>
+        expect(screen.getByLabelText('Loaded multisample count')).toHaveTextContent('1'),
+      );
+      expect(root('take-1')).toHaveValue(48);
+      expect(retryButtons()).toEqual([]);
+    });
+
+    it('follows the new take when the retry was replaced by another one that needs a retry', async () => {
+      const { user } = await recordRange();
+      await user.click(screen.getByRole('button', { name: 'Remove take take-2' }));
+      nextLevels = [quietLevel];
+      await user.click(screen.getByRole('button', { name: /^Retry .*54/ }));
+      await screen.findByLabelText('Root note for take take-3');
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Retry / })).toBeEnabled());
+      await user.click(screen.getByRole('button', { name: /^Retry .*54/ }));
+      await screen.findByLabelText('Root note for take take-4');
+      expect(screen.getAllByLabelText(/^Root note for take/)).toHaveLength(2);
+      expect(root('take-1')).toHaveValue(48);
+    });
+
+    it('is told apart from the retry of another take with the same note', async () => {
+      const { user } = await recordRange();
+      nextLevels = [quietLevel];
+      for (const label of ['Start note', 'End note']) {
+        await user.clear(screen.getByLabelText(label));
+        await user.type(screen.getByLabelText(label), '60');
+      }
+      await user.click(screen.getByRole('button', { name: 'Start automatic recording' }));
+      await screen.findByLabelText('Root note for take take-3');
+      await setNote(user, 'take-3', '54');
+      expect(retryButtons()).toEqual([
+        expect.stringMatching(/54.*2 of 3 in review/),
+        expect.stringMatching(/54.*3 of 3 in review/),
+      ]);
+      const rows = screen.getAllByRole('group', { name: /^Take / });
+      expect(rows[2]).toHaveTextContent('3 of 3');
+      const third = screen.getByRole('button', { name: /^Retry .*3 of 3 in review/ });
+      await waitFor(() => expect(third).toBeEnabled());
+      await user.click(third);
+      await screen.findByLabelText('Root note for take take-4');
+      expect(root('take-2')).toBeInTheDocument();
+      expect(screen.queryByLabelText('Root note for take take-3')).not.toBeInTheDocument();
+      // Only this retry was allowed to leave the count alone.
+      expect(sessions.map(({ deps }) => deps.addsTake)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+        false,
+      ]);
+    });
+
+    it('is not blocked by an earlier manual recording that failed', async () => {
+      const { user } = await recordRange();
+      enableError = 'The selected input is unavailable.';
+      await user.click(screen.getByRole('button', { name: 'Enable input' }));
+      expect(await screen.findByText('The selected input is unavailable.')).toBeInTheDocument();
+      enableError = undefined;
+      nextLevels = [1.5];
+      await user.click(screen.getByRole('button', { name: /^Retry .*54/ }));
+      expect(await screen.findByText(/new attempt/i)).toBeInTheDocument();
+      expect(screen.queryByText('The selected input is unavailable.')).not.toBeInTheDocument();
+      const again = screen.getByRole('button', { name: /^Retry .*54/ });
+      await waitFor(() => expect(again).toBeEnabled());
+      await user.click(again);
+      expect(await screen.findByLabelText('Root note for take take-4')).toHaveValue(54);
+    });
+  });
+
+  describe('a note-off that the output refuses', () => {
+    async function holdNote(harness = <Harness instrument="multisample" />) {
+      const user = userEvent.setup();
+      captureOnStart = false;
+      render(harness);
+      await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+      await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
+      midi.outputs[0].send.mockImplementation(([status]) => {
+        if (status === 0x80) throw new Error('port closed');
+      });
+      await user.click(screen.getByRole('button', { name: 'Record first note only' }));
+      await waitFor(() => expect(midi.outputs[0].send).toHaveBeenCalledWith([0x90, 48, 100]));
+      return user;
+    }
+    const attempts = () =>
+      midi.outputs[0].send.mock.calls.filter(([[status]]) => status === 0x80).length;
+
+    it('is reported once when it happens on Stop', async () => {
+      const user = await holdNote();
+      await user.click(screen.getByRole('button', { name: 'Stop automatic recording' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /MIDI note 48 .*may still be sounding/,
+      );
+      expect(await screen.findByText(/^Automatic recording stopped/)).toBeInTheDocument();
+      expect(screen.getAllByRole('alert')).toHaveLength(1);
+      expect(attempts()).toBe(1);
+    });
+
+    it('is added to the message when the page is hidden', async () => {
+      await holdNote();
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+      Reflect.deleteProperty(document, 'hidden');
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /page was hidden.*may still be sounding/,
+      );
+      expect(attempts()).toBe(1);
+    });
+
+    it('is reported outside the recorder when that is being closed', async () => {
+      const user = await holdNote(<NotifyingHarness />);
+      await user.click(screen.getByRole('button', { name: 'Close' }));
+      await user.click(await screen.findByRole('button', { name: 'Stop and discard' }));
+      await waitFor(() =>
+        expect(screen.getByLabelText('Notifications')).toHaveTextContent(/may still be sounding/),
+      );
+      expect(attempts()).toBe(1);
+    });
+  });
+
+  describe('a note-off that is refused while the discard question is open', () => {
+    const stuck = /MIDI note 48 .*may still be sounding/,
+      notified = () => screen.getByLabelText('Notifications').textContent ?? '',
+      times = (text: string) => text.match(/may still be sounding/g)?.length ?? 0;
+    /** Opens the question while the note is held, and lets the note end behind it. */
+    async function refusedBehindQuestion(end: () => void | Promise<void>) {
+      const user = userEvent.setup();
+      captureOnStart = false;
+      render(<NotifyingHarness />);
+      await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+      await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
+      midi.outputs[0].send.mockImplementation(([status]) => {
+        if (status === 0x80) throw new Error('port closed');
+      });
+      await user.click(screen.getByRole('button', { name: 'Record first note only' }));
+      await waitFor(() => expect(midi.outputs[0].send).toHaveBeenCalledWith([0x90, 48, 100]));
+      await user.click(screen.getByRole('button', { name: 'Close' }));
+      await screen.findByRole('alertdialog');
+      await end();
+      await waitFor(() =>
+        expect(
+          midi.outputs[0].send.mock.calls.filter(([[status]]) => status === 0x80),
+        ).toHaveLength(1),
+      );
+      // Said behind the question only, where nobody can see it.
+      await screen.findByText(stuck);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(notified()).toBe('');
+      return user;
+    }
+    const ends: Array<[string, () => void]> = [
+      ['the hold is over', () => {}],
+      ['the capture fails', () => act(() => sessions.at(-1)!.deps.onError?.('Input lost.'))],
+    ];
+
+    it.each(ends)('is told once after discarding, when %s', async (_name, end) => {
+      const user = await refusedBehindQuestion(end);
+      await user.click(screen.getByRole('button', { name: 'Stop and discard' }));
+      await waitFor(() => expect(notified()).toMatch(stuck));
+      expect(times(notified())).toBe(1);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it.each(ends)('is told once after resuming, when %s', async (_name, end) => {
+      const user = await refusedBehindQuestion(end);
+      await user.click(screen.getByRole('button', { name: 'Resume recording' }));
+      expect(screen.getByRole('alert')).toHaveTextContent(stuck);
+      expect(times(screen.getByRole('alert').textContent!)).toBe(1);
+      // It has been seen, so closing afterwards does not repeat it.
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Stop automatic recording' })).toBeDisabled(),
+      );
+      await user.click(screen.getByRole('button', { name: 'Close' }));
+      await user.click(await screen.findByRole('button', { name: 'Stop and discard' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(notified()).toBe('');
+    });
   });
 
   it('shows one message, the specific one, when automatic recording is refused the input', async () => {
@@ -1066,6 +1478,170 @@ describe('RecordingModal review workflow', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save to library' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Review OP-XY export' })).toBeInTheDocument();
+  });
+
+  describe('the way back to guided review', () => {
+    const settings = {
+      startNote: 48,
+      endNote: 48,
+      step: 1,
+      velocity: 100,
+      channel: 1,
+      holdSeconds: 0,
+      tailSeconds: 0,
+      settleSeconds: 0,
+      readinessTimeoutSeconds: 2,
+    };
+    const button = (name: string | RegExp) => screen.getByRole('button', { name }),
+      takes = () => screen.queryAllByLabelText(/^Root note for take/);
+    async function setRange(user: ReturnType<typeof userEvent.setup>, from: number, to: number) {
+      // Raise End note first, so that the range is valid at every moment.
+      for (const [label, value] of [
+        ['End note', to],
+        ['Start note', from],
+      ] as const) {
+        await user.clear(screen.getByLabelText(label));
+        await user.type(screen.getByLabelText(label), String(value));
+      }
+    }
+    async function check(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(button('Play a test note'));
+      await waitFor(() => expect(button('Listen to test recording')).toBeEnabled());
+      await user.click(screen.getByRole('checkbox', { name: /intended instrument/i }));
+    }
+    async function open(value: Partial<typeof settings> = {}) {
+      const route = {
+        audioDeviceId: '',
+        outputId: 'virtual',
+        settings: { ...settings, ...value },
+      };
+      localStorage.setItem(
+        'op-patchstudio:auto-sampling:v1',
+        JSON.stringify({
+          profile: 'custom',
+          routes: { custom: route, 'nina-digitakt': route, ableton: route },
+        }),
+      );
+      capturedTone = true;
+      const user = userEvent.setup();
+      render(<GuidedHarness />);
+      await user.click(button('Enable MIDI'));
+      await check(user);
+      await user.click(button('Continue to record'));
+      return user;
+    }
+
+    it('is open after a refusal for space', async () => {
+      inputRate = 96_000;
+      longTake = 16;
+      heardBefore = { settled: true, noise: 0 };
+      const user = await open({ endNote: 53, tailSeconds: 16 });
+      await user.click(button('Start automatic recording'));
+      await waitFor(() => expect(button('Record more notes')).toBeEnabled(), { timeout: 20_000 });
+      expect(takes()).toHaveLength(6);
+      await user.click(button('Record more notes'));
+      await setRange(user, 54, 54);
+      await user.click(button('Back to Connect and check'));
+      await check(user);
+      await user.click(button('Continue to record'));
+      midi.outputs[0].send.mockClear();
+      await user.click(button('Start automatic recording'));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /not enough space.*takes in review/,
+      );
+      expect(midi.outputs[0].send).not.toHaveBeenCalled();
+      // The refusal stays on screen with the settings it is about, and review is one step away.
+      expect(screen.getByRole('heading', { name: 'Record' })).toBeInTheDocument();
+      await waitFor(() => expect(button('Return to review')).toBeEnabled());
+      await user.click(button('Return to review'));
+      expect(takes()).toHaveLength(6);
+      expect(button('Add selected takes')).toBeEnabled();
+    }, 40_000);
+
+    it('is open with a full tray, no MIDI output and no valid check', async () => {
+      const user = await open({ endNote: 71 });
+      await user.click(button('Start automatic recording'));
+      await waitFor(() => expect(button('Record more notes')).toBeEnabled(), { timeout: 20_000 });
+      await user.click(button('Record more notes'));
+      await setRange(user, 72, 79);
+      await user.click(button('Back to Connect and check'));
+      await check(user);
+      await user.click(button('Continue to record'));
+      await user.click(button('Start automatic recording'));
+      await waitFor(() => expect(takes()).toHaveLength(32));
+      await waitFor(() => expect(button('Record more notes')).toBeEnabled(), { timeout: 20_000 });
+      await user.click(button('Record more notes'));
+      midi.outputs[0].state = 'disconnected';
+      try {
+        act(() =>
+          midi.addListener.mock.calls
+            .filter(([event]) => event === 'portschanged')
+            .at(-1)![1](),
+        );
+        expect(button('Start automatic recording')).toBeDisabled();
+        await user.click(button('Back to Connect and check'));
+        expect(button('Continue to record')).toBeDisabled();
+        await user.click(button('Return to review'));
+        expect(takes()).toHaveLength(32);
+        expect(button('Add selected takes')).toBeEnabled();
+      } finally {
+        midi.outputs[0].state = 'connected';
+      }
+    }, 60_000);
+
+    it('retries and checks with a full tray', async () => {
+      const user = await open({ endNote: 71 });
+      await user.click(button('Start automatic recording'));
+      await waitFor(() => expect(button('Record more notes')).toBeEnabled(), { timeout: 20_000 });
+      await user.click(button('Record more notes'));
+      await setRange(user, 72, 79);
+      await user.click(button('Back to Connect and check'));
+      await check(user);
+      await user.click(button('Continue to record'));
+      nextLevels = [0.0005];
+      await user.click(button('Start automatic recording'));
+      await waitFor(() => expect(takes()).toHaveLength(32));
+      const retry = () => screen.queryByRole('button', { name: /^Retry .*25 of 32 in review/ });
+      await waitFor(() => expect(retry()).toBeEnabled(), { timeout: 20_000 });
+      await user.click(retry()!);
+      await waitFor(() => expect(retry()).not.toBeInTheDocument());
+      expect(takes()).toHaveLength(32);
+      expect(sessions.at(-1)!.deps.addsTake).toBe(false);
+      await waitFor(() => expect(button('Record more notes')).toBeEnabled(), { timeout: 20_000 });
+      await user.click(button('Record more notes'));
+      await user.click(button('Back to Connect and check'));
+      await user.click(button('Play a test note'));
+      expect(await screen.findByText(/Sound check passed/)).toBeInTheDocument();
+      expect(sessions.at(-1)!.deps.addsTake).toBe(false);
+    }, 60_000);
+
+    it('leads to review, not Finish, while the retry of a removed take is open', async () => {
+      const user = await open({ endNote: 49 });
+      nextLevels = [0.3, 0.0005];
+      await user.click(button('Start automatic recording'));
+      await waitFor(() => expect(takes()).toHaveLength(2));
+      const removed = takes()[1].getAttribute('aria-label')!.replace('Root note for take ', '');
+      await waitFor(() => expect(button('Remove take ' + removed)).toBeEnabled());
+      await user.click(button('Remove take ' + removed));
+      await user.click(button('Add selected takes'));
+      await waitFor(() =>
+        expect(screen.getByLabelText('Loaded multisample count')).toHaveTextContent('1'),
+      );
+      expect(screen.queryByText(/Capture committed/)).not.toBeInTheDocument();
+      const added = screen.getByText('1 take added.');
+      expect(added).toHaveAttribute('aria-live', 'off');
+      const retry = button(/^Retry .*49/);
+      await waitFor(() => expect(retry).toBeEnabled());
+      await user.click(retry);
+      await waitFor(() => expect(takes()).toHaveLength(1));
+      await waitFor(() => expect(button('Add selected takes')).toBeEnabled());
+      await user.click(button('Add selected takes'));
+      expect(
+        await screen.findByRole('heading', {
+          name: '2 takes added to this multisample instrument',
+        }),
+      ).toBeInTheDocument();
+    });
   });
 
   it('keeps a guided take audition stoppable from Review', async () => {
@@ -1176,7 +1752,9 @@ describe('RecordingModal review workflow', () => {
       await prepared;
       await user.click(screen.getByRole('button', { name: 'Inject root conflict' }));
       releasePrepared();
-      expect(await screen.findByRole('alert')).toHaveTextContent(/became occupied/i);
+      const reason = await screen.findByText(/became occupied/i);
+      // The app's notification announces it, so this copy only shows it.
+      expect(reason.closest('[role="alert"]')).toBeNull();
       expect(screen.getByLabelText(/Root note for take/)).toHaveValue(48);
       expect(screen.queryByText(/Capture committed/)).not.toBeInTheDocument();
     } finally {
