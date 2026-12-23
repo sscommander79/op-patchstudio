@@ -1,3 +1,4 @@
+import { decodePcmBytes } from '../audio/processing/decodeKernel';
 import { parseWavHeader } from './wavHeader';
 import { parseCommChunk } from './aifParser';
 import { audioContextManager } from './audioContext';
@@ -120,7 +121,7 @@ async function decodePcm(
   bytes: ArrayBuffer,
   header: NativeAudioHeader,
 ): Promise<NativeDecodedAudio> {
-  const { channels, frames, bitDepth, littleEndian, encoding, sampleRate, dataOffset } = header;
+  const { channels, bitDepth, encoding, sampleRate } = header;
   if (
     encoding === 'browser' ||
     !(encoding === 'float' ? [32, 64] : [8, 16, 24, 32]).includes(bitDepth)
@@ -144,35 +145,7 @@ async function decodePcm(
       ),
     };
   }
-  const view = new DataView(bytes),
-    width = bitDepth / 8;
-  const channelData = Array.from({ length: channels }, () => new Float32Array(frames));
-  for (let ch = 0; ch < channels; ch++)
-    for (let frame = 0; frame < frames; frame++) {
-      const offset = dataOffset + frame * (header.blockAlign ?? channels * width) + ch * width;
-      let sample: number;
-      if (encoding === 'float')
-        sample =
-          bitDepth === 32
-            ? view.getFloat32(offset, littleEndian)
-            : view.getFloat64(offset, littleEndian);
-      else if (bitDepth === 8)
-        sample = header.unsigned8
-          ? (view.getUint8(offset) - 128) / 128
-          : view.getInt8(offset) / 128;
-      else if (bitDepth === 16) sample = view.getInt16(offset, littleEndian) / 32768;
-      else if (bitDepth === 32) sample = view.getInt32(offset, littleEndian) / 2147483648;
-      else {
-        const high = view.getUint8(offset + (littleEndian ? 2 : 0));
-        const mid = view.getUint8(offset + 1),
-          low = view.getUint8(offset + (littleEndian ? 0 : 2));
-        let value = (high << 16) | (mid << 8) | low;
-        if (value & 0x800000) value -= 0x1000000;
-        sample = value / 8388608;
-      }
-      channelData[ch][frame] = sample;
-    }
-  return { sampleRate, channelData };
+  return { sampleRate, channelData: decodePcmBytes(bytes, { ...header, encoding }) };
 }
 /** Unit tests replace only this bytes + parsed-header -> channel-data boundary. */
 export const nativeAudioDecoder = { decode: decodePcm };

@@ -9,7 +9,8 @@ import { AUDIO_CONSTANTS } from './constants';
 import type { FilenameSeparator } from './constants';
 import { audioBufferToWav } from './wavExport';
 import { convertedFrameCount } from './exportPlanning';
-import { downmixStereoToMono } from './audioBufferConversion';
+import { conditionPcm } from '../audio/processing/conditionKernel';
+import { copyPcm, toAudioBuffer } from '../audio/processing/pcm';
 
 export { parseWavHeader } from './wavHeader';
 export { convertedFrameCount } from './exportPlanning';
@@ -261,12 +262,12 @@ export function calculatePeakNormalizationGain(
       }
     }
   }
-  if (maxAmplitude === 0) {
-    return 1.0;
-  }
-  const targetAmplitude = Math.pow(10, targetLevelDB / 20);
-  const normalizeGain = targetAmplitude / maxAmplitude;
-  return normalizeGain;
+  return peakNormalizationGain(maxAmplitude, targetLevelDB);
+}
+
+/** Silence keeps its level. */
+function peakNormalizationGain(maxAmplitude: number, targetLevelDB: number): number {
+  return maxAmplitude === 0 ? 1.0 : Math.pow(10, targetLevelDB / 20) / maxAmplitude;
 }
 
 /**
@@ -324,6 +325,12 @@ export async function applyLimiter(
   return await offlineContext.startRendering();
 }
 
+/** Frames to keep when cutting just after the loop end, or undefined when nothing is cut. */
+function loopEndCutPoint(length: number, loopEnd: number): number | undefined {
+  const cutPoint = loopEnd + AUDIO_CONSTANTS.LOOP_END_PADDING;
+  return loopEnd <= 0 || cutPoint >= length ? undefined : cutPoint;
+}
+
 /**
  * Trim audio at loop end position
  * @param audioBuffer - The audio buffer to trim
@@ -334,17 +341,8 @@ export async function cutAudioAtLoopEnd(
   audioBuffer: AudioBuffer,
   loopEnd: number,
 ): Promise<AudioBuffer> {
-  // Validate loop end position
-  if (loopEnd <= 0 || loopEnd >= audioBuffer.length) {
-    return audioBuffer;
-  }
-
-  // Trim point is loopEnd + LOOP_END_PADDING samples (buffer for the loop end)
-  const cutPoint = loopEnd + AUDIO_CONSTANTS.LOOP_END_PADDING;
-
-  if (cutPoint >= audioBuffer.length) {
-    return audioBuffer;
-  }
+  const cutPoint = loopEndCutPoint(audioBuffer.length, loopEnd);
+  if (cutPoint === undefined) return audioBuffer;
 
   // Create a new audio buffer with the cut length
   const audioContext = await audioContextManager.getAudioContext();
@@ -378,18 +376,18 @@ export async function convertAudioFormat(
   const gain = options.gain || 0;
   const shouldApplyLimiter = options.applyLimiter !== undefined ? options.applyLimiter : false;
 
-  // Apply trim to loop end if enabled (do this first to get correct duration)
-  let processedBuffer = sanitiseAudioBuffer(audioBuffer);
-  if (options.cutAtLoopEnd && options.loopEnd) {
-    processedBuffer = await cutAudioAtLoopEnd(processedBuffer, options.loopEnd);
-  }
-
-  // Web Audio sums multiple connections into one input. Downmix explicitly so
-  // equal stereo channels retain their amplitude instead of doubling it, and
-  // so normalization measures the signal that will actually be exported.
-  if (targetChannels === 1 && processedBuffer.numberOfChannels === 2) {
-    processedBuffer = downmixStereoToMono(processedBuffer);
-  }
+  // Cut first so the duration is right, then mix down explicitly: Web Audio sums multiple
+  // connections into one input, which would double equal stereo channels. Normalization
+  // therefore measures the signal that will actually be exported.
+  const conditioned = conditionPcm(copyPcm(audioBuffer), {
+    frames:
+      options.cutAtLoopEnd && options.loopEnd
+        ? loopEndCutPoint(audioBuffer.length, options.loopEnd)
+        : undefined,
+    mono: targetChannels === 1,
+    measurePeak: normalize,
+  });
+  const processedBuffer = conditioned.audio ? toAudioBuffer(conditioned.audio) : audioBuffer;
 
   // Create offline context for conversion with correct duration
   const offlineContext = audioContextManager.createOfflineContext(
@@ -413,7 +411,7 @@ export async function convertAudioFormat(
 
   // Apply normalization if enabled
   if (normalize) {
-    gainValue *= calculatePeakNormalizationGain(processedBuffer, normalizeLevel);
+    gainValue *= peakNormalizationGain(conditioned.peak, normalizeLevel);
   }
 
   gainNode.gain.value = gainValue;
