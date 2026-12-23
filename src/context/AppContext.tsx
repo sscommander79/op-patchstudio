@@ -154,6 +154,8 @@ export interface AppState {
     /** `undo-loss`: nothing was added yet. Undo could not keep it, so `undoQuestions` has it. */
     status: 'committed' | 'rejected' | 'undo-loss';
     error?: string;
+    /** Rejected without a notification: whoever offered the import has to tell. */
+    untold?: boolean;
     appliedIds?: string[];
     retainedIds?: string[];
     assignedCount?: number;
@@ -283,7 +285,8 @@ export type AppAction =
     }
   /** The person's yes. It only names a question; the change is the one that was asked about. */
   | { type: 'APPLY_WITHOUT_UNDO'; payload: { operationId: string } }
-  /** Takes the question back. `notice` is given only if there still was one to take back. */
+  /** Takes the question back. `notice` is given if it was still open, or its yes was refused
+   * before anyone could read that; never after success. */
   | { type: 'WITHDRAW_UNDO_QUESTION'; payload: { operationId: string; notice?: Notification } }
   | { type: 'IMPORT_PROJECT'; payload: RestoredProject }
   | { type: 'SET_TAB'; payload: 'drum' | 'multisample' | 'feedback' | 'library' | 'donate' }
@@ -1911,7 +1914,11 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
 
     case 'WITHDRAW_UNDO_QUESTION': {
       const { operationId, notice } = action.payload;
-      if (!openQuestion(state, operationId)) return state;
+      const { importCommitResult: added, guardedEditResult: edited } = state;
+      const refusedUnread =
+        (added?.operationId === operationId && added.untold) ||
+        (edited?.operationId === operationId && edited.status === 'stale');
+      if (!openQuestion(state, operationId) && !refusedUnread) return state;
       const withdrawn = closeQuestion(state, operationId);
       return notice
         ? { ...withdrawn, notifications: [...withdrawn.notifications, notice] }
@@ -2185,7 +2192,10 @@ function applyWithoutUndo(state: AppState, operationId: string): AppState {
     return { ...answered, guardedEditResult: { operationId, status: 'stale' } };
   const error =
     'The project changed while this question was open. Nothing was added. Add the sounds again to decide.';
-  return { ...answered, importCommitResult: { operationId, status: 'rejected', error } };
+  return {
+    ...answered,
+    importCommitResult: { operationId, status: 'rejected', error, untold: true },
+  };
 }
 
 function commitGuardedEdit(state: AppState, action: GuardedEdit, agreed = false): AppState {

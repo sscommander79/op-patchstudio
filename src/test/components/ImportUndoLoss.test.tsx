@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -352,6 +352,37 @@ describe('cancelling an import', () => {
     expect(told()).toMatchObject([{ message: 'Nothing was added.' }]);
   });
 
+  it('keeps the focus in the dialog when a yes leaves sounds that cannot be added yet', async () => {
+    mocked.prepare.mockImplementationOnce(async (records: { id: string; path: string }[]) => ({
+      assets: records.map(({ id }, index) => ({
+        id,
+        path: index ? 'later.wav' : 'small.wav',
+        ...(index ? sized('later.wav', 60, 8) : small),
+        metadata: { format: 'wav', sampleRate: 44100, bitDepth: 16, midiNote: index ? 72 : 60 },
+      })),
+      rejected: [],
+      excess: [],
+    }));
+    const user = setup('zone', 48);
+    act(() =>
+      intake!.beginFiles([small.file, new File(['a'], 'later.wav')], { instrument: 'multisample' }),
+    );
+    await user.click((await screen.findAllByRole('button', { name: /^Yes, assign to / }))[0]);
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Assignment for small.wav' }),
+      'replace',
+    );
+    await user.click(screen.getByRole('button', { name: 'Add selected sounds' }));
+    await applyWithoutUndo(user);
+    expect(await screen.findByText(/^1 added; 1 not added/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Add selected sounds' })).toBeDisabled();
+    const done = screen.getByRole('button', { name: 'Done' });
+    expect(done).toBeEnabled();
+    expect(done).toHaveFocus();
+    // The Enter that said yes may still be down, and must not close the dialog.
+    expect(fireEvent.keyDown(done, { key: 'Enter', repeat: true })).toBe(false);
+  });
+
   it('says nothing for Back, for a yes, or for Done after a yes', async () => {
     const user = setup('zone', 48);
     await replaceLarge(user, 'zone');
@@ -361,6 +392,34 @@ describe('cancelling an import', () => {
     await applyWithoutUndo(user);
     await waitFor(() => expect(dialog()).not.toBeInTheDocument());
     expect(told()).toEqual([]);
+  });
+
+  it.each<[string, () => void, RegExp]>([
+    [
+      'the project is replaced',
+      () => context.dispatch(project('zone', 1)),
+      /^The project was replaced or reset\. Files still waiting/,
+    ],
+    [
+      'an edit is followed by a newer import',
+      () => context.dispatch({ type: 'SET_MULTISAMPLE_GAIN', payload: 3 }),
+      /^A newer import was started\. Files still waiting/,
+    ],
+  ])('is told once when %s in the very moment of the yes', async (_name, change, message) => {
+    const user = setup('zone', 48);
+    await replaceLarge(user, 'zone');
+    const confirm = await screen.findByRole('button', { name: 'Apply without Undo' });
+    await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled'));
+    act(() => {
+      change();
+      confirm.click();
+      if (message.source.includes('newer'))
+        intake!.beginFiles([small.file], { instrument: 'drum' });
+    });
+    expect(large('zone').file).not.toBe(small.file);
+    expect(confirmButton()).not.toBeInTheDocument();
+    const about = context.state.notifications.filter(({ type }) => type !== 'success');
+    expect(about).toEqual([expect.objectContaining({ message: expect.stringMatching(message) })]);
   });
 
   it('is not told as stopped when the yes and a newer import come together', async () => {

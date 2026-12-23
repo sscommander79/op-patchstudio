@@ -113,6 +113,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [question, setQuestion] = useState(false);
   const applyButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const wasAsked = useRef(false);
   const [directPad, setDirectPad] = useState(false);
   /** Someone who did not press Cancel must still learn that their import ended. */
@@ -124,8 +125,8 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
         title: 'import stopped',
         message,
       };
-      // Once an import is handed over, only the project knows whether it is still unanswered or
-      // already added, so the notice goes with the withdrawal.
+      // Once an import is handed over, only the project knows whether it is still unanswered,
+      // refused or already added, so the notice goes with the withdrawal.
       const operationId = pendingCommit.current ?? openQuestion.current;
       if (operationId)
         dispatch({ type: 'WITHDRAW_UNDO_QUESTION', payload: { operationId, notice } });
@@ -530,8 +531,12 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
     });
   }, [cancel, review, state.importCommitResult]);
   useLayoutEffect(() => {
-    if (!question && wasAsked.current && phase === 'review') applyButton.current?.focus();
-    wasAsked.current = question;
+    if (question) wasAsked.current = true;
+    if (question || phase === 'applying') return;
+    // After a partial import the remaining sounds may have no key yet, so none can be added.
+    if (wasAsked.current && phase === 'review')
+      (applyButton.current?.disabled ? closeButton : applyButton).current?.focus();
+    wasAsked.current = false;
   }, [question, phase]);
   const confirmWithoutUndo = () => {
     if (!openQuestion.current) return;
@@ -1008,9 +1013,11 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
               </>
             )}
             <button
+              ref={closeButton}
               type="button"
               className="studio-button-secondary"
               disabled={phase === 'applying'}
+              onKeyDown={ignoreHeldEnter}
               onClick={cancelByUser}
             >
               {reviewNotice && !question ? 'Done' : 'Cancel import'}

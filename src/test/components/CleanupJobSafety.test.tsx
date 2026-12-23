@@ -307,7 +307,10 @@ describe('cleanup jobs and the live project', () => {
     });
   });
 
-  it('says so when the page with an open question goes away', async () => {
+  it.each([
+    ['with an open question goes away', false],
+    ['goes away in the very moment of an edit and the yes', true],
+  ])('says so once when the page %s', async (_name, answered) => {
     vi.spyOn(projectHistory, 'canRetainUndoSnapshot').mockReturnValue(false);
     const user = userEvent.setup();
     const page = (shown: boolean) => (
@@ -322,7 +325,15 @@ describe('cleanup jobs and the live project', () => {
     await user.click(screen.getByRole('button', { name: 'Apply cleanup' }));
     await finish();
     expect(undoWarning()).toBeVisible();
-    view.rerender(page(false));
+    const confirm = screen.getByRole('button', { name: 'Apply without Undo' });
+    if (answered) await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled'));
+    act(() => {
+      if (answered) {
+        context.dispatch({ type: 'SET_MULTISAMPLE_GAIN', payload: 3 });
+        confirm.click();
+      }
+      view.rerender(page(false));
+    });
     expect(context.state.notifications).toMatchObject([
       { title: 'cleanup stopped', message: 'Your samples were not changed.' },
     ]);
