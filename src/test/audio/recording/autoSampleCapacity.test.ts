@@ -207,8 +207,37 @@ describe('capacity of an automatic run', () => {
     expect(autoSampleRefusal({ ...nearlyFull, sampleRate: 8_000 })).toBeDefined();
     expect(autoSampleRefusal(nearlyFull)).toBeUndefined();
     const full = { ...unknown, retained: { count: 1, bytes: 256 * MiB } };
-    expect(autoSampleRefusal(full)).toMatch(/not enough space.*notes\. .*takes in review/);
+    expect(autoSampleRefusal(full)).toMatch(
+      /not enough space.*whatever the input rate\. Remove takes in review first\. /,
+    );
     expect(autoSampleRefusal({ ...unknown, notes: 32, retained: full.retained })).toMatch(/tray/);
+  });
+
+  it('promises no way out while the rate is unknown', () => {
+    const defaults = { ...range({}), sampleRate: undefined },
+      take = trayBytes(buffer(3, 96_000));
+    for (const count of [9, 10, 31, 32])
+      for (const samples of [0, 230, 256]) {
+        const refusal = autoSampleRefusal({
+          ...defaults,
+          retained: { count, bytes: count * take },
+          project: { decodedBytes: samples * MiB * 0.1, archiveBytes: 0, samples },
+        });
+        expect(refusal).toMatch(/checked once the audio input is open\.$/);
+        expect(refusal).toContain(`and has ${count} now`);
+        expect(refusal).not.toMatch(/at a time|raising|lower|remove/i);
+      }
+    // The first way out it used to promise, 23 notes, is refused as soon as the rate is known.
+    const promised = { ...defaults, notes: 23, retained: { count: 9, bytes: 9 * take } };
+    expect(autoSampleRefusal(promised)).toBeUndefined();
+    expect(autoSampleRefusal({ ...promised, sampleRate: 96_000 })).toMatch(/not enough space/);
+    expect(
+      autoSampleRefusal({
+        ...defaults,
+        notes: 1,
+        project: { decodedBytes: 0, archiveBytes: 0, samples: 256 },
+      }),
+    ).toMatch(/at most 256 samples, and there are 256 now/);
   });
 
   describe('replaying every suggestion through the same check', () => {

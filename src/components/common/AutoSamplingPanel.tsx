@@ -54,6 +54,8 @@ interface Props {
    * is not possible: then a warned take is always still there to be replaced.
    */
   reviewTakes?: readonly ReviewedTake[];
+  /** Takes that were added to the project. Nothing is left to retry for them. */
+  appliedTakeIds?: readonly string[];
   createCapture: (callbacks: AutoCaptureCallbacks, request: AutoCaptureRequest) => AutoCapture;
   /** `replaces` names the one take in review that this result takes the place of. */
   onTake: (result: AutoSampleResult, replaces?: string) => void;
@@ -70,7 +72,9 @@ interface Props {
   noteLabel?: (note: number) => string;
   onConnectionReadyChange?: (ready: boolean) => void;
   onUnfinishedCountChange?: (count: number) => void;
-  /** A note could not be released while this panel was closing, so it cannot say so itself. */
+  /** Something covers this panel, so what it says now is not seen until that is gone. */
+  covered?: boolean;
+  /** A note could not be released, and this panel closed before it could say so itself. */
   onStuckNote?: (message: string) => void;
 }
 type Profile = 'custom' | 'nina-digitakt' | 'ableton';
@@ -253,6 +257,7 @@ export function AutoSamplingPanel(props: Props) {
     projectAudio,
     freeZones,
     reviewTakes,
+    appliedTakeIds,
     createCapture,
     onTake,
     onRunningChange,
@@ -267,6 +272,7 @@ export function AutoSamplingPanel(props: Props) {
     noteLabel,
     onConnectionReadyChange,
     onUnfinishedCountChange,
+    covered = false,
     onStuckNote,
   } = props;
   const guided = guidedStep !== undefined;
@@ -300,7 +306,12 @@ export function AutoSamplingPanel(props: Props) {
     checkBytesRef = useRef(0),
     desiredAudioRef = useRef<string | null>(initial.audioDeviceId || null),
     audioSelectionVersionRef = useRef(audioSelectionVersion),
-    routeKeyRef = useRef('');
+    routeKeyRef = useRef(''),
+    unseenStuckNoteRef = useRef<string | undefined>(undefined),
+    coveredRef = useRef(covered),
+    onStuckNoteRef = useRef(onStuckNote);
+  coveredRef.current = covered;
+  onStuckNoteRef.current = onStuckNote;
   // Read while a run is going on, when takes have been added since it began.
   const spaceRef = useRef({ retained: { count: 0, bytes: 0 }, projectAudio });
   spaceRef.current = {
@@ -376,6 +387,8 @@ export function AutoSamplingPanel(props: Props) {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (unseenStuckNoteRef.current) onStuckNoteRef.current?.(unseenStuckNoteRef.current);
+      unseenStuckNoteRef.current = undefined;
       runIdRef.current += 1;
       evidenceGenerationRef.current += 1;
       checkBytesRef.current = 0;
@@ -402,6 +415,19 @@ export function AutoSamplingPanel(props: Props) {
       }
     };
   }, [onCheckBytesChange, onStopAudition]);
+  useEffect(() => {
+    if (!covered) unseenStuckNoteRef.current = undefined;
+  }, [covered]);
+  // A warned take can be given another note, and may be gone the next moment. Keep its last one.
+  useEffect(() => {
+    setWarnedTakes((current) => {
+      const next = current.map((warned) => {
+        const note = reviewTakes?.find(({ id }) => id === warned.takeId)?.rootNote ?? warned.note;
+        return note === warned.note ? warned : { ...warned, note };
+      });
+      return next.some((warned, index) => warned !== current[index]) ? next : current;
+    });
+  }, [reviewTakes]);
   const setNumber = (key: Exclude<keyof AutoSampleSettings, 'stopWhenFaded'>, value: number) =>
     setSettings((current) => ({ ...current, [key]: value }));
   const enableMidi = async () => {
@@ -458,10 +484,11 @@ export function AutoSamplingPanel(props: Props) {
     return name ? `${name} (MIDI ${note})` : `MIDI note ${note}`;
   };
   // A retry belongs to one take and follows it. While that take is in review, its present note is
-  // recorded again and only that take is replaced. Once it was removed, its note is recorded as a
-  // new take, unless something else has the note by now.
+  // recorded again and only that take is replaced. Once it was removed, its last note is recorded
+  // as a new take, unless something else has the note by now. Applying it settles the matter.
   const retries = warnedTakes.reduce<Retry[]>((all, { takeId, note }) => {
     const take = reviewTakes?.find(({ id }) => id === takeId);
+    if (appliedTakeIds?.includes(takeId)) return all;
     if (take) all.push({ takeId, note: take.rootNote, replacedBytes: take.bytes });
     else if (!reviewTakes) all.push({ takeId, note, replacedBytes: 0 });
     else if (![...existingRoots, ...all.map((retry) => retry.note)].includes(note))
@@ -612,6 +639,8 @@ export function AutoSamplingPanel(props: Props) {
             setProgress(`Recorded ${completed} of ${total}: ${describeNote(note)}.`);
         },
         onError: (message) => {
+          if (coveredRef.current && mountedRef.current && sampler?.noteMaySound)
+            unseenStuckNoteRef.current = message;
           if (runId === runIdRef.current) {
             if (checkSound) invalidateCheck();
             else if (refusedAtStart) {

@@ -13,6 +13,8 @@ export interface SessionTake {
   completionReason: CompletionReason;
   sourceStartFrame?: number;
   sourceEndFrame?: number;
+  /** Time for which the audio clock stood still while this was recorded. */
+  clockGapSeconds?: number;
 }
 
 /** The capture ran to its end and the input delivered nothing but digital silence. */
@@ -71,12 +73,14 @@ interface ProcessorTakeMessage {
     reason: CompletionReason;
     sampleRate: number;
     channels: Float32Array[];
+    clockGapSeconds?: number;
   };
 }
 type ProcessorMessage =
   | ProcessorTakeMessage
   | { type: 'silence'; silence: SessionSilence }
   | { type: 'quiet'; quiet: QuietResult }
+  | { type: 'recording'; recordedFrames: number }
   | { type: 'stopped' }
   | { type: 'error'; message?: string }
   | { type: 'format'; channels: number; sampleRate: number }
@@ -484,6 +488,11 @@ export class CaptureSession {
       this.node?.port.postMessage({ type: 'ack-meter' });
       return;
     }
+    // The recorder's own word that it runs. Meter messages can be held up by the page's answers.
+    if (data?.type === 'recording') {
+      this.setStatus({ ...this.status, state: 'recording', elapsedFrames: data.recordedFrames });
+      return;
+    }
     if (data?.type === 'quiet') {
       const resolve = this.quietResolver;
       this.quietResolver = undefined;
@@ -557,6 +566,7 @@ export class CaptureSession {
           completionReason: take.reason,
           sourceStartFrame: take.startFrame,
           sourceEndFrame: take.endFrame,
+          clockGapSeconds: take.clockGapSeconds,
         };
         await this.deps.onTake?.(result);
         if (generation === this.generation && !this.disposed) {

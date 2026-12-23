@@ -9,7 +9,9 @@ import {
   type QuietRequest,
 } from '../../../audio/recording/listening';
 
-const RATE = 8_000;
+const RATE = 8_000,
+  /** What an opened input delivers this early is not listened to. */
+  START = LISTENING.inputStartSeconds;
 const db = (value: number) => 10 ** (value / 20);
 const fade: FadeRequest = { windowSeconds: LISTENING.fadeWindowSeconds, maxSeconds: 6 };
 const quiet: QuietRequest = {
@@ -191,9 +193,9 @@ describe('waiting for quiet before a note', () => {
     const rig = harness();
     rig.core.awaitQuiet(quiet);
     const result = rig.play(5, () => 0)!;
-    expect(result.quiet).toEqual({ settled: true, noise: 0 });
+    expect(result.quiet).toEqual({ settled: true, noise: 0, level: 0 });
     expect(rig.core.state).toBe('monitoring');
-    expect(rig.seconds()).toBeCloseTo(LISTENING.fadeWindowSeconds, 1);
+    expect(rig.seconds()).toBeCloseTo(START + LISTENING.fadeWindowSeconds, 1);
   });
 
   it('waits for the previous sound to die away', () => {
@@ -212,15 +214,15 @@ describe('waiting for quiet before a note', () => {
       settled: false,
       level: expect.closeTo(db(-30), 4),
     });
-    expect(rig.seconds()).toBeCloseTo(LISTENING.quietWaitSeconds, 1);
+    expect(rig.seconds()).toBeCloseTo(START + LISTENING.quietWaitSeconds, 1);
   });
 
   it('is reset by a single loud frame', () => {
     const rig = harness();
     rig.core.awaitQuiet(quiet);
-    const loud = 0.5 * RATE;
+    const loud = (START + 0.5) * RATE;
     rig.play(20, (_time, frame) => (frame === loud ? 0.2 : 0));
-    expect(rig.seconds()).toBeCloseTo(0.5 + LISTENING.fadeWindowSeconds, 1);
+    expect(rig.seconds()).toBeCloseTo(START + 0.5 + LISTENING.fadeWindowSeconds, 1);
   });
 
   it('does not mistake a quiet but fading sound for background noise', () => {
@@ -246,7 +248,7 @@ describe('waiting for quiet before a note', () => {
     const { settled, noise: measured } = rig.play(20, background)!.quiet!;
     expect(settled).toBe(true);
     expect(20 * Math.log10(measured!)).toBeCloseTo(-46, 0);
-    expect(rig.seconds()).toBeCloseTo(LISTENING.noiseWindowSeconds, 1);
+    expect(rig.seconds()).toBeCloseTo(START + LISTENING.noiseWindowSeconds, 1);
   });
 
   it('hears the background noise between clicks, and still waits for a whole quiet window', () => {
@@ -257,7 +259,7 @@ describe('waiting for quiet before a note', () => {
     const result = rig.play(20, (time) => (click(time) ? 0.5 : background()))!;
     expect(result.quiet!.settled).toBe(true);
     expect(20 * Math.log10(result.quiet!.noise!)).toBeCloseTo(-46, 0);
-    expect(rig.seconds()).toBeLessThan(LISTENING.noiseWindowSeconds + 1.1);
+    expect(rig.seconds()).toBeLessThan(START + LISTENING.noiseWindowSeconds + 1.1);
     // The last click ended at least one quiet window ago.
     expect(rig.seconds() % 1).toBeGreaterThan(LISTENING.fadeWindowSeconds - 0.02);
     expect(rig.seconds() % 1).toBeLessThan(0.92);
@@ -335,10 +337,45 @@ describe('waiting for quiet before a note', () => {
   it('starts counting again after a gap in the input', () => {
     const rig = harness();
     rig.core.awaitQuiet(quiet);
-    rig.play(0.5, () => 0);
+    rig.play(START + 0.5, () => 0);
     rig.core.invalidateMonitoringTimeline();
-    expect(rig.play(0.5, () => 0)).toBeUndefined();
+    // An input that comes back is not trusted at once either.
+    expect(rig.play(START + 0.5, () => 0)).toBeUndefined();
     expect(rig.play(0.5, () => 0)!.quiet!.settled).toBe(true);
+  });
+
+  describe('the level it reports', () => {
+    const known = { ...quiet, noise: db(-48) };
+
+    it('is that of the quiet window, without an earlier click', () => {
+      const rig = harness();
+      rig.core.awaitQuiet(known);
+      const { quiet: result } = rig.play(20, (time, frame) =>
+        time > 1 && time < 1.02 ? 0.5 : db(-43) * tone(frame),
+      )!;
+      expect(result!.settled).toBe(true);
+      expect(20 * Math.log10(result!.level!)).toBeCloseTo(-43, 1);
+      expect(result!.noise).toBeUndefined();
+    });
+
+    it('is that of the last moments when the noise is measured over clicks', () => {
+      const rig = harness(),
+        background = noise(db(-46));
+      rig.core.awaitQuiet(quiet);
+      const { quiet: result } = rig.play(20, (time) => (time % 1 >= 0.9 ? 0.5 : background()))!;
+      expect(result!.settled).toBe(true);
+      expect(20 * Math.log10(result!.level!)).toBeCloseTo(-46, 0);
+    });
+
+    it('is that of the last moments, too, when nothing ever became quiet', () => {
+      const rig = harness();
+      rig.core.awaitQuiet(known);
+      const { quiet: result } = rig.play(20, (time, frame) =>
+        time > 4 && time < 4.1 ? 0.5 : db(-30) * tone(frame),
+      )!;
+      expect(result!.settled).toBe(false);
+      expect(20 * Math.log10(result!.level!)).toBeCloseTo(-30, 1);
+    });
   });
 
   it('is only available while monitoring', () => {

@@ -1165,6 +1165,32 @@ describe('RecordingModal review workflow', () => {
       expect(screen.getAllByLabelText(/^Root note for take/)).toHaveLength(2);
     });
 
+    it('is no longer offered once the take was given another note and then applied', async () => {
+      const { user } = await recordRange();
+      await setNote(user, 'take-2', '60');
+      await user.click(screen.getByRole('checkbox', { name: 'Select take take-1' }));
+      await user.click(screen.getByRole('checkbox', { name: 'Select take take-2' }));
+      await user.click(screen.getByRole('button', { name: 'Add selected takes' }));
+      await waitFor(() =>
+        expect(screen.getByLabelText('Loaded multisample count')).toHaveTextContent('1'),
+      );
+      expect(screen.queryByLabelText('Root note for take take-2')).not.toBeInTheDocument();
+      expect(retryButtons()).toEqual([]);
+    });
+
+    it('records the last note of a take that was given another note and then removed', async () => {
+      const { user } = await recordRange();
+      await setNote(user, 'take-2', '60');
+      await user.click(screen.getByRole('button', { name: 'Remove take take-2' }));
+      expect(retryButtons()).toEqual([expect.stringMatching(/60/)]);
+      await user.click(screen.getByRole('button', { name: /^Retry .*60/ }));
+      await screen.findByLabelText('Root note for take take-3');
+      expect(root('take-1')).toHaveValue(48);
+      expect(root('take-3')).toHaveValue(60);
+      expect(notesOn()).toEqual([[0x90, 60, 100]]);
+      await waitFor(() => expect(retryButtons()).toEqual([]));
+    });
+
     it('adds a take when the one that asked for it was removed', async () => {
       const { user } = await recordRange();
       await user.click(screen.getByRole('button', { name: 'Remove take take-2' }));
@@ -1271,6 +1297,65 @@ describe('RecordingModal review workflow', () => {
         expect(screen.getByLabelText('Notifications')).toHaveTextContent(/may still be sounding/),
       );
       expect(attempts()).toBe(1);
+    });
+  });
+
+  describe('a note-off that is refused while the discard question is open', () => {
+    const stuck = /MIDI note 48 .*may still be sounding/,
+      notified = () => screen.getByLabelText('Notifications').textContent ?? '',
+      times = (text: string) => text.match(/may still be sounding/g)?.length ?? 0;
+    /** Opens the question while the note is held, and lets the note end behind it. */
+    async function refusedBehindQuestion(end: () => void | Promise<void>) {
+      const user = userEvent.setup();
+      captureOnStart = false;
+      render(<NotifyingHarness />);
+      await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+      await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
+      midi.outputs[0].send.mockImplementation(([status]) => {
+        if (status === 0x80) throw new Error('port closed');
+      });
+      await user.click(screen.getByRole('button', { name: 'Record first note only' }));
+      await waitFor(() => expect(midi.outputs[0].send).toHaveBeenCalledWith([0x90, 48, 100]));
+      await user.click(screen.getByRole('button', { name: 'Close' }));
+      await screen.findByRole('alertdialog');
+      await end();
+      await waitFor(() =>
+        expect(
+          midi.outputs[0].send.mock.calls.filter(([[status]]) => status === 0x80),
+        ).toHaveLength(1),
+      );
+      // Said behind the question only, where nobody can see it.
+      await screen.findByText(stuck);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(notified()).toBe('');
+      return user;
+    }
+    const ends: Array<[string, () => void]> = [
+      ['the hold is over', () => {}],
+      ['the capture fails', () => act(() => sessions.at(-1)!.deps.onError?.('Input lost.'))],
+    ];
+
+    it.each(ends)('is told once after discarding, when %s', async (_name, end) => {
+      const user = await refusedBehindQuestion(end);
+      await user.click(screen.getByRole('button', { name: 'Stop and discard' }));
+      await waitFor(() => expect(notified()).toMatch(stuck));
+      expect(times(notified())).toBe(1);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it.each(ends)('is told once after resuming, when %s', async (_name, end) => {
+      const user = await refusedBehindQuestion(end);
+      await user.click(screen.getByRole('button', { name: 'Resume recording' }));
+      expect(screen.getByRole('alert')).toHaveTextContent(stuck);
+      expect(times(screen.getByRole('alert').textContent!)).toBe(1);
+      // It has been seen, so closing afterwards does not repeat it.
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Stop automatic recording' })).toBeDisabled(),
+      );
+      await user.click(screen.getByRole('button', { name: 'Close' }));
+      await user.click(await screen.findByRole('button', { name: 'Stop and discard' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(notified()).toBe('');
     });
   });
 

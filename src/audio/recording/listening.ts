@@ -44,9 +44,23 @@ export const LISTENING = {
   shortestEndCheckSeconds: 0.01,
   /** Default Release tail: the longest round value that lets 24 notes start at 48 kHz stereo. */
   tailSeconds: 6,
-  /** The recorder confirms that it is running within milliseconds. A late message costs this much. */
-  startConfirmSeconds: 0.25,
-  /** Time a take gets besides hold and tail: that confirmation, and page timers that run late. */
+  /**
+   * What a freshly opened input delivers first is not listened to. Opened 50 times on 2026-12-23,
+   * Chrome delivered zeros for up to 19 ms and gaps of 3 ms for up to 0.46 s. With the shortest
+   * listening after it, no note starts within 0.75 s of the first audio.
+   */
+  inputStartSeconds: 0.5,
+  /**
+   * The recorder reports its first recorded frame within milliseconds. No note is played before
+   * that, and after this long the run gives up.
+   */
+  startConfirmSeconds: 1,
+  /**
+   * The audio clock may fall this far behind the wall clock during a take. More means that a part
+   * of the sound is missing. Normal jitter was 12 ms at most, also on an overloaded computer.
+   */
+  clockGapSeconds: 0.05,
+  /** Time a take gets besides hold and tail: that report, and page timers that run late. */
   takeOverheadSeconds: 2,
 } as const;
 
@@ -94,7 +108,10 @@ export interface QuietResult {
   settled: boolean;
   /** The background noise, when it was asked for and there was enough evidence to tell. */
   noise?: number;
-  /** When it did not settle: the loudest sample of the last moments. */
+  /**
+   * The loudest sample of the final window: the quiet one when it settled, else the last 2.5 s.
+   * Not background noise: it says what this one note has to rise above.
+   */
   level?: number;
 }
 export interface FadeRequest {
@@ -114,8 +131,8 @@ export class QuietWait {
   private readonly slice: number;
   private readonly measuring: boolean;
   private waited = 0;
-  private quiet = 0;
-  private negligible = 0;
+  private quiet = new Run();
+  private negligible = new Run();
   private slices: number[] = [];
   private slicePeak = 0;
   private sliceLength = 0;
@@ -133,32 +150,53 @@ export class QuietWait {
 
   /** Missing input breaks the quiet: what was not heard cannot be called silent. */
   interrupt() {
-    this.quiet = this.negligible = this.slicePeak = this.sliceLength = 0;
+    this.quiet = new Run();
+    this.negligible = new Run();
+    this.slicePeak = this.sliceLength = 0;
     this.slices = [];
   }
 
   push(peak: number): QuietResult | undefined {
     this.waited += 1;
-    this.quiet = peak < this.threshold ? this.quiet + 1 : 0;
-    this.negligible = peak < NEGLIGIBLE_NOISE ? this.negligible + 1 : 0;
+    this.quiet.push(peak, this.threshold);
+    this.negligible.push(peak, NEGLIGIBLE_NOISE);
     if (this.measuring) {
-      if (this.negligible >= this.window) return { settled: true, noise: 0 };
-    } else if (this.quiet >= this.window) return { settled: true };
+      if (this.negligible.length >= this.window)
+        return { settled: true, noise: 0, level: this.negligible.peak };
+    } else if (this.quiet.length >= this.window) return { settled: true, level: this.quiet.peak };
     this.slicePeak = Math.max(this.slicePeak, peak);
     this.sliceLength += 1;
     if (this.sliceLength >= this.slice) {
       this.slices.push(this.slicePeak);
       if (this.slices.length > NOISE_SLICES) this.slices.shift();
       this.slicePeak = this.sliceLength = 0;
-      const noise = this.measuring
-        ? steadyNoise(this.slices, Math.ceil(this.window / this.slice))
-        : undefined;
-      if (noise !== undefined) return { settled: true, noise };
+      const noise = this.measuring ? steadyNoise(this.slices, this.windowSlices) : undefined;
+      if (noise !== undefined)
+        return { settled: true, noise, level: this.loudest(this.windowSlices) };
     }
     if (this.waited < this.limit) return undefined;
-    return this.quiet >= this.window
-      ? { settled: true }
-      : { settled: false, level: Math.max(this.slicePeak, ...this.slices) };
+    return this.quiet.length >= this.window
+      ? { settled: true, level: Math.min(this.quiet.peak, this.loudest(this.windowSlices)) }
+      : { settled: false, level: this.loudest(NOISE_SLICES) };
+  }
+
+  private get windowSlices() {
+    return Math.ceil(this.window / this.slice);
+  }
+  private loudest(slices: number) {
+    return Math.max(this.slicePeak, ...this.slices.slice(-slices));
+  }
+}
+
+/** Unbroken frames below a limit, and the loudest of them. */
+class Run {
+  length = 0;
+  peak = 0;
+  push(peak: number, limit: number) {
+    if (peak < limit) {
+      this.length += 1;
+      this.peak = Math.max(this.peak, peak);
+    } else this.length = this.peak = 0;
   }
 }
 

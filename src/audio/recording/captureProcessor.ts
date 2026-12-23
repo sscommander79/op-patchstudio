@@ -1,4 +1,4 @@
-import type { FadeRequest, QuietRequest } from './listening';
+import { LISTENING, type FadeRequest, type QuietRequest } from './listening';
 import { CaptureCore, type CaptureOptions, type CaptureProcessResult } from './captureCore';
 
 declare const AudioWorkletProcessor: { new (options?: unknown): { port: MessagePort } };
@@ -21,6 +21,7 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
   private failed = false;
   private formatSent = false;
   private quietRequest?: QuietRequest;
+  private leastBehind = Infinity;
 
   constructor(options?: { processorOptions?: ProcessorConfig }) {
     super();
@@ -44,7 +45,7 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
         else if (event.data.type === 'ack-meter') this.core?.acknowledgeMeter();
         else if (event.data.type === 'stop') {
           const result = this.core?.stop();
-          if (result) this.publish(result);
+          if (result) this.publish(result, this.clockGap());
           this.port.postMessage({ type: 'stopped' });
           this.requested = 'monitoring';
         } else if (event.data.type === 'close') {
@@ -102,11 +103,20 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
           memoryBytes: this.core.memoryBytes,
         });
       }
+      if (this.core.state === 'monitoring' && this.clockGap() > LISTENING.clockGapSeconds) {
+        // The input stood still and starts again, so what it delivers first is not trusted again.
+        this.core.invalidateMonitoringTimeline();
+        this.leastBehind = Infinity;
+      }
       const result = this.core.process(input, currentFrame);
+      if (result.recordingFrames)
+        this.port.postMessage({ type: 'recording', recordedFrames: result.recordingFrames });
+      if (result.quiet) this.leastBehind = Infinity;
+      const clockGap = this.clockGap();
       if (result.meter)
         this.port.postMessage({ type: 'meter', ...result.meter, state: result.state });
       if (result.quiet) this.port.postMessage({ type: 'quiet', quiet: result.quiet });
-      this.publish(result);
+      this.publish(result, clockGap);
     } catch (error) {
       this.failed = true;
       this.core?.close();
@@ -118,12 +128,25 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
     return true;
   }
 
-  private publish({ takes, silence }: CaptureProcessResult) {
+  /**
+   * Seconds that the audio clock lost against the wall clock, since quiet once that was heard.
+   * Only this thread can tell: the page also gets its messages late when nothing is wrong.
+   */
+  private clockGap() {
+    const behind = Date.now() / 1000 - currentFrame / sampleRate;
+    this.leastBehind = Math.min(this.leastBehind, behind);
+    return behind - this.leastBehind;
+  }
+
+  private publish({ takes, silence }: CaptureProcessResult, clockGapSeconds: number) {
     if (silence) this.port.postMessage({ type: 'silence', silence: { ...silence, sampleRate } });
     for (const take of takes) {
       const transfer = take.channels.map((channel) => channel.buffer);
       this.port.postMessage(
-        { type: 'take', take: { ...take, sampleRate, channelCount: take.channels.length } },
+        {
+          type: 'take',
+          take: { ...take, sampleRate, channelCount: take.channels.length, clockGapSeconds },
+        },
         transfer,
       );
     }

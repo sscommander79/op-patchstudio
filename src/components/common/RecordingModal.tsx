@@ -117,7 +117,8 @@ export function RecordingModal({
     [error, setError] = useState(''),
     [feedback, setFeedback] = useState('');
   const [takes, setTakes] = useState<ReviewTake[]>([]),
-    takesRef = useRef<ReviewTake[]>([]);
+    takesRef = useRef<ReviewTake[]>([]),
+    [appliedTakeIds, setAppliedTakeIds] = useState<string[]>([]);
   const [resolution, setResolution] = useState<Resolution>(''),
     [applying, setApplying] = useState(false),
     [previewActive, setPreviewActive] = useState(false),
@@ -304,6 +305,7 @@ export function RecordingModal({
     }
     const appliedIds = new Set(receipt.appliedIds || []);
     updateTakes((current) => current.filter((take) => !appliedIds.has(take.id)));
+    setAppliedTakeIds((current) => [...current, ...appliedIds]);
     const appliedCount = receipt.appliedIds?.length || 0,
       overflow = receipt.overflowCount || 0,
       retained = receipt.retainedIds?.length || 0;
@@ -1063,8 +1065,10 @@ export function RecordingModal({
                   rootNote: take.rootNote,
                   bytes: takeBytes(take),
                 }))}
+                appliedTakeIds={appliedTakeIds}
                 createCapture={makeAutomaticCapture}
                 onTake={retainAutomaticTake}
+                covered={confirmDiscard}
                 onStuckNote={(message) =>
                   dispatch({
                     type: 'ADD_NOTIFICATION',

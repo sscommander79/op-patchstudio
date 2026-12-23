@@ -38,6 +38,10 @@ export interface VirtualInstrumentOptions {
   meterAcknowledgementSeconds?: number;
   /** How late the page receives each meter message. */
   meterDelaySeconds?: number;
+  /** How late the page receives the recorder's word that it recorded its first frame. */
+  startReportDelaySeconds?: number;
+  /** How long an opened input delivers nothing at all, not even silence. */
+  audioDelaySeconds?: number;
   /** Used by a capture that is created without a request. */
   capture?: { maxSeconds?: number };
   /** False for an input that omits its sample rate. */
@@ -90,6 +94,8 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
     openedAt = 0,
     connected = true,
     delivering = true,
+    /** Time for which the audio clock still stands still. */
+    stoppedSeconds = 0,
     running: Processor | undefined;
   const notes: PlayedNote[] = [],
     midiLog: string[] = [],
@@ -169,8 +175,13 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
         };
         audio.postMessage = (data) => {
           const deliver = () => page.onmessage?.({ data });
-          if (data.type === 'meter' && options.meterDelaySeconds)
-            window.setTimeout(deliver, options.meterDelaySeconds * 1000);
+          const late =
+            data.type === 'meter'
+              ? options.meterDelaySeconds
+              : data.type === 'recording'
+                ? options.startReportDelaySeconds
+                : undefined;
+          if (late) window.setTimeout(deliver, late * 1000);
           else queueMicrotask(deliver);
         };
         nextPort = audio;
@@ -206,17 +217,27 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
   };
   /** Plays one audio block and lets the page's timers catch up with it. */
   const step = async () => {
+    const blockSeconds = BLOCK / sampleRate;
+    if (stoppedSeconds > 0) {
+      stoppedSeconds -= blockSeconds;
+      await vi.advanceTimersByTimeAsync(blockSeconds * 1000);
+      return;
+    }
     worklet.currentFrame = frame;
     worklet.sampleRate = sampleRate;
     const block = Float32Array.from({ length: BLOCK }, (_, index) =>
       options.sound(frame + index, notes, sampleRate, openedAt),
     );
     running?.process(
-      [delivering ? Array.from({ length: channels }, () => block.slice()) : []],
+      [
+        delivering && frame - openedAt >= (options.audioDelaySeconds ?? 0) * sampleRate
+          ? Array.from({ length: channels }, () => block.slice())
+          : [],
+      ],
       [[new Float32Array(BLOCK)]],
     );
     frame += BLOCK;
-    await vi.advanceTimersByTimeAsync((BLOCK / sampleRate) * 1000);
+    await vi.advanceTimersByTimeAsync(blockSeconds * 1000);
   };
   return {
     midi,
@@ -237,6 +258,10 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
     stopInput: () => {
       delivering = false;
     },
+    /** The audio clock stops while the page, its timers and all messages go on. */
+    stopClock: (seconds = Infinity) => {
+      stoppedSeconds = seconds;
+    },
     /** Runs the clock until `work` settles. Fails instead of hanging. */
     finish: async <T>(work: Promise<T>, limitSeconds = 120): Promise<T> => {
       let settled = false;
@@ -244,9 +269,10 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
         () => (settled = true),
         () => (settled = true),
       );
-      const end = frame + limitSeconds * sampleRate;
+      let steps = (limitSeconds * sampleRate) / BLOCK;
       while (!settled) {
-        if (frame > end) throw new Error(`Still running after ${limitSeconds} simulated seconds`);
+        if ((steps -= 1) < 0)
+          throw new Error(`Still running after ${limitSeconds} simulated seconds`);
         await step();
       }
       return work;

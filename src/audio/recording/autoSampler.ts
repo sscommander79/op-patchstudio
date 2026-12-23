@@ -225,6 +225,7 @@ function inspectTake(
   const kinds: TakeDiagnosticKind[] = [],
     end = endLevel(take, tailSeconds),
     ringing = before?.settled === false;
+  // The noise is the same for the whole run. The level before this note may well be above it.
   if (peak < heardThreshold(Math.max(noise ?? 0, before?.level ?? 0))) kinds.push('silent');
   if (total > 0 && clipped / total >= 0.01) kinds.push('clipped');
   if (ringing) kinds.push('previous-sound');
@@ -266,9 +267,11 @@ interface RunInput {
 const stuckNote = (note: number, reason: Error) =>
   `Note-off for MIDI note ${note} could not be sent, so it may still be sounding. Stop the note on the instrument, check the MIDI output, then retry. (${reason.message})`;
 const kHz = (rate: number) => `${Number((rate / 1000).toFixed(1))} kHz`;
-const NOTICEABLE_WAIT_MS = 1_000;
+const NOTICEABLE_WAIT_MS = 1_000 + LISTENING.inputStartSeconds * 1000;
 
 export class AutoSampler {
+  /** True once the output has refused a note-off: that note may still be sounding. */
+  noteMaySound = false;
   private generation = 0;
   private active?: { capture: AutoCapture; note?: number; channel: number };
   private runState?: {
@@ -455,19 +458,18 @@ export class AutoSampler {
       const listening = !!capture.awaitQuiet && !!capture.finishWhenFaded,
         stopWhenFaded = listening && settings.stopWhenFaded === true,
         late = 'No captured audio frames arrived before the readiness timeout.';
-      if (listening) {
-        // Audio is known to arrive before recording starts, so waiting for it is never in the take.
+      // Audio is known to arrive before recording starts, so waiting for it is never in the take.
+      if (listening)
         before = await this.listen(capture, note, settings, arriving, late, generation);
-        capture.start();
-        await this.unlessStopped(
-          Promise.race([recording, delay(LISTENING.startConfirmSeconds * 1000)]),
-          generation,
-        );
-      } else {
-        capture.start();
-        const limit = settings.readinessTimeoutSeconds * 1000;
-        await this.withTimeout(recording, limit, late, generation);
-      }
+      capture.start();
+      await this.withTimeout(
+        recording,
+        (listening ? LISTENING.startConfirmSeconds : settings.readinessTimeoutSeconds) * 1000,
+        listening
+          ? 'The recorder did not start in time, so the note was not played. Check the audio input, then retry.'
+          : late,
+        generation,
+      );
       if (!this.deps.midi.isConnected())
         throw new AutoSampleError(
           'midi-output',
@@ -514,6 +516,12 @@ export class AutoSampler {
         throw new AutoSampleError(
           'incomplete',
           `MIDI note ${note} capture ended before its intended release tail.`,
+        );
+      const gap = candidate.clockGapSeconds ?? 0;
+      if (gap > LISTENING.clockGapSeconds)
+        throw new AutoSampleError(
+          'incomplete',
+          `The audio input paused for about ${gap.toFixed(1)} seconds during MIDI note ${note}, so part of the sound is missing. Record this note again.`,
         );
       const diagnostics = inspectTake(candidate, settings.tailSeconds, input.noise, before);
       return {
@@ -575,7 +583,8 @@ export class AutoSampler {
         generation,
       );
       // The recorder keeps the time. This limit only covers a clock that froze.
-      const limit = (maxSeconds + LISTENING.takeOverheadSeconds) * 1000,
+      const { inputStartSeconds, takeOverheadSeconds } = LISTENING,
+        limit = (inputStartSeconds + maxSeconds + takeOverheadSeconds) * 1000,
         result = await this.withTimeout(quiet, limit, late, generation);
       if (!input.measured) {
         input.measured = true;
@@ -643,6 +652,7 @@ export class AutoSampler {
       this.deps.midi.noteOff(note, owned.channel);
       return undefined;
     } catch (reason) {
+      this.noteMaySound = true;
       return stuckNote(note, reason instanceof Error ? reason : new Error(String(reason)));
     }
   }

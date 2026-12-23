@@ -25,7 +25,7 @@ export interface AutoSampleBudget extends AutoSampleTiming {
   /** A sound check is kept in memory but never applied. */
   purpose: 'range' | 'check';
   notes: number;
-  /** Leave it out while unknown: then nothing that depends on it is checked. */
+  /** Leave it out while unknown: then only what holds at every rate is checked. */
   sampleRate?: number;
   /** Takes in review, as the recorder counts them: twice the PCM plus a header, per take. */
   retained: { count: number; bytes: number };
@@ -72,12 +72,11 @@ function obstacle(budget: AutoSampleBudget): 'tray' | 'project' | 'space' | unde
     if ((budget.project?.samples ?? 0) + retained.count + notes > SLICE_LIMITS.projectSamples)
       return 'project';
   }
-  const available = longestTakeBytes(budget),
-    needed =
-      sampleRate === undefined
-        ? 0
-        : Math.ceil(autoSampleTakeSeconds(budget) * sampleRate) * BYTES_PER_FRAME;
-  return needed > available ? 'space' : undefined;
+  const needed =
+    sampleRate === undefined
+      ? 0
+      : Math.ceil(autoSampleTakeSeconds(budget) * sampleRate) * BYTES_PER_FRAME;
+  return needed > longestTakeBytes(budget) ? 'space' : undefined;
 }
 const fits = (budget: AutoSampleBudget) => obstacle(budget) === undefined;
 
@@ -152,7 +151,7 @@ function remedies(budget: AutoSampleBudget): string[] {
 export function autoSampleRefusal(budget: AutoSampleBudget): string | undefined {
   const reason = obstacle(budget);
   if (!reason) return undefined;
-  const { purpose, notes, sampleRate } = budget,
+  const { purpose, notes, sampleRate, retained } = budget,
     range = notes === 1 ? 'this note' : `${notes} notes`,
     problem = {
       tray: `The review tray does not have room for ${range}`,
@@ -162,7 +161,21 @@ export function autoSampleRefusal(budget: AutoSampleBudget): string | undefined 
           ? 'The 256 MiB recording budget does not have room for a sound check'
           : `There is not enough space to record and add ${range}`
       }${sampleRate === undefined ? '' : ` at the ${Number((sampleRate / 1000).toFixed(1))} kHz input rate`}`,
-    }[reason],
-    steps = remedies(budget).join(', or ');
+    }[reason];
+  if (sampleRate === undefined) {
+    // How much space a take needs is not known yet, so no way out can be promised here.
+    const inProject = budget.project?.samples ?? 0,
+      users = [
+        ...(retained.count ? ['takes in review'] : []),
+        ...(purpose === 'range' && inProject ? ['audio from the project'] : []),
+      ].join(' or '),
+      known = {
+        tray: `: it holds at most ${RECORDING_LIMITS.takes} takes and has ${retained.count} now.`,
+        project: `: it holds at most ${SLICE_LIMITS.projectSamples} samples, and there are ${inProject + retained.count} now, counting the takes in review.`,
+        space: `, whatever the input rate.${users ? ` Remove ${users} first.` : ''}`,
+      }[reason];
+    return `${problem}${known} Whether recordings also fit by size is checked once the audio input is open.`;
+  }
+  const steps = remedies(budget).join(', or ');
   return steps ? `${problem}. ${steps[0].toUpperCase()}${steps.slice(1)}.` : `${problem}.`;
 }

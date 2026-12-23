@@ -128,7 +128,9 @@ describe('automatic sampling that listens', () => {
     expect(results[0]).toMatchObject({ selected: true });
     expect(results[0].diagnostics.every((item) => item.severity === 'advisory')).toBe(true);
     expect(rig.notes[0].on / 8_000).toBeGreaterThan(LISTENING.quietWaitSeconds);
-    expect(rig.notes[0].on / 8_000).toBeLessThan(LISTENING.quietWaitSeconds + 0.5);
+    expect(rig.notes[0].on / 8_000).toBeLessThan(
+      LISTENING.inputStartSeconds + LISTENING.quietWaitSeconds + 0.5,
+    );
     expect(waiting).toEqual([
       [60, true],
       [60, false],
@@ -429,7 +431,7 @@ describe('automatic sampling that listens', () => {
       [0.1, 0.05, 0, 0.05],
       [2, 0, 6, 1.9],
     ])(
-      'survives a late input and late timers at readiness %d, hold %d, tail %d',
+      'survives late meter messages and late timers at readiness %d, hold %d, tail %d',
       async (readinessTimeoutSeconds, holdSeconds, tailSeconds, meterDelaySeconds) => {
         const timers: number[] = [];
         const { rig, results, run } = await start(
@@ -456,7 +458,7 @@ describe('automatic sampling that listens', () => {
     );
   });
 
-  it('gives up before any MIDI when no audio arrives in time', async () => {
+  it('gives up before any MIDI when no meter message arrives in time', async () => {
     const { rig, run } = await start(
       { sound: decaying(50), meterDelaySeconds: 1.5 },
       { readinessTimeoutSeconds: 0.5 },
@@ -466,6 +468,226 @@ describe('automatic sampling that listens', () => {
       failure: { code: 'readiness' },
     });
     expect(rig.midiLog).toEqual([]);
+  });
+
+  describe('the level just before a note', () => {
+    it.each([
+      ['listening', true],
+      ['fixed timing', false],
+    ])('is what the note has to rise above, not only the noise, with %s', async (_name, on) => {
+      // Noise at -48 dBFS. Later something pulses at -43 dBFS, which still counts as quiet, and
+      // it happens to reach -39 dBFS during a note that the instrument ignores.
+      const noise = background(),
+        sound = decaying(50);
+      const { rig, results, run } = await start(
+        {
+          sound: (frame, notes, rate) => {
+            const [first, second] = notes,
+              during = second && (second.off === undefined || frame - second.off < 0.2 * rate),
+              pulsing = first?.off !== undefined && frame - first.off > 1.5 * rate,
+              louder = during ? 9 : pulsing && (frame / rate) % 0.2 < 0.1 ? 5 : 0;
+            return sound(frame, notes.slice(0, 1), rate) + noise() * db(louder);
+          },
+        },
+        { endNote: 61, tailSeconds: 3, stopWhenFaded: on },
+      );
+      expect(await rig.finish(run())).toMatchObject({ status: 'completed' });
+      expect(results.map((result) => result.selected)).toEqual([true, false]);
+      expect(kinds(results[1])).toContain('silent');
+      // The noise itself stays what it was measured to be before the first note.
+      for (const { noise: used } of rig.fades) expect(20 * Math.log10(used!)).toBeCloseTo(-48, 0);
+    });
+  });
+
+  describe('the first moments of an opened input', () => {
+    /** A click of 15 ms at -6 dBFS, then a sustained -20 dBFS. */
+    const plucked: VirtualInstrumentOptions['sound'] = (frame, notes, rate) => {
+      const playing = notes.find((item) => item.off === undefined);
+      if (!playing) return 0;
+      return db(frame - playing.on < 0.015 * rate ? -6 : -20) * tone(frame);
+    };
+    const run = async (zeros: number, stopWhenFaded: boolean, sound = plucked) => {
+      const rig = await start(
+        {
+          sound: (frame, notes, rate, openedAt) =>
+            frame - openedAt < zeros * rate ? 0 : sound(frame, notes, rate, openedAt),
+        },
+        { endNote: 62, tailSeconds: 1, stopWhenFaded },
+      );
+      expect(await rig.rig.finish(rig.run())).toMatchObject({ status: 'completed' });
+      return rig.results;
+    };
+    const attacks = (results: AutoSampleResult[]) =>
+      results.map(({ take }) => Math.max(...take.audioBuffer.getChannelData(0)) > db(-8));
+    // Measured: 0.46 s at most. The first of three notes listens for longer than the others.
+    const startup = [0, 0.02, 0.1, 0.25, 0.3, 0.46, 0.6, 0.74];
+
+    it.each(startup.flatMap((zeros) => [true, false].map((on) => [zeros, on] as const)))(
+      'cost no attack when it delivers zeros for %d s (stop when faded %s)',
+      async (zeros, on) => {
+        expect(attacks(await run(zeros, on))).toEqual([true, true, true]);
+      },
+    );
+
+    it.each([true, false])(
+      'do not hide what is still sounding (stop when faded %s)',
+      async (on) => {
+        const results = await run(
+          0.4,
+          on,
+          (...args) => db(-25) * Math.sin(args[0] * 0.4) + plucked(...args),
+        );
+        for (const result of results) expect(kinds(result)).toContain('previous-sound');
+      },
+    );
+
+    it.each([true, false])(
+      'are waited for again when the audio clock stopped while listening (stop when faded %s)',
+      async (on) => {
+        let back = Infinity;
+        const { rig, results, run } = await start(
+          {
+            sound: (frame, notes, rate, openedAt) =>
+              frame >= back && frame < back + 0.3 * rate
+                ? 0
+                : plucked(frame, notes, rate, openedAt),
+          },
+          { endNote: 61, tailSeconds: 1, stopWhenFaded: on },
+        );
+        const running = run(),
+          listening = () => rig.toProcessor.filter((type) => type === 'await-quiet').length;
+        await rig.until(() => listening() === 2);
+        const from = rig.seconds();
+        await rig.until(() => rig.seconds() > from + LISTENING.inputStartSeconds + 0.1);
+        back = rig.seconds() * 8_000;
+        rig.stopClock(0.4);
+        expect(await rig.finish(running)).toMatchObject({ status: 'completed' });
+        expect(attacks(results)).toEqual([true, true]);
+      },
+    );
+
+    it('is a known limit: zeros for a second cost later notes their attack', async () => {
+      expect(attacks(await run(1, true))).toEqual([true, false, false]);
+    });
+
+    it('may deliver nothing at all for 0.4 s, but not for 0.6 s', async () => {
+      const late = await start({ sound: plucked, audioDelaySeconds: 0.4 }, { tailSeconds: 1 });
+      expect(await late.rig.finish(late.run())).toMatchObject({ status: 'completed' });
+      expect(attacks(late.results)).toEqual([true]);
+      const never = await start({ sound: plucked, audioDelaySeconds: 0.6 });
+      expect(await never.rig.finish(never.run())).toMatchObject({
+        status: 'failed',
+        failure: { code: 'capture', message: expect.stringMatching(/no audio frames/) },
+      });
+      expect(never.rig.midiLog).toEqual([]);
+    });
+  });
+
+  describe.each([
+    ['listening', true],
+    ['fixed timing', false],
+  ])('a recorder that does not run, with %s', (_name, stopWhenFaded) => {
+    const begin = async (extra: Partial<VirtualInstrumentOptions> = {}) => {
+      const run = await start(
+        { sound: decaying(50), ...extra },
+        { holdSeconds: 1, tailSeconds: 3, stopWhenFaded },
+      );
+      return { ...run, running: run.run() };
+    };
+    type Rig = Awaited<ReturnType<typeof virtualInstrument>>;
+    const started = (rig: Rig) => rig.toProcessor.includes('start'),
+      playing = (rig: Rig) => rig.midiLog.includes('on:60'),
+      released = (rig: Rig) => rig.midiLog.includes('off:60');
+
+    it('is never given a note', async () => {
+      const { rig, errors, results, running } = await begin();
+      await rig.until(() => started(rig));
+      rig.stopClock();
+      expect(await rig.finish(running)).toMatchObject({
+        status: 'failed',
+        notes: [],
+        failure: { code: 'readiness', message: expect.stringMatching(/recorder did not start/) },
+      });
+      expect(errors).toHaveLength(1);
+      expect(rig.midiLog).toEqual([]);
+      expect(results).toEqual([]);
+    });
+
+    it('waits for the word of the recorder, up to the limit', async () => {
+      const { rig, results, running } = await begin({
+        startReportDelaySeconds: 0.8,
+        // A meter message could say the same, so none may come.
+        meterAcknowledgementSeconds: 5,
+      });
+      await rig.until(() => started(rig));
+      const from = rig.seconds();
+      expect(await rig.finish(running)).toMatchObject({ status: 'completed' });
+      expect(rig.notes[0].on / 8_000 - from).toBeGreaterThan(0.75);
+      expect(rig.notes[0].on / 8_000 - from).toBeLessThan(0.85);
+      expect(rig.notes[0].on).toBeGreaterThan(results[0].take.sourceStartFrame!);
+    });
+
+    it('gives up when neither that word nor a meter message comes in time', async () => {
+      const { rig, running } = await begin({
+        startReportDelaySeconds: 1.2,
+        meterAcknowledgementSeconds: 5,
+      });
+      expect(await rig.finish(running)).toMatchObject({
+        status: 'failed',
+        failure: { code: 'readiness' },
+      });
+      expect(rig.midiLog).toEqual([]);
+    });
+
+    it('is not held up by meter messages that wait for the page', async () => {
+      const { rig, results, running } = await begin({ meterAcknowledgementSeconds: 5 });
+      expect(await rig.finish(running)).toMatchObject({ status: 'completed' });
+      const lead = (rig.notes[0].on - results[0].take.sourceStartFrame!) / 8_000;
+      expect(lead).toBeGreaterThan(0);
+      expect(lead).toBeLessThan(0.05);
+    });
+
+    it.each([
+      ['before the first recorded frame', started, 0.3, []],
+      ['during the hold', playing, 0.3, []],
+      ['during the hold, shortly', playing, 0.1, []],
+      ['during the release', released, 0.3, []],
+      ['during the hold, for good', playing, Infinity, []],
+      ['during the release, for good', released, Infinity, []],
+      ['for less than anyone hears', playing, 0.03, [60]],
+    ])('leaves no good take when it stops %s', async (_when, reached, pause, kept) => {
+      const { rig, results, errors, running } = await begin();
+      await rig.until(() => reached(rig));
+      rig.stopClock(pause);
+      const outcome = await rig.finish(running);
+      expect(results.map((result) => result.rootNote)).toEqual(kept);
+      if (kept.length) expect(outcome.status).toBe('completed');
+      else {
+        // Without a sound before the clock stopped, the note is reported as silent.
+        expect(outcome.status).toBe('failed');
+        expect(outcome.notes.filter(({ kind }) => kind === 'take')).toEqual([]);
+        expect(errors).toHaveLength(1);
+      }
+      expect(rig.midiLog).toEqual(['on:60', 'off:60']);
+    });
+
+    it('says how long it stood still, and keeps the earlier takes', async () => {
+      const { rig, results, errors, run } = await start(
+        { sound: decaying(50) },
+        { endNote: 62, tailSeconds: 3, stopWhenFaded },
+      );
+      const running = run();
+      await rig.until(() => rig.midiLog.includes('on:61'));
+      rig.stopClock(0.4);
+      expect(await rig.finish(running)).toMatchObject({
+        status: 'failed',
+        notes: [{ kind: 'take', note: 60 }],
+        failure: { code: 'incomplete', note: 61 },
+      });
+      expect(errors).toEqual([expect.stringMatching(/paused for about 0\.4 seconds.*note 61/)]);
+      expect(results).toHaveLength(1);
+      expect(rig.midiLog).toEqual(['on:60', 'off:60', 'on:61', 'off:61']);
+    });
   });
 
   it('fails an audible take at the length limit without publishing it', async () => {

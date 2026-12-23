@@ -74,6 +74,8 @@ export interface CaptureProcessResult {
   silence?: CompletedSilence;
   /** Set once, when a wait for quiet ends. */
   quiet?: QuietResult;
+  /** Set once per manual capture, with its first recorded block: how many frames it has so far. */
+  recordingFrames?: number;
   meter?: { frame: number; peaks: number[]; recordedFrames: number };
   state: CaptureState;
 }
@@ -143,10 +145,13 @@ export class CaptureCore {
   private ringWrite = 0;
   private ringLength = 0;
   private expectedFrame: number | null = null;
+  /** First frame since the input was opened or, while idle, came back. */
+  private inputStart = 0;
   private activeStart = 0;
   private activeLength = 0;
   private activePreRoll = 0;
   private activeNonzero = false;
+  private announceStart = false;
   private quietFrames = 0;
   private rearmQuietFrames = 0;
   private lastTakeEnd = 0;
@@ -251,7 +256,7 @@ export class CaptureCore {
     const length = channels[0]?.length ?? 0;
     if (length === 0) return { takes: [], state: this.state };
     if (this.expectedFrame === null) {
-      this.expectedFrame = firstFrame;
+      this.expectedFrame = this.inputStart = firstFrame;
       if (this.state === 'recording' && this.activeLength === 0) this.activeStart = firstFrame;
     }
     const peaks = channels.map(() => 0);
@@ -284,7 +289,10 @@ export class CaptureCore {
         else this.rearmQuietFrames = 0;
         if (!this.pendingTake && this.rearmQuietFrames >= this.options.rearmFrames)
           this.state = 'armed';
-      } else if (this.quietWait) {
+      } else if (
+        this.quietWait &&
+        frame - this.inputStart >= LISTENING.inputStartSeconds * this.options.sampleRate
+      ) {
         quiet = this.quietWait.push(peak);
         if (quiet) this.quietWait = undefined;
       }
@@ -298,7 +306,11 @@ export class CaptureCore {
           recordedFrames: this.state === 'recording' ? this.activeLength : 0,
         };
     if (meter) this.meterOutstanding = true;
-    return { takes, silence: this.takeSilence(), quiet, meter, state: this.state };
+    const recordingFrames =
+      this.announceStart && this.activeLength > 0 ? this.activeLength : undefined;
+    if (recordingFrames) this.announceStart = false;
+    const silence = this.takeSilence();
+    return { takes, silence, quiet, recordingFrames, meter, state: this.state };
   }
 
   stop(): CaptureProcessResult {
@@ -322,6 +334,7 @@ export class CaptureCore {
       throw new Error('No take buffer credit is available');
     this.activeLength = 0;
     this.activeNonzero = false;
+    this.announceStart = this.options.mode === 'manual';
     this.activePeak = 0;
     this.quietWait = this.fadeWatch = undefined;
     this.quietFrames = 0;
