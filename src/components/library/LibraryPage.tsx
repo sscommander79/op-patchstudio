@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { flushSync } from 'react-dom';
 import { ConfirmationModal } from '../common/ConfirmationModal';
 import { AccessibleDialog } from '../common/AccessibleDialog';
 import { LibraryTable } from './LibraryTable';
@@ -96,6 +97,8 @@ export function LibraryPage() {
     latestPreviewRequestRef.current++;
   }, []);
   const hasLoadedPresetsRef = useRef(false);
+  /** The card saying the list could not be read, so that another failure replaces it. */
+  const unreadableCard = useRef('');
   const activeCollection = useMemo(
     () => collections.find((collection) => collection.id === scope),
     [collections, scope],
@@ -126,12 +129,12 @@ export function LibraryPage() {
         !next.waiting.some((other) => other.id === item.id) &&
         focused?.getAttribute('data-waiting-download') === String(item.id),
     );
+    // The export group goes too when nothing is left to say in it, as after a failure.
+    const groupStays = next.active || next.reports[next.reports.length - 1]?.line;
+    const groupGoes = !groupStays && exportControls.current?.contains(focused);
     // Not onto the next Cancel button: a repeating key would cancel the new export.
-    if (cancelGoes || rowRemoved) {
-      // The export group goes too when nothing is left to say in it, as after a failure.
-      const groupStays = next.active || next.reports[next.reports.length - 1]?.line;
+    if (cancelGoes || rowRemoved || groupGoes)
       (groupStays ? exportControls : libraryHeading).current?.focus();
-    }
   };
   const queue = useExportQueue({
     known: presets,
@@ -273,18 +276,27 @@ export function LibraryPage() {
       if (!hasLoadedPresetsRef.current) setIsLoading(true);
       const allPresets = await indexedDB.getPresetSummaries();
       if (requestId === latestPresetRequestRef.current) {
-        setPresets(allPresets);
-        setLoadError(false);
+        const focused = document.activeElement;
+        // Rendered at once, to see whether the focused control was in a row that has gone.
+        flushSync(() => {
+          setPresets(allPresets);
+          setLoadError(false);
+        });
+        if (focused && !focused.isConnected) libraryHeading.current?.focus({ preventScroll: true });
         presentPresets(allPresets);
       }
     } catch (error) {
       if (requestId !== latestPresetRequestRef.current) return;
       console.error('Failed to load presets:', error);
       setLoadError(true);
+      // Every return to the page reads again; these cards do not expire on their own.
+      if (unreadableCard.current)
+        dispatch({ type: 'REMOVE_NOTIFICATION', payload: unreadableCard.current });
+      unreadableCard.current = noticeId();
       dispatch({
         type: 'ADD_NOTIFICATION',
         payload: {
-          id: noticeId(),
+          id: unreadableCard.current,
           type: 'error',
           title: 'Library unavailable',
           message: 'Could not load saved presets from this browser. Use Retry loading library.',
@@ -316,6 +328,31 @@ export function LibraryPage() {
     loadPresets();
     loadCollections();
   }, [loadPresets, loadCollections]);
+
+  // Another tab can change the library. It is read again on coming back to this one: once for
+  // each absence, although a browser may report both focus and visibility.
+  useEffect(() => {
+    if (state.currentTab !== 'library') return;
+    let away = false;
+    const leave = () => {
+      away = true;
+    };
+    const back = () => {
+      if (!away || document.visibilityState === 'hidden') return;
+      away = false;
+      loadPresets();
+      loadCollections();
+    };
+    const visibility = () => (document.visibilityState === 'hidden' ? leave() : back());
+    window.addEventListener('blur', leave);
+    window.addEventListener('focus', back);
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      window.removeEventListener('blur', leave);
+      window.removeEventListener('focus', back);
+      document.removeEventListener('visibilitychange', visibility);
+    };
+  }, [state.currentTab, loadPresets, loadCollections]);
 
   // Listen for library refresh events
   useEffect(() => {
@@ -415,6 +452,8 @@ export function LibraryPage() {
       read = true;
       if (!preset) {
         missing = true;
+        // Takes its row, and anything else deleted elsewhere, off the list.
+        void loadPresets();
         throw new Error('Saved preset no longer exists');
       }
       run.check();
@@ -483,7 +522,10 @@ export function LibraryPage() {
       collection = (await indexedDB.getLibraryCollections()).find(
         (item) => item.id === target.collectionId,
       );
-      if (!collection) throw new Error('Collection no longer exists');
+      if (!collection) {
+        void loadCollections();
+        throw new Error('Collection no longer exists');
+      }
       run.check();
       const fetched: Target = { ...target, name: collection.name };
       run.resolve(fetched);
@@ -499,8 +541,11 @@ export function LibraryPage() {
     for (const id of ids) {
       run.check();
       const preset = (await indexedDB.getPreset(id)) as LibraryPreset | null;
-      if (!preset)
+      if (!preset) {
+        void loadPresets();
+        void loadCollections();
         throw new Error('A saved preset is missing. Refresh the library before exporting.');
+      }
       snapshot.push(preset);
     }
     const archive = await buildLibraryBatchArchive(snapshot, {
@@ -839,6 +884,7 @@ export function LibraryPage() {
   const tableContent = (
     <LibraryTableContent
       presets={paginatedPresets}
+      allPresets={presets}
       selectedPresets={visibleSelection}
       onToggleSelection={togglePresetSelection}
       onSelectAll={selectAllPresets}
@@ -1032,19 +1078,27 @@ export function LibraryPage() {
                   </p>
                 ),
             )}
-            {exportWarnings.length > 0 && (
-              <div
-                aria-label="Library export preflight"
-                className="studio-message studio-message-warning"
-              >
-                <strong>Review</strong>
-                <ul>
-                  {exportWarnings.map((warning, index) => (
-                    <li key={`${index}-${warning}`}>{warning}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
+            {/* There from the start, so that each warning added to it is announced, and only it. */}
+            <div
+              role="log"
+              aria-label="Export warnings"
+              aria-live="polite"
+              aria-relevant="additions"
+            >
+              {exportWarnings.length > 0 && (
+                <div
+                  aria-label="Library export preflight"
+                  className="studio-message studio-message-warning"
+                >
+                  <strong>Review</strong>
+                  <ul>
+                    {exportWarnings.map((warning, index) => (
+                      <li key={`${index}-${warning}`}>{warning}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
             {finishedReports.length > 0 && (
               <ul className="studio-library-finished" aria-label="Finished exports">
                 {finishedReports.map((report) => (

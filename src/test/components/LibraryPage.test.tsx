@@ -1892,7 +1892,9 @@ describe('LibraryPage', () => {
       await renders[0].resolve();
       await started(renders, 2);
       expect(status()).toHaveTextContent('Preparing “Drum Kit 2”…');
-      expect(speakers(/Drum Kit 2/)).toHaveLength(1);
+      // The hand-over and the preset's warning are two events, each with its own one region.
+      expect(speakers(/(Preparing|download of) “Drum Kit 2”/)).toHaveLength(1);
+      expect(speakers(/Drum Kit 2 note/)).toHaveLength(1);
       await renders[1].resolve();
       expect(speakers(/Download requested for Drum Kit 2/)).toHaveLength(1);
     });
@@ -2063,9 +2065,10 @@ describe('LibraryPage', () => {
         );
         render(<LibraryPage />);
         await screen.findByText('Drum Kit 2');
-        const buttons = screen.getAllByRole('button', { name: 'Download Kick' });
+        const buttons = screen.getAllByRole('button', { name: anyKickDownload });
         return { renders, rendered, buttons };
       }
+      const anyKickDownload = /^Download Kick( \(|$)/;
       const rows = () => within(waiting()!).getAllByRole('listitem');
       const cancel = (label: string) =>
         screen.getByRole('button', { name: `Cancel waiting download of ${label}` });
@@ -2119,7 +2122,7 @@ describe('LibraryPage', () => {
         await act(async () => {
           window.dispatchEvent(new Event('library-refresh'));
         });
-        expect(screen.queryByRole('button', { name: 'Download Kick' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: anyKickDownload })).not.toBeInTheDocument();
         const message = `“Kick” (Drum, ${at(2)}), “Kick” (Drum, ${at(3)}) are no longer in the library and will not be downloaded.`;
         expect(liveText()).toBe(message);
         expect(card().map((item) => item.message)).toEqual([message]);
@@ -2174,10 +2177,83 @@ describe('LibraryPage', () => {
         const warnings = screen.getByLabelText('Library export preflight');
         expect(warnings).toHaveTextContent('Kick (Drum): Kick note');
         expect(warnings).toHaveTextContent('Kick (Multisample): Kick note');
-        fireEvent.click(screen.getAllByRole('button', { name: 'Download Kick' })[0]);
+        fireEvent.click(screen.getAllByRole('button', { name: anyKickDownload })[0]);
         cleanup();
         notified('Download canceled', /“Kick” \(Multisample\), “Kick” \(Drum\)/);
       });
+
+      const deleteTheKicks = async () => {
+        mockIndexedDB.getPresetSummaries.mockResolvedValue([mockPresets[2]]);
+        await act(async () => {
+          window.dispatchEvent(new Event('library-refresh'));
+        });
+      };
+      it.each([
+        ['types', 'multisample' as const, (): string => 'Drum'],
+        ['saved times', 'drum' as const, (): string => `Drum, ${at(2)}`],
+      ])(
+        'keeps the detail that told twins apart by %s after both are deleted and one fails',
+        async (_by, type, detail) => {
+          vi.spyOn(console, 'error').mockImplementation(() => {});
+          const { renders, buttons } = await openKicks([
+            kick('one', 'drum', 2, 30),
+            kick('two', type, 3, 20),
+          ]);
+          buttons.forEach((button) => fireEvent.click(button));
+          await started(renders, 1);
+          await deleteTheKicks();
+          await renders[0].reject('encoder broke');
+          expect(screen.getByRole('alert')).toHaveTextContent(`Kick (${detail()}): encoder broke`);
+          notified('Download failed', new RegExp(`“Kick” \\(${detail()}\\) for download`));
+        },
+      );
+
+      it('keeps the detail when both are deleted and the running one succeeds', async () => {
+        const { renders, buttons } = await openKicks([
+          kick('drum', 'drum', 2, 30),
+          kick('keys', 'multisample', 3, 20),
+        ]);
+        buttons.forEach((button) => fireEvent.click(button));
+        await started(renders, 1);
+        await deleteTheKicks();
+        await renders[0].resolve();
+        expect(status()).toHaveTextContent('Download requested for Kick (Drum).');
+        notified('Download requested', /download "Kick" \(Drum\)\./);
+      });
+
+      it.each([1280, 820])(
+        'names every action of same-named rows apart at %ipx, and shows what differs',
+        async (width) => {
+          window.innerWidth = width;
+          await openKicks([
+            kick('first', 'drum', 2, 30),
+            kick('second', 'drum', 3, 20),
+            kick('keys', 'multisample', 4, 10),
+          ]);
+          for (const label of [
+            `Kick (Drum, ${at(2)})`,
+            `Kick (Drum, ${at(3)})`,
+            'Kick (Multisample)',
+          ])
+            for (const name of [
+              `Select ${label}`,
+              `Load ${label}`,
+              `Download ${label}`,
+              `Preview first sample of ${label}`,
+              `Edit details for ${label}`,
+              `Delete ${label}`,
+              `Add ${label} to favorites`,
+            ])
+              expect(
+                screen.getByRole(/^Select/.test(name) ? 'checkbox' : 'button', { name }),
+              ).toBeInTheDocument();
+          // The type already sets the multisample row apart; the two drum rows show when saved.
+          expect(screen.getByText(new RegExp(`^Drum, ${at(2)}`))).toBeInTheDocument();
+          expect(screen.getByText(new RegExp(`^Drum, ${at(3)}`))).toBeInTheDocument();
+          expect(screen.queryByText(/^Multisample, saved/)).not.toBeInTheDocument();
+          expect(screen.getByRole('button', { name: 'Download Drum Kit 2' })).toBeInTheDocument();
+        },
+      );
     });
 
     it('reports a preset deleted while it was waiting and carries on', async () => {
@@ -2220,6 +2296,175 @@ describe('LibraryPage', () => {
       stableDispatch.mockClear();
       view.unmount();
       expect(stableDispatch).not.toHaveBeenCalled();
+    });
+
+    it('moves focus to the heading when the export group goes after a hand-over', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const renders = holdRenders();
+      await open();
+      download('Drum Kit 1');
+      download('Drum Kit 2');
+      await started(renders, 1);
+      screen.getByRole('button', { name: 'Cancel export' }).focus();
+      await renders[0].resolve();
+      await started(renders, 2);
+      expect(currentExport('Drum Kit 2')).toHaveFocus();
+      await renders[1].reject('encoder broke');
+      expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    });
+
+    it('announces each new warning once, from a region that was there before it', async () => {
+      const renders = holdRenders();
+      await open();
+      const log = screen.getByRole('log', { name: 'Export warnings' });
+      expect(log).toHaveAttribute('aria-live', 'polite');
+      expect(log).toHaveAttribute('aria-relevant', 'additions');
+      expect(log).toBeEmptyDOMElement();
+      download('Drum Kit 1');
+      download('Drum Kit 2');
+      await started(renders, 1);
+      const first = within(log).getByText('Drum Kit 1: Drum Kit 1 note');
+      expect(speakers(/Drum Kit 1 note/)).toEqual([log]);
+      const added: (string | null)[] = [];
+      const observer = new MutationObserver((changes) =>
+        changes.forEach((change) =>
+          change.addedNodes.forEach((node) => added.push(node.textContent)),
+        ),
+      );
+      observer.observe(log, { childList: true, subtree: true });
+      await renders[0].resolve();
+      await started(renders, 2);
+      observer.disconnect();
+      expect(added).toEqual(['Drum Kit 2: Drum Kit 2 note']);
+      expect(within(log).getByText('Drum Kit 1: Drum Kit 1 note')).toBe(first);
+    });
+
+    describe('after the library changed in another tab', () => {
+      let visibility: DocumentVisibilityState = 'visible';
+      beforeEach(() => {
+        visibility = 'visible';
+        vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
+      });
+      const see = (state: DocumentVisibilityState) => {
+        visibility = state;
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+      /** What a browser does on leaving for another tab and coming back. */
+      const leaveAndReturn = () =>
+        act(async () => {
+          window.dispatchEvent(new Event('blur'));
+          see('hidden');
+          see('visible');
+          window.dispatchEvent(new Event('focus'));
+        });
+      const deleteElsewhere = (...ids: string[]) => {
+        const left = mockPresets.filter((preset) => !ids.includes(preset.id));
+        mockIndexedDB.getPresetSummaries.mockResolvedValue(left);
+        mockIndexedDB.getPreset.mockImplementation(
+          async (id: string) => left.find((preset) => preset.id === id) ?? null,
+        );
+      };
+      const reads = () => [
+        mockIndexedDB.getPresetSummaries.mock.calls.length,
+        mockIndexedDB.getLibraryCollections.mock.calls.length,
+      ];
+
+      it('reads the list once on returning and keeps the selection and focus', async () => {
+        await open();
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Select Drum Kit 1' }));
+        const kept = screen.getByRole('button', { name: 'Download Drum Kit 1' });
+        kept.focus();
+        deleteElsewhere('preset-3');
+        const before = reads();
+        await leaveAndReturn();
+        expect(reads()).toEqual(before.map((count) => count + 1));
+        expect(screen.queryByText('Drum Kit 2')).not.toBeInTheDocument();
+        expect(screen.getByRole('checkbox', { name: 'Select Drum Kit 1' })).toBeChecked();
+        expect(kept).toHaveFocus();
+      });
+
+      it.each([
+        [
+          'the window losing and regaining focus',
+          () => window.dispatchEvent(new Event('blur')),
+          () => window.dispatchEvent(new Event('focus')),
+        ],
+        ['the page hiding and showing', () => see('hidden'), () => see('visible')],
+      ])('reads it again after %s alone', async (_how, leave, back) => {
+        await open();
+        deleteElsewhere('preset-3');
+        const before = reads();
+        await act(async () => {
+          leave();
+          back();
+        });
+        expect(reads()).toEqual(before.map((count) => count + 1));
+        expect(screen.queryByText('Drum Kit 2')).not.toBeInTheDocument();
+      });
+
+      it('does not read it again for a focus event without having been away', async () => {
+        await open();
+        const before = reads();
+        await act(async () => {
+          window.dispatchEvent(new Event('focus'));
+        });
+        expect(reads()).toEqual(before);
+      });
+
+      it('shows one failure card however many returns cannot read the list', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        await open();
+        mockIndexedDB.getPresetSummaries.mockRejectedValue(new Error('blocked'));
+        await leaveAndReturn();
+        await leaveAndReturn();
+        const added = stableDispatch.mock.calls
+          .map(([action]) => action)
+          .filter((action) => action.payload?.title === 'Library unavailable');
+        expect(added).toHaveLength(2);
+        expect(stableDispatch).toHaveBeenCalledWith({
+          type: 'REMOVE_NOTIFICATION',
+          payload: added[0].payload.id,
+        });
+      });
+
+      it('moves focus to the heading when the focused row has gone', async () => {
+        await open();
+        screen.getByRole('button', { name: 'Download Drum Kit 2' }).focus();
+        deleteElsewhere('preset-3');
+        await leaveAndReturn();
+        expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+      });
+
+      it('withdraws a waiting download of a preset that is gone', async () => {
+        holdRenders();
+        await open();
+        download('Drum Kit 1');
+        download('Drum Kit 2');
+        deleteElsewhere('preset-3');
+        await leaveAndReturn();
+        expect(waiting()).not.toBeInTheDocument();
+        announced(/“Drum Kit 2” is no longer in the library and will not be downloaded/);
+      });
+
+      it.each(['single', 'selected'])(
+        'drops the row when a %s download finds its preset gone',
+        async (kind) => {
+          vi.spyOn(console, 'error').mockImplementation(() => {});
+          await open();
+          deleteElsewhere('preset-3');
+          if (kind === 'single') download('Drum Kit 2');
+          else {
+            fireEvent.click(screen.getByRole('checkbox', { name: 'Select Drum Kit 2' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Export selected' }));
+          }
+          await waitFor(() =>
+            expect(
+              screen.queryByRole('button', { name: 'Download Drum Kit 2' }),
+            ).not.toBeInTheDocument(),
+          );
+          expect(screen.getByRole('alert')).toBeInTheDocument();
+        },
+      );
     });
   });
 });

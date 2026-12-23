@@ -65,21 +65,23 @@ export function useExportQueue(options: Options) {
   // State, not a memo: its identity bounds the leave cleanup, so it must never be rebuilt.
   // `dispatch` is the reducer's, and stable.
   const [queue] = useState(() => {
-    const identities = (state: QueueState) => [
-      ...latest.current.known,
-      ...[state.active, ...state.waiting].flatMap((attempt) =>
-        attempt?.target.kind === 'preset' ? [attempt.target.preset] : [],
-      ),
-    ];
+    // Every preset met since the reports were last cleared, under each name it had. Names are told
+    // apart against these, so a detail stays when the other preset is deleted or renamed.
+    const met = new Map<string, Identity>();
+    const identities = (state: QueueState) => {
+      for (const preset of [
+        ...latest.current.known,
+        ...[state.active, ...state.waiting].flatMap((attempt) =>
+          attempt?.target.kind === 'preset' ? [attempt.target.preset] : [],
+        ),
+      ])
+        met.set(`${preset.id} ${preset.name}`, preset);
+      return [...met.values()];
+    };
     const quoted = (target: Target) => quotedTarget(target, identities(current.current));
     const label = (target: Target) => reportLabel(target, identities(current.current));
     const feedback = (state: QueueState) => {
-      // A removed preset is in no list any more, yet has to stay told apart from its twin.
-      const removed = state.feedback && 'targets' in state.feedback ? state.feedback.targets : [];
-      const listed = [
-        ...identities(state),
-        ...removed.flatMap((target) => (target.kind === 'preset' ? [target.preset] : [])),
-      ];
+      const listed = identities(state);
       return describeFeedback(
         state,
         (target) => quotedTarget(target, listed),
@@ -110,6 +112,10 @@ export function useExportQueue(options: Options) {
 
     const send = (event: QueueEvent) => {
       const previous = current.current;
+      // A request on an idle page clears the reports, and with them the need to remember.
+      if (event.type === 'request' && !previous.active) met.clear();
+      // Before the change, which may be what removes a twin.
+      identities(previous);
       const next = transition(previous, event);
       if (next === previous) return;
       latest.current.beforeChange(previous, next);

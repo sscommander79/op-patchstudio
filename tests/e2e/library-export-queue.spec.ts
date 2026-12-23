@@ -1,4 +1,4 @@
-import { test, expect, type Download, type Page } from './control-audit-test';
+import { test, expect, type Download, type Locator, type Page } from './control-audit-test';
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { applyAudioImport } from './import-helpers';
@@ -94,10 +94,18 @@ async function savePresets(page: Page, names: string[]) {
   await copyPreset(page, names.slice(1));
 }
 
-/** Copies the first saved preset. A copy named in `damaged` always fails to export. */
-async function copyPreset(page: Page, names: string[], damaged: string[] = []) {
+/**
+ * Copies the first saved preset. A copy named in `damaged` always fails to export; one named in
+ * `float` is exported with a warning.
+ */
+async function copyPreset(
+  page: Page,
+  names: string[],
+  damaged: string[] = [],
+  float: string[] = [],
+) {
   await page.evaluate(
-    async ({ names, damaged }) => {
+    async ({ names, damaged, float }) => {
       const done = <T>(request: IDBRequest<T>) =>
         new Promise<T>((resolve, reject) => {
           request.onsuccess = () => resolve(request.result);
@@ -118,6 +126,8 @@ async function copyPreset(page: Page, names: string[], damaged: string[] = []) {
             mime: 'application/vnd.op-patchstudio.float32',
           };
         }
+        if (float.includes(name))
+          Object.assign(copy.data.multisampleFiles[0], { isFloat: true, originalBitDepth: 32 });
         tx.objectStore('presets').put(copy);
         tx.objectStore('presetSummaries').put({ ...summary, id: copy.id, name });
       });
@@ -127,7 +137,7 @@ async function copyPreset(page: Page, names: string[], damaged: string[] = []) {
       });
       db.close();
     },
-    { names, damaged },
+    { names, damaged, float },
   );
 }
 
@@ -467,4 +477,59 @@ test('every page has one notification region that covers nothing until a message
     );
     expect(sized, route).toEqual([]);
   }
+});
+
+test('the newest pinned card stays visible below a long one', async ({ page }) => {
+  const long = [1, 2, 3, 4].map((index) => `Queue ${index} ${'with a long name '.repeat(4)}`);
+  await installGate(page);
+  await savePresets(page, ['Queue A']);
+  await copyPreset(page, ['Queue B', ...long]);
+  await page.setViewportSize({ width: 390, height: 480 });
+  await reopenLibrary(page);
+  await hold(page);
+  for (const name of long) await download(page, name.trim());
+  const navigation = page.getByRole('navigation', { name: 'Workspace' });
+  await navigation.getByRole('button', { name: 'Overview', exact: true }).click();
+  const region = page.getByRole('region', { name: 'Notifications' });
+  const left = region.getByText('Leaving the library canceled');
+  await expect(left).toBeVisible();
+  // From the keyboard: the older notice may lie over the buttons until it expires.
+  await navigation.getByRole('button', { name: 'Library', exact: true }).press('Enter');
+  for (const name of ['Queue A', 'Queue B'])
+    await page.getByRole('button', { name: `Download ${name}`, exact: true }).press('Enter');
+  const queued = region
+    .locator('[data-notification-type="info"]')
+    .filter({ hasText: '“Queue B” will download' });
+  // While the older notice is still up: it would free the space by expiring.
+  await expect(left).toBeAttached();
+  await expect(queued).toBeInViewport({ ratio: 1, timeout: 1000 });
+  await expect(left).toBeAttached({ timeout: 1 });
+});
+
+test('long names wrap inside the screen while exporting, in warnings and in failures', async ({
+  page,
+}) => {
+  const warned = 'W'.repeat(80);
+  const broken = 'M'.repeat(80);
+  await installGate(page);
+  await savePresets(page, ['Queue A']);
+  await copyPreset(page, [warned, broken], [broken], [warned]);
+  await page.setViewportSize({ width: 320, height: 720 });
+  await reopenLibrary(page);
+  const inside = async (text: Locator) => {
+    await expect(text).toBeVisible();
+    const overflow = await text.evaluate((element) => ({
+      cut: element.scrollWidth - element.clientWidth,
+      beyond: element.getBoundingClientRect().right - document.documentElement.clientWidth,
+    }));
+    expect(overflow.cut).toBeLessThanOrEqual(0);
+    expect(overflow.beyond).toBeLessThanOrEqual(0);
+  };
+  await hold(page);
+  await download(page, warned);
+  await inside(page.getByRole('status', { name: 'Library export status' }));
+  await release(page);
+  await inside(page.getByLabel('Library export preflight').getByRole('listitem'));
+  await download(page, broken);
+  await inside(page.getByRole('alert').filter({ hasText: broken }));
 });
