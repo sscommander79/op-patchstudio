@@ -4,11 +4,13 @@ import { audioContextManager } from '../../utils/audioContext';
 import {
   crossfadeLoopChannels,
   framesToSeconds,
+  loopAuditionStart,
   normalizeSampleAndLoop,
   previewFrameAtTime,
   secondsToFrames,
   type FrameRange,
 } from '../../utils/loopEditing';
+import { findLoops, type LoopSearchResult, type NoLoopReason } from '../../utils/loopFinder';
 import { shouldIgnoreKeyboardKeyDown } from '../../utils/keyboardOwnership';
 import type {
   DrumSample,
@@ -34,6 +36,10 @@ interface PreviewClock {
   playbackRate: number;
   reverse: boolean;
 }
+
+type LoopSearch =
+  | { phase: 'idle' | 'searching' | 'cancelled' | 'outdated' | 'failed' }
+  | { phase: 'done'; result: LoopSearchResult };
 
 interface WaveformZoomModalProps {
   isOpen: boolean;
@@ -89,6 +95,32 @@ const inputStyle = {
   background: c.bg,
   color: c.text,
 } as const;
+
+/** A held note at full level. The instrument's own envelope may fade out before a loop repeats. */
+const LOOP_AUDITION_ENVELOPE = { attack: 423, decay: 0, sustain: 32767, release: 1892 };
+
+const noLoopMessages: Record<NoLoopReason, string> = {
+  silent: 'No loop found: this part is silent.',
+  'too-short': 'No loop found: this part is too short.',
+  'no-match':
+    'No clean loop found. The sound may change too much or fade too quickly to repeat without a click.',
+  invalid: 'No loop found: this audio could not be read.',
+};
+
+function loopSearchMessage(search: LoopSearch): string {
+  const unchanged = 'Your loop points were not changed.';
+  if (search.phase === 'searching') return 'Looking for loops…';
+  if (search.phase === 'cancelled') return `Search cancelled. ${unchanged}`;
+  if (search.phase === 'failed') return `The search did not finish. ${unchanged}`;
+  if (search.phase === 'outdated')
+    return 'The playback range changed. Press Find loop to search again.';
+  if (search.phase !== 'done') return '';
+  const { candidates, reason } = search.result;
+  if (candidates.length === 0) return `${noLoopMessages[reason ?? 'no-match']} ${unchanged}`;
+  return candidates.length === 1
+    ? 'Found 1 loop. Choose it to hear it repeat.'
+    : `Found ${candidates.length} loops, best first. Choose one to hear it repeat.`;
+}
 
 function makePreviewCopy(source: AudioBuffer, loop: FrameRange, fadeFrames: number): AudioBuffer {
   if (fadeFrames <= 0) return source;
@@ -157,6 +189,9 @@ export function WaveformZoomModal({
   const previewClockRef = useRef<PreviewClock | null>(null);
   const playRef = useRef<() => Promise<void>>(async () => {});
   const stopRef = useRef<() => void>(() => {});
+  const searchRef = useRef<AbortController | null>(null);
+  const findLoopRef = useRef<HTMLButtonElement>(null);
+  const cancelSearchRef = useRef<HTMLButtonElement>(null);
 
   const [draft, setDraftState] = useState<DraftBounds>({
     sample: { start: 0, end: 1 },
@@ -169,6 +204,12 @@ export function WaveformZoomModal({
   const [transport, setTransport] = useState<'stopped' | 'playing' | 'paused' | 'released'>(
     'stopped',
   );
+  /** Playing or paused as a repeating loop, whatever the instrument's loop setting is. */
+  const [auditioning, setAuditioning] = useState(false);
+  /** Changes with every started note, so the playhead also follows one that replaces another. */
+  const [voice, setVoice] = useState(0);
+  const [loopSearch, setLoopSearch] = useState<LoopSearch>({ phase: 'idle' });
+  const [openedLoop, setOpenedLoop] = useState<FrameRange>({ start: 0, end: 1 });
   const [playheadFrame, setPlayheadFrame] = useState(0);
   const [confirmingSaveForAll, setConfirmingSaveForAll] = useState(false);
   const focusKeepEditing = useCallback((node: HTMLButtonElement | null) => {
@@ -221,6 +262,9 @@ export function WaveformZoomModal({
       setCrossfadeEdited(false);
       setConfirmingSaveForAll(false);
       setTransport('stopped');
+      setAuditioning(false);
+      setLoopSearch({ phase: 'idle' });
+      setOpenedLoop(normalized.loop);
       initializedBufferRef.current = audioBuffer;
     }
     if (!isOpen) initializedBufferRef.current = null;
@@ -236,6 +280,17 @@ export function WaveformZoomModal({
     isOpen,
     reverse,
   ]);
+
+  // Loops belong to one sample and one playback range. When either changes, or the editor closes,
+  // a running search stops and proposals are withdrawn.
+  useEffect(
+    () => () => {
+      searchRef.current?.abort();
+      searchRef.current = null;
+      setLoopSearch((current) => (current.phase === 'idle' ? current : { phase: 'outdated' }));
+    },
+    [audioBuffer, draft.sample.end, draft.sample.start, isOpen],
+  );
 
   const cancelAnimation = useCallback(() => {
     if (animationFrameRef.current !== null && typeof cancelAnimationFrame === 'function')
@@ -488,94 +543,107 @@ export function WaveformZoomModal({
     setPlayheadFrame(previewFrameAtTime(voiceClock, currentTime));
     animationFrameRef.current = requestAnimationFrame(tickPlayhead);
   }, [audioBuffer, transport]);
-  const play = useCallback(async () => {
-    if (!audioBuffer || currentNoteIdRef.current || playPendingRef.current) return;
-    const request = ++playRequestRef.current;
-    playPendingRef.current = true;
-    const current = draftRef.current ?? draft;
-    const pausedFrameIsValid = reverse
-      ? playheadFrame > current.sample.start && playheadFrame <= current.sample.end
-      : playheadFrame >= current.sample.start && playheadFrame < current.sample.end;
-    const startFrame =
-      transport === 'paused' && pausedFrameIsValid
-        ? playheadFrame
+  const play = useCallback(
+    async (loopFromStart = false) => {
+      if (!audioBuffer || currentNoteIdRef.current || playPendingRef.current) return;
+      const request = ++playRequestRef.current;
+      playPendingRef.current = true;
+      const current = draftRef.current ?? draft;
+      const paused = transport === 'paused' && !loopFromStart;
+      const audition = loopFromStart || (paused && auditioning);
+      const looping = audition || loopEnabled;
+      const playable = audition ? current.loop : current.sample;
+      const pausedFrameIsValid = reverse
+        ? playheadFrame > playable.start && playheadFrame <= playable.end
+        : playheadFrame >= playable.start && playheadFrame < playable.end;
+      const beginning = audition
+        ? loopAuditionStart(current.loop, audioBuffer.sampleRate, reverse)
         : reverse
           ? current.sample.end
           : current.sample.start;
-    try {
-      const requestedFrames =
-        loopEnabled && hasLoopPoints ? Math.round(crossfade.fraction * audioBuffer.length) : 0;
-      const previewBuffer = makePreviewCopy(audioBuffer, current.loop, requestedFrames);
-      const requestedId = `waveform-preview-${Date.now()}`;
-      let ownedNoteId = requestedId;
-      const result = await playWithADSR(previewBuffer, requestedId, {
-        inFrame: current.sample.start,
-        outFrame: current.sample.end,
-        startTime:
-          (reverse ? current.sample.end - startFrame : startFrame - current.sample.start) /
-          audioBuffer.sampleRate,
-        loopEnabled,
-        loopOnRelease,
-        loopStart: framesToSeconds(current.loop.start, audioBuffer.sampleRate),
-        loopEnd: framesToSeconds(current.loop.end, audioBuffer.sampleRate),
-        playbackRate,
-        gain,
-        reverse,
-        adsr: ampEnvelope ?? { attack: 100, decay: 1000, sustain: 30000, release: 2000 },
-        velocity: 127,
-        onEnded: () => {
-          if (request !== playRequestRef.current || currentNoteIdRef.current !== ownedNoteId)
-            return;
-          currentNoteIdRef.current = null;
-          previewClockRef.current = null;
-          cancelAnimation();
-          setTransport('stopped');
-          setPlayheadFrame(reverse ? current.sample.end : current.sample.start);
-        },
-      });
-      const actualId = typeof result === 'string' ? result : requestedId;
-      ownedNoteId = actualId;
-      if (request !== playRequestRef.current) {
-        releaseNote(actualId, true);
-        return;
+      const startFrame = paused && pausedFrameIsValid ? playheadFrame : beginning;
+      setAuditioning(audition);
+      try {
+        const requestedFrames =
+          looping && hasLoopPoints ? Math.round(crossfade.fraction * audioBuffer.length) : 0;
+        const previewBuffer = makePreviewCopy(audioBuffer, current.loop, requestedFrames);
+        const requestedId = `waveform-preview-${Date.now()}`;
+        let ownedNoteId = requestedId;
+        const result = await playWithADSR(previewBuffer, requestedId, {
+          inFrame: current.sample.start,
+          outFrame: current.sample.end,
+          startTime:
+            (reverse ? current.sample.end - startFrame : startFrame - current.sample.start) /
+            audioBuffer.sampleRate,
+          loopEnabled: looping,
+          loopOnRelease,
+          loopStart: framesToSeconds(current.loop.start, audioBuffer.sampleRate),
+          loopEnd: framesToSeconds(current.loop.end, audioBuffer.sampleRate),
+          playbackRate,
+          gain,
+          reverse,
+          adsr: audition
+            ? LOOP_AUDITION_ENVELOPE
+            : (ampEnvelope ?? { attack: 100, decay: 1000, sustain: 30000, release: 2000 }),
+          velocity: 127,
+          onEnded: () => {
+            if (request !== playRequestRef.current || currentNoteIdRef.current !== ownedNoteId)
+              return;
+            currentNoteIdRef.current = null;
+            previewClockRef.current = null;
+            cancelAnimation();
+            setTransport('stopped');
+            setAuditioning(false);
+            setPlayheadFrame(reverse ? current.sample.end : current.sample.start);
+          },
+        });
+        const actualId = typeof result === 'string' ? result : requestedId;
+        ownedNoteId = actualId;
+        if (request !== playRequestRef.current) {
+          releaseNote(actualId, true);
+          return;
+        }
+        currentNoteIdRef.current = actualId;
+        setPlayheadFrame(startFrame);
+        previewClockRef.current = {
+          startedAt: audioContextManager.getCurrentTime() ?? 0,
+          startFrame,
+          sample: { ...current.sample },
+          loop: { ...current.loop },
+          loopEnabled: looping,
+          loopOnRelease,
+          sampleRate: audioBuffer.sampleRate,
+          playbackRate,
+          reverse,
+        };
+        setVoice(request);
+        setTransport('playing');
+      } catch (error) {
+        console.error('Error playing waveform preview:', error);
+        if (request === playRequestRef.current) setTransport('stopped');
+      } finally {
+        if (request === playRequestRef.current) playPendingRef.current = false;
       }
-      currentNoteIdRef.current = actualId;
-      setPlayheadFrame(startFrame);
-      previewClockRef.current = {
-        startedAt: audioContextManager.getCurrentTime() ?? 0,
-        startFrame,
-        sample: { ...current.sample },
-        loop: { ...current.loop },
-        loopEnabled,
-        loopOnRelease,
-        sampleRate: audioBuffer.sampleRate,
-        playbackRate,
-        reverse,
-      };
-      setTransport('playing');
-    } catch (error) {
-      console.error('Error playing waveform preview:', error);
-      if (request === playRequestRef.current) setTransport('stopped');
-    } finally {
-      if (request === playRequestRef.current) playPendingRef.current = false;
-    }
-  }, [
-    ampEnvelope,
-    audioBuffer,
-    cancelAnimation,
-    crossfade.fraction,
-    draft,
-    gain,
-    hasLoopPoints,
-    loopEnabled,
-    loopOnRelease,
-    playbackRate,
-    playWithADSR,
-    playheadFrame,
-    releaseNote,
-    reverse,
-    transport,
-  ]);
+    },
+    [
+      ampEnvelope,
+      audioBuffer,
+      auditioning,
+      cancelAnimation,
+      crossfade.fraction,
+      draft,
+      gain,
+      hasLoopPoints,
+      loopEnabled,
+      loopOnRelease,
+      playbackRate,
+      playWithADSR,
+      playheadFrame,
+      releaseNote,
+      reverse,
+      transport,
+    ],
+  );
   useEffect(() => {
     if (
       (transport === 'playing' || transport === 'released') &&
@@ -583,7 +651,7 @@ export function WaveformZoomModal({
     )
       animationFrameRef.current = requestAnimationFrame(tickPlayhead);
     return cancelAnimation;
-  }, [cancelAnimation, tickPlayhead, transport]);
+  }, [cancelAnimation, tickPlayhead, transport, voice]);
   const pause = useCallback(() => {
     stopCurrentNote(true);
     setTransport('paused');
@@ -594,6 +662,7 @@ export function WaveformZoomModal({
     const current = draftRef.current ?? draft;
     setPlayheadFrame(reverse ? current.sample.end : current.sample.start);
     setTransport('stopped');
+    setAuditioning(false);
   }, [draft, reverse, stopCurrentNote]);
   const release = useCallback(() => {
     const noteId = currentNoteIdRef.current;
@@ -612,7 +681,7 @@ export function WaveformZoomModal({
   }, [playheadFrame, releaseNote]);
 
   useEffect(() => {
-    playRef.current = play;
+    playRef.current = () => play();
   }, [play]);
   useEffect(() => {
     stopRef.current = stop;
@@ -716,7 +785,61 @@ export function WaveformZoomModal({
     stop();
     onClose();
   };
+  const playLoop = () => {
+    stopCurrentNote(true);
+    void play(true);
+  };
+  const endSearch = (result: LoopSearch) => {
+    searchRef.current = null;
+    // The cancel button is about to disappear; do not lose the keyboard position with it.
+    if (document.activeElement === cancelSearchRef.current) findLoopRef.current?.focus();
+    setLoopSearch(result);
+  };
+  const findLoop = async () => {
+    if (!audioBuffer || searchRef.current) return;
+    const controller = new AbortController();
+    searchRef.current = controller;
+    setLoopSearch({ phase: 'searching' });
+    const { start, end } = (draftRef.current ?? draft).sample;
+    let outcome: LoopSearch;
+    try {
+      const channels = Array.from({ length: audioBuffer.numberOfChannels }, (_, channel) =>
+        audioBuffer.getChannelData(channel),
+      );
+      outcome = {
+        phase: 'done',
+        result: await findLoops(
+          channels,
+          audioBuffer.sampleRate,
+          { start, end },
+          { signal: controller.signal },
+        ),
+      };
+    } catch {
+      outcome = { phase: 'failed' };
+    }
+    // Anything that made this search obsolete has already replaced or cleared the reference.
+    if (searchRef.current === controller) endSearch(outcome);
+  };
+  const cancelSearch = () => {
+    searchRef.current?.abort();
+    endSearch({ phase: 'cancelled' });
+  };
+  const chooseLoop = (loop: FrameRange) => {
+    const next = normalizeSampleAndLoop(frameCount, (draftRef.current ?? draft).sample, loop);
+    // Playback reads the reference, so it must be current before the next render.
+    draftRef.current = next;
+    setDraftState(next);
+    playLoop();
+  };
   if (!isOpen) return null;
+
+  const loopIsPlaying = auditioning && transport === 'playing';
+  const loops = loopSearch.phase === 'done' ? loopSearch.result.candidates : [];
+  const savesUnheardLoop =
+    hasLoopPoints &&
+    !loopEnabled &&
+    (draft.loop.start !== openedLoop.start || draft.loop.end !== openedLoop.end);
 
   const fields: Array<{ marker: Marker; label: string; frame: number }> = [
     { marker: 'in', label: markerLabels.in, frame: draft.sample.start },
@@ -855,6 +978,66 @@ export function WaveformZoomModal({
               </fieldset>
             ))}
           </div>
+          {hasLoopPoints && !sectionOnly && (
+            <section
+              aria-labelledby="waveform-loop-finder-title"
+              className="studio-loop-finder"
+              style={{ background: c.bgAlt }}
+            >
+              <h4 id="waveform-loop-finder-title">Find a loop</h4>
+              <p>
+                Looks between the playback start and end for a steady part that repeats without a
+                click.
+              </p>
+              <div className="studio-loop-finder-actions">
+                <button
+                  ref={findLoopRef}
+                  type="button"
+                  className="studio-button-secondary"
+                  aria-disabled={loopSearch.phase === 'searching'}
+                  onClick={() => void findLoop()}
+                >
+                  Find loop
+                </button>
+                {loopSearch.phase === 'searching' && (
+                  <button
+                    ref={cancelSearchRef}
+                    type="button"
+                    className="studio-button-secondary"
+                    onClick={cancelSearch}
+                  >
+                    Cancel search
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="studio-button-secondary"
+                  title="Repeat the current loop, even when looping is off for this instrument"
+                  onClick={loopIsPlaying ? stop : playLoop}
+                >
+                  {loopIsPlaying ? 'Stop loop' : 'Play loop'}
+                </button>
+              </div>
+              <p role="status">{loopSearchMessage(loopSearch)}</p>
+              {loops.length > 0 && (
+                <ul>
+                  {loops.map(({ start, end }, index) => (
+                    <li key={`${start}-${end}`}>
+                      <button
+                        type="button"
+                        className="studio-button-secondary"
+                        aria-pressed={draft.loop.start === start && draft.loop.end === end}
+                        onClick={() => chooseLoop({ start, end })}
+                      >
+                        Loop {index + 1}: {framesToSeconds(start, sampleRate).toFixed(2)} to{' '}
+                        {framesToSeconds(end, sampleRate).toFixed(2)} s
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
           {hasLoopPoints && (
             <section style={{ marginTop: '1rem', padding: '.75rem', background: c.bgAlt }}>
               <label
@@ -952,6 +1135,7 @@ export function WaveformZoomModal({
           style={{
             padding: '1rem 1.5rem',
             display: 'flex',
+            flexWrap: 'wrap',
             justifyContent: 'flex-end',
             gap: '.75rem',
             background: c.bgAlt,
@@ -997,6 +1181,13 @@ export function WaveformZoomModal({
             </div>
           ) : (
             <>
+              {savesUnheardLoop && (
+                <p id="waveform-loop-off-note" className="studio-loop-off-note">
+                  Looping is off for this instrument. Save markers keeps this loop, but it will not
+                  be heard in the exported preset until you turn on the Looping switch (loop enabled
+                  in Table view).
+                </p>
+              )}
               {onSaveForAll && !sectionOnly && (
                 <button type="button" onClick={() => setConfirmingSaveForAll(true)}>
                   Save for all…
@@ -1007,6 +1198,7 @@ export function WaveformZoomModal({
               </button>
               <button
                 type="button"
+                aria-describedby={savesUnheardLoop ? 'waveform-loop-off-note' : undefined}
                 onClick={save}
                 style={{ background: c.action, color: 'var(--studio-accent-text)' }}
               >

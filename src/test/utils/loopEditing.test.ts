@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   crossfadeLoopChannels,
   framesToSeconds,
+  loopAuditionStart,
   normalizeSampleAndLoop,
   previewFrameAtTime,
   secondsToFrames,
@@ -58,5 +59,14 @@ describe('half-open loop editing contract', () => {
     expect(previewFrameAtTime({ ...base, reverse: false }, 10.3)).toBe(40);
     expect(previewFrameAtTime({ ...base, reverse: true, startFrame: 70 }, 10.2)).toBe(30);
     expect(previewFrameAtTime({ ...base, reverse: true, startFrame: 50 }, 10.3)).toBe(50);
+  });
+
+  it('starts a loop audition close enough to the join to hear it soon', () => {
+    const long = { start: 1000, end: 9000 };
+    expect(loopAuditionStart(long, 1000, false)).toBe(7000);
+    expect(loopAuditionStart(long, 1000, true)).toBe(3000);
+    const short = { start: 1000, end: 1500 };
+    expect(loopAuditionStart(short, 1000, false)).toBe(1000);
+    expect(loopAuditionStart(short, 1000, true)).toBe(1500);
   });
 });

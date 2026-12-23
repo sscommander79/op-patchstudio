@@ -125,6 +125,17 @@ export function crossfadeLoopChannels(
   return output;
 }
 
+/** Where to start playing so that the join is heard within `leadSeconds`, even in a long loop. */
+export function loopAuditionStart(
+  loop: FrameRange,
+  sampleRate: number,
+  reverse: boolean,
+  leadSeconds = 2,
+): number {
+  const lead = Math.round(leadSeconds * sampleRate);
+  return reverse ? Math.min(loop.end, loop.start + lead) : Math.max(loop.start, loop.end - lead);
+}
+
 export interface PreviewClock {
   startedAt: number;
   startFrame: number;
