@@ -405,6 +405,35 @@ describe('capacity of an automatic run', () => {
     });
   });
 
+  describe('adding the takes in review first', () => {
+    // Too much in review to record one more, but not too much for the project.
+    const crowded = (count: number, freeZones?: number) =>
+      autoSampleRefusal(
+        range({
+          notes: 1,
+          sampleRate: 96_000,
+          tailSeconds: 15,
+          retained: { count, bytes: 180 * MiB },
+          freeZones,
+        }),
+      );
+    it.each([
+      ['18 zones and 6 takes', 6, 6],
+      ['23 zones and 1 take', 1, 1],
+      ['20 zones and 6 takes', 6, 4],
+    ])('is not suggested with %s', (_what, count, freeZones) => {
+      const refusal = crowded(count, freeZones);
+      expect(refusal).toMatch(/remove the takes in review/i);
+      expect(refusal).not.toMatch(/add or remove/i);
+    });
+    it.each([
+      ['17 zones and 6 takes', 6, 7],
+      ['an unknown number of zones', 6, undefined],
+    ])('is suggested with %s', (_what, count, freeZones) => {
+      expect(crowded(count, freeZones)).toMatch(/add or remove the takes in review/i);
+    });
+  });
+
   describe('a full tray', () => {
     const project = { decodedBytes: 0, archiveBytes: 0, samples: 0 },
       full = (value: Partial<AutoSampleBudget> = {}) =>

@@ -286,7 +286,9 @@ export function AutoSamplingPanel(props: Props) {
     [progress, setProgress] = useState(''),
     [error, setError] = useState(''),
     [warnedTakes, setWarnedTakes] = useState<Array<{ takeId: string; note: number }>>([]),
-    [failedRetry, setFailedRetry] = useState<{ note: number; messages: string[] } | undefined>(),
+    [failedRetry, setFailedRetry] = useState<
+      { takeId: string; note: number; messages: string[] } | undefined
+    >(),
     [unfinishedNotes, setUnfinishedNotes] = useState<number[]>([]),
     [inputResolutionRequired, setInputResolutionRequired] = useState(false),
     [checkEvidence, setCheckEvidence] = useState<CheckEvidence | undefined>(),
@@ -522,7 +524,13 @@ export function AutoSamplingPanel(props: Props) {
       evidenceGeneration = evidenceGenerationRef.current,
       runRouteKey = routeKey;
     runTakeCountRef.current = 0;
-    let refusedAtStart = false;
+    let refusedAtStart = false,
+      passing = '';
+    /** Says what is going on right now. It goes when the run ends, unless a result took its place. */
+    const setPassing = (message: string) => {
+      passing = message;
+      setProgress(message);
+    };
     const refusal = (sampleRate: number | undefined, noteCount: number) =>
       autoSampleRefusal({
         purpose: checkSound ? 'check' : 'range',
@@ -536,6 +544,7 @@ export function AutoSamplingPanel(props: Props) {
         replacedBytes: retry?.replacedBytes,
         checkBytes: checkBytesRef.current,
         project: spaceRef.current.projectAudio,
+        freeZones,
       });
     try {
       notes = onlyNote === undefined ? validateAutoSampleSettings(settings) : [onlyNote];
@@ -578,7 +587,7 @@ export function AutoSamplingPanel(props: Props) {
       cleanupBarrierRef.current = barrier;
       setRunning(true);
       onRunningChange(true);
-      setProgress(`Preparing ${describeNote(notes[0])}...`);
+      setPassing(`Preparing ${describeNote(notes[0])}...`);
       sampler = new AutoSampler({
         createCapture: (callbacks, request) =>
           joinAutoCaptureCleanup(
@@ -595,7 +604,7 @@ export function AutoSamplingPanel(props: Props) {
         },
         onWaiting: (note, waiting) => {
           if (runId === runIdRef.current)
-            setProgress(
+            setPassing(
               waiting
                 ? `Waiting for the input to become quiet before ${describeNote(note)}...`
                 : `Recording ${describeNote(note)}...`,
@@ -644,7 +653,11 @@ export function AutoSamplingPanel(props: Props) {
           setUnfinishedNotes((current) => current.filter((note) => note !== result.rootNote));
           runTakeCountRef.current += 1;
           if (replacing && !result.selected) {
-            setFailedRetry({ note: result.rootNote, messages: result.warnings });
+            setFailedRetry({
+              takeId: retry.takeId,
+              note: result.rootNote,
+              messages: result.warnings,
+            });
             return;
           }
           onTake(result, replacing ? retry.takeId : undefined);
@@ -666,7 +679,6 @@ export function AutoSamplingPanel(props: Props) {
               // Nothing was played, so there is nothing new to finish.
               pendingNotesRef.current = [];
               setUnfinishedNotes(earlierUnfinished);
-              setProgress('');
             } else
               setUnfinishedNotes((current) => [
                 ...new Set([...current, ...pendingNotesRef.current]),
@@ -710,6 +722,7 @@ export function AutoSamplingPanel(props: Props) {
       if (cleanupBarrierRef.current === barrier) cleanupBarrierRef.current = undefined;
       if (mountedRef.current && runId === runIdRef.current && samplerRef.current === sampler) {
         samplerRef.current = undefined;
+        setProgress((current) => (current === passing ? '' : current));
         setRunning(false);
         onRunningChange(false);
         if (
@@ -1380,7 +1393,7 @@ export function AutoSamplingPanel(props: Props) {
         </section>
       )}
       {progress && <p role="status">{progress}</p>}
-      {failedRetry && (
+      {failedRetry && (!reviewTakes || reviewTakes.some(({ id }) => id === failedRetry.takeId)) && (
         <p role="alert">
           The new attempt for {describeNote(failedRetry.note)} was not used, and the first take
           stays in review. {failedRetry.messages.join(' ')}

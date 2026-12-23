@@ -39,6 +39,8 @@ export interface AutoSampleBudget extends AutoSampleTiming {
   replacedBytes?: number;
   checkBytes: number;
   project?: ProjectAudioUse;
+  /** How many more zones the instrument can take. Leave it out while unknown. */
+  freeZones?: number;
 }
 const EMPTY_PROJECT: ProjectAudioUse = { decodedBytes: 0, archiveBytes: 0, samples: 0 };
 /** Takes that are in review next to the new ones. */
@@ -141,6 +143,8 @@ function remedies(budget: AutoSampleBudget): string[] {
         samples: project.samples + retained.count,
       },
     },
+    // The next recording needs a zone as well.
+    zoneLeft = (budget.freeZones ?? Infinity) > retained.count,
     timing = shorter(budget),
     fewer =
       budget.purpose === 'range' && budget.range
@@ -150,7 +154,7 @@ function remedies(budget: AutoSampleBudget): string[] {
   if (fewer !== undefined)
     found.push(`record at most ${fewer} at a time by ${smallerRange(budget.range!, fewer)}`);
   if (retained.count) {
-    if (fits({ ...budget, ...added })) found.push('add or remove the takes in review');
+    if (zoneLeft && fits({ ...budget, ...added })) found.push('add or remove the takes in review');
     else if (fits({ ...budget, ...emptyTray })) found.push('remove the takes in review');
   }
   if (fits({ ...budget, ...emptyProject })) found.push('remove audio from the project');

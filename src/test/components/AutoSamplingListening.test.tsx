@@ -352,6 +352,78 @@ describe('Stop when the sound fades', () => {
     await waitFor(() => expect(onTake).toHaveBeenCalledOnce());
   });
 
+  it.each(['Start automatic recording', 'Play a test note'])(
+    'stops saying that it is waiting when the input fails, after %s',
+    async (name) => {
+      save({});
+      const user = userEvent.setup();
+      let lose!: () => void;
+      const capture = listeningCapture({ quiet: () => new Promise(() => {}) });
+      show({
+        createCapture: (callbacks, request) => {
+          lose = () => callbacks.onError('Input lost.');
+          return capture.createCapture(callbacks, request);
+        },
+      });
+      await user.click(screen.getByRole('button', { name }));
+      await screen.findByText(/^Waiting for the input to become quiet/, undefined, {
+        timeout: 3_000,
+      });
+      act(() => lose());
+      expect(await screen.findByRole('alert')).toHaveTextContent('Input lost.');
+      await waitFor(() => expect(start()).toBeEnabled());
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    },
+  );
+
+  describe('the notice about a retry that was not used', () => {
+    async function failRetry() {
+      save({});
+      const user = userEvent.setup(),
+        captures = [listeningCapture({ silent: true }), listeningCapture({ clipped: true })];
+      let run = 0;
+      const props: ComponentProps<typeof AutoSamplingPanel> = {
+          audioDeviceId: '',
+          disabled: false,
+          retainedCount: 1,
+          retainedBytes: 1_000,
+          existingRoots: [48],
+          createCapture: (...args) => captures[run++].createCapture(...args),
+          onTake: vi.fn(),
+          onRunningChange: vi.fn(),
+        },
+        take = { id: 'take-1', rootNote: 48, bytes: 1_000 },
+        view = render(
+          <AutoSamplingPanel {...props} existingRoots={[]} retainedCount={0} reviewTakes={[]} />,
+        );
+      await user.click(start());
+      await waitFor(() => expect(props.onTake).toHaveBeenCalledOnce());
+      const review = (next: Partial<ComponentProps<typeof AutoSamplingPanel>>) =>
+        view.rerender(<AutoSamplingPanel {...props} {...next} />);
+      review({ reviewTakes: [take] });
+      const retry = screen.getByRole('button', { name: /^Retry MIDI note 48/ });
+      await waitFor(() => expect(retry).toBeEnabled());
+      await user.click(retry);
+      expect(await screen.findByText(/new attempt/i)).toHaveTextContent(/MIDI note 48.*stays in/);
+      return { review, take };
+    }
+    it('goes when that take is removed', async () => {
+      const { review } = await failRetry();
+      review({ reviewTakes: [{ id: 'another', rootNote: 48, bytes: 1_000 }] });
+      expect(screen.queryByText(/new attempt/i)).not.toBeInTheDocument();
+    });
+    it('goes when that take is applied', async () => {
+      const { review } = await failRetry();
+      review({ reviewTakes: [], appliedTakeIds: ['take-1'] });
+      expect(screen.queryByText(/new attempt/i)).not.toBeInTheDocument();
+    });
+    it('stays, about the note that was played, when that take gets another note', async () => {
+      const { review, take } = await failRetry();
+      review({ reviewTakes: [{ ...take, rootNote: 50 }], existingRoots: [50] });
+      expect(screen.getByText(/new attempt/i)).toHaveTextContent(/MIDI note 48.*stays in/);
+    });
+  });
+
   describe('ending the wait for quiet early', () => {
     it.each([
       [
@@ -564,6 +636,18 @@ describe('Stop when the sound fades', () => {
       await user.click(start());
       expect(screen.getByRole('alert')).toHaveTextContent(/remove audio from the project/i);
       expect(createCapture).not.toHaveBeenCalled();
+    });
+
+    it('does not suggest adding takes that would leave no free zone', async () => {
+      save({ tailSeconds: 15 });
+      const user = userEvent.setup(),
+        capture = listeningCapture({ rate: 96_000 }),
+        props = { createCapture: capture.createCapture, retainedCount: 6 };
+      show({ ...props, retainedBytes: 164 * 1024 * 1024, freeZones: 6 });
+      await user.click(start());
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(/remove the takes in review/i);
+      expect(alert).not.toHaveTextContent(/add or remove/i);
     });
 
     it('refuses an instrument that has no zone left for a new take', async () => {
