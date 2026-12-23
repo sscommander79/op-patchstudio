@@ -3,7 +3,12 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { applyAudioImport } from './import-helpers';
-import { expectMultisampleLoaded, gotoWorkspace, openAdvanced } from './workspace-actions';
+import {
+  expectMultisampleLoaded,
+  gotoWorkspace,
+  openAdvanced,
+  openWorkspace,
+} from './workspace-actions';
 
 const PRODUCTION = process.env.PLAYWRIGHT_PRODUCTION === '1';
 const OFFLINE_ONLY_IN_PRODUCTION =
@@ -163,8 +168,16 @@ test('import, cleanup, Fit and export run in the audio worker, and give the same
   }
 });
 
-test('the audio worker is precached and does the same work offline', async ({ page, context }) => {
+test('the audio worker is precached and does the same work offline', async ({
+  page,
+  context,
+  browserName,
+}) => {
   test.skip(!PRODUCTION, OFFLINE_ONLY_IN_PRODUCTION);
+  test.skip(
+    browserName === 'webkit',
+    "Playwright's offline mode breaks WebKit itself: even reading an in-memory File fails.",
+  );
   test.setTimeout(120_000);
   await gotoWorkspace(page, 'multisample');
   await page.evaluate(async () => {
@@ -183,7 +196,8 @@ test('the audio worker is precached and does the same work offline', async ({ pa
     .toBe(true);
   // No page here has started the worker yet, so offline its file has to come from the install.
   await context.setOffline(true);
-  await gotoWorkspace(page, 'multisample');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await openWorkspace(page, 'multisample');
   await importFile(page, stereoWav('offline-C4.wav', 23));
   await importFile(page, stereoWav('offline-D4.wav', 29));
   await expectMultisampleLoaded(page, 2);
