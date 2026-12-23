@@ -472,4 +472,69 @@ describe('a preview that is still starting', () => {
       expect(playhead()).not.toBe(START);
     });
   });
+
+  describe('a held P key that is let go somewhere else', () => {
+    const LEAVING: Array<[string, () => void]> = [
+      ['the window loses focus', () => fireEvent.blur(window)],
+      [
+        'the page is hidden',
+        () => {
+          const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+          fireEvent(document, new Event('visibilitychange'));
+          hidden.mockRestore();
+        },
+      ],
+    ];
+    const hold = () => fireEvent.keyDown(document, { key: 'p' });
+    const letGo = () => fireEvent.keyUp(document, { key: 'p' });
+
+    it.each(LEAVING)('never sounds when %s while it starts', async (_name, leave) => {
+      openEditor({ loopEnabled: true });
+      hold();
+      leave();
+      await wakeUp();
+      expect(device.sources).toHaveLength(0);
+    });
+    it.each(LEAVING)('stops when %s, and works again', async (_name, leave) => {
+      openEditor({ loopEnabled: true });
+      hold();
+      await wakeUp();
+      expect(device.sources[0].stop).not.toHaveBeenCalled();
+      leave();
+      expect(device.sources[0].stop).toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Pause' })).toBeDisabled();
+      hold();
+      await wakeUp();
+      expect(device.sources).toHaveLength(2);
+      letGo();
+      expect(device.sources[1].stop).toHaveBeenCalled();
+    });
+    it.each(LEAVING)('leaves a newer loop alone when %s', async (_name, leave) => {
+      openEditor();
+      hold();
+      await wakeUp();
+      press('Play loop');
+      leave();
+      await wakeUp();
+      leave();
+      letGo();
+      expect(device.sources).toHaveLength(2);
+      expect(device.sources[1]).toMatchObject({ loop: true });
+      expect(device.sources[1].stop).not.toHaveBeenCalled();
+    });
+    it.each(LEAVING)('leaves a loop alone that no key started, when %s', async (_name, leave) => {
+      openEditor();
+      press('Play loop');
+      await wakeUp();
+      leave();
+      expect(device.sources[0].stop).not.toHaveBeenCalled();
+    });
+    it('goes on when the page only becomes visible', async () => {
+      openEditor();
+      hold();
+      await wakeUp();
+      fireEvent(document, new Event('visibilitychange'));
+      expect(device.sources[0].stop).not.toHaveBeenCalled();
+    });
+  });
 });
