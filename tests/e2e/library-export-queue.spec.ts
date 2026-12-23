@@ -212,7 +212,9 @@ test('a download clicked during an export waits, can be canceled, and runs once'
   const waiting = page.getByRole('list', { name: 'Waiting downloads' });
   await expect(waiting.getByRole('listitem')).toHaveCount(2);
 
-  const cancel = page.getByRole('button', { name: 'Cancel waiting download of Queue C' });
+  const cancel = page.getByRole('button', {
+    name: 'Cancel waiting download of Queue C (Multisample)',
+  });
   const box = (await cancel.boundingBox())!;
   expect(box.height).toBeGreaterThanOrEqual(44);
   expect(box.width).toBeGreaterThanOrEqual(44);

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within, cleanup } from '@testing-library/react';
 import { LibraryPage } from '../../components/library/LibraryPage';
 import { indexedDB } from '../../utils/indexedDB';
 import { sessionStorageIndexedDB } from '../../utils/sessionStorageIndexedDB';
@@ -1377,7 +1377,7 @@ describe('LibraryPage', () => {
       download('Drum Kit 2');
       await started(renders, 1);
       fireEvent.click(
-        screen.getByRole('button', { name: 'Cancel waiting download of Drum Kit 2' }),
+        screen.getByRole('button', { name: 'Cancel waiting download of Drum Kit 2 (Drum)' }),
       );
       announced(/Canceled the waiting download of “Drum Kit 2”/);
       expect(waiting()).not.toBeInTheDocument();
@@ -1393,7 +1393,7 @@ describe('LibraryPage', () => {
       download('Drum Kit 1');
       download('Drum Kit 2');
       await started(renders, 1);
-      screen.getByRole('button', { name: 'Cancel waiting download of Drum Kit 2' }).focus();
+      screen.getByRole('button', { name: 'Cancel waiting download of Drum Kit 2 (Drum)' }).focus();
       await renders[0].resolve();
       expect(currentExport('Drum Kit 2')).toHaveFocus();
     });
@@ -1550,7 +1550,7 @@ describe('LibraryPage', () => {
       download('Drum Kit 1');
       download('Drum Kit 2');
       fireEvent.click(
-        screen.getByRole('button', { name: 'Cancel waiting download of Drum Kit 2' }),
+        screen.getByRole('button', { name: 'Cancel waiting download of Drum Kit 2 (Drum)' }),
       );
       expect(queuePopups()).toEqual([]);
     });
@@ -1564,7 +1564,7 @@ describe('LibraryPage', () => {
       const promise = queuePopups();
       await started(renders, 1);
       fireEvent.click(
-        screen.getByRole('button', { name: 'Cancel waiting download of Drum Kit 2' }),
+        screen.getByRole('button', { name: 'Cancel waiting download of Drum Kit 2 (Drum)' }),
       );
       expect(queuePopups()).toEqual(promise);
     });
@@ -1617,6 +1617,105 @@ describe('LibraryPage', () => {
       download('Drum Kit 2');
       view.unmount();
       expect(queuePopups()).toEqual([]);
+    });
+
+    describe('presets that share a name', () => {
+      const saved = (day: number) => new Date(2026, 0, day, 10, 30, 15).getTime();
+      const kick = (id: string, type: 'drum' | 'multisample', day: number, rank: number) => ({
+        ...mockPresets[0],
+        id,
+        name: 'Kick',
+        type,
+        createdAt: saved(day),
+        updatedAt: rank,
+      });
+      const at = (day: number) => `saved ${new Date(saved(day)).toLocaleString()}`;
+      async function openKicks(presets: ReturnType<typeof kick>[]) {
+        const all = [...presets, { ...mockPresets[2], updatedAt: 0 }];
+        mockIndexedDB.getPresetSummaries.mockResolvedValue(all);
+        mockIndexedDB.getPreset.mockImplementation(
+          async (id: string) => all.find((preset) => preset.id === id) ?? null,
+        );
+        const renders = holdRenders();
+        const rendered: string[] = [];
+        vi.mocked(batchExports.renderSavedPreset).mockImplementation(
+          (preset) =>
+            new Promise((resolve, reject) => {
+              rendered.push(preset.id);
+              renders.push({
+                name: preset.name,
+                resolve: () => act(async () => resolve(new Blob([preset.id]))),
+                reject: (message) => act(async () => reject(new Error(message))),
+              });
+            }),
+        );
+        render(<LibraryPage />);
+        await screen.findByText('Drum Kit 2');
+        const buttons = screen.getAllByRole('button', { name: 'Download Kick' });
+        return { renders, rendered, buttons };
+      }
+      const rows = () => within(waiting()!).getAllByRole('listitem');
+      const cancel = (label: string) =>
+        screen.getByRole('button', { name: `Cancel waiting download of ${label}` });
+
+      it('shows the type, and when saved if the type matches too', async () => {
+        const { renders, rendered, buttons } = await openKicks([
+          kick('first-drum', 'drum', 2, 30),
+          kick('keys', 'multisample', 3, 20),
+          kick('second-drum', 'drum', 4, 10),
+        ]);
+        download('Drum Kit 2');
+        buttons.forEach((button) => fireEvent.click(button));
+        const labels = [`Kick (Drum, ${at(2)})`, 'Kick (Multisample)', `Kick (Drum, ${at(4)})`];
+        rows().forEach((row, index) => {
+          expect(row).toHaveTextContent(`Waiting to download: ${labels[index]}`);
+          expect(cancel(labels[index])).toBeInTheDocument();
+        });
+        expect(queuePopups()).toEqual([
+          `“Kick” (Drum, ${at(4)}) will download after the downloads ahead of it.`,
+        ]);
+
+        await started(renders, 1);
+        await renders[0].resolve();
+        await started(renders, 2);
+        // The first Kick is downloading; canceling its namesake leaves it alone.
+        fireEvent.click(cancel(labels[2]));
+        announced(new RegExp(`Canceled the waiting download of “Kick” \\(Drum, `));
+        await renders[1].resolve();
+        await started(renders, 3);
+        await renders[2].resolve();
+        expect(rendered).toEqual(['preset-3', 'first-drum', 'keys']);
+      });
+
+      it('adds a short id when name, type and saved time all match', async () => {
+        const { buttons } = await openKicks([
+          kick('copy-aaaa1111', 'drum', 2, 20),
+          kick('copy-bbbb2222', 'drum', 2, 10),
+        ]);
+        download('Drum Kit 2');
+        buttons.forEach((button) => fireEvent.click(button));
+        expect(cancel(`Kick (Drum, ${at(2)}, ID 1111)`)).toBeInTheDocument();
+        expect(cancel(`Kick (Drum, ${at(2)}, ID 2222)`)).toBeInTheDocument();
+      });
+
+      it('tells them apart in failures, warnings and the leaving notice', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const { renders, buttons } = await openKicks([
+          kick('drum', 'drum', 2, 30),
+          kick('keys', 'multisample', 3, 20),
+        ]);
+        buttons.forEach((button) => fireEvent.click(button));
+        await started(renders, 1);
+        await renders[0].reject('encoder broke');
+        await started(renders, 2);
+        expect(screen.getByRole('alert')).toHaveTextContent('Kick (Drum): encoder broke');
+        const warnings = screen.getByLabelText('Library export preflight');
+        expect(warnings).toHaveTextContent('Kick (Drum): Kick note');
+        expect(warnings).toHaveTextContent('Kick (Multisample): Kick note');
+        fireEvent.click(screen.getAllByRole('button', { name: 'Download Kick' })[0]);
+        cleanup();
+        notified('Download canceled', /“Kick” \(Multisample\), “Kick” \(Drum\)/);
+      });
     });
 
     it('reports a preset deleted while it was waiting and carries on', async () => {

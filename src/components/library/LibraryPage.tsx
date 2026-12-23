@@ -27,6 +27,34 @@ import {
 /** One queue pop-up exists at a time; a newer one replaces it. */
 const QUEUE_NOTIFICATION_ID = 'library-download-queue';
 
+const TYPE_LABELS = { drum: 'Drum', multisample: 'Multisample' } as const;
+
+/** The type, plus when it was saved (and a short id) if another preset shares name and type. */
+function presetDetail(preset: PresetSummary, known: readonly PresetSummary[]): string {
+  const savedAt = (item: PresetSummary) => new Date(item.createdAt).toLocaleString();
+  const twins = known.filter(
+    (other) => other.id !== preset.id && other.name === preset.name && other.type === preset.type,
+  );
+  if (!twins.length) return TYPE_LABELS[preset.type];
+  const detail = `${TYPE_LABELS[preset.type]}, saved ${savedAt(preset)}`;
+  const sameTime = twins.filter((other) => savedAt(other) === savedAt(preset));
+  if (!sameTime.length) return detail;
+  let length = 4;
+  while (
+    length < preset.id.length &&
+    sameTime.some((other) => other.id.endsWith(preset.id.slice(-length)))
+  )
+    length++;
+  return `${detail}, ID ${preset.id.slice(-length)}`;
+}
+
+/** Empty unless another preset has this name, so ordinary messages stay short. */
+function nameQualifier(preset: PresetSummary, known: readonly PresetSummary[]): string {
+  return known.some((other) => other.id !== preset.id && other.name === preset.name)
+    ? ` (${presetDetail(preset, known)})`
+    : '';
+}
+
 /** Allow a visible paint, but keep exports moving when hidden tabs suspend rAF. */
 async function waitForExportPaint(): Promise<void> {
   let timeout: ReturnType<typeof setTimeout>;
@@ -139,16 +167,25 @@ export function LibraryPage() {
     },
     [dispatch],
   );
+  // Read through refs so a queued export and the leaving notice see the current library.
+  const presetsRef = useRef(presets);
+  presetsRef.current = presets;
+  const qualifier = useCallback(
+    (preset: PresetSummary) =>
+      nameQualifier(preset, [...presetsRef.current, ...downloadQueue.current]),
+    [],
+  );
+  const quotedName = useCallback(
+    (preset: PresetSummary) => `“${preset.name}”${qualifier(preset)}`,
+    [qualifier],
+  );
   // Leaving the page cancels the running and waiting exports, and says which.
   useEffect(
     () => () => {
       const controller = exportController.current;
       const running =
         controller && !controller.signal.aborted ? runningExport.current?.label : undefined;
-      const canceled = [
-        ...(running ? [running] : []),
-        ...downloadQueue.current.map((preset) => `“${preset.name}”`),
-      ];
+      const canceled = [...(running ? [running] : []), ...downloadQueue.current.map(quotedName)];
       downloadQueue.current = [];
       controller?.abort();
       withdrawQueuePopup();
@@ -163,7 +200,7 @@ export function LibraryPage() {
           },
         });
     },
-    [dispatch, withdrawQueuePopup],
+    [dispatch, withdrawQueuePopup, quotedName],
   );
 
   // Ref to track current state for async operations
@@ -447,10 +484,11 @@ export function LibraryPage() {
     announceQueue('');
   };
 
-  const reportExportFailure = (name: string, error: unknown, fallback: string) => {
+  const reportExportFailure = (label: string, error: unknown, fallback: string, name = label) => {
     const message = error instanceof Error ? error.message : fallback;
-    const labelled = message.startsWith(`${name}: `) ? message : `${name}: ${message}`;
-    setExportErrors((current) => [...current, labelled]);
+    // Some messages already start with the preset's name; do not say it twice.
+    const detail = message.startsWith(`${name}: `) ? message.slice(name.length + 2) : message;
+    setExportErrors((current) => [...current, `${label}: ${detail}`]);
     setExportStatus('');
   };
 
@@ -487,13 +525,14 @@ export function LibraryPage() {
     withdrawQueuePopup(next.id, 'waiting');
     setWaitingDownloads([...downloadQueue.current]);
     announceQueue(
-      `${controller.signal.aborted ? 'Export canceled. ' : ''}Starting the waiting download of “${next.name}”.`,
+      `${controller.signal.aborted ? 'Export canceled. ' : ''}Starting the waiting download of ${quotedName(next)}.`,
     );
     void runDownload(next);
   };
 
   const runDownload = async (summary: PresetSummary) => {
-    const controller = beginExport(summary.id, `“${summary.name}”`, 'Preparing saved preset…');
+    const controller = beginExport(summary.id, quotedName(summary), 'Preparing saved preset…');
+    const label = `${summary.name}${qualifier(summary)}`;
     let missing = false;
     try {
       const preset = (await indexedDB.getPreset(summary.id)) as LibraryPreset | null;
@@ -505,7 +544,7 @@ export function LibraryPage() {
         throw new Error('Unsupported saved preset type');
       const preflight = await preflightSavedPreset(preset);
       if (controller.signal.aborted) throw new DOMException('Export canceled', 'AbortError');
-      publishExportWarnings(controller, preset.name, preflight.warnings);
+      publishExportWarnings(controller, label, preflight.warnings);
       if (preflight.errors.length) throw new Error(preflight.errors.join(' '));
       await waitForExportPaint();
       if (controller.signal.aborted) throw new DOMException('Export canceled', 'AbortError');
@@ -530,7 +569,7 @@ export function LibraryPage() {
         setExportStatus('Export canceled. No ZIP was downloaded.');
         return;
       }
-      reportExportFailure(summary.name, error, 'Export failed');
+      reportExportFailure(label, error, 'Export failed', summary.name);
       console.error('Failed to download preset:', error);
       dispatch({
         type: 'ADD_NOTIFICATION',
@@ -539,7 +578,7 @@ export function LibraryPage() {
           type: 'error',
           title: 'Download failed',
           message: missing
-            ? `“${summary.name}” is no longer in the library. Nothing was downloaded.`
+            ? `${quotedName(summary)} is no longer in the library. Nothing was downloaded.`
             : 'Could not prepare this preset for download. It is still saved in your library.',
         },
       });
@@ -573,10 +612,14 @@ export function LibraryPage() {
       reportQueuedClick(
         summary.id,
         'running',
-        `“${summary.name}” is already being prepared. It will download once.`,
+        `${quotedName(summary)} is already being prepared. It will download once.`,
       );
     } else if (downloadQueue.current.some((preset) => preset.id === summary.id)) {
-      reportQueuedClick(summary.id, 'waiting', `“${summary.name}” is already waiting to download.`);
+      reportQueuedClick(
+        summary.id,
+        'waiting',
+        `${quotedName(summary)} is already waiting to download.`,
+      );
     } else {
       downloadQueue.current.push(summary);
       setWaitingDownloads([...downloadQueue.current]);
@@ -584,7 +627,7 @@ export function LibraryPage() {
         downloadQueue.current.length === 1
           ? 'when the current export finishes'
           : 'after the downloads ahead of it';
-      reportQueuedClick(summary.id, 'waiting', `“${summary.name}” will download ${when}.`);
+      reportQueuedClick(summary.id, 'waiting', `${quotedName(summary)} will download ${when}.`);
     }
   };
 
@@ -600,7 +643,7 @@ export function LibraryPage() {
     downloadQueue.current = downloadQueue.current.filter((preset) => preset.id !== summary.id);
     withdrawQueuePopup(summary.id, 'waiting');
     setWaitingDownloads([...downloadQueue.current]);
-    announceQueue(`Canceled the waiting download of “${summary.name}”.`);
+    announceQueue(`Canceled the waiting download of ${quotedName(summary)}.`);
     // The focused button is about to disappear; keep keyboard users among the export controls.
     exportControls.current?.focus();
   };
@@ -1173,20 +1216,23 @@ export function LibraryPage() {
             </p>
             {waitingDownloads.length > 0 && (
               <ul className="studio-library-queue" aria-label="Waiting downloads">
-                {waitingDownloads.map((preset) => (
-                  <li key={preset.id}>
-                    <span>Waiting to download: {preset.name}</span>
-                    <button
-                      type="button"
-                      className="studio-button-secondary"
-                      data-waiting-download={preset.id}
-                      aria-label={`Cancel waiting download of ${preset.name}`}
-                      onClick={() => cancelWaitingDownload(preset)}
-                    >
-                      Cancel
-                    </button>
-                  </li>
-                ))}
+                {waitingDownloads.map((preset) => {
+                  const described = `${preset.name} (${presetDetail(preset, [...presets, ...waitingDownloads])})`;
+                  return (
+                    <li key={preset.id}>
+                      <span>Waiting to download: {described}</span>
+                      <button
+                        type="button"
+                        className="studio-button-secondary"
+                        data-waiting-download={preset.id}
+                        aria-label={`Cancel waiting download of ${described}`}
+                        onClick={() => cancelWaitingDownload(preset)}
+                      >
+                        Cancel
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             )}
             <LibraryTable
