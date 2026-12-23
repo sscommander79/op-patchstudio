@@ -1275,5 +1275,6 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-loop-finder [aria-disabled="true"] { opacity: .5; cursor: default; }
 .studio-loop-finder [aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--studio-text); font-weight: 650; }
 .studio-loop-off-note { flex: 1 1 100%; margin: 0; }
+[role="alert"] > .studio-loop-off-note { margin-bottom: .75rem; }
 @media (max-width: 480px) { .studio-loop-finder li, .studio-loop-finder li button { width: 100%; } }
 /* End F1. */

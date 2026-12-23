@@ -183,6 +183,8 @@ export function WaveformZoomModal({
   const draftRef = useRef<DraftBounds | null>(null);
   const currentNoteIdRef = useRef<string | null>(null);
   const previewHeldRef = useRef(false);
+  /** The play request that the held P key started; null when it started nothing. */
+  const heldRequestRef = useRef<number | null>(null);
   const animationFrameRef = useRef<number | null>(null);
   const playRequestRef = useRef(0);
   const playPendingRef = useRef(false);
@@ -209,6 +211,8 @@ export function WaveformZoomModal({
   /** Changes with every started note, so the playhead also follows one that replaces another. */
   const [voice, setVoice] = useState(0);
   const [loopSearch, setLoopSearch] = useState<LoopSearch>({ phase: 'idle' });
+  const [loopChosen, setLoopChosen] = useState(false);
+  const [playbackFailed, setPlaybackFailed] = useState(false);
   const [openedLoop, setOpenedLoop] = useState<FrameRange>({ start: 0, end: 1 });
   const [playheadFrame, setPlayheadFrame] = useState(0);
   const [confirmingSaveForAll, setConfirmingSaveForAll] = useState(false);
@@ -237,10 +241,37 @@ export function WaveformZoomModal({
     });
   }, []);
 
+  const cancelAnimation = useCallback(() => {
+    if (animationFrameRef.current !== null && typeof cancelAnimationFrame === 'function')
+      cancelAnimationFrame(animationFrameRef.current);
+    animationFrameRef.current = null;
+  }, []);
+  const stopCurrentNote = useCallback(
+    (force: boolean) => {
+      playRequestRef.current += 1;
+      playPendingRef.current = false;
+      const noteId = currentNoteIdRef.current;
+      currentNoteIdRef.current = null;
+      if (noteId) releaseNote(noteId, force);
+      cancelAnimation();
+    },
+    [cancelAnimation, releaseNote],
+  );
+
   // Before the first paint, so nothing can be read, searched or saved from an earlier draft.
   useLayoutEffect(() => {
     const opening = isOpen && !wasOpenRef.current;
     const changedBuffer = isOpen && audioBuffer !== initializedBufferRef.current;
+    if (changedBuffer) {
+      // A sound that plays, or is about to, belongs to the sample that was here before.
+      stopCurrentNote(true);
+      previewClockRef.current = null;
+      dragRef.current = null;
+      setTransport('stopped');
+      setAuditioning(false);
+      setPlaybackFailed(false);
+      initializedBufferRef.current = audioBuffer;
+    }
     if ((opening || changedBuffer) && audioBuffer) {
       const normalized = normalizeSampleAndLoop(
         audioBuffer.length,
@@ -262,11 +293,9 @@ export function WaveformZoomModal({
       setCrossfade(initialCrossfade ? { ...initialCrossfade } : { fraction: 0 });
       setCrossfadeEdited(false);
       setConfirmingSaveForAll(false);
-      setTransport('stopped');
-      setAuditioning(false);
       setLoopSearch({ phase: 'idle' });
       setOpenedLoop(normalized.loop);
-      initializedBufferRef.current = audioBuffer;
+      setLoopChosen(false);
     }
     if (!isOpen) initializedBufferRef.current = null;
     wasOpenRef.current = isOpen;
@@ -280,6 +309,7 @@ export function WaveformZoomModal({
     initialOutPoint,
     isOpen,
     reverse,
+    stopCurrentNote,
   ]);
 
   // Loops belong to one sample and one playback range. When either changes, or the editor closes,
@@ -291,23 +321,6 @@ export function WaveformZoomModal({
       setLoopSearch((current) => (current.phase === 'idle' ? current : { phase: 'outdated' }));
     },
     [audioBuffer, draft.sample.end, draft.sample.start, isOpen],
-  );
-
-  const cancelAnimation = useCallback(() => {
-    if (animationFrameRef.current !== null && typeof cancelAnimationFrame === 'function')
-      cancelAnimationFrame(animationFrameRef.current);
-    animationFrameRef.current = null;
-  }, []);
-  const stopCurrentNote = useCallback(
-    (force: boolean) => {
-      playRequestRef.current += 1;
-      playPendingRef.current = false;
-      const noteId = currentNoteIdRef.current;
-      currentNoteIdRef.current = null;
-      if (noteId) releaseNote(noteId, force);
-      cancelAnimation();
-    },
-    [cancelAnimation, releaseNote],
   );
 
   const draw = useCallback(() => {
@@ -564,6 +577,13 @@ export function WaveformZoomModal({
           : current.sample.start;
       const startFrame = paused && pausedFrameIsValid ? playheadFrame : beginning;
       setAuditioning(audition);
+      setPlaybackFailed(false);
+      const fail = () => {
+        if (request !== playRequestRef.current) return;
+        setTransport('stopped');
+        setAuditioning(false);
+        setPlaybackFailed(true);
+      };
       try {
         const requestedFrames =
           looping && hasLoopPoints ? Math.round(crossfade.fraction * audioBuffer.length) : 0;
@@ -598,6 +618,11 @@ export function WaveformZoomModal({
             setPlayheadFrame(reverse ? current.sample.end : current.sample.start);
           },
         });
+        if (result === null) {
+          // Nothing sounds, so there is no note to own or release.
+          fail();
+          return;
+        }
         const actualId = typeof result === 'string' ? result : requestedId;
         ownedNoteId = actualId;
         if (request !== playRequestRef.current) {
@@ -621,7 +646,7 @@ export function WaveformZoomModal({
         setTransport('playing');
       } catch (error) {
         console.error('Error playing waveform preview:', error);
-        if (request === playRequestRef.current) setTransport('stopped');
+        fail();
       } finally {
         if (request === playRequestRef.current) playPendingRef.current = false;
       }
@@ -698,14 +723,18 @@ export function WaveformZoomModal({
       ) {
         event.preventDefault();
         previewHeldRef.current = true;
+        const before = playRequestRef.current;
         void playRef.current();
+        heldRequestRef.current = playRequestRef.current === before ? null : playRequestRef.current;
       }
     };
     const keyUp = (event: KeyboardEvent) => {
       if ((event.key === 'p' || event.key === 'P') && previewHeldRef.current) {
         event.preventDefault();
         previewHeldRef.current = false;
-        stopRef.current();
+        // Anything that has started, paused or stopped since then is no longer this key's sound.
+        if (heldRequestRef.current === playRequestRef.current) stopRef.current();
+        heldRequestRef.current = null;
       }
     };
     document.addEventListener('keydown', keyDown);
@@ -714,6 +743,7 @@ export function WaveformZoomModal({
       document.removeEventListener('keydown', keyDown);
       document.removeEventListener('keyup', keyUp);
       previewHeldRef.current = false;
+      heldRequestRef.current = null;
     };
   }, [isOpen]);
   useEffect(() => () => stopCurrentNote(true), [stopCurrentNote]);
@@ -831,6 +861,7 @@ export function WaveformZoomModal({
     // Playback reads the reference, so it must be current before the next render.
     draftRef.current = next;
     setDraftState(next);
+    setLoopChosen(true);
     playLoop();
   };
   if (!isOpen) return null;
@@ -840,7 +871,13 @@ export function WaveformZoomModal({
   const savesUnheardLoop =
     hasLoopPoints &&
     !loopEnabled &&
-    (draft.loop.start !== openedLoop.start || draft.loop.end !== openedLoop.end);
+    (loopChosen || draft.loop.start !== openedLoop.start || draft.loop.end !== openedLoop.end);
+  const loopOffNote = savesUnheardLoop && (
+    <p id="waveform-loop-off-note" className="studio-loop-off-note">
+      Looping is off for this instrument. This loop will be kept, but it will not be heard in the
+      exported preset until you turn on the Looping switch (loop enabled in Table view).
+    </p>
+  );
 
   const fields: Array<{ marker: Marker; label: string; frame: number }> = [
     { marker: 'in', label: markerLabels.in, frame: draft.sample.start },
@@ -1117,6 +1154,11 @@ export function WaveformZoomModal({
                 Snap to zero crossings
               </label>
             </div>
+            {playbackFailed && (
+              <p role="alert" style={{ margin: '.6rem 0 0' }}>
+                The sound could not be played. Check your audio output, then try again.
+              </p>
+            )}
             {hasLoopPoints && !loopEnabled && (
               <p>Looping is off for this instrument; these loop points are stored but not heard.</p>
             )}
@@ -1158,6 +1200,7 @@ export function WaveformZoomModal({
                 to each recording’s length. The audio itself is not changed. Use Undo to bring back
                 the previous markers.
               </p>
+              {loopOffNote}
               <div
                 style={{
                   display: 'flex',
@@ -1173,7 +1216,11 @@ export function WaveformZoomModal({
                 >
                   Keep editing
                 </button>
-                <button type="button" onClick={saveForAll}>
+                <button
+                  type="button"
+                  aria-describedby={savesUnheardLoop ? 'waveform-loop-off-note' : undefined}
+                  onClick={saveForAll}
+                >
                   {saveForAllCount !== undefined
                     ? `Replace markers on ${saveForAllCount} ${saveForAllCount === 1 ? 'sample' : 'samples'}`
                     : 'Replace markers on all samples'}
@@ -1182,13 +1229,7 @@ export function WaveformZoomModal({
             </div>
           ) : (
             <>
-              {savesUnheardLoop && (
-                <p id="waveform-loop-off-note" className="studio-loop-off-note">
-                  Looping is off for this instrument. Save markers keeps this loop, but it will not
-                  be heard in the exported preset until you turn on the Looping switch (loop enabled
-                  in Table view).
-                </p>
-              )}
+              {loopOffNote}
               {onSaveForAll && !sectionOnly && (
                 <button type="button" onClick={() => setConfirmingSaveForAll(true)}>
                   Save for all…

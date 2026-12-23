@@ -325,6 +325,121 @@ describe('Find loop in the waveform editor', () => {
     vi.mocked(findLoops).mockReset();
   });
 
+  it('says so for the saved loop itself, and when saving for every sample', async () => {
+    vi.mocked(findLoops).mockResolvedValueOnce(found([4000, 20_000]));
+    const onSaveForAll = vi.fn();
+    openEditor({ loopEnabled: false, onSaveForAll });
+    const note = /Looping is off for this instrument.*will not be heard.*Looping switch/;
+    pressFind();
+    await waitFor(() => expect(loopButtons()).toHaveLength(1));
+    // Finding a loop is not choosing it.
+    expect(screen.getByRole('button', { name: 'Save markers' })).not.toHaveAccessibleDescription();
+    fireEvent.click(loopButtons()[0]);
+    expect(loopFrames()).toEqual([4000, 20_000]);
+    expect(screen.getByRole('button', { name: 'Save markers' })).toHaveAccessibleDescription(note);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save for all…' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(note);
+    const replace = screen.getByRole('button', { name: 'Replace markers on all samples' });
+    expect(replace).toHaveAccessibleDescription(note);
+    fireEvent.click(replace);
+    expect(onSaveForAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('silences a playing loop when the sample is replaced, and can play the new one', async () => {
+    const { update } = openEditor();
+    fireEvent.click(screen.getByRole('button', { name: 'Play loop' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Stop loop' })).toBeEnabled());
+    const replacement = tone();
+    update({ audioBuffer: replacement });
+    expect(audio.releaseNote).toHaveBeenCalledWith('preview-note', true);
+    expect(screen.getByRole('button', { name: 'Play loop' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    await waitFor(() => expect(audio.playWithADSR).toHaveBeenCalledTimes(2));
+    expect(audio.playWithADSR.mock.calls[1][0]).toBe(replacement);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled());
+  });
+
+  it('never lets a loop that is still starting outlive its sample', async () => {
+    let start!: (noteId: string) => void;
+    audio.playWithADSR.mockImplementationOnce(() => new Promise((resolve) => (start = resolve)));
+    const { update } = openEditor();
+    fireEvent.click(screen.getByRole('button', { name: 'Play loop' }));
+    update({ audioBuffer: tone() });
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    await waitFor(() => expect(audio.playWithADSR).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled());
+    await act(async () => start('late-note'));
+    expect(audio.releaseNote).toHaveBeenCalledWith('late-note', true);
+    expect(audio.releaseNote).not.toHaveBeenCalledWith('preview-note', true);
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled();
+  });
+
+  it('stops when the sample is taken away', async () => {
+    const { update } = openEditor();
+    fireEvent.click(screen.getByRole('button', { name: 'Play loop' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Stop loop' })).toBeEnabled());
+    update({ audioBuffer: null });
+    expect(audio.releaseNote).toHaveBeenCalledWith('preview-note', true);
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeDisabled();
+  });
+
+  it('returns to stopped and says so when the sound cannot be played', async () => {
+    audio.playWithADSR.mockResolvedValueOnce(null);
+    openEditor();
+    fireEvent.click(screen.getByRole('button', { name: 'Play loop' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The sound could not be played');
+    expect(screen.getByRole('button', { name: 'Play loop' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeDisabled();
+    // Trying again works and clears the message.
+    fireEvent.click(screen.getByRole('button', { name: 'Play loop' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Stop loop' })).toBeEnabled());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('says nothing about a failed sound that was already stopped', async () => {
+    let fail!: (result: null) => void;
+    audio.playWithADSR.mockImplementationOnce(() => new Promise((resolve) => (fail = resolve)));
+    openEditor();
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    await act(async () => fail(null));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(audio.releaseNote).not.toHaveBeenCalled();
+  });
+
+  it('releases with P only the sound that P started', async () => {
+    vi.mocked(findLoops).mockResolvedValueOnce(found([4000, 8000]));
+    openEditor();
+    pressFind();
+    await waitFor(() => expect(loopButtons()).toHaveLength(1));
+
+    // Hold P, choose a loop, let go of P: the chosen loop keeps playing.
+    fireEvent.keyDown(document, { key: 'p' });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled());
+    fireEvent.click(loopButtons()[0]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Stop loop' })).toBeEnabled());
+    audio.releaseNote.mockClear();
+    fireEvent.keyUp(document, { key: 'p' });
+    expect(audio.releaseNote).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Stop loop' })).toBeEnabled();
+
+    // Pressing P while the loop plays starts nothing, so it stops nothing.
+    fireEvent.keyDown(document, { key: 'p' });
+    fireEvent.keyUp(document, { key: 'p' });
+    expect(audio.playWithADSR).toHaveBeenCalledTimes(2);
+    expect(audio.releaseNote).not.toHaveBeenCalled();
+
+    // On its own, P still plays while held.
+    fireEvent.click(screen.getByRole('button', { name: 'Stop loop' }));
+    fireEvent.keyDown(document, { key: 'p' });
+    await waitFor(() => expect(audio.playWithADSR).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled());
+    audio.releaseNote.mockClear();
+    fireEvent.keyUp(document, { key: 'p' });
+    expect(audio.releaseNote).toHaveBeenCalledWith('preview-note', true);
+  });
+
   it('is not offered for drums or when choosing a section', () => {
     const { update } = openEditor({ initialLoopStart: undefined, initialLoopEnd: undefined });
     expect(screen.queryByRole('button', { name: 'Find loop' })).not.toBeInTheDocument();
