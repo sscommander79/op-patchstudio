@@ -17,8 +17,9 @@ function isVisibleControl(control: HTMLElement, dialog: HTMLElement) {
   return true;
 }
 function controls(dialog: HTMLElement) {
-  return [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((control) =>
-    isVisibleControl(control, dialog),
+  // `:disabled` also covers a control that only its fieldset disables.
+  return [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+    (control) => !control.matches(':disabled') && isVisibleControl(control, dialog),
   );
 }
 
@@ -76,14 +77,18 @@ export function useOwnedDialog({
         return;
       }
       const first = items[0],
-        last = items[items.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
+        last = items[items.length - 1],
+        current = document.activeElement;
+      // Focus may also rest on text between the controls, so the ends are found by position.
+      const none = (side: number) =>
+        !items.some((item) => current!.compareDocumentPosition(item) & side);
+      if (!dialogRef.current.contains(current)) {
         event.preventDefault();
         first.focus();
-      } else if (!dialogRef.current.contains(document.activeElement)) {
+      } else if (event.shiftKey && none(Node.DOCUMENT_POSITION_PRECEDING)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && none(Node.DOCUMENT_POSITION_FOLLOWING)) {
         event.preventDefault();
         first.focus();
       }

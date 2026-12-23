@@ -147,5 +147,7 @@ it('unmounting while measuring aborts the request and never dispatches its late 
     release(proposal);
     await pending;
   });
-  expect(mock.dispatch).not.toHaveBeenCalled();
+  expect(mock.dispatch.mock.calls).toEqual([
+    [{ type: 'ADD_NOTIFICATION', payload: expect.objectContaining({ title: 'fit stopped' }) }],
+  ]);
 });

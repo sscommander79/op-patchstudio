@@ -1,3 +1,4 @@
+import { runPcmJob } from '../audio/processing/pcmWorkerClient';
 import { parseWavHeader } from './wavHeader';
 import { parseCommChunk } from './aifParser';
 import { audioContextManager } from './audioContext';
@@ -119,8 +120,9 @@ export function parseNativeAudioHeader(bytes: ArrayBuffer): NativeAudioHeader {
 async function decodePcm(
   bytes: ArrayBuffer,
   header: NativeAudioHeader,
+  signal?: AbortSignal,
 ): Promise<NativeDecodedAudio> {
-  const { channels, frames, bitDepth, littleEndian, encoding, sampleRate, dataOffset } = header;
+  const { channels, frames, bitDepth, encoding, sampleRate, dataOffset } = header;
   if (
     encoding === 'browser' ||
     !(encoding === 'float' ? [32, 64] : [8, 16, 24, 32]).includes(bitDepth)
@@ -144,34 +146,17 @@ async function decodePcm(
       ),
     };
   }
-  const view = new DataView(bytes),
-    width = bitDepth / 8;
-  const channelData = Array.from({ length: channels }, () => new Float32Array(frames));
-  for (let ch = 0; ch < channels; ch++)
-    for (let frame = 0; frame < frames; frame++) {
-      const offset = dataOffset + frame * (header.blockAlign ?? channels * width) + ch * width;
-      let sample: number;
-      if (encoding === 'float')
-        sample =
-          bitDepth === 32
-            ? view.getFloat32(offset, littleEndian)
-            : view.getFloat64(offset, littleEndian);
-      else if (bitDepth === 8)
-        sample = header.unsigned8
-          ? (view.getUint8(offset) - 128) / 128
-          : view.getInt8(offset) / 128;
-      else if (bitDepth === 16) sample = view.getInt16(offset, littleEndian) / 32768;
-      else if (bitDepth === 32) sample = view.getInt32(offset, littleEndian) / 2147483648;
-      else {
-        const high = view.getUint8(offset + (littleEndian ? 2 : 0));
-        const mid = view.getUint8(offset + 1),
-          low = view.getUint8(offset + (littleEndian ? 0 : 2));
-        let value = (high << 16) | (mid << 8) | low;
-        if (value & 0x800000) value -= 0x1000000;
-        sample = value / 8388608;
-      }
-      channelData[ch][frame] = sample;
-    }
+  // The caller keeps `bytes`: the resampled fallback may still need the whole file. The job gets
+  // a copy of the sample data alone, so its layout starts at zero.
+  const stride = header.blockAlign ?? (channels * bitDepth) / 8;
+  const channelData = await runPcmJob(
+    'decode',
+    () => ({
+      bytes: bytes.slice(dataOffset, dataOffset + frames * stride),
+      layout: { ...header, encoding, dataOffset: 0 },
+    }),
+    signal,
+  );
   return { sampleRate, channelData };
 }
 /** Unit tests replace only this bytes + parsed-header -> channel-data boundary. */
@@ -207,6 +192,7 @@ export async function decodeAudioAtSourceRate(
   bytes: ArrayBuffer,
   header: NativeAudioHeader,
   allowResampled = false,
+  signal?: AbortSignal,
 ): Promise<AudioBuffer> {
   try {
     if (header.sampleRate < MINIMUM_SOURCE_SAMPLE_RATE)
@@ -214,7 +200,9 @@ export async function decodeAudioAtSourceRate(
         header.sampleRate,
         new Error('Source rate is below the project audio payload minimum'),
       );
-    const decoded = await nativeAudioDecoder.decode(bytes, header);
+    const decoded = await (signal
+      ? nativeAudioDecoder.decode(bytes, header, signal)
+      : nativeAudioDecoder.decode(bytes, header));
     if (!sampleRatesEqual(decoded.sampleRate, header.sampleRate))
       throw new NativeRateDecodeError(
         header.sampleRate,
@@ -260,6 +248,7 @@ export async function decodeAudioAtSourceRate(
   } catch (cause) {
     if (!nativeRateFailure(cause) || !allowResampled) throw cause;
     const context = await audioContextManager.getAudioContext();
+    signal?.throwIfAborted();
     if (!header.estimatedFrames)
       assertDecodedAudioBudget(
         Math.ceil((header.frames * context.sampleRate) / header.sampleRate),

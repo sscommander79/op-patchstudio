@@ -1,8 +1,8 @@
-# Studio next: task graph (v4)
+# Studio next: task graph (v5)
 
 Source of truth for this autonomous run. Owner: Steven. Lead: Claude (coordinates, integrates, verifies; does not write product code).
 Started 2026-12-23. Method: `harness-lite`. Claude builds; Codex reviews cold. Live status: `STATUS.md` next to this file.
-v2 revises v1 after plan review round 1 (SPEC 6 blockers / 8 should-fix; STANDARDS 7 / 10; all accepted). v3 revises v2 after round 2 (SPEC 1 / 5; STANDARDS 2 / 5; all accepted). v4 revises v3 after round 3 (SPEC 1 / 2; STANDARDS 2 / 2; all accepted).
+v2 revises v1 after plan review round 1 (SPEC 6 blockers / 8 should-fix; STANDARDS 7 / 10; all accepted). v3 revises v2 after round 2 (SPEC 1 / 5; STANDARDS 2 / 5; all accepted). v4 revises v3 after round 3 (SPEC 1 / 2; STANDARDS 2 / 2; all accepted). v5 revises v4 after round 4 (SPEC 0 / 2; STANDARDS 1 / 1; all accepted).
 
 ## Goal
 
@@ -30,6 +30,7 @@ If a merge needs conflict resolution in product code, the node's builder does it
 - A blocker still open after two review rounds, or the same gate failing twice after fixes: one independent diagnosis (X-ASTRA-DIAG, advice only, no code), then one more fix and review. If that still fails, drop the node. Counters belong to the node and carry across repairs.
 - **Dropping an unmerged node:** do not merge; keep its branch.
 - **Dropping a merged node:** `STATUS.md` lists every integration and repair commit against the node that caused it. Revert that node's complete list, plus the lists of every node that functionally needs it (for F3, only the commits that need S2), newest first (merges against the integration parent). Then check that the diff from the base contains only retained work, and rerun G-wave and G-ci. If the revert is not clean, or later retained work touched the same lines, it is a repair with its own review.
+- **G0 and Q0 are never dropped.** G-wave needs G0; F2 and F3 need Q0. If either exhausts its repairs, integration stops there and stays blocked until it is solved; independent builds and reviews continue on their branches, and the run is reported as incomplete.
 - **Order is not need.** The table separates nodes that functionally need each other from nodes that only share files. When a node is dropped, only nodes that need it are blocked (transitively) and marked "blocked by <node>". Nodes that merely came after it continue from the last green SHA.
 - Z always runs, on whatever was retained, and lists dropped and blocked outcomes as such.
 - Code that contradicts this plan: the builder reports; the lead decides and records it.
@@ -59,24 +60,28 @@ Tier: Standard = one STANDARDS review. Gated = separate SPEC and STANDARDS revie
 | Wave | ID | Node | Route | Tier | Needs / only shares files with |
 |---|---|---|---|---|---|
 | 0 | G0 | Run the guided missing-note test in CI | C-SONNET-BUILD | Gated (test configuration) | – |
-| 1 | S1 | Smarter note endings | C-OPUS-JUDGE | Gated (sends MIDI) | – |
+| 1 | Q0 | "Completed, silent" capture outcome (built first in the S1 thread, reviewed and integrated on its own) | C-OPUS-JUDGE | Gated | – |
+| 1 | S1 | Smarter note endings | C-OPUS-JUDGE | Gated (sends MIDI) | Q0 |
 | 1 | X2 | Library downloads during an export; bit-depth notes | C-SONNET-BUILD | Gated (reads stored data) | – |
 | 1 | F1 | Automatic loop finder | C-OPUS-JUDGE | Standard | – |
 | 1 | P1 | Background processing and announcements | C-OPUS-JUDGE | Gated (project data and Undo) | – |
 | 2 | X1 | Recording and replacing on an excluded zone | C-OPUS-JUDGE | Gated (project data and Undo) | – / S1, P1 |
 | 3 | S2 | Wrong-octave warning | C-OPUS-JUDGE | Gated | – / S1, X1 |
-| 4 | F2 | Auto-sample drum kits | C-OPUS-JUDGE | Gated (sends MIDI) | – / S1, X1, S2 |
-| 5 | F3 | Sample several sounds in one run | C-OPUS-JUDGE | Gated (MIDI, library data) | S2 for its correction step only / S1, F2 |
+| 4 | F2 | Auto-sample drum kits | C-OPUS-JUDGE | Gated (sends MIDI) | Q0 / S1, X1, S2 |
+| 5 | F3 | Sample several sounds in one run | C-OPUS-JUDGE | Gated (MIDI, library data) | Q0; S2 for octave warnings and corrections only / S1, F2 |
 | 6 | Z | Integration, instrument evidence, owner sheet, draft PR | lead | Gated | whatever was retained |
 
-Wave 1 ownership. S1: `src/audio/recording/**`, `AutoSamplingPanel.tsx`, `RecordingModal.tsx`. X2: `LibraryPage.tsx`, `libraryBatchExport.ts`, `libraryUtils.ts`, `projectSerialization.ts`, `deviceExportPreflight.ts`, `wavHeader.ts`, `floatSource.ts`. F1: `loopFinder.ts`, `loopEditing.ts`, `WaveformZoomModal.tsx`. P1: `audioCleanup.ts`, `fitToSize.ts`, `nativeAudioDecoder.ts`, `audio.ts`, `audioFormats.ts`, `audioImport.ts`, `AudioImportProvider.tsx`, `patchGeneration.ts`, encoders, `ProcessingDialog.tsx`, `FitToSize.tsx`, workers. G0 owns the Playwright recording configuration. Shared test helpers and any other configuration file: a node that must change one reports first. `src/styles/studio.css`: each node appends one marked block; the lead resolves order only.
+Wave 1 ownership. Q0 and S1 (one builder): `src/audio/recording/**`, `AutoSamplingPanel.tsx`, `RecordingModal.tsx`. X2: `LibraryPage.tsx`, `libraryBatchExport.ts`, `libraryUtils.ts`, `projectSerialization.ts`, `deviceExportPreflight.ts`, `wavHeader.ts`, `floatSource.ts`. F1: `loopFinder.ts`, `loopEditing.ts`, `WaveformZoomModal.tsx`. P1: `audioCleanup.ts`, `fitToSize.ts`, `nativeAudioDecoder.ts`, `audio.ts`, `audioFormats.ts`, `audioImport.ts`, `AudioImportProvider.tsx`, `patchGeneration.ts`, encoders, `ProcessingDialog.tsx`, `FitToSize.tsx`, workers. G0 owns the Playwright recording configuration. Shared test helpers and any other configuration file: a node that must change one reports first. `src/styles/studio.css`: each node appends one marked block; the lead resolves order only.
 
 ### G0: recording coverage
 - `tests/e2e/guided-missing-notes.spec.ts` runs and passes in `playwright.recording-device.config.ts` on a production build. If it fails because of a stale expectation or a product fault, report which, with evidence; do not weaken it.
 - Built alongside wave 1 but integrated first. It stays whatever else is dropped.
 
+### Q0: completed silence is its own outcome
+- Today the capture core emits no take for all-zero audio and the sampler treats that as an error. Automatic capture reports "completed, silent" distinctly from a failed or interrupted capture. Manual discard and genuine interruptions keep today's behaviour, and so does what the user sees for a silent multisample note.
+- Its commits come first on the S1 branch and stand alone with their tests. The lead branches `harness/next-q0` at the last of them; it has its own gates, reviews, merge commit and rollback entry, and is integrated before S1. S1 is then reviewed from Q0's commit. Dropping S1, merged or not, never removes Q0. A fix to Q0 is made on its branch and merged into S1's.
+
 ### S1: smarter note endings
-- **Completed silence is its own outcome.** Today the capture core emits no take for all-zero audio and the sampler treats that as an error. Automatic capture reports "completed, silent" distinctly from a failed or interrupted capture. Manual discard and genuine interruptions keep today's behaviour, and so does what the user sees for a silent multisample note. This is a separate first commit; F2 and F3 build on it, so it is kept even if the rest of S1 is dropped.
 - Option "Stop when the sound fades", on by default. After note-off, recording continues until the input stays below a fade threshold for a continuous window, or until the maximum tail. The existing Release tail value is that maximum. Option off: timing behaves as today.
 - **Detection is frame-contiguous**, inside the capture processor/core, not inferred from meter messages, which are dropped while an acknowledgement is pending. A loud block between two meter messages must reset the window.
 - **Quiet wait before each note happens while monitoring, before recording starts**, so the previous sound is neither recorded nor charged to the 20 s take limit. It is bounded; on timeout the note is still recorded, with a warning.
@@ -131,7 +136,7 @@ Wave 1 ownership. S1: `src/audio/recording/**`, `AutoSamplingPanel.tsx`, `Record
 
 ### F2: auto-sample drum kits
 - "Record notes automatically" is available for the drum instrument: first note (default 36), pads (1–24), consecutive notes. The note-to-pad mapping is shown before recording. Ranges beyond MIDI 127 are refused before anything is sent. Only drum pads count as destinations; multisample roots are irrelevant.
-- **Silent pads do not stop the run.** They use the "completed, silent" outcome from S1. Test audible → digital silence → audible through core and sampler together.
+- **Silent pads do not stop the run.** They use the "completed, silent" outcome from Q0. Test audible → digital silence → audible through core and sampler together.
 - The sound check can use any chosen pad, so an empty first pad does not block the run.
 - **Each take carries its own destination**: pad, expected occupant, and replace decision. Apply revalidates all destinations and commits atomically as one Undo step. A silent, removed or unselected take leaves its pad alone and never shifts others. An occupied pad is never overwritten without an explicit choice for it.
 - Tests assert the exported regions: gaps, occupied pads, occupant changed meanwhile, all 24 pads, Undo.
@@ -141,7 +146,7 @@ Wave 1 ownership. S1: `src/audio/recording/**`, `AutoSamplingPanel.tsx`, `Record
 - The user lists 2–16 sounds with names and picks how the sound changes: MIDI program change (1–128 shown, 0–127 sent, optional bank select sent first, on the chosen channel), or pause so the user changes it by hand and continues.
 - **Ownership:** one controller holds the MIDI route and capture exclusively from the first message to the last, including between sounds. After a program change it waits a bounded, adjustable loading time (default 2 s) before any note.
 - `AutoSampler` returns structured outcomes; an error reported through a callback can never look like success to the controller.
-- Each sound is recorded over the current range. Only usable takes (no retry-required diagnostic) are saved; omitted notes are listed; a sound with none is skipped. Advisory and wrong-octave warnings appear in the summary; roots are never corrected automatically. For a saved sound with confident differences, the summary offers the same corrections as S2 (one take, or all of them when the difference is consistent) on that exact saved preset, in one transaction, with the same conflict checks and without touching the open project. A preset changed or deleted since the run is refused with a reason. These octave warnings and corrections are the only part of F3 that needs S2. They are built as separate commits behind one interface, so that if S2 is dropped only they are removed and multi-sound saving stays.
+- Each sound is recorded over the current range. Only usable takes (no retry-required diagnostic) are saved; omitted notes are listed; a sound with none is skipped. Advisory and wrong-octave warnings appear in the summary; roots are never corrected automatically. For a saved sound with confident differences, the summary offers the same corrections as S2 (one take, or all of them when the difference is consistent) on that exact saved preset, in one transaction, with the same conflict checks and without touching the open project. The summary tracks the revision each saved preset should have, starting at the save and advancing after each correction it makes, so several takes can be corrected one after another. A preset changed by anything else, or deleted, is refused with a reason. Tests: two corrections in a row, and an outside edit between them. These octave warnings and corrections are the only part of F3 that needs S2. They are built as separate commits behind one interface, so that if S2 is dropped only they are removed and multi-sound saving stays.
 - **Detached save:** presets are built from the sound's own takes and default instrument settings through a path that does not touch the open project, its history, its session, the saved marker or imported-preset metadata. Tests assert all of these are unchanged after success, Stop and quota failure.
 - **Atomic save:** choosing a free name and inserting the preset with its summary happen in one read-write transaction, so existing presets are never overwritten, even from another tab. A sound counts as saved only when the transaction completes. Stop immediately prevents any further work and tries to abort, then **waits for the transaction's real outcome and reports that**: a transaction already committing may still complete, and is then reported as saved. Tests cover Stop during preparation, an active transaction, committing (both outcomes) and after completion.
 - Stop, page hidden, leaving, disconnect or capture failure at any transition sends no further messages, attempts note-off once per owned note, keeps completed presets, and reports the rest. A storage failure stops the run the same way.

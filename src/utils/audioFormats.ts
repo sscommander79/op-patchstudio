@@ -58,6 +58,7 @@ async function parseAifMetadata(
   filename: string,
   mapping: 'C3' | 'C4' = 'C3',
   allowResampled = false,
+  signal?: AbortSignal,
 ): Promise<AudioMetadata> {
   try {
     // Create a copy of the ArrayBuffer early to avoid detachment issues
@@ -247,7 +248,7 @@ async function parseAifMetadata(
     const duration = numSampleFrames / sampleRate;
 
     const header = parseNativeAudioHeader(arrayBuffer);
-    const audioBuffer = await decodeAudioAtSourceRate(arrayBuffer, header, allowResampled);
+    const audioBuffer = await decodeAudioAtSourceRate(arrayBuffer, header, allowResampled, signal);
     // The file header is authoritative, including unusual valid rates.
     sampleRate = header.sampleRate;
 
@@ -344,6 +345,7 @@ export async function readAudioMetadata(
   file: File,
   mapping: 'C3' | 'C4' = 'C3',
   allowResampled = false,
+  signal?: AbortSignal,
 ): Promise<AudioMetadata> {
   try {
     const arrayBuffer = await file.arrayBuffer();
@@ -353,6 +355,7 @@ export async function readAudioMetadata(
       file.size,
       mapping,
       allowResampled,
+      signal,
     );
   } catch (error) {
     throw new Error(
@@ -369,6 +372,7 @@ export async function readAudioMetadataFromArrayBuffer(
   fileSize: number,
   mapping: 'C3' | 'C4' = 'C3',
   allowResampled = false,
+  signal?: AbortSignal,
 ): Promise<AudioMetadata> {
   try {
     // Detect file format
@@ -382,6 +386,7 @@ export async function readAudioMetadataFromArrayBuffer(
           fileSize,
           mapping,
           allowResampled,
+          signal,
         );
         // Convert WavMetadata to AudioMetadata
         return {
@@ -405,7 +410,7 @@ export async function readAudioMetadataFromArrayBuffer(
       }
       case 'aif':
       case 'aiff':
-        return await parseAifMetadata(arrayBuffer, filename, mapping, allowResampled);
+        return await parseAifMetadata(arrayBuffer, filename, mapping, allowResampled, signal);
       case 'mp3':
       case 'm4a':
       case 'ogg':
