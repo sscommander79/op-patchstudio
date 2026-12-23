@@ -159,14 +159,10 @@ export function buildDeviceExportPreflight(
         `${sample.name || sample.file.name}: float audio will be converted to ${format.depth}-bit PCM. Source samples before export processing: ${sanitised} sanitised, ${clipped} clipped.`,
       );
     }
-    if (
-      !isFloatSource(sample) &&
-      sample.originalBitDepth === 32 &&
-      format.depth < sample.originalBitDepth &&
-      settings.audioFormat === 'wav'
-    ) {
+    const sourceDepth = sample.originalBitDepth ?? 0;
+    if (!isFloatSource(sample) && sourceDepth > 24 && format.depth < sourceDepth) {
       warnings.push(
-        `${sample.name || sample.file.name}: 32-bit integer audio is reduced to ${format.depth}-bit`,
+        `${sample.name || sample.file.name}: ${sourceDepth}-bit integer audio is reduced to ${format.depth}-bit`,
       );
     }
     const ranges = normalizeSecondRanges(

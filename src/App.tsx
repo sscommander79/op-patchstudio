@@ -99,20 +99,23 @@ function AppContent() {
             <DonatePage />
           </Suspense>
         ) : (
+          <StudioShell
+            onRetrySave={saveSession}
+            themePicker={
+              <>
+                <AppearanceSwitch />
+                <ThemePicker />
+              </>
+            }
+          />
+        )}
+        {/* Outside the route switch, so a notice survives moving to the support pages. */}
+        <NotificationSystem
+          notifications={state.notifications}
+          onDismiss={(id) => dispatch({ type: 'REMOVE_NOTIFICATION', payload: id })}
+        />
+        {currentRoute === 'home' && (
           <>
-            <StudioShell
-              onRetrySave={saveSession}
-              themePicker={
-                <>
-                  <AppearanceSwitch />
-                  <ThemePicker />
-                </>
-              }
-            />
-            <NotificationSystem
-              notifications={state.notifications}
-              onDismiss={(id) => dispatch({ type: 'REMOVE_NOTIFICATION', payload: id })}
-            />
             <PWAInstallPrompt />
             <PWAUpdatePrompt />
             <BuildIdentityNotice />
