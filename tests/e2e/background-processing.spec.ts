@@ -248,6 +248,10 @@ async function holdEnterThroughQuestion(page: Page, button: Locator, dialog: Loc
   await page.keyboard.up('Enter');
   await expect(warning(dialog)).toBeFocused();
 }
+async function moveTo(page: Page, button: Locator) {
+  const box = (await button.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+}
 /** Two real presses in the same place, as fast as a person makes them. */
 async function pressTwice(page: Page, button: Locator, touch: boolean) {
   await button.scrollIntoViewIfNeeded();
@@ -323,14 +327,47 @@ test('replacing a zone too large for Undo asks first, on a phone-sized screen', 
   // Safari's own setting decides whether Tab stops at buttons, so its order is not ours to check.
   if (browserName !== 'webkit') await expectTabStaysInside(page, dialog, 'Back to import');
 
-  const place = (await confirm.boundingBox())!;
   await back.click();
   await expect(add).toBeFocused();
   await pressTwice(page, add, Boolean(hasTouch));
   await expect(warning(dialog)).toBeVisible();
   // Even if the second press of the pair lands on the button itself.
-  await page.mouse.click(place.x + place.width / 2, place.y + place.height / 2, { clickCount: 2 });
+  await moveTo(page, confirm);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
   await page.waitForTimeout(700);
+  await expect(confirm).toBeVisible();
+
+  // A press that begins while the button is not accepting yet, and ends when it does.
+  await page.evaluate(() => {
+    document.addEventListener(
+      'pointerdown',
+      ({ target }) => {
+        const button = (target as Element).closest('button');
+        document.body.dataset.pressedEarly = String(
+          button?.textContent === 'Apply without Undo' &&
+            button.getAttribute('aria-disabled') === 'true',
+        );
+      },
+      true,
+    );
+  });
+  await expect(async () => {
+    await back.click();
+    await add.press('Enter');
+    await moveTo(page, confirm);
+    await page.mouse.down();
+    const early = await page.evaluate(() => document.body.dataset.pressedEarly);
+    if (early !== 'true') {
+      // Too slow this time: let go somewhere else and ask again.
+      await page.mouse.move(1, 1);
+      await page.mouse.up();
+    }
+    expect(early).toBe('true');
+  }).toPass({ timeout: 30_000 });
+  await expect(confirm).not.toHaveAttribute('aria-disabled');
+  await page.mouse.up();
+  await page.waitForTimeout(300);
   await expect(confirm).toBeVisible();
 
   await confirm.focus();
