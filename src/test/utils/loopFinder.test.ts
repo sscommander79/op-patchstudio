@@ -8,9 +8,14 @@ import {
 } from '../../utils/loopFinder';
 import {
   negativeSignals,
+  noiseFloor,
   positiveSignals,
+  quietLevelStep,
+  quietReversedPhase,
+  reversedSlope,
   sine,
   stereoPad,
+  threeNotes,
   type LoopSignal,
 } from '../fixtures/loopSignals';
 
@@ -64,6 +69,78 @@ describe('loop join metric', () => {
       measureLoopJoin([wrong], rate, loop),
       2,
     );
+  });
+
+  it('does not let a loud channel hide a reversed phase in a quiet one', () => {
+    const { channels } = quietReversedPhase();
+    for (const start of [960, 984, 1008])
+      expect(measureLoopJoin(channels, rate, { start, end: start + 14_400 })).toBeGreaterThan(
+        LOOP_JOIN_THRESHOLD,
+      );
+  });
+
+  it('does not let a loud channel hide a level step in a quiet one', () => {
+    const { channels } = quietLevelStep();
+    expect(measureLoopJoin(channels, rate, { start: 4800, end: 19_200 })).toBeGreaterThan(
+      LOOP_JOIN_THRESHOLD,
+    );
+  });
+
+  it('accepts ordinary noise in a channel that carries no sound', () => {
+    // The tone is at -9 dBFS; this noise is 51 dB lower.
+    expect(measureLoopJoin([tone, noiseFloor(rate, -60)], rate, loop)).toBeLessThan(
+      LOOP_JOIN_THRESHOLD,
+    );
+    // Hiss that is loud enough to notice is judged like any other sound.
+    expect(measureLoopJoin([tone, noiseFloor(rate, -40)], rate, loop)).toBeGreaterThan(
+      LOOP_JOIN_THRESHOLD,
+    );
+  });
+
+  it('rejects a slope reversed for a few frames at the join, at either marker', () => {
+    const [data] = reversedSlope().channels;
+    const reversed = Float32Array.from(data).reverse();
+    for (let start = 960; start <= 968; start += 1) {
+      expect(measureLoopJoin([data], rate, { start, end: start + 14_400 })).toBeGreaterThan(
+        LOOP_JOIN_THRESHOLD,
+      );
+      const mirrored = data.length - start;
+      expect(
+        measureLoopJoin([reversed], rate, { start: mirrored - 14_400, end: mirrored }),
+      ).toBeGreaterThan(LOOP_JOIN_THRESHOLD);
+    }
+  });
+
+  it('rejects a few frames that jump away at the join, even with the slope unchanged', () => {
+    const level = 0.5 * Math.SQRT1_2;
+    const jumped = Float32Array.from(tone);
+    for (let frame = loop.start - 6; frame <= loop.start + 6; frame += 1)
+      jumped[frame] += 0.3 * level;
+    expect(measureLoopJoin([jumped], rate, loop)).toBeGreaterThan(LOOP_JOIN_THRESHOLD);
+  });
+
+  it('does not take ordinary high-frequency content for a change of slope', () => {
+    // Average over many joins, so one lucky position cannot decide.
+    const average = (data: Float32Array, length: number) => {
+      let sum = 0;
+      for (let step = 0; step < 100; step += 1)
+        sum += measureLoopJoin([data], rate, {
+          start: 2000 + step * 71,
+          end: 2000 + step * 71 + length,
+        });
+      return sum / 100;
+    };
+    const hiss = noiseFloor(rate, -35);
+    // A low, breathy tone: the noise is steeper than the tone.
+    const breathy = make((frame) => 0.5 * Math.sin((2 * Math.PI * frame) / 600) + hiss[frame]);
+    expect(average(breathy, 24_000)).toBeLessThan(LOOP_JOIN_THRESHOLD);
+    // A bright tone, one twentieth of a frame out of phase at 16 harmonics.
+    const bright = make((frame) => {
+      let sum = 0;
+      for (let n = 1; n <= 16; n += 1) sum += Math.sin((2 * Math.PI * n * frame) / 100.0002) / n;
+      return 0.3 * sum;
+    });
+    expect(average(bright, 24_000)).toBeLessThan(LOOP_JOIN_THRESHOLD);
   });
 
   it('never calls silence or an unmeasurable join good', () => {
@@ -173,7 +250,51 @@ describe('findLoops', () => {
     }
   });
 
-  it('offers different loops, best first', async () => {
+  it.each([quietReversedPhase(), quietLevelStep()].map((item) => [item.name, item] as const))(
+    'only offers loops that also suit the quiet channel: %s',
+    async (_name, signal) => {
+      for (const candidate of (await find(signal)).candidates) {
+        const alone = signal.channels[1].map((value) => value * 100);
+        expect(measureLoopJoin([alone], signal.sampleRate, candidate)).toBeLessThanOrEqual(
+          LOOP_JOIN_THRESHOLD,
+        );
+      }
+    },
+  );
+
+  it('never starts a loop on a reversed slope', async () => {
+    for (const { start } of (await find(reversedSlope())).candidates)
+      expect(start).toBeGreaterThan(969);
+  });
+
+  it.each([
+    // 20 ms on both sides of the join plus exactly 300 ms.
+    [48_000, 500],
+    [44_100, 490],
+    [22_050, 490],
+    [96_000, 500],
+  ])('finds the only normal loop in the shortest possible sound at %d Hz', async (rate, hz) => {
+    const frames = 2 * Math.round(0.02 * rate) + Math.round(MIN_LOOP_SECONDS * rate);
+    const data = Float32Array.from(
+      { length: frames },
+      (_, frame) => 0.5 * Math.sin((2 * Math.PI * hz * frame) / rate),
+    );
+    const { candidates } = await findLoops([data], rate, { start: 0, end: frames });
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]).toMatchObject({
+      start: Math.round(0.02 * rate),
+      end: frames - Math.round(0.02 * rate),
+    });
+  });
+
+  it('offers the best join first when nothing else differs', async () => {
+    const signal = threeNotes();
+    const { candidates } = await find(signal);
+    const notes = candidates.map(({ start }) => 1 + Math.floor(start / (0.69 * signal.sampleRate)));
+    expect(notes).toEqual([2, 3, 1]);
+  });
+
+  it('offers clearly different loops', async () => {
     const { candidates } = await find(positiveSignals()[1]);
     expect(candidates.length).toBeGreaterThan(1);
     const [first, second] = candidates;

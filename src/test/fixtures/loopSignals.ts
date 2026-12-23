@@ -60,6 +60,64 @@ export function stereoPad(seconds: number, sampleRate = 48_000): LoopSignal {
   return signal(`stereo pad ${seconds} s`, sampleRate, side(110.3, 0.7), side(110.3, 0.9));
 }
 
+/** Uniform noise at an RMS level in dB relative to full scale. */
+export function noiseFloor(frames: number, dbfs: number, seed = 0x5eed1e): Float32Array {
+  const next = noiseSource(seed);
+  const peak = 10 ** (dbfs / 20) * Math.sqrt(3);
+  return Float32Array.from({ length: frames }, () => peak * next());
+}
+
+/** Loud left tone; quiet right tone whose phase is reversed by a loop of exactly 300 ms. */
+export function quietReversedPhase(): LoopSignal {
+  return signal(
+    'quiet right channel, phase reversed after 300 ms',
+    48_000,
+    render(0.341, 48_000, (t) => 0.8 * Math.sin(TAU * 500 * t)),
+    render(0.341, 48_000, (t) => 0.004 * Math.cos(TAU * 75 * t)),
+  );
+}
+
+/** Steady left tone; the quiet right channel becomes three times louder halfway. */
+export function quietLevelStep(): LoopSignal {
+  return signal(
+    'quiet right channel, level step halfway',
+    48_000,
+    render(0.5, 48_000, (t) => 0.5 * Math.sin(TAU * 200 * t)),
+    render(0.5, 48_000, (t) => (t < 0.25 ? 0.001 : 0.003) * Math.sin(TAU * 200 * t)),
+  );
+}
+
+/** A 100 Hz tone whose slope is reversed for eleven frames, where the only 300 ms loops start. */
+export function reversedSlope(): LoopSignal {
+  const data = Float32Array.from(
+    { length: 16_328 },
+    (_, frame) => 0.5 * Math.sin((TAU * (frame - 972)) / 480),
+  );
+  for (let frame = 959; frame <= 969; frame += 1) data[frame] *= -1;
+  return signal('slope reversed for eleven frames', 48_000, data);
+}
+
+/**
+ * The same note three times, 0.39 s each and 0.3 s apart: with noise 26 dB below it, clean, and with
+ * noise 32 dB below it. Each has room for one normal loop of the same length, so only the join can
+ * decide: note 2 is best, then note 3, then note 1.
+ */
+export function threeNotes(): LoopSignal {
+  const rate = 48_000;
+  const levels = [-26, -Infinity, -32].map((db) => 0.5 * Math.SQRT1_2 * 10 ** (db / 20));
+  const hiss = noiseFloor(3 * 0.69 * rate, 0);
+  return signal(
+    'three notes, only their noise differs',
+    rate,
+    render(3 * 0.69, rate, (t) => {
+      const note = Math.floor(t / 0.69);
+      if (t % 0.69 >= 0.39) return 0;
+      const frame = Math.round(t * rate);
+      return 0.5 * Math.sin(TAU * 330.3 * t) + levels[note] * (hiss[frame] ?? 0);
+    }),
+  );
+}
+
 export function positiveSignals(): LoopSignal[] {
   const rate = 48_000;
   const breath = noiseSource(0x1234567);
@@ -146,6 +204,19 @@ export function positiveSignals(): LoopSignal[] {
       render(3, rate, (t) => 0.3 + 0.2 * Math.sin(TAU * 196.2 * t)),
     ),
     sine(440, 0.3),
+    // Recorded in one channel only, with an ordinary preamp or converter in the other.
+    signal(
+      'left tone, right preamp noise at -65 dBFS',
+      rate,
+      render(4, rate, (t) => 0.2 * fadeIn(t, 0.02) * harmonics(TAU * 220.4 * t, 4)),
+      noiseFloor(4 * rate, -65),
+    ),
+    signal(
+      'left quiet tone, right converter noise at -90 dBFS',
+      rate,
+      render(4, rate, (t) => 0.02 * fadeIn(t, 0.02) * harmonics(TAU * 220.4 * t, 4)),
+      noiseFloor(4 * rate, -90),
+    ),
   ];
 }
 

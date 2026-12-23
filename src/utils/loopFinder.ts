@@ -22,10 +22,19 @@ export const SHORTEST_STATIC_LOOP_SECONDS = 0.05;
 
 const SHAPE_HALF_SECONDS = 0.02;
 const SEAM_HALF_SECONDS = 0.001;
+/** The few frames where one side of the join meets the other. */
+const LOCAL_HALF_SECONDS = 0.0001;
 /** 0.15 on the join metric is then a level step of about 0.45 dB, below what is usually heard. */
 const LEVEL_WEIGHT = 3;
-/** Channels more than 20 dB below the loudest are judged against that level, not their own. */
-const QUIET_CHANNEL_RATIO = 0.1;
+/** Differences up to this many times the usual one are ordinary variation, even in noise. */
+const USUAL_SPREAD = 3;
+/**
+ * Channels more than 26 dB below the loudest are judged against that level, not their own.
+ * Lower catches fainter mismatches; higher forgives more noise in an otherwise empty channel.
+ * At 0.05 a gross mismatch in a channel 40 dB down is still refused, while preamp noise about 45 dB
+ * or more below the sound does not cost a one-sided recording its loop.
+ */
+const QUIET_CHANNEL_RATIO = 0.05;
 /** A static sound must repeat over the whole loop this much better than the join requires. */
 const STATIC_THRESHOLD = LOOP_JOIN_THRESHOLD / 3;
 
@@ -39,6 +48,7 @@ const COARSE_RATE = 6000;
 const ANCHORS = 32;
 const REFINED_PER_ANCHOR = 24;
 const POLISHED = 24;
+const SIMILAR_POLISHED = 6;
 const MAX_CANDIDATES = 3;
 
 export interface LoopCandidate extends FrameRange {
@@ -68,10 +78,15 @@ export interface LoopSearchOptions {
 /**
  * How badly a loop joins, 0 being perfect. For each channel, the largest of:
  * - shape: RMS difference between the 40 ms around `start` and around `end`;
- * - seam: the same over the 2 ms at the join, where a step or a change of slope is a click;
- * - level: three times the relative difference in level.
- * All are relative to the channel's own level without its DC offset. The worst channel counts.
- * No crossfade is considered. Infinity when the join is silent or too close to the ends to measure.
+ * - seam: the same over the 2 ms at the join;
+ * - level: three times the relative difference in level;
+ * - step and slope: jump and change of direction in the few frames at the join itself.
+ *
+ * The first three are relative to the channel's own level without its DC offset; slope is relative
+ * to the channel's own usual slope. Step and slope count only as far as they stand out from the
+ * differences elsewhere in the 40 ms: breath, hiss and bright overtones differ everywhere, a click
+ * differs in one place. The worst channel counts. No crossfade is considered.
+ * Infinity when the join is silent or too close to the ends to measure.
  */
 export function measureLoopJoin(
   channels: readonly Float32Array[],
@@ -79,10 +94,12 @@ export function measureLoopJoin(
   loop: FrameRange,
 ): number {
   const half = Math.max(8, Math.round(SHAPE_HALF_SECONDS * sampleRate));
-  const seam = Math.max(2, Math.round(SEAM_HALF_SECONDS * sampleRate));
+  const seam = Math.max(4, Math.round(SEAM_HALF_SECONDS * sampleRate));
+  const local = Math.max(3, Math.round(LOCAL_HALF_SECONDS * sampleRate));
   const { start, end } = loop;
+  if (start - half < 0 || channels.some((data) => end + half > data.length)) return Infinity;
+
   const measured = channels.map((data) => {
-    if (start - half < 0 || end + half > data.length) return null;
     let sumA = 0;
     let sumB = 0;
     let squareA = 0;
@@ -103,23 +120,49 @@ export function measureLoopJoin(
     const count = half * 2;
     const varianceA = Math.max(0, squareA / count - (sumA / count) ** 2);
     const varianceB = Math.max(0, squareB / count - (sumB / count) ** 2);
+    const usualDifference = Math.sqrt(
+      Math.max(0, difference - seamDifference) / (count - seam * 2),
+    );
+
+    // Least-squares slope over the local frames, in amplitude per frame.
+    const slopeAt = (center: number) => {
+      let rise = 0;
+      for (let offset = 1; offset <= local; offset += 1)
+        rise += offset * (data[center + offset] - data[center - offset]);
+      return rise / ((local * (local + 1) * (2 * local + 1)) / 3);
+    };
+    let slopes = 0;
+    let slopeSquares = 0;
+    let slopeDifferences = 0;
+    for (let offset = -half + local; offset < half - local; offset += local) {
+      if (Math.abs(offset) < seam) continue;
+      const a = slopeAt(start + offset);
+      const b = slopeAt(end + offset);
+      slopeSquares += (a * a + b * b) / 2;
+      slopeDifferences += (a - b) * (a - b);
+      slopes += 1;
+    }
+    let step = 0;
+    for (let offset = -local; offset <= local; offset += 1)
+      step += (data[start + offset] - data[end + offset]) ** 2;
     return {
       levelA: Math.sqrt(varianceA),
       levelB: Math.sqrt(varianceB),
       level: Math.sqrt((varianceA + varianceB) / 2),
       shape: Math.sqrt(difference / count),
       seam: Math.sqrt(seamDifference / (seam * 2)),
+      step: Math.sqrt(step / (local * 2 + 1)) - USUAL_SPREAD * usualDifference,
+      usualSlope: Math.sqrt(slopeSquares / slopes),
+      slope:
+        Math.abs(slopeAt(start) - slopeAt(end)) -
+        USUAL_SPREAD * Math.sqrt(slopeDifferences / slopes),
     };
   });
   let loudest = 0;
-  for (const channel of measured) {
-    if (!channel) return Infinity;
-    loudest = Math.max(loudest, channel.level);
-  }
+  for (const { level } of measured) loudest = Math.max(loudest, level);
   if (!(loudest > SILENCE_RMS)) return Infinity;
   let worst = 0;
   for (const channel of measured) {
-    if (!channel) continue;
     const floor = loudest * QUIET_CHANNEL_RATIO;
     const reference = Math.max(channel.level, floor);
     const levelStep =
@@ -129,6 +172,11 @@ export function measureLoopJoin(
       channel.shape / reference,
       channel.seam / reference,
       levelStep * LEVEL_WEIGHT,
+      channel.step / reference,
+      // A quiet channel counts for less here too, by the same factor as its level.
+      channel.usualSlope > 0
+        ? ((channel.slope / channel.usualSlope) * channel.level) / reference
+        : 0,
     );
   }
   return worst;
@@ -419,7 +467,13 @@ export async function findLoops(
       }
 
       minima.sort((x, y) => x.rank - y.rank || x.end - y.end);
-      for (const { end: center } of minima.slice(0, REFINED_PER_ANCHOR)) {
+      // The shortest and the longest loop have no neighbour on one side to show that they are a dip.
+      const centers = [
+        ...minima.slice(0, REFINED_PER_ANCHOR).map(({ end }) => end),
+        start + minLength,
+        latest,
+      ];
+      for (const center of centers) {
         let best: LoopCandidate | null = null;
         for (let end = center - factor; end <= center + factor; end += 1) {
           if (end - start < minLength || end > latest) continue;
@@ -438,9 +492,16 @@ export async function findLoops(
     refined.sort(byScore);
     const polished: ScoredLoop[] = [];
     let bestJoin: number | null = null;
+    // Near copies of the best loop must not use up all places.
+    const varied: ScoredLoop[] = [];
+    for (const loop of refined) {
+      if (varied.length === POLISHED) break;
+      if (varied.filter((kept) => !differs(kept, loop)).length < SIMILAR_POLISHED)
+        varied.push(loop);
+    }
     const step = Math.max(1, Math.round(sampleRate / 12_000));
     const reach = Math.round(0.01 * sampleRate);
-    for (const loop of refined.slice(0, POLISHED)) {
+    for (const loop of varied) {
       let best: LoopCandidate = loop;
       for (let shift = -reach; shift <= reach; shift += step) {
         const moved = { start: loop.start + shift, end: loop.end + shift };
@@ -464,7 +525,10 @@ export async function findLoops(
     return { candidates, bestJoin };
   };
 
-  const normal = await search(minimum, (start) => start + MAX_LOOP_SECONDS * sampleRate);
+  const normal = await search(
+    minimum,
+    (start) => start + Math.floor(MAX_LOOP_SECONDS * sampleRate),
+  );
   if (normal.candidates.length > 0) return { ...normal, reason: null };
   if (room >= minimum * 2) return none('no-match', normal.bestJoin);
   // Too little room for a normal loop: only a sound that does not change may repeat faster.
