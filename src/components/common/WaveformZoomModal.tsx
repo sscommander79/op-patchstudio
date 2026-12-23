@@ -5,6 +5,7 @@ import {
   crossfadeLoopChannels,
   framesToSeconds,
   loopAuditionStart,
+  loopFadeFrames,
   normalizeSampleAndLoop,
   previewFrameAtTime,
   secondsToFrames,
@@ -122,9 +123,13 @@ function loopSearchMessage(search: LoopSearch): string {
     : `Found ${candidates.length} loops, best first. Choose one to hear it repeat.`;
 }
 
+/** Everything in the editor that decides how a repeating loop sounds. */
+const auditionInputs = ({ sample, loop }: DraftBounds, fraction: number) =>
+  [sample.start, sample.end, loop.start, loop.end, fraction].join();
+
 function makePreviewCopy(
   source: AudioBuffer,
-  loop: FrameRange,
+  bounds: DraftBounds,
   fadeFrames: number,
   reverse: boolean,
 ): AudioBuffer {
@@ -132,7 +137,7 @@ function makePreviewCopy(
   const channels = Array.from({ length: source.numberOfChannels }, (_, channel) =>
     source.getChannelData(channel),
   );
-  const mixed = crossfadeLoopChannels(channels, loop, fadeFrames, reverse);
+  const mixed = crossfadeLoopChannels(channels, bounds, fadeFrames, reverse);
   let copy: AudioBuffer;
   try {
     copy = new AudioBuffer({
@@ -194,6 +199,8 @@ export function WaveformZoomModal({
   const playRequestRef = useRef(0);
   /** Cancels a sound that is still starting; without effect on one that already plays. */
   const playAbortRef = useRef<AbortController | null>(null);
+  /** The `auditionInputs` of the loop that plays or starts; null for any other sound. */
+  const auditionInputsRef = useRef<string | null>(null);
   const previewClockRef = useRef<PreviewClock | null>(null);
   const playRef = useRef<() => Promise<void>>(async () => {});
   const stopRef = useRef<() => void>(() => {});
@@ -229,11 +236,9 @@ export function WaveformZoomModal({
     active: isOpen,
     dialogRef: modalRef,
     onClose: () => {
+      stopRef.current();
       if (confirmingSaveForAll) setConfirmingSaveForAll(false);
-      else {
-        stopRef.current();
-        onClose();
-      }
+      else onClose();
     },
   });
 
@@ -258,6 +263,7 @@ export function WaveformZoomModal({
       playRequestRef.current += 1;
       playAbortRef.current?.abort();
       playAbortRef.current = null;
+      auditionInputsRef.current = null;
       const noteId = currentNoteIdRef.current;
       currentNoteIdRef.current = null;
       if (noteId) releaseNote(noteId, force);
@@ -589,6 +595,7 @@ export function WaveformZoomModal({
       const paused = transport === 'paused' && !loopFromStart;
       const audition = loopFromStart || (paused && auditioning);
       const looping = audition || loopEnabled;
+      if (audition) auditionInputsRef.current = auditionInputs(current, crossfade.fraction);
       const playable = audition ? current.loop : current.sample;
       const pausedFrameIsValid = reverse
         ? playheadFrame > playable.start && playheadFrame <= playable.end
@@ -612,7 +619,7 @@ export function WaveformZoomModal({
       try {
         const requestedFrames =
           looping && hasLoopPoints ? Math.round(crossfade.fraction * audioBuffer.length) : 0;
-        const previewBuffer = makePreviewCopy(audioBuffer, current.loop, requestedFrames, reverse);
+        const previewBuffer = makePreviewCopy(audioBuffer, current, requestedFrames, reverse);
         const requestedId = `waveform-preview-${Date.now()}`;
         let ownedNoteId = requestedId;
         const result = await playWithADSR(previewBuffer, requestedId, {
@@ -637,6 +644,7 @@ export function WaveformZoomModal({
             if (request !== playRequestRef.current || currentNoteIdRef.current !== ownedNoteId)
               return;
             currentNoteIdRef.current = null;
+            auditionInputsRef.current = null;
             previewClockRef.current = null;
             cancelAnimation();
             setTransport('stopped');
@@ -715,6 +723,11 @@ export function WaveformZoomModal({
     setTransport('stopped');
     setAuditioning(false);
   }, [draft, reverse, stopCurrentNote]);
+  // An edit ends the loop that is being tried out, also one that is still starting.
+  useEffect(() => {
+    const heard = auditionInputsRef.current;
+    if (heard !== null && heard !== auditionInputs(draft, crossfade.fraction)) stop();
+  }, [crossfade.fraction, draft, stop]);
   const release = useCallback(() => {
     const noteId = currentNoteIdRef.current;
     if (!noteId) return;
@@ -915,6 +928,8 @@ export function WaveformZoomModal({
   const saveForAllMarkers = hasLoopPoints
     ? 'playback start and end, loop start and end, and loop crossfade'
     : 'playback start and end';
+  const settingFrames = Math.round(crossfade.fraction * frameCount);
+  const previewFrames = loopFadeFrames(draft, settingFrames, reverse);
   const importedAbovePreviewLimit = !crossfadeEdited && crossfade.fraction > 0.75;
 
   return (
@@ -1124,6 +1139,14 @@ export function WaveformZoomModal({
                 Preview smoothing is an approximation applied to a copy. Exported audio stays
                 unchanged; metadata uses the final frame count.
               </p>
+              {previewFrames < settingFrames && (
+                <p role="status" style={{ margin: '.5rem 0 0' }}>
+                  {previewFrames > 0
+                    ? `The preview can only crossfade ${Math.floor((previewFrames / frameCount) * 1000) / 10}% here.`
+                    : 'The preview cannot crossfade here.'}{' '}
+                  Your setting and the export stay as they are.
+                </p>
+              )}
               {importedAbovePreviewLimit && (
                 <p role="status" style={{ margin: '.5rem 0 0' }}>
                   Imported crossfade is {Math.round(crossfade.fraction * 100)}%; the preview editor

@@ -3,6 +3,7 @@ import {
   crossfadeLoopChannels,
   framesToSeconds,
   loopAuditionStart,
+  loopFadeFrames,
   normalizeSampleAndLoop,
   previewFrameAtTime,
   secondsToFrames,
@@ -60,133 +61,159 @@ describe('half-open loop editing contract', () => {
 });
 
 describe('crossfade preview', () => {
-  const RATE = 8000;
-  const FRAMES = 4000;
-  const wave = (hz: number, phase = 0, frames = FRAMES) =>
+  type Range = { start: number; end: number };
+  const wave = (frames: number, period: number, height: number, phase = 0) =>
     Float32Array.from({ length: frames }, (_, frame) =>
-      Math.sin((2 * Math.PI * hz * frame) / RATE + phase),
+      Math.fround(height * Math.sin((2 * Math.PI * frame) / period + phase)),
     );
+  const peakOf = (data: Float32Array) => data.reduce((high, x) => Math.max(high, Math.abs(x)), 0);
   const largestStep = (data: ArrayLike<number>) => {
     let largest = 0;
     for (let frame = 1; frame < data.length; frame += 1)
       largest = Math.max(largest, Math.abs(data[frame] - data[frame - 1]));
     return largest;
   };
-  /** The frames a player sends out: into the loop, `repeats` times round it, then on to the end. */
-  const played = (
-    data: Float32Array,
-    { start, end }: { start: number; end: number },
-    reverse: boolean,
-    repeats = 4,
-  ) => {
-    const frames = Array.from(data);
-    const loop = frames.slice(start, end);
-    const parts = [frames.slice(0, start), ...Array(repeats).fill(loop), frames.slice(end)];
-    return parts.flat().map((value, frame, all) => (reverse ? all[all.length - 1 - frame] : value));
+  /** What a player sends out: from the in point three times round the loop, then to the out point. */
+  const played = (data: Float32Array, sample: Range, loop: Range, reverse: boolean) => {
+    const pieces = [
+      data.slice(sample.start, loop.start),
+      ...Array.from({ length: 3 }, () => data.slice(loop.start, loop.end)),
+      data.slice(loop.end, sample.end),
+    ];
+    if (reverse) pieces.reverse().forEach((piece) => piece.reverse());
+    return pieces.flatMap((piece) => Array.from(piece));
   };
-  const LOOPS: Array<[string, { start: number; end: number }]> = [
-    ['in the middle', { start: 1000, end: 2530 }],
-    ['close to the start of the file', { start: 7, end: 1537 }],
-    ['at the start of the file', { start: 0, end: 1530 }],
-    ['close to the end of the file', { start: 2463, end: 3993 }],
-    ['at the end of the file', { start: 2470, end: 4000 }],
-    ['over the whole file', { start: 0, end: 4000 }],
-  ];
-  const DIRECTIONS = [
-    ['forward', false],
-    ['reverse', true],
-  ] as const;
-  const eachLoop = LOOPS.flatMap(([place, loop]) =>
-    DIRECTIONS.map(([name, reverse]) => [name, place, loop, reverse] as const),
-  );
+  const fade = (data: Float32Array, sample: Range, loop: Range, frames: number, reverse = false) =>
+    crossfadeLoopChannels([data], { sample, loop }, frames, reverse)[0];
 
-  it.each(eachLoop)('plays without a jump, %s, with a loop %s', (_name, _place, loop, reverse) => {
-    // 50 Hz moves by 0.04 per frame at most; these loops jump by much more than that.
-    const channels = [wave(50, 0.3), wave(50, 1.9)];
-    const longest = Math.floor((loop.end - loop.start) / 2);
-    for (const fade of [100, 500, longest, 1_000_000]) {
-      const preview = crossfadeLoopChannels(channels, loop, fade, reverse);
-      expect(preview).toHaveLength(2);
-      preview.forEach((data, channel) => {
-        expect(data).toHaveLength(FRAMES);
-        const heard = played(data, loop, reverse);
-        const after = reverse ? loop.start : FRAMES - loop.end;
-        const inLoop = heard.slice(0, heard.length - after);
-        const leaving = heard.slice(heard.length - after - 1);
-        // The wave itself, plus the share of the fade in every frame. The sound that is left after
-        // the loop may be shorter than the fade.
-        const allowed = (frames: number) => 0.0394 + 2.1 / (Math.min(fade, longest, frames) + 1);
-        const name = `fade ${fade}, channel ${channel}`;
-        expect(largestStep(inLoop), name).toBeLessThan(allowed(Infinity));
-        expect(largestStep(leaving), `${name}, leaving`).toBeLessThan(allowed(after));
-      });
+  it('uses no more audio than there is, and none that is made up', () => {
+    const sine = wave(48_120, 160, 0.5);
+    const early = { sample: { start: 0, end: 48_120 }, loop: { start: 80, end: 48_120 } };
+    expect(loopFadeFrames(early, 481, false)).toBe(80);
+    const faded = fade(sine, early.sample, early.loop, 481);
+    // The join itself jumps by next to nothing here, but the two parts are in opposite phase.
+    expect(largestStep(faded)).toBeLessThan(largestStep(sine) + 1 / 81);
+
+    // Nothing leads into the loop, so it plays as it is.
+    const cosine = wave(48_000, 192, 0.5, Math.PI / 2);
+    const first = { sample: { start: 0, end: 48_000 }, loop: { start: 0, end: 14_496 } };
+    expect(loopFadeFrames(first, 4800, false)).toBe(0);
+    expect(fade(cosine, first.sample, first.loop, 4800)).toEqual(cosine);
+    // Backwards the audio after the loop leads into it, and that exists.
+    expect(loopFadeFrames(first, 4800, true)).toBe(4800);
+    expect(loopFadeFrames(first, 20_000, true)).toBe(7248);
+  });
+
+  it('stays between the source and its own steps, wherever loop, range and fade are', () => {
+    // Two waves that never fit together, with a loud and a silent stretch to trim away.
+    const source = wave(4000, 150, 0.6).map((x, frame) => x + 0.3 * Math.sin(frame / 7.3));
+    source.fill(1, 0, 60);
+    source.fill(0, 3900);
+    const samples = [
+      { start: 0, end: 4000 },
+      { start: 60, end: 3900 },
+      { start: 700, end: 3100 },
+    ];
+    const same = (a: Float32Array, b: Float32Array, { start, end } = samples[0]) => {
+      for (let frame = start; frame < end; frame += 1) if (a[frame] !== b[frame]) return false;
+      return true;
+    };
+    let measured = 0;
+    let faded = 0;
+    for (const sample of samples)
+      for (const before of [0, 1, 7, 80, 500])
+        for (const after of [0, 1, 7, 80, 500])
+          for (const requested of [0, 1, 2, 40, 400, 1_000_000])
+            for (const reverse of [false, true]) {
+              const loop = { start: sample.start + before, end: sample.end - after };
+              const name = JSON.stringify({ sample, loop, requested, reverse });
+              const result = fade(source, sample, loop, requested, reverse);
+              const frames = loopFadeFrames({ sample, loop }, requested, reverse);
+              const room = reverse ? after : before;
+              const rest = reverse ? before : after;
+              expect(frames, name).toBe(
+                Math.min(requested, room, Math.floor((loop.end - loop.start) / 2)),
+              );
+              measured += 1;
+              if (frames === 0) {
+                expect(same(result, source), name).toBe(true);
+                continue;
+              }
+              faded += 1;
+              const inside = source.slice(sample.start, sample.end);
+              const peak = peakOf(inside);
+              expect(peakOf(result.slice(sample.start, sample.end)), name).toBeLessThanOrEqual(
+                peak,
+              );
+              // Each frame moves with the source, plus its share of the difference that is faded.
+              const heard = played(result, sample, loop, reverse);
+              const inLoop = heard.slice(0, heard.length - rest);
+              const own = largestStep(inside);
+              const share = (length: number) => (2 * peak) / (length + 1);
+              expect(largestStep(inLoop), name).toBeLessThanOrEqual(own + share(frames) + 1e-6);
+              const leaving = heard.slice(heard.length - rest - 1);
+              if (rest > 0)
+                expect(largestStep(leaving), `${name} leaving`).toBeLessThanOrEqual(
+                  own + share(Math.min(frames, rest)) + 1e-6,
+                );
+              // Nothing outside the range is read or written.
+              const other = source.map((x, frame) =>
+                frame < sample.start || frame >= sample.end ? 0.9 : x,
+              );
+              const again = fade(other, sample, loop, requested, reverse);
+              expect(same(again, result, sample), name).toBe(true);
+              expect(same(again, other, { start: 0, end: sample.start }), name).toBe(true);
+              expect(same(again, other, { start: sample.end, end: 4000 }), name).toBe(true);
+            }
+    expect(measured).toBe(3 * 5 * 5 * 6 * 2);
+    expect(faded).toBe(3 * 4 * 5 * 5 * 2);
+  });
+
+  it.each([false, true])('spreads the step at the join over the fade (reverse=%s)', (reverse) => {
+    // A slow ramp: the only step is the one at the join.
+    const ramp = Float32Array.from({ length: 4000 }, (_, frame) => frame / 4000);
+    const sample = { start: 0, end: 4000 };
+    const loop = { start: 1000, end: 3000 };
+    for (const requested of [1, 10, 100, 1000]) {
+      const heard = played(fade(ramp, sample, loop, requested, reverse), sample, loop, reverse);
+      expect(largestStep(heard)).toBeLessThan(1 / 4000 + 0.5 / (requested + 1) + 1e-6);
     }
   });
 
-  it.each(eachLoop)(
-    'halves the jump with a fade of one frame, %s, with a loop %s',
-    (_name, _place, loop, reverse) => {
-      const source = wave(50, 0.3);
-      const [preview] = crossfadeLoopChannels([source], loop, 1, reverse);
-      const before = largestStep(played(source, loop, reverse));
-      if (before < 0.1) return;
-      // The wave itself moves too, by up to 0.0394 per frame, in the jump and in both new steps.
-      expect(largestStep(played(preview, loop, reverse))).toBeLessThan(before / 2 + 1.5 * 0.0394);
-    },
-  );
-
-  it.each(DIRECTIONS)('leaves a loop that already matches alone, %s', (_name, reverse) => {
-    // 100 and 1000 Hz both repeat every 80 frames.
-    const low = wave(100, 0.3);
-    const source = low.map((value, frame) => 0.7 * value + 0.3 * wave(1000)[frame]);
+  it.each([false, true])('leaves a loop that already matches alone (reverse=%s)', (reverse) => {
+    const source = wave(4000, 80, 0.7, 0.3).map((x, i) => x + 0.2 * Math.sin((Math.PI * i) / 4));
+    const sample = { start: 0, end: 4000 };
     for (const loop of [
       { start: 800, end: 2400 },
       { start: 0, end: 1600 },
       { start: 2400, end: 4000 },
-      { start: 0, end: 4000 },
     ])
-      for (const fade of [1, 10, 400, 800, 1_000_000]) {
-        const [preview] = crossfadeLoopChannels([source], loop, fade, reverse);
-        const change = Math.max(...preview.map((value, frame) => Math.abs(value - source[frame])));
-        // Without a frame on the far side of the join, the jump there can only be estimated.
-        const estimated = loop.start === 0 && loop.end === FRAMES;
-        expect(change, `${loop.start} to ${loop.end}, fade ${fade}`).toBeLessThan(
-          estimated ? 0.1 : 1e-5,
-        );
-      }
+      for (const requested of [1, 10, 400, 1_000_000])
+        fade(source, sample, loop, requested, reverse).forEach((x, frame) => {
+          if (Math.abs(x - source[frame]) > 1e-5) throw new Error(`${frame}: ${x}`);
+        });
   });
 
-  it('changes nothing with a fade of zero, and never the source', () => {
-    const source = [wave(50, 0.3), wave(70)];
+  it('changes nothing without a fade, never the source, and each channel by itself', () => {
+    const source = [wave(4000, 160, 0.5), wave(4000, 90, 0.4)];
     const before = source.map((data) => Float32Array.from(data));
-    const loop = { start: 1000, end: 2530 };
+    const bounds = { sample: { start: 0, end: 4000 }, loop: { start: 1000, end: 2530 } };
     for (const reverse of [false, true]) {
       for (const none of [0, -5, Number.NaN]) {
-        const same = crossfadeLoopChannels(source, loop, none, reverse);
+        const same = crossfadeLoopChannels(source, bounds, none, reverse);
         expect(same).toEqual(before);
         expect(same[0]).not.toBe(source[0]);
       }
-      expect(crossfadeLoopChannels(source, loop, 400, reverse)).not.toEqual(before);
-      // Too short to fade at all.
-      expect(crossfadeLoopChannels(source, { start: 9, end: 10 }, 400, reverse)).toEqual(before);
+      const both = crossfadeLoopChannels(source, bounds, 200, reverse);
+      // Only around the place where the sound leaves the loop.
+      const edge = reverse ? 1000 : 2530;
+      both.forEach((data, channel) => {
+        expect(data).toEqual(crossfadeLoopChannels([source[channel]], bounds, 200, reverse)[0]);
+        expect(data).not.toEqual(before[channel]);
+        expect(data.slice(0, edge - 200)).toEqual(before[channel].slice(0, edge - 200));
+        expect(data.slice(edge + 200)).toEqual(before[channel].slice(edge + 200));
+      });
     }
     expect(source).toEqual(before);
-  });
-
-  it('fades every channel by itself, only around the end of the loop', () => {
-    const loop = { start: 1000, end: 2530 };
-    const source = [wave(50, 0.3), wave(100, 1)];
-    const both = crossfadeLoopChannels(source, loop, 200);
-    source.forEach((data, channel) => {
-      expect(both[channel]).toEqual(crossfadeLoopChannels([data], loop, 200)[0]);
-      expect(both[channel].slice(0, 2330)).toEqual(data.slice(0, 2330));
-      expect(both[channel].slice(2730)).toEqual(data.slice(2730));
-      expect(both[channel][2529]).toBeCloseTo(data[999], 1);
-    });
-    // Backwards the sound leaves the loop at its start, so that is where it fades.
-    const [reversed] = crossfadeLoopChannels(source, loop, 200, true);
-    expect(reversed.slice(0, 800)).toEqual(source[0].slice(0, 800));
-    expect(reversed.slice(1200)).toEqual(source[0].slice(1200));
-    expect(reversed[1000]).toBeCloseTo(source[0][2530], 1);
   });
 });

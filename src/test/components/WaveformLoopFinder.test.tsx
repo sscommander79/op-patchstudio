@@ -322,7 +322,12 @@ describe('Find loop in the waveform editor', () => {
       const [heard, , options] = audio.playWithADSR.mock.calls[0];
       expect(options).toMatchObject({ reverse, loopStart: 0.5, loopEnd: 2.5 });
       const loop = { start: 4000, end: 20_000 };
-      const faded = crossfadeLoopChannels(before, loop, 2400, reverse);
+      const faded = crossfadeLoopChannels(
+        before,
+        { sample: { start: 0, end: 24_000 }, loop },
+        2400,
+        reverse,
+      );
       for (const channel of [0, 1]) {
         expect(heard.getChannelData(channel)).toEqual(faded[channel]);
         expect(faded[channel]).not.toEqual(before[channel]);
@@ -333,6 +338,21 @@ describe('Find loop in the waveform editor', () => {
       expect(props.onSave).toHaveBeenCalledWith(0, 3, 0.5, 2.5, { fraction: 0.1 });
     },
   );
+
+  it('says when the preview fades over less than the setting, and saves the setting', () => {
+    const { props } = openEditor({ initialCrossfade: { fraction: 0.1 } });
+    const notice = () => screen.queryByText(/^The preview/);
+    const setStart = (value: string) =>
+      fireEvent.change(screen.getByLabelText('Loop start frames'), { target: { value } });
+    expect(notice()).not.toBeInTheDocument();
+    setStart('1200');
+    expect(notice()).toHaveTextContent('The preview can only crossfade 5% here.');
+    setStart('0');
+    expect(notice()).toHaveTextContent('The preview cannot crossfade here.');
+    expect(notice()).toHaveTextContent('Your setting and the export stay as they are.');
+    fireEvent.click(screen.getByRole('button', { name: 'Save markers' }));
+    expect(vi.mocked(props.onSave).mock.calls[0][4]).toEqual({ fraction: 0.1 });
+  });
 
   it('says on Save that the loop stays silent until looping is turned on', async () => {
     vi.mocked(findLoops).mockResolvedValue(found([4000, 8000]));

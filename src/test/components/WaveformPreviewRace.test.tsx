@@ -296,4 +296,67 @@ describe('a preview that is still starting', () => {
     expect(device.sources).toHaveLength(1);
     expect(device.sources[0].stop).not.toHaveBeenCalled();
   });
+
+  const change = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const EDITS: Array<[string, () => void]> = [
+    ['the loop start', () => change('Loop start frames', '4400')],
+    ['the loop end', () => change('Loop end frames', '18000')],
+    ['the in point', () => change('Playback start frames', '800')],
+    ['the out point', () => change('Playback end frames', '23000')],
+    ['the crossfade', () => change('Loop crossfade percent', '5')],
+    [
+      'a marker with the arrow keys',
+      () => fireEvent.keyDown(screen.getByLabelText(/^Waveform editor/), { key: 'ArrowRight' }),
+    ],
+  ];
+  it.each(EDITS)('stops a loop that sounds when %s changes', async (_name, edit) => {
+    openEditor();
+    press('Play loop');
+    await wakeUp();
+    edit();
+    expect(device.sources[0].stop).toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Play loop' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeDisabled();
+    // The next one has the new values.
+    press('Play loop');
+    await wakeUp();
+    expect(device.sources).toHaveLength(2);
+    expect(device.sources[1].stop).not.toHaveBeenCalled();
+  });
+  it.each(EDITS)('never starts a loop when %s changes first', async (_name, edit) => {
+    openEditor();
+    press('Play loop');
+    edit();
+    await wakeUp();
+    expect(device.sources).toHaveLength(0);
+    expect(screen.queryByText(/could not be played/)).not.toBeInTheDocument();
+  });
+  it('leaves ordinary Play alone, and a loop when an edit changes nothing', async () => {
+    openEditor();
+    press('Play');
+    await wakeUp();
+    EDITS.forEach(([, edit]) => edit());
+    expect(device.sources[0].stop).not.toHaveBeenCalled();
+    press('Play loop');
+    await wakeUp();
+    change('Loop crossfade percent', '5.0');
+    fireEvent.change(screen.getByLabelText('Loop end frames'), { target: { value: '018000' } });
+    expect(device.sources[1].stop).not.toHaveBeenCalled();
+  });
+
+  it('cancels a waiting sound with Escape in the Save for all question, then closes', async () => {
+    const onClose = vi.fn();
+    const { update } = openEditor();
+    update({ onClose });
+    press('Play loop');
+    press('Save for all…');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await wakeUp();
+    expect(device.sources).toHaveLength(0);
+    expect(screen.queryByText(/Replace markers on/)).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

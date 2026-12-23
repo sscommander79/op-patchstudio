@@ -92,71 +92,50 @@ export function normalizeSecondRanges(
   );
 }
 
-/** Fades the end of a loop that is played forward. Writes only around `end`; reads `source`. */
-function fadeLoopEnd(
-  source: Float32Array,
-  output: Float32Array,
-  { start, end }: FrameRange,
-  fadeFrames: number,
-) {
-  // The part before `end` turns into the audio that leads into `start`, so the jump back arrives
-  // where that audio was going anyway. Where the file starts too late for that, the end of the loop
-  // only moves by the size of the jump. Without a frame at `end` that is estimated from the two
-  // frames on each side of the join.
-  const jump =
-    end < source.length
-      ? source[0] - source[end - start]
-      : (3 * (source[start] - source[end - 1]) + source[end - 2] - source[start + 1]) / 2;
-  for (let distance = 1; distance <= fadeFrames; distance += 1) {
-    const weight = (fadeFrames - distance + 1) / (fadeFrames + 1);
-    const own = source[end - distance];
-    const leadIn = distance <= start ? source[start - distance] : own + jump;
-    output[end - distance] = own + (leadIn - own) * weight;
-  }
-  // A released note may leave the loop and play on past `end`, so the way back is faded too.
-  const exitFrames = Math.min(fadeFrames, source.length - end);
-  for (let index = 0; index < exitFrames; index += 1) {
-    const weight = (exitFrames - index) / (exitFrames + 1);
-    output[end + index] += (source[start + index] - source[end + index]) * weight;
-  }
+/**
+ * Length of the preview's crossfade. It only uses real audio between the in and out point, so it is
+ * at most as long as what leads into the loop, and at most half the loop.
+ */
+export function loopFadeFrames(
+  { sample, loop }: NormalizedSampleAndLoop,
+  requestedFrames: number,
+  reverse: boolean,
+): number {
+  const leadIn = reverse ? sample.end - loop.end : loop.start - sample.start;
+  const longest = Math.min(leadIn, Math.floor((loop.end - loop.start) / 2));
+  return clamp(Math.round(finite(requestedFrames, 0)), 0, longest);
 }
 
 /**
- * Make a browser-preview copy with a crossfade at the loop's join. A loop that already matches
- * stays as it is. Backwards, the join is left at `loop.start`, so there everything is mirrored.
+ * Make a browser-preview copy with a crossfade at the loop's join: before the jump back, the sound
+ * turns into the audio that leads into the loop. A loop that already matches stays as it is.
  * This is only an approximation of the OP-XY, which receives loop.crossfade as metadata; the
  * exported audio remains untouched.
  */
 export function crossfadeLoopChannels(
   channels: readonly Float32Array[],
-  loop: FrameRange,
+  bounds: NormalizedSampleAndLoop,
   requestedFrames: number,
   reverse = false,
 ): Float32Array[] {
-  const output = channels.map((channel) => new Float32Array(channel));
-  if (channels.length === 0) return output;
-  const frameCount = channels[0].length;
-  if (frameCount === 0) return output;
-  const { start, end } = normalizeFrameRange(frameCount, loop);
-  const fadeFrames = clamp(
-    Math.round(finite(requestedFrames, 0)),
-    0,
-    Math.floor((end - start) / 2),
-  );
-  if (fadeFrames === 0) return output;
-
-  output.forEach((data, channel) => {
-    if (!reverse) {
-      fadeLoopEnd(channels[channel], data, { start, end }, fadeFrames);
-      return;
+  const { sample, loop } = bounds;
+  const fade = loopFadeFrames(bounds, requestedFrames, reverse);
+  // A released note may leave the loop and play on, so the way back to its own sound is faded too.
+  const wayOut = Math.min(fade, reverse ? loop.start - sample.start : sample.end - loop.end);
+  // In playing order: the first frame after the loop, and the first frame of the loop.
+  const exit = reverse ? loop.start - 1 : loop.end;
+  const entry = reverse ? loop.end - 1 : loop.start;
+  const direction = reverse ? -1 : 1;
+  return channels.map((source) => {
+    const output = new Float32Array(source);
+    for (let offset = -fade; offset < wayOut; offset += 1) {
+      const weight =
+        offset < 0 ? (fade + 1 + offset) / (fade + 1) : (wayOut - offset) / (wayOut + 1);
+      const frame = exit + direction * offset;
+      output[frame] += (source[entry + direction * offset] - source[frame]) * weight;
     }
-    const mirrored = { start: frameCount - end, end: frameCount - start };
-    const source = data.slice().reverse();
-    data.reverse();
-    fadeLoopEnd(source, data, mirrored, fadeFrames);
-    data.reverse();
+    return output;
   });
-  return output;
 }
 
 /** Where to start playing so that the join is heard within `leadSeconds`, even in a long loop. */
