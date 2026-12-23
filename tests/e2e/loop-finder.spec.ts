@@ -168,13 +168,16 @@ async function recordOutput(page: Page) {
     stopRecording: () => number[][];
   };
   return async (seconds: number, rate: number) => {
+    // The recording may begin while the note still fades in, which takes 5 ms. That is left out.
+    const fadeIn = Math.round(0.05 * rate);
     await page.evaluate(() => (window as unknown as Recorder).startRecording());
     await expect
       .poll(() => page.evaluate(() => (window as unknown as Recorder).recordedFrames()), {
         timeout: 60_000,
       })
-      .toBeGreaterThanOrEqual(seconds * rate);
-    return page.evaluate(() => (window as unknown as Recorder).stopRecording());
+      .toBeGreaterThanOrEqual(seconds * rate + fadeIn);
+    const output = await page.evaluate(() => (window as unknown as Recorder).stopRecording());
+    return output.map((channel) => channel.slice(fadeIn));
   };
 }
 
