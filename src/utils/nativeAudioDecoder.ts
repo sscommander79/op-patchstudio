@@ -1,4 +1,4 @@
-import { decodePcmBytes } from '../audio/processing/decodeKernel';
+import { runPcmJob } from '../audio/processing/pcmWorkerClient';
 import { parseWavHeader } from './wavHeader';
 import { parseCommChunk } from './aifParser';
 import { audioContextManager } from './audioContext';
@@ -120,8 +120,9 @@ export function parseNativeAudioHeader(bytes: ArrayBuffer): NativeAudioHeader {
 async function decodePcm(
   bytes: ArrayBuffer,
   header: NativeAudioHeader,
+  signal?: AbortSignal,
 ): Promise<NativeDecodedAudio> {
-  const { channels, bitDepth, encoding, sampleRate } = header;
+  const { channels, frames, bitDepth, encoding, sampleRate, dataOffset } = header;
   if (
     encoding === 'browser' ||
     !(encoding === 'float' ? [32, 64] : [8, 16, 24, 32]).includes(bitDepth)
@@ -145,7 +146,18 @@ async function decodePcm(
       ),
     };
   }
-  return { sampleRate, channelData: decodePcmBytes(bytes, { ...header, encoding }) };
+  // The caller keeps `bytes`: the resampled fallback may still need the whole file. The job gets
+  // a copy of the sample data alone, so its layout starts at zero.
+  const stride = header.blockAlign ?? (channels * bitDepth) / 8;
+  const channelData = await runPcmJob(
+    'decode',
+    () => ({
+      bytes: bytes.slice(dataOffset, dataOffset + frames * stride),
+      layout: { ...header, encoding, dataOffset: 0 },
+    }),
+    signal,
+  );
+  return { sampleRate, channelData };
 }
 /** Unit tests replace only this bytes + parsed-header -> channel-data boundary. */
 export const nativeAudioDecoder = { decode: decodePcm };
@@ -180,6 +192,7 @@ export async function decodeAudioAtSourceRate(
   bytes: ArrayBuffer,
   header: NativeAudioHeader,
   allowResampled = false,
+  signal?: AbortSignal,
 ): Promise<AudioBuffer> {
   try {
     if (header.sampleRate < MINIMUM_SOURCE_SAMPLE_RATE)
@@ -187,7 +200,9 @@ export async function decodeAudioAtSourceRate(
         header.sampleRate,
         new Error('Source rate is below the project audio payload minimum'),
       );
-    const decoded = await nativeAudioDecoder.decode(bytes, header);
+    const decoded = await (signal
+      ? nativeAudioDecoder.decode(bytes, header, signal)
+      : nativeAudioDecoder.decode(bytes, header));
     if (!sampleRatesEqual(decoded.sampleRate, header.sampleRate))
       throw new NativeRateDecodeError(
         header.sampleRate,
@@ -233,6 +248,7 @@ export async function decodeAudioAtSourceRate(
   } catch (cause) {
     if (!nativeRateFailure(cause) || !allowResampled) throw cause;
     const context = await audioContextManager.getAudioContext();
+    signal?.throwIfAborted();
     if (!header.estimatedFrames)
       assertDecodedAudioBudget(
         Math.ceil((header.frames * context.sampleRate) / header.sampleRate),

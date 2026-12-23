@@ -123,7 +123,7 @@ export async function prepareAudioImportFiles(
         );
         check();
       }
-      const metadata = await decode(record.file, mapping, options.allowResampled);
+      const metadata = await decode(record.file, mapping, options.allowResampled, signal);
       check();
       if (!metadata.audioBuffer || metadata.audioBuffer.length < 1)
         throw new Error('decoder returned no audio frames');

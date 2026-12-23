@@ -41,6 +41,7 @@ export async function readWavMetadata(
   file: File,
   mapping: 'C3' | 'C4' = 'C3',
   allowResampled = false,
+  signal?: AbortSignal,
 ): Promise<WavMetadata> {
   try {
     const arrayBuffer = await file.arrayBuffer();
@@ -50,6 +51,7 @@ export async function readWavMetadata(
       file.size,
       mapping,
       allowResampled,
+      signal,
     );
   } catch (error) {
     throw new Error(
@@ -66,6 +68,7 @@ export async function readWavMetadataFromArrayBuffer(
   fileSize: number,
   mapping: 'C3' | 'C4' = 'C3',
   allowResampled = false,
+  signal?: AbortSignal,
 ): Promise<WavMetadata> {
   try {
     // Parse all metadata before decodeAudioData, which may detach its input.
@@ -87,6 +90,7 @@ export async function readWavMetadataFromArrayBuffer(
       arrayBuffer,
       parseNativeAudioHeader(arrayBuffer),
       allowResampled,
+      signal,
     );
 
     // Calculate duration from decoded audio buffer
