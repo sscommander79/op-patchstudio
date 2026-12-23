@@ -270,7 +270,7 @@ describe('Stop when the sound fades', () => {
     const notice = await screen.findByText(/new attempt/i);
     expect(notice).toHaveTextContent(/MIDI note 48/);
     expect(notice).toHaveTextContent(/clipped/);
-    expect(notice).toHaveTextContent(/still ringing/);
+    expect(notice).toHaveTextContent(/before the sound had clearly ended/);
     expect(notice.closest('[role="alert"]')).not.toBeNull();
     expect(onTake).toHaveBeenCalledOnce();
     await waitFor(() => expect(retry).toBeEnabled());
@@ -328,7 +328,7 @@ describe('Stop when the sound fades', () => {
     show({ createCapture });
     await user.click(screen.getByRole('button', { name: 'Play a test note' }));
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent(/too quiet.*still ringing when recording stopped/);
+    expect(alert).toHaveTextContent(/too quiet.*stopped before the sound had clearly ended/);
   });
 
   it('says that it is waiting once the wait is noticeable', async () => {
@@ -407,6 +407,11 @@ describe('Stop when the sound fades', () => {
       expect(await screen.findByText(/new attempt/i)).toHaveTextContent(/MIDI note 48.*stays in/);
       return { review, take };
     }
+    it('stands alone: nothing says that the attempt was recorded', async () => {
+      await failRetry();
+      await waitFor(() => expect(start()).toBeEnabled());
+      expect(screen.queryByText(/^Recorded/)).not.toBeInTheDocument();
+    });
     it('goes when that take is removed', async () => {
       const { review } = await failRetry();
       review({ reviewTakes: [{ id: 'another', rootNote: 48, bytes: 1_000 }] });
@@ -422,6 +427,28 @@ describe('Stop when the sound fades', () => {
       review({ reviewTakes: [{ ...take, rootNote: 50 }], existingRoots: [50] });
       expect(screen.getByText(/new attempt/i)).toHaveTextContent(/MIDI note 48.*stays in/);
     });
+  });
+
+  it('speaks of no sounding note when a capture fails after the panel has closed', async () => {
+    save({});
+    const user = userEvent.setup(),
+      onStuckNote = vi.fn(),
+      capture = listeningCapture();
+    let failStop: ((reason: Error) => void) | undefined;
+    const view = show({
+      onStuckNote,
+      createCapture: (callbacks, request) => ({
+        ...capture.createCapture(callbacks, request),
+        stop: () => new Promise((_, reject) => (failStop = reject)),
+      }),
+    });
+    await user.click(start());
+    await waitFor(() => expect(failStop).toBeDefined());
+    expect(sent()).toHaveLength(2);
+    view.unmount();
+    failStop!(new Error('Recorded take preparation failed.'));
+    await waitFor(() => expect(midiRoutes.current('virtual')).toBeUndefined());
+    expect(onStuckNote).not.toHaveBeenCalled();
   });
 
   describe('ending the wait for quiet early', () => {

@@ -525,6 +525,7 @@ export function AutoSamplingPanel(props: Props) {
       runRouteKey = routeKey;
     runTakeCountRef.current = 0;
     let refusedAtStart = false,
+      unusedRetry = false,
       passing = '';
     /** Says what is going on right now. It goes when the run ends, unless a result took its place. */
     const setPassing = (message: string) => {
@@ -653,6 +654,7 @@ export function AutoSamplingPanel(props: Props) {
           setUnfinishedNotes((current) => current.filter((note) => note !== result.rootNote));
           runTakeCountRef.current += 1;
           if (replacing && !result.selected) {
+            unusedRetry = true;
             setFailedRetry({
               takeId: retry.takeId,
               note: result.rootNote,
@@ -667,7 +669,7 @@ export function AutoSamplingPanel(props: Props) {
           ]);
         },
         onProgress: (completed, total, note) => {
-          if (runId === runIdRef.current && !checkSound)
+          if (runId === runIdRef.current && !checkSound && !unusedRetry)
             setProgress(`Recorded ${completed} of ${total}: ${describeNote(note)}.`);
         },
         onError: (message) => {
@@ -684,8 +686,9 @@ export function AutoSamplingPanel(props: Props) {
                 ...new Set([...current, ...pendingNotesRef.current]),
               ]);
             setError(message);
-          } else if (!mountedRef.current) onStuckNote?.(message);
-          else if (samplerRef.current === sampler)
+          } else if (!mountedRef.current) {
+            if (sampler?.noteMaySound) onStuckNote?.(message);
+          } else if (samplerRef.current === sampler)
             // Already stopping. All that is still reported is a note that may be left sounding.
             setError((current) => [current, message].filter(Boolean).join(' '));
         },
