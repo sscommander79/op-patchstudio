@@ -4,6 +4,7 @@ import { useAppContext } from '../../context/AppContext';
 import {
   describeFeedback,
   emptyQueue,
+  isFact,
   quotedTarget,
   reportLabel,
   transition,
@@ -18,6 +19,12 @@ import {
 /** One queue card exists at a time; a newer one replaces it. */
 const CARD_ID = 'library-download-queue';
 const CANCELED = 'Export canceled. No ZIP was downloaded.';
+/** How long a message about something that already happened stays up. */
+const FACT_MS = 5000;
+
+let notices = 0;
+/** Unique even for notifications made within one clock tick. */
+export const noticeId = () => `library-${Date.now().toString(36)}-${++notices}`;
 
 /** What an export function may do while it runs. Late calls change nothing. */
 export interface ExportRun {
@@ -31,7 +38,8 @@ export interface ExportRun {
   warn(warnings: string[]): void;
 }
 
-export type PerformExport = (run: ExportRun) => Promise<{ status: string; line: string }>;
+/** Resolves to what happened, naming the export. */
+export type PerformExport = (run: ExportRun) => Promise<string>;
 
 interface Options {
   /** The listed presets, to tell same-named ones apart. */
@@ -42,12 +50,16 @@ interface Options {
 }
 
 export function useExportQueue(options: Options) {
-  const { dispatch } = useAppContext();
+  const { state: app, dispatch } = useAppContext();
   const [snapshot, setSnapshot] = useState(emptyQueue);
   const current = useRef(emptyQueue);
   const latest = useRef(options);
   latest.current = options;
   const card = useRef('');
+  /** The message whose card the user closed: it does not come back. */
+  const dismissed = useRef<number | undefined>(undefined);
+  /** The card as last added, until the queue removes or replaces it. */
+  const added = useRef<{ payload: object; sequence: number; seen: boolean } | null>(null);
 
   // State, not a memo: its identity bounds the leave cleanup, so it must never be rebuilt.
   // `dispatch` is the reducer's, and stable.
@@ -69,11 +81,17 @@ export function useExportQueue(options: Options) {
       if (key === card.current) return;
       if (card.current) dispatch({ type: 'REMOVE_NOTIFICATION', payload: CARD_ID });
       card.current = key;
-      if (view)
-        dispatch({
-          type: 'ADD_NOTIFICATION',
-          payload: { id: CARD_ID, type: 'info', ...view, pinned: true, silent: true },
-        });
+      added.current = null;
+      if (!view || state.feedback!.sequence === dismissed.current) return;
+      const payload = {
+        id: CARD_ID,
+        type: 'info' as const,
+        ...view,
+        pinned: true,
+        silent: true,
+      };
+      added.current = { payload, sequence: state.feedback!.sequence, seen: false };
+      dispatch({ type: 'ADD_NOTIFICATION', payload });
     };
 
     const send = (event: QueueEvent) => {
@@ -87,13 +105,19 @@ export function useExportQueue(options: Options) {
       if (next.active && next.active.id !== previous.active?.id) void start(next.active);
     };
 
+    const present = (presets: readonly Identity[]) =>
+      send({
+        type: 'present',
+        presets: presets.map(({ id, name, type, createdAt }) => ({ id, name, type, createdAt })),
+      });
+
     const start = async (attempt: ActiveAttempt) => {
       const { id, controller } = attempt;
       const { signal } = controller;
       let target = attempt.target;
       const settle = (result: Result) => send({ type: 'settle', attempt: id, result });
       try {
-        const { status, line } = await latest.current.perform({
+        const line = await latest.current.perform({
           target,
           signal,
           check: () => {
@@ -108,11 +132,11 @@ export function useExportQueue(options: Options) {
           // Painted before the heavy work that follows.
           warn: (warnings) => flushSync(() => send({ type: 'warn', attempt: id, warnings })),
         });
-        settle({ outcome: 'done', status, line });
+        settle({ outcome: 'done', line });
       } catch (error) {
         const heading = label(target);
         if (signal.aborted) {
-          settle({ outcome: 'canceled', status: CANCELED, line: `${heading}: ${CANCELED}` });
+          settle({ outcome: 'canceled', line: `${heading}: ${CANCELED}` });
           return;
         }
         const name = target.kind === 'preset' ? target.preset.name : heading;
@@ -140,7 +164,20 @@ export function useExportQueue(options: Options) {
         if (active?.id === attempt) active.controller.abort();
       },
       remove: (presetIds: string[]) => send({ type: 'gone', presetIds }),
-      present: (presetIds: string[]) => send({ type: 'present', presetIds }),
+      present,
+      expire: (sequence: number) => send({ type: 'expire', sequence }),
+      /** Rewords the card when the listed presets change how a name must be told apart. */
+      reword: () => showCard(current.current),
+      /** A card that was up and went without the queue removing it was closed by the user. */
+      noticesShown: (notifications: readonly object[]) => {
+        const last = added.current;
+        if (!last) return;
+        if (notifications.includes(last.payload)) last.seen = true;
+        else if (last.seen) {
+          dismissed.current = last.sequence;
+          added.current = null;
+        }
+      },
       /** Drops everything and names what will now not be downloaded. */
       leave: () => {
         const state = current.current;
@@ -154,7 +191,7 @@ export function useExportQueue(options: Options) {
           dispatch({
             type: 'ADD_NOTIFICATION',
             payload: {
-              id: `library-leave-${Date.now()}`,
+              id: noticeId(),
               type: 'info',
               title: 'Download canceled',
               message: `Leaving the library canceled ${dropped.join(', ')}. Nothing was downloaded.`,
@@ -164,7 +201,25 @@ export function useExportQueue(options: Options) {
     };
   });
 
-  useEffect(() => queue.leave, [queue]);
+  // A page kept for the back button must not finish and download when it is shown again.
+  useEffect(() => {
+    window.addEventListener('pagehide', queue.leave);
+    return () => {
+      window.removeEventListener('pagehide', queue.leave);
+      queue.leave();
+    };
+  }, [queue]);
+
+  useEffect(() => queue.reword(), [queue, options.known]);
+
+  useEffect(() => queue.noticesShown(app.notifications), [queue, app.notifications]);
+
+  const fact = isFact(snapshot.feedback) ? snapshot.feedback!.sequence : undefined;
+  useEffect(() => {
+    if (fact === undefined) return;
+    const timer = window.setTimeout(() => queue.expire(fact), FACT_MS);
+    return () => window.clearTimeout(timer);
+  }, [queue, fact]);
 
   return { ...queue, snapshot };
 }

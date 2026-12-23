@@ -23,7 +23,7 @@ const request = (id: string): QueueEvent => ({ type: 'request', target: preset(i
 const done = (attempt: number): QueueEvent => ({
   type: 'settle',
   attempt,
-  result: { outcome: 'done', status: `done ${attempt}`, line: `line ${attempt}` },
+  result: { outcome: 'done', line: `line ${attempt}` },
 });
 const failed = (attempt: number): QueueEvent => ({
   type: 'settle',
@@ -33,7 +33,7 @@ const failed = (attempt: number): QueueEvent => ({
 const canceled = (attempt: number): QueueEvent => ({
   type: 'settle',
   attempt,
-  result: { outcome: 'canceled', status: 'canceled', line: `canceled ${attempt}` },
+  result: { outcome: 'canceled', line: `canceled ${attempt}` },
 });
 
 const presetIds = (state: QueueState) =>
@@ -141,9 +141,9 @@ describe('library export queue', () => {
   it('settles and starts the next in one step, keeping every outcome', () => {
     const { state, messages } = run([request('a'), request('b'), request('c'), done(1), failed(2)]);
     expect(messages[3]).toBe('A: download requested. Starting the waiting download of “B”.');
-    expect(messages[4]).toBe('B: failed. Starting the waiting download of “C”.');
+    expect(messages[4]).toBe('Starting the waiting download of “C”.');
     expect(state.reports).toMatchObject([
-      { attempt: 1, status: 'done 1', line: 'line 1' },
+      { attempt: 1, line: 'line 1' },
       { attempt: 2, error: 'error 2' },
       { attempt: 3 },
     ]);
@@ -169,7 +169,7 @@ describe('library export queue', () => {
       const event: QueueEvent =
         type === 'gone'
           ? { type: 'gone', presetIds: ['b', 'd', 'a'] }
-          : { type: 'present', presetIds: ['c'] };
+          : { type: 'present', presets: [identity('c')] };
       const { state, messages } = run([
         request('a'),
         request('b'),
@@ -199,6 +199,51 @@ describe('library export queue', () => {
       request('a'),
     ]);
     expect(shown(state)).toBe('“Renamed” is already being prepared. It will download once.');
+  });
+
+  it('takes refreshed names for waiting and unread exports, keeping order and attempts', () => {
+    const before = run([request('a'), request('b'), request('c')]).state;
+    const fresh = [identity('a', 'A2'), identity('b', 'B2'), identity('c')];
+    const after = transition(before, { type: 'present', presets: fresh });
+    expect(after.waiting.map((item) => item.id)).toEqual([2, 3]);
+    expect(after.waiting.map((item) => quotedTarget(item.target, []))).toEqual(['“B2”', '“C”']);
+    expect(quotedTarget(after.active!.target, [])).toBe('“A2”');
+    expect(after.feedback).toEqual(before.feedback);
+    expect(transition(after, { type: 'present', presets: fresh })).toBe(after);
+  });
+
+  it('keeps the name actually read for the running export', () => {
+    const read = run([
+      request('a'),
+      { type: 'resolve', attempt: 1, target: { kind: 'preset', preset: identity('a', 'Read') } },
+    ]).state;
+    expect(transition(read, { type: 'present', presets: [identity('a', 'Later')] })).toBe(read);
+  });
+
+  it('expires only the message it was set for', () => {
+    const state = run([request('a'), request('b'), { type: 'cancel', attempt: 2 }]).state;
+    const sequence = state.feedback!.sequence;
+    expect(transition(state, { type: 'expire', sequence: sequence - 1 })).toBe(state);
+    expect(transition(state, { type: 'expire', sequence }).feedback).toBeNull();
+  });
+
+  it('names one speaker for each change', () => {
+    const { states } = run([
+      request('a'),
+      request('b'),
+      { type: 'progress', attempt: 1, progress: 'one of two' },
+      { type: 'cancel', attempt: 1 },
+      canceled(1),
+      done(2),
+    ]);
+    expect(states.map((state) => state.speaking)).toEqual([
+      'status',
+      'feedback',
+      'status',
+      'feedback',
+      'feedback',
+      'status',
+    ]);
   });
 
   it('forgets everything on leaving and ignores what arrives later', () => {

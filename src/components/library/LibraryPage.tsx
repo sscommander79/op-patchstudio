@@ -11,7 +11,7 @@ import { downloadBlob } from '../../utils/patchGeneration';
 import type { LibraryPreset } from '../../utils/libraryUtils';
 import { deserializeLibraryPreset } from '../../utils/libraryUtils';
 import { useLibraryPreview } from './useLibraryPreview';
-import { useExportQueue, type ExportRun } from './useExportQueue';
+import { noticeId, useExportQueue, type ExportRun } from './useExportQueue';
 import { presetDetail, type Identity, type QueueState, type Target } from './exportQueue';
 import {
   buildLibraryBatchArchive,
@@ -120,7 +120,7 @@ export function LibraryPage() {
     const handedOver = previous.active && next.active && previous.active.id !== next.active.id;
     const rowRemoved = previous.waiting.some(
       (item) =>
-        !next.waiting.includes(item) &&
+        !next.waiting.some((other) => other.id === item.id) &&
         focused?.getAttribute('data-waiting-download') === String(item.id),
     );
     // Not onto the next Cancel button: a repeating key would cancel the new export.
@@ -169,7 +169,7 @@ export function LibraryPage() {
           dispatch({
             type: 'ADD_NOTIFICATION',
             payload: {
-              id: Date.now().toString(),
+              id: noticeId(),
               type: 'error',
               title: 'Preview failed',
               message: failureMessage,
@@ -269,7 +269,7 @@ export function LibraryPage() {
       if (requestId === latestPresetRequestRef.current) {
         setPresets(allPresets);
         setLoadError(false);
-        presentPresets(allPresets.map((preset) => preset.id));
+        presentPresets(allPresets);
       }
     } catch (error) {
       if (requestId !== latestPresetRequestRef.current) return;
@@ -278,7 +278,7 @@ export function LibraryPage() {
       dispatch({
         type: 'ADD_NOTIFICATION',
         payload: {
-          id: Date.now().toString(),
+          id: noticeId(),
           type: 'error',
           title: 'Library unavailable',
           message: 'Could not load saved presets from this browser. Use Retry loading library.',
@@ -379,7 +379,7 @@ export function LibraryPage() {
       dispatch({
         type: 'ADD_NOTIFICATION',
         payload: {
-          id: Date.now().toString(),
+          id: noticeId(),
           type: 'success',
           title: 'Preset loaded',
           message: `Loaded "${preset.name}" into the ${preset.type === 'drum' ? 'drum' : 'multisample'} editor.`,
@@ -390,7 +390,7 @@ export function LibraryPage() {
       dispatch({
         type: 'ADD_NOTIFICATION',
         payload: {
-          id: Date.now().toString(),
+          id: noticeId(),
           type: 'error',
           title: 'Load failed',
           message: 'Could not load this preset. Your current project is unchanged.',
@@ -402,6 +402,8 @@ export function LibraryPage() {
   const downloadPreset = async (run: ExportRun, summary: Identity) => {
     let read = false;
     let missing = false;
+    // What the export is called: as requested until the saved preset has been read.
+    let target: Target = { kind: 'preset', preset: summary };
     try {
       const preset = (await indexedDB.getPreset(summary.id)) as LibraryPreset | null;
       read = true;
@@ -409,18 +411,23 @@ export function LibraryPage() {
         missing = true;
         throw new Error('Saved preset no longer exists');
       }
-      if (preset.type !== 'drum' && preset.type !== 'multisample')
-        throw new Error('Unsupported saved preset type');
       run.check();
       // It may have been renamed since it was listed.
-      const fetched: Target = {
+      const supported = preset.type === 'drum' || preset.type === 'multisample';
+      target = {
         kind: 'preset',
-        preset: { ...summary, name: preset.name, type: preset.type, createdAt: preset.createdAt },
+        preset: {
+          ...summary,
+          name: preset.name,
+          type: supported ? preset.type : summary.type,
+          createdAt: preset.createdAt,
+        },
       };
-      run.resolve(fetched);
+      run.resolve(target);
+      if (!supported) throw new Error('Unsupported saved preset type');
       const preflight = await preflightSavedPreset(preset);
       run.check();
-      const label = queue.label(fetched);
+      const label = queue.label(target);
       run.warn(preflight.warnings.map((warning) => `${label}: ${warning}`));
       if (preflight.errors.length) throw new Error(preflight.errors.join(' '));
       await waitForExportPaint();
@@ -431,28 +438,31 @@ export function LibraryPage() {
       dispatch({
         type: 'ADD_NOTIFICATION',
         payload: {
-          id: Date.now().toString(),
+          id: noticeId(),
           type: 'success',
           title: 'Download requested',
           message: `The browser was asked to download "${preset.name}"${label.slice(preset.name.length)}. This does not copy it to your OP-XY.`,
+          // The status line, or the hand-over notice, announces it.
+          silent: true,
         },
       });
-      const status = `Download requested for ${label}. Check your downloads; nothing has been copied to the OP-XY.`;
-      return { status, line: status };
+      return `Download requested for ${label}. Check your downloads; nothing has been copied to the OP-XY.`;
     } catch (error) {
       if (run.signal.aborted) throw error;
       console.error('Failed to download preset:', error);
       dispatch({
         type: 'ADD_NOTIFICATION',
         payload: {
-          id: Date.now().toString(),
+          id: noticeId(),
           type: 'error',
           title: 'Download failed',
           message: missing
-            ? `${queue.quoted({ kind: 'preset', preset: summary })} is no longer in the library. Nothing was downloaded.`
+            ? `${queue.quoted(target)} is no longer in the library. Nothing was downloaded.`
             : read
-              ? 'Could not prepare this preset for download. It is still saved in your library.'
-              : 'Could not read this preset from the library. Nothing was downloaded.',
+              ? `Could not prepare ${queue.quoted(target)} for download. Nothing was downloaded.`
+              : `Could not read ${queue.quoted(target)} from the library. Nothing was downloaded.`,
+          // The alert on the page announces the failure.
+          silent: true,
         },
       });
       throw error;
@@ -502,8 +512,7 @@ export function LibraryPage() {
         .trim()
         .replace(/^[. ]+|[. ]+$/g, '') || 'Library presets';
     downloadBlob(archive, `${stem}.zip`);
-    const status = `Download requested for ${snapshot.length} ${snapshot.length === 1 ? 'preset' : 'presets'} in one ZIP. Check your downloads; nothing has been copied to the OP-XY.`;
-    return { status, line: `${reportName}: ${status}` };
+    return `${reportName}: Download requested for ${snapshot.length} ${snapshot.length === 1 ? 'preset' : 'presets'} in one ZIP. Check your downloads; nothing has been copied to the OP-XY.`;
   };
 
   const handleDownloadPreset = (summary: PresetSummary) =>
@@ -526,7 +535,7 @@ export function LibraryPage() {
       dispatch({
         type: 'ADD_NOTIFICATION',
         payload: {
-          id: Date.now().toString(),
+          id: noticeId(),
           type: 'success',
           title: updatedPreset.isFavorite ? 'Added to favorites' : 'Removed from favorites',
           message: `"${preset.name}" was ${updatedPreset.isFavorite ? 'added to' : 'removed from'} favorites.`,
@@ -537,7 +546,7 @@ export function LibraryPage() {
       dispatch({
         type: 'ADD_NOTIFICATION',
         payload: {
-          id: Date.now().toString(),
+          id: noticeId(),
           type: 'error',
           title: 'Update failed',
           message: 'Could not change the favorite. Try again.',
@@ -621,7 +630,7 @@ export function LibraryPage() {
         dispatch({
           type: 'ADD_NOTIFICATION',
           payload: {
-            id: Date.now().toString(),
+            id: noticeId(),
             type: 'success',
             title: presetIds.length === 1 ? 'Preset deleted' : 'Presets deleted',
             message: `Deleted ${presetIds.length} ${presetIds.length === 1 ? 'preset' : 'presets'} from the library.`,
@@ -635,7 +644,7 @@ export function LibraryPage() {
         dispatch({
           type: 'ADD_NOTIFICATION',
           payload: {
-            id: Date.now().toString(),
+            id: noticeId(),
             type: 'success',
             title: 'Preset deleted',
             message: `Deleted "${presetToDelete.name}" from the library.`,
@@ -651,7 +660,7 @@ export function LibraryPage() {
       dispatch({
         type: 'ADD_NOTIFICATION',
         payload: {
-          id: Date.now().toString(),
+          id: noticeId(),
           type: 'error',
           title: 'Delete failed',
           message:
@@ -808,8 +817,10 @@ export function LibraryPage() {
   const exportStatus = active
     ? active.cancelling
       ? `Canceling ${queue.quoted(active.target)}…`
-      : (active.progress ?? `Preparing ${queue.quoted(active.target)}…`)
-    : (lastReport?.status ?? '');
+      : active.progress
+        ? `${queue.label(active.target)}: ${active.progress}`
+        : `Preparing ${queue.quoted(active.target)}…`
+    : (lastReport?.line ?? '');
   // Outcomes the status line is not currently showing stay listed.
   const finishedReports = reports.filter(
     (report) => report.line && (active || report !== lastReport),
@@ -1043,7 +1054,8 @@ export function LibraryPage() {
                 }
                 tabIndex={-1}
               >
-                <p role="status" aria-label="Library export status">
+                {/* Announced by the region below, so only one region ever speaks a change. */}
+                <p role="status" aria-label="Library export status" aria-live="off">
                   {exportStatus}
                 </p>
                 {active && (
@@ -1061,6 +1073,10 @@ export function LibraryPage() {
                 )}
               </div>
             )}
+            {/* Mounted from the start, so that what appears in it is announced. */}
+            <p className="studio-visually-hidden" aria-live="polite" aria-atomic="true">
+              {queue.snapshot.speaking === 'status' && exportStatus}
+            </p>
             <p className="studio-library-queue-notice" aria-live="polite" aria-atomic="true">
               {queueFeedback && (
                 <span key={queue.snapshot.feedback!.sequence}>{queueFeedback.message}</span>

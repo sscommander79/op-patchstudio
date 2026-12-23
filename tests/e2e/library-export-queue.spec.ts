@@ -360,6 +360,42 @@ test('leaving the library cancels the running and waiting downloads and says so'
   expect(await presetName(files[0])).toBe('Queue B');
 });
 
+test('a page kept for the back button downloads nothing from before it was left', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const seen = window as unknown as { pagehides: number };
+    seen.pagehides = 0;
+    window.addEventListener('pagehide', () => seen.pagehides++);
+  });
+  const pagehides = () =>
+    page.evaluate(() => (window as unknown as { pagehides: number }).pagehides);
+  await installGate(page);
+  await savePresets(page, ['Queue A', 'Queue B']);
+  await reopenLibrary(page);
+  const files: Download[] = [];
+  page.on('download', (file) => files.push(file));
+  await download(page, 'Queue A');
+  await expect.poll(() => files.length).toBe(1);
+  // Starting a download must not look like leaving.
+  expect(await pagehides()).toBe(0);
+
+  await hold(page);
+  await download(page, 'Queue A');
+  await download(page, 'Queue B');
+  await page.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })),
+  );
+  await expect(page.getByRole('list', { name: 'Waiting downloads' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Cancel export', exact: true })).toHaveCount(0);
+  await release(page);
+
+  // The next file the browser receives is the one asked for after returning.
+  await download(page, 'Queue B');
+  await expect.poll(() => files.length).toBe(2);
+  expect(await presetName(files[1])).toBe('Queue B');
+});
+
 test('the queue message stays fully visible above finished and failed downloads', async ({
   page,
 }) => {

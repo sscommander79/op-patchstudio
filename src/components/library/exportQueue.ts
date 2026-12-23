@@ -21,6 +21,8 @@ export interface ActiveAttempt extends Attempt {
   controller: AbortController;
   cancelling: boolean;
   progress?: string;
+  /** The target is what was actually read, so a list refresh no longer renames it. */
+  resolved?: boolean;
 }
 
 /** What one attempt left behind. Kept until a new request is made on an idle page. */
@@ -28,14 +30,12 @@ export interface Report {
   attempt: number;
   warnings: string[];
   error?: string;
-  /** Status wording once finished without an error. */
-  status?: string;
-  /** The same, naming the export, for the list of finished ones. */
+  /** Once finished without an error: what happened, naming the export. */
   line?: string;
 }
 
 export type Result =
-  | { outcome: 'done' | 'canceled'; status: string; line: string }
+  | { outcome: 'done' | 'canceled'; line: string }
   | { outcome: 'failed'; error: string };
 
 /** The latest thing worth telling. Its words are derived from the current snapshot. */
@@ -51,6 +51,8 @@ export interface QueueState {
   feedback: (Notice & { sequence: number }) | null;
   lastAttempt: number;
   sequence: number;
+  /** Whose live region says the latest change: the status line's or the queue notice's. */
+  speaking: 'status' | 'feedback';
 }
 
 export type QueueEvent =
@@ -62,8 +64,10 @@ export type QueueEvent =
   | { type: 'settle'; attempt: number; result: Result }
   /** Deleted here. */
   | { type: 'gone'; presetIds: string[] }
-  /** A fresh read of the library: anything waiting and not in it was deleted elsewhere. */
-  | { type: 'present'; presetIds: string[] }
+  /** A fresh read of the library: new names, and anything waiting and not in it is gone. */
+  | { type: 'present'; presets: Identity[] }
+  /** A message about something that happened has been up long enough. */
+  | { type: 'expire'; sequence: number }
   | { type: 'leave' };
 
 export const emptyQueue: QueueState = {
@@ -73,6 +77,7 @@ export const emptyQueue: QueueState = {
   feedback: null,
   lastAttempt: 0,
   sequence: 0,
+  speaking: 'status',
 };
 
 const presetId = (target: Target) => (target.kind === 'preset' ? target.preset.id : undefined);
@@ -85,7 +90,7 @@ const start = (attempt: Attempt): ActiveAttempt => ({
 
 function tell(state: QueueState, notice: Notice): QueueState {
   const sequence = state.sequence + 1;
-  return { ...state, sequence, feedback: { ...notice, sequence } };
+  return { ...state, sequence, feedback: { ...notice, sequence }, speaking: 'feedback' };
 }
 
 function updateReport(state: QueueState, attempt: number, change: (report: Report) => Report) {
@@ -111,6 +116,7 @@ function request(state: QueueState, target: Target): QueueState {
       active: start({ id, target }),
       reports: [{ attempt: id, warnings: [] }],
       feedback: null,
+      speaking: 'status',
     };
   // Only single downloads wait; the batch buttons are disabled meanwhile.
   if (target.kind !== 'preset') return state;
@@ -132,13 +138,13 @@ function settle(state: QueueState, attempt: number, result: Result): QueueState 
   const reports = updateReport(state, attempt, (report) =>
     result.outcome === 'failed'
       ? { ...report, error: result.error }
-      : { ...report, status: result.status, line: result.line },
+      : { ...report, line: result.line },
   );
   const [next, ...waiting] = state.waiting;
   if (!next) {
     // Facts stay true on an idle page; promises and progress do not.
-    const fact = state.feedback?.kind === 'canceled-waiting' || state.feedback?.kind === 'gone';
-    return { ...state, active: null, reports, feedback: fact ? state.feedback : null };
+    const feedback = isFact(state.feedback) ? state.feedback : null;
+    return { ...state, active: null, reports, feedback, speaking: 'status' };
   }
   return tell(
     {
@@ -149,6 +155,29 @@ function settle(state: QueueState, attempt: number, result: Result): QueueState 
     },
     { kind: 'handover', attempt: next.id, finished: active.target, outcome: result.outcome },
   );
+}
+
+/** Something that happened, rather than something still going on or still to come. */
+export function isFact(feedback: QueueState['feedback']): boolean {
+  return feedback?.kind === 'canceled-waiting' || feedback?.kind === 'gone';
+}
+
+/** New names for waiting exports and for a running one that has not been read yet. */
+function rename(state: QueueState, fresh: ReadonlyMap<string, Identity>): QueueState {
+  const renamed = <A extends Attempt>(item: A): A => {
+    const { target } = item;
+    const preset = target.kind === 'preset' ? fresh.get(target.preset.id) : undefined;
+    if (target.kind !== 'preset' || !preset) return item;
+    const { name, type, createdAt } = target.preset;
+    return preset.name === name && preset.type === type && preset.createdAt === createdAt
+      ? item
+      : { ...item, target: { kind: 'preset', preset } };
+  };
+  const active = state.active && !state.active.resolved ? renamed(state.active) : state.active;
+  const waiting = state.waiting.map(renamed);
+  return active === state.active && waiting.every((item, i) => item === state.waiting[i])
+    ? state
+    : { ...state, active, waiting };
 }
 
 export function transition(state: QueueState, event: QueueEvent): QueueState {
@@ -175,11 +204,11 @@ export function transition(state: QueueState, event: QueueEvent): QueueState {
     }
     case 'progress':
       return owns(event.attempt)
-        ? { ...state, active: { ...active!, progress: event.progress } }
+        ? { ...state, active: { ...active!, progress: event.progress }, speaking: 'status' }
         : state;
     case 'resolve':
       return active?.id === event.attempt
-        ? { ...state, active: { ...active, target: event.target } }
+        ? { ...state, active: { ...active, target: event.target, resolved: true } }
         : state;
     case 'warn':
       return owns(event.attempt)
@@ -196,9 +225,11 @@ export function transition(state: QueueState, event: QueueEvent): QueueState {
     case 'gone':
       return drop(state, (id) => event.presetIds.includes(id));
     case 'present': {
-      const present = new Set(event.presetIds);
-      return drop(state, (id) => !present.has(id));
+      const fresh = new Map(event.presets.map((preset) => [preset.id, preset]));
+      return drop(rename(state, fresh), (id) => !fresh.has(id));
     }
+    case 'expire':
+      return state.feedback?.sequence === event.sequence ? { ...state, feedback: null } : state;
     case 'leave':
       return { ...emptyQueue, lastAttempt: state.lastAttempt, sequence: state.sequence };
   }
@@ -246,7 +277,7 @@ export function reportLabel(target: Target, known: readonly Identity[]): string 
   return `${target.preset.name}${nameQualifier(target.preset, known)}`;
 }
 
-const OUTCOMES = { done: 'download requested', canceled: 'canceled', failed: 'failed' } as const;
+const OUTCOMES = { done: 'download requested', canceled: 'canceled' } as const;
 
 export interface FeedbackMessage {
   title: string;
@@ -297,9 +328,14 @@ export function describeFeedback(
     }
     case 'handover':
       if (active?.id !== feedback.attempt) return null;
+      // A failure has its own alert naming it, so it is not said again here.
       return say(
         'Starting waiting download',
-        `${label(feedback.finished)}: ${OUTCOMES[feedback.outcome]}. Starting the waiting download of ${name(active.target)}.`,
+        `${
+          feedback.outcome === 'failed'
+            ? ''
+            : `${label(feedback.finished)}: ${OUTCOMES[feedback.outcome]}. `
+        }Starting the waiting download of ${name(active.target)}.`,
       );
   }
 }
