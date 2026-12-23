@@ -1264,3 +1264,12 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
   .studio-toolbar-actions > * { width: 100%; box-sizing: border-box; }
   .studio-project-menu-popover { left: 0; right: auto; }
 }
+
+/* X2: library downloads waiting behind a running export. */
+.studio-library-queue-notice { margin: 0; overflow-wrap: anywhere; }
+.studio-library-queue-notice:not(:empty) { margin: .75rem 0; }
+.studio-library-queue { list-style: none; margin: .75rem 0; padding: 0; display: grid; gap: .5rem; }
+.studio-library-queue li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .5rem .75rem; border: 1px solid var(--studio-border); border-radius: 6px; }
+.studio-library-queue span { min-width: 0; overflow-wrap: anywhere; }
+.studio-library-queue button { min-width: 44px; min-height: 44px; flex-shrink: 0; }
+/* End X2. */
