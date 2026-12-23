@@ -575,6 +575,27 @@ describe('findLoops', () => {
     60_000,
   );
 
+  it('sees the gap between two notes that are much quieter than the loudest one', async () => {
+    for (const seconds of [0.1, 0.12]) {
+      const signal = sine(440, 3);
+      const [data] = signal.channels;
+      const from = 2 * 48_000;
+      const to = from + Math.round(seconds * 48_000);
+      // One loud second, then two notes 12 dB below it.
+      for (let frame = 48_000; frame < data.length; frame += 1)
+        data[frame] *= frame >= from && frame < to ? 0 : 0.25;
+      const { candidates } = await find(signal);
+      expect(candidates.length).toBeGreaterThan(0);
+      for (const { start, end } of candidates)
+        expect(end <= from + 480 || start >= to, `${seconds}: ${start} to ${end}`).toBe(true);
+      // Without the loud second, so that a loop has to come from the quiet notes.
+      const quiet = await findLoops(signal.channels, 48_000, { start: 40_000, end: 144_000 });
+      expect(quiet.candidates.length).toBeGreaterThan(0);
+      for (const { start, end } of quiet.candidates)
+        expect(end <= from + 480 || start >= to, `${seconds}: ${start} to ${end}`).toBe(true);
+    }
+  }, 30_000);
+
   it('does not take the dips of a deep tremolo for gaps, from 2.5 Hz on', async () => {
     for (const hz of [2.5, 3, 4, 6, 9]) {
       const signal = sine(440, 5);
