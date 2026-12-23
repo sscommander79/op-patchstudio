@@ -340,21 +340,137 @@ describe('choosing a replacement file for an excluded zone', () => {
     expect(names()).toEqual(['old.wav', 'new.wav']);
   });
 
-  it('says when the recording to replace on that key has gone', async () => {
-    const user = setup([zone('kept.wav', 72), zone('old.wav', 60, false)]);
+  describe('and another recording to replace on the key that is chosen', () => {
+    /** Adds the sound at C4, in place of what is there. */
+    const replaceAtC4 = async (user: User) => {
+      await chooseFile(user);
+      const destination = screen.getByRole('combobox', { name: 'Destination for new.wav' });
+      await user.selectOptions(destination, 'Add a new zone');
+      await user.click(await screen.findByRole('button', { name: 'Yes, assign to C4' }));
+      await user.selectOptions(
+        screen.getByRole('combobox', { name: 'Assignment for new.wav' }),
+        'replace',
+      );
+      expect(screen.getByText('This replaces “kept.wav” at C4.')).toBeVisible();
+      return destination;
+    };
+    it.each<[string, () => void]>([
+      [
+        'is removed',
+        () => act(() => context.dispatch({ type: 'CLEAR_MULTISAMPLE_FILE', payload: 0 })),
+      ],
+      ['gets another key', () => update(0, { rootNote: 48, note: 'C2' })],
+      ['is excluded', () => update(0, { included: false })],
+      ['is no longer alone there', () => update(1, { rootNote: 72, included: true })],
+    ])('promises nothing any more when that recording %s', async (_, edit) => {
+      const user = setup([zone('kept.wav', 72), zone('old.wav', 60, false)]);
+      const destination = await replaceAtC4(user);
+      edit();
+      expect(
+        screen.getByText(
+          'What is at C4 has changed since you chose to replace it. Choose Change to assign a key again.',
+        ),
+      ).toBeVisible();
+      expect(screen.queryByText(/^This replaces/)).toBeNull();
+      expect(destination).toHaveDisplayValue('Choose a key again');
+      const before = zones();
+      await user.click(add(IMPORT));
+      expect(zones()).toBe(before);
+      // The way out that the text names.
+      await user.click(screen.getByRole('button', { name: 'Change' }));
+      expect(destination).toHaveDisplayValue('Add a new zone');
+    });
+    it('names that recording as it is called now', async () => {
+      const user = setup([zone('kept.wav', 72), zone('old.wav', 60, false)]);
+      const destination = await replaceAtC4(user);
+      update(0, { name: 'renamed.wav' });
+      expect(screen.getByText('This replaces “renamed.wav” at C4.')).toBeVisible();
+      expect(destination).toHaveDisplayValue('Replace “renamed.wav” at C4');
+      await user.click(add(IMPORT));
+      expect(names()).toEqual(['new.wav', 'old.wav']);
+    });
+  });
+
+  it('asks to select the sound again, and not for a key, when it is left out', async () => {
+    const user = setup();
     await chooseFile(user);
+    const include = screen.getByRole('checkbox', { name: 'Include new.wav' });
+    await user.click(include);
+    expect(add(IMPORT)).toBeDisabled();
+    expect(screen.getByText('Select a sound again to add it.')).toBeVisible();
+    expect(screen.queryByText(/Assign a key to a sound/)).toBeNull();
+    await user.click(include);
+    expect(screen.queryByText('Select a sound again to add it.')).toBeNull();
+    expect(add(IMPORT)).toBeEnabled();
+    // A sound without a key is still asked for one.
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Destination for new.wav' }),
+      'Add a new zone',
+    );
+    expect(screen.getByText('Assign a key to a sound before adding it.')).toBeVisible();
+  });
+
+  it('says what can be done with the other file when the first one takes the last place', async () => {
+    const others = Array.from({ length: 23 }, (_, n) => zone(`${n}.wav`, n));
+    const user = setup(others);
+    fireEvent.change(screen.getAllByLabelText('choose multisample audio files')[0], {
+      target: { files: [newFile(), newFile()] },
+    });
+    const dialog = within(await importDialog());
+    await user.click((await dialog.findAllByRole('button', { name: 'Yes, assign to C4' }))[0]);
+    // The first is left out, and the second has no key yet.
+    const [first] = dialog.getAllByRole('checkbox', { name: 'Include new.wav' });
+    await user.click(first);
+    expect(
+      dialog.getByText('Select a sound again, or assign a key to one that has none.'),
+    ).toBeVisible();
+    await user.click(first);
+    await user.click(dialog.getAllByRole('button', { name: 'No, choose another key' })[0]);
+    await user.selectOptions(
+      dialog.getByRole('combobox', { name: 'Assign key for new.wav' }),
+      '80',
+    );
+    await user.click(add(IMPORT));
+    expect(zones()).toHaveLength(24);
+    const notice = await dialog.findByText(/^1 added; 1 not added\./);
+    expect(notice).toHaveTextContent(
+      '1 added; 1 not added. Replace recordings to add them, or close this review without adding the remaining files.',
+    );
+    expect(dialog.getByText(/^This instrument has 24 zones and can have no more\./)).toBeVisible();
+    act(() => context.dispatch({ type: 'CLEAR_MULTISAMPLE_FILE', payload: 23 }));
+    expect(notice).toHaveTextContent(/Choose their notes to add them/);
+    expect(dialog.queryByText(/^This instrument has/)).toBeNull();
+    await user.click(add(IMPORT));
+    expect(zones()).toHaveLength(24);
+  });
+
+  it('says before and after Apply that a full project has no room for a new zone', async () => {
+    const others = Array.from({ length: 23 }, (_, n) => zone(`${n}.wav`, n));
+    const user = setup([...others, zone('old.wav', 60, false)]);
+    const noRoom =
+      'This instrument has 24 zones and can have no more. Replace a recording, or remove a zone first.';
+    await chooseFile(user);
+    expect(screen.queryByText(noRoom)).toBeNull();
     const destination = screen.getByRole('combobox', { name: 'Destination for new.wav' });
     await user.selectOptions(destination, 'Add a new zone');
+    expect(screen.getByText(noRoom)).toBeVisible();
     await user.click(await screen.findByRole('button', { name: 'Yes, assign to C4' }));
-    await user.selectOptions(
-      screen.getByRole('combobox', { name: 'Assignment for new.wav' }),
-      'replace',
-    );
-    act(() => context.dispatch({ type: 'CLEAR_MULTISAMPLE_FILE', payload: 0 }));
-    expect(screen.getByText('What this would replace at C4 has gone. Choose again.')).toBeVisible();
-    expect(destination).toHaveDisplayValue('Replace at C4');
+    expect(screen.getByText(noRoom)).toBeVisible();
     await user.click(add(IMPORT));
-    expect(names()).toEqual(['old.wav']);
+    expect(within(await importDialog()).getByRole('alert')).toHaveTextContent(
+      'Nothing was added, because the instrument already had 24 zones. Replace a recording, or remove a zone first.',
+    );
+    expect(zones()).toHaveLength(24);
+
+    // Both ways out work, and then nothing says any more that there is no room.
+    await user.selectOptions(destination, 'Replace “old.wav”');
+    expect(screen.queryByText(noRoom)).toBeNull();
+    await user.selectOptions(destination, 'Add a new zone');
+    act(() => context.dispatch({ type: 'CLEAR_MULTISAMPLE_FILE', payload: 0 }));
+    expect(screen.queryByText(noRoom)).toBeNull();
+    await user.click(await screen.findByRole('button', { name: 'Yes, assign to C4' }));
+    await user.click(add(IMPORT));
+    expect(names()).toContain('new.wav');
   });
 
   it('still replaces by key, as before, when the zone is included', async () => {
@@ -598,6 +714,58 @@ describe('recording onto an excluded zone', () => {
     expect(dialog.getByRole('textbox', { name: /^Name for take/ })).toHaveValue('Take 2');
   });
 
+  describe.each([0, 1])('with %i free places', (free) => {
+    const others = () => Array.from({ length: 23 - free }, (_, n) => zone(`${n}.wav`, n));
+    it.each<[string, number[]]>([
+      ['an occupied key', [5]],
+      ['the same key', [90, 90]],
+    ])('replaces, and keeps takes in review that have %s', async (_, keys) => {
+      const user = setup([...others(), zone('old.wav', 60, false)]);
+      const dialog = await record(user, 'old.wav', 1 + free + keys.length);
+      if (free) confirmKey('take-2', 70);
+      keys.forEach((key, index) => confirmKey(`take-${2 + free + index}`, key));
+      expect(dialog.getByText(/^Replace puts/)).toHaveTextContent(/in review/);
+      await user.click(replacement(dialog));
+      await user.click(add(RECORD));
+      await waitFor(() => expect(names()).not.toContain('old.wav'));
+      expect(zones()).toHaveLength(24);
+      expect(dialog.queryByRole('alert')).toBeNull();
+      expect(dialog.getAllByRole('textbox', { name: /^Name for take/ })).toHaveLength(keys.length);
+    });
+
+    it('needs no key for a take that stays in review, and never adds it without one', async () => {
+      const user = setup([...others(), zone('old.wav', 60, false)]);
+      const dialog = await record(user, 'old.wav', 2 + free);
+      if (free) {
+        await user.click(replacement(dialog));
+        expect(add(RECORD)).toBeDisabled();
+        confirmKey('take-2', 70);
+      }
+      expect(replacement(dialog).checked).toBe(!!free);
+      await user.click(replacement(dialog));
+      expect(add(RECORD)).toBeEnabled();
+      // A place becomes free after the press, before the takes are prepared.
+      const actual = recordingApplication.prepareRecordingApplication;
+      vi.spyOn(recordingApplication, 'prepareRecordingApplication').mockImplementation((input) =>
+        actual({
+          ...input,
+          state: { ...input.state, multisampleFiles: input.state.multisampleFiles.slice(1) },
+        }),
+      );
+      await user.click(add(RECORD));
+      await waitFor(() => expect(names()).not.toContain('old.wav'));
+      expect(zones()).toHaveLength(24);
+      expect(dialog.getByRole('textbox', { name: /^Name for take/ })).toHaveValue(
+        `Take ${2 + free}`,
+      );
+      // The place is free now for a take whose key is confirmed, and only then.
+      act(() => context.dispatch({ type: 'CLEAR_MULTISAMPLE_FILE', payload: 0 }));
+      expect(add(RECORD)).toBeDisabled();
+      confirmKey(`take-${2 + free}`, 100);
+      expect(add(RECORD)).toBeEnabled();
+    });
+  });
+
   describe('the choice to replace', () => {
     const dropped = /changed since you chose Replace\. Choose again\.$/;
     it('is dropped, and says so, when another take would now go into the zone', async () => {
@@ -640,6 +808,28 @@ describe('recording onto an excluded zone', () => {
       update(2, { rootNote: 48, note: 'C2' });
       expect(replacement(dialog)).not.toBeChecked();
       expect(dialog.getByText(dropped)).toBeVisible();
+    });
+    it('is dropped when the zone gets another key before the first take', async () => {
+      const user = setup();
+      const dialog = await record(user, 'old.wav', 0);
+      await user.click(replacement(dialog));
+      update(2, { rootNote: 48, note: 'C2' });
+      expect(replacement(dialog)).not.toBeChecked();
+      expect(dialog.getByText(dropped)).toBeVisible();
+      await user.click(dialog.getByRole('button', { name: 'Start recording' }));
+      await dialog.findByRole('textbox', { name: /^Name for take/ });
+      expect(replacement(dialog)).not.toBeChecked();
+      await user.click(add(RECORD));
+      expect(names()).toEqual(['kept.wav', 'spare.wav', 'old.wav']);
+      // Chosen again, it is for the key that the zone has now.
+      await user.click(replacement(dialog));
+      expect(dialog.queryByText(dropped)).toBeNull();
+      await user.click(add(RECORD));
+      await waitFor(() => expect(names()).not.toContain('old.wav'));
+      expect(zones().find(({ name }) => name.startsWith('Take 1'))).toMatchObject({
+        rootNote: 48,
+        included: false,
+      });
     });
     it('stays for a change to another take, and may be made before the first one', async () => {
       const user = setup();

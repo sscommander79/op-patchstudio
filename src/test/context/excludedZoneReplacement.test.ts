@@ -420,4 +420,238 @@ describe('several takes with one excluded target', () => {
       ['two.opfloat', 60, undefined],
     ]);
   });
+
+  const take = (id: string, rootNote: number) => ({
+    id,
+    name: id,
+    rootNote,
+    audioBuffer: duplicateZone(id).audioBuffer!,
+  });
+  const full = (free: number, target: MultisampleFile) =>
+    project([
+      ...Array.from({ length: 23 - free }, (_, key) => included(`${key}.wav`, key)),
+      target,
+    ]);
+  /** Only the takes after the free places have these keys: used in the project, twice, or no key. */
+  const overflow: [string, number[]][] = [
+    ['an occupied key', [5]],
+    ['a key that an added take has', [70]],
+    ['the same key twice', [90, 90]],
+    ['no valid key', [128]],
+  ];
+  describe.each([0, 1])('with %i free places', (free) => {
+    it.each(overflow)('keeps takes in review that have %s, and adds the rest', async (_, keys) => {
+      const target = excluded('target.wav');
+      const before = full(free, target);
+      const added = [take('first', 60), take('second', 70)].slice(0, 1 + free);
+      const kept = keys.map((key, index) => take(`kept-${index}`, key));
+      const prepared = await prepareRecordingApplication({
+        instrument: 'multisample',
+        state: before,
+        target: { kind: 'multisample', rootNote: 60, decision: 'replace', zone: target },
+        takes: [...added, ...kept],
+      });
+      expect(prepared.retainedIds).toEqual(kept.map(({ id }) => id));
+      const after = appReducer(before, {
+        type: 'COMMIT_PREPARED_RECORDINGS',
+        payload: { operationId: 'full', prepared },
+      });
+      expect(after.recordingCommitResult).toMatchObject({
+        status: 'committed',
+        appliedIds: added.map(({ id }) => id),
+        retainedIds: kept.map(({ id }) => id),
+      });
+      expect(after.multisampleFiles).toHaveLength(24);
+    });
+
+    it('keeps takes in review for which the places went while they were prepared', async () => {
+      const target = excluded('target.wav');
+      const before = full(free + 1, target);
+      const prepared = await prepareRecordingApplication({
+        instrument: 'multisample',
+        state: before,
+        target: { kind: 'multisample', rootNote: 60, decision: 'replace', zone: target },
+        takes: [take('first', 60), take('second', 70), take('third', 71)].slice(0, 2 + free),
+      });
+      const last = prepared.assets[prepared.assets.length - 1];
+      // The new zone takes both the place and the key of the last take.
+      const changed = {
+        ...before,
+        multisampleFiles: [included('meanwhile.wav', last.rootNote), ...before.multisampleFiles],
+      };
+      const after = appReducer(changed, {
+        type: 'COMMIT_PREPARED_RECORDINGS',
+        payload: { operationId: 'full', prepared },
+      });
+      expect(after.recordingCommitResult).toMatchObject({
+        status: 'committed',
+        retainedIds: [last.id],
+      });
+      expect(after.multisampleFiles).toHaveLength(24);
+    });
+  });
+
+  it('treats the takes after a replaced exported zone, or after the last free place, alike', async () => {
+    const kept = included('kept.wav');
+    const { file, audioBuffer } = kept;
+    const replaced = await prepareRecordingApplication({
+      instrument: 'multisample',
+      state: full(0, kept),
+      target: {
+        kind: 'multisample',
+        rootNote: 60,
+        decision: 'replace',
+        expected: { file, audioBuffer },
+      },
+      takes: [take('first', 60), take('second', 5)],
+    });
+    expect(replaced.retainedIds).toEqual(['second']);
+    const added = await prepareRecordingApplication({
+      instrument: 'multisample',
+      state: full(1, kept),
+      target: { kind: 'multisample' },
+      takes: [take('first', 70), take('second', 5)],
+    });
+    expect(added.retainedIds).toEqual(['second']);
+  });
+
+  it('says why, when the last place went while the only take was prepared', async () => {
+    const before = full(1, excluded('target.wav'));
+    const prepared = await prepareRecordingApplication({
+      instrument: 'multisample',
+      state: before,
+      target: { kind: 'multisample' },
+      takes: [take('first', 70)],
+    });
+    const changed = {
+      ...before,
+      multisampleFiles: [included('meanwhile.wav', 70), ...before.multisampleFiles],
+    };
+    const after = appReducer(changed, {
+      type: 'COMMIT_PREPARED_RECORDINGS',
+      payload: { operationId: 'full', prepared },
+    });
+    expect(after.multisampleFiles).toBe(changed.multisampleFiles);
+    expect(after.recordingCommitResult).toMatchObject({
+      status: 'rejected',
+      error:
+        'No takes were added, because the instrument had no place left for a new zone. Replace a recording, or remove a zone first.',
+    });
+  });
+
+  it('adds no more takes than were agreed to, also when a place became free since', async () => {
+    const target = excluded('target.wav');
+    const prepared = await prepareRecordingApplication({
+      instrument: 'multisample',
+      state: project([target]),
+      target: { kind: 'multisample', rootNote: 60, decision: 'replace', zone: target },
+      takes: [take('first', 60), take('second', 70)],
+      atMost: 1,
+    });
+    expect(prepared.assets.map(({ id }) => id)).toEqual(['first']);
+    expect(prepared.retainedIds).toEqual(['second']);
+  });
 });
+
+describe('a new zone in a full project', () => {
+  it('is refused by an import with the reason', async () => {
+    const target = excluded('target.wav');
+    const before = project([
+      ...Array.from({ length: 23 }, (_, key) => included(`${key}.wav`, key)),
+      target,
+    ]);
+    const action = await change('import', before, target);
+    if (action.type !== 'COMMIT_PREPARED_IMPORTS') throw new Error('Not an import');
+    action.payload.prepared.selections = [
+      {
+        id: 'new',
+        destination: { kind: 'multisample-root', rootNote: 72, decision: 'choose-free' },
+      },
+    ];
+    const after = appReducer(before, action);
+    expect(after.multisampleFiles).toBe(before.multisampleFiles);
+    expect(after.importCommitResult).toMatchObject({
+      status: 'rejected',
+      error:
+        'Nothing was added, because the instrument already had 24 zones. Replace a recording, or remove a zone first.',
+    });
+  });
+});
+
+describe.each<Route>(['recorder', 'import'])(
+  'the crossfades of zones nobody chose (%s)',
+  (route) => {
+    const region = (sample: string) => ({ sample, 'loop.crossfade': 4, framecount: 8 });
+    const reload = async (state: AppState) => {
+      const { session, samples } = serializeProject(state);
+      return appReducer(initialState, {
+        type: 'RESTORE_SESSION',
+        payload: await deserializeProject(
+          session,
+          async (id) => samples.find((sample) => sample.id === id) ?? null,
+        ),
+      });
+    };
+    const fades = (state: AppState) =>
+      state.multisampleFiles.map(({ loopCrossfade }) => loopCrossfade?.fraction ?? 0);
+
+    it.each<[string, string, string, number[], number[]]>([
+      // The preset names a sound that two zones had, so it gave neither of them its crossfade.
+      ['the replaced zone had their name', 'tone.wav', 'tone.wav', [0, 0, 0.2, 0], [0, 0, 0.2, 0]],
+      // The preset names one zone, and the new sound has that name as well.
+      [
+        'the new sound has their name',
+        newName(route),
+        'old.wav',
+        [0.5, 0, 0.2, 0],
+        [0.5, 0, 0.2, 0],
+      ],
+    ])('stay through Undo, Redo and a reload when %s', async (_, sibling, old, was, becomes) => {
+      const before = appReducer(
+        project([
+          included(sibling, 48),
+          excluded(old),
+          included('own.wav', 36),
+          included('none.wav', 35),
+        ]),
+        {
+          type: 'SET_IMPORTED_MULTISAMPLE_PRESET',
+          payload: { type: 'multisampler', regions: [region(sibling)] } as never,
+        },
+      );
+      before.multisampleFiles[2] = {
+        ...before.multisampleFiles[2],
+        loopCrossfade: { fraction: 0.2 },
+      };
+      before.multisampleFiles[3] = {
+        ...before.multisampleFiles[3],
+        loopCrossfade: { fraction: 0 },
+      };
+      expect(fades(before)).toEqual(was);
+      const siblings = (state: AppState) =>
+        state.multisampleFiles.filter((__, index) => index !== 1);
+
+      let history = createHistory(before);
+      history = reduceHistory(
+        history,
+        await change(route, before, before.multisampleFiles[1]),
+        appReducer,
+      );
+      expect(names(history.present)[1]).toBe(newName(route));
+      expect(siblings(history.present)).toEqual(siblings(before));
+      expect(fades(history.present)).toEqual(becomes);
+
+      history = reduceHistory(history, { type: 'UNDO' }, appReducer);
+      expect(names(history.present)[1]).toBe(old);
+      expect(siblings(history.present)).toEqual(siblings(before));
+      expect(fades(await reload(history.present))).toEqual(was);
+
+      history = reduceHistory(history, { type: 'REDO' }, appReducer);
+      expect(names(history.present)[1]).toBe(newName(route));
+      expect(siblings(history.present)).toEqual(siblings(before));
+      const restored = await reload(history.present);
+      expect(fades(restored)).toEqual(becomes);
+      expect(fades(await reload(restored))).toEqual(becomes);
+    });
+  },
+);
