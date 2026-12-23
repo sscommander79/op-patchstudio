@@ -1,3 +1,5 @@
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { answerPcmRequest, type PcmRequest } from '../../../audio/processing/kernels';
 import { copyPcm } from '../../../audio/processing/pcm';
@@ -278,8 +280,247 @@ describe('PCM worker client', () => {
   });
 });
 
+describe('one record owns a job until it settles', () => {
+  // Steps are microtasks, so this covers every place where a client could wait after "ready".
+  it.each([0, 1, 2, 3, 4, 5])(
+    'prepares and posts nothing after an abort %i steps after "ready"',
+    async (steps) => {
+      const workers: TestWorker[] = [];
+      const { client, clean, ran } = harness(() => {
+        workers.push(new TestWorker(workers.length > 0, workers.length > 0));
+        return workers.at(-1)!;
+      });
+      const controller = new AbortController();
+      const prepare = vi.fn(() => ({ audio: copyPcm(source()), options }));
+      const cancelled = client.run('cleanup', prepare, controller.signal);
+      const rejected = expect(cancelled).rejects.toMatchObject({ name: 'AbortError' });
+      const next = clean(source(0.25));
+      await settle();
+      workers[0].emit({ type: 'ready' });
+      for (let step = 0; step < steps; step++) await Promise.resolve();
+      const done = () => [prepare.mock.calls.length, workers[0].received.length];
+      const before = done();
+      controller.abort();
+      await rejected;
+      expect((await next).audio.channels[0][0]).toBe(0.25);
+      expect(done()).toEqual(before);
+      expect(ran()).toEqual([['cleanup', 'worker']]);
+    },
+  );
+
+  it('posts nothing when the abort comes while the audio is being copied', async () => {
+    const worker = new TestWorker();
+    const { client, clean, ran } = harness(() => worker);
+    const controller = new AbortController();
+    const cancelled = client.run(
+      'cleanup',
+      () => {
+        const input = { audio: copyPcm(source()), options };
+        controller.abort();
+        return input;
+      },
+      controller.signal,
+    );
+    const next = clean(source(0.25));
+    await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' });
+    expect((await next).audio.channels[0][0]).toBe(0.25);
+    expect(worker.received).toHaveLength(1);
+    // The worker had nothing to do with it and serves the next job.
+    expect(worker.terminated).toBe(false);
+    expect(ran()).toEqual([['cleanup', 'worker']]);
+  });
+
+  it('starts nothing for jobs that share an aborted signal, and goes on with the next', async () => {
+    const workers: TestWorker[] = [];
+    const { client, clean } = harness(() => {
+      workers.push(new TestWorker(workers.length > 0));
+      return workers.at(-1)!;
+    });
+    const controller = new AbortController();
+    const prepare = vi.fn(() => ({ audio: copyPcm(source()), options }));
+    const shared = [0, 1, 2].map(() => client.run('cleanup', prepare, controller.signal));
+    const outcomes = Promise.allSettled(shared);
+    const next = clean(source(0.25));
+    await settle();
+    expect(prepare).toHaveBeenCalledTimes(1);
+    controller.abort();
+    expect((await outcomes).map(({ status }) => status)).toEqual(Array(3).fill('rejected'));
+    await next;
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(workers.map(({ received }) => received.length)).toEqual([1, 1]);
+  });
+
+  it('lets go of the audio of an aborted queued job while an earlier job still runs', async () => {
+    setFlagsFromString('--expose_gc');
+    const collect = runInNewContext('gc') as () => void;
+    const worker = new TestWorker(false);
+    const { client, clean } = harness(() => worker);
+    const running = clean(source());
+    const controllers = [new AbortController(), new AbortController()];
+    const enqueue = (signal: AbortSignal) => {
+      const audio = { sampleRate: 44100, channels: [new Float32Array(1024)] };
+      client.run('cleanup', () => ({ audio, options }), signal).catch(() => {});
+      return new WeakRef(audio);
+    };
+    const [aborted, waiting] = controllers.map(({ signal }) => enqueue(signal));
+    await settle();
+    controllers[0].abort();
+    await settle();
+    collect();
+    expect(aborted.deref()).toBeUndefined();
+    // The one still waiting proves that the collector alone does not explain it.
+    expect(waiting.deref()).toBeDefined();
+    expect(worker.terminated).toBe(false);
+    controllers[1].abort();
+    worker.release();
+    await running;
+  });
+});
+
+describe('the failure limit', () => {
+  /** Each entry is one job: how the worker treats it. */
+  type Fate = 'crash' | 'refusal' | 'done';
+  function scripted(fates: Fate[]) {
+    const create = vi.fn(() => {
+      const worker = new TestWorker(false);
+      const post = worker.postMessage.bind(worker);
+      worker.postMessage = (message, transfer) => {
+        post(message, transfer);
+        const fate = fates.shift();
+        queueMicrotask(() =>
+          fate === 'crash'
+            ? worker.onerror?.({ message: 'crashed' } as ErrorEvent)
+            : worker.release(),
+        );
+      };
+      return worker;
+    });
+    const run = harness(create);
+    const go = async (fate: Fate) => {
+      const audio = source();
+      if (fate === 'refusal') audio.getChannelData(0)[0] = Number.NaN;
+      await run.clean(audio).catch(() => {});
+    };
+    return { ...run, create, go };
+  }
+
+  it.each<[string, Fate]>([
+    ['a result', 'done'],
+    ['a refusal by the kernel', 'refusal'],
+  ])('counts failures in a row only: %s starts the count again', async (_name, healthy) => {
+    const fates: Fate[] = ['crash', healthy, 'crash', 'done'];
+    const { go, ran } = scripted([...fates]);
+    for (const fate of fates) await go(fate);
+    expect(ran().at(-1)).toEqual(['cleanup', 'worker']);
+  });
+
+  it('gives up after two in a row', async () => {
+    const { go, create, ran } = scripted(['crash', 'crash']);
+    for (let job = 0; job < 4; job++) await go('done');
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(ran()).toEqual(Array(4).fill(['cleanup', 'main']));
+  });
+
+  it('reports audio that cannot be read as itself, once, and keeps the healthy worker', async () => {
+    const worker = new TestWorker();
+    const create = vi.fn(() => worker);
+    const { client, clean, ran } = harness(create);
+    const broken = new TypeError('The recording was released');
+    const prepare = vi.fn(() => {
+      throw broken;
+    });
+    for (let job = 0; job < 3; job++)
+      await expect(client.run('cleanup', prepare)).rejects.toBe(broken);
+    expect(prepare).toHaveBeenCalledTimes(3);
+    await clean(source());
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(worker.terminated).toBe(false);
+    expect(ran()).toEqual([['cleanup', 'worker']]);
+  });
+});
+
+/**
+ * A page that can be suspended: while it sleeps no timer runs, and on waking every overdue one
+ * runs once. Fake timers cannot show this; they would run a repeated timer for each missed turn.
+ */
+function suspendablePage() {
+  let now = 0;
+  let serial = 0;
+  const timers = new Map<number, { at: number; run: () => void }>();
+  vi.stubGlobal('setTimeout', (run: () => void, ms = 0) => {
+    timers.set(++serial, { at: now + ms, run });
+    return serial;
+  });
+  vi.stubGlobal('clearTimeout', (id: number) => timers.delete(id));
+  const flush = async () => {
+    for (let turn = 0; turn < 20; turn++) await Promise.resolve();
+  };
+  const fireDue = async () => {
+    const due = [...timers].filter(([, { at }]) => at <= now);
+    for (const [id, { run }] of due.sort((a, b) => a[1].at - b[1].at)) {
+      if (!timers.delete(id)) continue;
+      run();
+      await flush();
+    }
+  };
+  return {
+    timers,
+    /** The page runs normally. */
+    run: async (ms: number) => {
+      await flush();
+      const end = now + ms;
+      for (;;) {
+        const next = Math.min(...[...timers.values()].map(({ at }) => at));
+        if (next > end) break;
+        now = Math.max(now, next);
+        await fireDue();
+      }
+      now = end;
+    },
+    /** The page sleeps and wakes up. */
+    sleep: async (ms: number) => {
+      now += ms;
+      await fireDue();
+    },
+  };
+}
+
 describe('the reply deadline', () => {
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it.each(['reply', 'start'])('does not count the time a page slept (%s)', async (waitingFor) => {
+    const page = suspendablePage();
+    const worker = new TestWorker(false, waitingFor === 'reply');
+    const { clean, ran } = harness(() => worker);
+    const job = clean(source());
+    await page.run(5_000);
+    await page.sleep(60 * 60_000);
+    await page.run(3_000);
+    expect(worker.terminated).toBe(false);
+    if (waitingFor === 'start') worker.emit({ type: 'ready' });
+    worker.release();
+    expect((await job).startFrame).toBe(8);
+    expect(ran()).toEqual([['cleanup', 'worker']]);
+    expect(page.timers.size).toBe(0);
+  });
+
+  it('still ends a silent worker after enough running time, sleep or not', async () => {
+    const page = suspendablePage();
+    const worker = new TestWorker(false);
+    const { clean, ran } = harness(() => worker);
+    const job = clean(source());
+    await page.run(20_000);
+    await page.sleep(60 * 60_000);
+    await page.run(5_000);
+    expect(worker.terminated).toBe(false);
+    await page.run(10_000);
+    expect(worker.terminated).toBe(true);
+    await job;
+    expect(ran()).toEqual([['cleanup', 'main']]);
+  });
 
   it('ends a ready worker that never replies, and the next job still completes', async () => {
     vi.useFakeTimers();
@@ -338,8 +579,9 @@ describe('the reply deadline', () => {
   it('grows with the audio, far beyond what a slow phone needs', () => {
     const fiveMinutesStereo = 300 * 44100 * 2 * 4;
     expect(replyDeadlineMs(0)).toBeGreaterThanOrEqual(30_000);
-    // Measured: about 1.3 s of work on a desktop. Fifty times slower must still be allowed.
-    expect(replyDeadlineMs(fiveMinutesStereo)).toBeGreaterThan(65_000);
+    // The slowest kernel took up to 4 s for this on a busy desktop. Twenty-five times slower must
+    // still be allowed.
+    expect(replyDeadlineMs(fiveMinutesStereo)).toBeGreaterThan(100_000);
     expect(replyDeadlineMs(2 * fiveMinutesStereo)).toBeGreaterThan(
       1.5 * replyDeadlineMs(fiveMinutesStereo),
     );

@@ -21,40 +21,80 @@ export interface PcmJobReport {
 }
 interface Slot {
   port: PcmWorkerPort;
-  opened: Promise<void>;
+  ready: boolean;
   closed: boolean;
-  receive?: (reply: PcmReply) => void;
-  fail: (error: Error) => void;
 }
-/** The kernel itself declined the audio, so running it again elsewhere cannot help. */
-class PcmRefusal extends Error {}
+/**
+ * Everything one job owns, from the moment it is queued until it settles. Settling drops all of
+ * it at once, so an aborted job keeps no audio alive while an earlier job is still running.
+ */
+interface Job {
+  generation: number;
+  kind: PcmJobKind;
+  /** Gone once the job has settled; that is also how a late event recognises a finished job. */
+  prepare?: () => PcmRequest['input'];
+  resolve: (output: PcmJobs[PcmJobKind]['output']) => void;
+  reject: (reason: unknown) => void;
+  signal?: AbortSignal;
+  onAbort?: () => void;
+  startedAt: number;
+  slot?: Slot;
+  posted: boolean;
+  stopTimer?: () => void;
+}
 
 const READY_TIMEOUT_MS = 10_000;
-/** A worker that keeps failing is left alone until reload, so later jobs do not wait for it. */
+/** A worker that fails this often in a row is left alone until reload, so jobs do not wait for it. */
 const FAILURE_LIMIT = 2;
+const TICK_MS = 1000;
 
 /**
  * How long a ready worker may stay silent about one job before the main thread takes over.
  *
- * The slowest job measured on a desktop, a cleanup, takes about 12 ms per megabyte sent. One
- * second per megabyte allows a device about 80 times slower: a five-minute stereo zone (about
- * 106 MB) gets more than two minutes. The fixed 30 seconds cover short sounds on a busy device.
- * It only has to end a worker that will never answer, so it errs on the long side.
+ * On a busy desktop the slowest kernel, AIFF encoding, took up to 38 ms per megabyte sent and a
+ * cleanup about 12. One second per megabyte therefore allows a device about 25 times slower for
+ * AIFF, and more for the rest, whatever the length: a five-minute stereo zone (about 106 MB) gets
+ * just over two minutes. The fixed 30 seconds cover short sounds. It only has to end a worker
+ * that will never answer, so it errs on the long side.
  */
 export const replyDeadlineMs = (bytes: number) => 30_000 + bytes / 1000;
+
+/**
+ * Calls back once the page has really been running for `ms`, and returns how to stop that. Time is
+ * counted in ticks of at most a second, each worth no more than its own length however late it
+ * comes, so a suspended tab or a sleeping phone does not use up a worker's time.
+ */
+function afterRunning(ms: number, callback: () => void): () => void {
+  let left = ms;
+  let timer: ReturnType<typeof setTimeout>;
+  const wait = () => {
+    const step = Math.min(TICK_MS, left);
+    timer = setTimeout(() => {
+      left -= step;
+      if (left > 0) wait();
+      else callback();
+    }, step);
+  };
+  wait();
+  return () => clearTimeout(timer);
+}
+const messageOf = (error: unknown) =>
+  error instanceof Error && error.message ? error.message : 'The audio worker failed';
 
 /**
  * Runs PCM jobs one at a time in a single worker.
  *
  * One at a time is what makes the rest simple: an abort can terminate a worker in the middle of a
  * loop without losing anybody else's job, and only the running job's copy of the audio exists.
+ * Each step starts the next one directly, so an abort never falls between two of them.
  */
 export class PcmWorkerClient {
   private readonly create: () => PcmWorkerPort;
   private readonly report: (report: PcmJobReport) => void;
   private readonly readyTimeoutMs: number;
   private slot: Slot | null = null;
-  private tail: Promise<unknown> = Promise.resolve();
+  private readonly queue: Job[] = [];
+  private current: Job | null = null;
   private generation = 0;
   private failures = 0;
 
@@ -77,144 +117,176 @@ export class PcmWorkerClient {
     prepare: () => PcmJobs[K]['input'],
     signal?: AbortSignal,
   ): Promise<PcmJobs[K]['output']> {
-    const generation = ++this.generation;
-    return new Promise((resolve, reject) => {
-      if (signal?.aborted) {
-        reject(signal.reason);
-        return;
-      }
-      const abandon = () => reject(signal?.reason);
-      signal?.addEventListener('abort', abandon, { once: true });
-      this.tail = this.tail
-        .then(async () => {
-          if (!signal?.aborted) resolve(await this.execute(generation, kind, prepare, signal));
-        })
-        .catch(reject)
-        .finally(() => signal?.removeEventListener('abort', abandon));
+    if (signal?.aborted) return Promise.reject(signal.reason);
+    const job: Job = {
+      generation: ++this.generation,
+      kind,
+      prepare,
+      resolve: () => {},
+      reject: () => {},
+      signal,
+      startedAt: 0,
+      posted: false,
+    };
+    const outcome = new Promise<PcmJobs[PcmJobKind]['output']>((resolve, reject) => {
+      job.resolve = resolve;
+      job.reject = reject;
     });
+    job.onAbort = () => this.abort(job);
+    signal?.addEventListener('abort', job.onAbort, { once: true });
+    this.queue.push(job);
+    this.startNext();
+    return outcome as Promise<PcmJobs[K]['output']>;
   }
 
-  private async execute<K extends PcmJobKind>(
-    generation: number,
-    kind: K,
-    prepare: () => PcmJobs[K]['input'],
-    signal?: AbortSignal,
-  ): Promise<PcmJobs[K]['output']> {
-    const startedAt = performance.now();
-    let reason = 'The audio worker is unavailable';
-    if (this.failures < FAILURE_LIMIT) {
-      try {
-        const slot = (this.slot ??= this.open());
-        await this.ready(slot, signal);
-        const output = await this.exchange(slot, { generation, kind, input: prepare() }, signal);
-        this.failures = 0;
-        this.report({ kind, where: 'worker', startedAt });
-        return output;
-      } catch (error) {
-        signal?.throwIfAborted();
-        if (error instanceof PcmRefusal) throw new Error(error.message, { cause: error });
-        if (this.slot) this.close(this.slot);
-        this.failures++;
-        if (error instanceof Error && error.message) reason = error.message;
-      }
+  private startNext() {
+    if (this.current) return;
+    const job = this.queue.shift();
+    if (!job) return;
+    this.current = job;
+    // Jobs that share a signal are told one after the other, and the first may start this one.
+    if (job.signal?.aborted) this.abort(job);
+    else this.start(job);
+  }
+
+  private start(job: Job) {
+    job.startedAt = performance.now();
+    if (this.failures >= FAILURE_LIMIT) {
+      this.useMainThread(job, 'The audio worker is unavailable');
+      return;
     }
-    // Let the page paint and take input between jobs that have to block it.
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    signal?.throwIfAborted();
-    const output = runPcmKernel(kind, prepare());
-    this.report({ kind, where: 'main', reason, startedAt });
-    return output;
-  }
-
-  /** An abort ends a worker that is still starting, so the next job does not wait for it. */
-  private async ready(slot: Slot, signal?: AbortSignal) {
-    const stop = () => slot.fail(new Error('Cancelled while the audio worker was starting'));
-    signal?.addEventListener('abort', stop, { once: true });
     try {
-      await slot.opened;
-    } finally {
-      signal?.removeEventListener('abort', stop);
+      job.slot = this.slot ??= this.open();
+    } catch (error) {
+      this.workerFailed(job, error);
+      return;
     }
-    signal?.throwIfAborted();
+    if (job.slot.ready) this.post(job);
+    else
+      job.stopTimer = afterRunning(this.readyTimeoutMs, () =>
+        this.workerFailed(job, new Error('The audio worker did not start in time')),
+      );
+  }
+
+  private post(job: Job) {
+    const { slot, prepare } = job;
+    if (!slot || !prepare) return;
+    job.stopTimer?.();
+    let input: PcmRequest['input'];
+    try {
+      input = prepare();
+    } catch (error) {
+      // The audio could not be read. That says nothing about the worker, and trying again elsewhere
+      // would only read it again.
+      this.settle(job, () => job.reject(error));
+      return;
+    }
+    if (!job.prepare) return;
+    const buffers = [...transferables(input)];
+    const bytes = buffers.reduce((sum, buffer) => sum + buffer.byteLength, 0);
+    job.posted = true;
+    try {
+      slot.port.postMessage({ generation: job.generation, kind: job.kind, input }, buffers);
+    } catch (error) {
+      // This message could not be sent; the worker never saw it and stays for the next job.
+      this.useMainThread(job, messageOf(error));
+      return;
+    }
+    job.stopTimer = afterRunning(replyDeadlineMs(bytes), () =>
+      this.workerFailed(job, new Error('The audio worker did not reply in time')),
+    );
   }
 
   private open(): Slot {
-    const port = this.create();
-    let opened = () => {};
-    let refused: (error: Error) => void = () => {};
-    const slot: Slot = {
-      port,
-      opened: new Promise<void>((resolve, reject) => {
-        opened = resolve;
-        refused = reject;
-      }),
-      closed: false,
-      fail: (error) => {
-        clearTimeout(timer);
-        this.close(slot);
-        refused(error);
-      },
+    const slot: Slot = { port: this.create(), ready: false, closed: false };
+    const jobHere = () => (this.current?.slot === slot ? this.current : undefined);
+    const fail = (error: Error) => {
+      if (slot.closed) return;
+      const job = jobHere();
+      if (job) this.workerFailed(job, error);
+      else this.close(slot);
     };
-    // The next job reports the failure; an idle worker's crash must not surface as unhandled.
-    slot.opened.catch(() => {});
-    const timer = setTimeout(
-      () => slot.fail(new Error('The audio worker did not start in time')),
-      this.readyTimeoutMs,
-    );
-    port.onmessage = ({ data }: MessageEvent<PcmReply>) => {
-      if (data.type !== 'ready') return slot.receive?.(data);
-      clearTimeout(timer);
-      opened();
+    slot.port.onmessage = ({ data }: MessageEvent<PcmReply>) => {
+      if (slot.closed) return;
+      const job = jobHere();
+      if (data.type === 'ready') {
+        slot.ready = true;
+        if (job && !job.posted) this.post(job);
+      } else if (job?.posted) this.receive(job, data);
     };
-    port.onerror = (event) => slot.fail(new Error(event.message || 'The audio worker failed'));
-    port.onmessageerror = () => slot.fail(new Error('The audio worker sent an unreadable reply'));
+    slot.port.onerror = (event) => fail(new Error(event.message || 'The audio worker failed'));
+    slot.port.onmessageerror = () => fail(new Error('The audio worker sent an unreadable reply'));
     return slot;
   }
 
-  private exchange<K extends PcmJobKind>(
-    slot: Slot,
-    request: PcmRequest<K>,
-    signal?: AbortSignal,
-  ): Promise<PcmJobs[K]['output']> {
-    const { fail } = slot;
-    let stop = () => {};
-    let deadline: ReturnType<typeof setTimeout> | undefined;
-    return new Promise<PcmJobs[K]['output']>((resolve, reject) => {
-      if (slot.closed) throw new Error('The audio worker failed');
-      stop = () => {
-        this.close(slot);
-        reject(signal?.reason);
-      };
-      slot.fail = (error) => {
-        this.close(slot);
-        reject(error);
-      };
-      slot.receive = (reply) => {
-        if (reply.type === 'unreadable') {
-          reject(new Error('The audio worker could not read the job'));
-          return;
-        }
-        if (reply.type === 'ready' || reply.generation !== request.generation) return;
-        if (reply.type === 'done') resolve(reply.output as PcmJobs[K]['output']);
-        // Plain errors are the kernels' own messages. Anything else, such as a RangeError
-        // for memory, is about this thread, so the main thread gets a try.
-        else if (reply.error.name === 'Error') reject(new PcmRefusal(reply.error.message));
-        else reject(new Error(reply.error.message));
-      };
-      signal?.addEventListener('abort', stop, { once: true });
-      const buffers = [...transferables(request.input)];
-      const bytes = buffers.reduce((sum, buffer) => sum + buffer.byteLength, 0);
-      deadline = setTimeout(
-        () => slot.fail(new Error('The audio worker did not reply in time')),
-        replyDeadlineMs(bytes),
-      );
-      slot.port.postMessage(request, buffers);
-    }).finally(() => {
-      clearTimeout(deadline);
-      signal?.removeEventListener('abort', stop);
-      slot.receive = undefined;
-      slot.fail = fail;
-    });
+  private receive(job: Job, reply: Exclude<PcmReply, { type: 'ready' }>) {
+    if (reply.type === 'unreadable') {
+      this.workerFailed(job, new Error('The audio worker could not read the job'));
+      return;
+    }
+    if (reply.generation !== job.generation) return;
+    if (reply.type === 'done') {
+      this.failures = 0;
+      this.report({ kind: job.kind, where: 'worker', startedAt: job.startedAt });
+      this.settle(job, () => job.resolve(reply.output));
+      return;
+    }
+    const { name, message } = reply.error;
+    // Plain errors are the kernels' own refusals: the worker is healthy, and running the same
+    // audio elsewhere cannot help. Anything else, such as a RangeError for memory, is about that
+    // thread, so the main thread gets a try.
+    if (name === 'Error') {
+      this.failures = 0;
+      this.settle(job, () => job.reject(new Error(message)));
+    } else this.workerFailed(job, new Error(message));
+  }
+
+  private workerFailed(job: Job, error: unknown) {
+    if (job.slot) this.close(job.slot);
+    this.failures++;
+    this.useMainThread(job, messageOf(error));
+  }
+
+  private useMainThread(job: Job, reason: string) {
+    job.stopTimer?.();
+    job.slot = undefined;
+    // Let the page paint and take input between jobs that have to block it.
+    const timer = setTimeout(() => {
+      if (!job.prepare) return;
+      let output: PcmJobs[PcmJobKind]['output'];
+      try {
+        output = runPcmKernel(job.kind, job.prepare());
+      } catch (error) {
+        this.settle(job, () => job.reject(error));
+        return;
+      }
+      if (!job.prepare) return;
+      this.report({ kind: job.kind, where: 'main', reason, startedAt: job.startedAt });
+      this.settle(job, () => job.resolve(output));
+    }, 0);
+    job.stopTimer = () => clearTimeout(timer);
+  }
+
+  private abort(job: Job) {
+    // Only a worker that is busy with this job, or was starting for it, has to go.
+    if (job.slot && (job.posted || !job.slot.ready)) this.close(job.slot);
+    this.settle(job, () => job.reject(job.signal?.reason));
+  }
+
+  private settle(job: Job, deliver: () => void) {
+    if (!job.prepare) return;
+    job.prepare = undefined;
+    job.stopTimer?.();
+    if (job.onAbort) job.signal?.removeEventListener('abort', job.onAbort);
+    job.slot = undefined;
+    deliver();
+    if (this.current === job) {
+      this.current = null;
+      this.startNext();
+    } else {
+      const place = this.queue.indexOf(job);
+      if (place >= 0) this.queue.splice(place, 1);
+    }
   }
 
   private close(slot: Slot) {
