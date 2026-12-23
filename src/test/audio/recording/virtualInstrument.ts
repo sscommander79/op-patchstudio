@@ -29,6 +29,8 @@ export interface VirtualInstrumentOptions {
   meterAcknowledgementSeconds?: number;
   capture?: { maxSeconds?: number };
   retained?: () => { count: number; bytes: number };
+  /** Settles when the user answers the browser's microphone question; rejects when they refuse. */
+  permission?: () => Promise<void>;
 }
 interface PortMessage {
   type: string;
@@ -118,7 +120,10 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
     let own: Processor | undefined;
     return new CaptureSession({
       mediaDevices: {
-        getUserMedia: async () => stream,
+        getUserMedia: async () => {
+          await options.permission?.();
+          return stream;
+        },
         enumerateDevices: async () => [],
       } as unknown as MediaDevices,
       workletUrl: 'virtual',

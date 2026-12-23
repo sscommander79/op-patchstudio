@@ -232,7 +232,8 @@ export class AutoSampler {
     settings: AutoSampleSettings,
     deviceId: string,
   ): Promise<AutoSampleResult | { silence: SessionSilence }> {
-    let candidate: SessionTake | undefined,
+    let opened = false,
+      candidate: SessionTake | undefined,
       silence: SessionSilence | undefined,
       readyResolve: (() => void) | undefined;
     const ready = new Promise<void>((resolve) => {
@@ -250,19 +251,22 @@ export class AutoSampler {
       },
       onError: (message) => {
         if (generation !== this.generation) return;
-        if (this.runState) this.runState.captureFailure = { code: 'capture', note, message };
+        if (this.runState)
+          this.runState.captureFailure = { code: opened ? 'capture' : 'input', note, message };
         this.deps.onError?.(message);
         void this.cancel();
       },
     });
     this.active = { capture, channel: settings.channel };
     try {
-      if (!(await capture.enableInput(deviceId)))
+      opened = await capture.enableInput(deviceId);
+      // A run that was stopped, or whose capture already gave its reason, must not blame the input.
+      this.assertCurrent(generation);
+      if (!opened)
         throw new AutoSampleError(
           'input',
           'Audio input could not be enabled. Check permission and the selected device, then retry.',
         );
-      this.assertCurrent(generation);
       capture.start();
       await this.withTimeout(
         ready,

@@ -991,6 +991,19 @@ describe('RecordingModal review workflow', () => {
     expect(screen.queryByLabelText(/Root note for take/)).not.toBeInTheDocument();
   });
 
+  it('shows one message, the specific one, when automatic recording is refused the input', async () => {
+    enableError = 'Microphone permission was denied.';
+    const user = userEvent.setup();
+    render(<Harness instrument="multisample" />);
+    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
+    await user.click(screen.getByRole('button', { name: 'Record first note only' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Microphone permission was denied.');
+    expect(await screen.findByRole('button', { name: /^Record missing .*48/ })).toBeEnabled();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(midi.outputs[0].send).not.toHaveBeenCalled();
+  });
+
   it('finishes guided capture only after a checked take is committed', async () => {
     const settings = {
       startNote: 48,

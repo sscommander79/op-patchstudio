@@ -404,10 +404,8 @@ export function RecordingModal({
           callbacks.onStatus(value);
           if (generation === generationRef.current) setStatus(value);
         },
-        onError: (value) => {
-          callbacks.onError(value);
-          if (generation === generationRef.current) setError(value);
-        },
+        // The automatic sampling panel shows it, next to the notes it concerns.
+        onError: callbacks.onError,
         onTake: callbacks.onTake,
         onSilence: callbacks.onSilence,
       });
