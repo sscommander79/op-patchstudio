@@ -10,16 +10,17 @@
 
 Follow the wave table in `GRAPH.md`. Wave 1 is S1, X2, F1 and P1 in parallel, each with `isolation: "worktree"`; X1 is wave 2.
 
-- Plan review: r1 SPEC 6/8/0, STANDARDS 7/10/0; r2 SPEC 1/5/0, STANDARDS 2/5/1 (blocker/should-fix/nice), rung 1, `gpt-6.3-astra`. All accepted. r3 covers v3; the extra round uses the owner's standing authorization.
+- Plan review: r1 SPEC 6/8/0, STANDARDS 7/10/0; r2 SPEC 1/5/0, STANDARDS 2/5/1 (blocker/should-fix/nice), rung 1, `gpt-6.3-astra`. r3 SPEC 1/2/0, STANDARDS 2/2/0. All accepted. r3 and the r4 delta use the owner's standing authorization. No r3 blocker concerned a wave 1 build, so wave 1 started while r4 checks the v4 delta.
 - Baseline at `f2ea66f`: `npm run check` exit 0, 1,834 unit tests.
 
 | Node | State | Branch | Integration and repair commits | Preceding green SHA | Reviews | Gates |
 |---|---|---|---|---|---|---|
-| Plan | r3 | harness/studio-next | | | see above | |
-| S1 | waiting | | | | | |
-| X2 | waiting | | | | | |
-| F1 | waiting | | | | | |
-| P1 | waiting | | | | | |
+| Plan | r4 | harness/studio-next | | | see above | |
+| G0 | building | harness/next-g0 | | | | |
+| S1 | building | harness/next-s1 | | | | |
+| X2 | building | harness/next-x2 | | | | |
+| F1 | building | harness/next-f1 | | | | |
+| P1 | building | harness/next-p1 | | | | |
 | X1 | waiting | | | | | |
 | S2 | waiting | | | | | |
 | F2 | waiting | | | | | |
