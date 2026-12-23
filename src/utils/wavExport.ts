@@ -1,8 +1,8 @@
 // WAV export utilities
 // Handles WAV file generation with SMPL chunk support for loop points and root notes
 
-import { encodeWav } from '../audio/processing/encodeWav';
 import { copyPcm } from '../audio/processing/pcm';
+import { runPcmJob } from '../audio/processing/pcmWorkerClient';
 import { convertAudioBufferChannels, resampleAudioBuffer } from './audioBufferConversion';
 
 export interface WavExportOptions {
@@ -11,6 +11,7 @@ export interface WavExportOptions {
   loopEnd?: number;
   sampleRate?: number; // Target sample rate (11025, 22050, 44100)
   channels?: number; // Target channel count (1 for mono, 2 for stereo)
+  signal?: AbortSignal;
 }
 
 /**
@@ -63,6 +64,14 @@ export async function audioBufferToWav(
   }
 
   const { rootNote, loopStart, loopEnd } = options;
-  const encoding = { bitDepth, rootNote, loopStart, loopEnd };
-  return new Blob([encodeWav(copyPcm(processedBuffer), encoding)], { type: 'audio/wav' });
+  const bytes = await runPcmJob(
+    'encode',
+    () => ({
+      audio: copyPcm(processedBuffer),
+      format: 'wav',
+      options: { bitDepth, rootNote, loopStart, loopEnd },
+    }),
+    options.signal,
+  );
+  return new Blob([bytes], { type: 'audio/wav' });
 }

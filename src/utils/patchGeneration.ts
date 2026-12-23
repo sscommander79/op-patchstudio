@@ -286,6 +286,7 @@ async function exportDrumAudio(
   targetBitDepth: number | undefined,
   targetChannels: string | undefined,
   audioFormat: AudioFormat,
+  signal: AbortSignal | undefined,
 ): Promise<ExportedAudio<PlannedDrumSample>> {
   const { sample } = plan;
   const sourceBuffer = sample.audioBuffer!;
@@ -310,6 +311,7 @@ async function exportDrumAudio(
           normalize: state.drumSettings.normalize,
           normalizeLevel: state.drumSettings.normalizeLevel,
           sampleName: sample.name,
+          signal,
         })
       : sourceBuffer;
     requireUsableBuffer(sample.name, buffer);
@@ -317,10 +319,12 @@ async function exportDrumAudio(
       format: audioFormat,
       bitDepth: conversion.bitDepth,
       isFloat: audioFormat === 'aiff' && targetBitDepth === 32,
+      signal,
       rootNote: 60,
     });
     return { plan, buffer, blob };
   } catch (error) {
+    signal?.throwIfAborted();
     throw new Error(
       `Failed to convert sample ${sample.name} to audio file: ${error instanceof Error ? error.message : error}`,
       { cause: error },
@@ -335,6 +339,7 @@ async function exportMultisampleAudio(
   targetBitDepth: number | undefined,
   targetChannels: string | undefined,
   audioFormat: AudioFormat,
+  signal: AbortSignal | undefined,
 ): Promise<ExportedAudio<PlannedMultisampleSample>> {
   const { sample, sampleNote } = plan;
   const sourceBuffer = sample.audioBuffer!;
@@ -369,6 +374,7 @@ async function exportMultisampleAudio(
           cutAtLoopEnd: state.multisampleSettings.cutAtLoopEnd,
           loopEnd: sourceRanges.loop.end,
           sampleName: sample.name,
+          signal,
         })
       : sourceBuffer;
     requireUsableBuffer(sample.name, buffer);
@@ -382,12 +388,14 @@ async function exportMultisampleAudio(
       format: audioFormat,
       bitDepth: conversion.bitDepth,
       isFloat: audioFormat === 'aiff' && targetBitDepth === 32,
+      signal,
       rootNote: sampleNote,
       loopStart: state.multisampleSettings.loopEnabled ? outputRanges.loop.start : undefined,
       loopEnd: state.multisampleSettings.loopEnabled ? outputRanges.loop.end : undefined,
     });
     return { plan, buffer, blob };
   } catch (error) {
+    signal?.throwIfAborted();
     throw new Error(
       `Failed to convert sample ${sample.name} to audio file: ${error instanceof Error ? error.message : error}`,
       { cause: error },
@@ -402,6 +410,7 @@ export async function generateDrumPatch(
   targetBitDepth?: number,
   targetChannels?: string,
   audioFormat: AudioFormat = 'wav',
+  signal?: AbortSignal,
 ): Promise<Blob> {
   const zip = new JSZip();
   const patchJson: DrumJson = JSON.parse(JSON.stringify(baseDrumJson));
@@ -412,7 +421,15 @@ export async function generateDrumPatch(
   const plans = planDrumSamples(state, audioFormat);
   const exported = await Promise.all(
     plans.map((plan) =>
-      exportDrumAudio(plan, state, targetSampleRate, targetBitDepth, targetChannels, audioFormat),
+      exportDrumAudio(
+        plan,
+        state,
+        targetSampleRate,
+        targetBitDepth,
+        targetChannels,
+        audioFormat,
+        signal,
+      ),
     ),
   );
   const assigned = exported
@@ -458,6 +475,7 @@ export async function generateDrumPatch(
       'sample.end': marker.end,
     };
   });
+  signal?.throwIfAborted();
   const archiveNames = exported.map(({ plan }) => plan.outputName);
   validateArchiveReferences(patchJson.regions, archiveNames);
   for (const entry of exported) zip.file(entry.plan.outputName, entry.blob);
@@ -473,6 +491,7 @@ export async function generateMultisamplePatch(
   targetChannels?: string,
   multisampleGain: number = 0,
   audioFormat: AudioFormat = 'wav',
+  signal?: AbortSignal,
 ): Promise<Blob> {
   const zip = new JSZip();
   const patchJson: MultisampleJson = JSON.parse(JSON.stringify(baseMultisampleJson));
@@ -490,6 +509,7 @@ export async function generateMultisamplePatch(
         targetBitDepth,
         targetChannels,
         audioFormat,
+        signal,
       ),
     ),
   );
@@ -523,6 +543,7 @@ export async function generateMultisamplePatch(
     };
   });
 
+  signal?.throwIfAborted();
   const archiveNames = exported.map(({ plan }) => plan.outputName);
   validateArchiveReferences(patchJson.regions, archiveNames);
   for (const entry of exported) zip.file(entry.plan.outputName, entry.blob);

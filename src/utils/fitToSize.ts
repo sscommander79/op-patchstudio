@@ -124,6 +124,7 @@ export async function measureExportAudioBytes(
   state: AppState,
   instrument: Instrument,
   includeUnassigned = false,
+  signal?: AbortSignal,
 ): Promise<number> {
   const settings = settingsFor(state, instrument);
   const request = prepareDeviceExport(state, instrument, includeUnassigned);
@@ -136,6 +137,7 @@ export async function measureExportAudioBytes(
           request.bitDepth,
           request.channels,
           request.audioFormat,
+          signal,
         )
       : await generateMultisamplePatch(
           request.state,
@@ -145,8 +147,10 @@ export async function measureExportAudioBytes(
           request.channels,
           state.multisampleSettings.gain || 0,
           request.audioFormat,
+          signal,
         );
   const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+  signal?.throwIfAborted();
   let bytes = 0;
   for (const entry of Object.values(zip.files))
     if (!entry.dir && /\.(wav|aif|aiff)$/i.test(entry.name))
@@ -180,6 +184,7 @@ export async function findFitPlan(
       candidate,
       instrument,
       includeUnassigned,
+      options.signal,
     );
     options.signal?.throwIfAborted();
     if (bytes <= budget) {

@@ -9,8 +9,8 @@ import { AUDIO_CONSTANTS } from './constants';
 import type { FilenameSeparator } from './constants';
 import { audioBufferToWav } from './wavExport';
 import { convertedFrameCount } from './exportPlanning';
-import { conditionPcm } from '../audio/processing/conditionKernel';
 import { copyPcm, toAudioBuffer } from '../audio/processing/pcm';
+import { runPcmJob } from '../audio/processing/pcmWorkerClient';
 
 export { parseWavHeader } from './wavHeader';
 export { convertedFrameCount } from './exportPlanning';
@@ -205,6 +205,7 @@ export interface ConversionOptions {
   loopEnd?: number; // Sample position to trim at (if cutAtLoopEnd is true)
   applyLimiter?: boolean; // Apply limiter to prevent clipping
   sampleName?: string; // For logging purposes
+  signal?: AbortSignal;
 }
 
 /**
@@ -379,14 +380,18 @@ export async function convertAudioFormat(
   // Cut first so the duration is right, then mix down explicitly: Web Audio sums multiple
   // connections into one input, which would double equal stereo channels. Normalization
   // therefore measures the signal that will actually be exported.
-  const conditioned = conditionPcm(copyPcm(audioBuffer), {
-    frames:
-      options.cutAtLoopEnd && options.loopEnd
-        ? loopEndCutPoint(audioBuffer.length, options.loopEnd)
-        : undefined,
-    mono: targetChannels === 1,
-    measurePeak: normalize,
-  });
+  const frames =
+    options.cutAtLoopEnd && options.loopEnd
+      ? loopEndCutPoint(audioBuffer.length, options.loopEnd)
+      : undefined;
+  const conditioned = await runPcmJob(
+    'condition',
+    () => ({
+      audio: copyPcm(audioBuffer),
+      options: { frames, mono: targetChannels === 1, measurePeak: normalize },
+    }),
+    options.signal,
+  );
   const processedBuffer = conditioned.audio ? toAudioBuffer(conditioned.audio) : audioBuffer;
 
   // Create offline context for conversion with correct duration
@@ -456,6 +461,7 @@ export async function convertAudioFormat(
   source.start(0);
 
   let result = await offlineContext.startRendering();
+  options.signal?.throwIfAborted();
 
   // Apply limiter if enabled
   if (shouldApplyLimiter) {
