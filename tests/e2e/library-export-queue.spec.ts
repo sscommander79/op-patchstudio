@@ -95,8 +95,13 @@ async function savePresets(page: Page, names: string[]) {
 /**
  * Copies the first saved preset. `validBits` replaces its source file with a 32-bit
  * container WAV and records the depth the way older releases did: the container width.
+ * `'broken'` damages the saved audio, so that copy always fails to export.
  */
-async function copyPreset(page: Page, names: string[], validBits: (number | null)[] = []) {
+async function copyPreset(
+  page: Page,
+  names: string[],
+  validBits: (number | null | 'broken' | undefined)[] = [],
+) {
   await page.evaluate(
     async ({ names, validBits }) => {
       const done = <T>(request: IDBRequest<T>) =>
@@ -113,7 +118,13 @@ async function copyPreset(page: Page, names: string[], validBits: (number | null
         copy.id = `copy-${name}`;
         copy.name = name;
         const bits = validBits[index];
-        if (bits !== undefined) {
+        if (bits === 'broken') {
+          copy.data.multisampleFiles[0].audioBlob = {
+            __opPatchBinary: 1,
+            bytes: new ArrayBuffer(8),
+            mime: 'application/vnd.op-patchstudio.float32',
+          };
+        } else if (bits !== undefined) {
           const extensible = bits !== null;
           const fmtSize = extensible ? 40 : 16;
           const bytes = new ArrayBuffer(28 + fmtSize + 16);
@@ -251,7 +262,7 @@ async function startTwoHeld(page: Page) {
 /** The export that took over is still running and delivers its file. */
 async function expectBothDownloaded(page: Page, files: Download[]) {
   await expect(page.getByRole('status', { name: 'Library export status' })).toContainText(
-    'Preparing saved preset',
+    'Preparing “Queue B”…',
   );
   await release(page);
   await expect.poll(() => files.length).toBe(2);
@@ -319,7 +330,8 @@ test('one queue pop-up stays on screen through many clicks and goes when it is u
   await expect(popups).toBeInViewport({ ratio: 1 });
 
   await page.getByRole('button', { name: /^Cancel waiting download of Queue C/ }).click();
-  await expect(popups).toHaveCount(0);
+  await expect(popups).toHaveCount(1);
+  await expect(popups).toHaveText(/Canceled the waiting download of “Queue C”\./);
   await release(page);
 });
 
@@ -347,6 +359,68 @@ test('leaving the library cancels the running and waiting downloads and says so'
   await expect.poll(() => files.length).toBe(1);
   expect(await presetName(files[0])).toBe('Queue B');
 });
+
+test('the queue message stays fully visible above finished and failed downloads', async ({
+  page,
+}) => {
+  const long = (letter: string) => `${letter.repeat(28)} long preset name ${letter}`;
+  const [running, queued, ...broken] = ['R', 'Q', 'X', 'Y', 'Z'].map(long);
+  await installGate(page);
+  await savePresets(page, [running]);
+  await copyPreset(page, [queued, ...broken], [undefined, 'broken', 'broken', 'broken']);
+  // Short enough that the older cards cannot all fit.
+  await page.setViewportSize({ width: 390, height: 480 });
+  await reopenLibrary(page);
+  const region = page.getByRole('region', { name: 'Notifications' });
+  for (const [index, name] of broken.entries()) {
+    await download(page, name);
+    await expect(region.locator('[data-notification-type="error"]')).toHaveCount(index + 1);
+  }
+  const file = page.waitForEvent('download');
+  await download(page, running);
+  await file;
+
+  await hold(page);
+  await download(page, running);
+  await download(page, queued);
+  const card = region
+    .locator('[data-notification-type]')
+    .filter({ hasText: 'will download when the current export finishes' });
+  await expect(card).toBeInViewport({ ratio: 1 });
+  await expect(card).toHaveAttribute('aria-live', 'off');
+  await expect(region).toBeInViewport({ ratio: 1 });
+  // The older cards are what scrolls.
+  const stack = region.locator('[data-notification-stack]');
+  expect(await stack.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await release(page);
+});
+
+for (const link of ['Feedback', 'Support']) {
+  test(`leaving through the ${link} link cancels the downloads and still says so`, async ({
+    page,
+  }) => {
+    await installGate(page);
+    await savePresets(page, ['Queue A', 'Queue B']);
+    await reopenLibrary(page);
+    const files: Download[] = [];
+    page.on('download', (file) => files.push(file));
+    await hold(page);
+    await download(page, 'Queue A');
+    await download(page, 'Queue B');
+    await page.locator(`footer a[href="#/${link === 'Feedback' ? 'feedback' : 'donate'}"]`).click();
+    const notice = page.getByRole('region', { name: 'Notifications' });
+    await expect(notice).toContainText(
+      'Leaving the library canceled “Queue A”, “Queue B”. Nothing was downloaded.',
+    );
+    await expect(notice).not.toContainText('will download');
+    await release(page);
+    await expect(page.getByRole('link', { name: /Back to the studio/ })).toBeVisible();
+    expect(files).toHaveLength(0);
+  });
+}
 
 test('legacy saved depth is read from the original WAV header during library export', async ({
   page,
