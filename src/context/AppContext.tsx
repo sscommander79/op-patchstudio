@@ -7,6 +7,7 @@ import {
 } from '../utils/multisampleZones';
 import { createContext, useContext, useReducer, useCallback, useMemo } from 'react';
 import {
+  canRetainUndoSnapshot,
   createHistory,
   matchesProject,
   reduceHistory,
@@ -147,7 +148,8 @@ export interface AppState {
   guardedEditResult?: { operationId: string; status: 'applied' | 'stale' };
   importCommitResult?: {
     operationId: string;
-    status: 'committed' | 'rejected';
+    /** `undo-loss`: nothing was added, because Undo could not keep it and nobody agreed to that. */
+    status: 'committed' | 'rejected' | 'undo-loss';
     error?: string;
     appliedIds?: string[];
     retainedIds?: string[];
@@ -354,7 +356,8 @@ export type AppAction =
     }
   | {
       type: 'COMMIT_PREPARED_IMPORTS';
-      payload: { operationId: string; prepared: PreparedAudioImport };
+      /** `withoutUndo`: the person agreed to lose Undo; otherwise such an import is refused. */
+      payload: { operationId: string; prepared: PreparedAudioImport; withoutUndo?: boolean };
     }
   | { type: 'COMMIT_STUDIO_SEED'; payload: PreparedStudioSeedOperation }
   | { type: 'ASSIGN_DRUM_SAMPLE'; payload: { sampleIndex: number; targetKeyIndex: number } }
@@ -1347,10 +1350,23 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         const committed = finalizeAudioImport(action.payload.prepared, state);
         if (!committed.appliedIds.length)
           throw new Error('No reviewed files could be added; the import review is unchanged.');
+        const { drumSamples, multisampleFiles } = committed;
+        // Decided here, on the project the import really lands in, so every route is covered.
+        if (
+          !action.payload.withoutUndo &&
+          !canRetainUndoSnapshot(state, { ...state, drumSamples, multisampleFiles })
+        )
+          return {
+            ...state,
+            importCommitResult: {
+              operationId: action.payload.operationId,
+              status: 'undo-loss',
+            },
+          };
         return {
           ...state,
-          drumSamples: committed.drumSamples,
-          multisampleFiles: committed.multisampleFiles,
+          drumSamples,
+          multisampleFiles,
           importCommitResult: {
             operationId: action.payload.operationId,
             status: 'committed',

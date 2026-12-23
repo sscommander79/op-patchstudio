@@ -7,7 +7,16 @@ import {
 } from '../../utils/multisampleZones';
 import { SampleSectionPicker } from './SampleSectionPicker';
 import { NoteSuggestion } from './NoteSuggestion';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { UndoLossWarning } from './UndoLossWarning';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { useAppContext } from '../../context/AppContext';
 import {
   captureExternalTransfer,
@@ -20,6 +29,7 @@ import {
   prepareAudioImportFiles,
   proposeDrumDestinations,
   type ImportDestination,
+  type PreparedAudioImport,
   type PreparedImportAsset,
 } from '../../utils/audioImport';
 import type { ExpectedAssetIdentity } from '../../utils/recordingApplication';
@@ -47,6 +57,8 @@ type Review = {
   rows: ReviewRow[];
   issues: IntakeIssue[];
 };
+
+const WAITING_NOT_ADDED = 'Files still waiting to be imported were not added.';
 
 function intentFromElement(target: EventTarget | null): AudioImportIntent | null {
   const element =
@@ -81,7 +93,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
   const generation = useRef(0),
     abort = useRef<AbortController | null>(null),
     ownedProjectGeneration = useRef<number | null>(null),
-    pendingCommit = useRef<string | null>(null),
+    pendingCommit = useRef<{ id: string; prepared: PreparedAudioImport } | null>(null),
     applySerial = useRef(0);
   const [phase, setPhase] = useState<'idle' | 'resolving' | 'preparing' | 'review' | 'applying'>(
     'idle',
@@ -95,10 +107,14 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
   });
   const [review, setReview] = useState<Review | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** An import waiting for an answer, because Undo could not keep it. */
+  const [undoLoss, setUndoLoss] = useState<PreparedAudioImport | null>(null);
+  const applyButton = useRef<HTMLButtonElement>(null);
+  const askedUndoLoss = useRef(false);
   const [directPad, setDirectPad] = useState(false);
   /** Someone who did not press Cancel must still learn that their import ended. */
   const tellStopped = useCallback(
-    (reason: string) => {
+    (message: string) => {
       // Nothing is waiting once a commit is on its way; its own receipt reports the outcome.
       if (!abort.current || pendingCommit.current) return;
       dispatch({
@@ -107,7 +123,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
           id: `import-stopped-${crypto.randomUUID()}`,
           type: 'info',
           title: 'import stopped',
-          message: `${reason} Files still waiting to be imported were not added.`,
+          message,
         },
       });
     },
@@ -122,15 +138,34 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
     pendingCommit.current = null;
     setPhase('idle');
     setReview(null);
+    setUndoLoss(null);
     setError(null);
     setReviewNotice('');
     setDirectPad(false);
     setProgress({ discovered: 0, prepared: 0, rejected: 0, capacityExcess: 0 });
   }, [cancelConsent]);
+  /** For Cancel, Escape and a declined question. After a partial import, closing means done. */
+  const cancelByUser = useCallback(() => {
+    if (!reviewNotice) tellStopped('Nothing was added.');
+    cancel();
+  }, [cancel, reviewNotice, tellStopped]);
+  const commit = useCallback(
+    (operationId: string, prepared: PreparedAudioImport, withoutUndo = false) => {
+      const id = `${operationId}-apply-${++applySerial.current}`;
+      pendingCommit.current = { id, prepared };
+      setUndoLoss(null);
+      setPhase('applying');
+      dispatch({
+        type: 'COMMIT_PREPARED_IMPORTS',
+        payload: { operationId: id, prepared, withoutUndo },
+      });
+    },
+    [dispatch],
+  );
   const start = useCallback(
     (captured: CapturedExternalTransfer, intent: AudioImportIntent) => {
       if (captured.kind === 'internal') return;
-      tellStopped('A newer import was started.');
+      tellStopped(`A newer import was started. ${WAITING_NOT_ADDED}`);
       cancelConsent();
       generation.current++;
       const owned = generation.current;
@@ -148,6 +183,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
       ownedProjectGeneration.current = expectedProjectGeneration;
       pendingCommit.current = null;
       setReview(null);
+      setUndoLoss(null);
       setError(null);
       setReviewNotice('');
       setDirectPad(Boolean(directCandidate));
@@ -225,6 +261,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
             );
             if (owned !== generation.current || controller.signal.aborted) return;
             if (!accepted) {
+              tellStopped('Nothing was added.');
               cancel();
               return;
             }
@@ -386,29 +423,20 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
             issues.length === 0 &&
             onlyRow.destination === `pad:${intent.drumPads![0]}`
           ) {
-            const commitId = `${captured.operationId}-apply-${++applySerial.current}`;
-            pendingCommit.current = commitId;
-            setPhase('applying');
-            dispatch({
-              type: 'COMMIT_PREPARED_IMPORTS',
-              payload: {
-                operationId: commitId,
-                prepared: {
-                  instrument: 'drum',
-                  expectedProjectGeneration,
-                  assets: [onlyRow.asset],
-                  selections: [
-                    {
-                      id: onlyRow.asset.id,
-                      destination: {
-                        kind: 'drum-pad',
-                        padIndex: intent.drumPads![0],
-                        decision: 'choose-empty',
-                      },
-                    },
-                  ],
+            commit(captured.operationId, {
+              instrument: 'drum',
+              expectedProjectGeneration,
+              assets: [onlyRow.asset],
+              selections: [
+                {
+                  id: onlyRow.asset.id,
+                  destination: {
+                    kind: 'drum-pad',
+                    padIndex: intent.drumPads![0],
+                    decision: 'choose-empty',
+                  },
                 },
-              },
+              ],
             });
           } else {
             setDirectPad(false);
@@ -423,7 +451,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
         }
       })();
     },
-    [cancel, cancelConsent, dispatch, requestConsent, tellStopped],
+    [cancel, cancelConsent, commit, requestConsent, tellStopped],
   );
   const beginFiles = useCallback(
     (files: ArrayLike<File>, intent: AudioImportIntent) => start(captureFileList(files), intent),
@@ -452,7 +480,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
       ownedProjectGeneration.current !== null &&
       (state.projectGeneration ?? 0) !== ownedProjectGeneration.current
     ) {
-      tellStopped('The project was replaced or reset.');
+      tellStopped(`The project was replaced or reset. ${WAITING_NOT_ADDED}`);
       cancel();
     }
   }, [cancel, state.projectGeneration, tellStopped]);
@@ -465,8 +493,15 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
   );
   useEffect(() => {
     const receipt = state.importCommitResult;
-    if (!review || !receipt || receipt.operationId !== pendingCommit.current) return;
+    if (!review || !receipt || receipt.operationId !== pendingCommit.current?.id) return;
+    const { prepared } = pendingCommit.current;
     pendingCommit.current = null;
+    if (receipt.status === 'undo-loss') {
+      setDirectPad(false);
+      setPhase('review');
+      setUndoLoss(prepared);
+      return;
+    }
     if (receipt.status === 'rejected') {
       setDirectPad(false);
       setPhase('review');
@@ -489,6 +524,10 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
       return current;
     });
   }, [cancel, review, state.importCommitResult]);
+  useLayoutEffect(() => {
+    if (!undoLoss && askedUndoLoss.current && phase === 'review') applyButton.current?.focus();
+    askedUndoLoss.current = Boolean(undoLoss);
+  }, [undoLoss, phase]);
   const apply = () => {
     if (!review || pendingCommit.current) return;
     const selections = review.rows
@@ -547,20 +586,11 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
       setError('Select at least one file to apply');
       return;
     }
-    const commitId = `${review.operationId}-apply-${++applySerial.current}`;
-    pendingCommit.current = commitId;
-    setPhase('applying');
-    dispatch({
-      type: 'COMMIT_PREPARED_IMPORTS',
-      payload: {
-        operationId: commitId,
-        prepared: {
-          instrument: review.instrument,
-          expectedProjectGeneration: review.expectedProjectGeneration,
-          assets: review.rows.map((row) => row.asset),
-          selections,
-        },
-      },
+    commit(review.operationId, {
+      instrument: review.instrument,
+      expectedProjectGeneration: review.expectedProjectGeneration,
+      assets: review.rows.map((row) => row.asset),
+      selections,
     });
   };
   const update = (id: string, patch: Partial<ReviewRow>) =>
@@ -610,7 +640,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
     active: phase !== 'idle' && !directPad && !awaitingConsent,
     dialogRef,
     onClose: () => {
-      if (!pendingCommit.current) cancel();
+      if (!pendingCommit.current) cancelByUser();
     },
     returnFocus: returnFocusRef.current,
   });
@@ -693,7 +723,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                   </div>
                 )}
                 <fieldset
-                  disabled={phase === 'applying'}
+                  disabled={phase === 'applying' || Boolean(undoLoss)}
                   style={{ border: 0, padding: 0, margin: 0 }}
                 >
                   <ul style={{ padding: 0, listStyle: 'none' }}>
@@ -932,6 +962,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                       <p role="status">Assign a key to a sound before adding it.</p>
                     )}
                   <button
+                    ref={applyButton}
                     type="button"
                     className="studio-button-primary"
                     disabled={
@@ -947,13 +978,20 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                     {phase === 'applying' ? 'Adding sounds…' : 'Add selected sounds'}
                   </button>
                 </fieldset>{' '}
+                {undoLoss && (
+                  <UndoLossWarning
+                    backLabel="Back to import"
+                    onBack={() => setUndoLoss(null)}
+                    onConfirm={() => commit(review.operationId, undoLoss, true)}
+                  />
+                )}
               </>
             )}
             <button
               type="button"
               className="studio-button-secondary"
               disabled={phase === 'applying'}
-              onClick={cancel}
+              onClick={cancelByUser}
             >
               {reviewNotice ? 'Done' : 'Cancel import'}
             </button>

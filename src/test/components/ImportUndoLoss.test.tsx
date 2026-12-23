@@ -1,0 +1,268 @@
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { StrictMode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useAudioImport, type AudioImportIntent } from '../../components/common/AudioImportContext';
+import { AudioImportProvider } from '../../components/common/AudioImportProvider';
+import {
+  AppContextProvider,
+  initialState,
+  useAppContext,
+  useProjectHistory,
+  type AppAction,
+} from '../../context/AppContext';
+import * as projectHistory from '../../utils/projectHistory';
+
+const mocked = vi.hoisted(() => ({ prepare: vi.fn() }));
+vi.mock('../../utils/audioImport', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../utils/audioImport')>();
+  return { ...actual, prepareAudioImportFiles: mocked.prepare };
+});
+
+const MIB = 1024 * 1024;
+const WARNING =
+  'This change is too large to keep in Undo. Applying it clears all Undo history for this session.';
+let context: ReturnType<typeof useAppContext> & ReturnType<typeof useProjectHistory>;
+let intake: ReturnType<typeof useAudioImport>;
+function Probe() {
+  context = { ...useAppContext(), ...useProjectHistory() };
+  intake = useAudioImport();
+  return null;
+}
+/** Reports the sizes of a real file without allocating them. */
+function sized(name: string, fileBytes: number, frames: number) {
+  const audioBuffer = new AudioBuffer({ numberOfChannels: 1, length: 8, sampleRate: 44100 });
+  Object.defineProperty(audioBuffer, 'length', { value: frames });
+  Object.defineProperty(audioBuffer, 'duration', { value: frames / 44100 });
+  const file = new File(['audio'], name);
+  Object.defineProperty(file, 'size', { value: fileBytes });
+  return { file, audioBuffer };
+}
+/** A 16-bit mono WAV of this size, which decodes to twice as many bytes of 32-bit audio. */
+const wav16 = (name: string, fileBytes: number) => sized(name, fileBytes, fileBytes / 2);
+const sound = (source: ReturnType<typeof sized>) => ({
+  ...source,
+  isLoaded: true,
+  name: source.file.name,
+  inPoint: 0,
+  outPoint: source.audioBuffer.duration,
+});
+/** Where the large sound is. Replacing it there drops it from the project. */
+type Place = 'zone' | 'tray' | 'pad';
+const project = (place: Place, mebibytes: number): AppAction => {
+  const large = sound(wav16('large.wav', mebibytes * MIB));
+  const index = place === 'tray' ? 24 : 0;
+  const drum = {
+    ...initialState.drumSamples[0],
+    ...large,
+    isAssigned: place === 'pad',
+    assignedKey: place === 'pad' ? 0 : undefined,
+    originalIndex: index,
+  };
+  const zone = {
+    ...large,
+    rootNote: 60,
+    note: 'C4',
+    loopStart: 0,
+    loopEnd: large.audioBuffer.duration,
+  };
+  return {
+    type: 'RESTORE_SESSION',
+    payload: {
+      ...initialState,
+      drumSamples: place === 'zone' ? [] : [drum],
+      multisampleFiles: place === 'zone' ? [zone as never] : [],
+    },
+  };
+};
+const small = sized('small.wav', 60, 8);
+beforeEach(() => {
+  mocked.prepare.mockImplementation(async (records: { id: string; path: string }[]) => ({
+    assets: records.map(({ id, path }) => ({
+      id,
+      path,
+      ...small,
+      metadata: { format: 'wav', sampleRate: 44100, bitDepth: 16, midiNote: -1, ...small },
+    })),
+    rejected: [],
+    excess: [],
+  }));
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+function setup(place: Place, mebibytes: number) {
+  render(
+    <AppContextProvider>
+      <AudioImportProvider>
+        <Probe />
+      </AudioImportProvider>
+    </AppContextProvider>,
+  );
+  act(() => context.dispatch(project(place, mebibytes)));
+  act(() => context.dispatch({ type: 'SET_DRUM_PRESET_NAME', payload: 'Earlier edit' }));
+  return userEvent.setup();
+}
+const begin = (intent: AudioImportIntent) => act(() => intake!.beginFiles([small.file], intent));
+const samples = (place: Place) =>
+  place === 'zone' ? context.state.multisampleFiles : context.state.drumSamples;
+const large = (place: Place) => samples(place)[place === 'tray' ? 24 : 0];
+async function replaceLarge(user: ReturnType<typeof userEvent.setup>, place: Place) {
+  const { file, audioBuffer } = large(place);
+  if (place === 'zone') {
+    begin({ instrument: 'multisample', multisampleRoot: 60 });
+    await user.click(await screen.findByRole('button', { name: /^Yes, assign to / }));
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Assignment for small.wav' }),
+      'replace',
+    );
+  } else {
+    begin({
+      instrument: 'drum',
+      ...(place === 'tray' ? { drumReplacement: { file, audioBuffer } } : {}),
+    });
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: 'Destination for small.wav' }),
+      place === 'tray' ? 'replace-selected' : 'replace:0',
+    );
+  }
+  await user.click(screen.getByRole('button', { name: 'Add selected sounds' }));
+}
+const dialog = () => screen.queryByRole('dialog', { name: 'Import audio' });
+const confirmButton = () => screen.queryByRole('button', { name: 'Apply without Undo' });
+
+describe('an import too large to keep in Undo', () => {
+  describe.each(['zone', 'tray'] as const)('replacing a sound in a %s', (place) => {
+    it('asks first, and replaces a 48 MiB 16-bit WAV only after "Apply without Undo"', async () => {
+      const user = setup(place, 48);
+      const before = samples(place);
+      await replaceLarge(user, place);
+      await waitFor(() => expect(confirmButton()).toHaveFocus());
+      expect(confirmButton()).toHaveAccessibleDescription(WARNING);
+      expect(samples(place)).toBe(before);
+      expect(context.canUndo).toBe(true);
+      expect(screen.getByRole('button', { name: 'Add selected sounds' })).toBeDisabled();
+      expect(context.state.notifications.filter(({ type }) => type === 'error')).toEqual([]);
+
+      await user.click(confirmButton()!);
+      await waitFor(() => expect(dialog()).not.toBeInTheDocument());
+      expect(large(place).file).toBe(small.file);
+      expect(context.canUndo).toBe(false);
+    });
+
+    it('goes back to the review with the project and Undo history untouched', async () => {
+      const user = setup(place, 48);
+      const before = samples(place);
+      await replaceLarge(user, place);
+      await user.click(await screen.findByRole('button', { name: 'Back to import' }));
+      expect(confirmButton()).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Add selected sounds' })).toHaveFocus();
+      expect(samples(place)).toBe(before);
+      expect(context.canUndo).toBe(true);
+    });
+
+    it('adds no step for a replacement that still fits in Undo', async () => {
+      const user = setup(place, 40);
+      const before = large(place).file;
+      await replaceLarge(user, place);
+      await waitFor(() => expect(dialog()).not.toBeInTheDocument());
+      expect(large(place).file).toBe(small.file);
+      act(() => context.dispatch({ type: 'UNDO' }));
+      expect(large(place).file).toBe(before);
+    });
+  });
+
+  it('does not ask when a replaced pad sound only moves to the unassigned sounds', async () => {
+    const user = setup('pad', 48);
+    const before = large('pad').file;
+    await replaceLarge(user, 'pad');
+    await waitFor(() => expect(dialog()).not.toBeInTheDocument());
+    expect(large('pad').file).toBe(small.file);
+    act(() => context.dispatch({ type: 'UNDO' }));
+    expect(large('pad').file).toBe(before);
+  });
+
+  it('decides from the project it lands in, not from the one last rendered', async () => {
+    const user = setup('zone', 48);
+    const { file, audioBuffer } = large('zone');
+    // While a pad uses the same sound, replacing the zone loses nothing.
+    act(() =>
+      context.dispatch({
+        type: 'UPDATE_DRUM_SAMPLE',
+        payload: { index: 0, updates: { file, audioBuffer, isLoaded: true } },
+      }),
+    );
+    begin({ instrument: 'multisample', multisampleRoot: 60 });
+    await user.click(await screen.findByRole('button', { name: /^Yes, assign to / }));
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Assignment for small.wav' }),
+      'replace',
+    );
+    const add = screen.getByRole('button', { name: 'Add selected sounds' });
+    act(() => {
+      context.dispatch({ type: 'CLEAR_DRUM_SAMPLE', payload: 0 });
+      add.click();
+    });
+    await waitFor(() => expect(confirmButton()).toBeInTheDocument());
+    expect(large('zone').file).toBe(file);
+  });
+
+  it('still refuses a target that changed while the question was open', async () => {
+    const user = setup('zone', 48);
+    await replaceLarge(user, 'zone');
+    await waitFor(() => expect(confirmButton()).toBeInTheDocument());
+    const newer = wav16('newer.wav', 2 * MIB);
+    act(() =>
+      context.dispatch({ type: 'UPDATE_MULTISAMPLE_FILE', payload: { index: 0, updates: newer } }),
+    );
+    await user.click(confirmButton()!);
+    expect(large('zone').file).toBe(newer.file);
+    expect(dialog()).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+  });
+
+  it('asks for the direct drop on a pad, which shows no review', async () => {
+    const user = setup('pad', 1);
+    const keeps = vi.spyOn(projectHistory, 'canRetainUndoSnapshot').mockReturnValue(false);
+    begin({ instrument: 'drum', drumPads: [5] });
+    await waitFor(() => expect(confirmButton()).toHaveFocus());
+    expect(keeps).toHaveBeenCalled();
+    expect(context.state.drumSamples[5].isLoaded).toBe(false);
+    await user.click(confirmButton()!);
+    await waitFor(() => expect(dialog()).not.toBeInTheDocument());
+    expect(context.state.drumSamples[5].file).toBe(small.file);
+  });
+});
+
+describe('cancelling an import', () => {
+  const told = () => context.state.notifications.filter(({ title }) => title === 'import stopped');
+
+  it.each(['button', 'Escape'])('says once that nothing was added (%s)', async (how) => {
+    mocked.prepare.mockReturnValue(new Promise(() => {}));
+    const user = setup('pad', 1);
+    begin({ instrument: 'drum' });
+    await screen.findByRole('dialog', { name: 'Import audio' });
+    if (how === 'button') await user.click(screen.getByRole('button', { name: 'Cancel import' }));
+    else await user.keyboard('{Escape}');
+    expect(dialog()).not.toBeInTheDocument();
+    expect(told()).toEqual([expect.objectContaining({ message: 'Nothing was added.' })]);
+  });
+
+  it('says nothing after success, or when the provider only mounts twice in StrictMode', async () => {
+    render(
+      <StrictMode>
+        <AppContextProvider>
+          <AudioImportProvider>
+            <Probe />
+          </AudioImportProvider>
+        </AppContextProvider>
+      </StrictMode>,
+    );
+    expect(context.state.notifications).toEqual([]);
+    begin({ instrument: 'drum', drumPads: [5] });
+    await waitFor(() => expect(context.state.drumSamples[5].isLoaded).toBe(true));
+    await waitFor(() => expect(screen.queryByText(/Adding sample/)).not.toBeInTheDocument());
+    expect(told()).toEqual([]);
+  });
+});
