@@ -188,6 +188,8 @@ export function WaveformZoomModal({
   const animationFrameRef = useRef<number | null>(null);
   const playRequestRef = useRef(0);
   const playPendingRef = useRef(false);
+  /** Cancels a sound that is still starting; without effect on one that already plays. */
+  const playAbortRef = useRef<AbortController | null>(null);
   const previewClockRef = useRef<PreviewClock | null>(null);
   const playRef = useRef<() => Promise<void>>(async () => {});
   const stopRef = useRef<() => void>(() => {});
@@ -226,7 +228,10 @@ export function WaveformZoomModal({
     dialogRef: modalRef,
     onClose: () => {
       if (confirmingSaveForAll) setConfirmingSaveForAll(false);
-      else onClose();
+      else {
+        stopRef.current();
+        onClose();
+      }
     },
   });
 
@@ -250,6 +255,8 @@ export function WaveformZoomModal({
     (force: boolean) => {
       playRequestRef.current += 1;
       playPendingRef.current = false;
+      playAbortRef.current?.abort();
+      playAbortRef.current = null;
       const noteId = currentNoteIdRef.current;
       currentNoteIdRef.current = null;
       if (noteId) releaseNote(noteId, force);
@@ -296,6 +303,21 @@ export function WaveformZoomModal({
       setLoopSearch({ phase: 'idle' });
       setOpenedLoop(normalized.loop);
       setLoopChosen(false);
+    }
+    if (changedBuffer && !audioBuffer) {
+      // The sample is gone, so there is nothing left to edit, find a loop in or save.
+      const empty = { sample: { start: 0, end: 1 }, loop: { start: 0, end: 1 } };
+      draftRef.current = empty;
+      setDraftState(empty);
+      setPlayheadFrame(0);
+      setCrossfade({ fraction: 0 });
+      setCrossfadeEdited(false);
+      setConfirmingSaveForAll(false);
+      setLoopSearch({ phase: 'idle' });
+      setOpenedLoop(empty.loop);
+      setLoopChosen(false);
+      // The focused control may be one of those that just disappeared or became unavailable.
+      modalRef.current?.focus();
     }
     if (!isOpen) initializedBufferRef.current = null;
     wasOpenRef.current = isOpen;
@@ -562,6 +584,8 @@ export function WaveformZoomModal({
       if (!audioBuffer || currentNoteIdRef.current || playPendingRef.current) return;
       const request = ++playRequestRef.current;
       playPendingRef.current = true;
+      const abort = new AbortController();
+      playAbortRef.current = abort;
       const current = draftRef.current ?? draft;
       const paused = transport === 'paused' && !loopFromStart;
       const audition = loopFromStart || (paused && auditioning);
@@ -607,6 +631,7 @@ export function WaveformZoomModal({
             ? LOOP_AUDITION_ENVELOPE
             : (ampEnvelope ?? { attack: 100, decay: 1000, sustain: 30000, release: 2000 }),
           velocity: 127,
+          signal: abort.signal,
           onEnded: () => {
             if (request !== playRequestRef.current || currentNoteIdRef.current !== ownedNoteId)
               return;
@@ -619,7 +644,7 @@ export function WaveformZoomModal({
           },
         });
         if (result === null) {
-          // Nothing sounds, so there is no note to own or release.
+          // Nothing sounds, so there is no note to own or release. A stopped request ends here too.
           fail();
           return;
         }
@@ -797,6 +822,8 @@ export function WaveformZoomModal({
       : {}),
   });
   const save = () => {
+    if (!audioBuffer) return;
+    stop();
     const values = payload();
     onSave(
       values.inPoint!,
@@ -809,6 +836,8 @@ export function WaveformZoomModal({
   };
   const saveForAll = () => {
     setConfirmingSaveForAll(false);
+    if (!audioBuffer) return;
+    stop();
     onSaveForAll?.(payload(true));
     onClose();
   };
@@ -868,10 +897,14 @@ export function WaveformZoomModal({
 
   const loopIsPlaying = auditioning && transport === 'playing';
   const loops = loopSearch.phase === 'done' ? loopSearch.result.candidates : [];
+  // Save for all gives every sample these loop markers, also when they did not change here.
   const savesUnheardLoop =
     hasLoopPoints &&
     !loopEnabled &&
-    (loopChosen || draft.loop.start !== openedLoop.start || draft.loop.end !== openedLoop.end);
+    (confirmingSaveForAll ||
+      loopChosen ||
+      draft.loop.start !== openedLoop.start ||
+      draft.loop.end !== openedLoop.end);
   const loopOffNote = savesUnheardLoop && (
     <p id="waveform-loop-off-note" className="studio-loop-off-note">
       Looping is off for this instrument. This loop will be kept, but it will not be heard in the
@@ -1231,7 +1264,11 @@ export function WaveformZoomModal({
             <>
               {loopOffNote}
               {onSaveForAll && !sectionOnly && (
-                <button type="button" onClick={() => setConfirmingSaveForAll(true)}>
+                <button
+                  type="button"
+                  disabled={!audioBuffer}
+                  onClick={() => setConfirmingSaveForAll(true)}
+                >
                   Save for all…
                 </button>
               )}
@@ -1241,6 +1278,7 @@ export function WaveformZoomModal({
               <button
                 type="button"
                 aria-describedby={savesUnheardLoop ? 'waveform-loop-off-note' : undefined}
+                disabled={!audioBuffer}
                 onClick={save}
                 style={{ background: c.action, color: 'var(--studio-accent-text)' }}
               >

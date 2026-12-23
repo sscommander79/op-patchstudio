@@ -346,6 +346,23 @@ describe('Find loop in the waveform editor', () => {
     expect(onSaveForAll).toHaveBeenCalledTimes(1);
   });
 
+  it('says so when saving unchanged loop markers for every sample', async () => {
+    const onSaveForAll = vi.fn();
+    const { update } = openEditor({ loopEnabled: false, onSaveForAll });
+    const note = /Looping is off for this instrument.*will not be heard.*Looping switch/;
+    // Nothing changed for this sample, but the others are about to get these loop markers.
+    expect(screen.getByRole('button', { name: 'Save markers' })).not.toHaveAccessibleDescription();
+    fireEvent.click(screen.getByRole('button', { name: 'Save for all…' }));
+    const replace = screen.getByRole('button', { name: 'Replace markers on all samples' });
+    expect(replace).toHaveAccessibleDescription(note);
+    expect(screen.getByRole('alert')).toHaveTextContent(note);
+    update({ onSaveForAll, loopEnabled: true });
+    expect(replace).not.toHaveAccessibleDescription();
+    // Drums have no loop markers to save.
+    update({ onSaveForAll, initialLoopStart: undefined, initialLoopEnd: undefined });
+    expect(replace).not.toHaveAccessibleDescription();
+  });
+
   it('silences a playing loop when the sample is replaced, and can play the new one', async () => {
     const { update } = openEditor();
     fireEvent.click(screen.getByRole('button', { name: 'Play loop' }));
@@ -382,6 +399,35 @@ describe('Find loop in the waveform editor', () => {
     update({ audioBuffer: null });
     expect(audio.releaseNote).toHaveBeenCalledWith('preview-note', true);
     expect(screen.getByRole('button', { name: 'Pause' })).toBeDisabled();
+  });
+
+  it('writes nothing for a sample that was removed while the editor is open', async () => {
+    const onSaveForAll = vi.fn();
+    const { props, update } = openEditor({ onSaveForAll });
+    fireEvent.change(screen.getByLabelText('Loop start frames'), { target: { value: '8000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save for all…' }));
+    const replace = screen.getByRole('button', { name: 'Replace markers on all samples' });
+
+    update({ onSaveForAll, audioBuffer: null });
+    // The question is gone and nothing of the old draft is left to save.
+    expect(replace).not.toBeInTheDocument();
+    expect(loopFrames()).toEqual([0, 1]);
+    expect(screen.getByRole('dialog')).toHaveFocus();
+    for (const name of ['Save markers', 'Save for all…']) {
+      const button = screen.getByRole('button', { name });
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+    }
+    expect(screen.queryByText(/^Replace markers on/)).not.toBeInTheDocument();
+    expect(props.onSave).not.toHaveBeenCalled();
+    expect(onSaveForAll).not.toHaveBeenCalled();
+    expect(props.onClose).not.toHaveBeenCalled();
+
+    // A new sample starts from its own markers.
+    update({ onSaveForAll, audioBuffer: tone() });
+    expect(screen.getByRole('button', { name: 'Save markers' })).toBeEnabled();
+    expect(loopFrames()).toEqual([4000, 20_000]);
+    expect(screen.queryByText(/^Replace markers on/)).not.toBeInTheDocument();
   });
 
   it('returns to stopped and says so when the sound cannot be played', async () => {
