@@ -113,8 +113,9 @@ export function ProcessingDialog({
   const locked = question || working;
 
   // Close only once the project confirms it took the result; a refusal is explained instead.
+  // Before paint, so no frame shows neither the progress nor the answer.
   const receipt = state.guardedEditResult;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const offered = offer.current;
     if (!receipt || receipt.operationId !== offered?.operationId) return;
     if (receipt.status === 'undo-loss') {
