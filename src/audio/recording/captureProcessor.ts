@@ -24,7 +24,7 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
   /** The clock comparison: see `clockGap`. */
   private leastBehind = Infinity;
   private greatestGap = 0;
-  private lastTime = 0;
+  private lastBehind = -Infinity;
 
   constructor(options?: { processorOptions?: ProcessorConfig }) {
     super();
@@ -141,10 +141,11 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
    * Infinite once the wall clock was set back, because then the loss cannot be known.
    */
   private clockGap() {
-    const now = Date.now() / 1000;
-    if (this.lastTime - now > LISTENING.clockGapSeconds) this.leastBehind = -Infinity;
-    this.lastTime = now;
-    const behind = now - currentFrame / sampleRate;
+    const behind = Date.now() / 1000 - currentFrame / sampleRate;
+    // Audio that catches up wins back one block at a time, which is 16 ms at most. Only a wall
+    // clock that was set back wins more at once.
+    if (this.lastBehind - behind > LISTENING.clockGapSeconds) this.leastBehind = -Infinity;
+    this.lastBehind = behind;
     this.leastBehind = Math.min(this.leastBehind, behind);
     const gap = behind - this.leastBehind;
     this.greatestGap = Math.max(this.greatestGap, gap);

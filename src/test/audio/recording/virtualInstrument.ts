@@ -42,6 +42,8 @@ export interface VirtualInstrumentOptions {
   startReportDelaySeconds?: number;
   /** How late the page receives the recorder's word that it marked a note, one for each time. */
   markAnswerDelaySeconds?: number[];
+  /** How late the page receives the recorder's word that the input is quiet. */
+  quietReportDelaySeconds?: number;
   /** How long an opened input delivers nothing at all, not even silence. */
   audioDelaySeconds?: number;
   /** Used by a capture that is created without a request. */
@@ -95,7 +97,8 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
   let frame = 0,
     openedAt = 0,
     connected = true,
-    delivering = true,
+    /** Frame from which the input delivers again. */
+    deliversFrom = 0,
     /** Time for which the audio clock still stands still. */
     stoppedSeconds = 0,
     /** Blocks that the audio clock makes up for at once when it goes on, and what they hold. */
@@ -188,7 +191,9 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
                 ? options.startReportDelaySeconds
                 : data.type === 'note-marked'
                   ? options.markAnswerDelaySeconds?.[marksAnswered++]
-                  : undefined;
+                  : data.type === 'quiet'
+                    ? options.quietReportDelaySeconds
+                    : undefined;
           if (late) window.setTimeout(deliver, late * 1000);
           else queueMicrotask(deliver);
         };
@@ -231,7 +236,7 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
     );
     running?.process(
       [
-        delivering && frame - openedAt >= (options.audioDelaySeconds ?? 0) * sampleRate
+        frame >= deliversFrom && frame - openedAt >= (options.audioDelaySeconds ?? 0) * sampleRate
           ? Array.from({ length: channels }, () => block.slice())
           : [],
       ],
@@ -268,8 +273,9 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
     disconnect: () => {
       connected = false;
     },
-    stopInput: () => {
-      delivering = false;
+    /** The audio clock goes on, but the input delivers nothing. */
+    stopInput: (seconds = Infinity) => {
+      deliversFrom = frame + seconds * sampleRate;
     },
     /**
      * The audio clock stops while the page, its timers and all messages go on. Afterwards it may

@@ -6,6 +6,11 @@ import { RECORDING_LIMITS } from './captureSession';
 const BYTES_PER_FRAME = 2 * 4;
 const HEADER = 24;
 const GREATEST_NOTE_STEP = 127;
+/**
+ * No suggestion makes a note shorter than this. Instruments were heard up to 0.05 s after their
+ * note was sent. The rest holds the attack and a dozen cycles of the lowest piano note.
+ */
+const SHORTEST_NOTE_SECONDS = 0.5;
 
 export interface AutoSampleTiming {
   holdSeconds: number;
@@ -104,13 +109,22 @@ function greatest(from: number, step: number, least: number, accepted: (value: n
 /** Lower the tail alone if that is enough, or else hold and tail in proportion. */
 function shorter(budget: AutoSampleBudget) {
   const { holdSeconds, tailSeconds } = budget,
-    tail = greatest(tailSeconds, 0.1, 0, (value) => fits({ ...budget, tailSeconds: value }));
+    tail = greatest(
+      tailSeconds,
+      0.1,
+      0,
+      (value) =>
+        holdSeconds + value >= SHORTEST_NOTE_SECONDS && fits({ ...budget, tailSeconds: value }),
+    );
   if (tail !== undefined) return `lower Release tail from ${tailSeconds} to ${tail} seconds`;
   const scaled = (share: number) => ({
       holdSeconds: Math.floor(holdSeconds * share * 10) / 10,
       tailSeconds: Math.floor(tailSeconds * share * 10) / 10,
     }),
-    percent = greatest(100, 1, 0, (value) => fits({ ...budget, ...scaled(value / 100) }));
+    percent = greatest(100, 1, 0, (value) => {
+      const timing = scaled(value / 100);
+      return timing.holdSeconds >= SHORTEST_NOTE_SECONDS && fits({ ...budget, ...timing });
+    });
   if (percent === undefined) return undefined;
   const to = scaled(percent / 100),
     hold = `lower Hold duration from ${holdSeconds} to ${to.holdSeconds} seconds`;

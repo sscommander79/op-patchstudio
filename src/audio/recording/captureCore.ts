@@ -162,6 +162,8 @@ export class CaptureCore {
   private activePeak = 0;
   private framesBeforeNote?: number;
   private quietWait?: QuietWait;
+  /** True once a wait for quiet has ended, and false when the input was interrupted after that. */
+  private quietHolds?: boolean;
   private fadeWatch?: FadeWatch;
   private meterOutstanding = false;
 
@@ -196,6 +198,10 @@ export class CaptureCore {
     if (this.state === 'recording') throw new Error('A take is already recording');
     if (this.state === 'closed' || this.state === 'error')
       throw new Error('Capture is not available');
+    if (this.quietHolds === false)
+      throw new Error(
+        'The audio input was interrupted just before the note, so the note was not played. Check the audio input, then retry.',
+      );
     this.beginTake(this.expectedFrame ?? 0, false);
   }
 
@@ -204,6 +210,7 @@ export class CaptureCore {
     if (this.state !== 'monitoring')
       throw new Error('Waiting for quiet is only possible while monitoring');
     this.quietWait = new QuietWait(request, this.options.sampleRate);
+    this.quietHolds = undefined;
   }
 
   /** What is recorded from here on may be the note; what came before cannot be. */
@@ -247,6 +254,7 @@ export class CaptureCore {
     this.ringWrite = 0;
     this.ringLength = 0;
     this.quietWait?.interrupt();
+    if (this.quietHolds) this.quietHolds = false;
   }
 
   process(channels: readonly Float32Array[], firstFrame: number): CaptureProcessResult {
@@ -305,7 +313,10 @@ export class CaptureCore {
         frame - this.inputStart >= LISTENING.inputStartSeconds * this.options.sampleRate
       ) {
         quiet = this.quietWait.push(peak);
-        if (quiet) this.quietWait = undefined;
+        if (quiet) {
+          this.quietWait = undefined;
+          this.quietHolds = true;
+        }
       }
     }
     this.expectedFrame = firstFrame + length;

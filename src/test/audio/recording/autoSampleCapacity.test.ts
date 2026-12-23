@@ -372,6 +372,24 @@ describe('capacity of an automatic run', () => {
     });
   });
 
+  it.each([
+    ['a range', 24, 1, LISTENING.tailSeconds],
+    ['a held note without a tail', 24, 6, 0],
+    ['a hold that is short already', 24, 0.2, LISTENING.tailSeconds],
+  ])('never suggests a take too short to hold a note, for %s', (_what, notes, hold, tail) => {
+    const refusal = autoSampleRefusal(
+      range({
+        notes,
+        holdSeconds: hold,
+        tailSeconds: tail,
+        sampleRate: 96_000,
+        project: { decodedBytes: 96_000_000, archiveBytes: 192_000_000, samples: 10 },
+      }),
+    );
+    expect(refusal).toMatch(/not enough space.*Record at most \d+ at a time/);
+    expect(refusal).not.toMatch(/lower (Release|Hold)/i);
+  });
+
   describe('advice about the range', () => {
     const tooLong = (startNote: number, endNote: number, step: number) => {
       const notes = Math.floor((endNote - startNote) / step) + 1;
