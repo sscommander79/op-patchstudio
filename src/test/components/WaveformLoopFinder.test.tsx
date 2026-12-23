@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WaveformZoomModal } from '../../components/common/WaveformZoomModal';
+import { crossfadeLoopChannels } from '../../utils/loopEditing';
 import {
   findLoops,
   LOOP_JOIN_THRESHOLD,
@@ -309,17 +310,39 @@ describe('Find loop in the waveform editor', () => {
     expect(loopFrames()).toEqual([4000, 20_000]);
   });
 
+  it.each([false, true])(
+    'plays the crossfade in a copy, on the side where the loop is left (reverse=%s)',
+    async (reverse) => {
+      const audioBuffer = makeBuffer((t) => 0.5 * Math.sin(2 * Math.PI * 221.7 * t + t * t));
+      const before = [0, 1].map((channel) => audioBuffer.getChannelData(channel).slice());
+      const { props } = openEditor({ audioBuffer, reverse, initialCrossfade: { fraction: 0.1 } });
+      fireEvent.click(screen.getByRole('button', { name: 'Play loop' }));
+      await waitFor(() => expect(audio.playWithADSR).toHaveBeenCalledTimes(1));
+      const [heard, , options] = audio.playWithADSR.mock.calls[0];
+      expect(options).toMatchObject({ reverse, loopStart: 0.5, loopEnd: 2.5 });
+      const loop = { start: 4000, end: 20_000 };
+      const faded = crossfadeLoopChannels(before, loop, 2400, reverse);
+      for (const channel of [0, 1]) {
+        expect(heard.getChannelData(channel)).toEqual(faded[channel]);
+        expect(faded[channel]).not.toEqual(before[channel]);
+        // The sample itself, which is what gets exported, stays as it was.
+        expect(audioBuffer.getChannelData(channel)).toEqual(before[channel]);
+      }
+      fireEvent.click(screen.getByRole('button', { name: 'Save markers' }));
+      expect(props.onSave).toHaveBeenCalledWith(0, 3, 0.5, 2.5, { fraction: 0.1 });
+    },
+  );
+
   it('says on Save that the loop stays silent until looping is turned on', async () => {
     vi.mocked(findLoops).mockResolvedValue(found([4000, 8000]));
     const { update } = openEditor({ loopEnabled: false });
     const save = screen.getByRole('button', { name: 'Save markers' });
-    expect(save).not.toHaveAccessibleDescription();
+    const note = /Looping is off for this instrument.*will not be heard.*Looping switch/;
+    expect(save).toHaveAccessibleDescription(note);
     pressFind();
     await waitFor(() => expect(loopButtons()).toHaveLength(1));
     fireEvent.click(loopButtons()[0]);
-    expect(save).toHaveAccessibleDescription(
-      /Looping is off for this instrument.*will not be heard.*Looping switch/,
-    );
+    expect(save).toHaveAccessibleDescription(note);
     update({ loopEnabled: true });
     expect(save).not.toHaveAccessibleDescription();
     vi.mocked(findLoops).mockReset();
@@ -332,8 +355,6 @@ describe('Find loop in the waveform editor', () => {
     const note = /Looping is off for this instrument.*will not be heard.*Looping switch/;
     pressFind();
     await waitFor(() => expect(loopButtons()).toHaveLength(1));
-    // Finding a loop is not choosing it.
-    expect(screen.getByRole('button', { name: 'Save markers' })).not.toHaveAccessibleDescription();
     fireEvent.click(loopButtons()[0]);
     expect(loopFrames()).toEqual([4000, 20_000]);
     expect(screen.getByRole('button', { name: 'Save markers' })).toHaveAccessibleDescription(note);
@@ -351,7 +372,6 @@ describe('Find loop in the waveform editor', () => {
     const { update } = openEditor({ loopEnabled: false, onSaveForAll });
     const note = /Looping is off for this instrument.*will not be heard.*Looping switch/;
     // Nothing changed for this sample, but the others are about to get these loop markers.
-    expect(screen.getByRole('button', { name: 'Save markers' })).not.toHaveAccessibleDescription();
     fireEvent.click(screen.getByRole('button', { name: 'Save for all…' }));
     const replace = screen.getByRole('button', { name: 'Replace markers on all samples' });
     expect(replace).toHaveAccessibleDescription(note);
@@ -361,6 +381,24 @@ describe('Find loop in the waveform editor', () => {
     // Drums have no loop markers to save.
     update({ onSaveForAll, initialLoopStart: undefined, initialLoopEnd: undefined });
     expect(replace).not.toHaveAccessibleDescription();
+  });
+
+  it('says so for one sample whose loop did not move, whatever else is saved with it', () => {
+    const { props, update } = openEditor({ loopEnabled: false });
+    const note = /Looping is off for this instrument.*will not be heard.*Looping switch/;
+    const save = screen.getByRole('button', { name: 'Save markers' });
+    expect(save).toHaveAccessibleDescription(note);
+    fireEvent.change(screen.getByLabelText('Loop crossfade percent'), { target: { value: '25' } });
+    expect(save).toHaveAccessibleDescription(note);
+    fireEvent.change(screen.getByLabelText('Playback start frames'), { target: { value: '80' } });
+    expect(save).toHaveAccessibleDescription(note);
+    fireEvent.click(save);
+    expect(vi.mocked(props.onSave).mock.calls[0].slice(2)).toEqual([0.5, 2.5, { fraction: 0.25 }]);
+    update({ loopEnabled: true });
+    expect(save).not.toHaveAccessibleDescription();
+    // Drums have no loop markers to save.
+    update({ initialLoopStart: undefined, initialLoopEnd: undefined });
+    expect(save).not.toHaveAccessibleDescription();
   });
 
   it('silences a playing loop when the sample is replaced, and can play the new one', async () => {

@@ -6,7 +6,12 @@ import { WaveformZoomModal } from '../../components/common/WaveformZoomModal';
 /** The real player on an audio device that takes as long to wake up as the test wants. */
 const device = vi.hoisted(() => ({
   waiting: [] as Array<() => void>,
-  sources: [] as Array<{ start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn> }>,
+  sources: [] as Array<{
+    start: ReturnType<typeof vi.fn>;
+    stop: ReturnType<typeof vi.fn>;
+    loop?: boolean;
+    loopStart?: number;
+  }>,
 }));
 
 vi.mock('../../utils/audioContext', () => {
@@ -20,7 +25,13 @@ vi.mock('../../utils/audioContext', () => {
     cancelScheduledValues: vi.fn(),
     cancelAndHoldAtTime: vi.fn(),
   });
-  const node = () => ({ connect: vi.fn(), disconnect: vi.fn(), gain: param(), pan: param() });
+  const node = () => ({
+    connect: vi.fn(),
+    disconnect: vi.fn(),
+    gain: param(),
+    pan: param(),
+    context: { currentTime: 0 },
+  });
   const context = {
     state: 'running',
     currentTime: 0,
@@ -48,6 +59,15 @@ vi.mock('../../utils/audioContext', () => {
     },
   };
 });
+
+vi.mock('../../utils/loopFinder', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../utils/loopFinder')>()),
+  findLoops: async () => ({
+    candidates: [{ start: 4800, end: 12_800, join: 0.01 }],
+    reason: null,
+    bestJoin: 0.01,
+  }),
+}));
 
 const RATE = 8000;
 const tone = () => {
@@ -146,5 +166,134 @@ describe('a preview that is still starting', () => {
     expect(device.sources[0]).toMatchObject({ loop: true });
     expect(device.sources[0].stop).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Stop loop' })).toBeEnabled());
+  });
+
+  /** Every way to ask for a sound, and how to recognise that it is the one that plays. */
+  const REQUESTS = {
+    Play: { ask: () => press('Play'), sound: { loop: false } },
+    'the P key': {
+      ask: () => fireEvent.keyDown(document, { key: 'p' }),
+      sound: { loop: false },
+    },
+    'Play loop': { ask: () => press('Play loop'), sound: { loop: true, loopStart: 0.5 } },
+    'choosing a loop': {
+      ask: () => fireEvent.click(screen.getByRole('button', { name: /^Loop 1:/ })),
+      sound: { loop: true, loopStart: 0.6 },
+    },
+  };
+  type Request = keyof typeof REQUESTS;
+  const names = Object.keys(REQUESTS) as Request[];
+  const pairs = names.flatMap((first) => names.map((second) => [first, second] as const));
+  const openWithLoops = async () => {
+    const editor = openEditor();
+    press('Find loop');
+    await screen.findByRole('button', { name: /^Loop 1:/ });
+    return editor;
+  };
+  /** Where choosing a loop moved the markers, Play loop repeats that one. */
+  const expected = (first: Request, second: Request) =>
+    first === 'choosing a loop' && second === 'Play loop'
+      ? REQUESTS[first].sound
+      : REQUESTS[second].sound;
+  // A key that is held down does not ask twice.
+  const askAgain = (first: Request, second: Request) => {
+    if (first === 'the P key' && second === first) fireEvent.keyUp(document, { key: 'p' });
+    REQUESTS[second].ask();
+  };
+
+  it.each(pairs)('%s, then %s, both waiting: only the last one sounds', async (first, second) => {
+    await openWithLoops();
+    REQUESTS[first].ask();
+    askAgain(first, second);
+    await wakeUp();
+    expect(device.sources).toHaveLength(1);
+    expect(device.sources[0]).toMatchObject(expected(first, second));
+    expect(device.sources[0].start).toHaveBeenCalledTimes(1);
+    expect(device.sources[0].stop).not.toHaveBeenCalled();
+  });
+
+  it.each(
+    pairs.flatMap(([first, second]) =>
+      ['Stop', 'closing', 'another sample'].map((end) => [first, second, end] as const),
+    ),
+  )('%s, then %s, then %s: nothing sounds', async (first, second, end) => {
+    const { update } = await openWithLoops();
+    REQUESTS[first].ask();
+    askAgain(first, second);
+    if (end === 'Stop') press('Stop');
+    else update(end === 'closing' ? { isOpen: false } : { audioBuffer: tone() });
+    await wakeUp();
+    expect(device.sources).toHaveLength(0);
+    expect(screen.queryByText(/could not be played/)).not.toBeInTheDocument();
+  });
+
+  it.each(names)('a request can still replace %s that replaced a playing sound', async (second) => {
+    await openWithLoops();
+    press('Play loop');
+    await wakeUp();
+    // From here the sample plays, and is told to loop before the device answers.
+    press('Stop loop');
+    press('Play');
+    await wakeUp();
+    expect(device.sources).toHaveLength(2);
+    press('Play loop');
+    expect(device.sources[1].stop).toHaveBeenCalled();
+    REQUESTS[second].ask();
+    await wakeUp();
+    expect(device.sources).toHaveLength(3);
+    expect(device.sources[2]).toMatchObject(REQUESTS[second].sound);
+    expect(device.sources[2].stop).not.toHaveBeenCalled();
+  });
+
+  it('plays the sample, not the paused loop, when Play is the last of three requests', async () => {
+    openEditor();
+    press('Play loop');
+    await wakeUp();
+    press('Pause');
+    // On its own Play goes on with the paused loop.
+    press('Play');
+    await wakeUp();
+    expect(device.sources[1]).toMatchObject({ loop: true });
+    press('Pause');
+    press('Play loop');
+    press('Play');
+    await wakeUp();
+    expect(device.sources).toHaveLength(3);
+    expect(device.sources[2]).toMatchObject({ loop: false });
+  });
+
+  it('replaces a resumed sound that is still waiting', async () => {
+    openEditor();
+    press('Play');
+    await wakeUp();
+    press('Pause');
+    press('Play');
+    press('Play loop');
+    await wakeUp();
+    expect(device.sources).toHaveLength(2);
+    expect(device.sources[1]).toMatchObject({ loop: true });
+  });
+
+  it('replaces a released note that still rings', async () => {
+    openEditor();
+    press('Play');
+    await wakeUp();
+    press('Release');
+    press('Play');
+    await wakeUp();
+    expect(device.sources).toHaveLength(2);
+    expect(device.sources[0].stop).toHaveBeenCalled();
+    expect(device.sources[1].stop).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing for P while a sound plays, and leaves that sound alone', async () => {
+    openEditor();
+    press('Play loop');
+    await wakeUp();
+    fireEvent.keyDown(document, { key: 'p' });
+    fireEvent.keyUp(document, { key: 'p' });
+    await wakeUp();
+    expect(device.sources).toHaveLength(1);
+    expect(device.sources[0].stop).not.toHaveBeenCalled();
   });
 });

@@ -122,12 +122,17 @@ function loopSearchMessage(search: LoopSearch): string {
     : `Found ${candidates.length} loops, best first. Choose one to hear it repeat.`;
 }
 
-function makePreviewCopy(source: AudioBuffer, loop: FrameRange, fadeFrames: number): AudioBuffer {
+function makePreviewCopy(
+  source: AudioBuffer,
+  loop: FrameRange,
+  fadeFrames: number,
+  reverse: boolean,
+): AudioBuffer {
   if (fadeFrames <= 0) return source;
   const channels = Array.from({ length: source.numberOfChannels }, (_, channel) =>
     source.getChannelData(channel),
   );
-  const mixed = crossfadeLoopChannels(channels, loop, fadeFrames);
+  const mixed = crossfadeLoopChannels(channels, loop, fadeFrames, reverse);
   let copy: AudioBuffer;
   try {
     copy = new AudioBuffer({
@@ -187,7 +192,6 @@ export function WaveformZoomModal({
   const heldRequestRef = useRef<number | null>(null);
   const animationFrameRef = useRef<number | null>(null);
   const playRequestRef = useRef(0);
-  const playPendingRef = useRef(false);
   /** Cancels a sound that is still starting; without effect on one that already plays. */
   const playAbortRef = useRef<AbortController | null>(null);
   const previewClockRef = useRef<PreviewClock | null>(null);
@@ -213,9 +217,7 @@ export function WaveformZoomModal({
   /** Changes with every started note, so the playhead also follows one that replaces another. */
   const [voice, setVoice] = useState(0);
   const [loopSearch, setLoopSearch] = useState<LoopSearch>({ phase: 'idle' });
-  const [loopChosen, setLoopChosen] = useState(false);
   const [playbackFailed, setPlaybackFailed] = useState(false);
-  const [openedLoop, setOpenedLoop] = useState<FrameRange>({ start: 0, end: 1 });
   const [playheadFrame, setPlayheadFrame] = useState(0);
   const [confirmingSaveForAll, setConfirmingSaveForAll] = useState(false);
   const focusKeepEditing = useCallback((node: HTMLButtonElement | null) => {
@@ -254,7 +256,6 @@ export function WaveformZoomModal({
   const stopCurrentNote = useCallback(
     (force: boolean) => {
       playRequestRef.current += 1;
-      playPendingRef.current = false;
       playAbortRef.current?.abort();
       playAbortRef.current = null;
       const noteId = currentNoteIdRef.current;
@@ -301,8 +302,6 @@ export function WaveformZoomModal({
       setCrossfadeEdited(false);
       setConfirmingSaveForAll(false);
       setLoopSearch({ phase: 'idle' });
-      setOpenedLoop(normalized.loop);
-      setLoopChosen(false);
     }
     if (changedBuffer && !audioBuffer) {
       // The sample is gone, so there is nothing left to edit, find a loop in or save.
@@ -314,8 +313,6 @@ export function WaveformZoomModal({
       setCrossfadeEdited(false);
       setConfirmingSaveForAll(false);
       setLoopSearch({ phase: 'idle' });
-      setOpenedLoop(empty.loop);
-      setLoopChosen(false);
       // The focused control may be one of those that just disappeared or became unavailable.
       modalRef.current?.focus();
     }
@@ -581,9 +578,11 @@ export function WaveformZoomModal({
   }, [audioBuffer, transport]);
   const play = useCallback(
     async (loopFromStart = false) => {
-      if (!audioBuffer || currentNoteIdRef.current || playPendingRef.current) return;
+      // Play and P do nothing while a sound plays. Otherwise the latest request wins, whatever is
+      // still starting or fading out.
+      if (!audioBuffer || (transport === 'playing' && !loopFromStart)) return;
+      stopCurrentNote(true);
       const request = ++playRequestRef.current;
-      playPendingRef.current = true;
       const abort = new AbortController();
       playAbortRef.current = abort;
       const current = draftRef.current ?? draft;
@@ -600,6 +599,8 @@ export function WaveformZoomModal({
           ? current.sample.end
           : current.sample.start;
       const startFrame = paused && pausedFrameIsValid ? playheadFrame : beginning;
+      // Until it sounds nothing plays, so that Play can still replace it.
+      if (!paused) setTransport('stopped');
       setAuditioning(audition);
       setPlaybackFailed(false);
       const fail = () => {
@@ -611,7 +612,7 @@ export function WaveformZoomModal({
       try {
         const requestedFrames =
           looping && hasLoopPoints ? Math.round(crossfade.fraction * audioBuffer.length) : 0;
-        const previewBuffer = makePreviewCopy(audioBuffer, current.loop, requestedFrames);
+        const previewBuffer = makePreviewCopy(audioBuffer, current.loop, requestedFrames, reverse);
         const requestedId = `waveform-preview-${Date.now()}`;
         let ownedNoteId = requestedId;
         const result = await playWithADSR(previewBuffer, requestedId, {
@@ -672,8 +673,6 @@ export function WaveformZoomModal({
       } catch (error) {
         console.error('Error playing waveform preview:', error);
         fail();
-      } finally {
-        if (request === playRequestRef.current) playPendingRef.current = false;
       }
     },
     [
@@ -692,6 +691,7 @@ export function WaveformZoomModal({
       playheadFrame,
       releaseNote,
       reverse,
+      stopCurrentNote,
       transport,
     ],
   );
@@ -845,10 +845,7 @@ export function WaveformZoomModal({
     stop();
     onClose();
   };
-  const playLoop = () => {
-    stopCurrentNote(true);
-    void play(true);
-  };
+  const playLoop = () => void play(true);
   const endSearch = (result: LoopSearch) => {
     searchRef.current = null;
     // The cancel button is about to disappear; do not lose the keyboard position with it.
@@ -890,21 +887,14 @@ export function WaveformZoomModal({
     // Playback reads the reference, so it must be current before the next render.
     draftRef.current = next;
     setDraftState(next);
-    setLoopChosen(true);
     playLoop();
   };
   if (!isOpen) return null;
 
   const loopIsPlaying = auditioning && transport === 'playing';
   const loops = loopSearch.phase === 'done' ? loopSearch.result.candidates : [];
-  // Save for all gives every sample these loop markers, also when they did not change here.
-  const savesUnheardLoop =
-    hasLoopPoints &&
-    !loopEnabled &&
-    (confirmingSaveForAll ||
-      loopChosen ||
-      draft.loop.start !== openedLoop.start ||
-      draft.loop.end !== openedLoop.end);
+  // Every save writes the loop markers and the crossfade, also when they did not change here.
+  const savesUnheardLoop = hasLoopPoints && !loopEnabled;
   const loopOffNote = savesUnheardLoop && (
     <p id="waveform-loop-off-note" className="studio-loop-off-note">
       Looping is off for this instrument. This loop will be kept, but it will not be heard in the
