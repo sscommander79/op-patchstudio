@@ -122,20 +122,97 @@ describe('automatic sampling that listens', () => {
     ]);
   });
 
-  it('works over steady background noise without a warning', async () => {
-    let seed = 11;
-    const noise = () => {
-      seed = (seed * 16_807) % 2_147_483_647;
-      return db(-48) * ((seed / 2_147_483_647) * 2 - 1);
+  describe('over steady background noise at -48 dBFS', () => {
+    const background = () => {
+      let seed = 11;
+      return () => {
+        seed = (seed * 16_807) % 2_147_483_647;
+        return db(-48) * ((seed / 2_147_483_647) * 2 - 1);
+      };
     };
-    const sound = decaying(50);
-    const { rig, results, run } = await start(
-      { sound: (...args) => sound(...args) + noise() },
-      { endNote: 62 },
-    );
+
+    it('ends each note without a warning', async () => {
+      const noise = background(),
+        sound = decaying(50);
+      const { rig, results, run } = await start(
+        { sound: (...args) => sound(...args) + noise() },
+        { endNote: 62 },
+      );
+      await rig.finish(run());
+      expect(results.map(kinds)).toEqual([[], [], []]);
+      expect(results.every((result) => seconds(result) < 2.5)).toBe(true);
+    });
+
+    it('asks for a retry of a note that is nothing but the noise', async () => {
+      const noise = background(),
+        sound = decaying(50);
+      const { rig, results, run } = await start(
+        {
+          sound: (frame, notes, rate) =>
+            sound(
+              frame,
+              notes.filter(({ note }) => note !== 61),
+              rate,
+            ) + noise(),
+        },
+        { endNote: 62 },
+      );
+      expect(await rig.finish(run())).toMatchObject({
+        status: 'completed',
+        notes: [
+          { note: 60, selected: true, diagnostics: [] },
+          { note: 61, selected: false, diagnostics: ['silent'] },
+          { note: 62, selected: true, diagnostics: [] },
+        ],
+      });
+      expect(results[1].diagnostics[0].severity).toBe('retry');
+    });
+
+    it('accepts a real instrument that is barely louder than the noise', async () => {
+      const noise = background(),
+        sound = decaying(50, -44);
+      const { rig, results, run } = await start(
+        { sound: (...args) => sound(...args) + noise() },
+        { endNote: 61 },
+      );
+      await rig.finish(run());
+      expect(results.map((result) => result.selected)).toEqual([true, true]);
+      expect(results.map(kinds)).toEqual([[], []]);
+    });
+  });
+
+  it('accepts a very quiet instrument when there is no noise', async () => {
+    const { rig, results, run } = await start({ sound: decaying(50, -55) });
     await rig.finish(run());
-    expect(results.map(kinds)).toEqual([[], [], []]);
-    expect(results.every((result) => seconds(result) < 2.5)).toBe(true);
+    expect(results.map(kinds)).toEqual([[]]);
+  });
+
+  it('does not take a slowly fading earlier sound for background noise', async () => {
+    // Left over from before the run: -42 dBFS, losing 2 dB per second.
+    const left: VirtualInstrumentOptions['sound'] = (frame, _notes, rate) =>
+      db(-42 - (2 * frame) / rate) * Math.sin(frame * 0.4);
+    const sound = decaying(50);
+    const { rig, results, run } = await start({
+      sound: (...args) => left(...args) + sound(...args),
+    });
+    await rig.finish(run());
+    expect(rig.notes[0].on / 8_000).toBeGreaterThan(LISTENING.quietWaitSeconds);
+    expect(kinds(results[0])).toContain('previous-sound');
+    // The end is judged against -60 dBFS, not against the earlier sound.
+    const samples = results[0].take.audioBuffer.getChannelData(0),
+      late = samples.subarray(samples.length - 4_000);
+    if (results[0].take.completionReason === 'fade')
+      expect(Math.max(...late.map(Math.abs))).toBeLessThan(db(-59));
+  });
+
+  it('never learns the sound of an earlier note as background noise', async () => {
+    // Note 60 leaves a steady -45 dBFS ring behind.
+    const sound: VirtualInstrumentOptions['sound'] = (frame, notes, rate) =>
+      decaying(200)(frame, notes, rate) +
+      (notes[0] ? db(-45) * Math.sin(frame * 0.4) : db(-39) * Math.sin(frame * 0.4));
+    const { rig, results, run } = await start({ sound }, { endNote: 61, tailSeconds: 1 });
+    await rig.finish(run());
+    expect(kinds(results[1])).toEqual(['previous-sound', 'tail-cut']);
   });
 
   it('is not misled by delayed meter messages', async () => {
@@ -155,6 +232,25 @@ describe('automatic sampling that listens', () => {
       lastLoud = take.reduce((last, value, index) => (Math.abs(value) > 0.05 ? index : last), 0);
     expect((take.length - lastLoud) / 8_000).toBeCloseTo(LISTENING.fadeWindowSeconds, 1);
   });
+
+  it.each([
+    ['fixed timing', false],
+    ['listening', true],
+  ])(
+    'keeps the whole tail when the first meter message is over two seconds late, with %s',
+    async (_name, stopWhenFaded) => {
+      const { rig, results, run } = await start(
+        { sound: decaying(1), meterDelaySeconds: 2.3 },
+        { tailSeconds: 3, readinessTimeoutSeconds: 5, stopWhenFaded },
+      );
+      expect(await rig.finish(run())).toMatchObject({ status: 'completed' });
+      const { take } = results[0],
+        released = rig.notes[0].off! - take.sourceStartFrame!;
+      // The lead-in really was longer than the two seconds that used to be reserved.
+      expect((rig.notes[0].on - take.sourceStartFrame!) / 8_000).toBeGreaterThan(2);
+      expect((take.frames - released) / 8_000).toBeGreaterThan(2.95);
+    },
+  );
 
   it('completes a take of the maximum length', async () => {
     const { rig, results, run } = await start(
@@ -321,6 +417,24 @@ describe('automatic sampling that listens', () => {
       },
     );
 
+    it('ends the run when a note-off could not be sent, before any further MIDI', async () => {
+      const { rig, results, errors, run } = await start({ sound: decaying(100) }, { endNote: 61 });
+      const noteOff = vi.fn(() => {
+        throw new Error('port closed');
+      });
+      rig.midi.noteOff = noteOff;
+      const outcome = await rig.finish(run());
+      expect(outcome).toMatchObject({
+        status: 'failed',
+        notes: [],
+        failure: { code: 'midi-output', note: 60, message: expect.stringMatching(/port closed/) },
+      });
+      expect(noteOff).toHaveBeenCalledOnce();
+      expect(rig.midiLog).toEqual(['on:60']);
+      expect(errors).toEqual([expect.stringMatching(/may still be sounding/)]);
+      expect(results).toEqual([]);
+    });
+
     it('attempts note-off only once when the output refuses it', async () => {
       const { rig, sampler, run } = await start({ sound: decaying(1) });
       const noteOff = vi.fn(() => {
@@ -328,7 +442,7 @@ describe('automatic sampling that listens', () => {
       });
       rig.midi.noteOff = noteOff;
       const running = run();
-      await rig.until(() => rig.toProcessor.includes('finish-when-faded'));
+      await rig.until(() => rig.midiLog.includes('on:60'));
       await sampler.cancel();
       expect(await running).toMatchObject({ status: 'stopped' });
       expect(noteOff).toHaveBeenCalledOnce();
@@ -382,7 +496,7 @@ describe('automatic sampling that listens', () => {
     it('limits the recorder to the length the plan was made for', async () => {
       const { rig, run } = await start({ sound: decaying(200) }, { tailSeconds: 2 });
       await rig.finish(run());
-      expect(rig.requests).toEqual([{ maxSeconds: 0.5 + 2 + LISTENING.takeOverheadSeconds }]);
+      expect(rig.requests).toEqual([{ maxSeconds: 0.5 + 2 + 2 + LISTENING.lateTimerSeconds }]);
     });
   });
 });

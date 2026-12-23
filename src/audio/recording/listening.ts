@@ -22,19 +22,31 @@ export const LISTENING = {
   lowestDb: -80,
   /** Block peaks of steady noise vary by 1 to 3 dB. This keeps them under the threshold. */
   aboveNoiseDb: 6,
+  /** A note has to be this much louder than the background noise to count as heard. */
+  heardAboveNoiseDb: 3,
   /** A steady level above this is a held sound, not background noise. */
   loudestNoiseDb: -40,
+  /**
+   * A level above `quietDb` is only accepted as background noise after it was watched this long
+   * without a trend. With the next value, a sound that loses 0.45 dB per second or more is
+   * told apart from noise; anything slower would take over 40 s to fade from -40 dBFS.
+   */
+  noiseWindowSeconds: 2.5,
+  /** Largest difference between the two halves of that time. */
+  noiseTrendDb: 0.5,
   /** A take whose last moments are louder than the fade threshold was cut off. */
   endCheckSeconds: 0.25,
   /** Every measured instrument needed at least 35 ms to answer, so this holds none of the note. */
   startCheckSeconds: 0.01,
   /** Default Release tail: the longest round value that lets 24 notes start at 48 kHz stereo. */
   tailSeconds: 6,
-  /** Time in a take besides hold and tail: the lead-in, and page timers that run late. */
+  /** Least time a take gets besides hold and tail: the lead-in, and page timers that run late. */
   takeOverheadSeconds: 2,
+  /** Allowance for late page timers when the lead-in uses up the whole readiness timeout. */
+  lateTimerSeconds: 0.5,
 } as const;
 
-const NOISE_SLICES = 10;
+const NOISE_SLICES = 26;
 const gain = (db: number) => 10 ** (db / 20);
 const QUIET = gain(LISTENING.quietDb),
   LOWEST = gain(LISTENING.lowestDb),
@@ -42,7 +54,9 @@ const QUIET = gain(LISTENING.quietDb),
   ABOVE_NOISE = gain(LISTENING.aboveNoiseDb),
   LOUDEST_NOISE = gain(LISTENING.loudestNoiseDb),
   STEADY_SPREAD = gain(4),
-  STEADY_TREND = gain(1);
+  STEADY_TREND = gain(LISTENING.noiseTrendDb),
+  LEAST_AUDIBLE = 0.001,
+  HEARD_ABOVE_NOISE = gain(LISTENING.heardAboveNoiseDb);
 
 /** The level under which the input is quiet before a note, given the known background noise. */
 export function quietThreshold(noise = 0) {
@@ -52,6 +66,10 @@ export function quietThreshold(noise = 0) {
 export function fadeThreshold(peak: number, noise = 0) {
   return Math.max(LOWEST, Math.min(QUIET, peak * BELOW_PEAK), noise * ABOVE_NOISE);
 }
+/** Whether a take with this peak holds more than silence or the known background noise. */
+export function isHeard(peak: number, noise = 0) {
+  return peak >= Math.max(LEAST_AUDIBLE, noise * HEARD_ABOVE_NOISE);
+}
 export function couldBeNoise(level: number) {
   return level <= LOUDEST_NOISE;
 }
@@ -59,7 +77,7 @@ export function couldBeNoise(level: number) {
 export interface QuietRequest {
   windowSeconds: number;
   maxSeconds: number;
-  /** Background noise measured earlier in the run. Without it, steady noise is learned. */
+  /** Known background noise, 0 for none. Leave it out to let steady noise be learned. */
   noise?: number;
 }
 export interface QuietResult {
@@ -92,7 +110,10 @@ export class QuietWait {
     this.threshold = quietThreshold(request.noise);
     this.window = Math.max(1, Math.round(request.windowSeconds * sampleRate));
     this.limit = Math.max(this.window, Math.round(request.maxSeconds * sampleRate));
-    this.slice = Math.max(1, Math.floor(this.window / NOISE_SLICES));
+    this.slice = Math.max(
+      1,
+      Math.floor((LISTENING.noiseWindowSeconds * sampleRate) / NOISE_SLICES),
+    );
     this.learnNoise = request.noise === undefined;
   }
 

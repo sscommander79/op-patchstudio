@@ -27,6 +27,8 @@ export interface VirtualInstrumentOptions {
   sound: (frame: number, notes: readonly PlayedNote[], sampleRate: number) => number;
   /** How long the page takes to answer each meter message. */
   meterAcknowledgementSeconds?: number;
+  /** How late the page receives each meter message. */
+  meterDelaySeconds?: number;
   /** Used by a capture that is created without a request. */
   capture?: { maxSeconds?: number };
   /** False for an input that omits its sample rate. */
@@ -147,7 +149,12 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
             window.setTimeout(deliver, options.meterAcknowledgementSeconds * 1000);
           else queueMicrotask(deliver);
         };
-        audio.postMessage = (data) => queueMicrotask(() => page.onmessage?.({ data }));
+        audio.postMessage = (data) => {
+          const deliver = () => page.onmessage?.({ data });
+          if (data.type === 'meter' && options.meterDelaySeconds)
+            window.setTimeout(deliver, options.meterDelaySeconds * 1000);
+          else queueMicrotask(deliver);
+        };
         nextPort = audio;
         own = new Constructor({ processorOptions: nodeOptions.processorOptions });
         running = own;

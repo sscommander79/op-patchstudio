@@ -1,8 +1,11 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ComponentProps } from 'react';
-import { AutoSamplingPanel } from '../../components/common/AutoSamplingPanel';
+import { useState, type ComponentProps } from 'react';
+import {
+  AutoSamplingPanel,
+  type GuidedSamplingStep,
+} from '../../components/common/AutoSamplingPanel';
 import type {
   AutoCapture,
   AutoCaptureCallbacks,
@@ -54,6 +57,9 @@ interface Script {
   end?: number;
   reason?: CompletionReason;
   clipped?: boolean;
+  silent?: boolean;
+  /** The capture with this number loses its input as soon as it starts. */
+  fail?: number;
 }
 /** A capture that listens, as the real one does, and gives its take when asked to finish. */
 function listeningCapture(script: Script = {}) {
@@ -65,14 +71,21 @@ function listeningCapture(script: Script = {}) {
     requests.push(request);
     return {
       enableInput: async (_id, admit) => admit?.(script.rate ?? 48_000) ?? true,
-      start: () => cb.onStatus({ state: 'recording', elapsedFrames: 1 }),
+      start: () => {
+        if (requests.length === script.fail) cb.onError('Input lost.');
+        else cb.onStatus({ state: 'recording', elapsedFrames: 1 });
+      },
       awaitQuiet,
       finishWhenFaded: (value) => {
         finishWhenFaded(value);
         const audioBuffer = new AudioContext().createBuffer(1, 8_000, 8_000);
         audioBuffer.copyToChannel(
           Float32Array.from({ length: 8_000 }, (_, frame) =>
-            script.clipped ? 1 : (frame < 4_000 ? 0.3 : (script.end ?? 0)) * Math.sin(frame * 0.7),
+            script.silent
+              ? 0.0005
+              : script.clipped
+                ? 1
+                : (frame < 4_000 ? 0.3 : (script.end ?? 0)) * Math.sin(frame * 0.7),
           ),
           0,
         );
@@ -182,7 +195,7 @@ describe('Stop when the sound fades', () => {
       { onTake } = show({ createCapture: capture.createCapture });
     await user.click(start());
     await waitFor(() => expect(onTake).toHaveBeenCalledOnce());
-    expect(capture.requests).toEqual([{ maxSeconds: 5.1 }]);
+    expect(capture.requests).toEqual([{ maxSeconds: 5.6 }]);
     expect(capture.awaitQuiet).toHaveBeenCalledOnce();
     expect(capture.finishWhenFaded).toHaveBeenCalledWith(
       expect.objectContaining({ maxSeconds: 3 }),
@@ -225,6 +238,32 @@ describe('Stop when the sound fades', () => {
     await waitFor(() => expect(onTake).toHaveBeenCalledTimes(2));
     expect(onTake.mock.calls[1]).toMatchObject([{ selected: true }, true]);
     await waitFor(() => expect(retry).not.toBeInTheDocument());
+  });
+
+  it('shows what was wrong with a retry that was not used, and keeps the first take', async () => {
+    save({});
+    const user = userEvent.setup(),
+      quietFirst = listeningCapture({ silent: true }),
+      worse = listeningCapture({ clipped: true, reason: 'tail' }),
+      good = listeningCapture();
+    let run = 0;
+    const { onTake } = show({
+      createCapture: (...args) => [quietFirst, worse, good][run++].createCapture(...args),
+    });
+    await user.click(start());
+    const retry = await screen.findByRole('button', { name: 'Retry MIDI note 48' });
+    await waitFor(() => expect(retry).toBeEnabled());
+    await user.click(retry);
+    const notice = await screen.findByText(/new attempt/i);
+    expect(notice).toHaveTextContent(/MIDI note 48/);
+    expect(notice).toHaveTextContent(/clipped/);
+    expect(notice).toHaveTextContent(/still ringing/);
+    expect(notice.closest('[role="alert"]')).not.toBeNull();
+    expect(onTake).toHaveBeenCalledOnce();
+    await waitFor(() => expect(retry).toBeEnabled());
+    await user.click(retry);
+    await waitFor(() => expect(onTake).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText(/new attempt/i)).not.toBeInTheDocument());
   });
 
   it('passes a sound check that carries an advisory, and shows it', async () => {
@@ -316,6 +355,105 @@ describe('Stop when the sound fades', () => {
       expect(capture.awaitQuiet).not.toHaveBeenCalled();
       expect(sent()).toEqual([]);
       expect(onTake).not.toHaveBeenCalled();
+    });
+
+    it('starts a range that only fits at the real, lower input rate', async () => {
+      save({ endNote: 71, step: 1, tailSeconds: 7.5 });
+      const user = userEvent.setup(),
+        capture = listeningCapture({ rate: 44_100 }),
+        { onTake } = show({ createCapture: capture.createCapture });
+      await user.click(start());
+      await waitFor(() => expect(onTake).toHaveBeenCalledTimes(24));
+    });
+
+    it('can start again after the device was set to a lower rate', async () => {
+      save({ endNote: 71, step: 1 });
+      const user = userEvent.setup(),
+        high = listeningCapture({ rate: 96_000 }),
+        low = listeningCapture({ rate: 44_100 });
+      let run = 0;
+      const { onTake } = show({
+        createCapture: (...args) => (++run === 1 ? high : low).createCapture(...args),
+      });
+      await user.click(start());
+      await screen.findByRole('alert');
+      await waitFor(() => expect(start()).toBeEnabled());
+      await user.click(start());
+      await waitFor(() => expect(onTake).toHaveBeenCalledTimes(24));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('adds no unfinished notes and leaves the step alone when nothing was played', async () => {
+      save({ endNote: 71, step: 1 });
+      const user = userEvent.setup(),
+        capture = listeningCapture({ rate: 96_000 }),
+        onUnfinishedCountChange = vi.fn(),
+        steps: string[] = [];
+      function Guided() {
+        const [step, setStep] = useState<GuidedSamplingStep>('connect');
+        return (
+          <AutoSamplingPanel
+            audioDeviceId=""
+            disabled={false}
+            retainedCount={1}
+            retainedBytes={32}
+            existingRoots={[]}
+            createCapture={capture.createCapture}
+            onTake={vi.fn()}
+            onRunningChange={vi.fn()}
+            onAuditionCheck={vi.fn()}
+            onUnfinishedCountChange={onUnfinishedCountChange}
+            guidedStep={step}
+            onGuidedStepChange={setStep}
+            onCaptureReview={() => {
+              steps.push('review');
+              setStep('review');
+            }}
+          />
+        );
+      }
+      render(<Guided />);
+      await user.click(screen.getByRole('button', { name: 'Play a test note' }));
+      const listen = screen.getByRole('button', { name: 'Listen to test recording' });
+      await waitFor(() => expect(listen).toBeEnabled());
+      await user.click(listen);
+      await user.click(screen.getByRole('checkbox', { name: /intended instrument/i }));
+      await user.click(screen.getByRole('button', { name: 'Continue to record' }));
+      await user.click(start());
+      expect(await screen.findByRole('alert')).toHaveTextContent(/96 kHz/);
+      await waitFor(() => expect(midiRoutes.current('virtual')).toBeUndefined());
+      expect(screen.queryByRole('button', { name: /^Record missing/ })).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Preparing/)).not.toBeInTheDocument();
+      expect(onUnfinishedCountChange.mock.calls.every(([count]) => count === 0)).toBe(true);
+      expect(steps).toEqual([]);
+      expect(start()).toBeEnabled();
+    });
+
+    it('keeps the earlier unfinished notes when a new range is refused', async () => {
+      save({ endNote: 71, step: 1, tailSeconds: 1 });
+      const user = userEvent.setup(),
+        failing = listeningCapture({ fail: 2 }),
+        high = listeningCapture({ rate: 96_000 });
+      let run = 0;
+      show({
+        createCapture: (...args) => (++run <= 2 ? failing : high).createCapture(...args),
+      });
+      await user.click(start());
+      await screen.findByText('Input lost.');
+      const missing = () =>
+        screen
+          .queryAllByRole('button', { name: /^Record missing/ })
+          .map((item) => item.textContent);
+      await waitFor(() => expect(missing()).toHaveLength(23));
+      const before = missing();
+      await waitFor(() => expect(start()).toBeEnabled());
+      act(() => void fadeOption());
+      await user.clear(screen.getByLabelText('Release tail'));
+      await user.type(screen.getByLabelText('Release tail'), '6');
+      await user.click(start());
+      expect(await screen.findByText(/96 kHz/)).toBeInTheDocument();
+      await waitFor(() => expect(start()).toBeEnabled());
+      expect(missing()).toEqual(before);
     });
 
     it('starts the same range at 48 kHz', async () => {

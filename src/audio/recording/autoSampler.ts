@@ -4,6 +4,7 @@ import {
   LISTENING,
   couldBeNoise,
   fadeThreshold,
+  isHeard,
   quietThreshold,
   type FadeRequest,
   type QuietRequest,
@@ -221,11 +222,11 @@ function inspectTake(
   }
   const kinds: TakeDiagnosticKind[] = [],
     edges = measureEdges(take, tailSeconds);
-  if (peak < 0.001) kinds.push('silent');
-  if (total > 0 && clipped / total >= 0.01) kinds.push('clipped');
   // Without a wait for quiet, the moment before the note sounds is all there is to go by.
   if (quietBefore === undefined && edges && couldBeNoise(edges.start))
     heard.noise = Math.min(heard.noise ?? Infinity, edges.start);
+  if (!isHeard(peak, heard.noise)) kinds.push('silent');
+  if (total > 0 && clipped / total >= 0.01) kinds.push('clipped');
   if (
     quietBefore === false ||
     (quietBefore === undefined && edges && edges.start >= quietThreshold(heard.noise))
@@ -252,6 +253,8 @@ interface Heard {
   noise?: number;
   /** The last take ended in a full window of quiet. */
   endedQuiet?: boolean;
+  /** A note was played, so a steady sound may now be that note and is no longer learned as noise. */
+  played?: boolean;
 }
 const NOTICEABLE_WAIT_MS = 1_000;
 
@@ -437,8 +440,14 @@ export class AutoSampler {
         );
       }
       this.active.note = note;
+      heard.played = true;
       await this.wait(settings.holdSeconds * 1000, generation);
-      this.releaseOwnedNote();
+      const refused = this.releaseOwnedNote();
+      if (refused)
+        throw new AutoSampleError(
+          'midi-output',
+          `Note-off for MIDI note ${note} could not be sent, so it may still be sounding. Stop the note on the instrument, check the MIDI output, then retry. (${refused.message})`,
+        );
       if (listening && settings.tailSeconds > 0) {
         capture.finishWhenFaded!({
           windowSeconds: LISTENING.fadeWindowSeconds,
@@ -506,7 +515,7 @@ export class AutoSampler {
               ? LISTENING.briefWindowSeconds
               : LISTENING.fadeWindowSeconds,
           maxSeconds: LISTENING.quietWaitSeconds,
-          noise: heard.noise,
+          noise: heard.noise ?? (heard.played ? 0 : undefined),
         }),
         (LISTENING.quietWaitSeconds + settings.readinessTimeoutSeconds) * 1000,
         'No captured audio frames arrived before the readiness timeout.',
@@ -567,15 +576,17 @@ export class AutoSampler {
       if (timer !== undefined) window.clearTimeout(timer);
     }
   }
-  private releaseOwnedNote() {
+  /** Tries once per note. Returns the error when the output refused; clean-up paths ignore it. */
+  private releaseOwnedNote(): Error | undefined {
     const owned = this.active;
-    if (owned?.note === undefined) return;
+    if (owned?.note === undefined) return undefined;
     const note = owned.note;
     owned.note = undefined;
     try {
       this.deps.midi.noteOff(note, owned.channel);
-    } catch {
-      /* disconnected output */
+      return undefined;
+    } catch (reason) {
+      return reason instanceof Error ? reason : new Error(String(reason));
     }
   }
   private async cleanupActive() {

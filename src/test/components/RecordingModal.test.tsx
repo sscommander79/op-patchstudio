@@ -1025,6 +1025,41 @@ describe('RecordingModal review workflow', () => {
     expect(screen.queryByLabelText(/Root note for take/)).not.toBeInTheDocument();
   });
 
+  it('never selects a take that needs a retry by itself, but lets the user do it', async () => {
+    const user = userEvent.setup();
+    capturedTone = true;
+    capturedLevel = 0.0005;
+    render(<Harness instrument="multisample" />);
+    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
+    openDetails('Optional timing details');
+    for (const [label, value] of [
+      ['End note', '54'],
+      ['Hold duration', '0'],
+      ['Release tail', '0'],
+      ['Between-note settling', '0'],
+    ] as const) {
+      await user.clear(screen.getByLabelText(label));
+      await user.type(screen.getByLabelText(label), value);
+    }
+    await user.click(screen.getByRole('button', { name: 'Start automatic recording' }));
+    await waitFor(() => expect(screen.getAllByLabelText(/Root note for take/)).toHaveLength(2));
+    const boxes = () => screen.getAllByRole('checkbox', { name: /^Select/ });
+    const add = screen.getByRole('button', { name: 'Add selected takes' });
+    for (const box of boxes()) expect(box).not.toBeChecked();
+    expect(add).toBeDisabled();
+    // Editing a take, or a manual recording beside it, does not select it either.
+    await user.type(screen.getAllByLabelText(/^Name for take/)[0], ' edited');
+    for (const box of boxes()) expect(box).not.toBeChecked();
+    await user.click(boxes()[0]);
+    await user.click(add);
+    await waitFor(() =>
+      expect(screen.getByLabelText('Loaded multisample count')).toHaveTextContent('1'),
+    );
+    expect(boxes()).toHaveLength(1);
+    expect(boxes()[0]).not.toBeChecked();
+  });
+
   it('shows one message, the specific one, when automatic recording is refused the input', async () => {
     enableError = 'Microphone permission was denied.';
     const user = userEvent.setup();

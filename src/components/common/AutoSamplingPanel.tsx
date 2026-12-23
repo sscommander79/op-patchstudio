@@ -83,8 +83,6 @@ const defaults: AutoSampleSettings = {
   readinessTimeoutSeconds: 2,
   stopWhenFaded: true,
 };
-/** Used until the input's own rate is known; the plan is checked again at that rate. */
-const ASSUMED_RATE = 48_000;
 const blankRoute = (): RouteConfig => ({
   audioDeviceId: '',
   outputId: '',
@@ -263,6 +261,7 @@ export function AutoSamplingPanel(props: Props) {
     [progress, setProgress] = useState(''),
     [error, setError] = useState(''),
     [retryNotes, setRetryNotes] = useState<number[]>([]),
+    [failedRetry, setFailedRetry] = useState<{ note: number; messages: string[] } | undefined>(),
     [unfinishedNotes, setUnfinishedNotes] = useState<number[]>([]),
     [inputResolutionRequired, setInputResolutionRequired] = useState(false),
     [checkEvidence, setCheckEvidence] = useState<CheckEvidence | undefined>(),
@@ -281,7 +280,6 @@ export function AutoSamplingPanel(props: Props) {
     checkBytesRef = useRef(0),
     desiredAudioRef = useRef<string | null>(initial.audioDeviceId || null),
     audioSelectionVersionRef = useRef(audioSelectionVersion),
-    inputRateRef = useRef<{ deviceId: string; sampleRate: number } | undefined>(undefined),
     routeKeyRef = useRef('');
   // Read while a run is going on, when takes have been added since it began.
   const spaceRef = useRef({ retained: { count: 0, bytes: 0 }, projectAudio });
@@ -455,13 +453,15 @@ export function AutoSamplingPanel(props: Props) {
       evidenceGeneration = evidenceGenerationRef.current,
       runRouteKey = routeKey;
     runTakeCountRef.current = 0;
-    const refusal = (sampleRate: number, noteCount: number) =>
+    let refusedAtStart = false;
+    const refusal = (sampleRate: number | undefined, noteCount: number) =>
       autoSampleRefusal({
         purpose: checkSound ? 'check' : 'range',
         notes: noteCount,
         sampleRate,
         holdSeconds: settings.holdSeconds,
         tailSeconds: settings.tailSeconds,
+        readinessTimeoutSeconds: settings.readinessTimeoutSeconds,
         retained: spaceRef.current.retained,
         replacedBytes:
           replace && onlyNote !== undefined ? replacedTakeBytes?.(onlyNote) : undefined,
@@ -470,13 +470,8 @@ export function AutoSamplingPanel(props: Props) {
       });
     try {
       notes = onlyNote === undefined ? validateAutoSampleSettings(settings) : [onlyNote];
-      const known = inputRateRef.current,
-        refused = refusal(
-          known?.deviceId === audioDeviceId
-            ? Math.min(ASSUMED_RATE, known.sampleRate)
-            : ASSUMED_RATE,
-          notes.length,
-        );
+      // The real rate is only known once the input is open; `admit` below decides then.
+      const refused = refusal(undefined, notes.length);
       if (refused && checkSound) throw new Error(refused);
       if (!checkSound) {
         const conflict = notes.find(
@@ -506,7 +501,9 @@ export function AutoSamplingPanel(props: Props) {
       lease = midiRoutes.acquire(outputId, 'autosampling');
       if (!lease) throw new Error('This MIDI output is busy with track capture.');
       pendingNotesRef.current = checkSound || replace ? [] : [...notes];
+      const earlierUnfinished = unfinishedNotes;
       if (onlyNote === undefined) setUnfinishedNotes([]);
+      if (!checkSound) setFailedRetry(undefined);
       barrier = createCleanupBarrier();
       leaseRef.current = lease;
       cleanupBarrierRef.current = barrier;
@@ -518,8 +515,9 @@ export function AutoSamplingPanel(props: Props) {
         createCapture: (callbacks, request) =>
           joinAutoCaptureCleanup(createCapture(callbacks, request), barrier!),
         admit: ({ sampleRate, notes: remaining }) => {
-          inputRateRef.current = { deviceId: audioDeviceId, sampleRate };
-          return refusal(sampleRate, remaining);
+          const reason = refusal(sampleRate, remaining);
+          refusedAtStart = reason !== undefined && remaining === notes.length;
+          return reason;
         },
         onWaiting: (note, waiting) => {
           if (runId === runIdRef.current)
@@ -572,6 +570,7 @@ export function AutoSamplingPanel(props: Props) {
           runTakeCountRef.current += 1;
           const replacing = retryRef.current === result.rootNote;
           if (!replacing || result.selected) onTake(result, replacing);
+          else setFailedRetry({ note: result.rootNote, messages: result.warnings });
           setRetryNotes((current) =>
             result.selected
               ? current.filter((note) => note !== result.rootNote)
@@ -585,7 +584,12 @@ export function AutoSamplingPanel(props: Props) {
         onError: (message) => {
           if (runId === runIdRef.current) {
             if (checkSound) invalidateCheck();
-            else
+            else if (refusedAtStart) {
+              // Nothing was played, so there is nothing new to finish.
+              pendingNotesRef.current = [];
+              setUnfinishedNotes(earlierUnfinished);
+              setProgress('');
+            } else
               setUnfinishedNotes((current) => [
                 ...new Set([...current, ...pendingNotesRef.current]),
               ]);
@@ -628,7 +632,13 @@ export function AutoSamplingPanel(props: Props) {
         setRunning(false);
         onRunningChange(false);
         retryRef.current = undefined;
-        if (sampler && guided && !checkSound && (runTakeCountRef.current > 0 || retainedCount > 0))
+        if (
+          sampler &&
+          guided &&
+          !checkSound &&
+          !refusedAtStart &&
+          (runTakeCountRef.current > 0 || retainedCount > 0)
+        )
           onCaptureReview?.();
       }
     }
@@ -1244,6 +1254,12 @@ export function AutoSamplingPanel(props: Props) {
         </section>
       )}
       {progress && <p role="status">{progress}</p>}
+      {failedRetry && (
+        <p role="alert">
+          The new attempt for {describeNote(failedRetry.note)} was not used, and the first take
+          stays in review. {failedRetry.messages.join(' ')}
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
     </fieldset>
   );

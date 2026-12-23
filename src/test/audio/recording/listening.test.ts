@@ -228,6 +228,25 @@ describe('waiting for quiet before a note', () => {
     expect(rig.seconds()).toBeCloseTo(3 + LISTENING.fadeWindowSeconds, 0);
   });
 
+  it('does not mistake a slow fade of 2 or even 0.5 dB per second for background noise', () => {
+    for (const rate of [2, 0.5]) {
+      const rig = harness();
+      rig.core.awaitQuiet(quiet);
+      const result = rig.play(20, (time, frame) => db(-42 - rate * time) * tone(frame))!;
+      expect(result.quiet).toEqual({ settled: false });
+    }
+  });
+
+  it('observes a level above the quiet threshold for longer before calling it noise', () => {
+    const rig = harness(),
+      background = noise(db(-46));
+    rig.core.awaitQuiet(quiet);
+    const { settled, noise: measured } = rig.play(20, background)!.quiet!;
+    expect(settled).toBe(true);
+    expect(20 * Math.log10(measured!)).toBeCloseTo(-46, 0);
+    expect(rig.seconds()).toBeCloseTo(LISTENING.noiseWindowSeconds, 1);
+  });
+
   it('does not accept a new steady sound once the background noise is known', () => {
     const rig = harness();
     rig.core.awaitQuiet({ ...quiet, noise: db(-70) });
@@ -252,11 +271,15 @@ describe('waiting for quiet before a note', () => {
 
 describe('thresholds', () => {
   it('stays between the documented limits and above the noise', () => {
-    expect(quietThreshold()).toBeCloseTo(db(-60));
-    expect(quietThreshold(db(-50))).toBeCloseTo(db(-44));
-    expect(fadeThreshold(db(-3))).toBeCloseTo(db(-60));
-    expect(fadeThreshold(db(-20))).toBeCloseTo(db(-70));
-    expect(fadeThreshold(db(-60))).toBeCloseTo(db(-80));
-    expect(fadeThreshold(db(-3), db(-50))).toBeCloseTo(db(-44));
+    const levels: Array<[number, number]> = [
+      [quietThreshold(), -60],
+      [quietThreshold(db(-50)), -44],
+      [fadeThreshold(db(-3)), -60],
+      [fadeThreshold(db(-20)), -70],
+      [fadeThreshold(db(-60)), -80],
+      [fadeThreshold(db(-3), db(-50)), -44],
+    ];
+    // Compared in decibels: as plain numbers, all of these round to zero.
+    for (const [level, expected] of levels) expect(20 * Math.log10(level)).toBeCloseTo(expected, 6);
   });
 });

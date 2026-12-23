@@ -7,16 +7,25 @@ const BYTES_PER_FRAME = 2 * 4;
 const HEADER = 24;
 const MAX_CAPTURE_SECONDS = 20;
 const MIN_CAPTURE_SECONDS = 1;
+/** The lowest rate the recorder supports, where every take is smallest. */
+const LOWEST_RATE = 8_000;
 
 export interface AutoSampleTiming {
   holdSeconds: number;
   tailSeconds: number;
+  /** Recording runs while the first audio is awaited, so this can become part of the take. */
+  readinessTimeoutSeconds: number;
 }
+const overheadSeconds = (readinessTimeoutSeconds: number) =>
+  Math.max(LISTENING.takeOverheadSeconds, readinessTimeoutSeconds + LISTENING.lateTimerSeconds);
 /** The longest one take can become. The recorder itself enforces it, so the plan below holds. */
-export function autoSampleTakeSeconds({ holdSeconds, tailSeconds }: AutoSampleTiming) {
+export function autoSampleTakeSeconds(timing: AutoSampleTiming) {
   return Math.min(
     MAX_CAPTURE_SECONDS,
-    Math.max(MIN_CAPTURE_SECONDS, holdSeconds + tailSeconds + LISTENING.takeOverheadSeconds),
+    Math.max(
+      MIN_CAPTURE_SECONDS,
+      timing.holdSeconds + timing.tailSeconds + overheadSeconds(timing.readinessTimeoutSeconds),
+    ),
   );
 }
 
@@ -30,7 +39,8 @@ export interface AutoSampleBudget extends AutoSampleTiming {
   /** A sound check is kept in memory but never applied. */
   purpose: 'range' | 'check';
   notes: number;
-  sampleRate: number;
+  /** Leave it out while unknown: then only what no supported rate allows is refused. */
+  sampleRate?: number;
   /** Takes in review, as the recorder counts them: twice the PCM plus a header, per take. */
   retained: { count: number; bytes: number };
   /** The part of `retained` that a successful retry replaces. */
@@ -44,12 +54,12 @@ export interface AutoSampleBudget extends AutoSampleTiming {
  *
  * Four limits apply, and the strictest one decides:
  * 1. the recorder needs five full-length copies for the last note while all others are in review;
- * 2. Apply counts three copies of every take in the tray;
+ * 2. Apply counts three copies of every take in the tray, while the sound check stays in memory;
  * 3. the project may hold 128 MiB of decoded audio;
  * 4. the portable project may take 256 MiB, with two copies of every take.
  */
 function longestTake(budget: AutoSampleBudget) {
-  const { notes, sampleRate, retained, checkBytes } = budget,
+  const { notes, sampleRate = LOWEST_RATE, retained, checkBytes } = budget,
     owned = RECORDING_LIMITS.ownedBytes,
     limits = [
       (owned - retained.bytes - checkBytes - (notes - 1) * HEADER - 2 * HEADER) / (2 * notes + 3),
@@ -61,7 +71,7 @@ function longestTake(budget: AutoSampleBudget) {
       total = kept + notes,
       project = budget.project ?? { decodedBytes: 0, archiveBytes: 0, samples: 0 };
     limits.push(
-      (owned - 2 * HEADER * total - 3 * keptPcm) / (3 * notes),
+      (owned - checkBytes - 2 * HEADER * total - 3 * keptPcm) / (3 * notes),
       (SLICE_LIMITS.projectDecodedBytes - project.decodedBytes - HEADER * total - keptPcm) / notes,
       (SLICE_LIMITS.projectStoredBytes - project.archiveBytes - 2 * HEADER * total - 2 * keptPcm) /
         (2 * notes),
@@ -88,22 +98,34 @@ export function autoSampleRefusal(budget: AutoSampleBudget): string | undefined 
   const needed = autoSampleTakeSeconds(budget),
     { seconds: longest, projectIsFull } = longestTake(budget);
   if (needed <= longest) return undefined;
-  const tail =
-      Math.floor((longest - budget.holdSeconds - LISTENING.takeOverheadSeconds) * 10 + 1e-6) / 10,
+  const { sampleRate, holdSeconds, tailSeconds, readinessTimeoutSeconds } = budget,
+    tenths = (value: number) => Math.floor(value * 10 + 1e-6) / 10,
+    tail = tenths(longest - holdSeconds - overheadSeconds(readinessTimeoutSeconds)),
+    readiness = tenths(longest - holdSeconds - tailSeconds - LISTENING.lateTimerSeconds),
+    // Without a rate the space per second is a guess, so no number can be promised.
+    lower = (name: string, from: number, to: number) =>
+      `Lower ${name}${sampleRate === undefined ? '' : ` from ${from} to ${to} seconds`}`,
     advice: string[] = [];
   if (tail >= 0 && longest >= MIN_CAPTURE_SECONDS)
-    advice.push(`Lower Release tail from ${budget.tailSeconds} to ${tail} seconds`);
-  else if (longest >= MIN_CAPTURE_SECONDS + LISTENING.takeOverheadSeconds)
+    advice.push(lower('Release tail', tailSeconds, tail));
+  if (readiness >= LISTENING.takeOverheadSeconds - LISTENING.lateTimerSeconds)
+    advice.push(lower('Audio readiness timeout', readinessTimeoutSeconds, readiness));
+  if (!advice.length && longest >= MIN_CAPTURE_SECONDS + LISTENING.takeOverheadSeconds)
     advice.push('Lower Hold duration and Release tail');
   if (!check && budget.notes > 1) advice.push('record fewer notes by raising Note step');
   if (budget.retained.count) advice.push('add or remove the takes in review');
   if (projectIsFull) advice.push('remove audio from the project');
   if (!advice.length) advice.push('lower Release tail and Hold duration');
-  const steps = advice.join(', or '),
-    rate = `${Number((budget.sampleRate / 1000).toFixed(1))} kHz`;
+  const steps = advice
+      .map((step, index) => (index ? step[0].toLowerCase() + step.slice(1) : step))
+      .join(', or '),
+    rate =
+      sampleRate === undefined
+        ? 'any supported input rate'
+        : `the ${Number((sampleRate / 1000).toFixed(1))} kHz input rate`;
   return `${
     check
       ? 'The 256 MiB recording budget does not have room for a sound check'
       : `There is not enough space to record and add ${budget.notes === 1 ? 'this note' : `${budget.notes} notes`}`
-  } at the ${rate} input rate. ${steps[0].toUpperCase()}${steps.slice(1)}.`;
+  } at ${rate}. ${steps[0].toUpperCase()}${steps.slice(1)}.`;
 }
