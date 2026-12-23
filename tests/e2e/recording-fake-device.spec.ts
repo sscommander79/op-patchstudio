@@ -151,3 +151,45 @@ test('a recorded take replaces the excluded zone it was started for, on a key it
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect.poll(zones).toEqual(before);
 });
+
+test('a take that is still being recorded is not added with the reviewed one', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  test.skip(
+    !process.env.PLAYWRIGHT_FAKE_AUDIO_FILE,
+    'Set PLAYWRIGHT_FAKE_AUDIO_FILE to an explicit generated fixture path',
+  );
+  await context.grantPermissions(['microphone'], { origin: new URL(baseURL!).origin });
+  await gotoWorkspace(page, 'multisample');
+  await page.getByLabel('choose multisample audio files').setInputFiles(tone('old.wav'));
+  await assignImportKey(page, 'old.wav', 60);
+  await applyAudioImport(page);
+  await page.getByRole('checkbox', { name: 'Include this zone in device export' }).uncheck();
+  await page.getByRole('button', { name: 'Record at assigned key', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Record takes' });
+  const start = dialog.getByRole('button', { name: 'Start recording' });
+  await start.click();
+  await expect(dialog.locator('[data-capture-state="recording"]')).toBeVisible();
+  await page.waitForTimeout(500);
+  await dialog.getByRole('button', { name: 'Stop recording' }).click();
+  const names = dialog.locator('input[aria-label^="Name for take"]');
+  await expect(names).toHaveCount(1);
+  await dialog.getByRole('radio', { name: 'Replace', exact: true }).check();
+  await start.click();
+  await expect(dialog.locator('[data-capture-state="recording"]')).toBeVisible();
+  await page.waitForTimeout(500);
+  await dialog.getByRole('button', { name: 'Add selected takes' }).click();
+  await expect(
+    dialog.getByText(
+      '“Take 2” was still being recorded when you chose Add selected takes. It was not added and stays in review.',
+    ),
+  ).toBeVisible();
+  await expect(names).toHaveCount(1);
+  await expect(names).toHaveValue('Take 2');
+  await expect(dialog.getByRole('checkbox', { name: /^Select take/ })).not.toBeChecked();
+  await expect(
+    page.getByRole('combobox', { name: 'Selected multisample zone' }).getByRole('option'),
+  ).toHaveText([/Excluded.*Take 1.*assigned to C3/]);
+});

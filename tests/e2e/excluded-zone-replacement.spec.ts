@@ -122,3 +122,30 @@ for (const end of ['Add selected sounds', 'Cancel import'])
     await expect(dialog).toBeHidden();
     await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
   });
+
+test('keyboard focus moves to the page heading after a replacement in the guided setup', async ({
+  page,
+}) => {
+  await gotoWorkspace(page, 'multisample');
+  await page.getByLabel('choose multisample audio files').setInputFiles(tone('old.wav', 19));
+  await assignImportKey(page, 'old.wav', 60);
+  await applyAudioImport(page);
+  await expect.poll(() => zoneList(page)).toEqual(['old.wav · assigned to C3']);
+  await page
+    .getByRole('navigation', { name: 'Workspace' })
+    .getByRole('button', { name: 'Overview', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Choose a source', exact: true }).click();
+  const start = page.getByRole('button', { name: 'Add audio file', exact: true });
+  await start.focus();
+  const chooser = page.waitForEvent('filechooser');
+  await page.keyboard.press('Enter');
+  await (await chooser).setFiles(tone('new.wav', 31));
+  const dialog = page.getByRole('dialog', { name: 'Import audio' });
+  await assignImportKey(page, 'new.wav', 60);
+  await dialog.getByRole('combobox', { name: 'Assignment for new.wav' }).selectOption('replace');
+  await dialog.getByRole('button', { name: 'Add selected sounds' }).press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+  await expect.poll(() => zoneList(page)).toEqual(['new.wav · assigned to C3']);
+});
