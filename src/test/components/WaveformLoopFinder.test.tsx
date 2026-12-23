@@ -155,6 +155,7 @@ describe('Find loop in the waveform editor', () => {
     expect(options.adsr).toMatchObject({ decay: 0, sustain: 32_767 });
 
     // The playhead passes the loop end twice and is still inside the loop.
+    await waitFor(() => expect(frame).toBeDefined());
     const seen: number[] = [];
     for (let step = 1; step <= 12; step += 1) {
       clock.now = step * 0.1;
