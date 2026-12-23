@@ -1,5 +1,6 @@
 import {
   FadeWatch,
+  LISTENING,
   QuietWait,
   type FadeRequest,
   type QuietRequest,
@@ -20,6 +21,9 @@ export type CaptureState =
  * going when the longest allowed tail was used up.
  */
 export type CompletionReason = 'silence' | 'length' | 'manual' | 'fade' | 'tail';
+
+/** 20 seconds of recording, plus the time that late page timers may add to an automatic take. */
+const LONGEST_CAPTURE_SECONDS = 20 + LISTENING.takeOverheadSeconds;
 
 export interface CaptureOptions {
   mode: CaptureMode;
@@ -103,7 +107,7 @@ export function validateCaptureOptions(options: CaptureOptions): ValidatedCaptur
   const preRollSeconds = bounded(options.preRollSeconds, 0.25, 0, 2, 'Pre-roll');
   const silenceSeconds = bounded(options.silenceSeconds, 0.5, 0.1, 5, 'Silence stop');
   const rearmSeconds = bounded(options.rearmSeconds, 0.25, 0.1, 2, 'Re-arm quiet time');
-  const maxSeconds = bounded(options.maxSeconds, 20, 1, 20, 'Maximum take');
+  const maxSeconds = bounded(options.maxSeconds, 20, 1, LONGEST_CAPTURE_SECONDS, 'Maximum take');
   if (preRollSeconds >= maxSeconds)
     throw new RangeError('Pre-roll must be shorter than the maximum take');
   const roundedPositive = (seconds: number) =>

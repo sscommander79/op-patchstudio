@@ -3,7 +3,9 @@ import {
   autoSampleRefusal,
   autoSampleTakeSeconds,
   type AutoSampleBudget,
+  type ProjectAudioUse,
 } from '../../../audio/recording/autoSampleCapacity';
+import { validateCaptureOptions } from '../../../audio/recording/captureCore';
 import { LISTENING } from '../../../audio/recording/listening';
 import { prepareRecordingApplication } from '../../../utils/recordingApplication';
 import { planProjectAudioCapacity } from '../../../utils/audioSlicing';
@@ -49,13 +51,11 @@ const range = (value: Partial<AutoSampleBudget>): AutoSampleBudget => ({
   sampleRate: 48_000,
   holdSeconds: 1,
   tailSeconds: LISTENING.tailSeconds,
-  readinessTimeoutSeconds: 2,
   retained: { count: 0, bytes: 0 },
   checkBytes: 0,
   ...value,
 });
-const takeSeconds = (tailSeconds: number) =>
-  autoSampleTakeSeconds({ holdSeconds: 1, tailSeconds, readinessTimeoutSeconds: 2 });
+const takeSeconds = (tailSeconds: number) => autoSampleTakeSeconds({ holdSeconds: 1, tailSeconds });
 /** The longest tail that is admitted, to a hundredth of a second. */
 function longestTail(budget: AutoSampleBudget) {
   let tail = -1;
@@ -198,26 +198,147 @@ describe('capacity of an automatic run', () => {
     expect(autoSampleRefusal(range({ checkBytes }))).toBeUndefined();
   });
 
-  it('reserves the time the input may take to become ready', () => {
-    const budget = range({ readinessTimeoutSeconds: 10 }),
-      named = /Audio readiness timeout from 10 to ([\d.]+) seconds/.exec(
-        autoSampleRefusal(budget)!,
-      );
-    expect(named).not.toBeNull();
-    const allowed = Number(named![1]);
-    expect(allowed).toBeGreaterThanOrEqual(2);
-    expect(autoSampleRefusal({ ...budget, readinessTimeoutSeconds: allowed })).toBeUndefined();
-    expect(autoSampleRefusal({ ...budget, readinessTimeoutSeconds: allowed + 0.2 })).toBeDefined();
-  });
-
-  it('without a known rate refuses only what no supported rate allows', () => {
+  it('checks no bytes until the real rate is known, unless there is no room at any rate', () => {
     const unknown = range({ sampleRate: undefined, tailSeconds: 10 });
     expect(autoSampleRefusal(range({ sampleRate: 44_100, tailSeconds: 10 }))).toBeDefined();
     expect(autoSampleRefusal(unknown)).toBeUndefined();
     expect(autoSampleRefusal({ ...unknown, sampleRate: 8_000 })).toBeUndefined();
-    const full = { ...unknown, retained: { count: 1, bytes: 250 * MiB } };
-    expect(autoSampleRefusal({ ...full, sampleRate: 8_000 })).toBeDefined();
-    expect(autoSampleRefusal(full)).toMatch(/at any supported input rate/);
+    const nearlyFull = { ...unknown, retained: { count: 1, bytes: 160 * MiB } };
+    expect(autoSampleRefusal({ ...nearlyFull, sampleRate: 8_000 })).toBeDefined();
+    expect(autoSampleRefusal(nearlyFull)).toBeUndefined();
+    const full = { ...unknown, retained: { count: 1, bytes: 256 * MiB } };
+    expect(autoSampleRefusal(full)).toMatch(/not enough space.*notes\. .*takes in review/);
+    expect(autoSampleRefusal({ ...unknown, notes: 32, retained: full.retained })).toMatch(/tray/);
+  });
+
+  describe('replaying every suggestion through the same check', () => {
+    const project = (seconds: number): ProjectAudioUse => ({
+      decodedBytes: seconds * 48_000 * 8,
+      archiveBytes: seconds * 48_000 * 8 * 2,
+      samples: seconds ? 4 : 0,
+    });
+    const inReview = (count: number, seconds: number) => ({
+      count,
+      bytes: count * trayBytes(buffer(seconds, 48_000)),
+    });
+    const none = { count: 0, bytes: 0 };
+    /** Follows one piece of advice, as the user would. */
+    function follow(advice: string, budget: AutoSampleBudget): AutoSampleBudget {
+      const next = { ...budget },
+        used = budget.project ?? project(0);
+      let understood = false;
+      const read = (pattern: RegExp, apply: (match: RegExpExecArray) => void) => {
+        const match = pattern.exec(advice);
+        if (!match) return;
+        understood = true;
+        apply(match);
+      };
+      read(/Release tail from ([\d.]+) to ([\d.]+)/, ([, from, to]) => {
+        expect(Number(from)).toBe(budget.tailSeconds);
+        next.tailSeconds = Number(to);
+      });
+      read(/Hold duration from ([\d.]+) to ([\d.]+)/, ([, from, to]) => {
+        expect(Number(from)).toBe(budget.holdSeconds);
+        next.holdSeconds = Number(to);
+      });
+      read(/at most (\d+) at a time/, ([, most]) => (next.notes = Number(most)));
+      read(/remove .*takes in review/i, () => {
+        next.retained = none;
+        next.replacedBytes = undefined;
+      });
+      read(/(remove|and) audio from the project/i, () => (next.project = project(0)));
+      if (/add or remove/i.test(advice)) {
+        const added = {
+          ...next,
+          project: {
+            decodedBytes: used.decodedBytes + budget.retained.bytes / 2,
+            archiveBytes: used.archiveBytes + budget.retained.bytes,
+            samples: used.samples + budget.retained.count,
+          },
+        };
+        expect(autoSampleRefusal(added), `adding: ${advice}`).toBeUndefined();
+      }
+      expect(understood, advice).toBe(true);
+      return next;
+    }
+    const cases: AutoSampleBudget[] = [];
+    for (const sampleRate of [44_100, 48_000, 96_000])
+      for (const notes of [1, 7, 24])
+        for (const [holdSeconds, tailSeconds] of [
+          [1, 6],
+          [10, 0],
+          [17.9, 0.05],
+          [2.35, 17.25],
+          [9.9, 10],
+        ])
+          for (const retained of [none, inReview(4, 20), inReview(9, 18), inReview(31, 2)])
+            for (const used of [0, 200, 340, 1_000])
+              for (const purpose of ['range', 'check'] as const)
+                cases.push(
+                  range({
+                    sampleRate,
+                    notes: purpose === 'check' ? 1 : notes,
+                    holdSeconds,
+                    tailSeconds,
+                    retained,
+                    project: project(used),
+                    purpose,
+                    checkBytes: purpose === 'range' ? 3 * MiB : 0,
+                  }),
+                );
+
+    it('finds each of them accepted', () => {
+      const kinds = new Set<string>();
+      let refused = 0;
+      for (const budget of cases) {
+        const refusal = autoSampleRefusal(budget);
+        if (!refusal) continue;
+        refused += 1;
+        // After the reason: one or more ways out, separated by ", or".
+        const advice = refusal
+          .slice(refusal.search(/\. [A-Z]/) + 2)
+          .replace(/\.$/, '')
+          .split(', or ');
+        for (const step of advice) {
+          kinds.add(step.replace(/[\d.]+/g, '#').toLowerCase());
+          expect(
+            autoSampleRefusal(follow(step, budget)),
+            `${step} for ${JSON.stringify(budget)}`,
+          ).toBeUndefined();
+        }
+      }
+      expect(refused).toBeGreaterThan(200);
+      expect([...kinds].sort()).toEqual([
+        'add or remove the takes in review',
+        'lower hold duration from # to # seconds',
+        'lower hold duration from # to # seconds and release tail from # to # seconds',
+        'lower release tail from # to # seconds',
+        'record at most # at a time by raising note step',
+        'remove audio from the project',
+        'remove audio from the project, and lower hold duration from # to # seconds',
+        'remove audio from the project, and lower hold duration from # to # seconds and release tail from # to # seconds',
+        'remove audio from the project, and lower release tail from # to # seconds',
+        'remove the takes in review',
+        'remove the takes in review and audio from the project',
+        'remove the takes in review and audio from the project, and lower hold duration from # to # seconds',
+        'remove the takes in review and audio from the project, and lower hold duration from # to # seconds and release tail from # to # seconds',
+        'remove the takes in review and audio from the project, and lower release tail from # to # seconds',
+      ]);
+    });
+
+    it('accepts the lowered settings of a retry too', () => {
+      const retained = inReview(14, 18),
+        budget = range({
+          sampleRate: 96_000,
+          notes: 1,
+          tailSeconds: 17,
+          retained,
+          replacedBytes: retained.bytes / 14,
+        }),
+        refusal = autoSampleRefusal(budget)!;
+      expect(refusal).toMatch(/^There is not enough space to record and add this note/);
+      expect(autoSampleRefusal(follow(refusal.split(', or ')[0], budget))).toBeUndefined();
+    });
   });
 
   it('refuses when the tray cannot hold the range', () => {
@@ -227,12 +348,16 @@ describe('capacity of an automatic run', () => {
   });
 
   it('never plans for less than the recorder is allowed to record', () => {
-    const longest = (holdSeconds: number, tailSeconds: number, readinessTimeoutSeconds: number) =>
-      autoSampleTakeSeconds({ holdSeconds, tailSeconds, readinessTimeoutSeconds });
-    expect(longest(0, 0, 0.1)).toBe(LISTENING.takeOverheadSeconds);
-    expect(longest(1, 6, 2)).toBe(9.5);
-    expect(longest(1, 6, 10)).toBe(17.5);
-    expect(longest(1, 17, 2)).toBe(20);
-    expect(longest(9, 10.9, 0.1)).toBe(20);
+    const longest = (holdSeconds: number, tailSeconds: number) =>
+      autoSampleTakeSeconds({ holdSeconds, tailSeconds });
+    expect(longest(0, 0)).toBe(LISTENING.takeOverheadSeconds);
+    expect(longest(1, 6)).toBe(9);
+    expect(longest(1, 17)).toBe(20);
+    // The longest settings that are accepted; the recorder must take that as well.
+    expect(longest(9, 10.9)).toBeCloseTo(21.9, 6);
+    const options = { mode: 'manual', sampleRate: 96_000, channels: 2 } as const;
+    expect(() =>
+      validateCaptureOptions({ ...options, maxSeconds: longest(9, 10.9) }),
+    ).not.toThrow();
   });
 });

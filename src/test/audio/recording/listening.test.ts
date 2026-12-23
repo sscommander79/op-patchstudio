@@ -3,6 +3,7 @@ import { CaptureCore, type CaptureOptions } from '../../../audio/recording/captu
 import {
   LISTENING,
   fadeThreshold,
+  heardThreshold,
   quietThreshold,
   type FadeRequest,
   type QuietRequest,
@@ -197,7 +198,7 @@ describe('waiting for quiet before a note', () => {
 
   it('waits for the previous sound to die away', () => {
     const rig = harness();
-    rig.core.awaitQuiet(quiet);
+    rig.core.awaitQuiet({ ...quiet, noise: 0 });
     // 10 dB per second from -20 dBFS needs 4 s to reach -60 dBFS.
     const result = rig.play(20, (time, frame) => db(-20 - 10 * time) * tone(frame))!;
     expect(result.quiet!.settled).toBe(true);
@@ -209,6 +210,7 @@ describe('waiting for quiet before a note', () => {
     rig.core.awaitQuiet(quiet);
     expect(rig.play(20, (_time, frame) => db(-30) * tone(frame))!.quiet).toEqual({
       settled: false,
+      level: expect.closeTo(db(-30), 4),
     });
     expect(rig.seconds()).toBeCloseTo(LISTENING.quietWaitSeconds, 1);
   });
@@ -223,7 +225,7 @@ describe('waiting for quiet before a note', () => {
 
   it('does not mistake a quiet but fading sound for background noise', () => {
     const rig = harness();
-    rig.core.awaitQuiet(quiet);
+    rig.core.awaitQuiet({ ...quiet, noise: 0 });
     rig.play(20, (time, frame) => db(-42 - 6 * time) * tone(frame));
     expect(rig.seconds()).toBeCloseTo(3 + LISTENING.fadeWindowSeconds, 0);
   });
@@ -233,7 +235,7 @@ describe('waiting for quiet before a note', () => {
       const rig = harness();
       rig.core.awaitQuiet(quiet);
       const result = rig.play(20, (time, frame) => db(-42 - rate * time) * tone(frame))!;
-      expect(result.quiet).toEqual({ settled: false });
+      expect(result.quiet).toMatchObject({ settled: false });
     }
   });
 
@@ -267,7 +269,61 @@ describe('waiting for quiet before a note', () => {
     const result = rig.play(20, (time, frame) =>
       time % 1 >= 0.9 ? 0.5 : db(-42 - time) * tone(frame),
     )!;
-    expect(result.quiet).toEqual({ settled: false });
+    expect(result.quiet).toMatchObject({ settled: false });
+  });
+
+  describe('a sound that is dying away, by what it is mistaken for', () => {
+    const heard = (level: number, rate: number, loud: number) => {
+      const rig = harness();
+      rig.core.awaitQuiet(quiet);
+      const { quiet: result } = rig.play(
+        20,
+        (time, frame) =>
+          (time < loud ? db(-6) : db(level - rate * (time - loud))) * Math.sin(frame * 0.4),
+      )!;
+      return { ...result!, left: level - rate * (rig.seconds() - loud) };
+    };
+
+    it.each([0, 0.05, 0.2, 0.4, 0.8])('never for noise, after a loud start of %d s', (loud) => {
+      for (const level of [-20, -42, -55])
+        for (const rate of [0.45, 0.5, 0.7, 1, 2, 5, 10, 60]) {
+          const { settled, noise: measured, left } = heard(level, rate, loud),
+            name = `${level} dBFS, ${rate} dB per second`;
+          // Either not known, or nothing that matters is left of it.
+          expect(measured ?? 0, name).toBe(0);
+          // It is not called quiet while it can still be heard.
+          if (left > -60) expect(settled, name).toBe(false);
+        }
+    });
+
+    it('for noise only when it fades by 0.4 dB per second or less, from under -40 dBFS', () => {
+      // The known limit. At -42 dBFS such a sound needs 45 s or more to become quiet.
+      for (const loud of [0, 0.8]) {
+        expect(20 * Math.log10(heard(-42, 0.2, loud).noise!)).toBeCloseTo(-42, 0);
+        expect(20 * Math.log10(heard(-55, 0.35, loud).noise!)).toBeCloseTo(-55, 0);
+        expect(heard(-20, 0.2, loud).noise).toBeUndefined();
+      }
+    });
+  });
+
+  it('measures noise below the quiet threshold as well', () => {
+    for (const level of [-62, -75]) {
+      const rig = harness(),
+        background = noise(db(level));
+      rig.core.awaitQuiet(quiet);
+      const { settled, noise: measured } = rig.play(20, background)!.quiet!;
+      expect(settled).toBe(true);
+      expect(20 * Math.log10(measured!)).toBeCloseTo(level, 0);
+      expect(rig.seconds()).toBeLessThan(LISTENING.quietWaitSeconds);
+    }
+  });
+
+  it('does not know the noise when clicks leave too little of it', () => {
+    const rig = harness(),
+      background = noise(db(-48));
+    rig.core.awaitQuiet(quiet);
+    const result = rig.play(20, (time) => (time % 1 >= 0.55 ? 0.5 : background()))!;
+    expect(result.quiet).toEqual({ settled: false, level: 0.5 });
   });
 
   it('does not accept a new steady sound once the background noise is known', () => {
@@ -304,5 +360,18 @@ describe('thresholds', () => {
     ];
     // Compared in decibels: as plain numbers, all of these round to zero.
     for (const [level, expected] of levels) expect(20 * Math.log10(level)).toBeCloseTo(expected, 6);
+  });
+
+  it('keeps faded below quiet, and quiet below heard, for every level', () => {
+    for (let level = -120; level <= 0; level += 1)
+      for (let background = -120; background <= -10; background += 1) {
+        const fadeLevel = fadeThreshold(db(level), db(background)),
+          quietLevel = quietThreshold(db(background)),
+          heardLevel = heardThreshold(db(background));
+        expect(fadeLevel).toBeLessThanOrEqual(quietLevel);
+        expect(quietLevel).toBeLessThanOrEqual(heardLevel);
+        // Where noise decides, the peaks of a soft note may also vary.
+        if (background > -66) expect(heardLevel / quietLevel).toBeGreaterThan(db(1));
+      }
   });
 });

@@ -275,7 +275,7 @@ describe('AutoSamplingPanel', () => {
   });
 
   it('keeps the warned take until a clean retry succeeds', async () => {
-    const calls: Array<{ result: AutoSampleResult; replace: boolean }> = [];
+    const calls: Array<{ result: AutoSampleResult; replaces?: string }> = [];
     let attempt = 0;
     const createCapture = (cb: AutoCaptureCallbacks): AutoCapture => ({
       enableInput: vi.fn(async () => true),
@@ -307,7 +307,7 @@ describe('AutoSamplingPanel', () => {
         retainedBytes={0}
         existingRoots={[]}
         createCapture={createCapture}
-        onTake={(result, replace) => calls.push({ result, replace })}
+        onTake={(result, replaces) => calls.push({ result, replaces })}
         onRunningChange={vi.fn()}
       />,
     );
@@ -325,10 +325,16 @@ describe('AutoSamplingPanel', () => {
     await user.type(screen.getByLabelText('End note'), '48');
     await user.click(screen.getByRole('button', { name: 'Start automatic recording' }));
     await waitFor(() => expect(calls).toHaveLength(1));
-    expect(calls[0]).toMatchObject({ replace: false, result: { rootNote: 48, selected: false } });
+    expect(calls[0]).toMatchObject({
+      replaces: undefined,
+      result: { rootNote: 48, selected: false },
+    });
     await user.click(screen.getByRole('button', { name: 'Retry MIDI note 48' }));
     await waitFor(() => expect(calls).toHaveLength(2));
-    expect(calls[1]).toMatchObject({ replace: true, result: { rootNote: 48, selected: true } });
+    expect(calls[1]).toMatchObject({
+      replaces: calls[0].result.take.id,
+      result: { rootNote: 48, selected: true },
+    });
   });
 
   it('does not let a cancelled permission request clear a restarted run', async () => {
@@ -1141,7 +1147,7 @@ describe('AutoSamplingPanel', () => {
   });
   it('guided warned-take retry and cancellation preserve the take and require a renewed check', async () => {
     let captureNumber = 0;
-    const results: Array<{ result: AutoSampleResult; replace: boolean }> = [];
+    const results: Array<{ result: AutoSampleResult; replaces?: string }> = [];
     const settings = {
       startNote: 48,
       endNote: 48,
@@ -1202,7 +1208,7 @@ describe('AutoSamplingPanel', () => {
           retainedBytes={16}
           existingRoots={[]}
           createCapture={createCapture}
-          onTake={(result, replace) => results.push({ result, replace })}
+          onTake={(result, replaces) => results.push({ result, replaces })}
           onRunningChange={vi.fn()}
           onAuditionCheck={vi.fn()}
         />
@@ -1221,7 +1227,10 @@ describe('AutoSamplingPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Continue to record' }));
     await user.click(screen.getByRole('button', { name: 'Start automatic recording' }));
     await waitFor(() => expect(results).toHaveLength(1));
-    expect(results[0]).toMatchObject({ replace: false, result: { rootNote: 48, selected: false } });
+    expect(results[0]).toMatchObject({
+      replaces: undefined,
+      result: { rootNote: 48, selected: false },
+    });
     await user.click(
       await screen.findByRole('button', { name: 'Retry MIDI note 48 with current settings' }),
     );

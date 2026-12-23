@@ -106,7 +106,7 @@ function listeningCapture(script: Script = {}) {
   return { createCapture, awaitQuiet, finishWhenFaded, requests };
 }
 function show(props: Partial<ComponentProps<typeof AutoSamplingPanel>>) {
-  const onTake = vi.fn<(result: AutoSampleResult, replace: boolean) => void>();
+  const onTake = vi.fn<(result: AutoSampleResult, replaces?: string) => void>();
   const all: ComponentProps<typeof AutoSamplingPanel> = {
     audioDeviceId: '',
     disabled: false,
@@ -172,7 +172,8 @@ describe('Stop when the sound fades', () => {
     expect(fadeOption()).not.toBeChecked();
     await user.click(start());
     await waitFor(() => expect(sent()).toHaveLength(2));
-    expect(capture.awaitQuiet).not.toHaveBeenCalled();
+    // One look at what is there before the first note; nothing listens for the end.
+    expect(capture.awaitQuiet).toHaveBeenCalledOnce();
     expect(capture.finishWhenFaded).not.toHaveBeenCalled();
   });
 
@@ -195,7 +196,7 @@ describe('Stop when the sound fades', () => {
       { onTake } = show({ createCapture: capture.createCapture });
     await user.click(start());
     await waitFor(() => expect(onTake).toHaveBeenCalledOnce());
-    expect(capture.requests).toEqual([{ maxSeconds: 5.6 }]);
+    expect(capture.requests).toEqual([{ maxSeconds: 5.1 }]);
     expect(capture.awaitQuiet).toHaveBeenCalledOnce();
     expect(capture.finishWhenFaded).toHaveBeenCalledWith(
       expect.objectContaining({ maxSeconds: 3 }),
@@ -236,7 +237,10 @@ describe('Stop when the sound fades', () => {
     await waitFor(() => expect(retry).toBeEnabled());
     await user.click(retry);
     await waitFor(() => expect(onTake).toHaveBeenCalledTimes(2));
-    expect(onTake.mock.calls[1]).toMatchObject([{ selected: true }, true]);
+    expect(onTake.mock.calls[1]).toMatchObject([
+      { selected: true },
+      onTake.mock.calls[0][0].take.id,
+    ]);
     await waitFor(() => expect(retry).not.toBeInTheDocument());
   });
 
@@ -264,6 +268,23 @@ describe('Stop when the sound fades', () => {
     await user.click(retry);
     await waitFor(() => expect(onTake).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByText(/new attempt/i)).not.toBeInTheDocument());
+  });
+
+  it('does not pass a sound check on a drone that ignores MIDI', async () => {
+    save({});
+    const user = userEvent.setup(),
+      { createCapture } = listeningCapture({
+        // As loud before the note as during it.
+        quiet: async () => ({ settled: false, level: 0.3 }),
+        end: 0.3,
+        reason: 'tail',
+      });
+    show({ createCapture });
+    await user.click(screen.getByRole('button', { name: 'Play a test note' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /Sound check needs attention.*not clearly louder than what was already sounding/,
+    );
+    expect(screen.queryByText(/Sound check passed/)).not.toBeInTheDocument();
   });
 
   it('passes a sound check that carries an advisory, and shows it', async () => {

@@ -10,6 +10,8 @@ import type {
   AutoSampleMidiOutput,
 } from '../../../audio/recording/autoSampler';
 
+import type { FadeRequest } from '../../../audio/recording/listening';
+
 /**
  * Runs the real capture processor, core and session against synthetic sound. Only the browser
  * is replaced: one simulated clock drives both the audio blocks and the timers.
@@ -21,10 +23,17 @@ export interface PlayedNote {
   off?: number;
 }
 export interface VirtualInstrumentOptions {
-  sampleRate?: number;
+  /** A function is asked again each time the input is opened. */
+  sampleRate?: number | (() => number);
   channels?: number;
   /** One sample of everything the input hears at `frame`. */
-  sound: (frame: number, notes: readonly PlayedNote[], sampleRate: number) => number;
+  sound: (
+    frame: number,
+    notes: readonly PlayedNote[],
+    sampleRate: number,
+    /** Frame at which the input was opened last. */
+    openedAt: number,
+  ) => number;
   /** How long the page takes to answer each meter message. */
   meterAcknowledgementSeconds?: number;
   /** How late the page receives each meter message. */
@@ -73,9 +82,12 @@ async function loadProcessor() {
 
 export async function virtualInstrument(options: VirtualInstrumentOptions) {
   const Constructor = await loadProcessor();
-  const sampleRate = options.sampleRate ?? 8_000,
-    channels = options.channels ?? 1;
+  const readRate = () =>
+    (typeof options.sampleRate === 'function' ? options.sampleRate() : options.sampleRate) ?? 8_000;
+  let sampleRate = typeof options.sampleRate === 'function' ? 8_000 : readRate();
+  const channels = options.channels ?? 1;
   let frame = 0,
+    openedAt = 0,
     connected = true,
     delivering = true,
     running: Processor | undefined;
@@ -84,7 +96,10 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
     takes: SessionTake[] = [],
     statuses: CaptureStatus[] = [],
     toProcessor: string[] = [],
-    requests: unknown[] = [];
+    requests: unknown[] = [],
+    /** One per answered permission question, with whether the page let go of the input again. */
+    inputs: Array<{ stop: ReturnType<typeof vi.fn> }> = [],
+    fades: FadeRequest[] = [];
   const midi: AutoSampleMidiOutput = {
     isConnected: () => connected,
     noteOn: (note) => {
@@ -102,6 +117,7 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
     request?: { maxSeconds?: number },
   ): AutoCapture => {
     requests.push(request);
+    if (typeof options.sampleRate === 'function') sampleRate = readRate();
     const track = {
       getSettings: () => ({
         ...(options.reportRate === false ? {} : { sampleRate }),
@@ -133,6 +149,7 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
       mediaDevices: {
         getUserMedia: async () => {
           await options.permission?.();
+          inputs.push(track);
           return stream;
         },
         enumerateDevices: async () => [],
@@ -144,6 +161,7 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
           audio: FakePort = { onmessage: null, postMessage: () => {}, close: vi.fn() };
         page.postMessage = (data) => {
           toProcessor.push(data.type);
+          if (data.type === 'finish-when-faded') fades.push(data.request as FadeRequest);
           const deliver = () => audio.onmessage?.({ data });
           if (data.type === 'ack-meter' && options.meterAcknowledgementSeconds)
             window.setTimeout(deliver, options.meterAcknowledgementSeconds * 1000);
@@ -158,6 +176,7 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
         nextPort = audio;
         own = new Constructor({ processorOptions: nodeOptions.processorOptions });
         running = own;
+        openedAt = frame;
         return {
           port: page,
           connect: vi.fn(),
@@ -190,7 +209,7 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
     worklet.currentFrame = frame;
     worklet.sampleRate = sampleRate;
     const block = Float32Array.from({ length: BLOCK }, (_, index) =>
-      options.sound(frame + index, notes, sampleRate),
+      options.sound(frame + index, notes, sampleRate, openedAt),
     );
     running?.process(
       [delivering ? Array.from({ length: channels }, () => block.slice()) : []],
@@ -207,6 +226,8 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
     statuses,
     toProcessor,
     requests,
+    inputs,
+    fades,
     createCapture,
     step,
     seconds: () => frame / sampleRate,

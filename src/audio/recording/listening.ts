@@ -22,70 +22,80 @@ export const LISTENING = {
   lowestDb: -80,
   /** Block peaks of steady noise vary by 1 to 3 dB. This keeps them under the threshold. */
   aboveNoiseDb: 6,
-  /** A note has to be this much louder than the background noise to count as heard. */
-  heardAboveNoiseDb: 3,
+  /**
+   * A note counts as heard this far above what was already there. It has to stay above
+   * `aboveNoiseDb`: then a take that counts as heard is never at a level that counts as faded.
+   * The 2 dB between them cover how much the peaks of a soft note in noise vary.
+   */
+  heardAboveDb: 8,
   /** A steady level above this is a held sound, not background noise. */
   loudestNoiseDb: -40,
   /**
-   * A level above `quietDb` is only accepted as background noise after it was watched this long
-   * without a trend. With the next value, a sound that loses 0.45 dB per second or more is
-   * told apart from noise; anything slower would take over 40 s to fade from -40 dBFS.
+   * Background noise is only learned from this much listening without a trend, always judged over
+   * the whole time. With the next value a sound that loses more than 0.4 dB per second is told
+   * apart from noise; telling slower ones apart would take longer than anyone wants to wait.
    */
   noiseWindowSeconds: 2.5,
-  /** Largest difference between the two halves of that time. */
-  noiseTrendDb: 0.5,
+  /** Largest change over that time. */
+  noiseTrendDb: 1,
   /** A take whose last moments are louder than the fade threshold was cut off. */
   endCheckSeconds: 0.25,
-  /** Every measured instrument needed at least 35 ms to answer, so this holds none of the note. */
-  startCheckSeconds: 0.01,
+  /** With a very short tail, these last moments still say whether it was cut. */
+  shortestEndCheckSeconds: 0.01,
   /** Default Release tail: the longest round value that lets 24 notes start at 48 kHz stereo. */
   tailSeconds: 6,
-  /** Least time a take gets besides hold and tail: the lead-in, and page timers that run late. */
+  /** The recorder confirms that it is running within milliseconds. A late message costs this much. */
+  startConfirmSeconds: 0.25,
+  /** Time a take gets besides hold and tail: that confirmation, and page timers that run late. */
   takeOverheadSeconds: 2,
-  /** Allowance for late page timers when the lead-in uses up the whole readiness timeout. */
-  lateTimerSeconds: 0.5,
 } as const;
 
 const NOISE_SLICES = 26,
+  /** The first and the last third of the noise window both have to show the noise. */
+  END_SLICES = 9,
+  LEAST_END_SLICES = 5,
   LEAST_FLOOR_SHARE = 2 / 3;
 const gain = (db: number) => 10 ** (db / 20);
 const QUIET = gain(LISTENING.quietDb),
   LOWEST = gain(LISTENING.lowestDb),
   BELOW_PEAK = gain(-LISTENING.belowPeakDb),
   ABOVE_NOISE = gain(LISTENING.aboveNoiseDb),
+  HEARD_ABOVE = gain(LISTENING.heardAboveDb),
   LOUDEST_NOISE = gain(LISTENING.loudestNoiseDb),
   STEADY_SPREAD = gain(4),
-  STEADY_TREND = gain(LISTENING.noiseTrendDb),
-  LEAST_AUDIBLE = 0.001,
-  HEARD_ABOVE_NOISE = gain(LISTENING.heardAboveNoiseDb);
+  /** Noise below this moves no threshold, so there is no need to measure it. */
+  NEGLIGIBLE_NOISE = LOWEST / HEARD_ABOVE;
 
-/** The level under which the input is quiet before a note, given the known background noise. */
-export function quietThreshold(noise = 0) {
-  return Math.max(QUIET, noise * ABOVE_NOISE);
-}
+/*
+ * One order holds for every level and noise: fadeThreshold <= quietThreshold <= heardThreshold.
+ * Listening and the diagnostics of a finished take both use these three and nothing else.
+ */
 /** The level under which a take has faded, given its own peak and the known background noise. */
 export function fadeThreshold(peak: number, noise = 0) {
   return Math.max(LOWEST, Math.min(QUIET, peak * BELOW_PEAK), noise * ABOVE_NOISE);
 }
-/** Whether a take with this peak holds more than silence or the known background noise. */
-export function isHeard(peak: number, noise = 0) {
-  return peak >= Math.max(LEAST_AUDIBLE, noise * HEARD_ABOVE_NOISE);
+/** The level under which the input is quiet before a note, given the known background noise. */
+export function quietThreshold(noise = 0) {
+  return Math.max(QUIET, noise * ABOVE_NOISE);
 }
-export function couldBeNoise(level: number) {
-  return level <= LOUDEST_NOISE;
+/** The level a note has to reach, given the loudest of what was there without it. */
+export function heardThreshold(before = 0) {
+  return Math.max(QUIET, before * HEARD_ABOVE);
 }
 
 export interface QuietRequest {
   windowSeconds: number;
   maxSeconds: number;
-  /** Known background noise, 0 for none. Leave it out to let steady noise be learned. */
+  /** Known background noise, 0 for none. Leave it out to have it measured. */
   noise?: number;
 }
 export interface QuietResult {
   /** False when the wait ran out while something was still sounding. */
   settled: boolean;
-  /** Loudest sample in the quiet window. */
+  /** The background noise, when it was asked for and there was enough evidence to tell. */
   noise?: number;
+  /** When it did not settle: the loudest sample of the last moments. */
+  level?: number;
 }
 export interface FadeRequest {
   windowSeconds: number;
@@ -93,16 +103,19 @@ export interface FadeRequest {
   noise?: number;
 }
 
-/** Counts unbroken quiet frame by frame, before a note is recorded. */
+/**
+ * Listens before a note is recorded. With known background noise it waits for unbroken quiet.
+ * Without, it also measures the noise, and goes on until that is known or the time is up.
+ */
 export class QuietWait {
   private readonly threshold: number;
   private readonly window: number;
   private readonly limit: number;
   private readonly slice: number;
-  private readonly learnNoise: boolean;
+  private readonly measuring: boolean;
   private waited = 0;
   private quiet = 0;
-  private quietPeak = 0;
+  private negligible = 0;
   private slices: number[] = [];
   private slicePeak = 0;
   private sliceLength = 0;
@@ -115,60 +128,79 @@ export class QuietWait {
       1,
       Math.floor((LISTENING.noiseWindowSeconds * sampleRate) / NOISE_SLICES),
     );
-    this.learnNoise = request.noise === undefined;
+    this.measuring = request.noise === undefined;
   }
 
   /** Missing input breaks the quiet: what was not heard cannot be called silent. */
   interrupt() {
-    this.quiet = this.quietPeak = this.slicePeak = this.sliceLength = 0;
+    this.quiet = this.negligible = this.slicePeak = this.sliceLength = 0;
     this.slices = [];
   }
 
   push(peak: number): QuietResult | undefined {
     this.waited += 1;
-    if (peak < this.threshold) {
-      this.quiet += 1;
-      this.quietPeak = Math.max(this.quietPeak, peak);
-      if (this.quiet >= this.window) return { settled: true, noise: this.quietPeak };
-    } else this.quiet = this.quietPeak = 0;
-    if (this.learnNoise) {
-      this.slicePeak = Math.max(this.slicePeak, peak);
-      this.sliceLength += 1;
-      if (this.sliceLength >= this.slice) {
-        this.slices.push(this.slicePeak);
-        if (this.slices.length > NOISE_SLICES) this.slices.shift();
-        this.slicePeak = this.sliceLength = 0;
-        const noise = steadyNoise(this.slices, Math.ceil(this.window / this.slice));
-        if (noise !== undefined) return { settled: true, noise };
-      }
+    this.quiet = peak < this.threshold ? this.quiet + 1 : 0;
+    this.negligible = peak < NEGLIGIBLE_NOISE ? this.negligible + 1 : 0;
+    if (this.measuring) {
+      if (this.negligible >= this.window) return { settled: true, noise: 0 };
+    } else if (this.quiet >= this.window) return { settled: true };
+    this.slicePeak = Math.max(this.slicePeak, peak);
+    this.sliceLength += 1;
+    if (this.sliceLength >= this.slice) {
+      this.slices.push(this.slicePeak);
+      if (this.slices.length > NOISE_SLICES) this.slices.shift();
+      this.slicePeak = this.sliceLength = 0;
+      const noise = this.measuring
+        ? steadyNoise(this.slices, Math.ceil(this.window / this.slice))
+        : undefined;
+      if (noise !== undefined) return { settled: true, noise };
     }
-    return this.waited >= this.limit ? { settled: false } : undefined;
+    if (this.waited < this.limit) return undefined;
+    return this.quiet >= this.window
+      ? { settled: true }
+      : { settled: false, level: Math.max(this.slicePeak, ...this.slices) };
   }
 }
 
 /**
- * The loudest slice of steady background noise, or undefined when that is not what was heard.
- * Clicks may stand out from the noise, but not within the last `quietSlices`. Noise holds its
- * level; a sound that is dying away is quieter in the second half.
+ * The loudest slice of steady background noise, or undefined when that cannot be told.
+ *
+ * Clicks may stand out from the noise, but not within the last `quietSlices`. Leaving them out
+ * leaves less to go by; it does not shorten the time over which the level has to hold. So both
+ * ends of the window have to show the noise, and the trend is that of the whole window.
  */
 function steadyNoise(slices: readonly number[], quietSlices: number) {
   if (slices.length < NOISE_SLICES) return undefined;
   const limit = Math.min(...slices) * STEADY_SPREAD,
     isFloor = (level: number) => level <= limit,
-    half = NOISE_SLICES / 2,
-    first = slices.slice(0, half).filter(isFloor),
-    second = slices.slice(half).filter(isFloor),
-    loudest = Math.max(...first, ...second),
-    mean = (values: readonly number[]) =>
-      values.reduce((total, value) => total + value, 0) / values.length;
-  return couldBeNoise(loudest) &&
-    first.length > 0 &&
-    first.length + second.length >= NOISE_SLICES * LEAST_FLOOR_SHARE &&
+    count = (part: readonly number[]) => part.filter(isFloor).length,
+    loudest = Math.max(...slices.filter(isFloor));
+  return loudest <= LOUDEST_NOISE &&
+    count(slices) >= NOISE_SLICES * LEAST_FLOOR_SHARE &&
+    count(slices.slice(0, END_SLICES)) >= LEAST_END_SLICES &&
+    count(slices.slice(-END_SLICES)) >= LEAST_END_SLICES &&
     slices.slice(-quietSlices).every(isFloor) &&
-    mean(first) <= mean(second) * STEADY_TREND &&
-    mean(second) <= mean(first) * STEADY_TREND
+    Math.abs(windowTrendDb(slices, isFloor)) <= LISTENING.noiseTrendDb
     ? loudest
     : undefined;
+}
+
+/** Change in dB over the whole window, from the straight line that fits the chosen slices best. */
+function windowTrendDb(slices: readonly number[], chosen: (level: number) => boolean) {
+  const points = slices.flatMap((level, index) =>
+      chosen(level) ? [{ index, db: 20 * Math.log10(level) }] : [],
+    ),
+    mean = (values: readonly number[]) =>
+      values.reduce((total, value) => total + value, 0) / values.length,
+    middle = mean(points.map(({ index }) => index)),
+    average = mean(points.map(({ db }) => db));
+  let covariance = 0,
+    variance = 0;
+  for (const { index, db } of points) {
+    covariance += (index - middle) * (db - average);
+    variance += (index - middle) ** 2;
+  }
+  return (covariance / variance) * slices.length;
 }
 
 /** Decides, frame by frame after note-off, when a take has faded or has used up its tail. */

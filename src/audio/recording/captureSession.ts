@@ -234,10 +234,11 @@ export class CaptureSession {
     }
     const retained = this.deps.getRetainedUsage?.() ?? { count: 0, bytes: 0 };
     // The processor discovers the delivered layout, which may differ from track settings.
-    const reservation = this.reservationBytes(reportedRate ?? 48_000, 2);
+    // Without a reported rate the bytes are only checked below, once the context has told it.
     if (
       retained.count >= RECORDING_LIMITS.takes ||
-      retained.bytes + reservation > RECORDING_LIMITS.ownedBytes
+      (reportedRate !== undefined &&
+        retained.bytes + this.reservationBytes(reportedRate, 2) > RECORDING_LIMITS.ownedBytes)
     ) {
       await this.releaseSetupAttempt(attempt);
       return this.reject(

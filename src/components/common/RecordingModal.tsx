@@ -431,29 +431,40 @@ export function RecordingModal({
     [usage],
   );
   const retainAutomaticTake = useCallback(
-    (result: AutoSampleResult, replaceRoot: boolean) => {
+    (result: AutoSampleResult, replaces?: string) => {
       if (generationRef.current < 1) return;
-      updateTakes((current) => {
-        const review: ReviewTake = {
+      const review: ReviewTake = {
           ...result.take,
           name: `MIDI ${result.rootNote}`,
           rootNote: result.rootNote,
           selected: result.selected,
           noteConfirmed: true,
           diagnostics: result.diagnostics,
-        };
-        if (replaceRoot) {
-          const existing = current.findIndex((take) => take.rootNote === result.rootNote);
-          if (existing >= 0) {
-            const next = [...current];
-            next[existing] = review;
-            return next;
-          }
-        }
-        return [...current, review];
-      });
+        },
+        replaced = takesRef.current.some(
+          (take) => take.id === replaces && take.rootNote === result.rootNote,
+        );
+      updateTakes((current) =>
+        replaced
+          ? current.map((take) => (take.id === replaces ? review : take))
+          : [...current, review],
+      );
+      if (replaces && !replaced)
+        setFeedback(
+          'The take to replace has changed, so the new recording was added as a separate take.',
+        );
     },
     [updateTakes],
+  );
+  const changeAutomatic = useCallback(
+    (running: boolean) => {
+      setAutomaticActive(running);
+      if (!running) return;
+      // Manual recording can only have left a failed input behind. It is not part of this run.
+      setError('');
+      void dispose();
+    },
+    [dispose],
   );
   const enable = async () => {
     if (!supported) {
@@ -1047,13 +1058,25 @@ export function RecordingModal({
                 ]}
                 projectAudio={projectAudio}
                 freeZones={24 - state.multisampleFiles.length + (occupied ? 1 : 0)}
-                replacedTakeBytes={(rootNote) => {
-                  const replaced = takesRef.current.find((take) => take.rootNote === rootNote);
-                  return replaced ? takeBytes(replaced) : 0;
-                }}
+                reviewTakes={takes.map((take) => ({
+                  id: take.id,
+                  rootNote: take.rootNote,
+                  bytes: takeBytes(take),
+                }))}
                 createCapture={makeAutomaticCapture}
                 onTake={retainAutomaticTake}
-                onRunningChange={setAutomaticActive}
+                onStuckNote={(message) =>
+                  dispatch({
+                    type: 'ADD_NOTIFICATION',
+                    payload: {
+                      id: crypto.randomUUID(),
+                      type: 'error',
+                      title: 'A note may still be sounding',
+                      message,
+                    },
+                  })
+                }
+                onRunningChange={changeAutomatic}
                 guidedStep={guided ? guidedStep : undefined}
                 onGuidedStepChange={setGuidedStep}
                 onCaptureReview={() => setGuidedStep('review')}

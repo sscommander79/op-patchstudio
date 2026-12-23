@@ -148,6 +148,27 @@ describe('CaptureSession lifecycle', () => {
     expect(g.context.close).toHaveBeenCalledOnce();
   });
 
+  it('checks no bytes before the real rate is known when the input omits its rate', async () => {
+    // 230 MiB are in use: 20 s at an assumed 48 kHz would not fit, at the real 8 kHz it does.
+    const g = graph(fakeTrack({ channelCount: 1 })),
+      onError = vi.fn();
+    g.context.sampleRate = 8_000;
+    const session = new CaptureSession({
+      mediaDevices: {
+        getUserMedia: async () => g.stream,
+        enumerateDevices: async () => [],
+      } as unknown as MediaDevices,
+      createContext: () => g.context as unknown as AudioContext,
+      createWorkletNode: () => g.node as unknown as AudioWorkletNode,
+      workletUrl: '/capture.js',
+      getRetainedUsage: () => ({ count: 1, bytes: 230 * 1024 * 1024 }),
+      onError,
+    });
+    await expect(session.enableInput('')).resolves.toBe(true);
+    expect(onError).not.toHaveBeenCalled();
+    await session.dispose();
+  });
+
   it('reserves stereo capture capacity even when the device reports mono', async () => {
     const g = graph(fakeTrack({ sampleRate: 48_000, channelCount: 1 })),
       onError = vi.fn();

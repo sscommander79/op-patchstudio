@@ -5,28 +5,14 @@ import { RECORDING_LIMITS } from './captureSession';
 /** The recorder may deliver stereo whatever the device reports, so space is planned for stereo. */
 const BYTES_PER_FRAME = 2 * 4;
 const HEADER = 24;
-const MAX_CAPTURE_SECONDS = 20;
-const MIN_CAPTURE_SECONDS = 1;
-/** The lowest rate the recorder supports, where every take is smallest. */
-const LOWEST_RATE = 8_000;
 
 export interface AutoSampleTiming {
   holdSeconds: number;
   tailSeconds: number;
-  /** Recording runs while the first audio is awaited, so this can become part of the take. */
-  readinessTimeoutSeconds: number;
 }
-const overheadSeconds = (readinessTimeoutSeconds: number) =>
-  Math.max(LISTENING.takeOverheadSeconds, readinessTimeoutSeconds + LISTENING.lateTimerSeconds);
 /** The longest one take can become. The recorder itself enforces it, so the plan below holds. */
-export function autoSampleTakeSeconds(timing: AutoSampleTiming) {
-  return Math.min(
-    MAX_CAPTURE_SECONDS,
-    Math.max(
-      MIN_CAPTURE_SECONDS,
-      timing.holdSeconds + timing.tailSeconds + overheadSeconds(timing.readinessTimeoutSeconds),
-    ),
-  );
+export function autoSampleTakeSeconds({ holdSeconds, tailSeconds }: AutoSampleTiming) {
+  return holdSeconds + tailSeconds + LISTENING.takeOverheadSeconds;
 }
 
 /** Audio the project already holds, in the terms the project limits use. */
@@ -39,7 +25,7 @@ export interface AutoSampleBudget extends AutoSampleTiming {
   /** A sound check is kept in memory but never applied. */
   purpose: 'range' | 'check';
   notes: number;
-  /** Leave it out while unknown: then only what no supported rate allows is refused. */
+  /** Leave it out while unknown: then nothing that depends on it is checked. */
   sampleRate?: number;
   /** Takes in review, as the recorder counts them: twice the PCM plus a header, per take. */
   retained: { count: number; bytes: number };
@@ -48,9 +34,10 @@ export interface AutoSampleBudget extends AutoSampleTiming {
   checkBytes: number;
   project?: ProjectAudioUse;
 }
+const EMPTY_PROJECT: ProjectAudioUse = { decodedBytes: 0, archiveBytes: 0, samples: 0 };
 
 /**
- * The longest take, in seconds, for which every note can be both recorded and applied.
+ * The longest take, in bytes of PCM, for which every note can be both recorded and applied.
  *
  * Four limits apply, and the strictest one decides:
  * 1. the recorder needs five full-length copies for the last note while all others are in review;
@@ -58,74 +45,124 @@ export interface AutoSampleBudget extends AutoSampleTiming {
  * 3. the project may hold 128 MiB of decoded audio;
  * 4. the portable project may take 256 MiB, with two copies of every take.
  */
-function longestTake(budget: AutoSampleBudget) {
-  const { notes, sampleRate = LOWEST_RATE, retained, checkBytes } = budget,
+function longestTakeBytes(budget: AutoSampleBudget) {
+  const { notes, retained, checkBytes, project = EMPTY_PROJECT } = budget,
     owned = RECORDING_LIMITS.ownedBytes,
-    limits = [
-      (owned - retained.bytes - checkBytes - (notes - 1) * HEADER - 2 * HEADER) / (2 * notes + 3),
-    ];
-  if (budget.purpose === 'range') {
-    const replaced = budget.replacedBytes ?? 0,
-      kept = retained.count - (replaced ? 1 : 0),
-      keptPcm = Math.max(0, retained.bytes - replaced - kept * HEADER) / 2,
-      total = kept + notes,
-      project = budget.project ?? { decodedBytes: 0, archiveBytes: 0, samples: 0 };
-    limits.push(
-      (owned - checkBytes - 2 * HEADER * total - 3 * keptPcm) / (3 * notes),
-      (SLICE_LIMITS.projectDecodedBytes - project.decodedBytes - HEADER * total - keptPcm) / notes,
-      (SLICE_LIMITS.projectStoredBytes - project.archiveBytes - 2 * HEADER * total - 2 * keptPcm) /
-        (2 * notes),
-    );
-  }
-  const strictest = Math.min(...limits);
-  return {
-    seconds: Math.max(0, Math.floor(strictest / BYTES_PER_FRAME) / sampleRate),
-    projectIsFull: limits.indexOf(strictest) >= 2,
-  };
+    recorder =
+      (owned - retained.bytes - checkBytes - (notes - 1) * HEADER - 2 * HEADER) / (2 * notes + 3);
+  if (budget.purpose === 'check') return recorder;
+  const replaced = budget.replacedBytes ?? 0,
+    kept = retained.count - (replaced ? 1 : 0),
+    keptPcm = Math.max(0, retained.bytes - replaced - kept * HEADER) / 2,
+    total = kept + notes;
+  return Math.min(
+    recorder,
+    (owned - checkBytes - 2 * HEADER * total - 3 * keptPcm) / (3 * notes),
+    (SLICE_LIMITS.projectDecodedBytes - project.decodedBytes - HEADER * total - keptPcm) / notes,
+    (SLICE_LIMITS.projectStoredBytes - project.archiveBytes - 2 * HEADER * total - 2 * keptPcm) /
+      (2 * notes),
+  );
 }
 
-/** Why this recording must not start, naming the setting to lower; undefined when it fits. */
-export function autoSampleRefusal(budget: AutoSampleBudget): string | undefined {
-  const check = budget.purpose === 'check';
-  if (!check && budget.retained.count + budget.notes > RECORDING_LIMITS.takes)
-    return 'The review tray does not have room for this range. Add or remove the takes in review, or record fewer notes.';
-  if (
-    !check &&
-    (budget.project?.samples ?? 0) + budget.retained.count + budget.notes >
-      SLICE_LIMITS.projectSamples
-  )
-    return 'The project does not have room for this many more samples. Remove unused samples, or record fewer notes.';
-  const needed = autoSampleTakeSeconds(budget),
-    { seconds: longest, projectIsFull } = longestTake(budget);
-  if (needed <= longest) return undefined;
-  const { sampleRate, holdSeconds, tailSeconds, readinessTimeoutSeconds } = budget,
-    tenths = (value: number) => Math.floor(value * 10 + 1e-6) / 10,
-    tail = tenths(longest - holdSeconds - overheadSeconds(readinessTimeoutSeconds)),
-    readiness = tenths(longest - holdSeconds - tailSeconds - LISTENING.lateTimerSeconds),
-    // Without a rate the space per second is a guess, so no number can be promised.
-    lower = (name: string, from: number, to: number) =>
-      `Lower ${name}${sampleRate === undefined ? '' : ` from ${from} to ${to} seconds`}`,
-    advice: string[] = [];
-  if (tail >= 0 && longest >= MIN_CAPTURE_SECONDS)
-    advice.push(lower('Release tail', tailSeconds, tail));
-  if (readiness >= LISTENING.takeOverheadSeconds - LISTENING.lateTimerSeconds)
-    advice.push(lower('Audio readiness timeout', readinessTimeoutSeconds, readiness));
-  if (!advice.length && longest >= MIN_CAPTURE_SECONDS + LISTENING.takeOverheadSeconds)
-    advice.push('Lower Hold duration and Release tail');
-  if (!check && budget.notes > 1) advice.push('record fewer notes by raising Note step');
-  if (budget.retained.count) advice.push('add or remove the takes in review');
-  if (projectIsFull) advice.push('remove audio from the project');
-  if (!advice.length) advice.push('lower Release tail and Hold duration');
-  const steps = advice
-      .map((step, index) => (index ? step[0].toLowerCase() + step.slice(1) : step))
-      .join(', or '),
-    rate =
+/** The one admission check. Every suggestion below is replayed through it before it is made. */
+function obstacle(budget: AutoSampleBudget): 'tray' | 'project' | 'space' | undefined {
+  const { purpose, notes, retained, sampleRate } = budget;
+  if (purpose === 'range') {
+    if (retained.count + notes > RECORDING_LIMITS.takes) return 'tray';
+    if ((budget.project?.samples ?? 0) + retained.count + notes > SLICE_LIMITS.projectSamples)
+      return 'project';
+  }
+  const available = longestTakeBytes(budget),
+    needed =
       sampleRate === undefined
-        ? 'any supported input rate'
-        : `the ${Number((sampleRate / 1000).toFixed(1))} kHz input rate`;
-  return `${
-    check
-      ? 'The 256 MiB recording budget does not have room for a sound check'
-      : `There is not enough space to record and add ${budget.notes === 1 ? 'this note' : `${budget.notes} notes`}`
-  } at ${rate}. ${steps[0].toUpperCase()}${steps.slice(1)}.`;
+        ? 0
+        : Math.ceil(autoSampleTakeSeconds(budget) * sampleRate) * BYTES_PER_FRAME;
+  return needed > available ? 'space' : undefined;
+}
+const fits = (budget: AutoSampleBudget) => obstacle(budget) === undefined;
+
+/** The greatest value below `from`, in steps, that passes. */
+function greatest(from: number, step: number, least: number, accepted: (value: number) => boolean) {
+  for (let count = Math.ceil(from / step) - 1; count * step >= least; count -= 1) {
+    const value = Number((count * step).toFixed(1));
+    if (accepted(value)) return value;
+  }
+  return undefined;
+}
+
+/** Lower the tail alone if that is enough, or else hold and tail in proportion. */
+function shorter(budget: AutoSampleBudget) {
+  const { holdSeconds, tailSeconds } = budget,
+    tail = greatest(tailSeconds, 0.1, 0, (value) => fits({ ...budget, tailSeconds: value }));
+  if (tail !== undefined) return `lower Release tail from ${tailSeconds} to ${tail} seconds`;
+  const scaled = (share: number) => ({
+      holdSeconds: Math.floor(holdSeconds * share * 10) / 10,
+      tailSeconds: Math.floor(tailSeconds * share * 10) / 10,
+    }),
+    percent = greatest(100, 1, 0, (value) => fits({ ...budget, ...scaled(value / 100) }));
+  if (percent === undefined) return undefined;
+  const to = scaled(percent / 100),
+    hold = `lower Hold duration from ${holdSeconds} to ${to.holdSeconds} seconds`;
+  return tailSeconds > 0
+    ? `${hold} and Release tail from ${tailSeconds} to ${to.tailSeconds} seconds`
+    : hold;
+}
+
+/** What the user can do about a refusal. Each entry is enough on its own. */
+function remedies(budget: AutoSampleBudget): string[] {
+  const { retained, project = EMPTY_PROJECT, notes } = budget,
+    found: string[] = [],
+    emptyTray = { retained: { count: 0, bytes: 0 }, replacedBytes: undefined },
+    emptyProject = { project: EMPTY_PROJECT },
+    pcm = Math.max(0, retained.bytes - retained.count * HEADER) / 2,
+    added = {
+      ...emptyTray,
+      project: {
+        decodedBytes: project.decodedBytes + pcm + HEADER * retained.count,
+        archiveBytes: project.archiveBytes + 2 * pcm + 2 * HEADER * retained.count,
+        samples: project.samples + retained.count,
+      },
+    },
+    timing = shorter(budget),
+    fewer =
+      budget.purpose === 'range'
+        ? greatest(notes, 1, 1, (value) => fits({ ...budget, notes: value }))
+        : undefined;
+  if (timing) found.push(timing);
+  if (fewer !== undefined) found.push(`record at most ${fewer} at a time by raising Note step`);
+  if (retained.count) {
+    if (fits({ ...budget, ...added })) found.push('add or remove the takes in review');
+    else if (fits({ ...budget, ...emptyTray })) found.push('remove the takes in review');
+  }
+  if (fits({ ...budget, ...emptyProject })) found.push('remove audio from the project');
+  if (found.length) return found;
+  // No single step is enough, so say what to remove first, and what to lower after that.
+  const emptied = { ...budget, ...emptyTray, ...emptyProject },
+    remove = [
+      ...(retained.count ? ['the takes in review'] : []),
+      ...(project.samples || project.decodedBytes ? ['audio from the project'] : []),
+    ].join(' and '),
+    lower = fits(emptied) ? undefined : shorter(emptied);
+  return remove || lower
+    ? [[...(remove ? [`remove ${remove}`] : []), ...(lower ? [lower] : [])].join(', and ')]
+    : [];
+}
+
+/** Why this recording must not start, and what to change; undefined when it fits. */
+export function autoSampleRefusal(budget: AutoSampleBudget): string | undefined {
+  const reason = obstacle(budget);
+  if (!reason) return undefined;
+  const { purpose, notes, sampleRate } = budget,
+    range = notes === 1 ? 'this note' : `${notes} notes`,
+    problem = {
+      tray: `The review tray does not have room for ${range}`,
+      project: `The project does not have room for the samples of ${range}`,
+      space: `${
+        purpose === 'check'
+          ? 'The 256 MiB recording budget does not have room for a sound check'
+          : `There is not enough space to record and add ${range}`
+      }${sampleRate === undefined ? '' : ` at the ${Number((sampleRate / 1000).toFixed(1))} kHz input rate`}`,
+    }[reason],
+    steps = remedies(budget).join(', or ');
+  return steps ? `${problem}. ${steps[0].toUpperCase()}${steps.slice(1)}.` : `${problem}.`;
 }
