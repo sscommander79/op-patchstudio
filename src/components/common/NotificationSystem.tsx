@@ -84,6 +84,9 @@ export function NotificationSystem({ notifications, onDismiss }: NotificationSys
     }
   };
 
+  const pinned = notifications.filter((notification) => notification.pinned);
+  const stacked = notifications.filter((notification) => !notification.pinned);
+
   const renderCard = (notification: Notification) => {
     const icon = getIcon(notification.type);
     const isError = notification.type === 'error';
@@ -201,23 +204,24 @@ export function NotificationSystem({ notifications, onDismiss }: NotificationSys
         fontFamily: '"Montserrat", "Arial", sans-serif',
       }}
     >
-      {notifications.some((notification) => notification.pinned) && (
+      {pinned.length > 0 && (
         // Scrolls only if one card is taller than half the screen.
         <div style={{ ...scrollBox, flexShrink: 0, maxHeight: '50vh' }}>
-          {notifications.filter((notification) => notification.pinned).map(renderCard)}
+          {pinned.map(renderCard)}
         </div>
       )}
       <div
         data-notification-stack=""
         style={{
-          ...scrollBox,
+          // Its padding alone would leave an unseen box that takes clicks while it is empty.
+          ...(stacked.length > 0 && scrollBox),
           display: 'flex',
           flexDirection: 'column',
           gap: '10px',
           minHeight: 0,
         }}
       >
-        {notifications.filter((notification) => !notification.pinned).map(renderCard)}
+        {stacked.map(renderCard)}
       </div>
 
       <style>{`

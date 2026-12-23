@@ -438,7 +438,7 @@ export function LibraryPage() {
       if (preflight.errors.length) throw new Error(preflight.errors.join(' '));
       await waitForExportPaint();
       run.check();
-      const patchBlob = await renderSavedPreset(preset);
+      const patchBlob = await renderSavedPreset(preset, run.signal);
       run.check();
       downloadBlob(patchBlob, `${libraryPresetFolderNames([preset])[0]}.zip`);
       dispatch({

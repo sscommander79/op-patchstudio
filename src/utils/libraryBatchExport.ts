@@ -71,14 +71,19 @@ export async function preflightSavedPreset(preset: LibraryPreset) {
   return { warnings: preflight.warnings, errors: preflight.errors };
 }
 
-export async function renderSavedPreset(preset: LibraryPreset): Promise<Blob> {
+/** Aborting `signal` drops the audio jobs, so they do not run ahead of the next export's. */
+export async function renderSavedPreset(
+  preset: LibraryPreset,
+  signal?: AbortSignal,
+): Promise<Blob> {
   const prepared = await prepareSavedPreset(preset);
-  return renderPreparedPreset(preset, prepared);
+  return renderPreparedPreset(preset, prepared, signal);
 }
 
 async function renderPreparedPreset(
   preset: LibraryPreset,
   { state, instrument, preflight }: Awaited<ReturnType<typeof prepareSavedPreset>>,
+  signal: AbortSignal | undefined,
 ): Promise<Blob> {
   if (preflight.errors.length) throw new Error(`${preset.name}: ${preflight.errors.join(' ')}`);
   if (instrument === 'drum') {
@@ -98,6 +103,7 @@ async function renderPreparedPreset(
       settings.bitDepth || undefined,
       settings.channels === 1 ? 'mono' : 'keep',
       settings.audioFormat,
+      signal,
     );
   }
   const settings = state.multisampleSettings;
@@ -109,6 +115,7 @@ async function renderPreparedPreset(
     settings.channels === 1 ? 'mono' : 'keep',
     settings.gain || 0,
     settings.audioFormat,
+    signal,
   );
 }
 
@@ -143,7 +150,7 @@ export async function buildLibraryBatchArchive(
     options.onProgress?.({ completed: index, total: presets.length, name: preset.name });
     const rendered = await (options.renderPreset
       ? options.renderPreset(preset)
-      : renderSavedPreset(preset));
+      : renderSavedPreset(preset, options.signal));
     checked(options.signal);
     const inner = await JSZip.loadAsync(rendered);
     const entries = Object.values(inner.files).filter((entry) => !entry.dir);

@@ -439,3 +439,32 @@ for (const link of ['Feedback', 'Support']) {
     expect(files).toHaveLength(0);
   });
 }
+
+test('every page has one notification region that covers nothing until a message', async ({
+  page,
+}) => {
+  const region = page.getByRole('region', { name: 'Notifications' });
+  for (const route of [
+    '/',
+    '/#/studio/drum',
+    '/#/studio/multisample',
+    '/#/studio/library',
+    '/#/studio/transfer',
+    '/#/feedback',
+    '/#/donate',
+  ]) {
+    await page.goto(route);
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
+    await expect(region).toHaveCount(1);
+    await expect(region).toHaveAttribute('aria-live', 'polite');
+    // Nothing in it has a size, so there is nothing to see and nothing to catch a click.
+    const sized = await region.evaluate((node) =>
+      [node, ...node.querySelectorAll('*')]
+        .map((element) => element.getBoundingClientRect())
+        .filter((box) => box.width > 0 && box.height > 0)
+        .map((box) => `${box.width}x${box.height}`),
+    );
+    expect(sized, route).toEqual([]);
+  }
+});

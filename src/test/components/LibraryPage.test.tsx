@@ -1296,6 +1296,16 @@ describe('LibraryPage', () => {
       );
       return batch;
     }
+    it('aborts the signal the running render was given when the export is canceled', async () => {
+      holdRenders();
+      await open();
+      download('Drum Kit 1');
+      await waitFor(() => expect(batchExports.renderSavedPreset).toHaveBeenCalledTimes(1));
+      const signal = vi.mocked(batchExports.renderSavedPreset).mock.calls[0][1];
+      expect(signal?.aborted).toBe(false);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel export' }));
+      expect(signal?.aborted).toBe(true);
+    });
     async function startBatch(batch: ReturnType<typeof holdBatch>) {
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select Drum Kit 1' }));
       fireEvent.click(screen.getByRole('button', { name: 'Export selected' }));
