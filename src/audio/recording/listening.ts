@@ -52,6 +52,11 @@ export const LISTENING = {
    */
   inputStartSeconds: 0.5,
   /**
+   * The same where an echo may still follow, because the last take did not end in a full window of
+   * quiet, and before the first note. Zeros up to this long are then never taken for quiet.
+   */
+  carefulInputStartSeconds: 0.75,
+  /**
    * The recorder reports its first recorded frame within milliseconds. No note is played before
    * that, and after this long the run gives up.
    */
@@ -106,6 +111,8 @@ export function heardThreshold(before = 0) {
 export interface QuietRequest {
   windowSeconds: number;
   maxSeconds: number;
+  /** How much of a freshly opened input is not listened to: `inputStartSeconds` when left out. */
+  inputStartSeconds?: number;
   /** Known background noise, 0 for none. Leave it out to have it measured. */
   noise?: number;
 }

@@ -311,7 +311,7 @@ interface RunInput {
 const stuckNote = (note: number, reason: Error) =>
   `Note-off for MIDI note ${note} could not be sent, so it may still be sounding. Stop the note on the instrument, check the MIDI output, then retry. (${reason.message})`;
 const kHz = (rate: number) => `${Number((rate / 1000).toFixed(1))} kHz`;
-const NOTICEABLE_WAIT_MS = 1_000 + LISTENING.inputStartSeconds * 1000;
+const NOTICEABLE_WAIT_MS = 1_000;
 
 export class AutoSampler {
   /** True once the output has refused a note-off: that note may still be sounding. */
@@ -586,8 +586,11 @@ export class AutoSampler {
         ),
         found = (kind: TakeDiagnosticKind) => diagnostics.some((item) => item.kind === kind);
       if (found('silent') && found('input-paused')) throw unheard();
+      // The fade watch starts at note-off. Otherwise only the tail surely came after it, as timers
+      // can run late but not early: quiet while the note was held says nothing about its echoes.
       input.endedQuiet =
-        candidate.completionReason === 'fade' || quietSeconds >= LISTENING.fadeWindowSeconds;
+        candidate.completionReason === 'fade' ||
+        Math.min(quietSeconds, settings.tailSeconds) >= LISTENING.fadeWindowSeconds;
       return {
         take: candidate,
         rootNote: note,
@@ -622,21 +625,28 @@ export class AutoSampler {
       { fadeWindowSeconds, briefWindowSeconds, quietWaitSeconds, noiseWindowSeconds } = LISTENING,
       waiting = settings.stopWhenFaded === true,
       windowSeconds = input.endedQuiet ? briefWindowSeconds : fadeWindowSeconds,
+      inputStartSeconds = input.endedQuiet
+        ? LISTENING.inputStartSeconds
+        : LISTENING.carefulInputStartSeconds,
       maxSeconds = waiting
         ? quietWaitSeconds
         : input.measured
           ? windowSeconds
           : noiseWindowSeconds + windowSeconds;
     let announced = false;
-    const notice = window.setTimeout(() => {
-      if (generation !== this.generation) return;
-      announced = true;
-      this.deps.onWaiting?.(note, true);
-    }, NOTICEABLE_WAIT_MS);
+    const notice = window.setTimeout(
+      () => {
+        if (generation !== this.generation) return;
+        announced = true;
+        this.deps.onWaiting?.(note, true);
+      },
+      NOTICEABLE_WAIT_MS + inputStartSeconds * 1000,
+    );
     try {
       const quiet = capture.awaitQuiet!({
         windowSeconds,
         maxSeconds,
+        inputStartSeconds,
         noise: input.measured ? (input.noise ?? 0) : undefined,
       });
       await this.withTimeout(
@@ -646,8 +656,7 @@ export class AutoSampler {
         generation,
       );
       // The recorder keeps the time. This limit only covers a clock that froze.
-      const { inputStartSeconds, takeOverheadSeconds } = LISTENING,
-        limit = (inputStartSeconds + maxSeconds + takeOverheadSeconds) * 1000,
+      const limit = (inputStartSeconds + maxSeconds + LISTENING.takeOverheadSeconds) * 1000,
         result = await this.withTimeout(quiet, limit, late, generation);
       if (!input.measured) {
         input.measured = true;

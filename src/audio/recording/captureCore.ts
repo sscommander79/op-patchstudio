@@ -162,6 +162,7 @@ export class CaptureCore {
   private activePeak = 0;
   private framesBeforeNote?: number;
   private quietWait?: QuietWait;
+  private inputStartFrames = 0;
   /** True once a wait for quiet has ended, and false when the input was interrupted after that. */
   private quietHolds?: boolean;
   private fadeWatch?: FadeWatch;
@@ -211,6 +212,8 @@ export class CaptureCore {
       throw new Error('Waiting for quiet is only possible while monitoring');
     this.quietWait = new QuietWait(request, this.options.sampleRate);
     this.quietHolds = undefined;
+    this.inputStartFrames =
+      (request.inputStartSeconds ?? LISTENING.inputStartSeconds) * this.options.sampleRate;
   }
 
   /** What is recorded from here on may be the note; what came before cannot be. */
@@ -308,10 +311,7 @@ export class CaptureCore {
         else this.rearmQuietFrames = 0;
         if (!this.pendingTake && this.rearmQuietFrames >= this.options.rearmFrames)
           this.state = 'armed';
-      } else if (
-        this.quietWait &&
-        frame - this.inputStart >= LISTENING.inputStartSeconds * this.options.sampleRate
-      ) {
+      } else if (this.quietWait && frame - this.inputStart >= this.inputStartFrames) {
         quiet = this.quietWait.push(peak);
         if (quiet) {
           this.quietWait = undefined;

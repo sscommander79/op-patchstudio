@@ -37,6 +37,7 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
         } else if (event.data.type === 'start') {
           this.requested = 'recording';
           this.quietRequest = undefined;
+          this.noticePause();
           this.core?.startManual();
         } else if (event.data.type === 'await-quiet') {
           // The core exists only once audio has arrived.
@@ -111,11 +112,7 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
           memoryBytes: this.core.memoryBytes,
         });
       }
-      if (this.core.state === 'monitoring' && this.clockGap() > LISTENING.clockGapSeconds) {
-        // The input stood still and starts again, so what it delivers first is not trusted again.
-        this.core.invalidateMonitoringTimeline();
-        this.restartClockGap();
-      }
+      this.noticePause();
       const result = this.core.process(input, currentFrame);
       if (result.recordingFrames)
         this.port.postMessage({ type: 'recording', recordedFrames: result.recordingFrames });
@@ -135,6 +132,13 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
     return true;
   }
 
+  /** While idle: an input that stood still is not trusted at first, as if it was just opened. */
+  private noticePause() {
+    if (this.core?.state !== 'monitoring' || this.clockGap() <= LISTENING.clockGapSeconds) return;
+    this.core.invalidateMonitoringTimeline();
+    this.restartClockGap();
+  }
+
   /**
    * Seconds that the audio clock lost against the wall clock, since quiet once that was heard.
    * Only this thread can tell: the page also gets its messages late when nothing is wrong.
@@ -143,7 +147,8 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
   private clockGap() {
     const behind = Date.now() / 1000 - currentFrame / sampleRate;
     // Audio that catches up wins back one block at a time, which is 16 ms at most. Only a wall
-    // clock that was set back wins more at once.
+    // clock that was set back wins more at once. Not seen: a step back of about the limit when
+    // blocks come unevenly, and one that a pause between the same two blocks makes up for.
     if (this.lastBehind - behind > LISTENING.clockGapSeconds) this.leastBehind = -Infinity;
     this.lastBehind = behind;
     this.leastBehind = Math.min(this.leastBehind, behind);

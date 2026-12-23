@@ -10,7 +10,7 @@ import type {
   AutoSampleMidiOutput,
 } from '../../../audio/recording/autoSampler';
 
-import type { FadeRequest } from '../../../audio/recording/listening';
+import type { FadeRequest, QuietRequest } from '../../../audio/recording/listening';
 
 /**
  * Runs the real capture processor, core and session against synthetic sound. Only the browser
@@ -114,6 +114,7 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
     requests: unknown[] = [],
     /** One per answered permission question, with whether the page let go of the input again. */
     inputs: Array<{ stop: ReturnType<typeof vi.fn> }> = [],
+    waits: QuietRequest[] = [],
     fades: FadeRequest[] = [];
   const midi: AutoSampleMidiOutput = {
     isConnected: () => connected,
@@ -176,6 +177,7 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
           audio: FakePort = { onmessage: null, postMessage: () => {}, close: vi.fn() };
         page.postMessage = (data) => {
           toProcessor.push(data.type);
+          if (data.type === 'await-quiet') waits.push(data.request as QuietRequest);
           if (data.type === 'finish-when-faded') fades.push(data.request as FadeRequest);
           const deliver = () => audio.onmessage?.({ data });
           if (data.type === 'ack-meter' && options.meterAcknowledgementSeconds)
@@ -266,6 +268,7 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
     toProcessor,
     requests,
     inputs,
+    waits,
     fades,
     createCapture,
     step,
