@@ -27,7 +27,8 @@ export interface VirtualInstrumentOptions {
   sound: (frame: number, notes: readonly PlayedNote[], sampleRate: number) => number;
   /** How long the page takes to answer each meter message. */
   meterAcknowledgementSeconds?: number;
-  capture?: { maxSeconds?: number };
+  /** False for an input that omits its sample rate. */
+  reportRate?: boolean;
   retained?: () => { count: number; bytes: number };
 }
 interface PortMessage {
@@ -70,12 +71,14 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
     channels = options.channels ?? 1;
   let frame = 0,
     connected = true,
+    delivering = true,
     running: Processor | undefined;
   const notes: PlayedNote[] = [],
     midiLog: string[] = [],
     takes: SessionTake[] = [],
     statuses: CaptureStatus[] = [],
-    toProcessor: string[] = [];
+    toProcessor: string[] = [],
+    requests: unknown[] = [];
   const midi: AutoSampleMidiOutput = {
     isConnected: () => connected,
     noteOn: (note) => {
@@ -92,8 +95,12 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
     callbacks: AutoCaptureCallbacks,
     request?: { maxSeconds?: number },
   ): AutoCapture => {
+    requests.push(request);
     const track = {
-      getSettings: () => ({ sampleRate, channelCount: channels }),
+      getSettings: () => ({
+        ...(options.reportRate === false ? {} : { sampleRate }),
+        channelCount: channels,
+      }),
       stop: vi.fn(),
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
@@ -149,7 +156,6 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
         mode: 'manual',
         preRollSeconds: 0,
         maxSeconds: 20,
-        ...options.capture,
         ...request,
       },
       getRetainedUsage: options.retained,
@@ -172,7 +178,7 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
       options.sound(frame + index, notes, sampleRate),
     );
     running?.process(
-      [Array.from({ length: channels }, () => block.slice())],
+      [delivering ? Array.from({ length: channels }, () => block.slice()) : []],
       [[new Float32Array(BLOCK)]],
     );
     frame += BLOCK;
@@ -185,11 +191,15 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
     takes,
     statuses,
     toProcessor,
+    requests,
     createCapture,
     step,
     seconds: () => frame / sampleRate,
     disconnect: () => {
       connected = false;
+    },
+    stopInput: () => {
+      delivering = false;
     },
     /** Runs the clock until `work` settles. Fails instead of hanging. */
     finish: async <T>(work: Promise<T>, limitSeconds = 120): Promise<T> => {

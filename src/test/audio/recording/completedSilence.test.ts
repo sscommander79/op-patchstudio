@@ -106,7 +106,7 @@ describe('completed silence through core, session and sampler', () => {
     const outcome = await rig.finish(sampler.run(settings, 'input'));
     expect(outcome).toEqual({
       status: 'completed',
-      notes: [{ kind: 'take', note: 60, takeId: rig.takes[0].id, selected: true }],
+      notes: [{ kind: 'take', note: 60, takeId: rig.takes[0].id, selected: true, diagnostics: [] }],
     });
   });
 

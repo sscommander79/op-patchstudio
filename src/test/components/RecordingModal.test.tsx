@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useState } from 'react';
 import {
@@ -44,6 +44,7 @@ let sequence = 0,
   captureOnStart = true;
 let enableError: string | undefined;
 let capturedTone = false;
+let capturedLevel = 0.3;
 interface FakeDeps {
   onStatus: (status: { state: string; elapsedFrames?: number }) => void;
   onTake: (take: SessionTake) => void | Promise<void>;
@@ -89,7 +90,7 @@ vi.mock('../../audio/recording/captureSession', () => ({
       if (capturedTone) {
         const data = buffer.getChannelData(0);
         for (let i = 0; i < data.length; i++)
-          data[i] = 0.3 * Math.sin((2 * Math.PI * 440 * i) / 44100);
+          data[i] = capturedLevel * Math.sin((2 * Math.PI * 440 * i) / 44100);
       } else buffer.copyToChannel(Float32Array.from([0.125, -0.25]), 0);
       void Promise.resolve(
         this.deps.onTake({
@@ -445,6 +446,7 @@ describe('RecordingModal review workflow', () => {
   beforeEach(() => {
     enableError = undefined;
     capturedTone = false;
+    capturedLevel = 0.3;
   });
   it.each(['Enable input', 'Start recording'])(
     'keeps the failed setup explanation and permits recovery after %s',
@@ -962,6 +964,38 @@ describe('RecordingModal review workflow', () => {
       [0x90, 66, 100],
       [0x80, 66, 0],
     ]);
+  });
+
+  it.each([
+    ['advisory', 0.3, true],
+    ['retry-required and advisory', 1.5, false],
+  ])('shows every %s diagnostic of a take with its own wording', async (_name, level, selected) => {
+    capturedTone = true;
+    capturedLevel = level;
+    const user = userEvent.setup();
+    render(<Harness instrument="multisample" />);
+    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
+    openDetails('Optional timing details');
+    for (const label of ['Hold duration', 'Release tail']) {
+      await user.clear(screen.getByLabelText(label));
+      await user.type(screen.getByLabelText(label), '0');
+    }
+    await user.click(screen.getByRole('button', { name: 'Record first note only' }));
+    const take = await screen.findByRole('group', { name: /^Take MIDI 48/ });
+    const notes = within(take).getAllByText(/^Good to know:/);
+    expect(notes.map((note) => note.dataset.takeAdvisory)).toEqual(['previous-sound', 'tail-cut']);
+    notes.forEach((note) => expect(note).not.toHaveTextContent(/Retry/));
+    expect(within(take).getByRole('checkbox', { name: /^Select take/ })).toHaveProperty(
+      'checked',
+      selected,
+    );
+    if (selected) expect(within(take).queryByRole('alert')).not.toBeInTheDocument();
+    else
+      expect(within(take).getByRole('alert')).toHaveTextContent(
+        'Capture appears clipped. Retry this note before selecting it.',
+      );
+    expect(screen.queryAllByRole('button', { name: /^Retry .*48/ })).toHaveLength(selected ? 0 : 1);
   });
 
   it('hands completed silence to automatic capture and still reports the note as missing', async () => {

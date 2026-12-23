@@ -8,10 +8,12 @@ import {
   validateAutoSampleSettings,
   type AutoCapture,
   type AutoCaptureCallbacks,
+  type AutoCaptureRequest,
   type AutoSampleResult,
   type AutoSampleSettings,
 } from '../../audio/recording/autoSampler';
-import { RECORDING_LIMITS } from '../../audio/recording/captureSession';
+import { autoSampleRefusal, type ProjectAudioUse } from '../../audio/recording/autoSampleCapacity';
+import { LISTENING } from '../../audio/recording/listening';
 import { midiRoutes, type RouteLease } from '../../midi/routeLease';
 
 interface AudioDevice {
@@ -29,7 +31,13 @@ interface Props {
   retainedCount: number;
   retainedBytes: number;
   existingRoots: number[];
-  createCapture: (callbacks: AutoCaptureCallbacks) => AutoCapture;
+  /** Audio already in the project, which limits what Apply can add. */
+  projectAudio?: ProjectAudioUse;
+  /** Zones Apply could still fill. Left out where that does not limit anything. */
+  freeZones?: number;
+  /** Tray space used by the reviewed take a successful retry of this note would replace. */
+  replacedTakeBytes?: (rootNote: number) => number;
+  createCapture: (callbacks: AutoCaptureCallbacks, request: AutoCaptureRequest) => AutoCapture;
   onTake: (result: AutoSampleResult, replaceRoot: boolean) => void;
   onRunningChange: (running: boolean) => void;
   guidedStep?: GuidedSamplingStep;
@@ -60,6 +68,8 @@ interface CheckEvidence {
   audioBuffer: AudioBuffer;
   rootNote: number;
   level: string;
+  /** Things worth knowing that do not fail the check. */
+  notices: string[];
 }
 const defaults: AutoSampleSettings = {
   startNote: 48,
@@ -68,10 +78,13 @@ const defaults: AutoSampleSettings = {
   velocity: 100,
   channel: 1,
   holdSeconds: 1,
-  tailSeconds: 1,
+  tailSeconds: LISTENING.tailSeconds,
   settleSeconds: 0.25,
   readinessTimeoutSeconds: 2,
+  stopWhenFaded: true,
 };
+/** Used until the input's own rate is known; the plan is checked again at that rate. */
+const ASSUMED_RATE = 48_000;
 const blankRoute = (): RouteConfig => ({
   audioDeviceId: '',
   outputId: '',
@@ -105,7 +118,11 @@ function loadPreferences(): Preferences {
         fallback.routes[profile] = {
           audioDeviceId: typeof route.audioDeviceId === 'string' ? route.audioDeviceId : '',
           outputId: typeof route.outputId === 'string' ? route.outputId : '',
-          settings: { ...defaults, ...route.settings },
+          settings: {
+            ...defaults,
+            ...route.settings,
+            stopWhenFaded: route.settings?.stopWhenFaded !== false,
+          },
         };
     }
     if (typeof value.profile === 'string' && profiles.includes(value.profile as Profile))
@@ -195,8 +212,10 @@ function createCleanupBarrier(): CleanupBarrier {
 function joinAutoCaptureCleanup(capture: AutoCapture, barrier: CleanupBarrier): AutoCapture {
   let stopping: Promise<void> | undefined, disposing: Promise<void> | undefined;
   return {
-    enableInput: (deviceId) => capture.enableInput(deviceId),
+    enableInput: (deviceId, admit) => capture.enableInput(deviceId, admit),
     start: () => capture.start(),
+    awaitQuiet: capture.awaitQuiet && ((request) => capture.awaitQuiet!(request)),
+    finishWhenFaded: capture.finishWhenFaded && ((request) => capture.finishWhenFaded!(request)),
     stop: () => (stopping ??= barrier.track(capture.stop())),
     dispose: () => (disposing ??= barrier.track(capture.dispose())),
   };
@@ -213,6 +232,9 @@ export function AutoSamplingPanel(props: Props) {
     retainedCount,
     retainedBytes,
     existingRoots,
+    projectAudio,
+    freeZones,
+    replacedTakeBytes,
     createCapture,
     onTake,
     onRunningChange,
@@ -259,7 +281,17 @@ export function AutoSamplingPanel(props: Props) {
     checkBytesRef = useRef(0),
     desiredAudioRef = useRef<string | null>(initial.audioDeviceId || null),
     audioSelectionVersionRef = useRef(audioSelectionVersion),
+    inputRateRef = useRef<{ deviceId: string; sampleRate: number } | undefined>(undefined),
     routeKeyRef = useRef('');
+  // Read while a run is going on, when takes have been added since it began.
+  const spaceRef = useRef({ retained: { count: 0, bytes: 0 }, projectAudio });
+  spaceRef.current = {
+    retained: {
+      count: retainedCount,
+      bytes: retainedBytes - (parentAccountsForCheck ? checkBytesRef.current : 0),
+    },
+    projectAudio,
+  };
   const invalidateCheck = useCallback(() => {
     evidenceGenerationRef.current += 1;
     checkBytesRef.current = 0;
@@ -352,7 +384,7 @@ export function AutoSamplingPanel(props: Props) {
       }
     };
   }, [onCheckBytesChange, onStopAudition]);
-  const setNumber = (key: keyof AutoSampleSettings, value: number) =>
+  const setNumber = (key: Exclude<keyof AutoSampleSettings, 'stopWhenFaded'>, value: number) =>
     setSettings((current) => ({ ...current, [key]: value }));
   const enableMidi = async () => {
     setError('');
@@ -387,6 +419,7 @@ export function AutoSamplingPanel(props: Props) {
     settings.tailSeconds,
     settings.settleSeconds,
     settings.readinessTimeoutSeconds,
+    settings.stopWhenFaded,
   ].join('|');
   routeKeyRef.current = routeKey;
   useEffect(() => {
@@ -422,14 +455,30 @@ export function AutoSamplingPanel(props: Props) {
       evidenceGeneration = evidenceGenerationRef.current,
       runRouteKey = routeKey;
     runTakeCountRef.current = 0;
+    const refusal = (sampleRate: number, noteCount: number) =>
+      autoSampleRefusal({
+        purpose: checkSound ? 'check' : 'range',
+        notes: noteCount,
+        sampleRate,
+        holdSeconds: settings.holdSeconds,
+        tailSeconds: settings.tailSeconds,
+        retained: spaceRef.current.retained,
+        replacedBytes:
+          replace && onlyNote !== undefined ? replacedTakeBytes?.(onlyNote) : undefined,
+        checkBytes: checkBytesRef.current,
+        project: spaceRef.current.projectAudio,
+      });
     try {
       notes = onlyNote === undefined ? validateAutoSampleSettings(settings) : [onlyNote];
-      if (checkSound) {
-        const estimatedCheck =
-          Math.ceil((settings.holdSeconds + settings.tailSeconds) * 48_000) * 2 * 4;
-        if (retainedBytes + estimatedCheck > RECORDING_LIMITS.ownedBytes)
-          throw new Error('The 256 MiB recording budget does not have room for a sound check.');
-      } else {
+      const known = inputRateRef.current,
+        refused = refusal(
+          known?.deviceId === audioDeviceId
+            ? Math.min(ASSUMED_RATE, known.sampleRate)
+            : ASSUMED_RATE,
+          notes.length,
+        );
+      if (refused && checkSound) throw new Error(refused);
+      if (!checkSound) {
         const conflict = notes.find(
           (note) => existingRoots.includes(note) && !(replace && note === onlyNote),
         );
@@ -437,18 +486,11 @@ export function AutoSamplingPanel(props: Props) {
           throw new Error(
             `MIDI root ${conflict} is already occupied. Resolve the destination before capture.`,
           );
-        if (retainedCount + notes.length > RECORDING_LIMITS.takes)
-          throw new Error('The review tray does not have room for this range.');
-        const estimated =
-            notes.length *
-            Math.ceil((settings.holdSeconds + settings.tailSeconds) * 48_000) *
-            2 *
-            8,
-          checkBytes = parentAccountsForCheck ? 0 : checkBytesRef.current;
-        if (retainedBytes + checkBytes + estimated > RECORDING_LIMITS.ownedBytes)
+        if (!replace && freeZones !== undefined && freeZones <= 0)
           throw new Error(
-            'The 256 MiB recording budget does not have room for this range and its retained sound check.',
+            'This instrument has no free zone, so new takes could not be added. Remove a zone first.',
           );
+        if (refused) throw new Error(refused);
         if ((guided || (onlyNote === undefined && profile !== 'custom')) && !checkReady)
           throw new Error(
             'Check sound first: play a test note, listen to the test recording, and confirm the intended instrument before recording with the current settings.',
@@ -473,7 +515,20 @@ export function AutoSamplingPanel(props: Props) {
       setProgress(`Preparing ${describeNote(notes[0])}...`);
       retryRef.current = replace ? onlyNote : undefined;
       sampler = new AutoSampler({
-        createCapture: (callbacks) => joinAutoCaptureCleanup(createCapture(callbacks), barrier!),
+        createCapture: (callbacks, request) =>
+          joinAutoCaptureCleanup(createCapture(callbacks, request), barrier!),
+        admit: ({ sampleRate, notes: remaining }) => {
+          inputRateRef.current = { deviceId: audioDeviceId, sampleRate };
+          return refusal(sampleRate, remaining);
+        },
+        onWaiting: (note, waiting) => {
+          if (runId === runIdRef.current)
+            setProgress(
+              waiting
+                ? `Waiting for the input to become quiet before ${describeNote(note)}...`
+                : `Recording ${describeNote(note)}...`,
+            );
+        },
         midi: {
           isConnected: () => WebMidi.getOutputById(outputId)?.state === 'connected',
           noteOn: (note, velocity, channel) => output.send([0x90 | (channel - 1), note, velocity]),
@@ -497,10 +552,11 @@ export function AutoSamplingPanel(props: Props) {
                 audioBuffer: result.take.audioBuffer,
                 rootNote: result.rootNote,
                 level,
+                notices: result.warnings,
               };
             else if (evidenceGenerationRef.current === evidenceGeneration) {
               invalidateCheck();
-              const concern = result.warnings.length
+              const concern = !result.selected
                 ? result.warnings.join(' ')
                 : peak < 0.02
                   ? 'The sound coming back is too quiet. Turn the instrument up or check the audio input, then play the test note again.'
@@ -517,9 +573,9 @@ export function AutoSamplingPanel(props: Props) {
           const replacing = retryRef.current === result.rootNote;
           if (!replacing || result.selected) onTake(result, replacing);
           setRetryNotes((current) =>
-            result.warnings.length
-              ? [...new Set([...current, result.rootNote])]
-              : current.filter((note) => note !== result.rootNote),
+            result.selected
+              ? current.filter((note) => note !== result.rootNote)
+              : [...new Set([...current, result.rootNote])],
           );
         },
         onProgress: (completed, total, note) => {
@@ -553,7 +609,7 @@ export function AutoSamplingPanel(props: Props) {
         setCheckEvidence(pendingCheck);
         setHeardConfirmed(false);
         setProgress(
-          `Sound check passed on ${describeNote(pendingCheck.rootNote)}: ${pendingCheck.level}. Listen to the test recording and confirm what you heard.`,
+          `Sound check passed on ${describeNote(pendingCheck.rootNote)}: ${pendingCheck.level}. ${pendingCheck.notices.map((notice) => `${notice} `).join('')}Listen to the test recording and confirm what you heard.`,
         );
       } else if (checkSound && evidenceGenerationRef.current === evidenceGeneration)
         invalidateCheck();
@@ -970,8 +1026,10 @@ export function AutoSamplingPanel(props: Props) {
               <>
                 Records {notes.length} note{notes.length === 1 ? '' : 's'} from{' '}
                 {describeNote(notes[0])} to {describeNote(lastNote)}, every {settings.step} semitone
-                {settings.step === 1 ? '' : 's'}. About {captureSeconds.toFixed(1)} seconds, plus a
-                short wait for the audio input before each note.
+                {settings.step === 1 ? '' : 's'}.{' '}
+                {settings.stopWhenFaded
+                  ? `Each take ends when the sound has faded, or after ${settings.tailSeconds} seconds of release tail. At most about ${captureSeconds.toFixed(0)} seconds, plus the wait for quiet before each note.`
+                  : `About ${captureSeconds.toFixed(1)} seconds, plus a short wait for the audio input before each note.`}
               </>
             )}
             {notes.length > AUTO_SAMPLE_LIMITS.notes &&
@@ -979,10 +1037,31 @@ export function AutoSamplingPanel(props: Props) {
           </p>
           <details>
             <summary style={summary}>Optional timing details</summary>
+            <label className="studio-guided-confirm" style={{ minHeight: 44 }}>
+              <input
+                type="checkbox"
+                checked={settings.stopWhenFaded === true}
+                disabled={running}
+                onChange={(event) => {
+                  const stopWhenFaded = event.target.checked;
+                  setSettings((current) => ({ ...current, stopWhenFaded }));
+                }}
+              />
+              Stop when the sound fades
+            </label>
+            <p>
+              {settings.stopWhenFaded
+                ? 'Each note waits until the input is quiet, and its take ends once the sound has faded. Release tail is the longest it waits for that.'
+                : 'Every take lasts exactly the hold duration and the release tail, whether or not the sound has ended.'}
+            </p>
             <div className="studio-guided-fields">
               <NumberField
                 label="Release tail"
-                hint="seconds recorded after release"
+                hint={
+                  settings.stopWhenFaded
+                    ? 'longest time to record after release, in seconds'
+                    : 'seconds recorded after release'
+                }
                 value={settings.tailSeconds}
                 min={0}
                 max={17.9}
@@ -1013,9 +1092,9 @@ export function AutoSamplingPanel(props: Props) {
             </div>
             <p>
               Each note starts only after audio is actually arriving from the input. Timing follows
-              the browser and audio interface; it is not sample-accurate. Changing hold or these
-              timing values means the sound check must be repeated; changing the end note or note
-              step does not.
+              the browser and audio interface; it is not sample-accurate. Changing hold or anything
+              here means the sound check must be repeated; changing the end note or note step does
+              not.
             </p>
           </details>
           {guided && !checkReady && (

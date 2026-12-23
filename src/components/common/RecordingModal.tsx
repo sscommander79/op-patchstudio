@@ -19,7 +19,13 @@ import {
 import { useAppContext } from '../../context/AppContext';
 import { useOwnedDialog } from '../../hooks/useOwnedDialog';
 import { AutoSamplingPanel, type GuidedSamplingStep } from './AutoSamplingPanel';
-import type { AutoCaptureCallbacks, AutoSampleResult } from '../../audio/recording/autoSampler';
+import type {
+  AutoCaptureCallbacks,
+  AutoCaptureRequest,
+  AutoSampleResult,
+  TakeDiagnostic,
+} from '../../audio/recording/autoSampler';
+import { planProjectAudioCapacity } from '../../utils/audioSlicing';
 import { midiNoteToString } from '../../utils/audio';
 
 export interface GuidedRecordingIntent {
@@ -40,7 +46,7 @@ interface ReviewTake extends SessionTake {
   selected: boolean;
   rootNote: number;
   noteConfirmed?: boolean;
-  warnings?: string[];
+  diagnostics?: TakeDiagnostic[];
 }
 type Resolution = '' | 'replace' | 'choose-empty' | 'choose-free' | 'cancel';
 const box: React.CSSProperties = {
@@ -78,6 +84,10 @@ const stateText: Record<CaptureStatus['state'], string> = {
   stopped: 'stopped',
   error: 'problem, see the message below',
 };
+/** A take in review is counted with the stored copy that adding it will need. */
+function takeBytes(take: SessionTake) {
+  return 2 * take.frames * take.channels * 4 + 24;
+}
 const guidedPhases = [
   ['connect', 'Connect'],
   ['check', 'Check'],
@@ -306,15 +316,24 @@ export function RecordingModal({
       setGuidedStep(remaining.length ? 'review' : 'finish');
     }
   }, [instrument, state.recordingCommitResult, updateTakes]);
+  const projectAudio = useMemo(() => {
+    try {
+      const plan = planProjectAudioCapacity([...state.drumSamples, ...state.multisampleFiles], []);
+      return {
+        decodedBytes: plan.decodedBytes,
+        archiveBytes: plan.projectedArchiveBytes,
+        samples: plan.sampleCount,
+      };
+    } catch {
+      // The project is over a limit already, so Apply would refuse any addition.
+      return { decodedBytes: Infinity, archiveBytes: Infinity, samples: 0 };
+    }
+  }, [state.drumSamples, state.multisampleFiles]);
   const usage = useCallback(
     () => ({
       count: takesRef.current.length,
       bytes:
-        checkBytesRef.current +
-        takesRef.current.reduce((sum, take) => {
-          const pcm = take.frames * take.channels * 4;
-          return sum + pcm + 24 + pcm;
-        }, 0),
+        checkBytesRef.current + takesRef.current.reduce((sum, take) => sum + takeBytes(take), 0),
     }),
     [],
   );
@@ -383,13 +402,12 @@ export function RecordingModal({
                 (target.kind === 'multisample' &&
                   target.rootNote !== undefined &&
                   target.rootNote === rootNote),
-              warnings: [],
             },
           ]);
       },
     });
   const makeAutomaticCapture = useCallback(
-    (callbacks: AutoCaptureCallbacks) => {
+    (callbacks: AutoCaptureCallbacks, { maxSeconds }: AutoCaptureRequest) => {
       const generation = generationRef.current;
       return new CaptureSession({
         mediaDevices: navigator.mediaDevices,
@@ -398,7 +416,7 @@ export function RecordingModal({
           audioContextManager.createContext(rate ? { sampleRate: rate } : undefined),
         createWorkletNode: (context, options) =>
           new AudioWorkletNode(context, 'op-patchstudio-capture', options),
-        capture: { mode: 'manual', preRollSeconds: 0, maxSeconds: 20 },
+        capture: { mode: 'manual', preRollSeconds: 0, maxSeconds },
         getRetainedUsage: usage,
         onStatus: (value) => {
           callbacks.onStatus(value);
@@ -424,7 +442,7 @@ export function RecordingModal({
           rootNote: result.rootNote,
           selected: result.selected,
           noteConfirmed: true,
-          warnings: result.warnings,
+          diagnostics: result.diagnostics,
         };
         if (replaceRoot) {
           const existing = current.findIndex((take) => take.rootNote === result.rootNote);
@@ -1029,6 +1047,12 @@ export function RecordingModal({
                   ...state.multisampleFiles.map((file) => file.rootNote),
                   ...takes.map((take) => take.rootNote),
                 ]}
+                projectAudio={projectAudio}
+                freeZones={24 - state.multisampleFiles.length + (occupied ? 1 : 0)}
+                replacedTakeBytes={(rootNote) => {
+                  const replaced = takesRef.current.find((take) => take.rootNote === rootNote);
+                  return replaced ? takeBytes(replaced) : 0;
+                }}
                 createCapture={makeAutomaticCapture}
                 onTake={retainAutomaticTake}
                 onRunningChange={setAutomaticActive}
@@ -1185,11 +1209,17 @@ export function RecordingModal({
                     >
                       Remove
                     </button>
-                    {take.warnings?.map((warning) => (
-                      <span key={warning} role="alert">
-                        {warning} Retry this note before selecting it.
-                      </span>
-                    ))}
+                    {take.diagnostics?.map(({ kind, severity, message }) =>
+                      severity === 'retry' ? (
+                        <span key={kind} role="alert">
+                          {message} Retry this note before selecting it.
+                        </span>
+                      ) : (
+                        <span key={kind} role="note" data-take-advisory={kind}>
+                          Good to know: {message}
+                        </span>
+                      ),
+                    )}
                   </div>
                 ))
               )}
