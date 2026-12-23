@@ -7,7 +7,8 @@ export interface Notification {
   type: NotificationType;
   title: string;
   message: string;
-  // In milliseconds. Defaults to 5000, except errors, which stay until dismissed unless a duration is given.
+  // In milliseconds. Defaults to 5000; errors and pinned cards have no default and stay until
+  // dismissed or removed by whoever added them.
   duration?: number;
   /** Shown above the scrolling stack, so it is always inside the viewport. */
   pinned?: boolean;
@@ -38,8 +39,9 @@ export function NotificationSystem({ notifications, onDismiss }: NotificationSys
   // nothing else (another notification, a render, a new callback) restarts one.
   const timers = useRef(new Map<Notification, number>());
 
-  // Auto-dismiss notifications after their duration. An error without an explicit
-  // duration gets no timer, so it cannot disappear before it has been read.
+  // Auto-dismiss notifications after their duration. An error without an explicit duration
+  // gets no timer, so it cannot disappear before it has been read; nor does a pinned card,
+  // which stays for as long as what it says is true.
   useEffect(() => {
     const running = timers.current;
     const shown = new Set(notifications);
@@ -49,7 +51,8 @@ export function NotificationSystem({ notifications, onDismiss }: NotificationSys
       running.delete(notification);
     });
     notifications.forEach((notification) => {
-      const duration = notification.duration || (notification.type === 'error' ? 0 : 5000);
+      const lasting = notification.type === 'error' || notification.pinned;
+      const duration = notification.duration || (lasting ? 0 : 5000);
       if (!duration || running.has(notification)) return;
       running.set(
         notification,

@@ -143,3 +143,13 @@ it('keeps a pinned card outside the scrolling stack, first and without its own a
   expect(region).toHaveAttribute('aria-live', 'polite');
   host.unmount();
 });
+
+it('never expires a pinned card by default, unlike the other notices', () => {
+  const host = timed([
+    info('plain', { duration: undefined }),
+    info('queue', { duration: undefined, pinned: true }),
+  ]);
+  host.wait(60_000);
+  expect(host.dismissed).toEqual(['plain']);
+  host.unmount();
+});
