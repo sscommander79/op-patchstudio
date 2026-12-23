@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
 export type NotificationType = 'success' | 'error' | 'info' | 'warning';
 
@@ -84,8 +84,14 @@ export function NotificationSystem({ notifications, onDismiss }: NotificationSys
     }
   };
 
-  const pinned = notifications.filter((notification) => notification.pinned);
+  // Newest first: an older, long card must not push a new one out of sight.
+  const pinned = notifications.filter((notification) => notification.pinned).reverse();
   const stacked = notifications.filter((notification) => !notification.pinned);
+  const pinnedSlot = useRef<HTMLDivElement>(null);
+  const newestPinned = pinned[0]?.id;
+  useLayoutEffect(() => {
+    if (pinnedSlot.current) pinnedSlot.current.scrollTop = 0;
+  }, [newestPinned]);
 
   const renderCard = (notification: Notification) => {
     const icon = getIcon(notification.type);
@@ -206,7 +212,7 @@ export function NotificationSystem({ notifications, onDismiss }: NotificationSys
     >
       {pinned.length > 0 && (
         // Scrolls only if one card is taller than half the screen.
-        <div style={{ ...scrollBox, flexShrink: 0, maxHeight: '50vh' }}>
+        <div ref={pinnedSlot} style={{ ...scrollBox, flexShrink: 0, maxHeight: '50vh' }}>
           {pinned.map(renderCard)}
         </div>
       )}

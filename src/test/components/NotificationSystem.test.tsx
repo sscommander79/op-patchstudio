@@ -150,6 +150,27 @@ it('keeps a pinned card outside the scrolling stack, first and without its own a
   host.unmount();
 });
 
+it('puts the newest pinned card first and brings it into view', () => {
+  const older = info('older', { pinned: true });
+  const host = timed([older]);
+  const slot = screen
+    .getByText('Message older')
+    .closest('[data-notification-type]')!.parentElement!;
+  let scrolled = 40;
+  Object.defineProperty(slot, 'scrollTop', {
+    configurable: true,
+    get: () => scrolled,
+    set: (value: number) => (scrolled = value),
+  });
+  host.show([older, info('newer', { pinned: true })]);
+  expect(Array.from(slot.children, (card) => card.textContent)).toEqual([
+    expect.stringContaining('Message newer'),
+    expect.stringContaining('Message older'),
+  ]);
+  expect(scrolled).toBe(0);
+  host.unmount();
+});
+
 it('never expires a pinned card by default, unlike the other notices', () => {
   const host = timed([
     info('plain', { duration: undefined }),
