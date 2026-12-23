@@ -577,12 +577,9 @@ describe('useAudioPlayer', () => {
         });
       });
 
-      // Attack ends at 30 seconds, decay at 60; the existing curve samples remain intact.
+      // Attack ends on full level at 30 seconds, decay at 60.
       expect(mockGainParam.setValueAtTime).toHaveBeenCalledWith(0, 0);
-      expect(mockGainParam.linearRampToValueAtTime.mock.calls[49]).toEqual([
-        Math.fround(1 - Math.exp(-1.5)),
-        30,
-      ]);
+      expect(mockGainParam.linearRampToValueAtTime.mock.calls[49]).toEqual([1, 30]);
       expect(mockGainParam.linearRampToValueAtTime.mock.calls[99]).toEqual([1, 60]);
       expect(mockGainParam.setValueAtTime).toHaveBeenCalledWith(1, 60);
     });
@@ -600,7 +597,7 @@ describe('useAudioPlayer', () => {
       const peak = 64 / 127;
       const attackEnd = Math.pow(defaultADSR.attack / 32767, 2) * 30;
       expect(mockGainParam.linearRampToValueAtTime.mock.calls[49]).toEqual([
-        Math.fround(peak * (1 - Math.exp(-1.5))),
+        Math.fround(peak),
         attackEnd,
       ]);
       expect(mockGainParam.setValueAtTime).toHaveBeenCalledWith(
@@ -953,5 +950,89 @@ describe('useAudioPlayer', () => {
         expect(Array.from(original)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
       },
     );
+
+    describe('envelope curves', () => {
+      const steps = (values: number[]) => values.slice(1).map((value, i) => value - values[i]);
+      const ramps = () =>
+        mockGainParam.linearRampToValueAtTime.mock.calls.map(([value]) => value as number);
+
+      it('rises to exactly full level and falls to exactly the sustain level', async () => {
+        const { result } = renderHook(() => useAudioPlayer());
+        await act(async () => {
+          await result.current.playWithADSR(mockBuffer, 'curves', { adsr: defaultADSR });
+        });
+        const attack = [0, ...ramps().slice(0, 50)];
+        const decay = [1, ...ramps().slice(50)];
+        const sustain = Math.fround(defaultADSR.sustain / 32767);
+        expect(attack.at(-1)).toBe(1);
+        expect(decay.at(-1)).toBe(sustain);
+        expect(steps(attack).every((step) => step > 0)).toBe(true);
+        expect(steps(decay).every((step) => step < 0)).toBe(true);
+        // Still the same bend: fast at first, then slower.
+        expect(attack[25]).toBeCloseTo((1 - Math.exp(-0.75)) / (1 - Math.exp(-1.5)), 6);
+      });
+
+      it.each([true, false])(
+        'falls from the present level to exactly zero, loopOnRelease=%s',
+        async (loopOnRelease) => {
+          const { result } = renderHook(() => useAudioPlayer());
+          await act(async () => {
+            await result.current.playWithADSR(mockBuffer, 'release', {
+              adsr: defaultADSR,
+              loopEnabled: true,
+              loopOnRelease,
+            });
+          });
+          mockGainParam.value = 0.37;
+          act(() => result.current.releaseNote('release'));
+          const [curve] = mockGainParam.setValueCurveAtTime.mock.calls.at(-1) as [number[]];
+          expect(curve[0]).toBe(0.37);
+          expect(curve.at(-1)).toBe(0);
+          expect(steps(curve).every((step) => step < 0)).toBe(true);
+        },
+      );
+
+      it('fades to exactly zero in Firefox, and does not raise a silent voice', async () => {
+        const agent = navigator.userAgent;
+        Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Firefox' });
+        try {
+          for (const level of [0.5, 0]) {
+            const { result } = renderHook(() => useAudioPlayer());
+            await act(async () => {
+              await result.current.playWithADSR(mockBuffer, 'fade', {
+                adsr: { attack: 0, decay: 0, sustain: 32767, release: 5982 },
+                loopEnabled: true,
+                loopOnRelease: true,
+              });
+            });
+            const heard = [level];
+            const context = mockGainNode.context;
+            Object.defineProperty(mockGainNode, 'gain', {
+              configurable: true,
+              value: {
+                ...mockGainParam,
+                get value() {
+                  return heard.at(-1)!;
+                },
+                set value(value: number) {
+                  heard.push(value);
+                },
+              },
+            });
+            mockGainNode.context = context;
+            act(() => result.current.releaseNote('fade'));
+            act(() => vi.advanceTimersByTime(1300));
+            expect(heard.at(-1)).toBe(0);
+            expect(Math.max(...heard)).toBe(level);
+            expect(steps(heard).every((step) => step <= 0)).toBe(true);
+            // The last step is no larger than the first.
+            const changes = steps(heard).map(Math.abs);
+            expect(changes.at(-1)).toBeLessThanOrEqual(changes[0]);
+          }
+        } finally {
+          Object.defineProperty(navigator, 'userAgent', { configurable: true, value: agent });
+        }
+      });
+    });
   });
 });

@@ -12,7 +12,6 @@ import {
 const FIREFOX_FALLBACK_CONSTANTS = {
   MAX_FADE_DURATION: 30000, // 30 seconds protection timeout
   FADE_STEPS: 20, // Number of steps for manual fade
-  MIN_GAIN_THRESHOLD: 0.001, // Minimum gain value for fade
   CLEANUP_DELAY: 100, // Small delay after fade completes
 } as const;
 
@@ -119,6 +118,10 @@ const isFirefox = (): boolean => {
   return navigator.userAgent.includes('Firefox');
 };
 
+/** Exponential progress, fast at first, that is exactly 0 at the start and exactly 1 at the end. */
+const curveProgress = (t: number, factor: number): number =>
+  t >= 1 ? 1 : (1 - Math.exp(-factor * t)) / (1 - Math.exp(-factor));
+
 // Shared Firefox fallback fade function
 const createFirefoxFade = (
   gainNode: GainNode,
@@ -132,7 +135,6 @@ const createFirefoxFade = (
   const fadeSteps = FIREFOX_FALLBACK_CONSTANTS.FADE_STEPS;
   const stepDuration = (fadeDuration * 1000) / fadeSteps;
   const maxFadeDuration = FIREFOX_FALLBACK_CONSTANTS.MAX_FADE_DURATION;
-  const minGain = FIREFOX_FALLBACK_CONSTANTS.MIN_GAIN_THRESHOLD;
 
   // Create timer tracker for this fade operation
   const timerTracker: FadeTimerTracker = {};
@@ -143,7 +145,7 @@ const createFirefoxFade = (
       clearInterval(timerTracker.fadeInterval);
       delete timerTracker.fadeInterval;
     }
-    gainNode.gain.value = minGain; // Emergency stop
+    gainNode.gain.value = 0; // Emergency stop
 
     // Only cleanup if not already completed
     if (!extendedGainNode.__cleanupCompleted) {
@@ -160,24 +162,9 @@ const createFirefoxFade = (
     currentStep++;
     const progress = currentStep / fadeSteps;
 
-    // Handle edge cases for exponential fade
-    let newGain: number;
-    if (startGain <= 0) {
-      // If startGain is 0 or negative, fade directly to minGain
-      newGain = minGain;
-    } else if (startGain <= minGain) {
-      // If startGain is already at or below minGain, stay at minGain
-      newGain = minGain;
-    } else {
-      // Proper exponential fade: y = startGain * e^(-progress * fadeFactor)
-      // fadeFactor controls the curve steepness (higher = steeper fade)
-      const fadeFactor = 3.0; // Adjust this for different fade characteristics
-      newGain = startGain * Math.exp(-progress * fadeFactor);
-      // Ensure we don't go below minGain
-      newGain = Math.max(newGain, minGain);
-    }
-
-    gainNode.gain.value = newGain;
+    // Higher factor = steeper fade. The last step is zero, so that the cut after it is silent.
+    const fadeFactor = 3.0;
+    gainNode.gain.value = Math.max(0, startGain) * (1 - curveProgress(progress, fadeFactor));
 
     if (currentStep >= fadeSteps) {
       if (timerTracker.fadeInterval !== undefined) {
@@ -188,7 +175,6 @@ const createFirefoxFade = (
         clearTimeout(timerTracker.fadeTimeoutProtection);
         delete timerTracker.fadeTimeoutProtection;
       }
-      gainNode.gain.value = minGain; // Final fade to near-zero
 
       // Schedule completion callback, but only if not already completed
       if (!extendedGainNode.__cleanupCompleted) {
@@ -455,10 +441,10 @@ export function useAudioPlayer() {
       for (let i = 0; i <= numPoints; i++) {
         const t = i / numPoints;
         // Exponential curve: fast start, slow finish (convex)
-        const exponentialT = Math.exp(-factor * t);
-        const value = startValue + (endValue - startValue) * (1 - exponentialT);
-        points.push(value);
+        points.push(startValue + (endValue - startValue) * curveProgress(t, factor));
       }
+      // Exactly on the target, so that nothing jumps where the curve ends.
+      points[numPoints] = endValue;
 
       return points;
     },
