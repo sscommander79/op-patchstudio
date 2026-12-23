@@ -275,18 +275,106 @@ describe('clicks at the join', () => {
     60_000,
   );
 
-  it.each([44_100, 48_000])('draws the line at a tenth of the level, at %d Hz', (rate) => {
-    const pulse = (width: number, height: number) =>
-      everyWay(sineAt(rate, 500), rate, (data, frame, sign) =>
-        addPulse(data, frame, width, sign * height * LEVEL, SHAPES['raised cosine']),
-      ).map(([, score]) => refused(score));
-    // A smooth pulse, the hardest to find, just above and just below 0.1.
-    expect(new Set(pulse(16, 0.103))).toEqual(new Set([true]));
-    expect(new Set(pulse(16, 0.097))).toEqual(new Set([false]));
-    // A single frame is sharper, so half of that is enough.
-    expect(new Set(pulse(1, 0.053))).toEqual(new Set([true]));
-    expect(new Set(pulse(1, 0.047))).toEqual(new Set([false]));
+  it.each([44_100, 48_000])(
+    'draws the line at a tenth of the level for a step and half for a click, at %d Hz',
+    (rate) => {
+      const pulse = (width: number, height: number) =>
+        everyWay(sineAt(rate, 500), rate, (data, frame, sign) =>
+          addPulse(data, frame, width, sign * height * LEVEL, SHAPES['raised cosine']),
+        ).map(([, score]) => refused(score));
+      const jump = (height: number) =>
+        everyWay(sineAt(rate, 500), rate, (data, frame, sign) => {
+          // Only one side of the marker moves, so what is left is a step.
+          for (let k = 0; k < Math.round(0.02 * rate); k += 1)
+            data[frame + k] += sign * height * LEVEL * (1 - k / Math.round(0.02 * rate));
+        }).map(([, score]) => refused(score));
+      // A step just above and just below 0.1.
+      expect(new Set(jump(0.105))).toEqual(new Set([true]));
+      expect(new Set(jump(0.095))).toEqual(new Set([false]));
+      // A smooth pulse of 0.3 ms, the hardest to find, and a single frame: half of that is enough.
+      expect(new Set(pulse(16, 0.075))).toEqual(new Set([true]));
+      expect(new Set(pulse(16, 0.047))).toEqual(new Set([false]));
+      expect(new Set(pulse(1, 0.053))).toEqual(new Set([true]));
+      expect(new Set(pulse(1, 0.047))).toEqual(new Set([false]));
+    },
+  );
+
+  it('does not let a faint high partial that fades away excuse a jump of the sound', () => {
+    const score = (partial: number) => {
+      const data = Float32Array.from({ length: 16_320 }, (_, frame) => {
+        const time = (frame - 960) / 48_000;
+        const fade = Math.min(1, Math.max(0, (frame / 48_000 - 0.04) / 0.26));
+        const envelope = 0.5 * (1 + Math.cos(Math.PI * fade));
+        return (
+          0.5 * Math.sin(TAU * 500.06 * time) - partial * envelope * Math.cos(TAU * 16_000 * time)
+        );
+      });
+      return measureLoopJoin([data], 48_000, { start: 960, end: 15_360 });
+    };
+    expect(score(0)).toBeGreaterThan(0.2);
+    for (const partial of [0.005, 0.01, 0.02, 0.035, 0.05])
+      expect(refused(score(partial)), `${partial}: ${score(partial)}`).toBe(true);
   });
+
+  it.each([22_050, 44_100, 48_000, 96_000])(
+    'refuses the same joins with a quiet partial on either side or both, at %d Hz',
+    (rate) => {
+      // Only the 40 ms around each marker is measured, so the recording is just those two parts.
+      const half = Math.round(0.02 * rate);
+      const loop = { start: half, end: half * 3 };
+      const width = Math.max(2, Math.round(rate / 6000));
+      /** A tone that joins with one defect, in frames and phase from the marker. */
+      const DEFECTS = {
+        jump: { turn: 2 * Math.asin(0.22 * LEVEL), pulse: () => 0 },
+        'one frame': { turn: 0, pulse: (k: number) => (k === 0 ? 0.15 : 0) },
+        smooth: {
+          turn: 0,
+          pulse: (k: number) => (Math.abs(k) < width ? 0.2 * SHAPES['raised cosine'](k, width) : 0),
+        },
+        rectangular: { turn: 0, pulse: (k: number) => (Math.abs(k) < width ? 0.2 : 0) },
+      };
+      const accepted: string[] = [];
+      let measured = 0;
+      for (const hz of [131, 500, 1318])
+        for (const [name, { turn, pulse }] of Object.entries(DEFECTS)) {
+          const damaged = Float32Array.from({ length: half * 4 }, (_, frame) => {
+            const late = frame >= half * 2;
+            const k = frame - (late ? loop.end : loop.start);
+            const tone = 0.5 * Math.sin((TAU * hz * k) / rate + 0.4 + (late ? turn : 0));
+            return tone + (late ? 0 : pulse(k) * LEVEL);
+          });
+          const without = measureLoopJoin([damaged], rate, loop);
+          expect(without, `${name} at ${hz} Hz`).toBeGreaterThan(0.2);
+          for (const partial of [2500, 4000, 6100, 8000, 9700, 12_000, 14_300, 16_000, 18_900])
+            for (const db of [-20, -25, -30, -40])
+              for (const sides of [
+                [1, 0],
+                [0, 1],
+                [1, 1],
+              ])
+                for (const phase of [0, 1.1, 2.6, 4.2]) {
+                  if (partial > 0.45 * rate) continue;
+                  const height = 0.5 * 10 ** (db / 20);
+                  const data = damaged.map((value, frame) => {
+                    const late = frame >= half * 2;
+                    const k = frame - (late ? loop.end : loop.start);
+                    // On both sides it is out of step, or it would not differ at all.
+                    const angle = (TAU * partial * k) / rate + phase * (late ? 1 : 2);
+                    return value + sides[late ? 1 : 0] * height * Math.sin(angle);
+                  });
+                  measured += 1;
+                  const score = measureLoopJoin([data], rate, loop);
+                  if (!refused(score))
+                    accepted.push(
+                      `${name} at ${hz} Hz, ${partial} Hz at ${db} dB on ${sides}, phase ${phase}: ${score}`,
+                    );
+                }
+        }
+      expect(measured).toBe(3 * 4 * (rate === 22_050 ? 5 : 9) * 4 * 3 * 4);
+      expect(accepted).toEqual([]);
+    },
+    60_000,
+  );
 
   it('is not talked out of a click by another sharp event close to it', () => {
     const { loop } = only(48_000);

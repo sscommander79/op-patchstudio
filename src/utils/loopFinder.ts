@@ -28,6 +28,12 @@ const LEVEL_WEIGHT = 3;
 const CLICK_WEIGHT = 1.5;
 /** How far the highest peak at the join may exceed the usual highest peak by chance. */
 const USUAL_SPREAD = 1.25;
+/** The same for the other kinks. They are many, so one of them is high by chance more often. */
+const USUAL_SPREAD_OF_MANY = 1.4;
+/** Frames averaged for a kink, up to about 0.35 ms. */
+const KINK_WIDTHS = [1, 2, 4, 8, 16, 32];
+/** Frames between the values of a kink, so that partials from 1.5 kHz up repeat at one of them. */
+const KINK_DISTANCES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 56, 64];
 /** The most that noise can excuse, relative to the level: the peaks of noise at -26 dB. */
 const NOISE_CEILING = 0.3;
 /** The second difference of white noise is this many times larger than the noise itself. */
@@ -83,16 +89,128 @@ export interface LoopSearchOptions {
 }
 
 /**
- * The highest peak and kink of each ordinary 2 ms stretch, sorted. At most 20 per channel.
- * Shared, because a search measures many thousand joins.
+ * Work space, shared because a search measures many thousand joins: the highest value in each
+ * ordinary 2 ms stretch, sorted; one channel's error in the 40 ms around the join; its running sum;
+ * and the kinks of one kind, by frame.
  */
-const usualPeaks = new Float64Array(32);
-const usualKinks = new Float64Array(32);
+const usualValues = new Float64Array(32);
+let errors = new Float64Array(0);
+let errorSums = new Float64Array(0);
+let kinks = new Float64Array(0);
 
-function insertSorted(values: Float64Array, count: number, value: number) {
-  let index = count;
-  for (; index > 0 && values[index - 1] > value; index -= 1) values[index] = values[index - 1];
-  values[index] = value;
+/** Where the parts of the 40 ms are, in frames from the join. */
+interface JoinWindow {
+  half: number;
+  seam: number;
+}
+
+/**
+ * Median over the 2 ms stretches outside the seam of the highest value in each. A median, so that a
+ * second click nearby excuses nothing. Only frames whose value looks at nothing beyond `before` and
+ * `after` them are used, so that the join itself and the ends of the 40 ms stay out of it. Only every
+ * `stride`th value is read.
+ */
+function usualHighest(
+  { half, seam }: JoinWindow,
+  values: Float64Array,
+  before: number,
+  after: number,
+  stride: number,
+): number {
+  const stretch = seam * 2;
+  let stretches = 0;
+  for (let near = seam; near + stretch <= half; near += stretch)
+    for (let side = 0; side < 2; side += 1) {
+      const first = side === 0 ? near : -near - stretch;
+      const from = Math.max(first, side === 0 ? seam + before : before - half);
+      const to = Math.min(first + stretch, side === 0 ? half - after : -seam - after);
+      if (from >= to) continue;
+      let highest = 0;
+      for (
+        let index = Math.ceil((from + half) / stride) * stride;
+        index < to + half;
+        index += stride
+      )
+        if (values[index] > highest) highest = values[index];
+      let place = stretches;
+      for (; place > 0 && usualValues[place - 1] > highest; place -= 1)
+        usualValues[place] = usualValues[place - 1];
+      usualValues[place] = highest;
+      stretches += 1;
+    }
+  return stretches > 0 ? usualValues[(stretches - 1) >> 1] : 0;
+}
+
+/**
+ * The largest kink within 1 ms of the join and the usual one elsewhere, for the error averaged over
+ * `width` frames. The width decides what can hide it: averaging removes a high partial and most of
+ * the noise, but not a step.
+ */
+function kinkOfWidth(window: JoinWindow, width: number) {
+  const { half, seam } = window;
+  const stride = Math.max(1, width >> 1);
+  // The second difference of averages is the third difference of the running sum.
+  for (let index = width; index + width * 2 <= half * 2; index += stride)
+    kinks[index] =
+      Math.abs(
+        errorSums[index + width * 2] -
+          3 * (errorSums[index + width] - errorSums[index]) -
+          errorSums[index - width],
+      ) / width;
+  const usual = usualHighest(window, kinks, width, width * 2, stride);
+
+  // Each of the two errors is zero on its own side of the join, so its sum stands still there.
+  const after = (offset: number) => errorSums[half + Math.max(0, offset)];
+  const before = (offset: number) => errorSums[half + Math.min(0, offset)];
+  let highest = 0;
+  for (let offset = -seam; offset < seam; offset += stride)
+    highest = Math.max(
+      highest,
+      Math.abs(
+        after(offset + width * 2) -
+          3 * (after(offset + width) - after(offset)) -
+          after(offset - width),
+      ) / width,
+      Math.abs(
+        before(offset + width * 2) -
+          3 * (before(offset + width) - before(offset)) -
+          before(offset - width),
+      ) / width,
+    );
+  return { highest, usual };
+}
+
+/**
+ * The same for single frames, compared with those `distance` before and after. Of all `distances`
+ * the one with the smallest usual kink is taken: there a partial repeats and cancels itself, so
+ * that it cannot hide a click.
+ */
+function kinkAtBestDistance(window: JoinWindow, distances: readonly number[]) {
+  const { half, seam } = window;
+  const farthest = distances[distances.length - 1];
+  let best = distances[0];
+  let smallest = Infinity;
+  for (const distance of distances) {
+    let sum = 0;
+    // Every eleventh frame is enough to choose, and does not fall in step with a partial.
+    for (let offset = seam + farthest; offset + farthest < half; offset += 11) {
+      const late = half + offset;
+      const early = half - 1 - offset;
+      sum +=
+        Math.abs(errors[late - distance] - 2 * errors[late] + errors[late + distance]) +
+        Math.abs(errors[early - distance] - 2 * errors[early] + errors[early + distance]);
+    }
+    if (sum < smallest) {
+      smallest = sum;
+      best = distance;
+    }
+  }
+  for (let index = best; index + best < half * 2; index += 1)
+    kinks[index] = Math.abs(errors[index - best] - 2 * errors[index] + errors[index + best]);
+  let highest = 0;
+  for (let index = half - seam; index < half + seam; index += 1)
+    if (kinks[index] > highest) highest = kinks[index];
+  return { highest, usual: usualHighest(window, kinks, best, best, 1) };
 }
 
 /**
@@ -110,34 +228,41 @@ function insertSorted(values: Float64Array, count: number, value: number) {
  *
  * All are relative to the channel's own level without its DC offset. The worst channel counts.
  *
- * Peak and kink first lose what is ordinary for this sound: 1.25 times the median of the highest
- * values in the other 2 ms stretches of the 40 ms, so breath and hiss are not taken for clicks. A
- * median, so that a second click nearby excuses nothing; and never more than fits noise about 26 dB
- * below the sound, so that noise cannot excuse everything.
+ * Peak and kink first lose what is ordinary for this sound, so breath and hiss are not taken for
+ * clicks: 1.25 times the median of the highest values in the other 2 ms stretches of the 40 ms, and
+ * never more than fits noise about 26 dB below the sound.
+ *
+ * One kink alone is not enough, because a faint high partial has large second differences and would
+ * excuse a jump of the whole sound. So the kink is also measured on averages of 2 to 32 frames, and
+ * between frames as far apart as a partial needs to repeat. Each has its own allowance, 1.4 times
+ * what is usual for exactly that measure, and the worst one counts. An allowance therefore only
+ * excuses errors of the same kind and size.
  *
  * On a clean tone, any difference that reaches a tenth of the sound's level (-20 dB) within 1 ms of
- * the join is therefore refused, and a one-frame click from half of that. Noise and other ordinary
- * differences hide more, but never anything above 0.4 of the level.
+ * the join is therefore refused, and a click shorter than about 0.3 ms from half of that. Noise hides
+ * more, but never anything above 0.4 of the level. A quiet partial hides almost nothing.
  *
  * What this cannot see:
  * - events elsewhere in the loop, or further than 1 ms from the join unless they show in the 40 ms;
  * - a click or edge that is the same at both markers, because it belongs to the sound;
  * - whether a slow change over the whole loop is noticed when it starts again.
  * No crossfade is considered. Infinity when the join is silent or too close to the ends to measure.
+ *
+ * With `enough`, measuring stops as soon as the result is known to be at least that. The value is
+ * then a lower bound, which is all that a search for the smallest one needs.
  */
 export function measureLoopJoin(
   channels: readonly Float32Array[],
   sampleRate: number,
   loop: FrameRange,
+  enough = Infinity,
 ): number {
   const half = Math.max(8, Math.round(SHAPE_HALF_SECONDS * sampleRate));
   const seam = Math.max(4, Math.round(SEAM_HALF_SECONDS * sampleRate));
+  const window = { half, seam };
   const { start, end } = loop;
   if (start - half < 0 || channels.some((data) => end + half > data.length)) return Infinity;
   const count = half * 2;
-  // Stretches as long as the seam, side by side from the seam outwards; the outer rest is not used.
-  const stretch = seam * 2;
-  const rest = (half - seam) % stretch;
 
   const measured = channels.map((data) => {
     let sumA = 0;
@@ -145,97 +270,85 @@ export function measureLoopJoin(
     let squareA = 0;
     let squareB = 0;
     let difference = 0;
-    let stretches = 0;
     let seamSquares = 0;
-    let seamPeak = 0;
-    let seamKink = 0;
-
-    let squares = 0;
-    let peak = 0;
-    let kink = 0;
-    let stretchStart = rest > 0 ? rest - half - stretch : -half;
-    let before = 0;
-    let current = data[start - half] - data[end - half];
     for (let offset = -half; offset < half; offset += 1) {
       const a = data[start + offset];
       const b = data[end + offset];
+      const error = a - b;
       sumA += a;
       sumB += b;
       squareA += a * a;
       squareB += b * b;
-      squares += current * current;
-      const size = Math.abs(current);
-      if (size > peak) peak = size;
-
-      const inside = offset + 1 < half;
-      const next = inside ? data[start + offset + 1] - data[end + offset + 1] : 0;
-      if (inside && offset > -half) {
-        // Each error is zero on its own side of the join, so it starts or ends there.
-        const left = offset === 0 ? 0 : before;
-        const right = offset === -1 ? 0 : next;
-        const bend = Math.abs(left - 2 * current + right);
-        if (bend > kink) kink = bend;
-        if ((offset === 0 || offset === -1) && size > kink) kink = size;
-      }
-      before = current;
-      current = next;
-
-      if (offset + 1 === stretchStart + stretch) {
-        difference += squares;
-        if (stretchStart === -seam) {
-          seamSquares = squares;
-          seamPeak = peak;
-          seamKink = kink;
-        } else if (stretchStart >= -half) {
-          insertSorted(usualPeaks, stretches, peak);
-          insertSorted(usualKinks, stretches, kink);
-          stretches += 1;
-        }
-        stretchStart += stretch;
-        squares = 0;
-        peak = 0;
-        kink = 0;
-      }
+      difference += error * error;
+      if (offset >= -seam && offset < seam) seamSquares += error * error;
     }
-    difference += squares;
-
     const varianceA = Math.max(0, squareA / count - (sumA / count) ** 2);
     const varianceB = Math.max(0, squareB / count - (sumB / count) ** 2);
-    const median = (stretches - 1) >> 1;
     return {
+      data,
       levelA: Math.sqrt(varianceA),
       levelB: Math.sqrt(varianceB),
       level: Math.sqrt((varianceA + varianceB) / 2),
       shape: Math.sqrt(difference / count),
-      seam: Math.sqrt(seamSquares / stretch),
-      peak: seamPeak,
-      kink: seamKink,
-      usualPeak: stretches > 0 ? usualPeaks[median] : 0,
-      usualKink: stretches > 0 ? usualKinks[median] : 0,
+      seam: Math.sqrt(seamSquares / (seam * 2)),
     };
   });
   let loudest = 0;
   for (const { level } of measured) loudest = Math.max(loudest, level);
   if (!(loudest > SILENCE_RMS)) return Infinity;
+  const floor = loudest * QUIET_CHANNEL_RATIO;
   let worst = 0;
   for (const channel of measured) {
-    const floor = loudest * QUIET_CHANNEL_RATIO;
     const reference = Math.max(channel.level, floor);
     const levelStep =
       Math.abs(channel.levelA - channel.levelB) / Math.max(channel.levelA, channel.levelB, floor);
-    const ordinaryPeak = Math.min(USUAL_SPREAD * channel.usualPeak, NOISE_CEILING * reference);
-    const ordinaryKink = Math.min(
-      USUAL_SPREAD * channel.usualKink,
-      NOISE_CEILING * NOISE_KINK * reference,
-    );
     worst = Math.max(
       worst,
       channel.shape / reference,
       channel.seam / reference,
       levelStep * LEVEL_WEIGHT,
-      (CLICK_WEIGHT * (channel.peak - ordinaryPeak)) / reference,
-      (CLICK_WEIGHT * (channel.kink - ordinaryKink)) / reference,
     );
+  }
+
+  const widths = KINK_WIDTHS.filter((width) => width <= Math.max(2, sampleRate / 2750));
+  const nearby = KINK_DISTANCES.filter((distance) => distance <= sampleRate / 8000);
+  const farther = KINK_DISTANCES.filter(
+    (distance) => distance > sampleRate / 8000 && distance <= sampleRate / 1500,
+  );
+  if (errors.length < count) {
+    errors = new Float64Array(count);
+    errorSums = new Float64Array(count + 1);
+    kinks = new Float64Array(count);
+  }
+  for (const { data, level } of measured) {
+    if (worst >= enough) return worst;
+    const reference = Math.max(level, floor);
+    /** What is left after the allowance; `noise` is how much larger noise is in this measure. */
+    const add = (highest: number, usual: number, spread: number, noise: number) => {
+      const allowance = Math.min(spread * usual, NOISE_CEILING * noise * reference);
+      worst = Math.max(worst, (CLICK_WEIGHT * (highest - allowance)) / reference);
+    };
+    let highestError = 0;
+    for (let index = 0; index < count; index += 1) {
+      errors[index] = data[start - half + index] - data[end - half + index];
+      errorSums[index + 1] = errorSums[index] + errors[index];
+      kinks[index] = Math.abs(errors[index]);
+      if (index >= half - seam && index < half + seam)
+        highestError = Math.max(highestError, kinks[index]);
+    }
+    add(highestError, usualHighest(window, kinks, 0, 0, 1), USUAL_SPREAD, 1);
+    for (const width of widths) {
+      if (worst >= enough) return worst;
+      const { highest, usual } = kinkOfWidth(window, width);
+      const spread = width === 1 ? USUAL_SPREAD : USUAL_SPREAD_OF_MANY;
+      add(highest, usual, spread, NOISE_KINK / Math.sqrt(width));
+    }
+    for (const distances of [nearby, farther]) {
+      if (worst >= enough) return worst;
+      if (distances.length === 0) continue;
+      const { highest, usual } = kinkAtBestDistance(window, distances);
+      add(highest, usual, USUAL_SPREAD_OF_MANY, NOISE_KINK);
+    }
   }
   return worst;
 }
@@ -540,9 +653,11 @@ export async function findLoops(
       ];
       for (const center of centers) {
         let best: LoopCandidate | null = null;
-        for (let end = center - factor; end <= center + factor; end += 1) {
+        // From the likeliest length outwards, so that most others are quickly seen to be worse.
+        for (let step = 0; step <= factor * 2; step += 1) {
+          const end = center + (step % 2 === 0 ? step / 2 : -(step + 1) / 2);
           if (end - start < minLength || end > latest) continue;
-          const join = measureLoopJoin(channels, sampleRate, { start, end });
+          const join = measureLoopJoin(channels, sampleRate, { start, end }, best?.join);
           if (!best || join < best.join) best = { start, end, join };
         }
         if (best && Number.isFinite(best.join))
@@ -572,10 +687,10 @@ export async function findLoops(
         const moved = { start: loop.start + shift, end: loop.end + shift };
         const latest = Math.min(high, lastEndFor(moved.start), sustain.soundsUntil(moved.start));
         if (moved.start < low || moved.end > latest) continue;
-        const join = measureLoopJoin(channels, sampleRate, moved);
+        const join = measureLoopJoin(channels, sampleRate, moved, best.join);
         if (join < best.join) best = { ...moved, join };
+        if (checkpoint.due()) await checkpoint.rest();
       }
-      if (checkpoint.due()) await checkpoint.rest();
       bestJoin = bestJoin === null ? best.join : Math.min(bestJoin, best.join);
       if (best.join <= LOOP_JOIN_THRESHOLD && isAllowed(best))
         polished.push({ ...best, score: best.join / LOOP_JOIN_THRESHOLD + penalty(best) });
