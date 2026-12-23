@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AudioImportProvider } from '../../components/common/AudioImportProvider';
 import { StudioShell } from '../../components/common/StudioShell';
+import { DrumTool } from '../../components/drum/DrumTool';
 import { MultisampleTool } from '../../components/multisample/MultisampleTool';
 import {
   AppContextProvider,
@@ -12,6 +13,7 @@ import {
   type MultisampleFile,
 } from '../../context/AppContext';
 import type { SessionTake } from '../../audio/recording/captureSession';
+import { audioContextManager } from '../../utils/audioContext';
 import * as recordingApplication from '../../utils/recordingApplication';
 import { applyWithoutUndo, undoAgreement, undoWarning } from '../fixtures/undoLossQuestion';
 import { duplicateZone } from '../fixtures/n5aLegacyDuplicates';
@@ -20,7 +22,7 @@ interface CaptureDeps {
   onStatus: (status: { state: string }) => void;
   onTake: (take: SessionTake) => void | Promise<void>;
 }
-const mocked = vi.hoisted(() => ({ prepare: vi.fn(), takes: 0 }));
+const mocked = vi.hoisted(() => ({ prepare: vi.fn(), takes: 0, starts: 0, untilStop: false }));
 vi.mock('../../utils/audioImport', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../utils/audioImport')>()),
   prepareAudioImportFiles: mocked.prepare,
@@ -42,7 +44,18 @@ vi.mock('../../audio/recording/captureSession', () => ({
     async enumerateInputs() {
       return [{ deviceId: 'synthetic', label: 'Synthetic input' }];
     }
+    /** Records until Stop when a test says so. Otherwise a take is complete at once. */
     start() {
+      mocked.starts++;
+      if (mocked.untilStop) {
+        this.status = { state: 'recording' };
+        this.deps.onStatus(this.status);
+      } else this.seal();
+    }
+    arm() {
+      this.start();
+    }
+    seal() {
       const audioBuffer = new AudioContext().createBuffer(1, 8, 8_000);
       void this.deps.onTake({
         id: `take-${++mocked.takes}`,
@@ -54,11 +67,34 @@ vi.mock('../../audio/recording/captureSession', () => ({
         completionReason: 'manual',
       });
     }
-    async stop() {}
+    async stop() {
+      if (this.status.state === 'recording') this.seal();
+      this.status = { state: 'stopped' };
+      this.deps.onStatus(this.status);
+    }
     async dispose() {}
   },
 }));
 
+/** Whether the props, state or refs of any mounted component still lead to this object. */
+function isHeld(wanted: unknown): boolean {
+  const container = document.body.firstElementChild as unknown as Record<string, object>,
+    key = Object.keys(container).find((name) => name.startsWith('__reactContainer$'))!,
+    root = container[key] as { stateNode: { current: object } };
+  const seen = new Set<unknown>(),
+    open: unknown[] = [root.stateNode.current];
+  while (open.length) {
+    const value = open.pop();
+    if (!value || typeof value !== 'object' || value instanceof Node || seen.has(value)) continue;
+    if (value === wanted) return true;
+    seen.add(value);
+    if (value instanceof Map || value instanceof Set) open.push(...value.values());
+    // The render before the current one is kept by React itself until the next one.
+    for (const [name, next] of Object.entries(value))
+      if (name !== 'alternate' && !name.startsWith('_debug')) open.push(next);
+  }
+  return false;
+}
 const zone = (name: string, rootNote = 60, included = true): MultisampleFile => ({
   ...duplicateZone(name, rootNote),
   ...(included ? {} : { included }),
@@ -138,8 +174,18 @@ async function record(user: User, name = 'old.wav', takes = 1) {
   return dialog;
 }
 
+const confirmKey = (take: string, note: number) => {
+  const field = screen.getByRole('spinbutton', {
+    name: `Root note for take ${take}`,
+    hidden: true,
+  });
+  fireEvent.change(field, { target: { value: String(note) } });
+  fireEvent.blur(field);
+};
+
 beforeEach(() => {
-  mocked.takes = 0;
+  mocked.takes = mocked.starts = 0;
+  mocked.untilStop = false;
   vi.stubGlobal('scrollTo', vi.fn());
   Element.prototype.scrollTo = vi.fn();
   Object.assign(navigator.mediaDevices, {
@@ -271,6 +317,46 @@ describe('choosing a replacement file for an excluded zone', () => {
     expect(zones().find(({ name }) => name === 'new.wav')).toMatchObject({ rootNote: 72 });
   });
 
+  it('names the recording that is replaced instead, on the key that is chosen', async () => {
+    const user = setup([zone('kept.wav', 48), zone('old.wav', 60, false)]);
+    await chooseFile(user);
+    const destination = screen.getByRole('combobox', { name: 'Destination for new.wav' });
+    await user.selectOptions(destination, 'Add a new zone');
+    await user.click(await screen.findByRole('button', { name: 'No, choose another key' }));
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Assign key for new.wav' }),
+      '48',
+    );
+    const assignment = screen.getByRole('combobox', { name: 'Assignment for new.wav' });
+    expect(destination).toHaveDisplayValue('Add a new zone');
+    await user.selectOptions(assignment, 'replace');
+    expect(destination).toHaveDisplayValue('Replace “kept.wav” at C2');
+    expect(screen.getByText('This replaces “kept.wav” at C2.')).toBeVisible();
+    await user.selectOptions(assignment, 'unassigned');
+    expect(destination).toHaveDisplayValue('Add a new zone');
+    expect(screen.queryByText(/^This replaces/)).toBeNull();
+    await user.selectOptions(assignment, 'replace');
+    await user.click(add(IMPORT));
+    expect(names()).toEqual(['old.wav', 'new.wav']);
+  });
+
+  it('says when the recording to replace on that key has gone', async () => {
+    const user = setup([zone('kept.wav', 72), zone('old.wav', 60, false)]);
+    await chooseFile(user);
+    const destination = screen.getByRole('combobox', { name: 'Destination for new.wav' });
+    await user.selectOptions(destination, 'Add a new zone');
+    await user.click(await screen.findByRole('button', { name: 'Yes, assign to C4' }));
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Assignment for new.wav' }),
+      'replace',
+    );
+    act(() => context.dispatch({ type: 'CLEAR_MULTISAMPLE_FILE', payload: 0 }));
+    expect(screen.getByText('What this would replace at C4 has gone. Choose again.')).toBeVisible();
+    expect(destination).toHaveDisplayValue('Replace at C4');
+    await user.click(add(IMPORT));
+    expect(names()).toEqual(['old.wav']);
+  });
+
   it('still replaces by key, as before, when the zone is included', async () => {
     const user = setup();
     select('kept.wav');
@@ -393,6 +479,36 @@ describe('recording onto an excluded zone', () => {
       await waitFor(() => expect(undoWarning()).toBeVisible());
       expect(undoAgreement()).not.toBeChecked();
     });
+    it('records nothing while it is open', async () => {
+      const user = setup([
+        zone('kept.wav'),
+        zone('spare.wav', 60, false),
+        large(zone('old.wav', 60, false)),
+      ]);
+      const dialog = await ask(user);
+      const starts = mocked.starts;
+      const press = dialog.getByRole('button', { name: 'Start recording' });
+      await user.click(press);
+      expect(press).toHaveFocus();
+      expect(mocked.starts).toBe(starts);
+      expect(dialog.getAllByRole('textbox', { name: /^Name for take/ })).toHaveLength(1);
+      expect(dialog.getByText(/^Replace puts “Take 1”/)).not.toHaveTextContent(/other selected/);
+      expect(undoWarning()).toBeVisible();
+    });
+    it('lets go of the replaced audio once the recorder is closed', async () => {
+      const old = large(zone('old.wav', 60, false));
+      const user = setup([zone('kept.wav'), zone('spare.wav', 60, false), old]);
+      const dialog = await ask(user);
+      await applyWithoutUndo(user);
+      await waitFor(() => expect(zones()[2].name).toMatch(/^Take 1/));
+      // Undo has let go of it, so only the open recorder still knows what it was opened for.
+      expect(context.canUndo).toBe(false);
+      expect(isHeld(old.audioBuffer)).toBe(true);
+      await user.click(dialog.getByRole('button', { name: 'Close' }));
+      expect(isHeld(zones()[2].audioBuffer)).toBe(true);
+      expect(isHeld(old.audioBuffer)).toBe(false);
+      expect(isHeld(old.file)).toBe(false);
+    });
     it('adds nothing after the project changed under the question', async () => {
       const user = setup([
         zone('kept.wav'),
@@ -409,27 +525,244 @@ describe('recording onto an excluded zone', () => {
     });
   });
 
+  /** Two takes on the target, of which the second is confirmed at E3. */
+  const twoTakes = async (user: User) => {
+    const dialog = await record(user, 'old.wav', 2);
+    confirmKey('take-2', 64);
+    return dialog;
+  };
+  const replacement = (dialog: Awaited<ReturnType<typeof record>>) =>
+    dialog.getByRole<HTMLInputElement>('radio', { name: 'Replace' });
+  /** Holds the preparation of the takes until it is released. */
+  const holdPreparation = () => {
+    const actual = recordingApplication.prepareRecordingApplication;
+    const gate = { release: () => {} };
+    vi.spyOn(recordingApplication, 'prepareRecordingApplication').mockImplementation(
+      async (input) => {
+        const prepared = await actual(input);
+        await new Promise<void>((resolve) => (gate.release = resolve));
+        return prepared;
+      },
+    );
+    return gate;
+  };
+
   it('puts the first take there and adds the others', async () => {
     const user = setup();
     const dialog = await record(user, 'old.wav', 2);
     await user.click(dialog.getByRole('radio', { name: 'Replace' }));
     expect(
       dialog.getByText(
-        /“Take 1” in place of “old\.wav”.*other selected takes are added as new zones\.$/,
+        /“Take 1” in place of “old\.wav”.*other selected take becomes a new zone\.$/,
       ),
     ).toBeVisible();
-    for (const button of dialog.queryAllByRole('button', { name: /^Yes, assign to / }))
-      await user.click(button);
-    if (add(RECORD).matches(':disabled'))
-      fireEvent.change(dialog.getByRole('spinbutton', { name: /take-2/ }), {
-        target: { value: '64' },
-      });
+    confirmKey('take-2', 64);
     await user.click(add(RECORD));
     await waitFor(() => expect(zones()).toHaveLength(4));
     const [first] = zones().filter(({ name }) => name.startsWith('Take 1'));
     expect(first).toMatchObject({ rootNote: 60, included: false });
     expect(zones().filter(({ included }) => included === false)).toHaveLength(2);
     expect(names()).not.toContain('old.wav');
+  });
+
+  it.each([1, 2])('says what becomes of the other takes with %i free places', async (free) => {
+    const others = Array.from({ length: 23 - free }, (_, n) => zone(`${n}.wav`, n));
+    const user = setup([...others, zone('old.wav', 60, false)]);
+    const dialog = await record(user, 'old.wav', 4);
+    confirmKey('take-2', 70);
+    confirmKey('take-3', 71);
+    confirmKey('take-4', 72);
+    expect(dialog.getByText(/^Replace puts/)).toHaveTextContent(
+      free === 1
+        ? /Of the 3 other selected takes, 1 becomes a new zone and 2 stay in review, because there are no more free zones\.$/
+        : /Of the 3 other selected takes, 2 become new zones and 1 stays in review, because there are no more free zones\.$/,
+    );
+    await user.click(replacement(dialog));
+    await user.click(add(RECORD));
+    await waitFor(() => expect(zones()).toHaveLength(24));
+    expect(dialog.getAllByRole('textbox', { name: /^Name for take/ })).toHaveLength(3 - free);
+    expect(names()).not.toContain('old.wav');
+  });
+
+  it('says that the other take stays in review when all 24 zones are used', async () => {
+    const others = Array.from({ length: 23 }, (_, n) => zone(`${n}.wav`, n));
+    const user = setup([...others, zone('old.wav', 60, false)]);
+    const dialog = await twoTakes(user);
+    expect(dialog.getByText(/^Replace puts/)).toHaveTextContent(
+      /The other selected take stays in review, because there is no free zone\.$/,
+    );
+    await user.click(replacement(dialog));
+    await user.click(add(RECORD));
+    await waitFor(() => expect(names()).not.toContain('old.wav'));
+    expect(zones()).toHaveLength(24);
+    expect(dialog.getByRole('textbox', { name: /^Name for take/ })).toHaveValue('Take 2');
+  });
+
+  describe('the choice to replace', () => {
+    const dropped = /changed since you chose Replace\. Choose again\.$/;
+    it('is dropped, and says so, when another take would now go into the zone', async () => {
+      const user = setup();
+      const dialog = await twoTakes(user);
+      await user.click(replacement(dialog));
+      expect(replacement(dialog)).toBeChecked();
+      expect(dialog.queryByText(dropped)).toBeNull();
+      await user.click(dialog.getByRole('checkbox', { name: 'Select take take-1' }));
+      expect(replacement(dialog)).not.toBeChecked();
+      expect(dialog.getByText(dropped)).toBeVisible();
+      expect(dialog.getByText('Assigned to E3')).toBeVisible();
+      await user.click(add(RECORD));
+      expect(names()).toEqual(['kept.wav', 'spare.wav', 'old.wav']);
+
+      // Chosen again it is for this take, which then shows the key that it gets.
+      await user.click(replacement(dialog));
+      expect(dialog.queryByText(dropped)).toBeNull();
+      expect(dialog.queryByText('Assigned to E3')).toBeNull();
+      await user.click(add(RECORD));
+      await waitFor(() => expect(zones()[2].name).toMatch(/^Take 2/));
+      expect(zones()[2]).toMatchObject({ rootNote: 60, included: false });
+    });
+    it('is dropped when that take is removed or given another key', async () => {
+      const user = setup();
+      const dialog = await twoTakes(user);
+      await user.click(replacement(dialog));
+      confirmKey('take-1', 65);
+      expect(replacement(dialog)).not.toBeChecked();
+      expect(dialog.getByText(dropped)).toBeVisible();
+      await user.click(replacement(dialog));
+      await user.click(dialog.getByRole('button', { name: 'Remove take take-1' }));
+      expect(replacement(dialog)).not.toBeChecked();
+      expect(dialog.getByText(dropped)).toBeVisible();
+    });
+    it('is dropped when the zone gets another key, which the take does not show', async () => {
+      const user = setup();
+      const dialog = await record(user);
+      await user.click(replacement(dialog));
+      update(2, { rootNote: 48, note: 'C2' });
+      expect(replacement(dialog)).not.toBeChecked();
+      expect(dialog.getByText(dropped)).toBeVisible();
+    });
+    it('stays for a change to another take, and may be made before the first one', async () => {
+      const user = setup();
+      const dialog = await record(user, 'old.wav', 0);
+      await user.click(replacement(dialog));
+      await user.click(dialog.getByRole('button', { name: 'Start recording' }));
+      await user.click(dialog.getByRole('button', { name: 'Start recording' }));
+      await waitFor(() =>
+        expect(dialog.getAllByRole('textbox', { name: /^Name for take/ })).toHaveLength(2),
+      );
+      confirmKey('take-2', 64);
+      expect(replacement(dialog)).toBeChecked();
+      expect(dialog.queryByText(dropped)).toBeNull();
+    });
+    it('is dropped for an included zone as well', async () => {
+      const user = setup();
+      const dialog = await record(user, 'kept.wav', 2);
+      confirmKey('take-2', 64);
+      await user.click(replacement(dialog));
+      await user.click(dialog.getByRole('checkbox', { name: 'Select take take-1' }));
+      expect(replacement(dialog)).not.toBeChecked();
+      expect(dialog.getByText(dropped)).toBeVisible();
+      await user.click(add(RECORD));
+      expect(names()).toEqual(['kept.wav', 'spare.wav', 'old.wav']);
+    });
+  });
+
+  it.each(['old.wav', 'kept.wav'])(
+    'adds only what was reviewed when another take is still recording (%s)',
+    async (name) => {
+      const user = setup();
+      const dialog = await record(user, name);
+      await user.click(replacement(dialog));
+      mocked.untilStop = true;
+      await user.click(dialog.getByRole('button', { name: 'Start recording' }));
+      await user.click(add(RECORD));
+      await waitFor(() => expect(names()).not.toContain(name));
+      expect(zones()).toHaveLength(3);
+      expect(
+        dialog.getByText(
+          '“Take 2” was still being recorded when you chose Add selected takes. It was not added and stays in review.',
+        ),
+      ).toBeVisible();
+      expect(dialog.getByRole('textbox', { name: /^Name for take/ })).toHaveValue('Take 2');
+      expect(dialog.getByRole('checkbox', { name: 'Select take take-2' })).not.toBeChecked();
+      await user.click(dialog.getByRole('button', { name: 'Remove take take-2' }));
+      expect(dialog.queryByText(/was still being recorded/)).toBeNull();
+    },
+  );
+
+  it('adds only the reviewed drum sound when another one is still recording', async () => {
+    render(
+      <AppContextProvider>
+        <Probe />
+        <DrumTool recorderRequest={{ id: 1, tab: 'drum' } as never} />
+      </AppContextProvider>,
+    );
+    const user = userEvent.setup();
+    const dialog = within(await recorder());
+    await user.click(dialog.getByRole('button', { name: 'Enable input' }));
+    await user.click(dialog.getByRole('button', { name: 'Start recording' }));
+    await dialog.findByRole('textbox', { name: /^Name for take/ });
+    mocked.untilStop = true;
+    await user.click(dialog.getByRole('button', { name: 'Start recording' }));
+    await user.click(add(RECORD));
+    await dialog.findByText(/^“Take 2” was still being recorded/);
+    const loaded = () => context.state.drumSamples.filter(({ isLoaded }) => isLoaded);
+    await waitFor(() => expect(loaded().map(({ name }) => name)).toEqual(['Take 1.opfloat']));
+    expect(dialog.getByRole('textbox', { name: /^Name for take/ })).toHaveValue('Take 2');
+  });
+
+  it('records nothing while the takes are being prepared, and keeps the focus', async () => {
+    const user = setup();
+    const dialog = await record(user);
+    await user.click(replacement(dialog));
+    const gate = holdPreparation(),
+      starts = mocked.starts;
+    await user.click(add(RECORD));
+    expect(add('Preparing takes…')).toBeDisabled();
+    for (const name of ['Start recording', 'Enable input']) {
+      const press = dialog.getByRole('button', { name });
+      await user.click(press);
+      expect(press).toHaveFocus();
+      expect(press).toHaveAttribute('aria-disabled', 'true');
+    }
+    await user.selectOptions(
+      dialog.getByRole('combobox', { name: 'Recording starts' }),
+      'When sound is heard',
+    );
+    const wait = dialog.getByRole('button', { name: 'Wait for sound' });
+    await user.click(wait);
+    expect(wait).toHaveFocus();
+    expect(mocked.starts).toBe(starts);
+    await act(async () => gate.release());
+    await waitFor(() => expect(names()).not.toContain('old.wav'));
+    expect(dialog.queryAllByRole('textbox', { name: /^Name for take/ })).toHaveLength(0);
+    expect(wait).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('does not start a recording that was asked for just before the takes were added', async () => {
+    const user = setup();
+    const dialog = await record(user);
+    await user.click(replacement(dialog));
+    let release = () => {};
+    const createContext = audioContextManager.createContext.bind(audioContextManager);
+    vi.spyOn(audioContextManager, 'createContext').mockImplementation((options) =>
+      Object.assign(createContext(options), {
+        createBufferSource: () => ({ connect() {}, start() {}, stop() {}, disconnect() {} }),
+        close: () => new Promise<void>((resolve) => (release = resolve)),
+      }),
+    );
+    await user.click(dialog.getByRole('button', { name: 'Listen to take take-1' }));
+    const gate = holdPreparation(),
+      starts = mocked.starts;
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Stop preview' })).toBeEnabled());
+    // It first waits for the preview to end.
+    await user.click(dialog.getByRole('button', { name: 'Start recording' }));
+    await user.click(add(RECORD));
+    await act(async () => release());
+    expect(mocked.starts).toBe(starts);
+    await act(async () => gate.release());
+    await waitFor(() => expect(names()).not.toContain('old.wav'));
+    expect(mocked.starts).toBe(starts);
   });
 });
 
@@ -447,6 +780,33 @@ describe('the focus after the guided setup', () => {
     if (source) fireEvent.click(await screen.findByRole('button', { name: source }));
     return userEvent.setup();
   };
+  it('goes to the heading after an import that replaces a recording', async () => {
+    const user = await open();
+    act(() =>
+      context.dispatch({
+        type: 'RESTORE_SESSION',
+        payload: {
+          ...initialState,
+          drumSamples: [],
+          multisampleFiles: [zone('kept.wav', 48), zone('there.wav', 72)],
+        },
+      }),
+    );
+    const start = await screen.findByRole('button', { name: 'Add audio file' });
+    start.focus();
+    fireEvent.change(screen.getByLabelText('Instrument audio files'), {
+      target: { files: [newFile()] },
+    });
+    const dialog = within(await importDialog());
+    await user.click(await dialog.findByRole('button', { name: 'Yes, assign to C4' }));
+    await user.selectOptions(
+      dialog.getByRole('combobox', { name: 'Assignment for new.wav' }),
+      'replace',
+    );
+    await user.click(dialog.getByRole('button', { name: IMPORT }));
+    await expectHeading(start);
+    expect(names().sort()).toEqual(['kept.wav', 'new.wav']);
+  });
   const expectHeading = async (start: HTMLElement) => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(document.activeElement?.tagName).toBe('H1'));

@@ -2,6 +2,7 @@ import { useResampleConsent } from '../../hooks/useResampleConsent';
 import { resampledImportNotice } from '../../utils/sampleRateStatus';
 import {
   chosenZoneText,
+  hasSameAudio,
   locateChosenZone,
   nearestFreeRoot,
   occupiedRootIndices,
@@ -584,6 +585,22 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
     const found = locateChosenZone(state.multisampleFiles, zone);
     return 'index' in found ? state.multisampleFiles[found.index] : undefined;
   };
+  /** What a file replaces at a key, after it was first chosen for one zone. */
+  const replacedAtKey = (row: ReviewRow) => {
+    const key = midiNoteToString(row.rootNote, state.midiNoteMapping),
+      names = state.multisampleFiles
+        .filter((zone) => row.expectedOccupants?.some((occupant) => hasSameAudio(occupant, zone)))
+        .map(({ name }) => `“${name}”`);
+    return names.length
+      ? {
+          option: `Replace ${names.join(' and ')} at ${key}`,
+          text: `This replaces ${names.join(' and ')} at ${key}.`,
+        }
+      : {
+          option: `Replace at ${key}`,
+          text: `What this would replace at ${key} has gone. Choose again.`,
+        };
+  };
   const apply = () => {
     if (!review || pendingCommit.current || openQuestion.current) return;
     const selections = review.rows
@@ -813,6 +830,11 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                         {row.reason && <p className="studio-import-reason">{row.reason}</p>}
                         {row.zone && (
                           <>
+                            {row.destination === 'replace' && row.include && (
+                              <p role="status" className="studio-import-reason">
+                                {replacedAtKey(row).text}
+                              </p>
+                            )}
                             {row.destination === 'replace-zone' && row.include && (
                               <p role="status" className="studio-import-reason">
                                 {chosenZoneText(
@@ -851,7 +873,11 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                                 <option value="replace-zone">
                                   Replace “{(currentZone(row.zone) ?? row.zone).name}”
                                 </option>
-                                <option value="new">Add a new zone</option>
+                                <option value="new">
+                                  {row.destination === 'replace'
+                                    ? replacedAtKey(row).option
+                                    : 'Add a new zone'}
+                                </option>
                               </select>
                             </label>
                           </>
