@@ -72,7 +72,7 @@ Follow the wave table in `GRAPH.md`. Wave 1 is S1, X2, F1 and P1 in parallel, ea
 | F1R | repair of F1 after its merge: the r6 findings (b7 on harness/next-f1) | harness/next-f1 | | | | |
 | P1 | done | harness/next-p1 | f548008 | 99622a4 (Q0, CI green) | r1 SPEC 3/2/0, STANDARDS 3/2/0 (manifest 4e3fd372), same three blockers, all accepted; r2 SPEC 1/5/0, STANDARDS 1/4/0 (manifest 9a96809b); r3 SPEC 3/2/0, STANDARDS 1/5/0 (manifest 03e16eb6), one shared blocker accepted, the rest as noted above; r4 SPEC 2/2/0, STANDARDS 2/2/0 (manifest 1f335b06); r5 SPEC 0/3/0, STANDARDS 0/4/0 (manifest fc8467a1), no blocker | CI green on b3f7f41 (run 51430884470); G-wave green on f548008: check (2,038), Chromium 437 (6 skipped, as for Q0), storage 5, dev-origin 1, recording 6, stem 1; builder on ced715c: check 2,021; sixteen specs 101 passed, 0 skipped; background-processing in five browsers 18 passed, 2 skipped (WebKit offline); longest cleanup task 1,163-1,316 ms before, at most 118 ms after; autosave after it still 239-277 ms, as before; 125 golden audio digests unchanged |
 | X1 | in repair (b2, on 5545353) | harness/next-x1 | | | r1 SPEC 2/3/0, STANDARDS 1/5/0 (manifest cd9b99ce), all accepted | builder on 5545353: check 2,506; import spec 15/15 in five browsers; recording 8, 0 skipped; related specs 197 passed, 1 skipped; 40 of 41 new tests fail without the change; trial merge with S1R (c3eb681) without conflict, with the integration branch only in studio.css |
-| S2 | waiting | | | | | |
+| S2 | building part A, the note detector (b1; stands alone, no file shared with S1R or X1); part B starts after both are merged | harness/next-s2 | | | | |
 | F2 | waiting | | | | | |
 | F3 | waiting | | | | | |
 | Z | waiting | | | | | |
