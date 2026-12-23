@@ -10,7 +10,7 @@ import {
 } from '../../context/AppContext';
 import { RecordingModal, type RecordingTarget } from '../../components/common/RecordingModal';
 import { StudioShell } from '../../components/common/StudioShell';
-import type { SessionTake } from '../../audio/recording/captureSession';
+import type { SessionSilence, SessionTake } from '../../audio/recording/captureSession';
 import * as recordingApplication from '../../utils/recordingApplication';
 
 const midi = vi.hoisted(() => ({
@@ -47,6 +47,7 @@ let capturedTone = false;
 interface FakeDeps {
   onStatus: (status: { state: string; elapsedFrames?: number }) => void;
   onTake: (take: SessionTake) => void | Promise<void>;
+  onSilence?: (silence: SessionSilence) => void;
   onError?: (message: string) => void;
 }
 const sessions: Array<{ disposed: boolean; deps: FakeDeps }> = [];
@@ -961,6 +962,33 @@ describe('RecordingModal review workflow', () => {
       [0x90, 66, 100],
       [0x80, 66, 0],
     ]);
+  });
+
+  it('hands completed silence to automatic capture and still reports the note as missing', async () => {
+    captureOnStart = false;
+    const user = userEvent.setup();
+    render(<Harness instrument="multisample" />);
+    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
+    openDetails('Optional timing details');
+    await user.clear(screen.getByLabelText('Release tail'));
+    await user.type(screen.getByLabelText('Release tail'), '0');
+    await user.click(screen.getByRole('button', { name: 'Record first note only' }));
+    await waitFor(() => expect(midi.outputs[0].send).toHaveBeenCalledWith([0x90, 48, 100]));
+    act(() =>
+      sessions[0].deps.onSilence!({
+        startFrame: 0,
+        endFrame: 8,
+        frames: 8,
+        reason: 'manual',
+        sampleRate: 8_000,
+      }),
+    );
+    expect(await screen.findByRole('alert', undefined, { timeout: 3_000 })).toHaveTextContent(
+      'MIDI note 48 did not produce a complete take.',
+    );
+    expect(screen.getByRole('button', { name: /^Record missing .*48/ })).toBeEnabled();
+    expect(screen.queryByLabelText(/Root note for take/)).not.toBeInTheDocument();
   });
 
   it('finishes guided capture only after a checked take is committed', async () => {

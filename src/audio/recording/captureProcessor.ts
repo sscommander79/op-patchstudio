@@ -1,4 +1,4 @@
-import { CaptureCore, type CaptureOptions } from './captureCore';
+import { CaptureCore, type CaptureOptions, type CaptureProcessResult } from './captureCore';
 
 declare const AudioWorkletProcessor: { new (options?: unknown): { port: MessagePort } };
 declare const currentFrame: number;
@@ -30,7 +30,7 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
         else if (event.data.type === 'ack-meter') this.core?.acknowledgeMeter();
         else if (event.data.type === 'stop') {
           const result = this.core?.stop();
-          if (result) this.publish(result.takes);
+          if (result) this.publish(result);
           this.port.postMessage({ type: 'stopped' });
           this.requested = 'monitoring';
         } else if (event.data.type === 'close') {
@@ -89,7 +89,7 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
       const result = this.core.process(input, currentFrame);
       if (result.meter)
         this.port.postMessage({ type: 'meter', ...result.meter, state: result.state });
-      this.publish(result.takes);
+      this.publish(result);
     } catch (error) {
       this.failed = true;
       this.core?.close();
@@ -101,7 +101,8 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
     return true;
   }
 
-  private publish(takes: ReturnType<CaptureCore['process']>['takes']) {
+  private publish({ takes, silence }: CaptureProcessResult) {
+    if (silence) this.port.postMessage({ type: 'silence', silence: { ...silence, sampleRate } });
     for (const take of takes) {
       const transfer = take.channels.map((channel) => channel.buffer);
       this.port.postMessage(

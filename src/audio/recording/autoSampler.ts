@@ -1,4 +1,4 @@
-import type { CaptureStatus, SessionTake } from './captureSession';
+import type { CaptureStatus, SessionSilence, SessionTake } from './captureSession';
 
 export const AUTO_SAMPLE_LIMITS = { notes: 24, captureSeconds: 20 } as const;
 
@@ -16,6 +16,8 @@ export interface AutoSampleSettings {
 export interface AutoCaptureCallbacks {
   onStatus: (status: CaptureStatus) => void;
   onTake: (take: SessionTake) => void;
+  /** The capture completed, but the input stayed digitally silent throughout. */
+  onSilence?: (silence: SessionSilence) => void;
   onError: (message: string) => void;
 }
 export interface AutoCapture {
@@ -35,6 +37,28 @@ export interface AutoSampleResult {
   selected: boolean;
   warnings: string[];
 }
+/** What became of one requested note. Holds no audio, so a long run can be summarised cheaply. */
+export type AutoSampleNoteOutcome =
+  | { kind: 'take'; note: number; takeId: string; selected: boolean }
+  | { kind: 'silent'; note: number; frames: number; sampleRate: number };
+export type AutoSampleFailureCode =
+  | 'busy'
+  | 'input'
+  | 'readiness'
+  | 'midi-output'
+  | 'capture'
+  | 'incomplete'
+  | 'silent';
+export interface AutoSampleFailure {
+  code: AutoSampleFailureCode;
+  note?: number;
+  message: string;
+}
+/** `notes` lists the notes that completed, in the order they were played. */
+export type AutoSampleRunOutcome =
+  | { status: 'completed' | 'stopped'; notes: AutoSampleNoteOutcome[] }
+  | { status: 'failed'; notes: AutoSampleNoteOutcome[]; failure: AutoSampleFailure };
+
 interface Dependencies {
   createCapture: (callbacks: AutoCaptureCallbacks) => AutoCapture;
   midi: AutoSampleMidiOutput;
@@ -113,41 +137,81 @@ function inspectTake(take: SessionTake) {
 function abortError() {
   return new DOMException('Automatic capture stopped.', 'AbortError');
 }
+class AutoSampleError extends Error {
+  readonly code: AutoSampleFailureCode;
+  constructor(code: AutoSampleFailureCode, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
 
 export class AutoSampler {
   private generation = 0;
   private active?: { capture: AutoCapture; note?: number; channel: number };
-  private runState?: { generation: number; abort: AbortController };
+  private runState?: {
+    generation: number;
+    abort: AbortController;
+    captureFailure?: AutoSampleFailure;
+  };
   private readonly deps: Dependencies;
   constructor(deps: Dependencies) {
     this.deps = deps;
   }
 
-  async run(settings: AutoSampleSettings, deviceId: string, onlyNote?: number) {
+  /** Resolves with what happened to every note; only invalid settings reject. */
+  async run(
+    settings: AutoSampleSettings,
+    deviceId: string,
+    onlyNote?: number,
+  ): Promise<AutoSampleRunOutcome> {
     if (this.runState) {
-      this.deps.onError?.('Automatic capture is already running.');
-      return;
+      const message = 'Automatic capture is already running.';
+      this.deps.onError?.(message);
+      return { status: 'failed', notes: [], failure: { code: 'busy', message } };
     }
     const notes = onlyNote === undefined ? validateAutoSampleSettings(settings) : [onlyNote];
     if (onlyNote !== undefined) {
       validateAutoSampleSettings({ ...settings, startNote: onlyNote, endNote: onlyNote });
     }
     const generation = ++this.generation,
-      runState = { generation, abort: new AbortController() };
+      runState: NonNullable<AutoSampler['runState']> = { generation, abort: new AbortController() },
+      outcomes: AutoSampleNoteOutcome[] = [];
+    let current: number | undefined;
     this.runState = runState;
     try {
       for (let index = 0; index < notes.length; index += 1) {
         if (generation !== this.generation) throw abortError();
         const note = notes[index];
+        current = note;
         const result = await this.captureNote(generation, note, settings, deviceId);
         if (generation !== this.generation) throw abortError();
+        if ('silence' in result) {
+          const { frames, sampleRate } = result.silence;
+          outcomes.push({ kind: 'silent', note, frames, sampleRate });
+          throw new AutoSampleError('silent', `MIDI note ${note} did not produce a complete take.`);
+        }
+        outcomes.push({ kind: 'take', note, takeId: result.take.id, selected: result.selected });
         this.deps.onTake?.(result);
         this.deps.onProgress?.(index + 1, notes.length, note);
         if (index < notes.length - 1) await this.wait(settings.settleSeconds * 1000, generation);
       }
+      return { status: 'completed', notes: outcomes };
     } catch (reason) {
-      if (!(reason instanceof DOMException && reason.name === 'AbortError'))
-        this.deps.onError?.(reason instanceof Error ? reason.message : String(reason));
+      if (reason instanceof DOMException && reason.name === 'AbortError')
+        return runState.captureFailure
+          ? { status: 'failed', notes: outcomes, failure: runState.captureFailure }
+          : { status: 'stopped', notes: outcomes };
+      const message = reason instanceof Error ? reason.message : String(reason);
+      this.deps.onError?.(message);
+      return {
+        status: 'failed',
+        notes: outcomes,
+        failure: {
+          code: reason instanceof AutoSampleError ? reason.code : 'capture',
+          note: current,
+          message,
+        },
+      };
     } finally {
       if (this.runState === runState) this.runState = undefined;
     }
@@ -167,9 +231,9 @@ export class AutoSampler {
     note: number,
     settings: AutoSampleSettings,
     deviceId: string,
-  ): Promise<AutoSampleResult> {
+  ): Promise<AutoSampleResult | { silence: SessionSilence }> {
     let candidate: SessionTake | undefined,
-      captureError: string | undefined,
+      silence: SessionSilence | undefined,
       readyResolve: (() => void) | undefined;
     const ready = new Promise<void>((resolve) => {
       readyResolve = resolve;
@@ -181,9 +245,12 @@ export class AutoSampler {
       onTake: (take) => {
         if (generation === this.generation) candidate = take;
       },
+      onSilence: (value) => {
+        if (generation === this.generation) silence = value;
+      },
       onError: (message) => {
         if (generation !== this.generation) return;
-        captureError = message;
+        if (this.runState) this.runState.captureFailure = { code: 'capture', note, message };
         this.deps.onError?.(message);
         void this.cancel();
       },
@@ -191,7 +258,8 @@ export class AutoSampler {
     this.active = { capture, channel: settings.channel };
     try {
       if (!(await capture.enableInput(deviceId)))
-        throw new Error(
+        throw new AutoSampleError(
+          'input',
           'Audio input could not be enabled. Check permission and the selected device, then retry.',
         );
       this.assertCurrent(generation);
@@ -203,18 +271,36 @@ export class AutoSampler {
         generation,
       );
       if (!this.deps.midi.isConnected())
-        throw new Error('The selected MIDI output disconnected. Reconnect it, then retry.');
-      this.deps.midi.noteOn(note, settings.velocity, settings.channel);
+        throw new AutoSampleError(
+          'midi-output',
+          'The selected MIDI output disconnected. Reconnect it, then retry.',
+        );
+      try {
+        this.deps.midi.noteOn(note, settings.velocity, settings.channel);
+      } catch (reason) {
+        throw new AutoSampleError(
+          'midi-output',
+          reason instanceof Error ? reason.message : String(reason),
+        );
+      }
       this.active.note = note;
       await this.wait(settings.holdSeconds * 1000, generation);
       this.releaseOwnedNote();
       await this.wait(settings.tailSeconds * 1000, generation);
       await capture.stop();
       this.assertCurrent(generation);
-      if (captureError) throw new Error(captureError);
-      if (!candidate) throw new Error(`MIDI note ${note} did not produce a complete take.`);
+      // Silence that ran into the length limit is a capture that never finished, like any other.
+      if (silence && silence.reason !== 'length') return { silence };
+      if (!candidate)
+        throw new AutoSampleError(
+          'incomplete',
+          `MIDI note ${note} did not produce a complete take.`,
+        );
       if (candidate.completionReason === 'length')
-        throw new Error(`MIDI note ${note} capture ended before its intended release tail.`);
+        throw new AutoSampleError(
+          'incomplete',
+          `MIDI note ${note} capture ended before its intended release tail.`,
+        );
       const warnings = inspectTake(candidate);
       return { take: candidate, rootNote: note, selected: warnings.length === 0, warnings };
     } finally {
@@ -261,7 +347,7 @@ export class AutoSampler {
         operation,
         this.abortPromise(generation),
         new Promise<never>((_, reject) => {
-          timer = window.setTimeout(() => reject(new Error(message)), ms);
+          timer = window.setTimeout(() => reject(new AutoSampleError('readiness', message)), ms);
         }),
       ]);
       this.assertCurrent(generation);

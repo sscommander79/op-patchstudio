@@ -409,6 +409,7 @@ export function RecordingModal({
           if (generation === generationRef.current) setError(value);
         },
         onTake: callbacks.onTake,
+        onSilence: callbacks.onSilence,
       });
     },
     [usage],
