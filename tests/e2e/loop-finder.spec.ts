@@ -211,8 +211,8 @@ function compareWithLoop(output: number[][], repeated: readonly Float32Array[], 
     // The best gain is fitted, so only the shape counts, but silence never matches.
     return heard > 0 ? Math.sqrt(Math.max(0, 1 - cross ** 2 / (expected * heard))) : 1;
   };
-  // Where in the loop the recording begins. One wave period off looks almost right in a short
-  // stretch, so the best guesses are compared again over two seconds.
+  // Where in the loop the recording begins. A few wave periods off looks almost right, so the best
+  // spot of every period is aligned to the frame before the periods are compared, over two seconds.
   const closest = (phases: number[], count: number, every: number) =>
     phases
       .map((value) => (value + length) % length)
@@ -220,17 +220,22 @@ function compareWithLoop(output: number[][], repeated: readonly Float32Array[], 
       .sort((a, b) => a.error - b.error);
   const around = (center: number, reach: number, by: number) =>
     Array.from({ length: Math.round((2 * reach) / by) + 1 }, (_, n) => center - reach + n * by);
-  const guesses = closest(
-    Array.from({ length: Math.ceil(length / 8) }, (_, n) => n * 8),
-    8000,
-    20,
-  ).slice(0, 60);
+  const coarse = Array.from({ length: Math.ceil(length / 8) }, (_, n) =>
+    errorAt(n * 8, 0, 8000, 20),
+  );
+  const guesses = coarse
+    .flatMap((error, n) =>
+      error <= (coarse[n - 1] ?? Infinity) && error <= (coarse[n + 1] ?? Infinity) ? [n * 8] : [],
+    )
+    .map((guess) => closest(around(guess, 8, 1), 8000, 20)[0])
+    .sort((a, b) => a.error - b.error)
+    .slice(0, 40);
   const [near] = closest(
-    guesses.flatMap(({ phase }) => around(phase, 4, 2)),
+    guesses.flatMap(({ phase }) => around(phase, 1, 0.25)),
     88_200,
     47,
   );
-  const [{ phase }] = closest(around(near.phase, 2, 0.1), 88_200, 13);
+  const [{ phase }] = closest(around(near.phase, 0.3, 0.02), 88_200, 13);
 
   // An average hides a click, so the largest difference of any single sample counts too.
   let cross = 0;
@@ -299,8 +304,8 @@ test.describe('on a device that runs at another rate than the sample', () => {
       type: 'measured',
       description: `${joins} joins in ${(frames / 44_100).toFixed(2)} s; error ${whole.toFixed(4)} on average, ${click.toFixed(4)} for the worst sample`,
     });
-    expect(whole).toBeLessThan(0.03);
-    expect(click).toBeLessThan(0.1);
+    expect(whole).toBeLessThan(0.005);
+    expect(click).toBeLessThan(0.02);
 
     // Independent of the source file: the body comes back unchanged after exactly one loop length.
     const period = length / step;
@@ -358,8 +363,8 @@ test.describe('on a device that runs at another rate than the sample', () => {
       description: `${joins} joins, unfaded jump ${Math.max(...jump).toFixed(1)}; error ${whole.toFixed(4)} on average, ${click.toFixed(4)} for the worst sample; largest step ${Math.max(...steps).toFixed(3)} of an ordinary one`,
     });
     expect(joins).toBeGreaterThanOrEqual(2);
-    expect(whole).toBeLessThan(0.03);
-    expect(click).toBeLessThan(0.1);
+    expect(whole).toBeLessThan(0.005);
+    expect(click).toBeLessThan(0.02);
     // Independent of the model: nothing in the output moves faster than the sound itself.
     expect(Math.max(...steps)).toBeLessThan(1.1);
   });
