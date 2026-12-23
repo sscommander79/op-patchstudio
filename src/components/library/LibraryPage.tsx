@@ -1192,7 +1192,7 @@ export function LibraryPage() {
                 ref={exportControls}
                 className="studio-library-export-progress"
                 role="group"
-                aria-label={`Current export: ${cancelTarget?.label}`}
+                aria-label={exportBusy ? `Current export: ${cancelTarget?.label}` : 'Last export'}
                 tabIndex={-1}
               >
                 <p role="status" aria-label="Library export status">

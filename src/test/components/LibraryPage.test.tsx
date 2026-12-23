@@ -1398,6 +1398,17 @@ describe('LibraryPage', () => {
       expect(currentExport('Drum Kit 2')).toHaveFocus();
     });
 
+    it('stops calling the export group current once nothing is running', async () => {
+      const renders = holdRenders();
+      await open();
+      download('Drum Kit 1');
+      await started(renders, 1);
+      expect(currentExport('Drum Kit 1')).toBeInTheDocument();
+      await renders[0].resolve();
+      expect(screen.queryByRole('group', { name: /^Current export/ })).not.toBeInTheDocument();
+      expect(screen.getByRole('group', { name: 'Last export' })).toBeInTheDocument();
+    });
+
     it('gives each export its own Cancel control, so an old one does nothing', async () => {
       const renders = holdRenders();
       await open();
