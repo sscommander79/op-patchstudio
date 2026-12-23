@@ -1460,6 +1460,57 @@ describe('LibraryPage', () => {
       expect(screen.queryByLabelText('Library export preflight')).not.toBeInTheDocument();
     });
 
+    it.each([
+      ['selected presets', 'Selected presets'],
+      ['a collection', 'Collection “Evening set”'],
+    ])(
+      'names the batch on warnings from %s, apart from the same preset downloaded singly',
+      async (kind, batchName) => {
+        mockIndexedDB.getLibraryCollections.mockResolvedValue([
+          {
+            key: 'library-collection:evening',
+            id: 'evening',
+            name: 'Evening set',
+            presetIds: ['preset-1'],
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ]);
+        const renders = holdRenders();
+        let finishBatch: (() => Promise<void>) | undefined;
+        vi.spyOn(batchExports, 'buildLibraryBatchArchive').mockImplementation(
+          (_presets, options) =>
+            new Promise((resolve) => {
+              options?.onWarnings?.('Drum Kit 1', ['Drum Kit 1 note']);
+              finishBatch = () => act(async () => resolve(new Blob(['batch'])));
+            }),
+        );
+        await open();
+        if (kind === 'a collection') {
+          fireEvent.click(await screen.findByRole('button', { name: 'Collection Evening set' }));
+          fireEvent.click(screen.getByRole('button', { name: 'Export collection (1)' }));
+        } else {
+          fireEvent.click(screen.getByRole('checkbox', { name: 'Select Drum Kit 1' }));
+          fireEvent.click(screen.getByRole('button', { name: 'Export selected' }));
+        }
+        await waitFor(() => expect(finishBatch).toBeDefined());
+        download('Drum Kit 1');
+        await finishBatch!();
+        await started(renders, 1);
+        const warnings = () =>
+          within(screen.getByLabelText('Library export preflight'))
+            .getAllByRole('listitem')
+            .map((item) => item.textContent);
+        const expected = [
+          `${batchName}, Drum Kit 1: Drum Kit 1 note`,
+          'Drum Kit 1: Drum Kit 1 note',
+        ];
+        expect(warnings()).toEqual(expected);
+        await renders[0].resolve();
+        expect(warnings()).toEqual(expected);
+      },
+    );
+
     it('reports a preset deleted while it was waiting and carries on', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       const renders = holdRenders();

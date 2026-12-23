@@ -858,12 +858,13 @@ export function LibraryPage() {
   };
   const startBatchExport = async (kind: 'selected' | 'collection') => {
     if (exportController.current) return;
+    // Batch warnings and failures name the batch, so they read apart from single downloads.
     const reportName =
-      kind === 'collection' ? (activeCollection?.name ?? 'Collection') : 'Selected presets';
+      kind === 'collection' ? `Collection “${activeCollection?.name}”` : 'Selected presets';
     clearExportReport();
     const controller = beginExport(
       null,
-      kind === 'collection' ? `the “${reportName}” collection` : 'the selected presets',
+      kind === 'collection' ? `the “${activeCollection?.name}” collection` : 'the selected presets',
       'Preparing saved presets…',
     );
     try {
@@ -889,7 +890,8 @@ export function LibraryPage() {
         signal: controller.signal,
         // Commit warnings synchronously, then let the browser paint before archive work.
         onPreflight: waitForExportPaint,
-        onWarnings: (name, warnings) => publishExportWarnings(controller, name, warnings),
+        onWarnings: (name, warnings) =>
+          publishExportWarnings(controller, `${reportName}, ${name}`, warnings),
         onProgress: ({ completed, total, name }) => {
           if (!controller.signal.aborted && exportController.current === controller)
             setExportStatus(`Exporting ${completed} of ${total}: ${name}`);
