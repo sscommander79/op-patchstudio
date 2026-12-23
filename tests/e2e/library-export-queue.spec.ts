@@ -89,6 +89,8 @@ async function savePresets(page: Page, names: string[]) {
       exact: true,
     }),
   ).toBeVisible();
+  // The reload that follows offers to restore only once the session is written.
+  await expect(page.getByRole('status').filter({ hasText: 'Saved in this browser' })).toBeVisible();
   await copyPreset(page, names.slice(1));
 }
 
