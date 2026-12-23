@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { answerPcmRequest, type PcmReply, type PcmRequest } from '../../audio/processing/kernels';
+import { PcmWorkerClient, type PcmWorkerPort } from '../../audio/processing/pcmWorkerClient';
 import { prepareAudioImportFiles } from '../../utils/audioImport';
 import { audioBufferToAiff } from '../../utils/aiffExport';
 import { readAudioMetadata } from '../../utils/audioFormats';
@@ -12,7 +14,8 @@ import { audioBufferToWav } from '../../utils/wavExport';
 
 const seen = vi.hoisted(() => ({
   decodes: [] as { signal?: AbortSignal; bytes: number }[],
-  onDecode: undefined as (() => void) | undefined,
+  /** Takes the place of the application's own worker client when a test sets it. */
+  run: undefined as undefined | ((...args: unknown[]) => Promise<never>),
 }));
 vi.mock('../../audio/processing/pcmWorkerClient', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../audio/processing/pcmWorkerClient')>();
@@ -20,9 +23,8 @@ vi.mock('../../audio/processing/pcmWorkerClient', async (importOriginal) => {
     if (kind === 'decode') {
       const { bytes } = prepare() as { bytes: ArrayBuffer };
       seen.decodes.push({ signal, bytes: bytes.byteLength });
-      seen.onDecode?.();
     }
-    return actual.runPcmJob(kind, prepare, signal);
+    return seen.run?.(kind, prepare, signal) ?? actual.runPcmJob(kind, prepare, signal);
   };
   return { ...actual, runPcmJob };
 });
@@ -39,7 +41,7 @@ const record = (value: File, id: string) => ({ id, path: value.name, file: value
 
 beforeEach(() => {
   seen.decodes = [];
-  seen.onDecode = undefined;
+  seen.run = undefined;
 });
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -88,15 +90,56 @@ describe('decode jobs', () => {
   });
 
   it('cancelling an import stops the running decode and reads no further file', async () => {
+    const [first, second] = [await file('a.wav'), await file('b.wav')];
+    const ports: { port: PcmWorkerPort; received: PcmRequest[]; terminated: boolean }[] = [];
+    // The real client and kernels; only the worker thread is played here, and it never answers.
+    const client = new PcmWorkerClient(() => {
+      const worker = { port: {} as PcmWorkerPort, received: [] as PcmRequest[], terminated: false };
+      worker.port = {
+        onmessage: null,
+        onerror: null,
+        onmessageerror: null,
+        postMessage: (message, transfer) =>
+          worker.received.push(structuredClone(message, { transfer })),
+        terminate: () => (worker.terminated = true),
+      };
+      ports.push(worker);
+      setTimeout(() => send(worker.port, { type: 'ready' }), 0);
+      return worker.port;
+    });
+    const send = (port: PcmWorkerPort, data: PcmReply) =>
+      port.onmessage?.call(port as never, { data } as MessageEvent);
+    seen.run = client.run.bind(client) as typeof seen.run;
+
     const controller = new AbortController();
-    seen.onDecode = () => controller.abort();
-    const records = [record(await file('a.wav'), 'a'), record(await file('b.wav'), 'b')];
-    await expect(
-      prepareAudioImportFiles(records, 'drum', 0, 'C3', controller.signal),
-    ).rejects.toMatchObject({ name: 'AbortError' });
+    const reads = (['arrayBuffer', 'slice'] as const).map((way) => vi.spyOn(second, way));
+    const outcome = prepareAudioImportFiles(
+      [record(first, 'a'), record(second, 'b')],
+      'drum',
+      0,
+      'C3',
+      controller.signal,
+    ).catch((error: unknown) => error);
+    await vi.waitFor(() => expect(ports[0]?.received).toHaveLength(1));
+    expect(ports[0].received[0].kind).toBe('decode');
+    expect(ports[0].terminated).toBe(false);
+
+    controller.abort();
+    expect(ports[0].terminated).toBe(true);
+    expect(await outcome).toMatchObject({ name: 'AbortError' });
     await new Promise((resolve) => setTimeout(resolve, 20));
+    for (const read of reads) expect(read).not.toHaveBeenCalled();
     expect(seen.decodes).toHaveLength(1);
-    expect(seen.decodes[0].signal).toBe(controller.signal);
+    expect(ports).toHaveLength(1);
+
+    // An independent job, here another import, gets a new worker and its own result.
+    const next = prepareAudioImportFiles([record(second, 'b')], 'drum', 0, 'C3');
+    await vi.waitFor(() => expect(ports[1]?.received).toHaveLength(1));
+    send(ports[1].port, answerPcmRequest(ports[1].received[0]).reply);
+    const { assets } = await next;
+    expect(assets.map(({ id }) => id)).toEqual(['b']);
+    expect(assets[0].audioBuffer.length).toBe(500);
+    expect(ports[1].terminated).toBe(false);
   });
 
   it('an aborted native decode never turns into a resampled import', async () => {
