@@ -10,7 +10,7 @@ import { restoreLibrarySamples } from '../../utils/libraryUtils';
 import { encodeStoredAudio } from '../../utils/storedAudio';
 import { generateDrumPatch, generateMultisamplePatch } from '../../utils/patchGeneration';
 import { buildDeviceExportPreflight } from '../../utils/deviceExportPreflight';
-import { resolveSourceEncoding } from '../../utils/floatSource';
+import { restoreFloatSource } from '../../utils/floatSource';
 import {
   audioBufferToWavWithMetadata,
   readAudioMetadataFromArrayBuffer,
@@ -372,21 +372,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const restoreFloatSource = async (...args: Parameters<typeof resolveSourceEncoding>) =>
-  (await resolveSourceEncoding(...args)).isFloat;
-
 describe('round-2 source recovery and strict encoders', () => {
   it('keeps missing integer sources non-float', async () => {
     expect(await restoreFloatSource({ originalBitDepth: 32, isFloat: false, format: 'PCM' })).toBe(
       false,
     );
   });
-  it('reads only bounded slices of a source already classified float', async () => {
+  it('does not read bytes already classified float', async () => {
     const bytes = fixture().drumSamples[0].file!;
     const slice = vi.spyOn(bytes, 'slice');
     const read = vi.spyOn(bytes, 'arrayBuffer');
     expect(await restoreFloatSource({ originalBitDepth: 32, isFloat: true }, bytes)).toBe(true);
-    expect(slice.mock.calls).toEqual([[0, 65536]]);
+    expect(slice).not.toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();
   });
   it('uses only the bounded header slice for ordinary sources', async () => {
@@ -789,18 +786,10 @@ describe('round-3 depth routing and retained-source regressions', () => {
       expect(parseWavHeader(view).isFloat).toBe(true);
       const bytes = new Blob([raw]);
       const fullRead = vi.spyOn(bytes, 'arrayBuffer');
-      const sizes: number[] = [];
-      const read = Blob.prototype.arrayBuffer;
-      vi.spyOn(Blob.prototype, 'arrayBuffer').mockImplementation(function (this: Blob) {
-        sizes.push(this.size);
-        return read.call(this);
-      });
       expect(
         await restoreFloatSource({ originalBitDepth: 32, isFloat: false, format: 'PCM' }, bytes),
       ).toBe(true);
-      expect(fullRead).not.toHaveBeenCalled();
-      // The first window, two chunk headers, then the RIFF preamble with the fmt chunk alone.
-      expect(sizes).toEqual([65536, 8, 8, 12 + 8 + fmtSize]);
+      expect(fullRead).toHaveBeenCalledOnce();
     },
   );
 });

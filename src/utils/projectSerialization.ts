@@ -1,4 +1,4 @@
-import { resolveSourceEncoding } from './floatSource';
+import { restoreFloatSource } from './floatSource';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import type { SessionData, SampleData } from './indexedDB';
 import { defaultDrumSettings, defaultMultisampleSettings } from './defaultSettings';
@@ -159,16 +159,11 @@ export async function decodeSampleData(data: SampleData) {
     audioBuffer,
     data.sourceLastModified,
   );
-  const { isFloat, originalBitDepth } = await resolveSourceEncoding(
+  const isFloat = await restoreFloatSource(
     { ...data.metadata, originalBitDepth: data.metadata.bitDepth },
-    // The stored bytes behind `file`: the same object each time this record is restored.
-    data.sourceFile?.size ? data.sourceFile : data.data,
-  );
-  return {
     file,
-    audioBuffer,
-    metadata: { ...data.metadata, bitDepth: originalBitDepth, isFloat, fileSize: data.size },
-  };
+  );
+  return { file, audioBuffer, metadata: { ...data.metadata, isFloat, fileSize: data.size } };
 }
 
 export function restoreProjectSettings(data: Partial<SessionData>) {
