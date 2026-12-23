@@ -3,7 +3,8 @@ import { SampleSectionPicker } from './SampleSectionPicker';
 import { normalizeSection, type SampleSection } from '../../utils/sampleSection';
 import { NoteSuggestion } from './NoteSuggestion';
 import { DraftNumberInput } from './DraftNumberInput';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { UndoLossWarning } from './UndoLossWarning';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import captureWorkletUrl from '../../audio/recording/captureProcessor.ts?worker&url';
 import {
   CaptureSession,
@@ -16,7 +17,7 @@ import {
   proposeUnusedRootNotes,
   type RecordingTarget,
 } from '../../utils/recordingApplication';
-import { useAppContext } from '../../context/AppContext';
+import { useAppContext, type MultisampleFile } from '../../context/AppContext';
 import { useOwnedDialog } from '../../hooks/useOwnedDialog';
 import { AutoSamplingPanel, type GuidedSamplingStep } from './AutoSamplingPanel';
 import type {
@@ -26,6 +27,8 @@ import type {
   TakeDiagnostic,
 } from '../../audio/recording/autoSampler';
 import { planProjectAudioCapacity } from '../../utils/audioSlicing';
+import { chosenZoneText, locateChosenZone } from '../../utils/multisampleZones';
+import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { midiNoteToString } from '../../utils/audio';
 
 export interface GuidedRecordingIntent {
@@ -126,6 +129,11 @@ export function RecordingModal({
     [previewActive, setPreviewActive] = useState(false),
     [automaticActive, setAutomaticActive] = useState(false),
     [confirmDiscard, setConfirmDiscard] = useState(false);
+  /** The added takes wait for an answer, because Undo could not keep what they replace. */
+  const [question, setQuestion] = useState(false),
+    /** The target whose zone this recorder has already replaced. */
+    [usedTarget, setUsedTarget] = useState<RecordingTarget>(),
+    busy = applying || question;
   const [guidedStep, setGuidedStep] = useState<GuidedSamplingStep>('connect'),
     [committedCount, setCommittedCount] = useState(0),
     [guidedAudioVersion, setGuidedAudioVersion] = useState(0),
@@ -148,6 +156,8 @@ export function RecordingModal({
       { context: AudioContext; source: AudioBufferSourceNode; id: string } | undefined
     >(undefined),
     operationRef = useRef<string | undefined>(undefined),
+    openQuestionRef = useRef<string | undefined>(undefined),
+    replacingRef = useRef<RecordingTarget | undefined>(undefined),
     generationRef = useRef(0),
     applyGenerationRef = useRef(0),
     applyAbortRef = useRef<AbortController | undefined>(undefined),
@@ -156,23 +166,42 @@ export function RecordingModal({
     stateRef = useRef(state);
   const dialogRef = useRef<HTMLElement>(null),
     discardRef = useRef<HTMLDivElement>(null),
-    resumeRef = useRef<HTMLButtonElement>(null);
+    resumeRef = useRef<HTMLButtonElement>(null),
+    closeRef = useRef<HTMLButtonElement>(null),
+    addRef = useRef<HTMLButtonElement>(null),
+    finishRef = useRef<HTMLButtonElement>(null),
+    wasBusy = useRef(false),
+    wasAsked = useRef(false);
   stateRef.current = state;
   const updateTakes = useCallback((update: (current: ReviewTake[]) => ReviewTake[]) => {
     const next = update(takesRef.current);
     takesRef.current = next;
     setTakes(next);
   }, []);
+  /** The one zone to replace, when that is not simply whatever is exported on the target's key. */
+  const chosenZone =
+      target.kind === 'multisample' && target !== usedTarget ? target.zone : undefined,
+    located = chosenZone && locateChosenZone(state.multisampleFiles, chosenZone),
+    currentZone = located && 'index' in located ? state.multisampleFiles[located.index] : undefined,
+    targetRoot =
+      target.kind === 'multisample' ? (currentZone?.rootNote ?? target.rootNote) : undefined;
+  // Read when a take arrives, which may be long after the input was opened.
+  const targetRootRef = useRef(targetRoot),
+    targetUsedRef = useRef(false);
+  targetRootRef.current = targetRoot;
+  targetUsedRef.current = target.kind === 'multisample' && !!target.zone && target === usedTarget;
   const occupied = useMemo(
     () =>
       target.kind === 'drum' && target.padIndex !== undefined
         ? state.drumSamples[target.padIndex]?.isLoaded
-        : target.kind === 'multisample' && target.rootNote !== undefined
-          ? state.multisampleFiles.some(
-              (file) => file.included !== false && file.rootNote === target.rootNote,
-            )
-          : false,
-    [state.drumSamples, state.multisampleFiles, target],
+        : target.kind === 'multisample' && target.zone
+          ? !!chosenZone
+          : target.kind === 'multisample' && target.rootNote !== undefined
+            ? state.multisampleFiles.some(
+                (file) => file.included !== false && file.rootNote === target.rootNote,
+              )
+            : false,
+    [chosenZone, state.drumSamples, state.multisampleFiles, target],
   );
   const supported =
     !!navigator.mediaDevices?.getUserMedia &&
@@ -266,6 +295,8 @@ export function RecordingModal({
     setApplying(false);
     setAutomaticActive(false);
     setConfirmDiscard(false);
+    setQuestion(false);
+    setUsedTarget(undefined);
     setGuidedStep('connect');
     setCommittedCount(0);
     setGuidedAudioVersion(0);
@@ -296,20 +327,37 @@ export function RecordingModal({
       applyAbortRef.current = undefined;
       operationRef.current = undefined;
       navigator.mediaDevices?.removeEventListener?.('devicechange', refresh);
+      // However the recorder goes, nobody is left to answer its question.
+      if (openQuestionRef.current)
+        dispatch({
+          type: 'WITHDRAW_UNDO_QUESTION',
+          payload: { operationId: openQuestionRef.current },
+        });
+      openQuestionRef.current = undefined;
       void dispose();
       void stopPreview();
     };
-  }, [dispose, isOpen, stopPreview]);
+  }, [dispatch, dispose, isOpen, stopPreview]);
   useEffect(() => {
     const receipt = state.recordingCommitResult;
     if (!operationRef.current || receipt?.operationId !== operationRef.current) return;
     operationRef.current = undefined;
     setApplying(false);
+    if (receipt.status === 'undo-loss') {
+      openQuestionRef.current = receipt.operationId;
+      setQuestion(true);
+      return;
+    }
+    setQuestion(false);
     if (receipt.status === 'rejected') {
       const reason = receipt.error || 'The project changed. No takes were added.';
       setError(reason);
-      setAnnouncedElsewhere(reason);
+      setAnnouncedElsewhere(receipt.untold ? '' : reason);
       return;
+    }
+    if (replacingRef.current) {
+      setUsedTarget(replacingRef.current);
+      setResolution('');
     }
     const appliedIds = new Set(receipt.appliedIds || []);
     updateTakes((current) => current.filter((take) => !appliedIds.has(take.id)));
@@ -326,6 +374,27 @@ export function RecordingModal({
       setGuidedStep(open.some((id) => !appliedIds.has(id)) ? 'review' : 'finish');
     }
   }, [instrument, state.recordingCommitResult, updateTakes]);
+  useLayoutEffect(() => {
+    if (question) wasAsked.current = true;
+    if (busy) {
+      wasBusy.current = true;
+      return;
+    }
+    if (!wasBusy.current) return;
+    // The question has gone, or the button that was pressed is disabled or has gone.
+    const focused = document.activeElement;
+    if (
+      wasAsked.current ||
+      !focused ||
+      focused === document.body ||
+      focused.matches(':disabled') ||
+      !dialogRef.current?.contains(focused)
+    )
+      [addRef, finishRef, closeRef]
+        .find(({ current }) => current && !current.matches(':disabled'))
+        ?.current?.focus();
+    wasBusy.current = wasAsked.current = false;
+  }, [busy, question, guidedStep]);
   const projectAudio = useMemo(() => {
     try {
       const plan = planProjectAudioCapacity([...state.drumSamples, ...state.multisampleFiles], []);
@@ -379,12 +448,8 @@ export function RecordingModal({
         let rootNote = 60;
         if (instrument === 'multisample') {
           const explicitRoot =
-              target.kind === 'multisample' &&
-              target.rootNote !== undefined &&
-              existing.length === 0
-                ? target.rootNote
-                : undefined,
-            start = target.kind === 'multisample' ? (target.rootNote ?? 60) : 60;
+              existing.length === 0 && !targetUsedRef.current ? targetRootRef.current : undefined,
+            start = targetRootRef.current ?? 60;
           const proposed =
             explicitRoot ??
             proposeUnusedRootNotes(
@@ -409,9 +474,7 @@ export function RecordingModal({
               rootNote,
               noteConfirmed:
                 instrument === 'drum' ||
-                (target.kind === 'multisample' &&
-                  target.rootNote !== undefined &&
-                  target.rootNote === rootNote),
+                (!targetUsedRef.current && targetRootRef.current === rootNote),
             },
           ]);
       },
@@ -585,12 +648,29 @@ export function RecordingModal({
       occupied &&
       resolution === 'replace' &&
       target.kind === 'multisample' &&
-      rootNote !== target.rootNote
+      rootNote !== targetRoot &&
+      // Only the first selected take goes into a chosen zone; another key for others is no change.
+      (!chosenZone || takesRef.current.find((take) => take.selected)?.id === id)
     )
       setResolution('');
   };
+  const confirmWithoutUndo = () => {
+    if (!openQuestionRef.current) return;
+    const operationId = openQuestionRef.current;
+    openQuestionRef.current = undefined;
+    operationRef.current = operationId;
+    setApplying(true);
+    dispatch({ type: 'APPLY_WITHOUT_UNDO', payload: { operationId } });
+  };
+  const backToReview = () => {
+    if (!openQuestionRef.current) return;
+    const operationId = openQuestionRef.current;
+    openQuestionRef.current = undefined;
+    dispatch({ type: 'WITHDRAW_UNDO_QUESTION', payload: { operationId } });
+    setQuestion(false);
+  };
   const apply = async () => {
-    if (automaticActive) return;
+    if (automaticActive || busy) return;
     if (
       instrument === 'multisample' &&
       takesRef.current.some((take) => take.selected && !take.noteConfirmed)
@@ -603,6 +683,8 @@ export function RecordingModal({
       return;
     }
     if (resolution === 'cancel') return;
+    // What the dialog says at this moment is what gets agreed to. A later change is refused.
+    const zone = resolution === 'replace' ? (currentZone ?? chosenZone) : undefined;
     const generation = generationRef.current,
       applyGeneration = ++applyGenerationRef.current;
     applyAbortRef.current?.abort();
@@ -630,6 +712,8 @@ export function RecordingModal({
           : { ...target, decision: resolution === 'replace' ? 'replace' : target.decision }
         : {
             ...target,
+            zone,
+            rootNote: zone?.rootNote ?? target.rootNote,
             decision:
               resolution === 'replace'
                 ? 'replace'
@@ -638,6 +722,8 @@ export function RecordingModal({
                   : target.decision,
           };
     setError('');
+    setFeedback('');
+    replacingRef.current = zone && target;
     try {
       const prepared = await prepareRecordingApplication({
         instrument,
@@ -683,6 +769,20 @@ export function RecordingModal({
     peak = Math.max(0, ...(status.peaks || [0])),
     takeSeconds = (status.elapsedFrames || 0) / (status.sampleRate || 1),
     inputName = devices.find((device) => device.deviceId === deviceId)?.label || 'Default input';
+  /** Names the take and the zone that Replace swaps, from what is here now. */
+  const zoneReplacementText = (zone: MultisampleFile) => {
+    const selected = takes.filter((take) => take.selected),
+      first = selected.length ? `“${selected[0].name}”` : 'the first selected take',
+      text = chosenZoneText(
+        state.multisampleFiles,
+        zone,
+        noteLabel,
+        (name) => `Replace puts ${first} in place of ${name}.`,
+      );
+    return currentZone && selected.length > 1
+      ? `${text} The other selected takes are added as new zones.`
+      : text;
+  };
   const reviewPosition = (index: number) => `${index + 1} of ${takes.length}`;
   const guidedPhase =
     guidedStep === 'connect'
@@ -751,7 +851,13 @@ export function RecordingModal({
               >
                 Recording help
               </button>
-              <button aria-label="Close" onClick={requestClose} style={button}>
+              <button
+                ref={closeRef}
+                aria-label="Close"
+                onKeyDown={ignoreHeldEnter}
+                onClick={requestClose}
+                style={button}
+              >
                 Close
               </button>
             </div>
@@ -1062,7 +1168,7 @@ export function RecordingModal({
                   setDeviceId(id);
                   setGuidedAudioVersion((value) => value + 1);
                 }}
-                disabled={!supported || active || configured || applying}
+                disabled={!supported || active || configured || busy}
                 retainedCount={used.count}
                 retainedBytes={used.bytes}
                 existingRoots={[
@@ -1070,7 +1176,11 @@ export function RecordingModal({
                   ...takes.map((take) => take.rootNote),
                 ]}
                 projectAudio={projectAudio}
-                freeZones={24 - state.multisampleFiles.length + (occupied ? 1 : 0)}
+                freeZones={
+                  24 -
+                  state.multisampleFiles.length +
+                  ((chosenZone ? currentZone : occupied) ? 1 : 0)
+                }
                 reviewTakes={takes.map((take, index) => ({
                   id: take.id,
                   rootNote: take.rootNote,
@@ -1152,7 +1262,7 @@ export function RecordingModal({
                       <input
                         aria-label={'Select take ' + take.id}
                         type="checkbox"
-                        disabled={applying || automaticActive}
+                        disabled={busy || automaticActive}
                         checked={take.selected}
                         onChange={(e) =>
                           updateTakes((current) =>
@@ -1168,7 +1278,7 @@ export function RecordingModal({
                       Name
                       <input
                         aria-label={'Name for take ' + take.id}
-                        disabled={applying || automaticActive}
+                        disabled={busy || automaticActive}
                         value={take.name}
                         onChange={(e) =>
                           updateTakes((current) =>
@@ -1186,7 +1296,7 @@ export function RecordingModal({
                           audioBuffer={take.audioBuffer}
                           section={take.section}
                           label={'take ' + take.id}
-                          disabled={applying || automaticActive || active}
+                          disabled={busy || automaticActive || active}
                           beforeOpen={() => void stopPreview()}
                           onChange={(section) => {
                             void stopPreview();
@@ -1207,7 +1317,7 @@ export function RecordingModal({
                           audioBuffer={take.audioBuffer}
                           noteLabel={noteLabel}
                           confirmedNote={take.noteConfirmed ? take.rootNote : undefined}
-                          disabled={applying || automaticActive || active}
+                          disabled={busy || automaticActive || active}
                           onConfirm={(note) => confirmTakeNote(take.id, note)}
                           onChangeRequested={() =>
                             updateTakes((current) =>
@@ -1226,7 +1336,7 @@ export function RecordingModal({
                             min={0}
                             max={127}
                             step={1}
-                            disabled={applying || automaticActive}
+                            disabled={busy || automaticActive}
                             set={(value) => confirmTakeNote(take.id, value)}
                           />
                         </details>
@@ -1234,7 +1344,7 @@ export function RecordingModal({
                     )}
                     <button
                       aria-label={'Listen to take ' + take.id}
-                      disabled={applying || automaticActive}
+                      disabled={busy || automaticActive}
                       onClick={() => void audition(take)}
                       style={button}
                     >
@@ -1242,7 +1352,7 @@ export function RecordingModal({
                     </button>
                     <button
                       aria-label={'Remove take ' + take.id}
-                      disabled={applying || automaticActive}
+                      disabled={busy || automaticActive}
                       onClick={() => {
                         void stopPreview();
                         updateTakes((current) => current.filter((item) => item.id !== take.id));
@@ -1266,30 +1376,35 @@ export function RecordingModal({
                 ))
               )}
               {occupied && (
-                <fieldset disabled={automaticActive || applying}>
+                <fieldset disabled={automaticActive || busy}>
                   <legend>
                     {target.kind === 'drum'
                       ? 'This pad already has a sound'
-                      : 'This note already has a sound'}
+                      : chosenZone
+                        ? 'This zone already has a sound'
+                        : 'This note already has a sound'}
                   </legend>
-                  <p>
-                    {target.kind === 'multisample'
-                      ? `Replace ${state.multisampleFiles.filter((zone) => zone.included !== false && zone.rootNote === target.rootNote).length} recordings at this note. Every occupying recording must still match this review.`
-                      : 'Replace applies only to the sound that is there now. If the project changes first, nothing is replaced.'}
+                  <p role={chosenZone && !currentZone ? 'status' : undefined}>
+                    {chosenZone
+                      ? zoneReplacementText(chosenZone)
+                      : target.kind === 'multisample'
+                        ? `Replace ${state.multisampleFiles.filter((zone) => zone.included !== false && zone.rootNote === target.rootNote).length} recordings at this note. Every occupying recording must still match this review.`
+                        : 'Replace applies only to the sound that is there now. If the project changes first, nothing is replaced.'}
                   </p>
                   <label>
                     <input
                       type="radio"
                       name="resolution"
+                      checked={resolution === 'replace'}
                       onChange={() => {
                         setResolution('replace');
-                        if (target.kind === 'multisample' && target.rootNote !== undefined)
+                        if (target.kind === 'multisample' && targetRoot !== undefined)
                           updateTakes((current) => {
                             const first = current.find((item) => item.selected);
                             return first
                               ? current.map((take) =>
                                   take.id === first.id
-                                    ? { ...take, rootNote: target.rootNote!, noteConfirmed: true }
+                                    ? { ...take, rootNote: targetRoot, noteConfirmed: true }
                                     : take,
                                 )
                               : current;
@@ -1302,6 +1417,7 @@ export function RecordingModal({
                     <input
                       type="radio"
                       name="resolution"
+                      checked={resolution === 'choose-empty' || resolution === 'choose-free'}
                       onChange={() => {
                         setResolution(target.kind === 'drum' ? 'choose-empty' : 'choose-free');
                         if (target.kind === 'multisample') {
@@ -1321,7 +1437,7 @@ export function RecordingModal({
                                   : proposeUnusedRootNotes(
                                       stateRef.current.multisampleFiles,
                                       1,
-                                      target.rootNote ?? 60,
+                                      targetRoot ?? 60,
                                       reserved,
                                     )[0];
                             if (note === undefined) {
@@ -1349,6 +1465,7 @@ export function RecordingModal({
                     <input
                       type="radio"
                       name="resolution"
+                      checked={resolution === 'cancel'}
                       onChange={() => setResolution('cancel')}
                     />{' '}
                     Cancel
@@ -1361,6 +1478,13 @@ export function RecordingModal({
                     </p>
                   )}
                 </fieldset>
+              )}
+              {question && (
+                <UndoLossWarning
+                  backLabel="Back to takes"
+                  onBack={backToReview}
+                  onConfirm={confirmWithoutUndo}
+                />
               )}
             </section>
             {guided && guidedStep === 'finish' && (
@@ -1388,7 +1512,13 @@ export function RecordingModal({
                   )}
                 </div>
                 <div className="studio-action-row">
-                  <button type="button" className="studio-button-primary" onClick={close}>
+                  <button
+                    ref={finishRef}
+                    type="button"
+                    className="studio-button-primary"
+                    onKeyDown={ignoreHeldEnter}
+                    onClick={close}
+                  >
                     Continue editing
                   </button>
                   <button
@@ -1439,10 +1569,12 @@ export function RecordingModal({
               {guided ? 'Continue editing' : 'Cancel'}
             </button>
             <button
+              ref={addRef}
+              onKeyDown={ignoreHeldEnter}
               onClick={() => void apply()}
               disabled={
                 automaticActive ||
-                applying ||
+                busy ||
                 !takes.some((take) => take.selected) ||
                 (instrument === 'multisample' &&
                   takes.some((take) => take.selected && !take.noteConfirmed)) ||
