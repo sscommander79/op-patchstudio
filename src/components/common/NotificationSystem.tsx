@@ -20,6 +20,17 @@ interface NotificationSystemProps {
   onDismiss: (id: string) => void;
 }
 
+/**
+ * Padding pulled back by the margin keeps the clip edge outside the cards, so their
+ * shadows survive and a fractional height is not shaved off.
+ */
+const scrollBox = {
+  overflowX: 'hidden',
+  overflowY: 'auto',
+  padding: '4px',
+  margin: '-4px',
+} as const;
+
 export function NotificationSystem({ notifications, onDismiss }: NotificationSystemProps) {
   const dismiss = useRef(onDismiss);
   dismiss.current = onDismiss;
@@ -190,22 +201,19 @@ export function NotificationSystem({ notifications, onDismiss }: NotificationSys
       }}
     >
       {notifications.some((notification) => notification.pinned) && (
-        <div style={{ flexShrink: 0, maxHeight: '50vh', overflowY: 'auto' }}>
+        // Scrolls only if one card is taller than half the screen.
+        <div style={{ ...scrollBox, flexShrink: 0, maxHeight: '50vh' }}>
           {notifications.filter((notification) => notification.pinned).map(renderCard)}
         </div>
       )}
       <div
         data-notification-stack=""
         style={{
+          ...scrollBox,
           display: 'flex',
           flexDirection: 'column',
           gap: '10px',
           minHeight: 0,
-          overflowX: 'hidden',
-          overflowY: 'auto',
-          // Room for the card shadows inside the scrolling box.
-          padding: '4px',
-          margin: '-4px',
         }}
       >
         {notifications.filter((notification) => !notification.pinned).map(renderCard)}
