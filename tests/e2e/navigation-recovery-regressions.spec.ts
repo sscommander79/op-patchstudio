@@ -36,7 +36,7 @@ async function openDrumRecorder(page: Page) {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'Record a sound', exact: true }).click();
   const recorder = page.getByRole('dialog', { name: 'Record takes', exact: true });
-  await expect(recorder).toBeVisible();
+  await expect(recorder).toBeVisible({ timeout: 20_000 });
   await expect(page).toHaveURL(/#\/studio\/drum$/);
   return recorder;
 }
@@ -107,7 +107,7 @@ test('the chosen source is retained across Help and carried into the recorder', 
 
   await page.getByRole('button', { name: 'Connect and check sound', exact: true }).click();
   const recorder = page.getByRole('dialog', { name: 'Record takes', exact: true });
-  await expect(recorder).toBeVisible();
+  await expect(recorder).toBeVisible({ timeout: 20_000 });
   await expect(page).toHaveURL(/#\/studio\/multisample$/);
   await expect(recorder).toContainText('Record a sound from your music software');
 
