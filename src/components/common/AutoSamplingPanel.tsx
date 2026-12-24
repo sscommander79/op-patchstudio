@@ -705,7 +705,7 @@ export function AutoSamplingPanel(props: Props) {
   ) => {
     if (samplerRef.current || stopOperationRef.current) return;
     // What a field shows is what is used, so with a wrong number nothing at all is played.
-    if (fieldProblem || (kitProblem && !again && !retry && !checkSound)) {
+    if (fieldProblem || kit?.problem || (kitProblem && !again && !retry && !checkSound)) {
       setError('');
       setKitRefused(true);
       return;

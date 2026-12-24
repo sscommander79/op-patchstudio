@@ -429,6 +429,33 @@ describe('recording a drum kit', () => {
   });
 
   it.each([
+    ['notes past 127', 'First note', 127, /MIDI 127/],
+    ['pads past 24', 'First pad', 24, /past pad 24/],
+  ])('records no note again either while the kit has %s', async (_, label, value, message) => {
+    silent = new Set([37]);
+    clipped = new Set([36]);
+    const { user } = await openKit(2);
+    await run(user, 1);
+    const before = field(label).value;
+    const reasons = () => alerts().filter((text) => !/clipped/.test(text!));
+    midi.outputs[0].send.mockClear();
+    for (const name of [/^Retry pad 1, /, 'Record the silent note again']) {
+      set(label, value);
+      expect(reasons()).toEqual([]);
+      await user.click(button(name));
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+      expect(midi.outputs[0].send).not.toHaveBeenCalled();
+      expect(reasons()).toEqual([expect.stringMatching(message)]);
+      set(label, Number(before));
+      expect(reasons()).toEqual([]);
+    }
+    silent.clear();
+    await user.click(button('Record the silent note again'));
+    await finished(2);
+    expect(notesOn()).toEqual([37]);
+  });
+
+  it.each([
     ['First note', ''],
     ['First note', '-'],
     ['First note', '1e'],
