@@ -214,10 +214,11 @@ const setupSteps: Record<Profile, string[]> = {
     'Play a test note and listen to the test recording before recording the range.',
   ],
 };
-/** A note that is missing already keeps the run that it is missing in. */
+const isSame = (a: RunNote, b: RunNote) => a.note === b.note && a.run === b.run;
+/** The same note can be missing in several runs. */
 const joined = (missing: RunNote[], more: RunNote[]) => [
   ...missing,
-  ...more.filter(({ note }) => !missing.some((other) => other.note === note)),
+  ...more.filter((one) => !missing.some((other) => isSame(one, other))),
 ];
 const summary: React.CSSProperties = { minHeight: 44, lineHeight: '44px', cursor: 'pointer' };
 // Reading the property never asks for permission; only Enable MIDI does.
@@ -520,6 +521,16 @@ export function AutoSamplingPanel(props: Props) {
       all.push({ takeId, note, run });
     return all;
   }, []);
+  /** Told apart only when the same note is missing in several runs. The earliest is the first. */
+  const missingRuns = ({ note }: RunNote) =>
+      missingNotes
+        .filter((other) => other.note === note)
+        .map(({ run }) => run)
+        .sort((a, b) => a - b),
+    describeMissing = (missing: RunNote) => {
+      const runs = missingRuns(missing);
+      return `${describeNote(missing.note)}${runs.length > 1 ? `, run ${runs.indexOf(missing.run) + 1} of ${runs.length}` : ''}`;
+    };
   const describeRetry = ({ note, position }: Retry) =>
     `${describeNote(note)}${position ? ` (take ${position} in review)` : ''}`;
   // Only as long as the tray shows it like this.
@@ -697,7 +708,7 @@ export function AutoSamplingPanel(props: Props) {
             return;
           }
           // Only now is the note recorded, and only for this run.
-          const others = (other: RunNote) => other.note !== result.rootNote || other.run !== run;
+          const others = (other: RunNote) => !isSame(other, { note: result.rootNote, run });
           pendingNotesRef.current = pendingNotesRef.current.filter(others);
           setUnfinishedNotes((current) => current.filter(others));
           if (failedAgain) setKeptRetry({ takeId: result.take.id, note: result.rootNote });
@@ -1408,6 +1419,8 @@ export function AutoSamplingPanel(props: Props) {
           <p>
             Completed takes are still in review. Fix the connection or recording issue, then record
             each missing note with the current settings.
+            {missingNotes.some((missing) => missingRuns(missing).length > 1) &&
+              ' A note that is missing in several recording runs is listed for each. Run 1 is the earliest.'}
           </p>
           {guided && !checkReady && (
             <button
@@ -1421,13 +1434,13 @@ export function AutoSamplingPanel(props: Props) {
           <div className="studio-action-row">
             {missingNotes.map((missing) => (
               <button
-                key={missing.note}
+                key={`${missing.run}:${missing.note}`}
                 type="button"
                 onClick={() => void begin(missing.note, { missing })}
                 disabled={running || disabled || previewActive || (guided && !checkReady)}
                 style={button}
               >
-                Record missing {describeNote(missing.note)}
+                Record missing {describeMissing(missing)}
               </button>
             ))}
           </div>

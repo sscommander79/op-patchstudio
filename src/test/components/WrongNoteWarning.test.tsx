@@ -1439,6 +1439,34 @@ describe('a note that another run still misses', { timeout: 120_000 }, () => {
   });
 });
 
+describe('a note that is missing in two runs', { timeout: 120_000 }, () => {
+  it('is listed for each, and recorded for the one that was chosen', async () => {
+    range(48, 60);
+    sounds = (sent) => sent - 12;
+    failing = new Set([60]);
+    const { user } = open();
+    await user.click(start());
+    await settled(1);
+    for (const label of ['End note', 'Start note'])
+      fireEvent.change(screen.getByLabelText(label), { target: { value: '60' } });
+    expect(button('Record missing C3 (MIDI 60)')).toBeEnabled();
+    await user.click(button('Record first note only'));
+    await screen.findByRole('button', { name: 'Record missing C3 (MIDI 60), run 2 of 2' });
+    await buttonEnabled('Start automatic recording');
+    expect(screen.getByText(/Run 1 is the earliest/)).toBeVisible();
+    failing.clear();
+    await user.click(button('Record missing C3 (MIDI 60), run 1 of 2'));
+    await settled(2);
+    // It went into the first run, which has two takes now that differ alike.
+    expect(moves()).toEqual(['Move 2 takes 1 octave lower']);
+    expect(screen.queryByText(/Run 1 is the earliest/)).toBeNull();
+    await user.click(button('Record missing C3 (MIDI 60)'));
+    await settled(3);
+    expect(screen.queryByRole('button', { name: /^Record missing/ })).toBeNull();
+    expect(moves()).toEqual(['Move 2 takes for C2 and C3 1 octave lower']);
+  });
+});
+
 describe('a retry that review keeps although it needs another one', { timeout: 120_000 }, () => {
   const kept = () => screen.queryByText(/It waits in review and is not selected/);
   it.each([
