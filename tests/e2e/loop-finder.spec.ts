@@ -460,10 +460,12 @@ test.describe('on a device that runs at another rate than the sample', () => {
       const stepped = loopsOn && browserName === 'firefox';
       const worst = (heard: Awaited<ReturnType<typeof letGo>>) =>
         Math.max(...heard.map(({ largest, end }) => (stepped ? end : largest)));
-      // A machine that is too busy hands the release to the audio thread too late, which is a step
-      // too, but not every time. A fault of the player is there in every try.
+      // Firefox may get its own curve too late and start it part-way, which is a step too, but not
+      // every time. That is known, so only there it may try again; a fault of the curve itself is
+      // there in every try. Everywhere else the first recording has to be right.
+      const most = browserName === 'firefox' && !loopsOn ? 5 : 1;
       const tries = [await letGo()];
-      while (worst(tries.at(-1)!) >= 1.1 && tries.length < 5) tries.push(await letGo());
+      while (worst(tries.at(-1)!) >= 1.1 && tries.length < most) tries.push(await letGo());
       testInfo.annotations.push({
         type: 'measured',
         description:
