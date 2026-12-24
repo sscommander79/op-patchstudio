@@ -1581,6 +1581,9 @@ export function RecordingModal({
                     />{' '}
                     Cancel
                   </label>
+                  {mayReplace && instrument === 'multisample' && !placesForTakes(zoneCount, 0) && (
+                    <p>{fullInstrument(zoneCount).replacing}</p>
+                  )}
                   {replaceDropped && (
                     <p role="status">
                       The takes or keys have changed since you chose Replace. Choose again.

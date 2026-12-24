@@ -149,7 +149,9 @@ const importDialog = () => screen.findByRole('dialog', { name: 'Import audio' })
 const recorder = () => screen.findByRole('dialog', { name: 'Record takes' });
 const add = (label: string) => screen.getByRole('button', { name: label });
 const IMPORT = 'Add selected sounds',
-  RECORD = 'Add selected takes';
+  RECORD = 'Add selected takes',
+  /** While Replace is chosen the limit is worth knowing, but nothing has to be done about it. */
+  FULL = 'This instrument has 24 zones and can have no more. A recording can still be replaced.';
 
 async function chooseFile(user: User, name = 'old.wav') {
   select(name);
@@ -451,9 +453,11 @@ describe('choosing a replacement file for an excluded zone', () => {
       'This instrument has 24 zones and can have no more. Replace a recording, or remove a zone first.';
     await chooseFile(user);
     expect(screen.queryByText(noRoom)).toBeNull();
+    expect(screen.getByText(FULL)).toBeVisible();
     const destination = screen.getByRole('combobox', { name: 'Destination for new.wav' });
     await user.selectOptions(destination, 'Add a new zone');
     expect(screen.getByText(noRoom)).toBeVisible();
+    expect(screen.queryByText(FULL)).toBeNull();
     await user.click(await screen.findByRole('button', { name: 'Yes, assign to C4' }));
     expect(screen.getByText(noRoom)).toBeVisible();
     await user.click(add(IMPORT));
@@ -465,9 +469,11 @@ describe('choosing a replacement file for an excluded zone', () => {
     // Both ways out work, and then nothing says any more that there is no room.
     await user.selectOptions(destination, 'Replace “old.wav”');
     expect(screen.queryByText(noRoom)).toBeNull();
+    expect(screen.getByText(FULL)).toBeVisible();
     await user.selectOptions(destination, 'Add a new zone');
     act(() => context.dispatch({ type: 'CLEAR_MULTISAMPLE_FILE', payload: 0 }));
     expect(screen.queryByText(noRoom)).toBeNull();
+    expect(screen.queryByText(FULL)).toBeNull();
     await user.click(await screen.findByRole('button', { name: 'Yes, assign to C4' }));
     await user.click(add(IMPORT));
     expect(names()).toContain('new.wav');
@@ -796,10 +802,12 @@ describe('recording onto an excluded zone', () => {
             replacing,
           );
           expect(dialog.queryByText(adding)).toBeNull();
+          expect(dialog.queryAllByText(FULL)).toHaveLength(free ? 0 : 1);
           expect(add(RECORD)).toBeEnabled();
           await user.click(freeNote());
           confirmKey('take-1', 90);
           expect(dialog.getByText(adding)).toBeVisible();
+          expect(dialog.queryByText(FULL)).toBeNull();
           expect(dialog.getByText(/“old\.wav” at C3 is not replaced\./)).toBeVisible();
           expect(dialog.queryByText(/^Replace puts/)).toBeNull();
           expect(add(RECORD).hasAttribute('disabled')).toBe(!added);
@@ -841,6 +849,7 @@ describe('recording onto an excluded zone', () => {
       await user.click(replacement(dialog));
       const stays = 'The other selected take stays in review, because there is no free zone.';
       expect(dialog.getByText(stays)).toBeVisible();
+      expect(dialog.getByText(FULL)).toBeVisible();
       await user.click(dialog.getByRole('radio', { name: 'Choose free note' }));
       expect(dialog.queryByText(stays)).toBeNull();
       expect(dialog.getByText(NOTICE)).toBeVisible();

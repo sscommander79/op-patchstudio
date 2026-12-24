@@ -161,11 +161,16 @@ export function multisampleAuditionRanges(
 export function zoneConflictLabel(conflict: ZoneConflict): string {
   return conflict.reason === 'invalid-root' ? 'Invalid root note' : 'Root-note conflict';
 }
-/** The one way to say that no zone can be added, before it is tried and when it was refused. */
+/**
+ * The one way to say that no zone can be added: while a recording is being replaced, before a new
+ * zone is tried, and when it was refused.
+ */
 export const fullInstrument = (zones: number) => {
-  const wayOut = 'Replace a recording, or remove a zone first.';
+  const wayOut = 'Replace a recording, or remove a zone first.',
+    limit = `This instrument has ${zones} zones and can have no more.`;
   return {
-    notice: `This instrument has ${zones} zones and can have no more. ${wayOut}`,
+    replacing: `${limit} A recording can still be replaced.`,
+    notice: `${limit} ${wayOut}`,
     refusal: `Nothing was added, because the instrument already had ${zones} zones. ${wayOut}`,
   };
 };
