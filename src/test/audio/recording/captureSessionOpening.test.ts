@@ -355,6 +355,32 @@ describe('an input that does not close', () => {
   });
 });
 
+describe('an opening that fails', () => {
+  it.each(calls)('tells it before the input is closed: %s', async (call) => {
+    const one = input(),
+      answer = deferred();
+    CALLS[call](one, () => answer.promise);
+    one.context.close.mockImplementation(never);
+    const { session, statuses, onError } = sessionWith([one]),
+      opened = watch(session.enableInput(''));
+    await pass(19_500);
+    answer.reject(new Error('Device failed'));
+    await pass(0);
+    expect(onError).toHaveBeenCalledOnce();
+    expect(onError.mock.calls[0][0]).toContain('Device failed');
+    expect(statuses.at(-1)).toBe('error');
+    expect(one.track.stop).toHaveBeenCalledOnce();
+    const closed = watch(session.dispose());
+    await pass(2_900);
+    expect(closed.settled).toBe(false);
+    await pass(100);
+    expect(closed.settled).toBe(true);
+    expect(opened.value).toBe(false);
+    await pass(60_000);
+    expect(onError).toHaveBeenCalledOnce();
+  });
+});
+
 describe('stopping while an input opens', () => {
   const opening = [...calls, 'permission'] as const;
   it.each(opening.flatMap((call) => [[call, 'stop'] as const, [call, 'dispose'] as const]))(

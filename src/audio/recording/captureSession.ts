@@ -403,11 +403,13 @@ export class CaptureSession {
       }
       return true;
     } catch (reason) {
+      // Told before the cleaning up, which can take some seconds.
+      if (generation === this.generation)
+        this.reject(
+          `${stage[0].toUpperCase()}${stage.slice(1)} failed (${errorIdentity(reason)}). ${captureErrorMessage(reason)}`,
+        );
       await this.releaseSetupAttempt(attempt);
-      if (generation !== this.generation) return false;
-      return this.reject(
-        `${stage[0].toUpperCase()}${stage.slice(1)} failed (${errorIdentity(reason)}). ${captureErrorMessage(reason)}`,
-      );
+      return false;
     }
   }
 
