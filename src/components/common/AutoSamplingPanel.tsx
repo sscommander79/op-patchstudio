@@ -448,13 +448,15 @@ export function AutoSamplingPanel(props: Props) {
     [inputResolutionRequired, setInputResolutionRequired] = useState(false),
     [checkEvidence, setCheckEvidence] = useState<CheckEvidence | undefined>(),
     [heardConfirmed, setHeardConfirmed] = useState(false);
-  const { chosen, running: soundsRunning, soundChanges } = useSeveralSounds(),
+  const { chosen, running: soundsRunning, soundChanges, answeredChanges } = useSeveralSounds(),
     // Music software is played in a window of its own, which can hide this one and end the run.
     offersSeveral = !!severalSoundsWith && source !== 'software',
     several = offersSeveral && chosen,
     running = ownRunning || !!soundsRunning;
   // Whatever was recorded or checked before a change belongs to a sound that may not be there now.
-  const [soundsBefore] = useState(soundChanges),
+  // It stays open when the recorder is closed, so this begins with what was answered in an earlier
+  // visit, and not with what is there.
+  const [soundsBefore] = useState(answeredChanges),
     [soundBackAt, setSoundBackAt] = useState<number | undefined>(),
     [soundRefused, setSoundRefused] = useState(false),
     soundChanged = soundChanges !== soundsBefore,
@@ -693,6 +695,9 @@ export function AutoSamplingPanel(props: Props) {
     checkEvidence?.routeKey === routeKey &&
     (!guided || heardConfirmed) &&
     (!drums || checkRows.some(({ note }) => note === checkEvidence.rootNote));
+  useEffect(() => {
+    if (checkReady) severalSounds.answerFor();
+  }, [checkReady]);
   const routeChosen = midiEnabled && !!outputId;
   useEffect(() => {
     onConnectionReadyChange?.(routeChosen);
@@ -1726,6 +1731,7 @@ export function AutoSamplingPanel(props: Props) {
           disabled={running}
           onConfirm={(confirmed) => {
             setSoundBackAt(confirmed ? soundChanges : undefined);
+            severalSounds.answerFor(confirmed ? soundChanges : soundsBefore);
             setSoundRefused(false);
           }}
         />

@@ -252,6 +252,8 @@ beforeEach(async () => {
   severalSounds.closeSummary();
   severalSounds.choose(false);
   severalSounds.changeList(newSoundList);
+  // Each test is a page of its own.
+  severalSounds.answerFor();
 });
 afterEach(async () => {
   severalSounds.stop();
@@ -1073,6 +1075,7 @@ describe('recording several sounds', () => {
     // With a take in review the question comes first, and Resume leads nowhere.
     await user.click(button('Open recorder'));
     await user.click(screen.getByRole('radio', { name: /^One sound/ }));
+    await user.click(screen.getByRole('checkbox', { name: /^The right sound is selected/ }));
     await user.click(button('Record first note only'));
     await screen.findByRole('group', { name: /^Take / });
     await waitFor(() => expect(button('Open the Library')).toBeEnabled());
@@ -1240,6 +1243,51 @@ describe('an earlier recording after several sounds', () => {
     await finished();
     expect(asks()).not.toBeNull();
     expect(screen.queryByText('Sound check confirmed for the current settings.')).toBeNull();
+  });
+
+  /** Everything that remembers the instrument is still there, but the recorder is a new one. */
+  const reopen = async (user: User) => {
+    await user.click(screen.getAllByRole('button', { name: 'Close' })[0]);
+    await user.click(button('Open recorder'));
+    await chooseOne(user);
+    send.mockClear();
+  };
+
+  it('is asked about after the recorder was closed and opened again, until it is confirmed', async () => {
+    const user = await openList(['Bass', 'Brass']);
+    await user.click(start());
+    await finished();
+    for (let visit = 0; visit < 2; visit += 1) {
+      await reopen(user);
+      expect(asks()).not.toBeNull();
+      expect(confirm()).not.toBeChecked();
+      for (const pressed of [button('Record first note only'), start()]) {
+        await user.click(pressed);
+        expect(alerts()).toEqual([expect.stringMatching(refusal)]);
+      }
+      expect(sent()).toEqual([]);
+      // Taken back, it is as open as before.
+      await user.click(confirm());
+      await user.click(confirm());
+    }
+    await user.click(confirm());
+    await reopen(user);
+    expect(asks()).toBeNull();
+    await user.click(button('Record first note only'));
+    await screen.findByRole('group', { name: /^Take / });
+    expect(notesOn()).toEqual([48]);
+  });
+
+  it('is not asked about in a later visit when a new sound check was made', async () => {
+    const user = await openList(['Bass', 'Brass']);
+    await user.click(start());
+    await finished();
+    await reopen(user);
+    await check(user);
+    await reopen(user);
+    expect(asks()).toBeNull();
+    await user.click(button('Record first note only'));
+    await screen.findByRole('group', { name: /^Take / });
   });
 
   it('is as safe in the guided way', async () => {

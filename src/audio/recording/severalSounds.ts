@@ -48,6 +48,11 @@ export interface SeveralSounds {
   summary?: SoundRunSummary;
   /** Goes up whenever a run may have put the instrument on another sound. */
   soundChanges: number;
+  /**
+   * Up to which of these changes the user has answered for the sound on the instrument, by
+   * confirming it or with a new sound check. Kept for as long as the page, like the question.
+   */
+  answeredChanges: number;
 }
 export type SoundRunRequest = Omit<
   MultiSoundRunOptions,
@@ -58,6 +63,7 @@ const store = createStore<SeveralSounds>({
   chosen: false,
   list: loadSoundList(),
   soundChanges: 0,
+  answeredChanges: 0,
 });
 const change = (values: Partial<SeveralSounds>) => store.set((now) => ({ ...now, ...values }));
 const changeRunning = (values: Partial<RunningSounds>) =>
@@ -165,6 +171,8 @@ export const severalSounds = {
     void run?.stop();
   },
   soundChanged: () => run?.soundChanged(),
+  /** The instrument is on the right sound again, up to this change or to the last one. */
+  answerFor: (answeredChanges = store.get().soundChanges) => change({ answeredChanges }),
   closeSummary: () => change({ summary: undefined }),
   /** Gives the sounds that were not saved back to the list, and shows it. False without room. */
   listUnsaved: () => {
