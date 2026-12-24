@@ -75,11 +75,13 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
     if (this.failed) return true;
     const input = inputs[0];
     if (!input?.length || !input[0]?.length) {
-      this.missingFrames += outputs[0]?.[0]?.length ?? 128;
+      const missing = outputs[0]?.[0]?.length ?? 128;
+      this.missingFrames += missing;
       const active =
         this.requested !== 'monitoring' ||
         (!!this.core && this.core.state !== 'monitoring' && this.core.state !== 'stopped');
-      if (!active && this.core?.state === 'monitoring') this.core.invalidateMonitoringTimeline();
+      if (!active && this.core?.state === 'monitoring')
+        this.core.invalidateMonitoringTimeline(missing / sampleRate);
       if (!this.failed && (active || this.missingFrames > Math.round(sampleRate * 0.5))) {
         this.failed = true;
         this.core?.close();

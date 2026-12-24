@@ -948,6 +948,31 @@ describe('automatic sampling that listens', () => {
         expect(results).toEqual([]);
         expect(errors).toHaveLength(1);
       });
+      it.each([
+        ['one block', 0.016],
+        ['as much as the audio clock may lose', 0.048],
+      ])('plays the note when only %s of the input is missing', async (_what, missing) => {
+        const { rig, results, running } = await late(decaying(50));
+        await rig.until(() => rig.seconds() > 1.65);
+        expect(started(rig)).toBe(false);
+        rig.stopInput(missing);
+        expect(await rig.finish(running)).toMatchObject({ status: 'completed' });
+        expect(kinds(results[0])).toEqual([]);
+      });
+      it('plays nothing when several short gaps add up to more than that', async () => {
+        const { rig, running } = await late(() => 0);
+        await rig.until(() => rig.seconds() > 1.65);
+        for (let gap = 0; gap < 4; gap += 1) {
+          rig.stopInput(0.016);
+          for (let block = 0; block < 4; block += 1) await rig.step();
+        }
+        expect(started(rig)).toBe(false);
+        expect(await rig.finish(running)).toMatchObject({
+          status: 'failed',
+          failure: { message: expect.stringMatching(/interrupted just before.*not played/) },
+        });
+        expect(rig.midiLog).toEqual([]);
+      });
       it('records by hand all the same', async () => {
         const rig = await virtualInstrument({ sound: (frame) => db(-15) * tone(frame) }),
           onError = vi.fn(),

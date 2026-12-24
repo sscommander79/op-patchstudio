@@ -163,8 +163,9 @@ export class CaptureCore {
   private framesBeforeNote?: number;
   private quietWait?: QuietWait;
   private inputStartFrames = 0;
-  /** True once a wait for quiet has ended, and false when the input was interrupted after that. */
+  /** True once a wait for quiet has ended, and false when too much input was missing after that. */
   private quietHolds?: boolean;
+  private missingSinceQuiet = 0;
   private fadeWatch?: FadeWatch;
   private meterOutstanding = false;
 
@@ -250,14 +251,17 @@ export class CaptureCore {
     this.meterOutstanding = false;
   }
 
-  invalidateMonitoringTimeline() {
+  /** `missingSeconds` is how much of the input never came, for as far as that is known. */
+  invalidateMonitoringTimeline(missingSeconds = Infinity) {
     if (this.state !== 'monitoring')
       throw new Error('Only idle monitoring can discard an input timeline');
     this.expectedFrame = null;
     this.ringWrite = 0;
     this.ringLength = 0;
     this.quietWait?.interrupt();
-    if (this.quietHolds) this.quietHolds = false;
+    this.missingSinceQuiet += missingSeconds;
+    if (this.quietHolds && this.missingSinceQuiet > LISTENING.clockGapSeconds)
+      this.quietHolds = false;
   }
 
   process(channels: readonly Float32Array[], firstFrame: number): CaptureProcessResult {
@@ -316,6 +320,7 @@ export class CaptureCore {
         if (quiet) {
           this.quietWait = undefined;
           this.quietHolds = true;
+          this.missingSinceQuiet = 0;
         }
       }
     }
