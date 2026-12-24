@@ -81,7 +81,8 @@ async function createSoundPreset({
 
 /**
  * Leaves one copy of the audio in the preset instead of four: the encoded one, that in the file of
- * the zone, and what the database would read from each. `autoSampleCapacity` counts on it.
+ * the zone, and what the database would read from each. `autoSampleCapacity` counts on it. Only
+ * these presets are stored like this: saving the open project keeps the audio and the file apart.
  */
 async function shareAudio(preset: LibraryPreset, { takes, signal }: SoundPresetRequest) {
   for (const { audioBuffer } of takes) forgetStoredAudio(audioBuffer);

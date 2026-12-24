@@ -354,7 +354,10 @@ export function RecordingModal({
   useEffect(() => {
     setPadDecisions((current) => decisionsNow(current, state.drumSamples));
   }, [state.drumSamples]);
-  /** One answer about the sounds on these pads now, for the kit and for every take in review. */
+  /**
+   * One answer about the sounds on these pads now, for the kit and for the takes in review that have
+   * a pad. Takes without one are not told to replace anything here: that is asked once more.
+   */
   const decideAboutPads = (indices: number[], choice: PadDecision['choice'] | undefined) => {
     const pads = state.drumSamples;
     setPadDecisions((current) => decidePads(current, indices, pads, choice));
@@ -375,8 +378,8 @@ export function RecordingModal({
       setResolution((current) => (current === 'replace' ? '' : current));
   };
   /**
-   * The answer for the takes without a pad of their own. Replace is the same answer about the sound
-   * for the kit, and it is taken back there when these takes go elsewhere after all.
+   * The answer for the takes without a pad of their own. Replace here counts for the kit as well, but
+   * not the other way round. It is taken back there when these takes go elsewhere after all.
    */
   const resolveTarget = (next: Resolution) => {
     if (target.kind === 'drum' && target.padIndex !== undefined) {

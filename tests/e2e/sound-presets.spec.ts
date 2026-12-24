@@ -33,7 +33,9 @@ test('successive sounds become presets that open and export with their own audio
   expect(sorted('Lead.preset')).toEqual(regions([48, 0.75], [60, 0.125]));
 });
 
-test('the audio of a zone is stored once, and is read as its file as well', async ({ context }) => {
+test('a sound of a run has its audio stored once, and it is read as its file as well', async ({
+  context,
+}) => {
   const page = await openLab(context);
   const result = await page.evaluate(async () => {
     const { save, take, db } = window.lab;

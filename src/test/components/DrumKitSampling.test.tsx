@@ -1357,7 +1357,7 @@ describe('a take recorded by hand for a pad with a sound', () => {
 
   it('does not replace it when the kit is told to keep it after that', async () => {
     const user = await byHandFirst(true);
-    // It is one answer, so the kit knows it as well.
+    // Replace for the take counts for the kit as well.
     expect(inKit.replace()).toBeChecked();
     await user.click(inKit.keep());
     expect(byHand.replace()).not.toBeChecked();
