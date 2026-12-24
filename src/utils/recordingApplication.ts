@@ -7,6 +7,7 @@ import {
   hasSameAudio,
 } from './multisampleZones';
 import { keepCrossfades } from './importedCrossfade';
+import { DRUM_PADS, padConflictText, padSound, type PadDestination } from './drumPads';
 import { normalizeSection, type SampleSection } from './sampleSection';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import { SLICE_LIMITS, planProjectAudioCapacity } from './audioSlicing';
@@ -19,6 +20,8 @@ export interface RecordingTakeDraft {
   name: string;
   audioBuffer: AudioBuffer;
   rootNote: number;
+  /** The drum pad that this take is meant for. Without it the take goes where the target says. */
+  pad?: PadDestination;
 }
 export interface ExpectedAssetIdentity {
   audioBuffer: AudioBuffer | null;
@@ -47,6 +50,7 @@ export interface PreparedRecordingAsset {
   audioBuffer: AudioBuffer;
   rootNote: number;
   sample: DrumSample;
+  pad?: PadDestination;
 }
 export interface PreparedRecordingApplication {
   instrument: 'drum' | 'multisample';
@@ -169,6 +173,24 @@ function validateDrafts(takes: readonly RecordingTakeDraft[], instrument: 'drum'
     throw new Error('Preparing these takes would exceed the recorder 256 MiB owned-audio limit');
 }
 
+/** Checks the pads of all takes together, so that either all of them can be used or none. */
+function assertPads(
+  takes: readonly { pad?: PadDestination }[],
+  target: RecordingTarget,
+  pads: AppState['drumSamples'],
+) {
+  const own = takes.flatMap(({ pad }) => pad ?? []);
+  if (
+    own.some(({ padIndex }) => !Number.isInteger(padIndex) || padIndex < 0 || padIndex >= DRUM_PADS)
+  )
+    throw new Error('The recording pad target is invalid');
+  const first =
+      target.kind === 'drum' && target.decision !== 'choose-empty' ? target.padIndex : undefined,
+    byHand = own.length < takes.length && first !== undefined ? [first] : [],
+    conflict = own.length ? padConflictText(own, pads, byHand) : undefined;
+  if (conflict) throw new Error(conflict);
+}
+
 /** Resolves project capacity before encoding source copies where destination limits permit. */
 export async function prepareRecordingApplication(options: {
   instrument: 'drum' | 'multisample';
@@ -196,6 +218,8 @@ export async function prepareRecordingApplication(options: {
     if (!candidates.length) throw new Error(fullInstrument(existingZones.length).refusal);
   }
   validateDrafts(candidates, options.instrument);
+  if (options.instrument === 'drum')
+    assertPads(candidates, options.target, options.state.drumSamples);
   if (options.target.kind === 'multisample') {
     const target = options.target;
     const occupiedByNote = new Map(
@@ -260,6 +284,7 @@ export async function prepareRecordingApplication(options: {
       audioBuffer: take.audioBuffer,
       rootNote: take.rootNote,
       sample: sampleFor(file, take.audioBuffer),
+      pad: take.pad,
     });
     await Promise.resolve();
   }
@@ -279,9 +304,19 @@ export function finalizeRecordingApplication(
   if (prepared.instrument === 'drum') {
     const target = prepared.target as Extract<RecordingTarget, { kind: 'drum' }>;
     const drums = [...state.drumSamples];
-    const first = prepared.assets[0];
+    const assignedIds: string[] = [];
+    assertPads(prepared.assets, target, drums);
+    for (const { id, sample, pad } of prepared.assets) {
+      if (!pad) continue;
+      const replaced = padSound(drums, pad.padIndex);
+      if (replaced) drums.push({ ...replaced, isAssigned: false, assignedKey: undefined });
+      drums[pad.padIndex] = { ...sample, isAssigned: true, assignedKey: pad.padIndex };
+      assignedIds.push(id);
+    }
+    const others = prepared.assets.filter(({ pad }) => !pad),
+      first = others[0];
     let start = 0;
-    if (target.padIndex !== undefined) {
+    if (first && target.padIndex !== undefined) {
       if (!Number.isInteger(target.padIndex) || target.padIndex < 0 || target.padIndex >= 24)
         throw new Error('The recording pad target is invalid');
       const current = drums[target.padIndex];
@@ -314,9 +349,8 @@ export function finalizeRecordingApplication(
         start = 1;
       }
     }
-    const assignedIds: string[] = [];
     if (start) assignedIds.push(first.id);
-    for (const asset of prepared.assets.slice(start)) {
+    for (const asset of others.slice(start)) {
       const empty = drums.slice(0, 24).findIndex((sample) => !sample?.isLoaded);
       if (empty >= 0) {
         drums[empty] = { ...asset.sample, isAssigned: true, assignedKey: empty };
