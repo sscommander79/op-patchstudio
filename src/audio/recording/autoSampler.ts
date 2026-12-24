@@ -11,6 +11,7 @@ import {
   type QuietRequest,
   type QuietResult,
 } from './listening';
+import { inputWatch, type OpenedInput } from './openedInput';
 
 export const AUTO_SAMPLE_LIMITS = { notes: 24, captureSeconds: 20 } as const;
 
@@ -44,8 +45,14 @@ export interface AutoCaptureRequest {
   addsTake?: boolean;
 }
 export interface AutoCapture {
-  /** `admit` is asked once the real input rate is known; false closes the input again. */
-  enableInput: (deviceId: string, admit?: (sampleRate: number) => boolean) => Promise<boolean>;
+  /**
+   * `admit` is asked once the real input rate is known; false closes the input again. It is told
+   * which input was opened, as far as that is known.
+   */
+  enableInput: (
+    deviceId: string,
+    admit?: (sampleRate: number, input?: OpenedInput) => boolean,
+  ) => Promise<boolean>;
   start: () => void;
   /**
    * A capture that cannot listen leaves both of these out. It is given fixed timing, and its takes
@@ -311,8 +318,13 @@ class AutoSampleError extends Error {
   }
 }
 
-/** What a run knows about its input. The first three are set before its first note, then frozen. */
+/**
+ * What a run knows about its input. Its rate, noise and background are set before its first note,
+ * then frozen.
+ */
 interface RunInput {
+  /** Whether an input that was opened is still the one that the run began with. */
+  isSame: (input?: OpenedInput) => boolean;
   sampleRate?: number;
   /** Background noise. `measured` without a `noise` means that it could not be told. */
   noise?: number;
@@ -375,7 +387,7 @@ export class AutoSampler {
       runState: NonNullable<AutoSampler['runState']> = {
         generation,
         abort: new AbortController(),
-        input: {},
+        input: { isSame: inputWatch(deviceId) },
       },
       outcomes: AutoSampleNoteOutcome[] = [];
     let current: number | undefined;
@@ -463,6 +475,7 @@ export class AutoSampler {
       silence: SessionSilence | undefined,
       refusal: string | undefined,
       changedRate: number | undefined,
+      isAnother = false,
       before: QuietResult | undefined,
       sealedResolve: (() => void) | undefined,
       arrivingResolve: (() => void) | undefined,
@@ -507,8 +520,10 @@ export class AutoSampler {
       // The browser's permission question has no time limit, so stopping must not wait for it.
       opened = await Promise.race([
         this.abortPromise(generation),
-        capture.enableInput(deviceId, (sampleRate) => {
+        capture.enableInput(deviceId, (sampleRate, opened) => {
           if (generation !== this.generation) return false;
+          isAnother = !input.isSame(opened);
+          if (isAnother) return false;
           input.sampleRate ??= sampleRate;
           if (input.sampleRate !== sampleRate) {
             changedRate = sampleRate;
@@ -522,6 +537,11 @@ export class AutoSampler {
       this.assertCurrent(generation);
       if (!opened) {
         if (refusal !== undefined) throw new AutoSampleError('capacity', refusal);
+        if (isAnother)
+          throw new AutoSampleError(
+            'input',
+            'The browser took another audio input than at the start of the run, so this note was not played. The finished takes are kept. Reconnect the input or choose the one you want, then record the remaining notes.',
+          );
         if (changedRate !== undefined)
           throw new AutoSampleError(
             'input',

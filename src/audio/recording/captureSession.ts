@@ -1,6 +1,7 @@
 import type { FadeRequest, QuietRequest, QuietResult } from './listening';
 import { closeContext } from './closeContext';
 import type { CaptureOptions, CompletedSilence, CompletionReason } from './captureCore';
+import type { OpenedInput } from './openedInput';
 
 export const RECORDING_LIMITS = { takes: 32, ownedBytes: 256 * 1024 * 1024, flushMs: 500 } as const;
 
@@ -215,10 +216,10 @@ export class CaptureSession {
   }
 
   /**
-   * `admit` is asked as soon as the real input rate is known. If it returns false the input is
-   * closed again without an error, because the caller already knows why.
+   * `admit` is asked as soon as the real input rate is known, and is told which input it is. If it
+   * returns false the input is closed again without an error, because the caller already knows why.
    */
-  async enableInput(deviceId: string, admit?: (sampleRate: number) => boolean) {
+  async enableInput(deviceId: string, admit?: (sampleRate: number, input: OpenedInput) => boolean) {
     if (this.disposed) this.disposed = false;
     this.terminalError = false;
     const generation = ++this.generation;
@@ -272,6 +273,7 @@ export class CaptureSession {
     }
     const track = tracks[0],
       settings = track.getSettings();
+    const opened = { deviceId: settings.deviceId, groupId: settings.groupId, label: track.label };
     const reportedRate = settings.sampleRate;
     const reportedChannels = settings.channelCount;
     if (reportedRate !== undefined && (reportedRate < 8_000 || reportedRate > 96_000)) {
@@ -284,7 +286,7 @@ export class CaptureSession {
         'Choose a mono or stereo input. Multichannel capture is not yet supported.',
       );
     }
-    if (reportedRate !== undefined && admit && !admit(reportedRate)) {
+    if (reportedRate !== undefined && admit && !admit(reportedRate, opened)) {
       await this.releaseSetupAttempt(attempt);
       if (generation === this.generation) this.setStatus({ state: 'stopped' });
       return false;
@@ -318,7 +320,7 @@ export class CaptureSession {
         throw new Error(
           `The browser could not preserve the reported ${reportedRate} Hz input rate.`,
         );
-      if (reportedRate === undefined && admit && !admit(context.sampleRate)) {
+      if (reportedRate === undefined && admit && !admit(context.sampleRate, opened)) {
         await this.releaseSetupAttempt(attempt);
         if (generation === this.generation) this.setStatus({ state: 'stopped' });
         return false;

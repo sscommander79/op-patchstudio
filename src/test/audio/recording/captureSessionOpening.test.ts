@@ -21,7 +21,7 @@ function input() {
     kind: 'audio',
     readyState: 'live',
     stop: vi.fn(),
-    getSettings: () => ({ sampleRate: 48_000, channelCount: 1 }),
+    getSettings: (): MediaTrackSettings => ({ sampleRate: 48_000, channelCount: 1 }),
   });
   const node = Object.assign(new EventTarget(), {
     port: { postMessage: vi.fn(), close: vi.fn(), onmessage: null },
@@ -98,6 +98,25 @@ const calls = Object.keys(CALLS) as Array<keyof typeof CALLS>;
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+describe('which input was opened', () => {
+  it.each([
+    ['with', 48_000],
+    ['without', undefined],
+  ])('is told before it is used, %s a reported rate', async (_, sampleRate) => {
+    const one = input(),
+      admit = vi.fn(() => false);
+    one.track.getSettings = () => ({ sampleRate, deviceId: 'default', groupId: 'group' });
+    Object.assign(one.track, { label: 'Default - Interface' });
+    const { session, onError } = sessionWith([one]);
+    await expect(session.enableInput('', admit)).resolves.toBe(false);
+    expect(admit.mock.calls).toEqual([
+      [48_000, { deviceId: 'default', groupId: 'group', label: 'Default - Interface' }],
+    ]);
+    expect(one.track.stop).toHaveBeenCalledOnce();
+    expect(onError).not.toHaveBeenCalled();
+  });
+});
 
 describe('an input that goes while it opens', () => {
   it.each(calls)('does not count as open when it goes during %s', async (call) => {

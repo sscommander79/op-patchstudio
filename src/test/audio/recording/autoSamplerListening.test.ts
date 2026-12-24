@@ -1229,6 +1229,57 @@ describe('automatic sampling that listens', () => {
     expect(rig.midiLog).toEqual(['on:60', 'off:60', 'on:61', 'off:61']);
   });
 
+  describe('with “Default input”', () => {
+    const mine = { deviceId: 'default', groupId: 'a', label: 'Default - Interface' },
+      other = { deviceId: 'default', groupId: 'b', label: 'Default - Built-in Microphone' };
+
+    it.each([
+      ['a range', undefined],
+      ['a kit', [60, 61, 62, 63]],
+    ])('ends %s when the browser takes another input, and keeps the takes', async (_, only) => {
+      let opened = 0;
+      const { rig, sampler, results, errors } = await start(
+        { sound: decaying(200), tells: () => (++opened < 3 ? mine : other) },
+        {},
+        only && { onSilent: () => undefined },
+      );
+      expect(await rig.finish(sampler.run({ ...settings, endNote: 63 }, '', only))).toMatchObject({
+        status: 'failed',
+        notes: [
+          { kind: 'take', note: 60 },
+          { kind: 'take', note: 61 },
+        ],
+        failure: { code: 'input', note: 62, message: expect.stringMatching(/another audio input/) },
+      });
+      expect(results).toHaveLength(2);
+      expect(errors).toEqual([expect.stringMatching(/finished takes are kept/)]);
+      expect(rig.midiLog).toEqual(['on:60', 'off:60', 'on:61', 'off:61']);
+      // The rest is a run of its own, and the input may be another one there.
+      expect(
+        await rig.finish(sampler.run({ ...settings, endNote: 63 }, '', [62, 63])),
+      ).toMatchObject({ status: 'completed' });
+    });
+
+    it('goes on when the browser only leaves something out or writes it another way', async () => {
+      const ways = [
+        mine,
+        {},
+        { deviceId: 'id-1', groupId: '', label: 'Interface' },
+        { deviceId: '', groupId: 'a', label: '' },
+      ];
+      let opened = 0;
+      const { rig, sampler, errors } = await start({
+        sound: decaying(200),
+        tells: () => ways[opened++],
+      });
+      expect(await rig.finish(sampler.run({ ...settings, endNote: 63 }, ''))).toMatchObject({
+        status: 'completed',
+      });
+      expect(opened).toBe(4);
+      expect(errors).toEqual([]);
+    });
+  });
+
   describe('with the option off', () => {
     it('keeps fixed timing and never listens for the end', async () => {
       const { rig, results, run } = await start(
