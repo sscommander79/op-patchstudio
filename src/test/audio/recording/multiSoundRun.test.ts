@@ -50,6 +50,10 @@ interface Rig {
   requests: Array<Parameters<MultiSoundRunOptions['createCapture']>[1]>;
   routes: RouteLeaseRegistry;
   recordings: RecordingLeaseRegistry;
+  /** Takes the MIDI output away. */
+  unplug: () => void;
+  /** How many want to know when it goes away. */
+  watching: () => number;
   /** Runs `action` the first time that this line is logged. */
   at: (line: string, action: () => void) => void;
   /** Lets the run wait here until the returned function is called. */
@@ -71,10 +75,12 @@ function rig(
     saves: SoundPresetRequest[] = [],
     progress: SoundRunProgress[] = [],
     routes = new RouteLeaseRegistry(),
-    recordings = new RecordingLeaseRegistry();
+    recordings = new RecordingLeaseRegistry(),
+    unplugged = new Set<() => void>();
   let program = 0,
     note = 0,
-    captures = 0;
+    captures = 0,
+    connected = true;
   const did = async (line: string) => {
     log.push(line);
     const action = actions.get(line);
@@ -132,7 +138,11 @@ function rig(
     audioDeviceId: 'audio',
     outputId: 'synth',
     midi: {
-      isConnected: () => true,
+      isConnected: () => connected,
+      onDisconnect: (listener) => {
+        unplugged.add(listener);
+        return () => unplugged.delete(listener);
+      },
       send: (message) => {
         if (message[0] >> 4 === 0xc) program = message[1] + 1;
         if (message[0] >> 4 === 0x9) note = message[1];
@@ -168,6 +178,11 @@ function rig(
     requests,
     routes,
     recordings,
+    unplug: () => {
+      connected = false;
+      unplugged.forEach((listener) => listener());
+    },
+    watching: () => unplugged.size,
     at: (line, action) => void actions.set(line, action),
     hold: (line) => {
       let release!: () => void;
@@ -927,7 +942,7 @@ describe('ending a run early', () => {
           const { status } = await run.done;
           expect(calls).toBeGreaterThanOrEqual(at);
           expect(status).toBe('stopped');
-          expect(r.log.slice(logged).filter((line) => !line.startsWith('close'))).toEqual([]);
+          expect(r.log.slice(logged).filter((line) => !/^(close|wait)/.test(line))).toEqual([]);
         }
       },
     );
@@ -1028,10 +1043,10 @@ describe('ending a run early', () => {
       send(message);
     };
     const run = startMultiSoundRun(r.options);
-    r.at('145 48 100', () => void run.stop('disconnected'));
+    r.at('145 48 100', () => void run.stop());
     expect(await run.done).toMatchObject({
       status: 'stopped',
-      reason: 'disconnected',
+      reason: 'user',
       stuckNote: expect.stringMatching(/note 48 .*may still be sounding.*Port closed/),
     });
     // Without a stop, the same refusal ends the run by itself and is told once.
@@ -1113,6 +1128,117 @@ describe('what goes wrong during a run', () => {
     expect(outcome).toMatchObject({ status: 'failed', failure: { code: 'midi-output', sound: 1 } });
     expect(statuses(outcome)).toEqual(['saved', 'unfinished', 'not-started']);
     expect(messages(r).filter((line) => line.startsWith('193'))).toEqual(['193 0']);
+  });
+
+  describe('when the output disconnects', () => {
+    const lost = { code: 'midi-output', message: expect.stringMatching(/output disconnected/) };
+    it.each<[string, SoundPlan, SoundRunProgress['step'], string[]]>([
+      [
+        'the input opens',
+        programs(1, 2, 3),
+        'opening-input',
+        ['saved', 'unfinished', 'not-started'],
+      ],
+      ['a sound loads', programs(1, 2, 3), 'loading', ['saved', 'unfinished', 'not-started']],
+      ['the user changes the sound', byHand, 'change-by-hand', ['saved', 'unfinished']],
+      ['a range is played', programs(1, 2, 3), 'recording', ['saved', 'unfinished', 'not-started']],
+    ])('ends at once while %s', async (_, plan, step, expected) => {
+      const r = rig(plan);
+      let sent = -1,
+        loads = 0;
+      r.options.onProgress = (now) => {
+        if (now.sound !== 1 || now.step !== step || sent >= 0) return;
+        sent = 0;
+        // When the run has settled in this state.
+        setTimeout(() => {
+          sent = messages(r).length;
+          r.unplug();
+        });
+      };
+      // Waits take a moment, so that it happens during one. That for the second sound has no end.
+      r.options.sleep = (ms) =>
+        new Promise((resolve) => {
+          if (ms !== 2000 || (loads += 1) !== 2 || step !== 'loading') setTimeout(resolve, 5);
+        });
+      if (step === 'opening-input') r.hold('open 4');
+      const outcome = await startMultiSoundRun(r.options).done;
+      expect(outcome).toMatchObject({ status: 'failed', failure: { ...lost, sound: 1 } });
+      expect(statuses(outcome)).toEqual(expected);
+      // At most the note-off for the note that sounds.
+      expect(
+        messages(r)
+          .slice(sent)
+          .every((line) => line.startsWith('129 ')),
+      ).toBe(true);
+      expect(notes(r, 'off')).toHaveLength(notes(r, 'on').length);
+      expect(r.watching()).toBe(0);
+    });
+
+    it('says that a note may still be sounding, because its note-off has no way any more', async () => {
+      const r = rig();
+      r.at('145 60 100', () => r.unplug());
+      const outcome = await startMultiSoundRun(r.options).done;
+      expect(outcome).toMatchObject({
+        status: 'failed',
+        failure: { ...lost, sound: 0 },
+        stuckNote: expect.stringMatching(/note 60 .*may still be sounding/),
+      });
+      expect(notes(r, 'off')).toEqual(['129 48 0', '129 60 0']);
+    });
+
+    it.each([
+      ['saving', 'saved'],
+      ['checking-notes', 'checked'],
+    ])('finishes %s a sound that is complete, and then ends', async (step) => {
+      const r = rig(),
+        order: string[] = [];
+      r.options.onSound = (sound, { status }) => order.push(`${sound} ${status}`);
+      r.options.onProgress = (now) => {
+        if (now.sound === 1 && now.step === step) r.unplug();
+      };
+      const outcome = await startMultiSoundRun(r.options).done;
+      expect(statuses(outcome)).toEqual(['saved', 'saved', 'not-started']);
+      expect(outcome).toMatchObject({ status: 'failed', failure: { ...lost, sound: 2 } });
+      expect(order).toEqual(['0 saved', '0 saved', '1 saved', '1 saved']);
+      expect(r.log.filter((line) => line.startsWith('open'))).toHaveLength(6);
+      // With the last sound, nothing is missing: the output was not needed any more.
+      const last = rig(programs(1, 2));
+      last.options.onProgress = (now) => {
+        if (now.sound === 1 && now.step === step) last.unplug();
+      };
+      expect(await startMultiSoundRun(last.options).done).toMatchObject({
+        status: 'completed',
+        sounds: [{ status: 'saved' }, { status: 'saved' }],
+      });
+    });
+
+    it('is not misled when it comes back before the next sound', async () => {
+      // The instrument may have been switched off and on, and by hand nothing would be sent to it.
+      const r = rig(byHand);
+      r.options.onProgress = ({ step }) => {
+        if (step === 'saving') {
+          r.unplug();
+          r.options.midi.isConnected = () => true;
+        }
+      };
+      expect(await startMultiSoundRun(r.options).done).toMatchObject({
+        status: 'failed',
+        failure: lost,
+        sounds: [{ status: 'saved' }, { status: 'not-started' }],
+      });
+    });
+
+    it('listens to that only while it runs', async () => {
+      const r = rig(programs(1, 2)),
+        run = startMultiSoundRun(r.options);
+      expect(r.watching()).toBe(1);
+      const outcome = await run.done;
+      expect(r.watching()).toBe(0);
+      expect(outcome.status).toBe('completed');
+      const refused = rig(programs(1));
+      await startMultiSoundRun(refused.options).done;
+      expect(refused.watching()).toBe(0);
+    });
   });
 
   it('sends no program after a bank that was refused', async () => {

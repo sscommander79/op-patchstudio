@@ -2,12 +2,13 @@
  * Records several sounds of one instrument, one after another, and saves each as a preset.
  *
  * One run has the MIDI output, and recording in this tab, for itself from before its first message
- * until everything is closed, also between sounds and while it waits for the user. It holds the audio of one sound at most:
- * a sound is saved, or given up, before anything is done for the next. So whenever a run ends, also
- * when the page is closed, every preset that it reported is complete and nothing else was stored.
+ * until everything is closed, also between sounds and while it waits for the user. It holds the
+ * audio of one sound at most: a sound is saved, or given up, before anything is done for the next.
+ * So whenever a run ends, also when the page is closed, every preset that it reported is complete
+ * and nothing else was stored.
  */
 import type { AppState } from '../../context/AppContext';
-import { midiRoutes, type RouteLease, type RouteLeaseRegistry } from '../../midi/routeLease';
+import { midiRoutes, type RouteLeaseRegistry } from '../../midi/routeLease';
 import { compareWithSentNote, type NoteComparison } from '../../utils/heardNote';
 import { believedComparison, keyName, mayBeAnotherSound } from '../../utils/heardNoteCorrection';
 import type { SavedSound } from '../../utils/savedSoundCorrection';
@@ -28,7 +29,6 @@ import {
 import { isSameSound, soundLikenessText, soundPrint, type SoundPrint } from './soundLikeness';
 import {
   recordingLeases,
-  type RecordingLease,
   type RecordingLeaseRegistry,
   type RecordingOwner,
 } from './recordingLease';
@@ -77,7 +77,8 @@ export type SoundOutcome =
   | { status: 'unfinished'; name: string; playedNotes: number; totalNotes: number }
   | { status: 'not-started'; name: string };
 
-export type SoundStopReason = 'user' | 'hidden' | 'left' | 'disconnected';
+/** An output or input that goes away is not among these. The run notices it, and has failed then. */
+export type SoundStopReason = 'user' | 'hidden' | 'left';
 export interface SoundRunFailure {
   code: AutoSampleFailureCode | 'storage' | 'unexpected';
   /** The place of the sound in the list, from 0. */
@@ -117,7 +118,15 @@ export interface MultiSoundRunOptions {
   settings: AutoSampleSettings;
   audioDeviceId: string;
   outputId: string;
-  midi: { isConnected: () => boolean; send: (message: number[]) => void };
+  midi: {
+    isConnected: () => boolean;
+    send: (message: number[]) => void;
+    /**
+     * Calls `listener` whenever this output goes away, and returns how to end that. Most of a run is
+     * waiting, in which nothing is sent that could fail, so it has to be told.
+     */
+    onDisconnect: (listener: () => void) => () => void;
+  };
   /**
    * Must not ask for the reservation of recording itself: the run has it until it is over.
    * `held` is what the run has in memory, for the recorder's own count next to
@@ -152,6 +161,8 @@ const BUSY: Record<RecordingOwner, string> = {
   recorder: 'The recorder is using an audio input. Stop it first, then start again.',
   'several-sounds': 'Several sounds are being recorded already. Wait for them, or stop that first.',
 };
+const OUTPUT_GONE =
+  'The selected MIDI output disconnected. Reconnect it before you record the remaining sounds.';
 /** Thrown to leave the steps of a run that has ended. The reason is kept elsewhere. */
 const ENDED = new DOMException('The run has ended.', 'AbortError');
 const delay = (ms: number) =>
@@ -192,6 +203,11 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
     problems: SoundPlanProblem[] | undefined,
     stuckNote: string | undefined,
     sentAnything = false,
+    /** The place of the sound that the run is at. */
+    current = 0,
+    /** False once all notes of that sound were played. */
+    playing = true,
+    outputLost = false,
     resume: (() => void) | undefined;
 
   const end = () => {
@@ -265,12 +281,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
     return capture;
   };
   const send = (sound: number, message: number[]) => {
-    if (!midi.isConnected())
-      throw fail({
-        code: 'midi-output',
-        sound,
-        message: 'The selected MIDI output disconnected. Reconnect it, then retry.',
-      });
+    if (!midi.isConnected()) throw fail({ code: 'midi-output', sound, message: OUTPUT_GONE });
     // Asked last, so that nothing can come between the answer and the message.
     checkGoingOn();
     try {
@@ -279,6 +290,12 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
     } catch (reason) {
       throw fail({ code: 'midi-output', sound, message: textOf(reason) });
     }
+  };
+
+  /** A sound that was played to its end needs no output, so it is still saved and listened to. */
+  const outputGone = () => {
+    outputLost = true;
+    if (playing) fail({ code: 'midi-output', sound: current, message: OUTPUT_GONE });
   };
 
   /**
@@ -364,7 +381,11 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
           sentAnything = true;
           midi.send([0x90 | (channel - 1), note, velocity]);
         },
-        noteOff: (note, channel) => midi.send([0x80 | (channel - 1), note, 0]),
+        noteOff: (note, channel) => {
+          midi.send([0x80 | (channel - 1), note, 0]);
+          // Browsers take messages for an output that is gone, and drop them.
+          if (!midi.isConnected()) throw new Error('The output is disconnected.');
+        },
       },
       sleep,
       onWaiting: (note, waiting) => {
@@ -469,6 +490,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
     try {
       await changeSound(sound);
       const omitted = await recordRange(sound);
+      playing = false;
       if (!held.length) {
         finish(sound, { status: 'skipped', name, omitted });
         return;
@@ -540,7 +562,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
     leaving = () => void stop('left');
 
   const run = async (): Promise<MultiSoundOutcome> => {
-    const leases: Array<RouteLease | RecordingLease> = [];
+    const leases: Array<{ release: () => void }> = [];
     const release = () => leases.forEach((lease) => lease.release());
     problems = soundPlanProblems(plan, settings, inMemory());
     if (!problems.length && !midi.isConnected())
@@ -562,13 +584,16 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
     problems = undefined;
     document.addEventListener('visibilitychange', visibility);
     window.addEventListener('pagehide', leaving);
-    let current = 0;
+    leases.push({ release: midi.onDisconnect(outputGone) });
     try {
       // The caller has the run by then, so that it can be stopped from the first event on.
       await Promise.resolve();
       visibility();
       for (; current < plan.sounds.length; current += 1) {
         checkGoingOn();
+        // Also when it is there again: the instrument may have been off in between.
+        if (outputLost) throw fail({ code: 'midi-output', sound: current, message: OUTPUT_GONE });
+        playing = true;
         await recordSound(current);
       }
     } catch (reason) {

@@ -279,6 +279,7 @@ for (const fullAt of [undefined, 7])
         outputId: 'output',
         midi: {
           isConnected: () => true,
+          onDisconnect: () => () => undefined,
           send: ([status, value]: number[]) => {
             if (status === 0xc0) program = value + 1;
             if (status === 0x90) note = value;
