@@ -27,8 +27,10 @@ import {
   type TakeDiagnosticKind,
 } from './autoSampler';
 import { isSameSound, soundLikenessText, soundPrint, type SoundPrint } from './soundLikeness';
+import { inputWatch } from './openedInput';
 import { RECORDING_BUSY, recordingLeases, type RecordingLeaseRegistry } from './recordingLease';
 import {
+  ANOTHER_INPUT,
   INPUT_CLOSED,
   OUTPUT_GONE,
   closingText,
@@ -157,6 +159,11 @@ export interface MultiSoundRunOptions {
    * message that selects one, and when the user is asked to change it.
    */
   onSoundChange?: () => void;
+  /**
+   * Tells once why the run is ending by itself, as soon as that is known. The end can take some
+   * seconds more, because the input and the output are given back only when all is closed.
+   */
+  onEnding?: (message: string) => void;
   /** Called as soon as a sound is saved or skipped, and again when its notes were listened to. */
   onSound?: (sound: number, outcome: SoundOutcome) => void;
   saveSound?: typeof saveSoundPreset;
@@ -219,14 +226,24 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
     /** False once the last note of that sound was recorded. The output is not needed for the rest. */
     playing = true,
     outputLost = false,
+    toldWhy = false,
+    /** The browser took another input than the one that the run began with. */
+    isAnotherInput = false,
     resume: (() => void) | undefined;
 
+  const isSameInput = inputWatch(audioDeviceId);
+  const tellWhy = (message: string) => {
+    if (signal.aborted || toldWhy) return;
+    toldWhy = true;
+    options.onEnding?.(message);
+  };
   const end = () => {
     // Sends the note-off at once, before anything else can happen.
     void sampler?.cancel();
     ending.abort();
   };
   const fail = (reason: SoundRunFailure) => {
+    tellWhy(reason.message);
     failure ??= reason;
     end();
     return ENDED;
@@ -282,9 +299,14 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
       dispose = capture.dispose.bind(capture);
     let closing: Promise<void> | undefined;
     // Any callback can end the run, also one between two steps of `AutoSampler`.
-    capture.enableInput = async (...args) => {
+    capture.enableInput = async (deviceId, admit) => {
       checkGoingOn();
-      return enableInput.apply(capture, args);
+      return enableInput.call(capture, deviceId, (sampleRate, input) => {
+        // For the whole run, so also from one sound to the next.
+        isAnotherInput = !isSameInput(input);
+        if (isAnotherInput) tellWhy(ANOTHER_INPUT);
+        return !isAnotherInput && admit?.(sampleRate, input) !== false;
+      });
     };
     capture.start = () => {
       checkGoingOn();
@@ -336,6 +358,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
       opened = await unlessEnded(() =>
         input.enableInput(audioDeviceId, (sampleRate) => {
           refused = refusal(sampleRate);
+          if (refused !== undefined) tellWhy(refused);
           return refused === undefined;
         }),
       );
@@ -348,7 +371,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
         throw fail({
           code: refused === undefined ? 'input' : 'capacity',
           sound,
-          message: refused ?? INPUT_CLOSED,
+          message: isAnotherInput ? ANOTHER_INPUT : (refused ?? INPUT_CLOSED),
         });
       if (plan.changeBy === 'program') {
         for (const message of programMessages(plan.sounds[sound], settings.channel))
@@ -410,6 +433,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
               },
               onError: (message) => {
                 facts.recorder ??= message;
+                tellWhy(message);
                 callbacks.onError(message);
                 // The range is complete, but something is wrong with the input. Go no further.
                 if (over) fail({ code: 'capture', sound, message });
@@ -419,9 +443,9 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
           ),
           { enableInput } = capture;
         capture.enableInput = (deviceId, admit) =>
-          enableInput(deviceId, (sampleRate) => {
+          enableInput(deviceId, (sampleRate, input) => {
             rates.push(sampleRate);
-            return admit?.(sampleRate) !== false;
+            return admit?.(sampleRate, input) !== false;
           });
         return capture;
       },
@@ -482,7 +506,11 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
     over = true;
     checkGoingOn();
     if (outcome.status === 'failed')
-      throw fail({ ...outcome.failure, sound, message: rangeFailureText(outcome.failure, facts) });
+      throw fail({
+        ...outcome.failure,
+        sound,
+        message: isAnotherInput ? ANOTHER_INPUT : rangeFailureText(outcome.failure, facts),
+      });
     // Whatever was reported as an error is one, also when all notes seem to be there.
     if (outcome.status !== 'completed' || reported !== undefined)
       throw fail({

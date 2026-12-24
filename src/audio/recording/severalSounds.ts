@@ -31,6 +31,8 @@ export interface RunningSounds {
   /** What has become of the sounds so far. */
   sounds: ReadonlyArray<SoundOutcome | undefined>;
   stopping: boolean;
+  /** Why it is ending by itself. What it has reserved is given back a little later. */
+  ending?: string;
 }
 export interface SoundRunSummary {
   id: number;
@@ -49,7 +51,7 @@ export interface SeveralSounds {
 }
 export type SoundRunRequest = Omit<
   MultiSoundRunOptions,
-  'plan' | 'onProgress' | 'onSound' | 'onSoundChange'
+  'plan' | 'onProgress' | 'onSound' | 'onSoundChange' | 'onEnding'
 >;
 
 const store = createStore<SeveralSounds>({
@@ -119,6 +121,7 @@ async function start(
         ...request,
         plan,
         onProgress: (progress) => changeRunning({ progress }),
+        onEnding: (ending) => changeRunning({ ending }),
         onSoundChange: () => change({ soundChanges: store.get().soundChanges + 1 }),
         onSound: (index, sound) => {
           const sounds = store.get().running?.sounds.map((old, at) => (at === index ? sound : old));

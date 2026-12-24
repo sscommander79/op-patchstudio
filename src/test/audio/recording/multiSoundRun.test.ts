@@ -13,6 +13,7 @@ import {
   type SoundRunProgress,
 } from '../../../audio/recording/multiSoundRun';
 import * as likeness from '../../../audio/recording/soundLikeness';
+import type { OpenedInput } from '../../../audio/recording/openedInput';
 import type { SoundPlan } from '../../../audio/recording/soundPlan';
 import { RecordingLeaseRegistry } from '../../../audio/recording/recordingLease';
 import { RouteLeaseRegistry } from '../../../midi/routeLease';
@@ -51,6 +52,8 @@ interface Rig {
   requests: Array<Parameters<MultiSoundRunOptions['createCapture']>[1]>;
   routes: RouteLeaseRegistry;
   recordings: RecordingLeaseRegistry;
+  /** What the browser tells of the input that is opened as this one, counted from 1. */
+  tells: (input: (opening: number) => OpenedInput) => void;
   /** Takes the MIDI output away. */
   unplug: () => void;
   /** How many want to know when it goes away. */
@@ -81,6 +84,7 @@ function rig(
   let program = 0,
     note = 0,
     captures = 0,
+    tells: ((opening: number) => OpenedInput) | undefined,
     connected = true;
   const did = async (line: string) => {
     log.push(line);
@@ -100,7 +104,7 @@ function rig(
     return {
       enableInput: async (_device, admit) => {
         await did(`open ${id}`);
-        return admit?.(8_000) !== false;
+        return admit?.(8_000, tells?.(id)) !== false;
       },
       start: () => cb.onStatus({ state: 'recording', elapsedFrames: 1 }),
       stop: async () => {
@@ -179,6 +183,9 @@ function rig(
     requests,
     routes,
     recordings,
+    tells: (input) => {
+      tells = input;
+    },
     unplug: () => {
       connected = false;
       unplugged.forEach((listener) => listener());
@@ -1616,6 +1623,113 @@ describe('what goes wrong during a run', () => {
       sounds: [{ status: 'saved' }, { status: 'not-started' }, { status: 'not-started' }],
     });
     expect(r.routes.current('synth')).toBeUndefined();
+  });
+});
+
+describe('the input of a run', () => {
+  const mine = { deviceId: 'default', groupId: 'a', label: 'Default - Interface' },
+    other = { deviceId: 'default', groupId: 'b', label: 'Default - Built-in Microphone' };
+
+  // The openings of a run: one before each sound, and one for each of its two notes.
+  it.each([
+    ['the first note', 2, ['193 0']],
+    ['the second note', 3, ['193 0', '145 48 100', '129 48 0']],
+    ['the next program', 4, ['193 0', '145 48 100', '129 48 0', '145 60 100', '129 60 0']],
+  ])('ends it when it is another one before %s', async (_, from, sent) => {
+    const r = rig(programs(1, 2)),
+      told = vi.fn();
+    r.options.audioDeviceId = '';
+    r.tells((opening) => (opening < from ? mine : other));
+    const outcome = await startMultiSoundRun({ ...r.options, onEnding: told }).done;
+    expect(messages(r)).toEqual(sent);
+    expect(outcome).toMatchObject({
+      status: 'failed',
+      failure: {
+        code: 'input',
+        sound: from > 3 ? 1 : 0,
+        message: expect.stringMatching(/another audio input.*before you record the remaining/),
+      },
+    });
+    expect(statuses(outcome)[0]).toBe(from > 3 ? 'saved' : 'unfinished');
+    expect(told.mock.calls).toEqual([[outcome.status === 'failed' && outcome.failure.message]]);
+    expect(r.log.at(-1)).toBe(`close ${from}`);
+  });
+
+  it('is asked for by its id, which binds it already', async () => {
+    const r = rig(programs(1, 2));
+    r.tells((opening) => (opening % 2 ? mine : other));
+    expect(await startMultiSoundRun(r.options).done).toMatchObject({ status: 'completed' });
+  });
+
+  it('stays the same whatever a browser leaves out or writes in another way', async () => {
+    const r = rig(programs(1, 2)),
+      ways: OpenedInput[] = [
+        {},
+        mine,
+        { deviceId: 'id-1', groupId: '', label: 'Interface' },
+        { deviceId: '', groupId: 'a', label: '' },
+        { deviceId: 'default', label: 'Interface (Built-in)' },
+        { deviceId: 'id-1', groupId: 'a', label: 'INTERFACE' },
+      ];
+    r.options.audioDeviceId = '';
+    r.tells((opening) => ways[opening - 1]);
+    expect(await startMultiSoundRun(r.options).done).toMatchObject({ status: 'completed' });
+    expect(r.log.filter((line) => line.startsWith('open'))).toHaveLength(ways.length);
+  });
+
+  it('may be another one in the next run', async () => {
+    for (const input of [mine, other]) {
+      const r = rig(programs(1, 2));
+      r.options.audioDeviceId = '';
+      r.tells(() => input);
+      expect(await startMultiSoundRun(r.options).done).toMatchObject({ status: 'completed' });
+    }
+  });
+});
+
+describe('why a run is ending', () => {
+  /** What was told before the input that is opened as this one is closed. */
+  const toldBeforeClosing = async (r: Rig, opening: number) => {
+    const told: string[] = [],
+      close = r.hold(`close ${opening}`),
+      run = startMultiSoundRun({ ...r.options, onEnding: (message) => told.push(message) });
+    await vi.waitFor(() => expect(r.log).toContain(`close ${opening}`));
+    const early = [...told];
+    close();
+    const outcome = await run.done;
+    expect(told).toEqual(early);
+    return { early, outcome };
+  };
+
+  it.each([
+    ['of a sound', 1],
+    ['of a note', 2],
+  ])('is told before the input %s that did not open is cleaned up', async (_, opening) => {
+    const r = rig(programs(1, 2));
+    r.at(`open ${opening}`, () => r.callbacks[opening - 1].onError(CAPTURE_ENDED.notOpened));
+    r.hold(`open ${opening}`);
+    const { early, outcome } = await toldBeforeClosing(r, opening);
+    expect(early).toEqual([recorderText(CAPTURE_ENDED.notOpened)]);
+    expect(outcome).toMatchObject({ status: 'failed', failure: { message: early[0] } });
+  });
+
+  it('is told for a refusal as well', async () => {
+    const r = rig(programs(1, 2));
+    r.options.inMemory = () => (r.log.length ? { retained: { count: 32, bytes: 0 } } : {});
+    const { early, outcome } = await toldBeforeClosing(r, 1);
+    expect(outcome).toMatchObject({ status: 'refused', problems: [{ message: early[0] }] });
+  });
+
+  it('is not told when the user has stopped it', async () => {
+    const r = rig(programs(1, 2)),
+      told = vi.fn(),
+      run = startMultiSoundRun({ ...r.options, onEnding: told });
+    r.at('open 1', () => {
+      void run.stop();
+      r.callbacks[0].onError(CAPTURE_ENDED.disconnected);
+    });
+    expect(await run.done).toMatchObject({ status: 'stopped' });
+    expect(told).not.toHaveBeenCalled();
   });
 });
 

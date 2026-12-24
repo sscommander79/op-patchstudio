@@ -7,6 +7,12 @@ import { downloadDevicePreset, expectMultisampleLoaded, gotoWorkspace } from './
 const OPENING = { timeout: 20_000 };
 /** Counted from 1, as in the list. This program sounds an octave below each key. */
 const LOW = 3;
+/** What a browser tells of an input. */
+interface Told {
+  deviceId?: string;
+  groupId?: string;
+  label: string;
+}
 /** A synthesizer inside the page. Each program has a sound of its own, and MIDI selects it. */
 async function installSynth(page: Page) {
   await page.addInitScript((low) => {
@@ -14,7 +20,7 @@ async function installSynth(page: Page) {
       release: (() => void) | undefined,
       program = 0;
     const notes: number[][] = [],
-      control = { notes, storageFull: false };
+      control = { notes, storageFull: false, inputs: [] as Told[], opened: 0 };
     Object.defineProperty(window, 'synth', { value: control });
     const add = IDBObjectStore.prototype.add;
     IDBObjectStore.prototype.add = function (...args) {
@@ -52,7 +58,15 @@ async function installSynth(page: Page) {
         };
       };
       const track = destination.stream.getAudioTracks()[0],
-        stop = track.stop.bind(track);
+        stop = track.stop.bind(track),
+        told = control.inputs[Math.min(control.opened, control.inputs.length - 1)];
+      control.opened += 1;
+      if (told) {
+        const { label, ...ids } = told,
+          getSettings = track.getSettings.bind(track);
+        Object.defineProperty(track, 'label', { value: label });
+        track.getSettings = () => ({ ...getSettings(), deviceId: '', groupId: '', ...ids });
+      }
       track.stop = () => {
         stop();
         void context.close();
@@ -112,6 +126,8 @@ async function installSynth(page: Page) {
 interface Synth {
   notes: number[][];
   storageFull: boolean;
+  inputs: Told[];
+  opened: number;
 }
 /** Program and note of everything that was played since the last time. */
 const played = (page: Page) =>
@@ -254,6 +270,41 @@ test('by hand it waits with the focus on its question, and Stop there keeps what
   await heading(dialog, 'Both sounds are saved in the Library');
   await button(summary(dialog), 'Open the Library').click();
   for (const name of ['Bass', 'Lead', 'Pad']) await expect(load(page, name)).toBeVisible(OPENING);
+});
+
+test('a run with the default input ends when the browser takes another one, and only then', async ({
+  page,
+}) => {
+  await installSynth(page);
+  await gotoWorkspace(page, 'multisample');
+  const dialog = await connect(page),
+    mine = { deviceId: 'default', groupId: 'a', label: 'Default - Interface' },
+    /** What is told of the inputs from the next one on. The last one stays. */
+    tell = (...inputs: Told[]) =>
+      page.evaluate((told) => {
+        Object.assign(Reflect.get(window, 'synth') as Synth, { inputs: told, opened: 0 });
+      }, inputs);
+  await list(dialog, ['Bass', 'Lead']);
+  await check(page, dialog);
+  // One opening before each sound, and one for each of its notes.
+  await tell(
+    mine,
+    { label: '' },
+    { deviceId: 'id-1', label: 'Interface' },
+    { groupId: 'a', label: 'INTERFACE (Built-in)' },
+  );
+  await start(dialog);
+  await heading(dialog, 'Both sounds are saved in the Library');
+  await check(page, dialog);
+  await tell(mine, mine, mine, mine, mine, {
+    ...mine,
+    groupId: 'b',
+    label: 'Default - Built-in Microphone',
+  });
+  await start(dialog);
+  await heading(dialog, '1 of 2 sounds is saved in the Library');
+  await expect(summary(dialog)).toContainText('The browser took another audio input');
+  expect(await played(page)).toEqual([[1, 60], [1, 72], [2, 60]]); // prettier-ignore
 });
 
 test('Undo and Redo of the open project stay as they were, whatever comes of a run', async ({

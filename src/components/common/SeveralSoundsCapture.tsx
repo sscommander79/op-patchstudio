@@ -367,8 +367,15 @@ function stepText(
   }
 }
 /** What is told aloud: each sound once, and what the user has to do. Never the single notes. */
-function announcement({ progress: { step, sound }, names, changeBy, stopping }: RunningSounds) {
+function announcement({
+  progress: { step, sound },
+  names,
+  changeBy,
+  stopping,
+  ending,
+}: RunningSounds) {
   const name = `“${names[sound]}”`;
+  if (ending) return ending;
   if (stopping) return 'Stopping the recording.';
   if (step === 'change-by-hand')
     return `Change the sound on your instrument to ${name}, then press “I have changed it, go on”.`;
@@ -386,8 +393,8 @@ function SoundRun({
   notes: readonly number[];
   describeNote: (note: number) => string;
 }) {
-  const { progress, names, sounds, stopping } = running,
-    asks = progress.step === 'change-by-hand' && !stopping,
+  const { progress, names, sounds, stopping, ending } = running,
+    asks = progress.step === 'change-by-hand' && !stopping && !ending,
     saved = sounds.filter((sound) => sound?.status === 'saved').length;
   const goOnRef = useRef<HTMLButtonElement>(null),
     stopRef = useRef<HTMLButtonElement>(null),
@@ -410,7 +417,13 @@ function SoundRun({
       <h4>
         Sound {progress.sound + 1} of {names.length}: “{names[progress.sound]}”
       </h4>
-      <p data-sounds-step>{stopping ? 'Stopping…' : stepText(running, notes, describeNote)}</p>
+      <p data-sounds-step>
+        {ending
+          ? `${ending} Closing the audio input…`
+          : stopping
+            ? 'Stopping…'
+            : stepText(running, notes, describeNote)}
+      </p>
       {asks && (
         <button
           ref={goOnRef}

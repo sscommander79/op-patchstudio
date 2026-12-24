@@ -13,6 +13,8 @@ const BEFORE_THE_REST = 'before you record the remaining sounds';
 export const OUTPUT_GONE = `The selected MIDI output disconnected. Reconnect it ${BEFORE_THE_REST}.`;
 export const INPUT_CLOSED = `The audio input could not be opened. Check the permission for it and the selected device ${BEFORE_THE_REST}.`;
 
+export const ANOTHER_INPUT = `The browser took another audio input than at the start, so nothing more was played. Reconnect the input or choose the one you want ${BEFORE_THE_REST}.`;
+
 const RECORDER: Record<keyof typeof CAPTURE_ENDED, string> = {
   processor: `The recorder stopped working. Check the audio input ${BEFORE_THE_REST}.`,
   disconnected: `The selected input disconnected. Reconnect it ${BEFORE_THE_REST}.`,

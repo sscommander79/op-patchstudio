@@ -773,6 +773,25 @@ describe('recording several sounds', () => {
     expect(told.slice(0, 2).join()).not.toContain('sound check');
   });
 
+  it('tells why an input did not open at once, not only when it is cleaned up', async () => {
+    const user = await openList(['Bass', 'Brass']),
+      closing = gate();
+    inputError = 'The audio input could not be used.';
+    holdClose = closing.closed;
+    await user.click(start());
+    await waitFor(() => expect(text('[data-sounds-step]')).toContain(inputError));
+    expect(text('[data-sounds-step]')).not.toMatch(/Opening/);
+    expect(text('[data-sounds-announcement]')).toContain(inputError);
+    // Nothing else can record or use the output before that.
+    expect(recordingLeases.current()).toBe('several-sounds');
+    expect(midiRoutes.acquire('synth', 'autosampling')).toBeUndefined();
+    expect(summary()).toBeNull();
+    closing.open();
+    await finished();
+    expect(summary()).toHaveTextContent(inputError);
+    expect(recordingLeases.current()).toBeUndefined();
+  });
+
   it('waits until the user has changed the sound by hand', async () => {
     const user = await openList(['Bass', 'Lead'], { byHand: true });
     await user.click(start());
