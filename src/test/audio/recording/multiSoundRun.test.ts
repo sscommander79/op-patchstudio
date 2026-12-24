@@ -1,5 +1,3 @@
-import { setFlagsFromString } from 'node:v8';
-import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AutoSampler,
@@ -18,6 +16,7 @@ import * as likeness from '../../../audio/recording/soundLikeness';
 import type { SoundPlan } from '../../../audio/recording/soundPlan';
 import { RecordingLeaseRegistry } from '../../../audio/recording/recordingLease';
 import { RouteLeaseRegistry } from '../../../midi/routeLease';
+import { collectGarbage } from '../../fixtures/garbage';
 import { sharedDifferences, wrongKey } from '../../../utils/heardNoteCorrection';
 import type { SoundPresetRequest, SoundSaveOutcome } from '../../../utils/soundPreset';
 
@@ -197,14 +196,6 @@ function rig(
       return release;
     },
   };
-}
-/** Really collects garbage, so that a `WeakRef` tells whether anything still holds its target. */
-async function collectGarbage() {
-  setFlagsFromString('--expose_gc');
-  const collect = runInNewContext('gc') as () => void;
-  // A target that was looked at stays until the current task has ended.
-  await new Promise((resolve) => setTimeout(resolve));
-  collect();
 }
 const messages = ({ log }: Rig) => log.filter((line) => /^\d/.test(line));
 const notes = (r: Rig, kind: 'on' | 'off') =>

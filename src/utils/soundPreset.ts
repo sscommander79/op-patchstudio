@@ -5,12 +5,12 @@
 import type { AppState } from '../context/AppContext';
 import { defaultDrumSettings, defaultMultisampleSettings } from './defaultSettings';
 import { keyName } from './heardNoteCorrection';
-import { indexedDB, type PresetData } from './indexedDB';
+import { indexedDB, storedTogether, type PresetData } from './indexedDB';
 import { createLibraryPreset, type LibraryPreset, type LibraryPresetData } from './libraryUtils';
 import { freePresetName } from './presetNames';
 import type { ProjectSnapshot } from './projectSerialization';
 import { finalizeRecordingApplication, prepareRecordingApplication } from './recordingApplication';
-import { encodeStoredAudio } from './storedAudio';
+import { encodeStoredAudio, forgetStoredAudio } from './storedAudio';
 
 export interface SoundTake {
   id: string;
@@ -79,6 +79,20 @@ async function createSoundPreset({
   return createLibraryPreset({ ...project, multisampleFiles }, name, 'multisample');
 }
 
+/**
+ * Leaves one copy of the audio in the preset instead of four: the encoded one, that in the file of
+ * the zone, and what the database would read from each. `autoSampleCapacity` counts on it.
+ */
+async function shareAudio(preset: LibraryPreset, { takes, signal }: SoundPresetRequest) {
+  for (const { audioBuffer } of takes) forgetStoredAudio(audioBuffer);
+  for (const zone of preset.data.multisampleFiles) {
+    signal?.throwIfAborted();
+    // The file of a take is made from its encoded audio.
+    if (zone.file) [zone.audioBlob, zone.file] = await storedTogether(zone.audioBlob, zone.file);
+  }
+  return preset;
+}
+
 /** A preset carries its name in its settings as well. */
 function renamed(preset: PresetData, name: string): PresetData {
   const data = preset.data as LibraryPresetData;
@@ -98,7 +112,7 @@ function failureText(name: string, error: unknown): string {
 export async function saveSoundPreset(request: SoundPresetRequest): Promise<SoundSaveOutcome> {
   const { name, otherNames, signal } = request;
   try {
-    const preset = await createSoundPreset(request),
+    const preset = await shareAudio(await createSoundPreset(request), request),
       outcome = await indexedDB.addNamedPreset(
         preset,
         (row, taken) => renamed(row, freePresetName(name, [...taken, ...otherNames])),

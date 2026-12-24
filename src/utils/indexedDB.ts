@@ -17,6 +17,21 @@ function isBinaryRecord(value: unknown): value is BinaryRecord {
 export function renamedStoredFile<T>(file: T, name: string): T {
   return isBinaryRecord(file) ? { ...file, name } : file;
 }
+const binaryRecord = (value: Blob, bytes: ArrayBuffer): BinaryRecord => ({
+  __opPatchBinary: 1,
+  bytes,
+  mime: value.type,
+  ...(value instanceof File && { name: value.name, lastModified: value.lastModified }),
+});
+/**
+ * Audio and a file that has the same content, in the form of this database. They share their bytes,
+ * so there is one copy of them in memory, and one in the row, instead of one for each.
+ */
+export async function storedTogether<A extends Blob, F extends File>(audio: A, file: F) {
+  const bytes = await audio.arrayBuffer();
+  // Reading them gives a `Blob` and a `File` again, so for a preset they are the same.
+  return [binaryRecord(audio, bytes), binaryRecord(file, bytes)] as unknown as [A, F];
+}
 async function prepareDatabaseValue(value: unknown): Promise<unknown> {
   if (value instanceof Blob) {
     let bytes = binaryBytes.get(value);
@@ -24,12 +39,7 @@ async function prepareDatabaseValue(value: unknown): Promise<unknown> {
       bytes = value.arrayBuffer();
       binaryBytes.set(value, bytes);
     }
-    const record: BinaryRecord = { __opPatchBinary: 1, bytes: await bytes, mime: value.type };
-    if (value instanceof File) {
-      record.name = value.name;
-      record.lastModified = value.lastModified;
-    }
-    return record;
+    return binaryRecord(value, await bytes);
   }
   if (Array.isArray(value)) return Promise.all(value.map(prepareDatabaseValue));
   if (value && Object.prototype.toString.call(value) === '[object Object]') {

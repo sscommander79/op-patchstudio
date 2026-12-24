@@ -24,6 +24,10 @@ import {
 } from '../../utils/recordingApplication';
 import { defaultMultisampleSettings } from '../../utils/defaultSettings';
 import { saveSoundPreset, type SoundTake } from '../../utils/soundPreset';
+import { autoSampleTakeSeconds } from '../../audio/recording/autoSampleCapacity';
+import { RECORDING_LIMITS } from '../../audio/recording/captureSession';
+import { soundSpaceRefusal } from '../../audio/recording/soundPlan';
+import { collectGarbage, collectGarbageNow } from '../fixtures/garbage';
 
 const take = (rootNote: number, level: number): SoundTake => {
   const audioBuffer = new AudioContext().createBuffer(2, 64, 44_100);
@@ -233,6 +237,110 @@ describe('saving a recorded sound as a preset of its own', () => {
     // Takes that cannot be a preset fail as well, instead of throwing.
     expect(await save({ takes: [take(48, 0.1), take(48, 0.2)] })).toMatchObject({
       status: 'failed',
+    });
+  });
+
+  describe('the audio that is in memory meanwhile', () => {
+    /** Follows what is made from here on. Tells how many bytes of it something still holds. */
+    function follow() {
+      const made: Array<{ bytes: number; ref: WeakRef<object> }> = [],
+        note = <T extends object>(item: T, bytes: number) => {
+          made.push({ bytes, ref: new WeakRef(item) });
+          return item;
+        },
+        following = <T extends { new (...args: never[]): object }>(
+          type: T,
+          bytesOf: (item: InstanceType<T>) => number,
+        ) =>
+          new Proxy(type, {
+            construct: (target, args, own) => {
+              const item = Reflect.construct(target, args, own) as InstanceType<T>;
+              return note(item, bytesOf(item));
+            },
+          });
+      const { Blob: blob, File: file, ArrayBuffer: buffer } = globalThis;
+      globalThis.Blob = following(blob, ({ size }) => size);
+      globalThis.File = following(file, ({ size }) => size);
+      globalThis.ArrayBuffer = following(buffer, ({ byteLength }) => byteLength) as typeof buffer;
+      return {
+        note,
+        held: () => made.reduce((sum, { bytes, ref }) => sum + (ref.deref() ? bytes : 0), 0),
+        end: () => Object.assign(globalThis, { Blob: blob, File: file, ArrayBuffer: buffer }),
+      };
+    }
+    /** Every distinct buffer in a value, as a structured clone has it. */
+    function buffersIn(value: unknown, found = new Set<ArrayBuffer>()) {
+      if (Object.prototype.toString.call(value) === '[object ArrayBuffer]')
+        found.add(value as ArrayBuffer);
+      else if (value && typeof value === 'object')
+        for (const item of Object.values(value)) buffersIn(item, found);
+      return found;
+    }
+
+    it('stays within the limit for the largest sound that is let in', async () => {
+      const timing = { holdSeconds: 0.5, tailSeconds: 0 },
+        range = { startNote: 40, endNote: 45, step: 1 },
+        settings = {
+          ...timing,
+          ...range,
+          velocity: 100,
+          channel: 1,
+          settleSeconds: 0,
+          readinessTimeoutSeconds: 1,
+        },
+        sampleRate = 8_000,
+        frames = Math.ceil(autoSampleTakeSeconds(timing) * sampleRate),
+        letIn = (checkBytes: number) =>
+          soundSpaceRefusal(settings, { sampleRate, checkBytes }) === undefined;
+      // As much other audio as there can be, to the byte, so that the takes can be small.
+      let other = 0;
+      for (let step = 2 ** 28; step >= 1; step /= 2) if (letIn(other + step)) other += step;
+      expect(letIn(other)).toBe(true);
+      expect(letIn(other + 1)).toBe(false);
+
+      const takes = Array.from({ length: 6 }, (_, index): SoundTake => {
+          const audioBuffer = new AudioContext().createBuffer(2, frames, sampleRate);
+          audioBuffer.getChannelData(0).fill(0.25);
+          return { id: `take-${index}`, rootNote: 40 + index, audioBuffer };
+        }),
+        recorded = takes.length * frames * 2 * 4,
+        memory = follow(),
+        seen: number[] = [],
+        { arrayBuffer } = Blob.prototype,
+        { add } = IDBObjectStore.prototype;
+      // Not with spies, which would hold everything that they were called with.
+      Blob.prototype.arrayBuffer = async function () {
+        await collectGarbage();
+        const bytes = await arrayBuffer.call(this);
+        memory.note(bytes, bytes.byteLength);
+        seen.push(recorded + memory.held());
+        return bytes;
+      };
+      IDBObjectStore.prototype.add = function (...args) {
+        collectGarbageNow();
+        // The database makes a copy of its own.
+        const copy = [...buffersIn(args[0])].reduce((sum, { byteLength }) => sum + byteLength, 0);
+        seen.push(recorded + memory.held() + copy);
+        return add.apply(this, args);
+      };
+      try {
+        expect(await save({ takes })).toMatchObject({ status: 'saved' });
+      } finally {
+        memory.end();
+        Blob.prototype.arrayBuffer = arrayBuffer;
+        IDBObjectStore.prototype.add = add;
+      }
+      expect(other + Math.max(...seen)).toBeLessThanOrEqual(RECORDING_LIMITS.ownedBytes);
+      // It was really followed: the takes, and at least one form in which they are stored.
+      expect(Math.max(...seen)).toBeGreaterThan(2 * recorded);
+      // The file of a zone still has the audio itself.
+      const [{ data }] = await stored();
+      for (const { audioBlob, file } of data.multisampleFiles) {
+        const [audio, copy] = await Promise.all([audioBlob.arrayBuffer(), file!.arrayBuffer()]);
+        expect(audio.byteLength).toBe(24 + frames * 2 * 4);
+        expect(new Uint8Array(copy)).toEqual(new Uint8Array(audio));
+        expect(file).toBeInstanceOf(File);
+      }
     });
   });
 

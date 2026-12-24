@@ -62,7 +62,8 @@ const keptTakes = ({ retained, replacedBytes }: AutoSampleBudget) =>
  *
  * Four limits apply, and the strictest one decides:
  * 1. the recorder needs five full-length copies for the last note while all others are in review;
- * 2. Apply counts three copies of every take in the tray, while the sound check stays in memory;
+ * 2. Apply counts three copies of every take in the tray, while the sound check stays in memory.
+ *    Saving takes as a preset has as many, and one more of the take that it is at;
  * 3. the project may hold 128 MiB of decoded audio;
  * 4. the portable project may take 256 MiB, with two copies of every take.
  */
@@ -75,10 +76,11 @@ function longestTakeBytes(budget: AutoSampleBudget) {
   const replaced = budget.replacedBytes ?? 0,
     kept = keptTakes(budget),
     keptPcm = Math.max(0, retained.bytes - replaced - kept * HEADER) / 2,
-    total = kept + notes;
+    total = kept + notes,
+    extra = budget.asPreset ? 1 : 0;
   return Math.min(
     recorder,
-    (owned - checkBytes - 2 * HEADER * total - 3 * keptPcm) / (3 * notes),
+    (owned - checkBytes - (2 * total + extra) * HEADER - 3 * keptPcm) / (3 * notes + extra),
     (SLICE_LIMITS.projectDecodedBytes - project.decodedBytes - HEADER * total - keptPcm) / notes,
     (SLICE_LIMITS.projectStoredBytes - project.archiveBytes - 2 * HEADER * total - 2 * keptPcm) /
       (2 * notes),
