@@ -1046,16 +1046,38 @@ describe('useAudioPlayer', () => {
         expect(newer).not.toHaveBeenCalled();
       });
 
-      it('leaves a newer voice with the same name alone', async () => {
-        const { play, player } = await start({ loopEnabled: true, loopOnRelease: true });
+      it('leaves a newer voice with the same name alone, and says nothing', async () => {
+        const { onEnded, play, player } = await start({ loopEnabled: true, loopOnRelease: true });
         act(() => player.releaseNote('voice'));
         const newer = vi.fn();
         await play({ onEnded: newer });
         wait(60_000);
+        expect(onEnded).not.toHaveBeenCalled();
+        // It still clears up after itself.
+        expect(sources[0].stop).toHaveBeenCalled();
+        expect(sources[0].disconnect).toHaveBeenCalled();
         expect(newer).not.toHaveBeenCalled();
         expect(sources[1].stop).not.toHaveBeenCalled();
         expect(player.getActiveNotesCount()).toBe(1);
       });
+
+      it.each(['while it plays', 'during its release'])(
+        'says nothing when its sample runs out %s, after a voice with the same name took over',
+        async (when) => {
+          const { onEnded, play, player } = await start({});
+          if (when === 'during its release') act(() => player.releaseNote('voice'));
+          const newer = vi.fn();
+          await play({ onEnded: newer });
+          sources[0].onended?.();
+          wait(60_000);
+          expect(onEnded).not.toHaveBeenCalled();
+          expect(sources[0].disconnect).toHaveBeenCalled();
+          expect(newer).not.toHaveBeenCalled();
+          expect(player.getActiveNotesCount()).toBe(1);
+          sources[1].onended?.();
+          expect(newer).toHaveBeenCalledTimes(1);
+        },
+      );
     });
 
     describe('envelope curves', () => {

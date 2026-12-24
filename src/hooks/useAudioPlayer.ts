@@ -959,7 +959,9 @@ export function useAudioPlayer() {
           onEnded: options.onEnded,
         };
 
-        // Store note state
+        // Store note state. A voice that is replaced under its name has nothing more to tell.
+        const replaced = activeNotesRef.current.get(noteId);
+        if (replaced) replaced.onEnded = undefined;
         activeNotesRef.current.set(noteId, noteState);
         lastNoteRef.current = noteState;
 
