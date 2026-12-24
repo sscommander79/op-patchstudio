@@ -901,6 +901,8 @@ export function RecordingModal({
       setHeardAnnouncement('');
       return;
     }
+    // Behind the question nobody hears it. It is told when the recorder is back.
+    if (confirmDiscard) return;
     const known = announcedHeardRef.current,
       fresh = wrongTakes.filter(({ audioBuffer }) => !known.audio.has(audioBuffer));
     if (!fresh.length) {
@@ -911,7 +913,7 @@ export function RecordingModal({
     fresh.forEach(({ audioBuffer }) => known.audio.add(audioBuffer));
     known.takes = wrongTakes.length;
     setHeardAnnouncement(`${wrongKeysText(wrongTakes.length)} See the review tray.`);
-  }, [stillListening, wrongTakes]);
+  }, [confirmDiscard, stillListening, wrongTakes]);
   const confirmTakeNote = (id: string, rootNote: number) => {
     if (!Number.isInteger(rootNote) || rootNote < 0 || rootNote > 127) return;
     updateTakes((current) =>

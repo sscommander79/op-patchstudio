@@ -1275,6 +1275,10 @@ describe('adding takes', { timeout: 120_000 }, () => {
     await release();
     await waitFor(() => expect(reason()).toBeUndefined(), { timeout: 60_000 });
     expect(warnings()).toHaveLength(1);
+    // Nobody could hear it there, so it is announced when the recorder can be reached again.
+    expect(announced()).toBe('');
+    await user.click(button('Resume recording'));
+    expect(announced()).toMatch(/^1 take does not sound like the key it is on\./);
   });
 });
 
