@@ -1,7 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { AutoSampleSettings } from '../../audio/recording/autoSampler';
 import { severalSounds, type RunningSounds } from '../../audio/recording/severalSounds';
-import { isBlank, nextRow, planOf, type SoundText } from '../../audio/recording/soundList';
+import {
+  LONGEST_TEXT,
+  isBlank,
+  nextRow,
+  planOf,
+  type SoundText,
+} from '../../audio/recording/soundList';
 import {
   SOUND_PLAN_LIMITS,
   soundPlanProblems,
@@ -60,6 +66,7 @@ function SoundField({
         type="text"
         inputMode={field === 'name' ? undefined : 'numeric'}
         autoComplete="off"
+        maxLength={LONGEST_TEXT}
         aria-label={`${label} of sound ${sound + 1}`}
         aria-invalid={!!problem}
         aria-describedby={problem ? problemId : undefined}
@@ -197,6 +204,7 @@ export function SeveralSoundsCapture({
                   type="text"
                   inputMode="decimal"
                   autoComplete="off"
+                  maxLength={LONGEST_TEXT}
                   aria-label="Loading time"
                   aria-invalid={!!loadingProblem}
                   aria-describedby={loadingProblemId}

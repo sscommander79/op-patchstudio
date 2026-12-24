@@ -111,8 +111,11 @@ export function withUnsaved(
 
 export const tooMany = ({ rows }: SoundList) => Math.max(0, rows.length - mostSounds);
 
+/** What a field of the list takes. More would not come back in a new visit. */
+export const LONGEST_TEXT = 200;
 const STORAGE_KEY = 'op-patchstudio:sound-list:v1';
-const isText = (value: unknown): value is string => typeof value === 'string' && value.length < 500;
+const isText = (value: unknown): value is string =>
+  typeof value === 'string' && value.length <= LONGEST_TEXT;
 
 export function storeSoundList(list: SoundList) {
   try {

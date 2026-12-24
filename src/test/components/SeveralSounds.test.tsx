@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionTake } from '../../audio/recording/captureSession';
 import { recordingLeases } from '../../audio/recording/recordingLease';
 import { severalSounds } from '../../audio/recording/severalSounds';
-import { newSoundList } from '../../audio/recording/soundList';
+import { LONGEST_TEXT, loadSoundList, newSoundList } from '../../audio/recording/soundList';
 import { RecordingModal, type GuidedRecordingIntent } from '../../components/common/RecordingModal';
 import { AppContextProvider, useAppContext, useProjectHistory } from '../../context/AppContext';
 import { midiRoutes } from '../../midi/routeLease';
@@ -458,6 +458,21 @@ describe('the list of sounds', () => {
     // What is not sent is not wrong either.
     await user.click(screen.getByRole('checkbox', { name: 'Select a bank as well' }));
     expect(text('[data-sounds-problem]')).toBe('');
+  });
+
+  it('takes no text that would not come back in a new visit', async () => {
+    const user = open();
+    await chooseSeveral(user);
+    for (const label of ['Name of sound 1', 'Program of sound 1', 'Loading time']) {
+      await user.clear(field(label));
+      await user.click(field(label));
+      await user.paste('7'.repeat(600));
+      expect(field(label).value).toBe('7'.repeat(LONGEST_TEXT));
+    }
+    const { rows, loading } = loadSoundList();
+    expect([rows[0].name, rows[0].program, loading]).toEqual(
+      Array(3).fill('7'.repeat(LONGEST_TEXT)),
+    );
   });
 
   it('adds and removes sounds, and keeps the focus in the list', async () => {
