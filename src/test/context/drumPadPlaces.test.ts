@@ -154,7 +154,17 @@ describe('a project that was saved after the old way of moving', () => {
     samples.splice(24, 0, samples.splice(0, 1)[0]);
     return withSounds(samples);
   };
-  const says = /“101\.wav” is on pad 1 here and exported to pad 2; .*; and 22 more/;
+  const says =
+    /“101\.wav” is on pad 1 here and exported to pad 2; .*; and 22 more\. “Download OP-XY preset” shows the whole list/;
+  const swap = (state: AppState, fromIndex: number, toIndex: number) =>
+    appReducer(state, { type: 'SWAP_DRUM_SAMPLES', payload: { fromIndex, toIndex } });
+  const keys = (state: AppState) =>
+    Object.fromEntries(
+      state.drumSamples.flatMap(({ audioBuffer, assignedKey }) =>
+        audioBuffer ? [[audioBuffer.length, assignedKey]] : [],
+      ),
+    ) as Record<number, number | undefined>;
+  const errors = (state: AppState) => buildDeviceExportPreflight(state, 'drum').errors;
 
   it('opens as it was saved, and says that pads and export differ', async () => {
     await sessions.saveSession(old());
@@ -179,9 +189,17 @@ describe('a project that was saved after the old way of moving', () => {
     expect(opened.notifications).toEqual([
       expect.objectContaining({ message: expect.stringMatching(says) }),
     ]);
-    expect(buildDeviceExportPreflight(opened, 'drum').warnings).toContainEqual(
-      expect.stringMatching(says),
-    );
+    // The check before the export has the room for all of them.
+    const list = buildDeviceExportPreflight(opened, 'drum').warnings.find((text) =>
+      text.includes('exported to pad'),
+    )!;
+    for (let pad = 1; pad < 24; pad += 1)
+      expect(list).toContain(
+        `“${100 + pad}.wav” is on pad ${pad} here and exported to pad ${pad + 1}`,
+      );
+    expect(list).toContain('“200.wav” is on pad 24 here and exported without a pad');
+    expect(list).toContain('“100.wav” is without a pad here and exported to pad 1');
+    expect(list).not.toMatch(/more/);
     expect(buildDeviceExportPreflight(kit(), 'drum').warnings).not.toContainEqual(
       expect.stringMatching(/exported/),
     );
@@ -193,5 +211,50 @@ describe('a project that was saved after the old way of moving', () => {
       payload: { fromIndex: 0, toIndex: 1 },
     });
     expect(swapped.drumSamples.slice(0, 2).map(({ assignedKey }) => assignedKey)).toEqual([0, 1]);
+  });
+
+  it.each([
+    [0, 1, [['102.wav', '100.wav']]],
+    [
+      0,
+      23,
+      [
+        ['200.wav', '100.wav'],
+        ['123.wav', '101.wav'],
+      ],
+    ],
+  ])('is not exported when moving %i and %i gives a pad two sounds', async (from, to, clashes) => {
+    const swapped = swap(old(), from, to);
+    // The move is done, and only the two that were named have another key.
+    const expected = keys(old());
+    for (const index of [from, to])
+      expected[swapped.drumSamples[index].audioBuffer!.length] = index;
+    expect(keys(swapped)).toEqual(expected);
+
+    const said = errors(swapped);
+    expect(said).toHaveLength(clashes.length);
+    for (const names of clashes) {
+      const message = said.find((text) => names.every((name) => text.includes(`“${name}”`)));
+      expect(message).toMatch(/^Pad \d+ would get 2 sounds: .*another pad, or remove it\.$/);
+    }
+    await expect(generateDrumPatch(swapped, 'Kit')).rejects.toThrow(said.join(' '));
+  });
+
+  it('is exported with one sound for each pad when the clash was resolved', async () => {
+    const swapped = swap(old(), 0, 1),
+      rest = Array.from({ length: 21 }, (_, i) => [i + 3, i + 103]);
+    // The one that waits without a pad is removed, …
+    const removed = appReducer(swapped, { type: 'CLEAR_DRUM_SAMPLE', payload: 24 });
+    expect(errors(removed)).toEqual([]);
+    expect(await exported(removed)).toEqual([[0, 102], [1, 101], ...rest]);
+    // … or it gets a pad, and the sound there waits.
+    const placed = swap(swapped, 24, 2);
+    expect(errors(placed)).toEqual([]);
+    expect(await exported(placed)).toEqual([[0, 102], [1, 101], [2, 100], ...rest.slice(1)]);
+  });
+
+  it('never meets a project in which every sound is on its pad', () => {
+    expect(errors(kit())).toEqual([]);
+    expect(errors(swap(kit(), 0, 23))).toEqual([]);
   });
 });

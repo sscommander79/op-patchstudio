@@ -45,7 +45,7 @@ import {
   importPresetFromFile,
   type ImportResult,
 } from '../utils/presetImport';
-import { atPlace, displacedDrumText } from '../utils/drumPlaces';
+import { atPlace, displacedDrumNotice } from '../utils/drumPlaces';
 import { validateProjectArchiveMetadata } from '../utils/projectArchive';
 import { finalizeStudioSeedOperation, type PreparedStudioSeedOperation } from '../utils/studioDemo';
 
@@ -2001,7 +2001,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
             message: `${conflicts.join(' ')} Export is blocked until these are resolved. Your loaded zones and audio have been kept.`,
           },
         ];
-      const displaced = displacedDrumText(newState.drumSamples);
+      const displaced = displacedDrumNotice(newState.drumSamples);
       if (displaced)
         newState.notifications = [
           ...newState.notifications,

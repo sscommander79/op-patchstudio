@@ -21,6 +21,7 @@ import {
   validateArchiveReferences,
 } from './exportPlanning';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
+import { drumPadClashes, exportedPad } from './drumPlaces';
 import { normalizeSecondRanges, type NormalizedSampleAndLoop } from './loopEditing';
 import { exportedRanges } from './loopRounding';
 
@@ -165,6 +166,8 @@ function requireUsableBuffer(sampleName: string, buffer: AudioBuffer): void {
 }
 
 function planDrumSamples(state: AppState, audioFormat: AudioFormat): PlannedDrumSample[] {
+  const clashes = drumPadClashes(state.drumSamples);
+  if (clashes.length) throw new Error(clashes.join(' '));
   const samples = state.drumSamples
     .map((sample, originalIndex) => ({ ...sample, originalIndex }))
     .filter((sample): sample is IndexedDrumSample & { file: File; audioBuffer: AudioBuffer } =>
@@ -177,7 +180,7 @@ function planDrumSamples(state: AppState, audioFormat: AudioFormat): PlannedDrum
       state.drumSettings.presetName,
       state.drumSettings.filenameSeparator,
       'drum',
-      sample.assignedKey ?? sample.originalIndex,
+      exportedPad(sample, sample.originalIndex) ?? sample.originalIndex,
       state.midiNoteMapping,
       audioFormat,
     ),
@@ -458,30 +461,18 @@ export async function generateDrumPatch(
     ),
   );
   const assigned = exported
-    .filter(({ plan }) => {
-      const { sample } = plan;
-      return (
-        (sample.isAssigned &&
-          typeof sample.assignedKey === 'number' &&
-          sample.assignedKey >= 0 &&
-          sample.assignedKey < 24) ||
-        (sample.originalIndex < 24 && sample.isAssigned !== false)
-      );
+    .flatMap(({ plan, buffer }) => {
+      const pad = exportedPad(plan.sample, plan.sample.originalIndex);
+      return pad === undefined ? [] : [{ plan, buffer, pad }];
     })
-    .sort(
-      (left, right) =>
-        (left.plan.sample.assignedKey ?? left.plan.sample.originalIndex) -
-        (right.plan.sample.assignedKey ?? right.plan.sample.originalIndex),
-    )
-    .slice(0, 24);
-  patchJson.regions = assigned.map(({ plan, buffer }) => {
+    .sort((left, right) => left.pad - right.pad);
+  patchJson.regions = assigned.map(({ plan, buffer, pad }) => {
     const { sample, outputName } = plan;
-    const sampleKey = sample.assignedKey ?? sample.originalIndex;
     const marker = normalizeSecondRanges(buffer.length, buffer.sampleRate, {
       start: sample.inPoint,
       end: sample.outPoint,
     }).sample;
-    const midiNote = 53 + sampleKey;
+    const midiNote = 53 + pad;
     return {
       'fade.in': 0,
       'fade.out': 0,

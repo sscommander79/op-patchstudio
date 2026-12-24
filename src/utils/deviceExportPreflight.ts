@@ -6,7 +6,7 @@ import type { AppState, DrumSample, MultisampleFile } from '../context/AppContex
 import { normalizeSecondRanges } from './loopEditing';
 import { countPcm24Hazards } from './pcmQuantisation';
 import { planAudioConversion } from './exportPlanning';
-import { displacedDrumText } from './drumPlaces';
+import { displacedDrumText, drumPadClashes, exportedPad } from './drumPlaces';
 
 export interface DeviceExportPreflight {
   name: string;
@@ -84,13 +84,7 @@ function validSample(
 }
 
 export function isMappedDrumSample(sample: DrumSample, index: number): boolean {
-  return (
-    (sample.isAssigned &&
-      typeof sample.assignedKey === 'number' &&
-      sample.assignedKey >= 0 &&
-      sample.assignedKey < 24) ||
-    (index < 24 && sample.isAssigned !== false)
-  );
+  return exportedPad(sample, index) !== undefined;
 }
 
 export function buildDeviceExportPreflight(
@@ -116,6 +110,7 @@ export function buildDeviceExportPreflight(
         midiNoteToString(root, state.midiNoteMapping),
       ),
     );
+  else errors.push(...drumPadClashes(state.drumSamples));
   const loaded = indexed.map((item) => item.sample);
   const mapped =
     instrument === 'drum'
