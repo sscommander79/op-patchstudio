@@ -71,6 +71,22 @@ describe('the list of sounds', () => {
       ]);
   });
 
+  it.each([
+    ['a non-breaking space', 'Warm\u00a0Pad'],
+    ['more spaces than a name has room for', `Warm${' '.repeat(80)}Pad`],
+    ['a tab and a line break', 'Warm\t\nPad'],
+  ])('refuses a name that is another one but for %s', (_, twin) => {
+    for (const names of [
+      ['Warm Pad', twin],
+      [twin, 'Warm Pad'],
+    ])
+      expect(found(byHand(...names))).toEqual([
+        { sound: 1, field: 'name', message: expect.stringMatching(/sounds 1 and 2 .*same name/i) },
+      ]);
+    // And one that only begins like it is another one.
+    expect(found(byHand('Warm', twin))).toEqual([]);
+  });
+
   it('counts programs from 1 to 128 and banks from 0 to 127', () => {
     expect(found(programs({ name: 'A', program: 1 }, { name: 'B', program: 128 }))).toEqual([]);
     for (const program of [0, 129, 1.5, NaN])

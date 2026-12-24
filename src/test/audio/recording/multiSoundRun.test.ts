@@ -422,6 +422,22 @@ describe('recording several sounds', () => {
     expect(await run.done).toEqual(expected);
   });
 
+  it('gives each sound its clean name, and keeps the others free for theirs', async () => {
+    const r = rig({
+        changeBy: 'hand',
+        sounds: [{ name: ' Warm\u00a0Pad ' }, { name: `Warm${' '.repeat(80)}Lead` }],
+      }),
+      run = startMultiSoundRun(r.options);
+    await vi.waitFor(() => expect(r.progress.at(-1)?.step).toBe('change-by-hand'));
+    run.soundChanged();
+    const { sounds } = await run.done;
+    expect(sounds.map(({ name }) => name)).toEqual(['Warm Pad', 'Warm Lead']);
+    expect(r.saves.map(({ name, otherNames }) => [name, otherNames])).toEqual([
+      ['Warm Pad', ['Warm Lead']],
+      ['Warm Lead', ['Warm Pad']],
+    ]);
+  });
+
   it.each([
     ['program', programs(1, 2)],
     ['hand', byHand],

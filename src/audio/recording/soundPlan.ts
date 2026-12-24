@@ -85,9 +85,19 @@ const BANKS = [
   ['bankLsb', 'Bank LSB'],
 ] as const;
 
-function nameProblem(name: string, position: number): string | undefined {
-  const clean = cleanPresetName(name),
-    invalid = getInvalidPresetNameChars(clean);
+const cleaned = <T extends { name: string }>(sounds: readonly T[]) =>
+  sounds.map((sound) => ({ ...sound, name: cleanPresetName(sound.name) }));
+/**
+ * A copy of the plan with the names that its presets get. Only such names can be compared: a folder
+ * is cut at a length and leaves out what it cannot have, and extra spaces would change both.
+ */
+export const cleanSoundPlan = (plan: SoundPlan): SoundPlan =>
+  plan.changeBy === 'program'
+    ? { ...plan, sounds: cleaned(plan.sounds) }
+    : { ...plan, sounds: cleaned(plan.sounds) };
+
+function nameProblem(clean: string, position: number): string | undefined {
+  const invalid = getInvalidPresetNameChars(clean);
   if (!clean) return `Give sound ${position} a name.`;
   if (invalid.length)
     return `The name of sound ${position} has characters that the OP-XY cannot use: ${invalid.join(' ')} Use letters, digits, spaces and # - ( ) .`;
@@ -102,11 +112,12 @@ function nameProblem(name: string, position: number): string | undefined {
 
 /** Everything that must be put right before a run. Nothing is sent while this is not empty. */
 export function soundPlanProblems(
-  plan: SoundPlan,
+  raw: SoundPlan,
   settings: AutoSampleSettings,
   space?: SoundSpace,
 ): SoundPlanProblem[] {
-  const problems: SoundPlanProblem[] = [],
+  const plan = cleanSoundPlan(raw),
+    problems: SoundPlanProblem[] = [],
     { fewestSounds, mostSounds, mostLoadingSeconds } = SOUND_PLAN_LIMITS,
     count = plan.sounds.length;
   if (count < fewestSounds || count > mostSounds)
@@ -154,7 +165,7 @@ export function soundPlanProblems(
       problems.push({
         sound,
         field: 'program',
-        message: `“${plan.sounds[other].name.trim()}” and “${name.trim()}” select the same program, so both would record the same sound.`,
+        message: `“${plan.sounds[other].name}” and “${name}” select the same program, so both would record the same sound.`,
       });
   });
   if (plan.changeBy === 'program') {

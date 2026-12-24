@@ -44,6 +44,7 @@ import {
   type RangeFacts,
 } from './soundRunMessages';
 import {
+  cleanSoundPlan,
   programMessages,
   soundPlanProblems,
   soundSpaceRefusal,
@@ -201,7 +202,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
       sleep = delay,
     } = options,
     // As they are now. What was checked is what is done, also when a form goes on changing.
-    plan = structuredClone(options.plan),
+    plan = cleanSoundPlan(options.plan),
     settings = structuredClone(options.settings),
     ending = new AbortController(),
     { signal } = ending,
