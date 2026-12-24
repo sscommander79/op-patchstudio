@@ -152,6 +152,11 @@ export interface MultiSoundRunOptions {
   inMemory?: () => SoundsInMemory;
   midiNoteMapping: AppState['midiNoteMapping'];
   onProgress?: (progress: SoundRunProgress) => void;
+  /**
+   * From here on the instrument may be on another sound than before the run. Called before each
+   * message that selects one, and when the user is asked to change it.
+   */
+  onSoundChange?: () => void;
   /** Called as soon as a sound is saved or skipped, and again when its notes were listened to. */
   onSound?: (sound: number, outcome: SoundOutcome) => void;
   saveSound?: typeof saveSoundPreset;
@@ -295,6 +300,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
     checkGoingOn();
     try {
       sentAnything = true;
+      options.onSoundChange?.();
       midi.send(message);
     } catch (reason) {
       throw fail({ code: 'midi-output', sound, message: sendText(textOf(reason)) });
@@ -353,6 +359,8 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
         const changed = new Promise<void>((resolve) => {
           resume = resolve;
         });
+        // Also when the run is stopped then: the user may have changed it already.
+        options.onSoundChange?.();
         progress({ step: 'change-by-hand', sound });
         await unlessEnded(() => changed);
       }

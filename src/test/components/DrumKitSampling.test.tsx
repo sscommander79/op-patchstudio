@@ -1183,6 +1183,66 @@ describe('silent and unfinished notes', () => {
   });
 });
 
+describe('a kit after several sounds were recorded', () => {
+  /** Has the instrument select a program, and ends there. */
+  async function selectAnother() {
+    const { severalSounds } = await import('../../audio/recording/severalSounds');
+    severalSounds.changeList((list) => ({
+      ...list,
+      rows: list.rows.map((sound, index) => ({ ...sound, name: `Sound ${index}` })),
+    }));
+    await act(async () => {
+      await severalSounds.start(
+        {
+          settings: { startNote: 48, endNote: 48, step: 1, velocity: 100, channel: 1, holdSeconds: 0, tailSeconds: 0, settleSeconds: 0, readinessTimeoutSeconds: 1 }, // prettier-ignore
+          audioDeviceId: '',
+          outputId: 'other',
+          midi: {
+            isConnected: () => true,
+            send: () => severalSounds.stop(),
+            onDisconnect: () => () => undefined,
+          },
+          createCapture: () => ({
+            enableInput: async () => true,
+            start: () => undefined,
+            stop: async () => undefined,
+            dispose: async () => undefined,
+          }),
+          midiNoteMapping: 'C3',
+        },
+        async () => undefined,
+      );
+    });
+  }
+
+  it.each([
+    ['silent', () => (silent = new Set([37])), /^Record the silent note again/],
+    ['lost', () => (lost = new Set([37])), 'Record the 2 missing notes'],
+    ['clipped', () => (clipped = new Set([37])), /^Retry/],
+  ] as const)('records a %s note only when its sound is confirmed', async (_, spoil, again) => {
+    const { user } = await openKit(3);
+    spoil();
+    await user.click(start());
+    await buttonEnabled('Start automatic recording');
+    silent = new Set();
+    lost = new Set();
+    clipped = new Set();
+    await selectAnother();
+    midi.outputs[0].send.mockClear();
+    const pressed = button(again);
+    for (const one of [pressed, start()]) {
+      await user.click(one);
+      expect(alerts()).toContainEqual(expect.stringMatching(/^Nothing was recorded, because/));
+      expect(notesOn()).toEqual([]);
+    }
+    const confirm = screen.getByRole('checkbox', { name: /^The right sound is selected/ });
+    expect(confirm).toHaveFocus();
+    await user.click(confirm);
+    await user.click(button(again));
+    await waitFor(() => expect(notesOn()).toContain(37));
+  });
+});
+
 describe('the sound check of a kit', () => {
   it('may be silent, and goes on to the next pad', async () => {
     silent = new Set([36]);

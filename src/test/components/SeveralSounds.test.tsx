@@ -45,6 +45,8 @@ const send = midi.outputs[0].send,
       .map(([, program]) => program);
 /** What the instrument does with a note of a program, counted from 0. Everything else sounds. */
 let silent: (program: number, note: number) => boolean;
+/** Whether its takes come back too loud, so that they ask for a retry. */
+let clipped = false;
 /** Holds the instrument back between a note and its take, and an input before it opens. */
 let holdNote: Promise<void> | undefined, holdInput: Promise<void> | undefined;
 let sequence = 0;
@@ -92,7 +94,7 @@ vi.mock('../../audio/recording/captureSession', async (importOriginal) => ({
         if (silent(program, note)) this.deps.onSilence?.({ frames: 400, sampleRate: RATE });
         else {
           const audioBuffer = new AudioContext().createBuffer(1, 400, RATE);
-          audioBuffer.getChannelData(0).fill(0.3);
+          audioBuffer.getChannelData(0).fill(clipped ? 1 : 0.3);
           this.deps.onTake({
             id: `take-${++sequence}`,
             audioBuffer,
@@ -230,6 +232,7 @@ beforeEach(async () => {
     removeEventListener: vi.fn(),
   });
   silent = () => false;
+  clipped = false;
   holdNote = holdInput = undefined;
   sessions.length = 0;
   midi.outputs[0].state = 'connected';
@@ -635,6 +638,8 @@ describe('recording several sounds', () => {
     expect(field('Name of sound 1')).toHaveFocus();
     // The summary stays until the next run ends.
     expect(summary()).not.toBeNull();
+    // The check was for the sound that the instrument had then.
+    await check(user);
     await user.click(start());
     expect(summary()).toBeNull();
     await waitFor(() => expect(goOn()).not.toBeNull());
@@ -714,6 +719,7 @@ describe('recording several sounds', () => {
     expect(names()).toEqual(['Lead', '']);
     type('Name of sound 2', 'Pad');
     silent = () => false;
+    await check(user);
     await user.click(start());
     await finished();
     expect(results()[1]).toContain(
@@ -772,6 +778,196 @@ describe('recording several sounds', () => {
     await new Promise((resolve) => requestAnimationFrame(resolve));
     expect(opened).toHaveBeenCalledOnce();
     window.removeEventListener('opstudio-open-workspace', opened);
+  });
+});
+
+describe('an earlier recording after several sounds', () => {
+  const confirm = () => screen.getByRole('checkbox', { name: /^The right sound is selected/ }),
+    asks = () => screen.queryByRole('region', { name: 'Sound on the instrument' }),
+    chooseOne = (user: User) => user.click(screen.getByRole('radio', { name: /^One sound/ })),
+    missing = () => screen.queryAllByRole('button', { name: /^Record missing/ }),
+    refusal = /^Nothing was recorded, because the instrument may be on another sound/;
+  /** Records a range of one sound that is stopped at its first note. */
+  async function stopRange(user: User) {
+    type('Hold duration', 1);
+    await user.click(start());
+    await waitFor(() => expect(notesOn()).toEqual([48]));
+    await user.click(button('Stop automatic recording'));
+    await waitFor(() => expect(missing()).toHaveLength(2));
+    type('Hold duration', 0);
+  }
+  async function recordSeveral(
+    user: User,
+    { byHand = false, held = undefined as typeof holdNote } = {},
+  ) {
+    if (byHand) await user.click(screen.getByRole('radio', { name: /by hand/ }));
+    else type('Loading time', 0);
+    ['Bass', 'Brass'].forEach((name, index) => type(`Name of sound ${index + 1}`, name));
+    await check(user);
+    holdNote = held;
+    await user.click(start());
+  }
+
+  it('records nothing before the right sound was confirmed, once for all', async () => {
+    const user = open();
+    await stopRange(user);
+    await chooseSeveral(user);
+    expect(asks()).toBeNull();
+    await recordSeveral(user);
+    await finished();
+    send.mockClear();
+    // The missing notes can be recorded here too.
+    expect(asks()).toHaveTextContent('The instrument may be on another sound now');
+    expect(missing()).toHaveLength(2);
+    await user.click(missing()[0]);
+    expect(alerts()).toEqual([expect.stringMatching(refusal)]);
+    expect(confirm()).toHaveFocus();
+    await chooseOne(user);
+    for (const pressed of [missing()[1], button('Record first note only'), start()]) {
+      await user.click(pressed);
+      expect(alerts()).toEqual([expect.stringMatching(refusal)]);
+    }
+    expect(sent()).toEqual([]);
+    expect(recordingLeases.current()).toBeUndefined();
+    expect(missing()).toHaveLength(2);
+    await user.click(confirm());
+    expect(alerts()).toEqual([]);
+    await user.click(missing()[0]);
+    await waitFor(() => expect(missing()).toHaveLength(1));
+    await waitFor(() => expect(missing()[0]).toBeEnabled());
+    await user.click(missing()[0]);
+    await waitFor(() => expect(missing()).toHaveLength(0));
+    expect(notesOn()).toEqual([48, 60]);
+  });
+
+  it('asks again after the next run, also when that was stopped at its first sound', async () => {
+    const user = open();
+    await stopRange(user);
+    await chooseSeveral(user);
+    await recordSeveral(user);
+    await finished();
+    await user.click(confirm());
+    await check(user);
+    const note = gate();
+    holdNote = note.closed;
+    await user.click(start());
+    await waitFor(() => expect(programs()).toEqual([0]));
+    await user.click(button('Stop automatic recording'));
+    note.open();
+    await waitFor(() => expect(severalSounds.get().running).toBeUndefined());
+    expect(confirm()).not.toBeChecked();
+    send.mockClear();
+    await user.click(missing()[0]);
+    expect(alerts()).toContainEqual(expect.stringMatching(refusal));
+    expect(sent()).toEqual([]);
+  });
+
+  it('takes no sound check for an answer, which may have been for the next sound', async () => {
+    const user = open();
+    await stopRange(user);
+    await chooseSeveral(user);
+    await recordSeveral(user);
+    await finished();
+    await chooseOne(user);
+    await check(user);
+    await user.click(missing()[0]);
+    expect(alerts()).toEqual([expect.stringMatching(refusal)]);
+    expect(sent()).toEqual([]);
+  });
+
+  it('asks before a retry of a take from before', async () => {
+    const user = open();
+    clipped = true;
+    await user.click(button('Record first note only'));
+    await screen.findByRole('button', { name: /^Retry/ });
+    clipped = false;
+    await chooseSeveral(user);
+    await recordSeveral(user);
+    await finished();
+    // Nothing of an earlier recording can be recorded from here.
+    expect(asks()).toBeNull();
+    await chooseOne(user);
+    send.mockClear();
+    await user.click(button(/^Retry/));
+    expect(alerts()).toContainEqual(expect.stringMatching(refusal));
+    expect(sent()).toEqual([]);
+    await user.click(confirm());
+    await user.click(button(/^Retry/));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Retry/ })).toBeNull());
+    expect(notesOn()).toEqual([48]);
+    expect(screen.getAllByRole('group', { name: /^Take / })).toHaveLength(1);
+  });
+
+  it('needs a new sound check for a new recording, and then asks for nothing else', async () => {
+    const user = await openList(['Bass', 'Brass']);
+    await user.click(start());
+    await finished();
+    send.mockClear();
+    await user.click(start());
+    expect(alerts().join()).toMatch(/^Check sound first/);
+    await chooseOne(user);
+    await user.click(start());
+    expect(alerts()).toContainEqual(expect.stringMatching(refusal));
+    expect(sent()).toEqual([]);
+    await check(user);
+    expect(asks()).toBeNull();
+    await user.click(button('Record first note only'));
+    await screen.findByRole('group', { name: /^Take / });
+    expect(notesOn()).toEqual([48]);
+  });
+
+  it('asks as soon as the user was told to change the sound by hand, and not before', async () => {
+    const user = open();
+    await stopRange(user);
+    await chooseSeveral(user);
+    const note = gate();
+    await recordSeveral(user, { byHand: true, held: note.closed });
+    await waitFor(() => expect(notesOn()).toEqual([48]));
+    await user.click(button('Stop automatic recording'));
+    note.open();
+    await finished();
+    // Nobody was told to change anything, so the check still counts.
+    expect(asks()).toBeNull();
+    holdNote = undefined;
+    await user.click(start());
+    await waitFor(() => expect(goOn()).not.toBeNull());
+    await user.click(button('Stop automatic recording'));
+    await finished();
+    expect(asks()).not.toBeNull();
+    expect(screen.queryByText('Sound check confirmed for the current settings.')).toBeNull();
+  });
+
+  it('is as safe in the guided way', async () => {
+    const user = open('hardware'),
+      checkGuided = async () => {
+        await user.click(button('Play a test note'));
+        await screen.findByText(/^Sound check passed/);
+        await user.click(screen.getByRole('checkbox', { name: /I heard/ }));
+        send.mockClear();
+      };
+    await checkGuided();
+    await user.click(button('Continue to record'));
+    clipped = true;
+    await user.click(start());
+    await screen.findByRole('heading', { name: 'Review and retry' });
+    clipped = false;
+    await user.click(button('Record more notes'));
+    await chooseSeveral(user);
+    type('Loading time', 0);
+    ['Bass', 'Brass'].forEach((name, index) => type(`Name of sound ${index + 1}`, name));
+    await user.click(start());
+    await finished();
+    expect(alerts()).toEqual([expect.stringMatching(/^A new sound check is needed/)]);
+    await user.click(button('Back to Connect and check'));
+    await checkGuided();
+    await user.click(button('Return to review retries'));
+    const retry = screen.getAllByRole('button', { name: /^Retry/ })[0];
+    await user.click(retry);
+    expect(alerts()).toContainEqual(expect.stringMatching(refusal));
+    expect(sent()).toEqual([]);
+    await user.click(confirm());
+    await user.click(retry);
+    await waitFor(() => expect(notesOn()).toHaveLength(1));
   });
 });
 

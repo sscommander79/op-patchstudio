@@ -797,6 +797,48 @@ describe('what is refused', () => {
   });
 });
 
+describe('that the instrument may be on another sound', () => {
+  /** What the run says and what it sends, in one order. */
+  function told(r: Rig) {
+    r.options.onSoundChange = () => r.log.push('changes');
+    return () => r.log.filter((line) => line === 'changes' || line.startsWith('193 '));
+  }
+
+  it('is told before each program is sent, also when it is refused', async () => {
+    const r = rig(programs(1, 2)),
+      seen = told(r);
+    await startMultiSoundRun(r.options).done;
+    expect(seen()).toEqual(['changes', '193 0', 'changes', '193 1']);
+    const refused = rig(programs(1, 2)),
+      then = told(refused);
+    refused.options.midi.send = () => {
+      throw new Error('busy');
+    };
+    expect((await startMultiSoundRun(refused.options).done).status).toBe('failed');
+    expect(then()).toEqual(['changes']);
+  });
+
+  it('is told when the user is asked to change it, not for the sound that was there', async () => {
+    const r = rig(byHand),
+      seen = told(r),
+      run = startMultiSoundRun(r.options);
+    await vi.waitFor(() => expect(r.progress.at(-1)?.step).toBe('change-by-hand'));
+    expect(seen()).toEqual(['changes']);
+    expect(r.log.slice(-3)).toEqual(['save One', 'open 4', 'changes']);
+    await run.stop();
+  });
+
+  it('is not told when nothing was sent', async () => {
+    const r = rig(),
+      seen = told(r);
+    r.at('open 1', () => void run.stop());
+    const run = startMultiSoundRun(r.options);
+    await run.done;
+    expect(messages(r)).toEqual([]);
+    expect(seen()).toEqual([]);
+  });
+});
+
 describe('when the start itself fails', () => {
   const broken = () => {
     throw new Error('Broken.');

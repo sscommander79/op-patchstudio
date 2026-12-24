@@ -34,6 +34,7 @@ import { useSeveralSounds } from '../../hooks/useSeveralSounds';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { DrumKitCapture } from './DrumKitCapture';
 import { SeveralSoundsCapture, SoundCountChoice } from './SeveralSoundsCapture';
+import { SoundBackConfirm } from './SoundBackConfirm';
 import { StrictNumberField, type FieldProblem } from './StrictNumberField';
 
 interface AudioDevice {
@@ -419,11 +420,17 @@ export function AutoSamplingPanel(props: Props) {
     [inputResolutionRequired, setInputResolutionRequired] = useState(false),
     [checkEvidence, setCheckEvidence] = useState<CheckEvidence | undefined>(),
     [heardConfirmed, setHeardConfirmed] = useState(false);
-  const { chosen, running: soundsRunning } = useSeveralSounds(),
+  const { chosen, running: soundsRunning, soundChanges } = useSeveralSounds(),
     // Music software is played in a window of its own, which can hide this one and end the run.
     offersSeveral = !!severalSoundsWith && source !== 'software',
     several = offersSeveral && chosen,
     running = ownRunning || !!soundsRunning;
+  // Whatever was recorded or checked before a change belongs to a sound that may not be there now.
+  const [soundsBefore] = useState(soundChanges),
+    [soundBackAt, setSoundBackAt] = useState<number | undefined>(),
+    [soundRefused, setSoundRefused] = useState(false),
+    soundChanged = soundChanges !== soundsBefore,
+    soundIsBack = soundBackAt === soundChanges;
   const pendingNotesRef = useRef<RunNote[]>([]);
   const routesRef = useRef(saved.routes),
     samplerRef = useRef<AutoSampler | undefined>(undefined),
@@ -442,6 +449,7 @@ export function AutoSamplingPanel(props: Props) {
         : initial.audioDeviceId || null,
     ),
     panelRef = useRef<HTMLFieldSetElement>(null),
+    soundBackRef = useRef<HTMLInputElement>(null),
     /** The button that began what is running, for the time after it. */
     pressedRef = useRef<Element | null>(null),
     audioSelectionVersionRef = useRef(audioSelectionVersion),
@@ -632,6 +640,12 @@ export function AutoSamplingPanel(props: Props) {
     invalidateCheck();
     setProgress('');
   }, [invalidateCheck, routeKey]);
+  useEffect(() => {
+    if (!soundChanged) return;
+    invalidateCheck();
+    setProgress('');
+    setSoundRefused(false);
+  }, [invalidateCheck, soundChanged, soundChanges]);
   // With a wrong number in a field there are no rows, and nobody knows yet which notes are left.
   const checkedNoteLeft =
     !!checkEvidence &&
@@ -810,6 +824,14 @@ export function AutoSamplingPanel(props: Props) {
       return;
     }
     setStartRefused(false);
+    // Something new can rely on a sound check that was made since. What goes on with an earlier
+    // recording cannot: the check may have been for the next sound.
+    if (!checkSound && soundChanged && !soundIsBack && (retry || missing || again || !checkReady)) {
+      setError('');
+      setSoundRefused(true);
+      soundBackRef.current?.focus();
+      return;
+    }
     const undecided = (again ?? []).filter((note) => actionNow(note) === 'undecided');
     setAskedPads(undecided.map(({ pad }) => pad!.padIndex));
     if (undecided.length) {
@@ -1271,6 +1293,15 @@ export function AutoSamplingPanel(props: Props) {
     onStopAudition();
     onGuidedStepChange?.('review');
   };
+  /** Whether something can be recorded here that needs the sound from before several sounds. */
+  const asksForSound =
+    soundChanged &&
+    !soundsRunning &&
+    (showCapture || showReview || forDrums) &&
+    (missingNotes.length > 0 ||
+      silentAgain.length > 0 ||
+      (retries.length > 0 && (showReview || (!guided && !several))) ||
+      (!guided && !several && (!checkReady || soundIsBack)));
   const continueWithRetries = retries.length > 0 || missingNotes.length > 0;
   /** One sound for a multisample keeps its fields, which correct a number when they are left. */
   const strictField = (label: string): FieldProblem => ({
@@ -1656,6 +1687,18 @@ export function AutoSamplingPanel(props: Props) {
           )}
         </section>
       )}
+      {asksForSound && (
+        <SoundBackConfirm
+          inputRef={soundBackRef}
+          confirmed={soundIsBack}
+          refused={soundRefused}
+          disabled={running}
+          onConfirm={(confirmed) => {
+            setSoundBackAt(confirmed ? soundChanges : undefined);
+            setSoundRefused(false);
+          }}
+        />
+      )}
       {showCapture && (
         <section aria-labelledby={guided ? 'guided-capture-heading' : undefined}>
           {guided ? <h3 id="guided-capture-heading">Record</h3> : <h4>3. Record</h4>}
@@ -1746,10 +1789,12 @@ export function AutoSamplingPanel(props: Props) {
               not.
             </p>
           </details>
-          {guided && !checkReady && (
+          {guided && !checkReady && !soundsRunning && (
             <p role="alert">
-              The sound check is no longer valid for these settings. Return to Connect and check
-              again.
+              {soundChanged
+                ? 'A new sound check is needed, because several sounds were recorded or the settings have changed.'
+                : 'The sound check is no longer valid for these settings.'}{' '}
+              Return to Connect and check again.
             </p>
           )}
           <div className="studio-action-row">

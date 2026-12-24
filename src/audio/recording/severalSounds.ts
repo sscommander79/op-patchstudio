@@ -43,10 +43,19 @@ export interface SeveralSounds {
   list: SoundList;
   running?: RunningSounds;
   summary?: SoundRunSummary;
+  /** Goes up whenever a run may have put the instrument on another sound. */
+  soundChanges: number;
 }
-export type SoundRunRequest = Omit<MultiSoundRunOptions, 'plan' | 'onProgress' | 'onSound'>;
+export type SoundRunRequest = Omit<
+  MultiSoundRunOptions,
+  'plan' | 'onProgress' | 'onSound' | 'onSoundChange'
+>;
 
-const store = createStore<SeveralSounds>({ chosen: false, list: loadSoundList() });
+const store = createStore<SeveralSounds>({
+  chosen: false,
+  list: loadSoundList(),
+  soundChanges: 0,
+});
 const change = (values: Partial<SeveralSounds>) => store.set((now) => ({ ...now, ...values }));
 const changeRunning = (values: Partial<RunningSounds>) =>
   store.set((now) => (now.running ? { ...now, running: { ...now.running, ...values } } : now));
@@ -103,6 +112,7 @@ async function start(
         ...request,
         plan,
         onProgress: (progress) => changeRunning({ progress }),
+        onSoundChange: () => change({ soundChanges: store.get().soundChanges + 1 }),
         onSound: (index, sound) => {
           const sounds = store.get().running?.sounds.map((old, at) => (at === index ? sound : old));
           if (sounds) changeRunning({ sounds });
