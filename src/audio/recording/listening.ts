@@ -28,6 +28,11 @@ export const LISTENING = {
    * The 2 dB between them cover how much the peaks of a soft note in noise vary.
    */
   heardAboveDb: 8,
+  /**
+   * A note that is no louder than this above the loudest of the background is nothing but that
+   * background: its peaks vary by 1 to 3 dB.
+   */
+  backgroundDb: 3,
   /** A steady level above this is a held sound, not background noise. */
   loudestNoiseDb: -40,
   /**
@@ -81,6 +86,7 @@ export const LISTENING = {
 } as const;
 
 const NOISE_SLICES = 26,
+  RECENT_SLICES = 50,
   /** The first and the last third of the noise window both have to show the noise. */
   END_SLICES = 9,
   LEAST_END_SLICES = 5,
@@ -91,6 +97,7 @@ const QUIET = gain(LISTENING.quietDb),
   BELOW_PEAK = gain(-LISTENING.belowPeakDb),
   ABOVE_NOISE = gain(LISTENING.aboveNoiseDb),
   HEARD_ABOVE = gain(LISTENING.heardAboveDb),
+  BACKGROUND = gain(LISTENING.backgroundDb),
   LOUDEST_NOISE = gain(LISTENING.loudestNoiseDb),
   STEADY_SPREAD = gain(4),
   /** Noise below this moves no threshold, so there is no need to measure it. */
@@ -112,6 +119,23 @@ export function quietThreshold(noise = 0) {
 export function heardThreshold(before = 0) {
   return Math.max(QUIET, before * HEARD_ABOVE);
 }
+/**
+ * Whether a note shows nothing but the known background, on every channel and by each measurement
+ * of it. Between this and `heardThreshold` it is not sure that a note was heard, so it needs a
+ * listener, and so does a channel whose background is not known.
+ */
+export function isOnlyBackground(
+  peaks: readonly number[],
+  ...backgrounds: (readonly number[] | undefined)[]
+) {
+  return peaks.every((peak, channel) =>
+    backgrounds.every((levels) => levels && peak <= levels[channel] * BACKGROUND),
+  );
+}
+/** What was there before a note, for each channel that it is known of. */
+export function levelsBefore({ level, levels }: QuietResult) {
+  return levels ?? (level === undefined ? undefined : [level]);
+}
 
 export interface QuietRequest {
   windowSeconds: number;
@@ -131,6 +155,8 @@ export interface QuietResult {
    * Not background noise: it says what this one note has to rise above.
    */
   level?: number;
+  /** The same for each channel, when it settled. Left out for a single one, which `level` is about. */
+  levels?: number[];
 }
 export interface FadeRequest {
   windowSeconds: number;
@@ -223,6 +249,32 @@ export class QuietWait {
   }
   private loudest(slices: number) {
     return Math.max(this.slicePeak, ...this.slices.slice(-slices));
+  }
+}
+
+/** The loudest sample of each channel in the last frames that were pushed, up to `window` of them. */
+export class RecentPeaks {
+  private readonly slice: number;
+  private readonly slices: number[][] = [];
+  private length = 0;
+
+  constructor(windowSeconds: number, sampleRate: number) {
+    this.slice = Math.max(1, Math.floor((windowSeconds * sampleRate) / RECENT_SLICES));
+  }
+  push(channels: readonly Float32Array[], offset: number) {
+    if (this.length % this.slice === 0) {
+      this.slices.push(channels.map(() => 0));
+      if (this.slices.length > RECENT_SLICES) this.slices.shift();
+    }
+    this.length += 1;
+    const latest = this.slices[this.slices.length - 1];
+    for (let channel = 0; channel < channels.length; channel += 1)
+      latest[channel] = Math.max(latest[channel], Math.abs(channels[channel][offset]));
+  }
+  levels() {
+    return this.slices[0].map((_, channel) =>
+      Math.max(...this.slices.map((slice) => slice[channel])),
+    );
   }
 }
 

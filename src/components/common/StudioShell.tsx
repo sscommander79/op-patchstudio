@@ -91,7 +91,7 @@ const topics: { id: Topic; title: string; body: string }[] = [
   {
     id: 'capture',
     title: 'Recording and review',
-    body: 'Enable an audio input before manual recording. Sound-triggered mode starts after the threshold is crossed. Automatic multisampling sends MIDI notes through the selected output. Captured takes stay in review until you add them to the project. Closing with pending work asks before discarding.',
+    body: 'Enable an audio input before manual recording. Sound-triggered mode starts after the threshold is crossed. Automatic recording of a multisample or a drum kit sends MIDI notes through the selected output. Captured takes stay in review until you add them to the project. Closing with pending work asks before discarding.',
   },
   {
     id: 'library',

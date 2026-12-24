@@ -310,6 +310,8 @@ describe('AudioImportProvider', () => {
       screen.getByLabelText(`Include ${name}`).closest('li') as HTMLElement;
     await screen.findByLabelText('Include a.wav');
     await user.click(await within(row('a.wav')).findByRole('button', { name: /Yes, assign/ }));
+    // The proposal has gone, so its result is announced.
+    expect(within(row('a.wav')).getByText(/^Assigned to/)).toHaveAttribute('role', 'status');
     const assignment = screen.getByRole('combobox', { name: 'Assignment for a.wav' });
     await user.selectOptions(assignment, 'replace');
     expect(screen.getByLabelText('Include a.wav')).toBeChecked();

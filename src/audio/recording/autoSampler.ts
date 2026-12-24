@@ -4,6 +4,8 @@ import {
   LISTENING,
   fadeThreshold,
   heardThreshold,
+  isOnlyBackground,
+  levelsBefore,
   quietThreshold,
   type FadeRequest,
   type QuietRequest,
@@ -128,6 +130,13 @@ interface Dependencies {
   midi: AutoSampleMidiOutput;
   sleep?: (ms: number) => Promise<void>;
   onTake?: (result: AutoSampleResult) => void;
+  /**
+   * Given when notes without a sound are expected, as in a drum kit with empty keys. Such a note is
+   * reported here instead of through `onTake`, and the run goes on. That covers digital silence, and
+   * a take that holds nothing but the background that was measured before it. A sound that is only
+   * very quiet is a take to retry, as always. Left out, silence ends the run.
+   */
+  onSilent?: (note: number, completed: number, total: number) => void;
   onProgress?: (completed: number, total: number, note: number) => void;
   onError?: (message: string) => void;
 }
@@ -203,20 +212,22 @@ const DIAGNOSTICS: Record<TakeDiagnosticKind, Omit<TakeDiagnostic, 'kind'>> = {
 const NOT_ABOVE_PREVIOUS =
   'The note was not clearly louder than what was already sounding before it. Stop that sound first.';
 
-/** The loudest sample from one frame of a take up to another. */
-function peakBetween(take: SessionTake, from: number, to: number) {
-  let peak = 0;
-  for (let channel = 0; channel < take.audioBuffer.numberOfChannels; channel += 1) {
+/** The loudest sample of each channel from one frame of a take up to another. */
+function peaksBetween(take: SessionTake, from: number, to: number) {
+  return Array.from({ length: take.audioBuffer.numberOfChannels }, (_, channel) => {
     const data = take.audioBuffer.getChannelData(channel);
+    let peak = 0;
     for (let frame = from; frame < to; frame += 1)
       peak = Math.max(peak, Math.abs(data[frame] || 0));
-  }
-  return peak;
+    return peak;
+  });
 }
 /** The first frame that can hold the note. What was recorded before it says nothing about it. */
 const noteStart = (take: SessionTake) => Math.min(take.framesBeforeNote ?? 0, take.frames);
+/** The loudest sample of the note itself on each channel. */
+const notePeaks = (take: SessionTake) => peaksBetween(take, noteStart(take), take.frames);
 /** The loudest sample of the note itself. */
-export const notePeak = (take: SessionTake) => peakBetween(take, noteStart(take), take.frames);
+export const notePeak = (take: SessionTake) => Math.max(0, ...notePeaks(take));
 
 /** For how long the note had been quiet, without a break, when its take ended. */
 function quietAtEnd(take: SessionTake, noise: number | undefined) {
@@ -259,7 +270,7 @@ function inspectTake(
   const from = noteStart(take),
     peak = notePeak(take),
     /** The note is played a moment after recording starts, or up to a second when that is slow. */
-    lead = peakBetween(take, 0, from);
+    lead = Math.max(0, ...peaksBetween(take, 0, from));
   let clipped = 0,
     total = 0;
   for (let channel = 0; channel < take.audioBuffer.numberOfChannels; channel += 1) {
@@ -300,11 +311,13 @@ class AutoSampleError extends Error {
   }
 }
 
-/** What a run knows about its input. The first two are set before its first note, then frozen. */
+/** What a run knows about its input. The first three are set before its first note, then frozen. */
 interface RunInput {
   sampleRate?: number;
   /** Background noise. `measured` without a `noise` means that it could not be told. */
   noise?: number;
+  /** The loudest of that background on each channel, also when it is too low to count as noise. */
+  background?: readonly number[];
   measured?: boolean;
   /** The last take ended in a full window of quiet, so a short look will do before the next. */
   endedQuiet?: boolean;
@@ -314,6 +327,8 @@ const stuckNote = (note: number, reason: Error) =>
   `Note-off for MIDI note ${note} could not be sent, so it may still be sounding. Stop the note on the instrument, check the MIDI output, then retry. (${reason.message})`;
 const kHz = (rate: number) => `${Number((rate / 1000).toFixed(1))} kHz`;
 const NOTICEABLE_WAIT_MS = 1_000;
+/** One step of a 16-bit file. */
+const SMALLEST_STEP = 2 ** -15;
 
 export class AutoSampler {
   /** True once the output has refused a note-off: that note may still be sounding. */
@@ -331,21 +346,31 @@ export class AutoSampler {
     this.deps = deps;
   }
 
-  /** Resolves with what happened to every note; only invalid settings reject. */
+  /**
+   * Resolves with what happened to every note; only invalid settings reject. `only` names the notes
+   * to play, in that order, instead of the range in the settings.
+   */
   async run(
     settings: AutoSampleSettings,
     deviceId: string,
-    onlyNote?: number,
+    only?: number | readonly number[],
   ): Promise<AutoSampleRunOutcome> {
     if (this.runState) {
       const message = 'Automatic capture is already running.';
       this.deps.onError?.(message);
       return { status: 'failed', notes: [], failure: { code: 'busy', message } };
     }
-    const notes = onlyNote === undefined ? validateAutoSampleSettings(settings) : [onlyNote];
-    if (onlyNote !== undefined) {
-      validateAutoSampleSettings({ ...settings, startNote: onlyNote, endNote: onlyNote });
-    }
+    const notes =
+      only === undefined
+        ? validateAutoSampleSettings(settings)
+        : typeof only === 'number'
+          ? [only]
+          : [...only];
+    if (!notes.length || notes.length > AUTO_SAMPLE_LIMITS.notes)
+      throw new Error(`Automatic capture needs 1 to ${AUTO_SAMPLE_LIMITS.notes} notes.`);
+    if (only !== undefined)
+      for (const note of notes)
+        validateAutoSampleSettings({ ...settings, startNote: note, endNote: note });
     const generation = ++this.generation,
       runState: NonNullable<AutoSampler['runState']> = {
         generation,
@@ -372,17 +397,23 @@ export class AutoSampler {
         if ('silence' in result) {
           const { frames, sampleRate } = result.silence;
           outcomes.push({ kind: 'silent', note, frames, sampleRate });
-          throw new AutoSampleError('silent', `MIDI note ${note} did not produce a complete take.`);
+          if (!this.deps.onSilent)
+            throw new AutoSampleError(
+              'silent',
+              `MIDI note ${note} did not produce a complete take.`,
+            );
+          this.deps.onSilent(note, index + 1, notes.length);
+        } else {
+          outcomes.push({
+            kind: 'take',
+            note,
+            takeId: result.take.id,
+            selected: result.selected,
+            diagnostics: result.diagnostics.map((item) => item.kind),
+          });
+          this.deps.onTake?.(result);
+          this.deps.onProgress?.(index + 1, notes.length, note);
         }
-        outcomes.push({
-          kind: 'take',
-          note,
-          takeId: result.take.id,
-          selected: result.selected,
-          diagnostics: result.diagnostics.map((item) => item.kind),
-        });
-        this.deps.onTake?.(result);
-        this.deps.onProgress?.(index + 1, notes.length, note);
         if (index < notes.length - 1) await this.wait(settings.settleSeconds * 1000, generation);
       }
       return { status: 'completed', notes: outcomes };
@@ -426,7 +457,7 @@ export class AutoSampler {
     deviceId: string,
     remaining: number,
     input: RunInput,
-  ): Promise<AutoSampleResult | { silence: SessionSilence }> {
+  ): Promise<AutoSampleResult | { silence: Pick<SessionSilence, 'frames' | 'sampleRate'> }> {
     let opened = false,
       candidate: SessionTake | undefined,
       silence: SessionSilence | undefined,
@@ -599,6 +630,17 @@ export class AutoSampler {
       input.endedQuiet =
         candidate.completionReason === 'fade' ||
         Math.min(quietSeconds, releasedSeconds) >= LISTENING.fadeWindowSeconds;
+      // An earlier sound that went on is no background: a soft note may be hidden in it, so unless
+      // there is nothing that 16 bits can hold, that take is for the user to judge. Background may
+      // also have come or gone since the first note, so it has to fit what was there just now too.
+      const peaks = notePeaks(candidate);
+      if (
+        this.deps.onSilent &&
+        (peaks.every((peak) => peak < SMALLEST_STEP) ||
+          (!found('previous-sound') &&
+            isOnlyBackground(peaks, input.background, before && levelsBefore(before))))
+      )
+        return { silence: { frames, sampleRate } };
       return {
         take: candidate,
         rootNote: note,
@@ -674,6 +716,7 @@ export class AutoSampler {
       if (!input.measured) {
         input.measured = true;
         input.noise = result.noise;
+        if (result.noise !== undefined) input.background = levelsBefore(result);
       }
       if (announced) this.deps.onWaiting?.(note, false);
       return result;
