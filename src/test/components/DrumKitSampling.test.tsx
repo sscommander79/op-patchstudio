@@ -689,15 +689,75 @@ describe('the latest answer about the sound on a pad', () => {
       await user.click(radio(choice));
       expect(tick().matches(':checked')).toBe(ticked);
     }
+    await user.click(row(37).getByRole('checkbox', { name: /^Select take/ }));
+    await user.click(button('Add selected takes'));
+    expect(alerts().at(-1)).toMatch(/Pad 2 already has a sound/);
+    expect(await exported()).toEqual([[2, 900]]);
+    // Its note is skipped, as the answer says, until something else is chosen in either place.
+    expect(screen.queryByRole('button', { name: /^Retry/ })).toBeNull();
+    await user.click(tick());
     const place = rows().findIndex((group) => within(group).queryByDisplayValue('MIDI 37'));
     clipped = new Set();
     await user.click(button(/^Retry pad 2, /));
-    // Nothing can be decided while it is recorded, neither here nor there.
     await finished(2);
     expect(within(rows()[place]).queryByDisplayValue('MIDI 37')).not.toBeNull();
-    expect(radio(/^Keep/)).toBeChecked();
-    await isAskedAgain(user);
-    expect(await exported()).toEqual([[2, 900]]);
+    expect(tick()).toBeChecked();
+  });
+
+  it.each([
+    ['silent', 'Silent notes', 'Record the 2 silent notes again', 'Record the silent note again'],
+    ['lost', 'Unfinished notes', 'Record the 2 missing notes', 'Record the missing note'],
+  ])(
+    'to keep leaves its %s note out when notes are recorded again',
+    async (kind, region, two, one) => {
+      const { user } = await openKit(3, [snare]);
+      await user.click(radio(/^Replace/));
+      if (kind === 'silent') silent = new Set([37, 38]);
+      else lost = new Set([37]);
+      await run(user, 1);
+      const told = () => screen.queryByRole('region', { name: region })?.textContent ?? '';
+      expect(button(two)).toBeVisible();
+      expect(told()).toMatch(/pad 2, .*pad 3, /);
+      await user.click(radio(/^Keep/));
+      expect(told()).not.toMatch(/pad 2/);
+      silent = new Set();
+      lost = new Set();
+      midi.outputs[0].send.mockClear();
+      await user.click(button(one));
+      await finished(2);
+      expect(notesOn()).toEqual([38]);
+      expect(told()).toBe('');
+      // It was left out, not recorded.
+      await user.click(radio(/^Replace/));
+      await user.click(button(one));
+      await finished(3);
+      expect(notesOn()).toEqual([38, 37]);
+      expect(told()).toBe('');
+      await add(user);
+      expect(await exported()).toEqual(kit([1, 36], [2, 37], [3, 38]));
+    },
+  );
+
+  it('is asked for before notes go to pads that are not shown any more', async () => {
+    silent = new Set([37]);
+    const { user } = await openKit(2);
+    await run(user, 1);
+    load(2, 'late.wav', 902);
+    set('First pad', 9);
+    midi.outputs[0].send.mockClear();
+    await user.click(button('Record the silent note again'));
+    expect(alerts()).toEqual([
+      expect.stringMatching(/pad 2, which already has a sound.*Set First pad and Number of pads/),
+    ]);
+    expect(notesOn()).toEqual([]);
+    set('First pad', 1);
+    expect(alerts()).toEqual([expect.not.stringMatching(/Set First pad/)]);
+    await user.click(radio(/^Replace/));
+    expect(alerts()).toEqual([]);
+    silent = new Set();
+    await user.click(button('Record the silent note again'));
+    await finished(2);
+    expect(notesOn()).toEqual([37]);
   });
 
   it('to keep holds for a take in review that is added without a retry', async () => {
@@ -813,10 +873,11 @@ describe('the latest answer about the sound on a pad', () => {
     await run(user, 2);
     await remove(user);
     await user.click(radio(/^Keep/));
-    clipped = new Set();
-    await user.click(button(/^Retry pad 2, /));
-    await finished(2);
-    await isAskedAgain(user);
+    expect(screen.queryByRole('button', { name: /^Retry/ })).toBeNull();
+    midi.outputs[0].send.mockClear();
+    await run(user, 2);
+    expect(notesOn()).toEqual([36]);
+    expect(await exported()).toEqual([[2, 900]]);
   });
 
   it.each([
@@ -832,10 +893,15 @@ describe('the latest answer about the sound on a pad', () => {
     await remove(user);
     silent = new Set();
     lost = new Set();
+    midi.outputs[0].send.mockClear();
+    await user.click(button(again));
+    expect(alerts()).toEqual([expect.stringMatching(/pad 2, which already has a sound/)]);
+    expect(notesOn()).toEqual([]);
+    await user.click(radio(/^Replace/));
+    expect(alerts()).toEqual([]);
     await user.click(button(again));
     await finished(3);
-    await user.click(screen.getAllByRole('checkbox', { name: /^Select take/ })[1]);
-    await isAskedAgain(user);
+    expect(tick()).toBeChecked();
   });
 
   it('holds for a new run, which asks before it starts', async () => {
@@ -860,9 +926,10 @@ describe('the latest answer about the sound on a pad', () => {
     await user.click(start());
     expect(alerts()).toEqual([expect.stringMatching(/pad 2, which already has a sound/)]);
     silent = new Set();
+    midi.outputs[0].send.mockClear();
     await user.click(button('Record the silent note again'));
-    await finished(2);
-    await isAskedAgain(user);
+    expect(alerts().join()).toMatch(/pad 2, which already has a sound/);
+    expect(notesOn()).toEqual([]);
   });
 
   it('is forgotten when the recorder is closed', async () => {

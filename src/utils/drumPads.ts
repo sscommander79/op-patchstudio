@@ -149,6 +149,13 @@ export const asDecided = (
   decisionNow(decisions, pad.padIndex, pads) === 'replace'
     ? decidePad(pad.padIndex, pads, true)
     : { ...pad, replace: false };
+/** What a recording does with a pad, going by what is on it and decided about it now. */
+export const padAction = (
+  padIndex: number,
+  pads: Pads,
+  decisions: readonly PadDecision[],
+): DrumRunRow['action'] =>
+  padSound(pads, padIndex) ? (decisionNow(decisions, padIndex, pads) ?? 'undecided') : 'record';
 export interface DrumRunRow {
   note: number;
   padIndex: number;
@@ -193,19 +200,20 @@ export function planDrumRun(
         note: firstNote + index,
         padIndex,
         sound,
-        action: sound ? (decisionNow(decisions, padIndex, pads) ?? 'undecided') : 'record',
+        action: padAction(padIndex, pads, decisions),
       };
     }),
   };
 }
+/** The question that has to be answered before anything is recorded for these pads. */
+export const undecidedText = (indices: readonly number[]) =>
+  `Choose what happens to ${padList(indices)}, which already ${indices.length === 1 ? 'has a sound' : 'have sounds'}: keep or replace.`;
 /** The notes to play with the pad of each, or why the run cannot start. */
 export function drumRunNotes({ rows, problem }: ReturnType<typeof planDrumRun>) {
   if (problem) return { problem };
   const undecided = rows.filter(({ action }) => action === 'undecided');
   if (undecided.length)
-    return {
-      problem: `Choose what happens to ${padList(undecided.map(({ padIndex }) => padIndex))}, which already ${undecided.length === 1 ? 'has a sound' : 'have sounds'}: keep or replace.`,
-    };
+    return { problem: undecidedText(undecided.map(({ padIndex }) => padIndex)) };
   const recorded = rows.filter(({ action }) => action !== 'keep');
   if (!recorded.length)
     return {
