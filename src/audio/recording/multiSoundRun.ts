@@ -8,6 +8,9 @@
  */
 import type { AppState } from '../../context/AppContext';
 import { midiRoutes, type RouteLease, type RouteLeaseRegistry } from '../../midi/routeLease';
+import { compareWithSentNote, type NoteComparison } from '../../utils/heardNote';
+import { keyName } from '../../utils/heardNoteCorrection';
+import type { SavedSound } from '../../utils/savedSoundCorrection';
 import { saveSoundPreset } from '../../utils/soundPreset';
 import { autoSampleTakeSeconds } from './autoSampleCapacity';
 import {
@@ -54,6 +57,11 @@ export type SoundOutcome =
       omitted: SoundNote[];
       /** The instrument seems to have played the sound before instead of this one. */
       remark?: string;
+      /**
+       * For `correctSavedSound`, which gives the next one. Its takes get their `comparison` after
+       * the sound was saved, one by one. Those that the run did not get to have none.
+       */
+      correctable: SavedSound;
     }
   /** Recorded to the end, but no note had a usable take. */
   | { status: 'skipped'; name: string; omitted: SoundNote[] }
@@ -85,6 +93,8 @@ export type MultiSoundOutcome = {
 
 export type SoundRunProgress = { sound: number } & (
   | { step: 'opening-input' | 'loading' | 'saving' }
+  /** The sound is saved. The run listens which notes it really has. */
+  | { step: 'checking-notes' }
   /** The run waits for `soundChanged`. */
   | { step: 'change-by-hand' }
   | { step: 'recording'; playedNotes: number; totalNotes: number }
@@ -108,9 +118,10 @@ export interface MultiSoundRunOptions {
   inMemory?: () => SoundsInMemory;
   midiNoteMapping: AppState['midiNoteMapping'];
   onProgress?: (progress: SoundRunProgress) => void;
-  /** Called as soon as a sound is saved or skipped. */
+  /** Called as soon as a sound is saved or skipped, and again when its notes were checked. */
   onSound?: (sound: number, outcome: SoundOutcome) => void;
   saveSound?: typeof saveSoundPreset;
+  compare?: typeof compareWithSentNote;
   routes?: RouteLeaseRegistry;
   sleep?: (ms: number) => Promise<void>;
 }
@@ -143,6 +154,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
       inMemory = (): SoundsInMemory => ({}),
       midiNoteMapping,
       saveSound = saveSoundPreset,
+      compare = compareWithSentNote,
       routes = midiRoutes,
       sleep = delay,
     } = options,
@@ -378,6 +390,24 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
     });
   };
 
+  /** Listens to the takes in `held`, for as long as the run goes on. Nothing depends on it. */
+  const checkNotes = async (sound: number, saved: SoundOutcome & { status: 'saved' }) => {
+    progress({ step: 'checking-notes', sound });
+    const heard = new Map<string, NoteComparison>();
+    for (const { take, rootNote } of held) {
+      if (signal.aborted) break;
+      try {
+        heard.set(take.id, await compare(take.audioBuffer, rootNote, { signal }));
+      } catch {
+        // Not known when the run has ended, and otherwise not to be told.
+        if (!signal.aborted) heard.set(take.id, { kind: 'unclear' });
+      }
+    }
+    const { correctable } = saved,
+      takes = correctable.takes.map((take) => ({ ...take, comparison: heard.get(take.id) }));
+    if (heard.size) finish(sound, { ...saved, correctable: { ...correctable, takes } });
+  };
+
   const recordSound = async (sound: number) => {
     const { name } = plan.sounds[sound];
     sounds[sound] = {
@@ -409,7 +439,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
       if (saved.status === 'stopped') throw ENDED;
       const remark = likeness(name);
       // Also when the run was stopped meanwhile: this is what the storage says happened.
-      finish(sound, {
+      const outcome: SoundOutcome = {
         status: 'saved',
         name,
         presetId: saved.presetId,
@@ -422,7 +452,21 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
         })),
         omitted,
         ...(remark !== undefined && { remark }),
-      });
+        correctable: {
+          presetId: saved.presetId,
+          name: saved.name,
+          revision: saved.revision,
+          takes: held.map(({ take, rootNote }) => ({
+            id: take.id,
+            name: keyName(rootNote),
+            rootNote,
+            sentNote: rootNote,
+            run: sound,
+          })),
+        },
+      };
+      finish(sound, outcome);
+      await checkNotes(sound, outcome);
     } finally {
       held.length = 0;
     }

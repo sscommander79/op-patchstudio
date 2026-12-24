@@ -15,6 +15,7 @@ import {
 } from '../../../audio/recording/multiSoundRun';
 import type { SoundPlan } from '../../../audio/recording/soundPlan';
 import { RouteLeaseRegistry } from '../../../midi/routeLease';
+import { sharedDifferences } from '../../../utils/heardNoteCorrection';
 import type { SoundPresetRequest, SoundSaveOutcome } from '../../../utils/soundPreset';
 
 const settings = {
@@ -140,6 +141,7 @@ function rig(
     routes,
     sleep: async (ms) => did(`wait ${ms}`),
     onProgress: (value) => progress.push(value),
+    compare: async (_audio, heardNote) => ({ kind: 'same', heardNote, cents: 0 }),
     saveSound: async (request) => {
       saves.push(request);
       await did(`save ${request.name}`);
@@ -232,9 +234,25 @@ describe('recording several sounds', () => {
           messages: [],
         })),
         omitted: [],
+        correctable: {
+          presetId: `id Sound ${program}`,
+          name: `Sound ${program}`,
+          revision: 'first',
+          takes: [48, 60].map((note) => ({
+            id: `${program}:${note}`,
+            name: `MIDI ${note}`,
+            rootNote: note,
+            sentNote: note,
+            run: program === 1 ? 0 : 1,
+            comparison: { kind: 'same', heardNote: note, cents: 0 },
+          })),
+        },
       })),
     });
-    expect(told.mock.calls).toEqual(outcome.sounds.map((sound, index) => [index, sound]));
+    // At once when it is saved, and again with what the notes sound like.
+    expect(told.mock.calls.map(([index]) => index)).toEqual([0, 0, 1, 1]);
+    expect([told.mock.calls[1][1], told.mock.calls[3][1]]).toEqual(outcome.sounds);
+    expect(told.mock.calls[0][1].correctable.takes[0]).not.toHaveProperty('comparison');
   });
 
   it('saves the audio of the intended sound on the notes that were sent', async () => {
@@ -420,7 +438,62 @@ describe('recording several sounds', () => {
       { step: 'recording', sound: 1, playedNotes: 1, totalNotes: 2 },
       { step: 'recording', sound: 1, playedNotes: 2, totalNotes: 2 },
       { step: 'saving', sound: 1 },
+      { step: 'checking-notes', sound: 1 },
     ]);
+  });
+});
+
+describe('what the notes of a saved sound are', () => {
+  const lower = (heardNote: number) =>
+    ({ kind: 'different', heardNote, semitones: -12, cents: 0 }) as const;
+
+  it('is told so that all of a sound can be corrected at once, sound by sound', async () => {
+    const r = rig(programs(1, 2));
+    r.options.compare = async (_audio, note) => {
+      r.log.push(`listen ${note}`);
+      if (r.saves.length > 1) throw new Error('Nothing to be heard.');
+      return lower(note - 12);
+    };
+    const { status, sounds } = await startMultiSoundRun(r.options).done,
+      saved = sounds.map((sound) => (sound.status === 'saved' ? sound.correctable : undefined)!);
+    expect(status).toBe('completed');
+    expect(sharedDifferences(saved[0].takes)).toEqual([
+      expect.objectContaining({ run: 0, semitones: -12, moving: ['1:48', '1:60'] }),
+    ]);
+    // It is saved already, so listening can fail without any harm.
+    expect(saved[1].takes.map(({ comparison }) => comparison)).toEqual([
+      { kind: 'unclear' },
+      { kind: 'unclear' },
+    ]);
+    // The next sound waits, because the audio of this one is still held.
+    const at = r.log.indexOf('save Sound 1');
+    expect(r.log.slice(at, at + 4)).toEqual(['save Sound 1', 'listen 48', 'listen 60', 'open 4']);
+  });
+
+  it('stays open for what a stop left no time for, and the sound is saved all the same', async () => {
+    const r = rig(programs(1, 2)),
+      run = startMultiSoundRun({
+        ...r.options,
+        compare: async (_audio, note, { signal } = {}) => {
+          if (note === 60) {
+            void run.stop();
+            signal!.throwIfAborted();
+          }
+          return lower(note - 12);
+        },
+      }),
+      { status, sounds } = await run.done;
+    expect(status).toBe('stopped');
+    expect(statuses({ sounds })).toEqual(['saved', 'not-started']);
+    const [saved] = sounds;
+    if (saved.status !== 'saved') throw new Error('Not saved');
+    expect(saved.correctable.takes.map(({ comparison }) => comparison)).toEqual([
+      lower(36),
+      undefined,
+    ]);
+    // Nothing is offered for a sound that is only half known.
+    expect(sharedDifferences(saved.correctable.takes)).toEqual([]);
+    expect(messages(r).filter((line) => line.startsWith('193'))).toEqual(['193 0']);
   });
 });
 
@@ -836,7 +909,8 @@ describe('what goes wrong during a run', () => {
       expect((outcome as { failure?: { code: string } }).failure?.code).toBe(
         status === 'saved' ? undefined : 'storage',
       );
-      expect(told).toHaveBeenCalledTimes(status === 'saved' ? 2 : 1);
+      // Twice for the first sound, whose notes were checked. The stop left no time for the second.
+      expect(told).toHaveBeenCalledTimes(status === 'saved' ? 3 : 2);
       expect(r.saves).toHaveLength(2);
     },
   );
