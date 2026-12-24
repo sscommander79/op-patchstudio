@@ -983,6 +983,11 @@ describe('beside recording by hand', () => {
 });
 
 describe('the keyboard focus', () => {
+  /** What a browser does for each repeat of a key that stays down. */
+  const heldEnter = () => {
+    const focused = document.activeElement!;
+    if (fireEvent.keyDown(focused, { key: 'Enter', repeat: true })) fireEvent.click(focused);
+  };
   it('goes to what is there after each step', async () => {
     silent = new Set([37]);
     let go = () => {};
@@ -1012,4 +1017,27 @@ describe('the keyboard focus', () => {
     await finished(2);
     await waitFor(() => expect(start()).toHaveFocus());
   });
+
+  it.each(['Play a test note', 'Try the next pad'])(
+    'comes back to “%s” without playing a note again while Enter is held on Stop',
+    async (name) => {
+      let go = () => {};
+      hold = new Promise((resolve) => (go = resolve));
+      const { user } = await openKit(3);
+      button(name).focus();
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(notesOn()).toHaveLength(1));
+      await waitFor(() => expect(button('Stop automatic recording')).toHaveFocus());
+      await user.keyboard('{Enter}');
+      go();
+      await waitFor(() => expect(button(name)).toHaveFocus());
+      heldEnter();
+      heldEnter();
+      await buttonEnabled(name);
+      expect(notesOn()).toHaveLength(1);
+      // A new press counts.
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(notesOn()).toHaveLength(2));
+    },
+  );
 });

@@ -27,6 +27,7 @@ import {
   type PadDestination,
 } from '../../utils/drumPads';
 import { isInTopDialog } from '../../hooks/useOwnedDialog';
+import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { DrumKitCapture } from './DrumKitCapture';
 
 interface AudioDevice {
@@ -1365,6 +1366,7 @@ export function AutoSamplingPanel(props: Props) {
           <div className="studio-action-row">
             <button
               type="button"
+              onKeyDown={ignoreHeldEnter}
               onClick={() =>
                 void begin(drums ? checkRow?.note : settings.startNote, { checkSound: true })
               }
@@ -1376,6 +1378,7 @@ export function AutoSamplingPanel(props: Props) {
             {checkRows.length > 1 && (
               <button
                 type="button"
+                onKeyDown={ignoreHeldEnter}
                 onClick={tryNextPad}
                 disabled={running || disabled || previewActive}
                 style={button}
