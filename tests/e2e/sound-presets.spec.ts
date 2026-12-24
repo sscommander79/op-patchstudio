@@ -235,3 +235,116 @@ test('a tab that is closed in the middle leaves only complete presets', async ({
       [48, 0.25, -0.25],
     ]);
 });
+
+for (const fullAt of [undefined, 7])
+  test(`a run of twelve sounds ${fullAt ? `keeps those before the storage was full at sound ${fullAt}` : 'stores each with its own audio'}`, async ({
+    context,
+  }) => {
+    const page = await openLab(context);
+    const result = await page.evaluate(async (full) => {
+      const url = '/src/audio/recording/multiSoundRun.ts',
+        { startMultiSoundRun } = await import(url),
+        { opened, exported, names } = window.lab;
+      const add = IDBObjectStore.prototype.add;
+      let presets = 0;
+      IDBObjectStore.prototype.add = function (...args) {
+        if (this.name === 'presets' && ++presets === full)
+          throw new DOMException('Full', 'QuotaExceededError');
+        return add.apply(this, args);
+      };
+      // An instrument of which every program and every note has its own level.
+      let program = 0,
+        note = 0;
+      const outcome = await startMultiSoundRun({
+        plan: {
+          changeBy: 'program',
+          loadingSeconds: 0,
+          sounds: Array.from({ length: 12 }, (_, index) => ({
+            name: `Sound ${index + 1}`,
+            program: index + 1,
+          })),
+        },
+        settings: {
+          startNote: 48,
+          endNote: 60,
+          step: 12,
+          velocity: 100,
+          channel: 1,
+          holdSeconds: 0.1,
+          tailSeconds: 0,
+          settleSeconds: 0,
+          readinessTimeoutSeconds: 2,
+        },
+        audioDeviceId: 'input',
+        outputId: 'output',
+        midi: {
+          isConnected: () => true,
+          send: ([status, value]: number[]) => {
+            if (status === 0xc0) program = value + 1;
+            if (status === 0x90) note = value;
+          },
+        },
+        createCapture: (callbacks: {
+          onStatus: (status: object) => void;
+          onTake: (take: object) => void;
+        }) => ({
+          enableInput: async (_device: string, admit?: (rate: number) => boolean) =>
+            admit?.(44_100) !== false,
+          start: () => callbacks.onStatus({ state: 'recording', elapsedFrames: 1 }),
+          stop: async () => {
+            const { audioBuffer } = window.lab.take(note, program / 32 + (note === 60 ? 0.5 : 0));
+            callbacks.onTake({
+              id: crypto.randomUUID(),
+              audioBuffer,
+              frames: audioBuffer.length,
+              sampleRate: 44_100,
+              channels: 2,
+              actualPreRollFrames: 0,
+              completionReason: 'manual',
+            });
+          },
+          dispose: async () => undefined,
+        }),
+        midiNoteMapping: 'C3',
+        sleep: async () => undefined,
+      }).done;
+      IDBObjectStore.prototype.add = add;
+      return {
+        status: outcome.status,
+        failure: outcome.failure,
+        sounds: outcome.sounds.map((sound: { status: string }) => sound.status),
+        names: await names(),
+        opened: await opened(),
+        exported: await exported(),
+      };
+    }, fullAt);
+    const kept = Array.from({ length: fullAt ? fullAt - 1 : 12 }, (_, index) => index + 1),
+      stored = kept.map((sound) => `Sound ${sound}`).sort();
+    expect(result.status).toBe(fullAt ? 'failed' : 'completed');
+    expect(result.sounds).toEqual(
+      fullAt
+        ? [...kept.map(() => 'saved'), 'unfinished', ...Array(12 - fullAt).fill('not-started')]
+        : kept.map(() => 'saved'),
+    );
+    if (fullAt)
+      expect(result.failure).toMatchObject({
+        code: 'storage',
+        sound: fullAt - 1,
+        message: expect.stringMatching(/storage of this browser is full, so “Sound 7”/),
+      });
+    expect(result.names).toEqual({ presets: stored, summaries: stored });
+    const folders = await readExport(result.exported);
+    expect(Object.keys(folders)).toHaveLength(kept.length);
+    for (const sound of kept) {
+      const low = sound / 32,
+        high = low + 0.5;
+      expect(result.opened[`Sound ${sound}`]).toEqual([
+        [60, high, -high],
+        [48, low, -low],
+      ]);
+      expect(folders[`Sound ${sound}.preset`]).toEqual([
+        [48, 'MIDI 48.wav', expect.closeTo(low, 1.7)],
+        [60, 'MIDI 60.wav', expect.closeTo(high, 1.7)],
+      ]);
+    }
+  });
