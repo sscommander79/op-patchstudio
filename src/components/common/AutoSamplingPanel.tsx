@@ -408,8 +408,13 @@ export function AutoSamplingPanel(props: Props) {
     [startRefused, setStartRefused] = useState(false),
     /** Pads of earlier notes that could not be recorded again without an answer about them. */
     [askedPads, setAskedPads] = useState<number[]>([]),
-    /** Numbers of a kit that cannot be used, by the label of their field. The settings lack them. */
-    [fieldProblems, setFieldProblems] = useState<Readonly<Record<string, string>>>({}),
+    /**
+     * Numbers of a kit or of several sounds that cannot be used, by the label of their field. The
+     * settings lack them.
+     */
+    [fieldProblems, setFieldProblems] = useState<
+      Readonly<Record<string, { reason: string; typed?: string }>>
+    >({}),
     [checkNote, setCheckNote] = useState<number | undefined>(),
     [inputResolutionRequired, setInputResolutionRequired] = useState(false),
     [checkEvidence, setCheckEvidence] = useState<CheckEvidence | undefined>(),
@@ -557,8 +562,8 @@ export function AutoSamplingPanel(props: Props) {
   }, [covered]);
   // Nobody can see or stop the run once this panel has gone.
   useEffect(() => (forDrums ? undefined : severalSounds.stop), [forDrums]);
-  // Another choice or step shows other fields, each with the number that is used.
-  useEffect(() => setFieldProblems({}), [guidedStep, several]);
+  // The fields of the other choice show the numbers that are used.
+  useEffect(() => setFieldProblems({}), [several]);
   const setNumber = (key: Exclude<keyof AutoSampleSettings, 'stopWhenFaded'>, value: number) =>
     setSettings((current) => ({ ...current, [key]: value }));
   const enableMidi = async () => {
@@ -584,7 +589,7 @@ export function AutoSamplingPanel(props: Props) {
   };
   // Which note goes to which pad is not known while one of these numbers is wrong.
   const planProblem = ['First note', 'Number of pads', 'First pad']
-      .map((label) => fieldProblems[label])
+      .map((label) => fieldProblems[label]?.reason)
       .find(Boolean),
     kit =
       drums &&
@@ -599,14 +604,14 @@ export function AutoSamplingPanel(props: Props) {
             },
             drums.pads,
           )),
-    fieldProblem = Object.values(fieldProblems)[0] as string | undefined,
+    fieldProblem = Object.values(fieldProblems).at(0)?.reason,
     kitProblem = kit && (fieldProblem ?? drumRunNotes(kit).problem),
     /** Pads that the run records, or would once it is decided what happens to their sounds. */
     checkRows = kit?.rows.filter(({ action }) => action !== 'keep') ?? [],
     checkRow = checkRows.find(({ note }) => note === checkNote) ?? checkRows[0];
   useEffect(() => {
-    if (!kitProblem) setStartRefused(false);
-  }, [kitProblem]);
+    if (forDrums ? !kitProblem : !fieldProblem) setStartRefused(false);
+  }, [fieldProblem, forDrums, kitProblem]);
   // End note and spacing choose the later range; every setting affecting the checked sound invalidates evidence.
   const routeKey = [
     profile,
@@ -1269,14 +1274,14 @@ export function AutoSamplingPanel(props: Props) {
   const continueWithRetries = retries.length > 0 || missingNotes.length > 0;
   /** One sound for a multisample keeps its fields, which correct a number when they are left. */
   const strictField = (label: string): FieldProblem => ({
-    problem: fieldProblems[label],
-    onProblem: (reason) =>
+    problem: fieldProblems[label]?.reason,
+    typed: fieldProblems[label]?.typed,
+    onProblem: (reason, typed) =>
       setFieldProblems(({ [label]: _, ...others }) =>
-        reason ? { ...others, [label]: reason } : others,
+        reason ? { ...others, [label]: { reason, typed } } : others,
       ),
   });
-  const strict = (label: string) =>
-    forDrums || (several && showCapture) ? { strict: strictField(label) } : {};
+  const strict = (label: string) => (forDrums || several ? { strict: strictField(label) } : {});
   const holdField = (
     <NumberField
       label="Hold duration"
@@ -1509,6 +1514,7 @@ export function AutoSamplingPanel(props: Props) {
               <NumberField
                 label="Test note"
                 inputLabel="Start note"
+                {...strict('Start note')}
                 hint={noteLabel?.(settings.startNote)}
                 value={settings.startNote}
                 min={0}
@@ -1968,6 +1974,10 @@ export function AutoSamplingPanel(props: Props) {
         </p>
       )}
       {error && <p role="alert">{error}</p>}
+      {/* The list of sounds and the kit say it themselves, where they are shown. */}
+      {startRefused && fieldProblem && !forDrums && !showCapture && (
+        <p role="alert">{fieldProblem}</p>
+      )}
       {openPads.length > 0 && (
         <p role="alert">
           {undecidedText(openPads)}
@@ -2007,7 +2017,7 @@ function NumberField({
   if (strict)
     return (
       <StrictNumberField
-        {...{ label, hint, value, min, max, step, disabled, set, style }}
+        {...{ label, inputLabel, hint, value, min, max, step, disabled, set, style }}
         {...strict}
       />
     );

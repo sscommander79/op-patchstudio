@@ -345,6 +345,77 @@ describe('stopping what the panel itself records while several sounds are chosen
   });
 });
 
+describe('the numbers that all sounds share', () => {
+  /** Opens the guided way for hardware with several sounds chosen, up to its Record step. */
+  async function openRecord() {
+    const user = open('hardware');
+    act(() => severalSounds.choose(true));
+    await user.click(button('Play a test note'));
+    await screen.findByText(/^Sound check passed/);
+    await user.click(screen.getByRole('checkbox', { name: /I heard/ }));
+    await user.click(button('Continue to record'));
+    send.mockClear();
+    return user;
+  }
+  const shared = [
+    ['MIDI channel', '17', /whole number from 1 to 16/],
+    ['MIDI channel', '', /whole number from 1 to 16/],
+    ['Velocity', '0', /whole number from 1 to 127/],
+    ['Start note', '128', /^Test note must be a whole number from 0 to 127/],
+    ['Hold duration', '', /number from 0 to 17.9/],
+    ['Release tail', '20', /number from 0 to 17.9/],
+    ['Between-note settling', '6', /number from 0 to 5/],
+    ['Audio readiness timeout', '0', /number from 0.1 to 10/],
+  ] as const;
+
+  it.each(shared)('are refused in Connect and check: %s “%s”', async (label, wrong, reason) => {
+    const user = await openRecord();
+    await user.click(button('Back to Connect and check'));
+    type(label, wrong);
+    fireEvent.blur(field(label));
+    expect(field(label).value).toBe(wrong);
+    expect(field(label)).toHaveAccessibleDescription(reason);
+    await user.click(button('Play a test note'));
+    expect(alerts()).toEqual([expect.stringMatching(reason)]);
+    expect(sent()).toEqual([]);
+    expect(recordingLeases.current()).toBeUndefined();
+  });
+
+  it('stay as they were typed when the step is left, and nothing starts with them', async () => {
+    const user = await openRecord();
+    await user.click(button('Back to Connect and check'));
+    type('MIDI channel', 17);
+    type('Start note', 200);
+    await user.click(button('Continue to record'));
+    expect(field('Start note').value).toBe('200');
+    expect(field('Start note')).toHaveAttribute('aria-invalid', 'true');
+    ['Bass', 'Lead'].forEach((name, index) => type(`Name of sound ${index + 1}`, name));
+    type('Start note', 48);
+    await user.click(start());
+    expect(alerts()).toEqual(['MIDI channel must be a whole number from 1 to 16.']);
+    expect(sent()).toEqual([]);
+    await user.click(button('Back to Connect and check'));
+    expect(field('MIDI channel').value).toBe('17');
+    type('MIDI channel', 1);
+    expect(alerts()).toEqual([]);
+    await user.click(button('Continue to record'));
+    type('Loading time', 0);
+    await user.click(start());
+    await finished();
+    expect(programs()).toEqual([0, 1]);
+  });
+
+  it('are corrected as always for one sound', async () => {
+    open('hardware');
+    type('MIDI channel', 17);
+    fireEvent.blur(field('MIDI channel'));
+    expect(field('MIDI channel').value).toBe('16');
+    type('Velocity', '');
+    fireEvent.blur(field('Velocity'));
+    expect(field('Velocity').value).toBe('100');
+  });
+});
+
 describe('the list of sounds', () => {
   it('shows each problem at its field, and never changes what was typed', async () => {
     const user = open();
