@@ -1245,6 +1245,36 @@ describe('an earlier recording after several sounds', () => {
     expect(screen.getAllByRole('group', { name: /^Take / })).toHaveLength(1);
   });
 
+  it('does not ask before a retry of a take that was recorded after a new sound check', async () => {
+    const user = open();
+    clipped = true;
+    await user.click(button('Record first note only'));
+    await screen.findByRole('button', { name: /^Retry/ });
+    clipped = false;
+    await chooseSeveral(user);
+    await recordSeveral(user);
+    await finished();
+    await chooseOne(user);
+    await check(user);
+    // The key of the first take is taken in review, so this one is recorded on another.
+    type('Start note', 50);
+    await check(user);
+    clipped = true;
+    await user.click(button('Record first note only'));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Retry/ })).toHaveLength(2));
+    clipped = false;
+    send.mockClear();
+    const [before, after] = screen.getAllByRole('button', { name: /^Retry/ });
+    await user.click(before);
+    expect(alerts()).toContainEqual(expect.stringMatching(refusal));
+    expect(sent()).toEqual([]);
+    await user.click(after);
+    await waitFor(() => expect(notesOn()).toEqual([50]));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Retry/ })).toHaveLength(1));
+    // What is from before is still to be asked about.
+    expect(asks()).not.toBeNull();
+  });
+
   it('needs a new sound check for a new recording, and then asks for nothing else', async () => {
     const user = await openList(['Bass', 'Brass']);
     await user.click(start());
