@@ -243,8 +243,8 @@ async function mainThread(page: Page, work: () => Promise<void>) {
     ),
     tasks = traceEvents
       .filter(({ name, pid, tid }) => name.endsWith('RunTask') && pages.has(`${pid}:${tid}`))
-      .map(({ tdur = 0 }) => tdur / 1000);
-  return { longest: Math.max(0, ...tasks), all: tasks.reduce((sum, task) => sum + task, 0) };
+      .flatMap(({ tdur }) => (tdur ? tdur / 1000 : []));
+  return { longest: Math.max(0, ...tasks), tasks: tasks.length };
 }
 
 test('listening to a long stereo take leaves the page free to answer', async ({
@@ -270,7 +270,7 @@ test('listening to a long stereo take leaves the page free to answer', async ({
   );
   expect(blocked.longest).toBeGreaterThan(50);
   // Another section is listened to again, now with nothing else going on.
-  const runs: { longest: number; all: number }[] = [];
+  const runs: { longest: number; tasks: number }[] = [];
   for (const start of [0.1, 0.2, 0.3]) {
     await dialog.getByRole('button', { name: /^Choose a section of take/ }).click();
     await page.getByLabel('Playback start seconds').fill(String(start));
@@ -286,7 +286,10 @@ test('listening to a long stereo take leaves the page free to answer', async ({
   }
   expect(await page.evaluate(() => Reflect.get(window, 'lastRead'))).toEqual([2, 12]);
   testInfo.annotations.push({ type: 'main thread', description: JSON.stringify(runs) });
-  // Processor time and the best of three, so a busy machine does not fail this. Without pauses, or
-  // with one long stretch, every one of the three is too long.
-  expect(Math.min(...runs.map(({ longest }) => longest))).toBeLessThan(50);
+  // Processor time, so a busy machine does not fail this. Without pauses, or with one long stretch,
+  // a run is too long. An empty trace proves nothing: listening alone takes more than 30 tasks.
+  for (const { longest, tasks } of runs) {
+    expect(tasks).toBeGreaterThan(30);
+    expect(longest).toBeLessThan(50);
+  }
 });

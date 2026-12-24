@@ -1171,3 +1171,201 @@ describe('a retry', { timeout: 40_000 }, () => {
     expect(keys()).toEqual([36, 48, 60]);
   });
 });
+
+describe('adding takes', { timeout: 40_000 }, () => {
+  /** Records a run, but the detector gives no answer until `release`. */
+  async function heldBack(startNote: number, endNote: number, step = 12) {
+    range(startNote, endNote, step);
+    sounds = (sent) => sent - 12;
+    let release!: () => void;
+    listening.gate = new Promise((resolve) => (release = resolve));
+    const view = open();
+    await view.user.click(start());
+    await recorded((endNote - startNote) / step + 1);
+    return { ...view, release: () => act(async () => release()) };
+  }
+  const add = () => button('Add selected takes'),
+    reason = () => document.querySelector('#add-waits')?.textContent;
+
+  it('waits until every selected take was listened to, also when it is pressed at once', async () => {
+    const { user, release } = await heldBack(48, 71, 1);
+    expect(add()).toBeDisabled();
+    expect(add()).toHaveAccessibleDescription('Listening to take 1 of 24…');
+    expect(document.querySelector('#add-waits')!.closest('[aria-live], [role="status"]')).toBeNull(); // prettier-ignore
+    // The way that a press takes when it was on its way already.
+    add().removeAttribute('disabled');
+    fireEvent.click(add());
+    await pause();
+    expect(context.state.multisampleFiles).toHaveLength(0);
+    expect(keys()).toHaveLength(24);
+    await release();
+    await settled(24);
+    expect(reason()).toBeUndefined();
+    expect(warnings()).toHaveLength(24);
+    await user.click(moveAll());
+    await apply(user, 24);
+    expect((await exported())[0]).toEqual([36, 0, 36]);
+  });
+
+  it('needs one press when nothing is wrong, or when the detector fails', async () => {
+    const { compareWithSentNote } = await import('../../utils/heardNote');
+    range(48, 60);
+    vi.mocked(compareWithSentNote).mockRejectedValueOnce(new Error('No memory'));
+    const { user } = open();
+    await user.click(start());
+    await recorded(2);
+    await waitFor(() => expect(add()).toBeEnabled());
+    expect(warnings()).toEqual([]);
+    await apply(user, 2);
+  });
+
+  it('does not wait for a take that is no longer selected, or was removed', async () => {
+    const { user, release } = await heldBack(48, 60);
+    await user.click(screen.getByRole('checkbox', { name: 'Select take take-1' }));
+    expect(reason()).toBe('Listening to take 1 of 1…');
+    await user.click(screen.getByRole('checkbox', { name: 'Select take take-2' }));
+    expect(reason()).toBeUndefined();
+    await user.click(screen.getByRole('checkbox', { name: 'Select take take-2' }));
+    await user.click(button('Remove take take-1'));
+    expect(add()).toBeDisabled();
+    await release();
+    await waitFor(() => expect(add()).toBeEnabled());
+    await user.click(button('Remove take take-2'));
+    expect(reason()).toBeUndefined();
+  });
+
+  it('goes on after a trim, and after a manual recording that came in between', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const { user, release } = await heldBack(48, 60);
+    await user.click(button('Choose a section of take take-1'));
+    fireEvent.change(screen.getByLabelText('Playback start seconds'), { target: { value: '.1' } });
+    await user.click(button('Use this section'));
+    expect(add()).toBeDisabled();
+    await user.click(button('Start recording'));
+    await waitFor(() => expect(button('Stop recording')).toBeEnabled());
+    expect(reason()).toMatch(/^The takes can be added once the recording has ended/);
+    expect(add()).toBeDisabled();
+    await release();
+    await pause();
+    expect(add()).toBeDisabled();
+    await user.click(button('Stop recording'));
+    await waitFor(() => expect(reason()).toBeUndefined(), { timeout: 20_000 });
+    expect(accept('take-1')).toHaveTextContent('Yes, assign to C1');
+    expect(warnings()).toHaveLength(1);
+  });
+
+  it('goes on listening while the dialog asks whether to close', async () => {
+    const { user, release } = await heldBack(60, 60);
+    await user.click(button('Cancel'));
+    await release();
+    await waitFor(() => expect(reason()).toBeUndefined());
+    expect(warnings()).toHaveLength(1);
+  });
+});
+
+describe('small rules of a correction', { timeout: 40_000 }, () => {
+  it('drops a refusal with the section that it was about', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    range(60, 60);
+    sounds = (sent) => sent - 12;
+    const { user } = open();
+    addZone(48, 'Old.wav');
+    await user.click(start());
+    await settled(1);
+    await trim(user, 'take-1');
+    await user.click(accept('take-1'));
+    expect(refusals()).toHaveLength(1);
+    await user.click(button('Choose a section of take take-1'));
+    fireEvent.change(screen.getByLabelText('Playback start seconds'), { target: { value: '.2' } });
+    await user.click(button('Use this section'));
+    expect(refusals()).toEqual([]);
+    await waitFor(() => expect(accept('take-1')).toBeEnabled());
+    expect(refusals()).toEqual([]);
+  });
+
+  it('is not available while something is recorded, so the focus stays in the dialog', async () => {
+    range(48, 60);
+    sounds = (sent) => sent - 12;
+    const { user } = await record(2);
+    await user.click(button('Start recording'));
+    await waitFor(() => expect(button('Stop recording')).toBeEnabled());
+    expect(moveAll()).toBeDisabled();
+    expect(move('C1')).toBeDisabled();
+    act(() => {
+      move('C1').removeAttribute('disabled');
+      move('C1').click();
+    });
+    expect(keys()).toEqual([48, 60]);
+    await user.click(button('Stop recording'));
+    await waitFor(() => expect(moveAll()).toBeEnabled());
+    await user.click(moveAll());
+    expect(keys().slice(0, 2)).toEqual([36, 48]);
+    expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement);
+  });
+
+  it('is announced once for 24 takes', async () => {
+    range(48, 71, 1);
+    sounds = (sent) => sent - 12;
+    const { user } = await record(24);
+    const live = '[role="status"]:not([aria-live="off"]), [role="alert"], [aria-live="polite"]',
+      texts = () => new Map([...document.querySelectorAll(live)].map((el) => [el, el.textContent])),
+      before = texts();
+    await user.click(moveAll());
+    const told = [...texts()].filter(([el, text]) => text && before.get(el) !== text);
+    expect(told.map(([, text]) => text)).toEqual(['24 takes were moved 1 octave lower.']);
+    // A key that is given to one take is still announced there.
+    await user.click(row('take-1').getByRole('button', { name: 'Change' }));
+    await user.selectOptions(screen.getByLabelText('Assign key for take take-1'), '20');
+    expect(row('take-1').getByRole('status')).toHaveTextContent('Assigned to');
+  });
+});
+
+describe('a note that another run still misses', { timeout: 40_000 }, () => {
+  /** The take of 60 is clipped and moved away, and then a second run cannot record 60 at all. */
+  async function missing() {
+    range(60, 60);
+    levels = [1.2];
+    const { user } = await record(1);
+    choose('take-1', 40);
+    failing = new Set([60]);
+    await user.click(start());
+    await screen.findByRole('button', { name: /^Record missing C3/ });
+    await waitFor(() => expect(start()).toBeEnabled());
+    failing.clear();
+    return user;
+  }
+  it.each([
+    ['fails again', 1.2],
+    ['is good', 0.3],
+  ])('is still offered after a retry in the first run that %s', async (_case, level) => {
+    const user = await missing();
+    levels = [level];
+    const sent = notesOn().length;
+    await user.click(button(/^Retry C3/));
+    await waitFor(() => expect(notesOn()).toHaveLength(sent + 1));
+    await waitFor(() => expect(start()).toBeEnabled());
+    expect(button(/^Record missing C3/)).toBeEnabled();
+    await user.click(button(/^Record missing C3/));
+    await waitFor(() => expect(keys()).toHaveLength(2));
+    expect(screen.queryByRole('button', { name: /^Record missing/ })).toBeNull();
+  });
+});
+
+describe('a retry that review keeps although it needs another one', { timeout: 40_000 }, () => {
+  const kept = () => screen.queryByText(/It waits in review and is not selected/);
+  it.each([
+    ['removed', async (user: User) => user.click(button('Remove take take-2'))],
+    ['selected', async (user: User) => user.click(screen.getByRole('checkbox', { name: 'Select take take-2' }))], // prettier-ignore
+  ])('is told only until the take was %s', async (_case, change) => {
+    range(54, 54);
+    levels = [1.2, 1.2];
+    const { user } = await record(1);
+    await user.click(button('Remove take take-1'));
+    await user.click(button(/^Retry /));
+    await settled(1);
+    expect(kept()).toBeVisible();
+    expect(kept()!.closest('[role="status"]')).not.toBeNull();
+    await change(user);
+    expect(kept()).toBeNull();
+  });
+});
