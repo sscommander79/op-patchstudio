@@ -100,7 +100,7 @@ async function installLowInstrument(page: Page) {
     });
   });
 }
-async function recordRange(page: Page, start: number, end: number) {
+async function recordRange(page: Page, start: number, end: number, hold = 0.9) {
   await gotoWorkspace(page, 'multisample');
   await page.getByRole('button', { name: 'Record takes', exact: true }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Record takes' });
@@ -111,7 +111,7 @@ async function recordRange(page: Page, start: number, end: number) {
     ['Start note', start],
     ['End note', end],
     ['Note step', 12],
-    ['Hold duration', 0.9],
+    ['Hold duration', hold],
     ['Release tail', 0.5],
     ['Between-note settling', 0],
   ] as const)
@@ -217,4 +217,67 @@ test('the warning fits small screens and large text, and one take is corrected a
   // The reason has gone, and so has the message.
   await expect(boxes.getByRole('alert')).toHaveCount(0);
   await expect(dialog.locator('[data-corrected-take]')).toBeFocused();
+});
+
+/** Processor time in ms of the longest task on the page's main thread, and of all together. */
+async function mainThread(page: Page, work: () => Promise<void>) {
+  const browser = page.context().browser()!;
+  await browser.startTracing(page, { categories: ['toplevel', 'disabled-by-default-devtools.timeline', '__metadata'] }); // prettier-ignore
+  await work();
+  const { traceEvents } = JSON.parse(String(await browser.stopTracing())) as {
+      traceEvents: { name: string; ph: string; pid: number; tid: number; tdur?: number; args?: { name?: string } }[]; // prettier-ignore
+    },
+    pages = new Set(
+      traceEvents
+        .filter(({ name, args }) => name === 'thread_name' && args?.name === 'CrRendererMain')
+        .map(({ pid, tid }) => `${pid}:${tid}`),
+    ),
+    tasks = traceEvents
+      .filter(({ name, pid, tid }) => name.endsWith('RunTask') && pages.has(`${pid}:${tid}`))
+      .map(({ tdur = 0 }) => tdur / 1000);
+  return { longest: Math.max(0, ...tasks), all: tasks.reduce((sum, task) => sum + task, 0) };
+}
+
+test('listening to a long stereo take leaves the page free to answer', async ({
+  page,
+  browserName,
+}, testInfo) => {
+  test.skip(browserName !== 'chromium', 'Only Chromium tells how long each task took.');
+  await installLowInstrument(page);
+  await page.addInitScript(() => {
+    const read = AudioBuffer.prototype.getChannelData;
+    AudioBuffer.prototype.getChannelData = function (channel) {
+      Object.assign(window, { lastRead: [this.numberOfChannels, Math.floor(this.duration)] });
+      return read.call(this, channel);
+    };
+  });
+  const dialog = await recordRange(page, 60, 60, 12);
+  await expect(dialog.locator('[data-wrong-note]')).toHaveCount(1, { timeout: 30_000 });
+  // The measurement sees one long task.
+  const blocked = await mainThread(page, () =>
+    page.evaluate(() => {
+      for (const end = performance.now() + 200; performance.now() < end; );
+    }),
+  );
+  expect(blocked.longest).toBeGreaterThan(50);
+  // Another section is listened to again, now with nothing else going on.
+  const runs: { longest: number; all: number }[] = [];
+  for (const start of [0.1, 0.2, 0.3]) {
+    await dialog.getByRole('button', { name: /^Choose a section of take/ }).click();
+    await page.getByLabel('Playback start seconds').fill(String(start));
+    const use = page.getByRole('button', { name: 'Use this section' });
+    runs.push(
+      await mainThread(page, async () => {
+        await use.click();
+        await expect(dialog.getByRole('button', { name: 'Yes, assign to C2' })).toBeVisible({
+          timeout: 30_000,
+        });
+      }),
+    );
+  }
+  expect(await page.evaluate(() => Reflect.get(window, 'lastRead'))).toEqual([2, 12]);
+  testInfo.annotations.push({ type: 'main thread', description: JSON.stringify(runs) });
+  // Processor time and the best of three, so a busy machine does not fail this. Without pauses, or
+  // with one long stretch, every one of the three is too long.
+  expect(Math.min(...runs.map(({ longest }) => longest))).toBeLessThan(50);
 });
