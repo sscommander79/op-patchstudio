@@ -29,6 +29,7 @@ import {
 import { isInTopDialog } from '../../hooks/useOwnedDialog';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { DrumKitCapture } from './DrumKitCapture';
+import { StrictNumberField, type FieldProblem } from './StrictNumberField';
 
 interface AudioDevice {
   deviceId: string;
@@ -377,6 +378,8 @@ export function AutoSamplingPanel(props: Props) {
     [kitSize, setKitSize] = useState({ pads: initial.pads ?? DEFAULT_PADS, chosen: false }),
     [firstPad, setFirstPad] = useState(drums?.firstPad ?? 0),
     [kitRefused, setKitRefused] = useState(false),
+    /** Numbers of a kit that cannot be used, by the label of their field. The settings lack them. */
+    [fieldProblems, setFieldProblems] = useState<Readonly<Record<string, string>>>({}),
     [checkNote, setCheckNote] = useState<number | undefined>(),
     [inputResolutionRequired, setInputResolutionRequired] = useState(false),
     [checkEvidence, setCheckEvidence] = useState<CheckEvidence | undefined>(),
@@ -543,18 +546,25 @@ export function AutoSamplingPanel(props: Props) {
   const kitCount = kitSize.chosen
       ? kitSize.pads
       : Math.max(1, Math.min(kitSize.pads, DRUM_PADS - firstPad, 128 - settings.startNote)),
+    // Which note goes to which pad is not known while one of these numbers is wrong.
+    planProblem = ['First note', 'Number of pads', 'First pad']
+      .map((label) => fieldProblems[label])
+      .find(Boolean),
     kit =
       drums &&
-      planDrumRun(
-        {
-          firstNote: settings.startNote,
-          firstPad,
-          count: kitCount,
-          decisions: drums.decisions,
-        },
-        drums.pads,
-      ),
-    kitProblem = kit && drumRunNotes(kit).problem,
+      (planProblem
+        ? { rows: [], problem: planProblem }
+        : planDrumRun(
+            {
+              firstNote: settings.startNote,
+              firstPad,
+              count: kitCount,
+              decisions: drums.decisions,
+            },
+            drums.pads,
+          )),
+    fieldProblem = Object.values(fieldProblems)[0] as string | undefined,
+    kitProblem = kit && (fieldProblem ?? drumRunNotes(kit).problem),
     /** Pads that the run records, or would once it is decided what happens to their sounds. */
     checkRows = kit?.rows.filter(({ action }) => action !== 'keep') ?? [],
     checkRow = checkRows.find(({ note }) => note === checkNote) ?? checkRows[0];
@@ -653,7 +663,8 @@ export function AutoSamplingPanel(props: Props) {
     } = {},
   ) => {
     if (samplerRef.current || stopOperationRef.current) return;
-    if (kitProblem && !again && !retry && !checkSound) {
+    // What a field shows is what is used, so with a wrong number nothing at all is played.
+    if (fieldProblem || (kitProblem && !again && !retry && !checkSound)) {
       setError('');
       setKitRefused(true);
       return;
@@ -1065,6 +1076,7 @@ export function AutoSamplingPanel(props: Props) {
     setOutputId(route.outputId);
     setSettings(route.settings);
     setKitSize({ pads: route.pads ?? DEFAULT_PADS, chosen: false });
+    setFieldProblems({});
     desiredAudioRef.current =
       route.audioDeviceId && route.audioDeviceId !== audioDeviceId ? route.audioDeviceId : null;
     setInputResolutionRequired(false);
@@ -1126,9 +1138,19 @@ export function AutoSamplingPanel(props: Props) {
     onGuidedStepChange?.('review');
   };
   const continueWithRetries = retries.length > 0 || missingNotes.length > 0;
+  /** A multisample keeps its fields, which correct a number when they are left. */
+  const strictField = (label: string): FieldProblem => ({
+    problem: fieldProblems[label],
+    onProblem: (reason) =>
+      setFieldProblems(({ [label]: _, ...others }) =>
+        reason ? { ...others, [label]: reason } : others,
+      ),
+  });
+  const strict = (label: string) => (forDrums ? { strict: strictField(label) } : {});
   const holdField = (
     <NumberField
       label="Hold duration"
+      {...strict('Hold duration')}
       hint="seconds each note is held"
       value={settings.holdSeconds}
       min={0}
@@ -1142,6 +1164,7 @@ export function AutoSamplingPanel(props: Props) {
     <>
       <NumberField
         label="Release tail"
+        {...strict('Release tail')}
         hint={
           settings.stopWhenFaded
             ? 'longest time to record after release, in seconds'
@@ -1156,6 +1179,7 @@ export function AutoSamplingPanel(props: Props) {
       />
       <NumberField
         label="Between-note settling"
+        {...strict('Between-note settling')}
         hint="seconds between notes"
         value={settings.settleSeconds}
         min={0}
@@ -1166,6 +1190,7 @@ export function AutoSamplingPanel(props: Props) {
       />
       <NumberField
         label="Audio readiness timeout"
+        {...strict('Audio readiness timeout')}
         hint="seconds to wait for the input"
         value={settings.readinessTimeoutSeconds}
         min={0.1}
@@ -1277,6 +1302,7 @@ export function AutoSamplingPanel(props: Props) {
               </label>
               <NumberField
                 label="MIDI channel"
+                {...strict('MIDI channel')}
                 value={settings.channel}
                 min={1}
                 max={16}
@@ -1286,6 +1312,7 @@ export function AutoSamplingPanel(props: Props) {
               />
               <NumberField
                 label="Velocity"
+                {...strict('Velocity')}
                 value={settings.velocity}
                 min={1}
                 max={127}
@@ -1630,6 +1657,7 @@ export function AutoSamplingPanel(props: Props) {
           onFirstNote={(note) => setNumber('startNote', note)}
           onFirstPad={setFirstPad}
           onCount={(pads) => setKitSize({ pads, chosen: true })}
+          field={strictField}
           rows={kit.rows}
           problem={kitProblem}
           refused={kitRefused}
@@ -1770,6 +1798,7 @@ function NumberField({
   step,
   disabled,
   set,
+  strict,
 }: {
   label: string;
   inputLabel?: string;
@@ -1780,7 +1809,17 @@ function NumberField({
   step: number;
   disabled: boolean;
   set: (value: number) => void;
+  /** Refuses a number that cannot be used, instead of correcting it. */
+  strict?: FieldProblem;
 }) {
+  const style = { ...button, width: '100%' };
+  if (strict)
+    return (
+      <StrictNumberField
+        {...{ label, hint, value, min, max, step, disabled, set, style }}
+        {...strict}
+      />
+    );
   return (
     <label>
       {label}
@@ -1792,7 +1831,7 @@ function NumberField({
         step={step}
         disabled={disabled}
         onValueChange={set}
-        style={{ ...button, width: '100%' }}
+        style={style}
       />
       {hint && <small style={{ display: 'block' }}>{hint}</small>}
     </label>

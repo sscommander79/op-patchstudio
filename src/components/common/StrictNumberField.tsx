@@ -1,0 +1,74 @@
+import { useId, useState, type CSSProperties } from 'react';
+
+/** How a field reports a number that cannot be used, and what it reported last. */
+export interface FieldProblem {
+  problem?: string;
+  /** Without a reason once the number can be used. */
+  onProblem: (reason?: string) => void;
+}
+interface Props extends FieldProblem {
+  label: string;
+  hint?: string;
+  /** The last number that could be used. */
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  disabled: boolean;
+  set: (value: number) => void;
+  style?: CSSProperties;
+}
+
+/**
+ * A number that is never changed for the user. One that cannot be used stays as it was typed, with
+ * the reason, and it is up to the owner to do nothing with the field until it was corrected.
+ */
+export function StrictNumberField({
+  label,
+  hint,
+  value,
+  min,
+  max,
+  step,
+  disabled,
+  set,
+  style,
+  problem,
+  onProblem,
+}: Props) {
+  const [draft, setDraft] = useState(String(value)),
+    hintId = useId();
+  const change = (text: string) => {
+    setDraft(text);
+    const next = Number(text),
+      whole = step === 1;
+    if (text.trim() && next >= min && next <= max && (!whole || Number.isInteger(next))) {
+      onProblem();
+      set(next);
+    } else onProblem(`${label} must be a ${whole ? 'whole ' : ''}number from ${min} to ${max}.`);
+  };
+  return (
+    <label>
+      {label}
+      <input
+        type="number"
+        aria-label={label}
+        aria-invalid={!!problem}
+        aria-describedby={hint || problem ? hintId : undefined}
+        min={min}
+        max={max}
+        step={step}
+        disabled={disabled}
+        // Another number than the typed one was set elsewhere.
+        value={problem || Number(draft) === value ? draft : String(value)}
+        onChange={(event) => change(event.target.value)}
+        style={style}
+      />
+      {(problem || hint) && (
+        <small id={hintId} style={{ display: 'block' }}>
+          {problem ?? hint}
+        </small>
+      )}
+    </label>
+  );
+}

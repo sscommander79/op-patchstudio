@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { DraftNumberInput } from './DraftNumberInput';
+import { StrictNumberField, type FieldProblem } from './StrictNumberField';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { DRUM_PADS, padList, type DrumRunRow, type PadDecision } from '../../utils/drumPads';
 
@@ -15,6 +15,8 @@ interface Props {
   onFirstNote: (note: number) => void;
   onFirstPad: (padIndex: number) => void;
   onCount: (count: number) => void;
+  /** What is wrong with the number in a field, by its label. */
+  field: (label: string) => FieldProblem;
   rows: readonly DrumRunRow[];
   /** Why this cannot be recorded, if so. */
   problem?: string;
@@ -79,8 +81,10 @@ export function DrumKitCapture({
         stays silent leaves its pad as it is, and the recording goes on with the next one.
       </p>
       <div className="studio-guided-fields">
-        <KitNumber
+        <StrictNumberField
           label="First note"
+          {...props.field('First note')}
+          step={1}
           hint={describeNote(props.firstNote)}
           value={props.firstNote}
           min={0}
@@ -88,8 +92,10 @@ export function DrumKitCapture({
           disabled={running}
           set={props.onFirstNote}
         />
-        <KitNumber
+        <StrictNumberField
           label="Number of pads"
+          {...props.field('Number of pads')}
+          step={1}
           hint="one note for each pad"
           value={props.count}
           min={1}
@@ -97,8 +103,10 @@ export function DrumKitCapture({
           disabled={running}
           set={props.onCount}
         />
-        <KitNumber
+        <StrictNumberField
           label="First pad"
+          {...props.field('First pad')}
+          step={1}
           hint="the pad for the first note"
           value={props.firstPad + 1}
           min={1}
@@ -276,28 +284,5 @@ export function DrumKitCapture({
         </section>
       )}
     </section>
-  );
-}
-
-function KitNumber({
-  label,
-  hint,
-  set,
-  ...input
-}: {
-  label: string;
-  hint: string;
-  value: number;
-  min: number;
-  max: number;
-  disabled: boolean;
-  set: (value: number) => void;
-}) {
-  return (
-    <label>
-      {label}
-      <DraftNumberInput aria-label={label} step={1} onValueChange={set} {...input} />
-      <small>{hint}</small>
-    </label>
   );
 }

@@ -320,6 +320,60 @@ describe('recording a drum kit', () => {
     await run(user, 2);
   });
 
+  it.each([
+    ['First note', '128', /First note.*whole number from 0 to 127/],
+    ['First note', '', /First note.*0 to 127/],
+    ['First note', '36.5', /First note.*whole number/],
+    ['Number of pads', '25', /Number of pads.*1 to 24/],
+    ['Number of pads', '0', /Number of pads.*1 to 24/],
+    ['First pad', '25', /First pad.*1 to 24/],
+    ['Velocity', '200', /Velocity.*1 to 127/],
+    ['MIDI channel', '17', /MIDI channel.*1 to 16/],
+    ['Hold duration', '18', /Hold duration.*0 to 17\.9/],
+    ['Release tail', '-1', /Release tail.*0 to 17\.9/],
+  ])('refuses %s “%s” as it was typed, and changes nothing', async (label, typed, message) => {
+    const { user } = await openKit(2);
+    const before = field(label).value;
+    field(label).focus();
+    fireEvent.change(field(label), { target: { value: typed } });
+    fireEvent.blur(field(label));
+    expect(field(label).value).toBe(typed);
+    expect(field(label)).toBeInvalid();
+    expect(field(label)).toHaveAccessibleDescription(message);
+    // No other plan is shown than the one that was typed.
+    if (/First|pads/.test(label))
+      expect(screen.queryByRole('list', { name: 'Notes and pads' })).toBeNull();
+    else expect(mapping()).toHaveLength(2);
+    fireEvent.click(button('Play a test note'));
+    await user.click(start());
+    expect(alerts()).toEqual([expect.stringMatching(message)]);
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(midi.outputs[0].send).not.toHaveBeenCalled();
+    expect(devicesUsed).toEqual([]);
+    fireEvent.change(field(label), { target: { value: before } });
+    expect(alerts()).toEqual([]);
+    expect(field(label)).toBeValid();
+    await run(user, 2);
+  });
+
+  it('records no note again either while a number is refused', async () => {
+    silent = new Set([37]);
+    clipped = new Set([36]);
+    const { user } = await openKit(2);
+    await run(user, 1);
+    set('Velocity', 200);
+    midi.outputs[0].send.mockClear();
+    for (const name of [/^Retry pad 1, /, 'Record the silent note again', 'Play a test note'])
+      fireEvent.click(button(name));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(midi.outputs[0].send).not.toHaveBeenCalled();
+    expect(alerts().join()).toMatch(/Velocity.*1 to 127/);
+    // Another routing example brings its own numbers.
+    await user.selectOptions(field('Routing profile'), 'ableton');
+    expect(field('Velocity').value).toBe('100');
+    expect(alerts().join()).not.toMatch(/Velocity/);
+  });
+
   it('says before the run that the takes would not fit', async () => {
     const { user } = await openKit(24);
     await run(user, 24);
