@@ -212,11 +212,21 @@ export function MultisampleTool({
     else for (const file of files) await handleMultisampleUpload(file);
   };
 
-  const handleFileUpload = async (index: number, file: File) => {
+  /** `chosen` is the zone as it was when the file chooser was opened for it. */
+  const handleFileUpload = async (
+    index: number,
+    file: File,
+    chosen = state.multisampleFiles[index],
+  ) => {
     try {
-      const root = state.multisampleFiles[index]?.rootNote;
+      const excluded = chosen?.included === false;
+      const root = (excluded ? chosen : state.multisampleFiles[index])?.rootNote;
       if (audioImport)
-        audioImport.beginFiles([file], { instrument: 'multisample', multisampleRoot: root });
+        audioImport.beginFiles([file], {
+          instrument: 'multisample',
+          multisampleRoot: root,
+          multisampleZone: excluded ? chosen : undefined,
+        });
       else await handleMultisampleUpload(file, root);
     } catch (error) {
       console.error('Error uploading file:', error);
@@ -297,15 +307,18 @@ export function MultisampleTool({
         isOpen: true,
         target: {
           kind: 'multisample',
-          ...(current
-            ? {
-                rootNote: current.rootNote,
-                expected: { audioBuffer: current.audioBuffer, file: current.file },
-                expectedOccupants: state.multisampleFiles
-                  .filter((zone) => zone.included !== false && zone.rootNote === current.rootNote)
-                  .map(({ file, audioBuffer }) => ({ file, audioBuffer })),
-              }
-            : {}),
+          ...(current?.included === false
+            ? // It holds no key, so only the zone itself can say which one is meant.
+              { rootNote: current.rootNote, zone: current }
+            : current
+              ? {
+                  rootNote: current.rootNote,
+                  expected: { audioBuffer: current.audioBuffer, file: current.file },
+                  expectedOccupants: state.multisampleFiles
+                    .filter((zone) => zone.included !== false && zone.rootNote === current.rootNote)
+                    .map(({ file, audioBuffer }) => ({ file, audioBuffer })),
+                }
+              : {}),
         },
         guidedIntent,
       });
@@ -314,7 +327,8 @@ export function MultisampleTool({
   );
 
   const handleCloseRecording = () => {
-    setRecordingModal((current) => ({ ...current, isOpen: false, guidedIntent: undefined }));
+    // The target holds the zone that was replaced, with its audio.
+    setRecordingModal({ isOpen: false, target: { kind: 'multisample' } });
   };
 
   useEffect(() => {

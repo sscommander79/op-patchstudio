@@ -21,9 +21,9 @@ export default async function recordingFakeDeviceSetup() {
   bytes.write('data', 36);
   bytes.writeUInt32LE(frames * 2, 40);
   // This input does not answer MIDI, so a burst counts as a note only when it begins after note-on.
-  // Listening for noise ends 3 s after the input is opened: no burst may begin at that moment.
+  // Listening for noise ends 3.25 s after the input is opened: no burst may begin at that moment.
   for (let frame = 0; frame < frames; frame += 1) {
-    const burst = [1.3, 2.3, 3.3, 4.3].some(
+    const burst = [1.5, 2.5, 3.5, 4.5].some(
         (start) => frame >= start * sampleRate && frame < (start + 0.1) * sampleRate,
       ),
       amplitude = burst ? 0.7 : 0.005;

@@ -1,4 +1,5 @@
 import type { AppAction, AppState } from '../context/AppContext';
+import { selectionAfter } from './multisampleZones';
 
 export const HISTORY_ENTRY_LIMIT = 100;
 export const HISTORY_ASSET_BYTES = 128 * 1024 * 1024;
@@ -135,6 +136,7 @@ function applySnapshot(state: AppState, snapshot: EditableProjectSnapshot): AppS
   return {
     ...state,
     ...snapshot,
+    selectedMultisample: selectionAfter(state, snapshot),
     sessionSaveStatus: state.sessionSaveStatus === 'saved' ? 'idle' : state.sessionSaveStatus,
   };
 }

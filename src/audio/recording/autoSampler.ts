@@ -194,7 +194,7 @@ const DIAGNOSTICS: Record<TakeDiagnosticKind, Omit<TakeDiagnostic, 'kind'>> = {
   'tail-cut': {
     severity: 'advisory',
     message:
-      'The sound was still ringing when recording stopped, so its end may be cut off. Raise Release tail to record more of it.',
+      'Recording stopped before the sound had clearly ended, so its end may be cut off. Raise Release tail to record more of it.',
   },
 };
 
@@ -216,19 +216,34 @@ const noteStart = (take: SessionTake) => Math.min(take.framesBeforeNote ?? 0, ta
 /** The loudest sample of the note itself. */
 export const notePeak = (take: SessionTake) => peakBetween(take, noteStart(take), take.frames);
 
+/** For how long the note had been quiet, without a break, when its take ended. */
+function quietAtEnd(take: SessionTake, noise: number | undefined) {
+  const from = noteStart(take),
+    threshold = fadeThreshold(notePeak(take), noise);
+  let last = from;
+  for (let channel = 0; channel < take.audioBuffer.numberOfChannels; channel += 1) {
+    const data = take.audioBuffer.getChannelData(channel);
+    let frame = take.frames;
+    while (frame > last && Math.abs(data[frame - 1] || 0) < threshold) frame -= 1;
+    last = frame;
+  }
+  return (take.frames - last) / take.sampleRate;
+}
+
 /**
- * The loudest sample at the end of a take. Undefined when the take is too short to tell. It covers
- * at most the later half of the tail, so a short tail is not judged by the held note.
+ * True when a take stopped before its sound had clearly ended. A take that listened for the end
+ * needs the full window of quiet, or an echo could still follow. With fixed timing the user chose
+ * the end, and a tail shorter than the window has no room for it: there only the last moments
+ * count, so that not every such take is advised on. They cover at most the later half of the tail,
+ * so that a short tail is not judged by the held note.
  */
-function endLevel(take: SessionTake, tailSeconds: number) {
-  const { shortestEndCheckSeconds, endCheckSeconds } = LISTENING,
-    last = Math.round(
-      Math.max(shortestEndCheckSeconds, Math.min(endCheckSeconds, tailSeconds / 2)) *
-        take.sampleRate,
-    );
-  return take.frames - noteStart(take) < 2 * last
-    ? undefined
-    : peakBetween(take, take.frames - last, take.frames);
+function stoppedEarly(take: SessionTake, tailSeconds: number, quietSeconds: number) {
+  if (take.completionReason === 'fade') return false;
+  const { shortestEndCheckSeconds, endCheckSeconds, fadeWindowSeconds } = LISTENING;
+  if (take.completionReason === 'tail' && tailSeconds >= fadeWindowSeconds)
+    return quietSeconds < fadeWindowSeconds;
+  const last = Math.max(shortestEndCheckSeconds, Math.min(endCheckSeconds, tailSeconds / 2));
+  return (take.frames - noteStart(take)) / take.sampleRate >= 2 * last && quietSeconds < last;
 }
 
 /** `before` is what listening found before the note was recorded, if the capture could listen. */
@@ -237,6 +252,7 @@ function inspectTake(
   tailSeconds: number,
   noise: number | undefined,
   before: QuietResult | undefined,
+  quietSeconds: number,
 ) {
   const from = noteStart(take),
     peak = notePeak(take),
@@ -252,15 +268,13 @@ function inspectTake(
     }
   }
   const kinds: TakeDiagnosticKind[] = [],
-    end = endLevel(take, tailSeconds),
     ringing = before?.settled === false || lead >= quietThreshold(noise);
   // The noise is the same for the whole run. The level before this note may well be above it.
   if (peak < heardThreshold(Math.max(noise ?? 0, before?.level ?? 0, lead))) kinds.push('silent');
   if (total > 0 && clipped / total >= 0.01) kinds.push('clipped');
   if (ringing) kinds.push('previous-sound');
   if ((take.greatestClockGapSeconds ?? 0) > LISTENING.clockGapSeconds) kinds.push('input-paused');
-  if (take.completionReason !== 'fade' && end !== undefined && end >= fadeThreshold(peak, noise))
-    kinds.push('tail-cut');
+  if (stoppedEarly(take, tailSeconds, quietSeconds)) kinds.push('tail-cut');
   return kinds.map(
     (kind): TakeDiagnostic => ({
       kind,
@@ -290,16 +304,14 @@ interface RunInput {
   /** Background noise. `measured` without a `noise` means that it could not be told. */
   noise?: number;
   measured?: boolean;
-  /** The last take ended in a full window of quiet. */
+  /** The last take ended in a full window of quiet, so a short look will do before the next. */
   endedQuiet?: boolean;
-  /** The input was quiet before the last note. */
-  settled?: boolean;
 }
 /** Shown when the instrument may be left with a sounding note. */
 const stuckNote = (note: number, reason: Error) =>
   `Note-off for MIDI note ${note} could not be sent, so it may still be sounding. Stop the note on the instrument, check the MIDI output, then retry. (${reason.message})`;
 const kHz = (rate: number) => `${Number((rate / 1000).toFixed(1))} kHz`;
-const NOTICEABLE_WAIT_MS = 1_000 + LISTENING.inputStartSeconds * 1000;
+const NOTICEABLE_WAIT_MS = 1_000;
 
 export class AutoSampler {
   /** True once the output has refused a note-off: that note may still be sounding. */
@@ -501,7 +513,7 @@ export class AutoSampler {
           : late,
         startBy = performance.now() + startMs;
       await this.withTimeout(recording, startMs, notStarted, generation);
-      await this.markNote(capture, startBy, notStarted, generation);
+      await this.markNote(capture, startBy, generation);
       if (!this.deps.midi.isConnected())
         throw new AutoSampleError(
           'midi-output',
@@ -536,8 +548,6 @@ export class AutoSampler {
       } else await this.wait(settings.tailSeconds * 1000, generation);
       await capture.stop();
       this.assertCurrent(generation);
-      // Silence that ran into the length limit is a capture that never finished, like any other.
-      input.endedQuiet = (candidate?.completionReason ?? silence?.reason) === 'fade';
       const { clockGapSeconds: missing = 0, greatestClockGapSeconds: greatest = 0 } =
           candidate ?? silence ?? {},
         paused = (seconds: number, consequence: string) =>
@@ -549,6 +559,7 @@ export class AutoSampler {
           ),
         // Nothing was heard, but the sound may have come and gone while the input stood still.
         unheard = () => paused(Math.max(missing, greatest), 'its sound may have been missed');
+      // Silence that ran into the length limit is a capture that never finished, like any other.
       if (silence && silence.reason !== 'length') {
         if (Math.max(missing, greatest) > LISTENING.clockGapSeconds) throw unheard();
         return { silence };
@@ -565,9 +576,21 @@ export class AutoSampler {
         );
       if (missing > LISTENING.clockGapSeconds)
         throw paused(missing, 'part of the sound is missing');
-      const diagnostics = inspectTake(candidate, settings.tailSeconds, input.noise, before),
+      const quietSeconds = quietAtEnd(candidate, input.noise),
+        diagnostics = inspectTake(
+          candidate,
+          settings.tailSeconds,
+          input.noise,
+          before,
+          quietSeconds,
+        ),
         found = (kind: TakeDiagnosticKind) => diagnostics.some((item) => item.kind === kind);
       if (found('silent') && found('input-paused')) throw unheard();
+      // The fade watch starts at note-off. Otherwise only the tail surely came after it, as timers
+      // can run late but not early: quiet while the note was held says nothing about its echoes.
+      input.endedQuiet =
+        candidate.completionReason === 'fade' ||
+        Math.min(quietSeconds, settings.tailSeconds) >= LISTENING.fadeWindowSeconds;
       return {
         take: candidate,
         rootNote: note,
@@ -601,24 +624,29 @@ export class AutoSampler {
     const input = this.runState!.input,
       { fadeWindowSeconds, briefWindowSeconds, quietWaitSeconds, noiseWindowSeconds } = LISTENING,
       waiting = settings.stopWhenFaded === true,
-      // A short look is enough where quiet is already known; it could miss a sound that repeats.
-      brief = waiting ? !!input.endedQuiet : input.noise !== undefined && !!input.settled,
-      windowSeconds = brief ? briefWindowSeconds : fadeWindowSeconds,
+      windowSeconds = input.endedQuiet ? briefWindowSeconds : fadeWindowSeconds,
+      inputStartSeconds = input.endedQuiet
+        ? LISTENING.inputStartSeconds
+        : LISTENING.carefulInputStartSeconds,
       maxSeconds = waiting
         ? quietWaitSeconds
         : input.measured
           ? windowSeconds
           : noiseWindowSeconds + windowSeconds;
     let announced = false;
-    const notice = window.setTimeout(() => {
-      if (generation !== this.generation) return;
-      announced = true;
-      this.deps.onWaiting?.(note, true);
-    }, NOTICEABLE_WAIT_MS);
+    const notice = window.setTimeout(
+      () => {
+        if (generation !== this.generation) return;
+        announced = true;
+        this.deps.onWaiting?.(note, true);
+      },
+      NOTICEABLE_WAIT_MS + inputStartSeconds * 1000,
+    );
     try {
       const quiet = capture.awaitQuiet!({
         windowSeconds,
         maxSeconds,
+        inputStartSeconds,
         noise: input.measured ? (input.noise ?? 0) : undefined,
       });
       await this.withTimeout(
@@ -628,14 +656,12 @@ export class AutoSampler {
         generation,
       );
       // The recorder keeps the time. This limit only covers a clock that froze.
-      const { inputStartSeconds, takeOverheadSeconds } = LISTENING,
-        limit = (inputStartSeconds + maxSeconds + takeOverheadSeconds) * 1000,
+      const limit = (inputStartSeconds + maxSeconds + LISTENING.takeOverheadSeconds) * 1000,
         result = await this.withTimeout(quiet, limit, late, generation);
       if (!input.measured) {
         input.measured = true;
         input.noise = result.noise;
       }
-      input.settled = result.settled;
       if (announced) this.deps.onWaiting?.(note, false);
       return result;
     } finally {
@@ -648,18 +674,15 @@ export class AutoSampler {
    * so nothing recorded before the mark can be the note. A slow answer leaves a stretch between mark
    * and note in which another sound could pass for it, so only a prompt one lets the note be played.
    */
-  private async markNote(
-    capture: AutoCapture,
-    startBy: number,
-    notStarted: string,
-    generation: number,
-  ) {
+  private async markNote(capture: AutoCapture, startBy: number, generation: number) {
     if (!capture.markNote) return;
+    const late =
+      'The recorder did not confirm the start of the note in time, so the note was not played. Close other demanding apps, then retry.';
     for (let asked = performance.now(); asked < startBy; asked = performance.now()) {
-      await this.withTimeout(capture.markNote(), startBy - asked, notStarted, generation);
+      await this.withTimeout(capture.markNote(), startBy - asked, late, generation);
       if (performance.now() - asked <= LISTENING.noteMarkSeconds * 1000) return;
     }
-    throw new AutoSampleError('readiness', notStarted);
+    throw new AutoSampleError('readiness', late);
   }
 
   private assertCurrent(generation: number) {

@@ -1,4 +1,5 @@
 import { restoreFloatSource } from './floatSource';
+import { keepCrossfades } from './importedCrossfade';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import type { SessionData, SampleData } from './indexedDB';
 import { defaultDrumSettings, defaultMultisampleSettings } from './defaultSettings';
@@ -103,7 +104,11 @@ export function serializeProject(
     }
   });
   const multisampleFiles: SessionData['multisampleFiles'] = [];
-  state.multisampleFiles.forEach((s, index) => {
+  // Only what is stored is matched again.
+  keepCrossfades(
+    state.multisampleFiles.filter((s) => s.isLoaded && s.audioBuffer),
+    state.importedMultisamplePreset,
+  ).forEach((s, index) => {
     if (s.isLoaded && s.audioBuffer) {
       const bounds = serializeAudioBounds(
         s.audioBuffer,
@@ -122,7 +127,7 @@ export function serializeProject(
         outPoint: bounds.sample.end,
         loopStart: bounds.loop!.start,
         loopEnd: bounds.loop!.end,
-        loopCrossfade: s.loopCrossfade ? { ...s.loopCrossfade } : undefined,
+        loopCrossfade: s.loopCrossfade && { ...s.loopCrossfade },
       });
     }
   });

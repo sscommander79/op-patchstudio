@@ -3,6 +3,7 @@ import { indexedDB } from './indexedDB';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import { sessionStorageIndexedDB } from './sessionStorageIndexedDB';
 import { decodeStoredAudio, restoreSourceFile } from './storedAudio';
+import { keepCrossfades } from './importedCrossfade';
 import { createProjectSnapshot, restoreProjectSettings } from './projectSerialization';
 import type { RestoredProject } from './projectSerialization';
 import { framesToSeconds, normalizeSecondRanges } from './loopEditing';
@@ -102,14 +103,17 @@ async function prepareDrumSamplesForStorage(
 // --- Strip AudioBuffer and replace with Blob for multisample files ---
 async function prepareMultisampleFilesForStorage(
   multisampleFiles: AppState['multisampleFiles'],
+  importedPreset: AppState['importedMultisamplePreset'],
 ): Promise<StoredMultisampleFile[]> {
   if (!Array.isArray(multisampleFiles)) {
     return [];
   }
 
   const preparedFiles: StoredMultisampleFile[] = [];
-  for (const file of multisampleFiles) {
-    if (file && file.isLoaded && file.audioBuffer) {
+  // Only what is stored is matched with the preset again when it is loaded.
+  const stored = multisampleFiles.filter((file) => file && file.isLoaded && file.audioBuffer);
+  for (const file of keepCrossfades(stored, importedPreset)) {
+    if (file.audioBuffer) {
       const { audioBlob, audioBuffer, source: rest } = serializeLibraryAudioAsset(file);
       const bounds = serializeAudioBounds(
         audioBuffer,
@@ -178,7 +182,12 @@ export async function savePresetToLibrary(
     const drumSamples =
       type === 'drum' ? await prepareDrumSamplesForStorage(state.drumSamples) : [];
     const multisampleFiles =
-      type === 'multisample' ? await prepareMultisampleFilesForStorage(state.multisampleFiles) : [];
+      type === 'multisample'
+        ? await prepareMultisampleFilesForStorage(
+            state.multisampleFiles,
+            state.importedMultisamplePreset,
+          )
+        : [];
     const presetData: LibraryPresetData =
       type === 'drum'
         ? {

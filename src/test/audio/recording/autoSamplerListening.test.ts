@@ -96,6 +96,115 @@ describe('automatic sampling that listens', () => {
     expect(rig.midiLog).toEqual(['on:60', 'off:60', 'on:61', 'off:61', 'on:62', 'off:62']);
   });
 
+  describe('echoes with quiet between them', () => {
+    /** Holds until note-off and comes back at these times after it. */
+    const echoing =
+      (times: number[], length: number, first = Infinity) =>
+      (frame: number, notes: readonly PlayedNote[]) =>
+        notes.slice(0, first).some(({ off }) => {
+          if (off === undefined) return true;
+          const since = (frame - off) / 8_000;
+          return times.some((time) => since >= time && since < time + length);
+        })
+          ? db(-15) * tone(frame)
+          : 0;
+
+    it('are advised on when the tail runs out between two of them', async () => {
+      const { rig, results, run } = await start(
+        { sound: echoing([0.6, 1.2], 0.1) },
+        { tailSeconds: 1 },
+      );
+      expect(await rig.finish(run())).toMatchObject({ status: 'completed' });
+      expect(results[0].take.completionReason).toBe('tail');
+      expect(kinds(results[0])).toEqual(['tail-cut']);
+      expect(results[0]).toMatchObject({
+        selected: true,
+        warnings: [expect.stringMatching(/before the sound had clearly ended.*Raise Release tail/)],
+      });
+    });
+
+    it.each([0, 0.25, 0.4, 0.6])(
+      'are not taken for the next note with fixed timing and %d s between notes',
+      async (settleSeconds) => {
+        const { rig, results, run } = await start(
+          { sound: echoing([0.7, 1.4, 2.1, 2.8, 3.5, 4.2], 0.08, 1) },
+          { endNote: 61, holdSeconds: 0.7, tailSeconds: 1.1, settleSeconds, stopWhenFaded: false },
+        );
+        expect(await rig.finish(run())).toMatchObject({ status: 'completed' });
+        expect(kinds(results[1])).toContain('previous-sound');
+        expect(results[1].selected).toBe(false);
+      },
+    );
+
+    it('are not taken for the next note after a silence that came before the release', async () => {
+      const echoes = echoing([0.3, 1, 1.7], 0.08, 1),
+        { rig, results, run } = await start(
+          {
+            // The first note is a short attack; the second one is missed.
+            sound: (frame, notes) => {
+              const [first] = notes;
+              if (!first) return 0;
+              if (first.off === undefined)
+                return frame - first.on < 800 ? db(-10) * tone(frame) : 0;
+              return echoes(frame, notes);
+            },
+          },
+          { endNote: 61, holdSeconds: 1.2, tailSeconds: 0.1, settleSeconds: 0 },
+        );
+      expect(await rig.finish(run())).toMatchObject({
+        status: 'failed',
+        notes: [
+          { kind: 'take', note: 60 },
+          { kind: 'silent', note: 61 },
+        ],
+      });
+      expect(results).toHaveLength(1);
+      expect((rig.notes[1].on - rig.notes[0].off!) / 8_000).toBeGreaterThan(1.78);
+    });
+
+    /** Silent from 0.1 s after note-on; after the release a sound until this time. */
+    const releasing =
+      (until: number) =>
+      (frame: number, notes: readonly PlayedNote[]): number =>
+        notes.some(({ on, off }) => frame - on < 800 || (off && frame - off < until * 8_000))
+          ? db(-10) * tone(frame)
+          : 0;
+    it.each([
+      ['0.7 s after the release', 'listens in full', 1, 0.3, 0, LISTENING.fadeWindowSeconds],
+      ['0.8 s after the release', 'listens briefly', 1, 0.2, 0, LISTENING.briefWindowSeconds],
+      ['also before the release', 'listens in full', 0.7, 0, 0, LISTENING.fadeWindowSeconds],
+      ['before a late release too', 'listens in full', 0.7, 0, 0.5, LISTENING.fadeWindowSeconds],
+      ['all through a longer tail', 'listens briefly', 0.8, 0, 0, LISTENING.briefWindowSeconds],
+    ])('after quiet %s it %s', async (_when, _does, tailSeconds, until, lateBy, windowSeconds) => {
+      let slept = 0;
+      const { rig, run } = await start(
+        { sound: releasing(until) },
+        { endNote: 61, holdSeconds: 1.2, tailSeconds, stopWhenFaded: false },
+        {
+          // The first wait is the hold of the first note.
+          sleep: (ms) =>
+            new Promise((resolve) => {
+              window.setTimeout(resolve, ms + (slept++ ? 0 : lateBy * 1000));
+            }),
+        },
+      );
+      expect(await rig.finish(run())).toMatchObject({ status: 'completed' });
+      expect(rig.waits.map((wait) => wait.windowSeconds)).toEqual([
+        LISTENING.fadeWindowSeconds,
+        windowSeconds,
+      ]);
+    });
+
+    it.each([
+      ['a tail too short for the full window', { tailSeconds: 0.6 }],
+      ['fixed timing', { tailSeconds: 1, stopWhenFaded: false }],
+    ])('do not have every short tail advised on: %s', async (_what, value) => {
+      const { rig, results, run } = await start({ sound: decaying(200) }, value);
+      expect(await rig.finish(run())).toMatchObject({ status: 'completed' });
+      expect(kinds(results[0])).toEqual([]);
+    });
+  });
+
   it('waits for the previous sound before recording, outside the take', async () => {
     // 10 dB per second is still at -30 dBFS when a two second tail runs out.
     const { rig, results, run } = await start(
@@ -567,6 +676,48 @@ describe('automatic sampling that listens', () => {
       },
     );
 
+    it('are not taken for quiet between echoes', async () => {
+      const { rig, results, run } = await start(
+        {
+          sampleRate: 48_000,
+          sound: (frame, [first], rate, openedAt) => {
+            if (!first || (first.off !== undefined && frame - openedAt < 0.7 * rate)) return 0;
+            if (first.off === undefined) return db(-15) * tone(frame);
+            // Echoes of 80 ms every 0.7 s, up to 2.8 s after the release. The next note is missed.
+            const since = (frame - first.off) / rate,
+              echo = Math.floor(since / 0.7);
+            return echo >= 1 && echo <= 4 && since - echo * 0.7 < 0.08 ? db(-15) * tone(frame) : 0;
+          },
+        },
+        {
+          endNote: 61,
+          holdSeconds: 0.7,
+          tailSeconds: 1.1,
+          settleSeconds: 0.4,
+          stopWhenFaded: false,
+        },
+      );
+      const outcome = await rig.finish(run());
+      expect(results[0].selected).toBe(true);
+      // Nothing is left of the echoes, or they are known to be there.
+      if (outcome.status === 'completed') {
+        expect(results[1].selected).toBe(false);
+        expect(kinds(results[1])).toContain('previous-sound');
+      } else expect(outcome).toMatchObject({ failure: { code: 'silent', note: 61 } });
+    });
+
+    it('cost no time where the last take ended in quiet', async () => {
+      const { rig, run } = await start({ sound: decaying(50) }, { endNote: 62 });
+      expect(await rig.finish(run())).toMatchObject({ status: 'completed' });
+      for (const index of [1, 2]) {
+        const between = (rig.notes[index].on - rig.notes[index - 1].off!) / 8_000,
+          // 1 s until it faded, the quiet window, settling, then the shortest listening.
+          least = 1 + LISTENING.fadeWindowSeconds + settings.settleSeconds + 0.5 + 0.25;
+        expect(between).toBeGreaterThan(least - 0.05);
+        expect(between).toBeLessThan(least + 0.1);
+      }
+    });
+
     it('is a known limit: zeros for a second cost later notes their attack', async () => {
       expect(attacks(await run(1, true))).toEqual([true, false, false]);
     });
@@ -728,15 +879,16 @@ describe('automatic sampling that listens', () => {
 
     // How much is missing cannot be known then, not even that nothing is.
     it.each([
-      ['alone', 0, false],
-      ['after it stood still for 0.3 s', 0.3, true],
-      ['before it goes on after 0.3 s', 0.3, false],
-    ])('leaves no good take when the wall clock is set back %s', async (_when, pause, resumed) => {
+      ['by a minute', 0, false, 60_000],
+      ['by hardly more than the limit', 0, false, 60],
+      ['after it stood still for 0.3 s', 0.3, true, 60_000],
+      ['before it goes on after 0.3 s', 0.3, false, 60_000],
+    ])('leaves no good take when the clock is set back %s', async (_when, pause, resumed, ms) => {
       const { rig, results, errors, running } = await begin();
       await rig.until(() => playing(rig));
       if (pause) rig.stopClock(pause);
       if (resumed) await rig.until(() => released(rig));
-      vi.setSystemTime(Date.now() - 60_000);
+      vi.setSystemTime(Date.now() - ms);
       expect(await rig.finish(running)).toMatchObject({
         status: 'failed',
         notes: [],
@@ -748,6 +900,75 @@ describe('automatic sampling that listens', () => {
       });
       expect(errors).toHaveLength(1);
       expect(results).toEqual([]);
+    });
+
+    describe('between the word that it is quiet and the start', () => {
+      /** Quiet is found after 1.5 s; the page hears of it half a second later. */
+      const late = (sound: VirtualInstrumentOptions['sound']) =>
+        begin({ quietReportDelaySeconds: 0.5, sound });
+      it.each([
+        ['the input breaks off', (rig: Rig) => rig.stopInput(0.1)],
+        ['the clock stands still', (rig: Rig) => rig.stopClock(0.1)],
+      ])('plays nothing when %s', async (_what, interrupt) => {
+        let from = Infinity;
+        const { rig, results, errors, running } = await late((frame) =>
+          frame >= from ? db(-15) * tone(frame) : 0,
+        );
+        await rig.until(() => rig.seconds() > 1.65);
+        expect(started(rig)).toBe(false);
+        interrupt(rig);
+        await rig.until(() => started(rig));
+        // What comes back is silent at first, and then a sound that no note has caused.
+        from = (rig.seconds() + 0.3) * 8_000;
+        expect(await rig.finish(running)).toMatchObject({
+          status: 'failed',
+          notes: [],
+          failure: { message: expect.stringMatching(/interrupted just before.*not played/) },
+        });
+        expect(rig.midiLog).toEqual([]);
+        expect(results).toEqual([]);
+        expect(errors).toHaveLength(1);
+      });
+      it('plays nothing when the clock stands still from before the start until after it', async () => {
+        let from = Infinity;
+        const { rig, results, errors, running } = await late((frame) =>
+          frame >= from ? db(-15) * tone(frame) : 0,
+        );
+        await rig.until(() => rig.seconds() > 1.9);
+        expect(started(rig)).toBe(false);
+        rig.stopClock(0.2);
+        await rig.until(() => started(rig));
+        from = (rig.seconds() + 0.3) * 8_000;
+        expect(await rig.finish(running)).toMatchObject({
+          status: 'failed',
+          notes: [],
+          failure: { message: expect.stringMatching(/interrupted just before.*not played/) },
+        });
+        expect(rig.midiLog).toEqual([]);
+        expect(results).toEqual([]);
+        expect(errors).toHaveLength(1);
+      });
+      it('records by hand all the same', async () => {
+        const rig = await virtualInstrument({ sound: (frame) => db(-15) * tone(frame) }),
+          onError = vi.fn(),
+          capture = rig.createCapture({ onStatus: vi.fn(), onTake: vi.fn(), onError });
+        await rig.finish(capture.enableInput('input'));
+        await rig.until(() => rig.seconds() > 1);
+        rig.stopClock(0.2);
+        for (let block = 0; block < 6; block += 1) await rig.step();
+        capture.start();
+        await rig.until(() => rig.seconds() > 2);
+        await rig.finish(capture.stop());
+        expect(onError).not.toHaveBeenCalled();
+        expect(rig.takes).toHaveLength(1);
+        expect(rig.takes[0].frames / 8_000).toBeCloseTo(1, 1);
+        await capture.dispose();
+      });
+      it('plays the note when nothing happens', async () => {
+        const { rig, results, running } = await late(decaying(50));
+        expect(await rig.finish(running)).toMatchObject({ status: 'completed' });
+        expect(kinds(results[0])).toEqual([]);
+      });
     });
 
     it('trusts the input again after the wall clock was set back before the recording', async () => {
@@ -885,7 +1106,12 @@ describe('automatic sampling that listens', () => {
       expect(await rig.finish(run())).toMatchObject({
         status: 'failed',
         notes: [],
-        failure: { code: 'readiness', message: expect.stringMatching(/recorder did not start/) },
+        failure: {
+          code: 'readiness',
+          message: expect.stringMatching(
+            /did not confirm the start of the note in time.*not played/,
+          ),
+        },
       });
       expect(rig.midiLog).toEqual([]);
       expect(results).toEqual([]);
@@ -906,7 +1132,12 @@ describe('automatic sampling that listens', () => {
       );
       expect(await rig.finish(run())).toMatchObject({
         status: 'failed',
-        failure: { code: 'readiness', message: expect.stringMatching(/recorder did not start/) },
+        failure: {
+          code: 'readiness',
+          message: expect.stringMatching(
+            /did not confirm the start of the note in time.*not played/,
+          ),
+        },
       });
       expect(rig.midiLog).toEqual([]);
     });
@@ -1005,13 +1236,13 @@ describe('automatic sampling that listens', () => {
       for (const result of results) expect(kinds(result)).toContain('previous-sound');
     });
 
-    it('listens briefly before later notes when the input was quiet', async () => {
+    it('listens briefly before later notes when the last take ended in quiet', async () => {
       const { rig, run } = await start(
         { sound: decaying(200) },
-        { endNote: 61, tailSeconds: 1, settleSeconds: 0, stopWhenFaded: false },
+        { endNote: 61, tailSeconds: 1.5, settleSeconds: 0, stopWhenFaded: false },
       );
       await rig.finish(run());
-      const pause = (rig.notes[1].on - rig.notes[0].off!) / 8_000 - 1;
+      const pause = (rig.notes[1].on - rig.notes[0].off!) / 8_000 - 1.5;
       expect(pause).toBeLessThan(LISTENING.inputStartSeconds + LISTENING.briefWindowSeconds + 0.1);
     });
 

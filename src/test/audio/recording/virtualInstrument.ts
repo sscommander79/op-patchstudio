@@ -10,7 +10,7 @@ import type {
   AutoSampleMidiOutput,
 } from '../../../audio/recording/autoSampler';
 
-import type { FadeRequest } from '../../../audio/recording/listening';
+import type { FadeRequest, QuietRequest } from '../../../audio/recording/listening';
 
 /**
  * Runs the real capture processor, core and session against synthetic sound. Only the browser
@@ -42,6 +42,8 @@ export interface VirtualInstrumentOptions {
   startReportDelaySeconds?: number;
   /** How late the page receives the recorder's word that it marked a note, one for each time. */
   markAnswerDelaySeconds?: number[];
+  /** How late the page receives the recorder's word that the input is quiet. */
+  quietReportDelaySeconds?: number;
   /** How long an opened input delivers nothing at all, not even silence. */
   audioDelaySeconds?: number;
   /** Used by a capture that is created without a request. */
@@ -95,7 +97,8 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
   let frame = 0,
     openedAt = 0,
     connected = true,
-    delivering = true,
+    /** Frame from which the input delivers again. */
+    deliversFrom = 0,
     /** Time for which the audio clock still stands still. */
     stoppedSeconds = 0,
     /** Blocks that the audio clock makes up for at once when it goes on, and what they hold. */
@@ -111,6 +114,7 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
     requests: unknown[] = [],
     /** One per answered permission question, with whether the page let go of the input again. */
     inputs: Array<{ stop: ReturnType<typeof vi.fn> }> = [],
+    waits: QuietRequest[] = [],
     fades: FadeRequest[] = [];
   const midi: AutoSampleMidiOutput = {
     isConnected: () => connected,
@@ -173,6 +177,7 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
           audio: FakePort = { onmessage: null, postMessage: () => {}, close: vi.fn() };
         page.postMessage = (data) => {
           toProcessor.push(data.type);
+          if (data.type === 'await-quiet') waits.push(data.request as QuietRequest);
           if (data.type === 'finish-when-faded') fades.push(data.request as FadeRequest);
           const deliver = () => audio.onmessage?.({ data });
           if (data.type === 'ack-meter' && options.meterAcknowledgementSeconds)
@@ -188,7 +193,9 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
                 ? options.startReportDelaySeconds
                 : data.type === 'note-marked'
                   ? options.markAnswerDelaySeconds?.[marksAnswered++]
-                  : undefined;
+                  : data.type === 'quiet'
+                    ? options.quietReportDelaySeconds
+                    : undefined;
           if (late) window.setTimeout(deliver, late * 1000);
           else queueMicrotask(deliver);
         };
@@ -231,7 +238,7 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
     );
     running?.process(
       [
-        delivering && frame - openedAt >= (options.audioDelaySeconds ?? 0) * sampleRate
+        frame >= deliversFrom && frame - openedAt >= (options.audioDelaySeconds ?? 0) * sampleRate
           ? Array.from({ length: channels }, () => block.slice())
           : [],
       ],
@@ -261,6 +268,7 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
     toProcessor,
     requests,
     inputs,
+    waits,
     fades,
     createCapture,
     step,
@@ -268,8 +276,9 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
     disconnect: () => {
       connected = false;
     },
-    stopInput: () => {
-      delivering = false;
+    /** The audio clock goes on, but the input delivers nothing. */
+    stopInput: (seconds = Infinity) => {
+      deliversFrom = frame + seconds * sampleRate;
     },
     /**
      * The audio clock stops while the page, its timers and all messages go on. Afterwards it may

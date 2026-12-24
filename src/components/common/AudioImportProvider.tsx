@@ -1,6 +1,10 @@
 import { useResampleConsent } from '../../hooks/useResampleConsent';
 import { resampledImportNotice } from '../../utils/sampleRateStatus';
 import {
+  chosenZoneText,
+  areExpectedOccupants,
+  fullInstrument,
+  locateChosenZone,
   nearestFreeRoot,
   occupiedRootIndices,
   validateMultisampleZones,
@@ -17,7 +21,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { useAppContext } from '../../context/AppContext';
+import { useAppContext, type MultisampleFile } from '../../context/AppContext';
 import {
   captureExternalTransfer,
   captureFileList,
@@ -50,6 +54,8 @@ type ReviewRow = {
   expected?: ExpectedAssetIdentity;
   expectedOccupants?: ExpectedAssetIdentity[];
   replacementTarget?: ExpectedAssetIdentity;
+  /** The excluded zone this file was chosen for. `destination` says whether it still is. */
+  zone?: MultisampleFile;
 };
 type Review = {
   operationId: string;
@@ -61,7 +67,10 @@ type Review = {
 
 const WAITING_NOT_ADDED = 'Files still waiting to be imported were not added.';
 
-function intentFromElement(target: EventTarget | null): AudioImportIntent | null {
+function intentFromElement(
+  target: EventTarget | null,
+  zones: readonly MultisampleFile[],
+): AudioImportIntent | null {
   const element =
     target instanceof Element ? target.closest<HTMLElement>('[data-audio-import]') : null;
   if (!element) return null;
@@ -70,7 +79,8 @@ function intentFromElement(target: EventTarget | null): AudioImportIntent | null
   const pads = element.dataset.drumPads?.split(',').map(Number).filter(Number.isInteger);
   const start = Number(element.dataset.drumPadStart),
     single = Number(element.dataset.drumPad),
-    root = Number(element.dataset.multisampleRoot);
+    root = Number(element.dataset.multisampleRoot),
+    zone = zones[Number(element.dataset.multisampleZone)];
   return {
     instrument,
     drumPads: pads?.length
@@ -81,6 +91,7 @@ function intentFromElement(target: EventTarget | null): AudioImportIntent | null
           ? [single]
           : undefined,
     multisampleRoot: Number.isInteger(root) ? root : undefined,
+    multisampleZone: zone?.included === false ? zone : undefined,
   };
 }
 
@@ -208,18 +219,23 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
           ];
           const replacement = intent.drumReplacement,
             padReplacement = intent.drumPadReplacement;
-          const replacementIdentity = replacement ?? padReplacement?.expected;
+          const chosenZone = resolved.files.length === 1 ? intent.multisampleZone : undefined;
+          const zoneTarget =
+            chosenZone && locateChosenZone(stateRef.current.multisampleFiles, chosenZone);
+          const replacementIdentity = chosenZone ?? replacement ?? padReplacement?.expected;
           const padTarget = padReplacement
             ? stateRef.current.drumSamples[padReplacement.padIndex]
             : undefined;
-          const replacementIsCurrent = padReplacement
-            ? padTarget?.file === padReplacement.expected.file &&
-              padTarget?.audioBuffer === padReplacement.expected.audioBuffer
-            : replacement &&
-              currentAssets.some(
-                (item) =>
-                  item.file === replacement.file && item.audioBuffer === replacement.audioBuffer,
-              );
+          const replacementIsCurrent = zoneTarget
+            ? 'index' in zoneTarget
+            : padReplacement
+              ? padTarget?.file === padReplacement.expected.file &&
+                padTarget?.audioBuffer === padReplacement.expected.audioBuffer
+              : replacement &&
+                currentAssets.some(
+                  (item) =>
+                    item.file === replacement.file && item.audioBuffer === replacement.audioBuffer,
+                );
           const existingDecodedBytes =
             currentAssets.reduce(
               (sum, item) =>
@@ -384,6 +400,19 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                 include: true,
               };
             }
+            if (chosenZone) {
+              const { midiNote } = asset.metadata;
+              return {
+                asset,
+                reason: '',
+                destination: 'replace-zone',
+                rootNote: chosenZone.rootNote,
+                // For a new zone instead, which needs a key.
+                suggestedNote: midiNote >= 0 && midiNote <= 127 ? midiNote : undefined,
+                include: true,
+                zone: chosenZone,
+              };
+            }
             const suggested =
               index === 0 && intent.multisampleRoot !== undefined
                 ? intent.multisampleRoot
@@ -469,7 +498,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
   );
   useEffect(() => {
     const onDrop = (event: DragEvent) => {
-      const intent = intentFromElement(event.target);
+      const intent = intentFromElement(event.target, stateRef.current.multisampleFiles);
       if (!intent || !event.dataTransfer) return;
       const captured = captureExternalTransfer(event.dataTransfer);
       if (captured.kind === 'internal') return;
@@ -521,9 +550,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
       if (remaining.length) {
         setDirectPad(false);
         setPhase('review');
-        setReviewNotice(
-          `${applied.size} added; ${remaining.length} not added. Choose their notes to add them, or close this review without adding the remaining files.`,
-        );
+        setReviewNotice(`${applied.size} added; ${remaining.length} not added.`);
         return { ...current, rows: remaining };
       }
       queueMicrotask(cancel);
@@ -552,6 +579,36 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'WITHDRAW_UNDO_QUESTION', payload: { operationId } });
     setQuestion(false);
   };
+  /** The chosen zone as it is now, wherever it is now. */
+  const currentZone = (zone: MultisampleFile) => {
+    const found = locateChosenZone(state.multisampleFiles, zone);
+    return 'index' in found ? state.multisampleFiles[found.index] : undefined;
+  };
+  /** What a file replaces at a key, after it was first chosen for one zone. */
+  const replacedAtKey = (row: ReviewRow) => {
+    const key = midiNoteToString(row.rootNote, state.midiNoteMapping),
+      there = occupiedRootIndices(state.multisampleFiles, row.rootNote).map(
+        (index) => state.multisampleFiles[index],
+      ),
+      names = there.map(({ name }) => `“${name}”`).join(' and ');
+    return areExpectedOccupants(there, row.expectedOccupants)
+      ? { option: `Replace ${names} at ${key}`, text: `This replaces ${names} at ${key}.` }
+      : {
+          option: 'Choose a key again',
+          text: `What is at ${key} has changed since you chose to replace it. Choose Change to assign a key again.`,
+        };
+  };
+  const zoneCount = state.multisampleFiles.length;
+  const isFull = review?.instrument === 'multisample' && zoneCount >= 24;
+  /** Why no sound can be added yet. */
+  const nothingToAdd = (rows: ReviewRow[]) => {
+    if (rows.some((row) => row.include && row.destination !== 'unassigned')) return '';
+    const leftOut = rows.filter((row) => row.destination !== 'unassigned').length;
+    if (!leftOut) return 'Assign a key to a sound before adding it.';
+    return leftOut === rows.length
+      ? 'Select a sound again to add it.'
+      : 'Select a sound again, or assign a key to one that has none.';
+  };
   const apply = () => {
     if (!review || pendingCommit.current || openQuestion.current) return;
     const selections = review.rows
@@ -578,22 +635,27 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
           // Multisample unassigned is an explicit pending assignment, independent of Include.
           if (row.destination === 'unassigned') return null;
           destination =
-            row.destination === 'replace'
-              ? {
-                  kind: 'multisample-root',
-                  rootNote: row.rootNote,
-                  decision: 'replace',
-                  expected: row.expected,
-                  expectedOccupants: row.expectedOccupants,
-                }
-              : { kind: 'multisample-root', rootNote: row.rootNote, decision: 'choose-free' };
+            row.destination === 'replace-zone' && row.zone
+              ? // What the review says at this moment is what gets agreed to.
+                { kind: 'multisample-zone', zone: currentZone(row.zone) ?? row.zone }
+              : row.destination === 'replace'
+                ? {
+                    kind: 'multisample-root',
+                    rootNote: row.rootNote,
+                    decision: 'replace',
+                    expected: row.expected,
+                    expectedOccupants: row.expectedOccupants,
+                  }
+                : { kind: 'multisample-root', rootNote: row.rootNote, decision: 'choose-free' };
         }
         return { id: row.asset.id, destination };
       })
       .filter((item): item is NonNullable<typeof item> => Boolean(item));
     if (review.instrument === 'multisample') {
-      const roots = selections.map((item) =>
-        item.destination.kind === 'multisample-root' ? item.destination.rootNote : -1,
+      const roots = selections.flatMap((item) =>
+        item.destination.kind === 'multisample-zone'
+          ? []
+          : [item.destination.kind === 'multisample-root' ? item.destination.rootNote : -1],
       );
       const conflict = validateMultisampleZones(roots.map((rootNote) => ({ rootNote })))
         .conflicts[0];
@@ -724,7 +786,14 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
               </p>
             )}
             {error && <p role="alert">{error}</p>}
-            {reviewNotice && <p role="status">{reviewNotice}</p>}
+            {reviewNotice && (
+              <p role="status">
+                {reviewNotice}{' '}
+                {isFull
+                  ? 'Replace recordings to add them, or close this review without adding the remaining files.'
+                  : 'Choose their notes to add them, or close this review without adding the remaining files.'}
+              </p>
+            )}
             {review && (
               <>
                 <p>
@@ -774,6 +843,60 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                           {row.asset.file.name}
                         </label>
                         {row.reason && <p className="studio-import-reason">{row.reason}</p>}
+                        {row.zone && (
+                          <>
+                            {row.destination === 'replace' && row.include && (
+                              <p role="status" className="studio-import-reason">
+                                {replacedAtKey(row).text}
+                              </p>
+                            )}
+                            {row.destination === 'replace-zone' && row.include && (
+                              <p role="status" className="studio-import-reason">
+                                {chosenZoneText(
+                                  state.multisampleFiles,
+                                  row.zone,
+                                  (note) => midiNoteToString(note, state.midiNoteMapping),
+                                  (zone) => `This replaces ${zone}.`,
+                                )}
+                              </p>
+                            )}
+                            <label>
+                              Use this sound to{' '}
+                              <select
+                                aria-label={`Destination for ${row.asset.file.name}`}
+                                className="studio-import-zone-choice"
+                                value={row.destination === 'replace-zone' ? 'replace-zone' : 'new'}
+                                onChange={(event) =>
+                                  update(
+                                    row.asset.id,
+                                    event.target.value === 'replace-zone'
+                                      ? {
+                                          destination: 'replace-zone',
+                                          include: true,
+                                          noteConfirmed: undefined,
+                                          reason: '',
+                                        }
+                                      : {
+                                          destination: 'unassigned',
+                                          include: false,
+                                          noteConfirmed: false,
+                                          reason: '',
+                                        },
+                                  )
+                                }
+                              >
+                                <option value="replace-zone">
+                                  Replace “{(currentZone(row.zone) ?? row.zone).name}”
+                                </option>
+                                <option value="new">
+                                  {row.destination === 'replace'
+                                    ? replacedAtKey(row).option
+                                    : 'Add a new zone'}
+                                </option>
+                              </select>
+                            </label>
+                          </>
+                        )}
                         {row.asset.metadata.resampled && (
                           <p role="status">
                             {resampledImportNotice({
@@ -792,39 +915,45 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                             onChange={(section) =>
                               update(row.asset.id, {
                                 asset: { ...row.asset, section },
-                                noteConfirmed: false,
-                                include: false,
-                                destination: 'unassigned',
-                                expected: undefined,
-                                reason: '',
+                                // A chosen zone keeps its key, so no key has to be found again.
+                                ...(row.destination === 'replace-zone'
+                                  ? {}
+                                  : {
+                                      noteConfirmed: false,
+                                      include: false,
+                                      destination: 'unassigned',
+                                      expected: undefined,
+                                      reason: '',
+                                    }),
                               })
                             }
                           />
                         )}
-                        {review.instrument === 'multisample' && (
-                          <NoteSuggestion
-                            key={`${row.asset.id}:${row.asset.section?.inPoint}:${row.asset.section?.outPoint}`}
-                            suggestedNote={row.asset.section ? undefined : row.suggestedNote}
-                            targetNote={row.targetNote}
-                            pickerId={`import-note-${row.asset.id}`}
-                            pickerLabel={`Assign key for ${row.asset.file.name}`}
-                            section={row.asset.section}
-                            audioBuffer={row.asset.audioBuffer}
-                            noteLabel={(note) => midiNoteToString(note, state.midiNoteMapping)}
-                            confirmedNote={row.noteConfirmed ? row.rootNote : undefined}
-                            disabled={phase === 'applying'}
-                            onConfirm={(note) => confirmNote(row.asset.id, note)}
-                            onChangeRequested={() =>
-                              update(row.asset.id, {
-                                noteConfirmed: false,
-                                include: false,
-                                destination: 'unassigned',
-                                expected: undefined,
-                                reason: '',
-                              })
-                            }
-                          />
-                        )}
+                        {review.instrument === 'multisample' &&
+                          row.destination !== 'replace-zone' && (
+                            <NoteSuggestion
+                              key={`${row.asset.id}:${row.asset.section?.inPoint}:${row.asset.section?.outPoint}`}
+                              suggestedNote={row.asset.section ? undefined : row.suggestedNote}
+                              targetNote={row.targetNote}
+                              pickerId={`import-note-${row.asset.id}`}
+                              pickerLabel={`Assign key for ${row.asset.file.name}`}
+                              section={row.asset.section}
+                              audioBuffer={row.asset.audioBuffer}
+                              noteLabel={(note) => midiNoteToString(note, state.midiNoteMapping)}
+                              confirmedNote={row.noteConfirmed ? row.rootNote : undefined}
+                              disabled={phase === 'applying'}
+                              onConfirm={(note) => confirmNote(row.asset.id, note)}
+                              onChangeRequested={() =>
+                                update(row.asset.id, {
+                                  noteConfirmed: false,
+                                  include: false,
+                                  destination: 'unassigned',
+                                  expected: undefined,
+                                  reason: '',
+                                })
+                              }
+                            />
+                          )}
 
                         <details className="studio-technical-details">
                           <summary>Audio file details</summary>{' '}
@@ -981,10 +1110,15 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                       </li>
                     ))}
                   </ul>
-                  {review.instrument === 'multisample' &&
-                    !review.rows.some((row) => row.include && row.destination !== 'unassigned') && (
-                      <p role="status">Assign a key to a sound before adding it.</p>
-                    )}
+                  {isFull &&
+                    review.rows.some(
+                      (row) =>
+                        row.destination === 'unassigned' ||
+                        (row.destination === 'root' && row.include),
+                    ) && <p role="status">{fullInstrument(zoneCount).notice}</p>}
+                  {review.instrument === 'multisample' && nothingToAdd(review.rows) && (
+                    <p role="status">{nothingToAdd(review.rows)}</p>
+                  )}
                   <button
                     ref={applyButton}
                     type="button"
