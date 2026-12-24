@@ -36,4 +36,16 @@ describe('the reservation for recording', () => {
     registry.acquire('recorder');
     expect(listener).toHaveBeenCalledTimes(2);
   });
+
+  it('is given, given back and told whatever one listener does', () => {
+    const registry = new RecordingLeaseRegistry(),
+      listener = vi.fn();
+    registry.subscribe(() => {
+      throw new Error('Rendering failed.');
+    });
+    registry.subscribe(listener);
+    registry.acquire('recorder')!.release();
+    expect(listener.mock.calls).toEqual([['recorder'], [undefined]]);
+    expect(registry.current()).toBeUndefined();
+  });
 });

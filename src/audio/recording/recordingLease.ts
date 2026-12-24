@@ -42,7 +42,13 @@ export class RecordingLeaseRegistry {
   }
 
   private publish(): void {
-    this.listeners.forEach((listener) => listener(this.current()));
+    this.listeners.forEach((listener) => {
+      try {
+        listener(this.current());
+      } catch {
+        // One listener cannot keep the owner from getting the lease or giving it back.
+      }
+    });
   }
 }
 

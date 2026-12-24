@@ -618,51 +618,65 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
     },
     leaving = () => void stop('left');
 
-  const run = async (): Promise<MultiSoundOutcome> => {
-    const leases: Array<{ release: () => void }> = [];
-    const release = () => leases.forEach((lease) => lease.release());
-    problems = soundPlanProblems(plan, settings, inMemory());
-    if (!problems.length && !midi.isConnected())
-      problems = [{ field: 'output', message: 'Choose a connected MIDI output before starting.' }];
-    if (!problems.length) {
-      const busy = recordings.current(),
-        recording = recordings.acquire('several-sounds'),
-        output = recording && routes.acquire(outputId, 'autosampling');
-      if (recording) leases.push(recording);
-      if (output) leases.push(output);
-      if (busy) problems = [{ field: 'input', message: BUSY[busy] }];
-      else if (!output)
-        problems = [{ field: 'output', message: 'Something else is using this MIDI output.' }];
-    }
-    if (problems.length) {
-      release();
-      return { status: 'refused', problems, sounds };
-    }
-    problems = undefined;
+  /** What the run has taken, each with how to give it back. */
+  const taken: Array<() => void> = [];
+  /** Takes what the run needs, or tells why it must not start. */
+  const prepare = (): SoundPlanProblem[] => {
+    const found = soundPlanProblems(plan, settings, inMemory());
+    if (found.length) return found;
+    if (!midi.isConnected())
+      return [{ field: 'output', message: 'Choose a connected MIDI output before starting.' }];
+    const busy = recordings.current(),
+      recording = recordings.acquire('several-sounds');
+    if (!recording) return [{ field: 'input', message: BUSY[busy ?? 'recorder'] }];
+    taken.push(() => recording.release());
+    const output = routes.acquire(outputId, 'autosampling');
+    if (output) taken.push(() => output.release());
+    if (!output) return [{ field: 'output', message: 'Something else is using this MIDI output.' }];
+    taken.push(() => document.removeEventListener('visibilitychange', visibility));
     document.addEventListener('visibilitychange', visibility);
+    taken.push(() => window.removeEventListener('pagehide', leaving));
     window.addEventListener('pagehide', leaving);
-    leases.push({ release: midi.onDisconnect(outputGone) });
+    taken.push(midi.onDisconnect(outputGone));
+    return [];
+  };
+  const unexpected = (reason: unknown) =>
+    fail({
+      code: 'unexpected',
+      sound: Math.min(current, plan.sounds.length - 1),
+      message: textOf(reason),
+    });
+
+  const run = async (): Promise<MultiSoundOutcome> => {
     try {
-      // The caller has the run by then, so that it can be stopped from the first event on.
-      await Promise.resolve();
-      visibility();
-      for (; current < plan.sounds.length; current += 1) {
-        checkGoingOn();
-        // Also when it is there again: the instrument may have been off in between.
-        if (outputLost) throw fail({ code: 'midi-output', sound: current, message: OUTPUT_GONE });
-        playing = true;
-        await recordSound(current);
+      const found = prepare();
+      if (found.length) problems = found;
+      else {
+        // The caller has the run by then, so that it can be stopped from the first event on.
+        await Promise.resolve();
+        visibility();
+        for (; current < plan.sounds.length; current += 1) {
+          checkGoingOn();
+          // Also when it is there again: the instrument may have been off in between.
+          if (outputLost) throw fail({ code: 'midi-output', sound: current, message: OUTPUT_GONE });
+          playing = true;
+          await recordSound(current);
+        }
       }
     } catch (reason) {
-      if (reason !== ENDED) fail({ code: 'unexpected', sound: current, message: textOf(reason) });
-    } finally {
-      document.removeEventListener('visibilitychange', visibility);
-      window.removeEventListener('pagehide', leaving);
-      release();
+      if (reason !== ENDED) unexpected(reason);
     }
+    for (const giveBack of taken)
+      try {
+        giveBack();
+      } catch (reason) {
+        // The rest is given back all the same.
+        unexpected(reason);
+      }
     if (problems) {
-      const { name } = plan.sounds[0];
-      sounds[0] = { status: 'not-started', name };
+      // Without a sound there is no first one, and this may be the problem.
+      const [first] = plan.sounds;
+      if (first) sounds[0] = { status: 'not-started', name: first.name };
       return { status: 'refused', problems, sounds };
     }
     const stuck = stuckNote === undefined ? {} : { stuckNote };

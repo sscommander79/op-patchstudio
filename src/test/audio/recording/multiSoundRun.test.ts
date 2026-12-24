@@ -782,6 +782,89 @@ describe('what is refused', () => {
   });
 });
 
+describe('when the start itself fails', () => {
+  const broken = () => {
+    throw new Error('Broken.');
+  };
+  const free = (r: Rig) => {
+    expect(r.routes.current('synth')).toBeUndefined();
+    expect(r.recordings.current()).toBeUndefined();
+    expect(r.watching()).toBe(0);
+  };
+
+  it.each<[string, (r: Rig) => void]>([
+    ['what is in memory', (r) => (r.options.inMemory = broken)],
+    ['whether the output is there', (r) => (r.options.midi.isConnected = broken)],
+    ['the reservation of recording', (r) => (r.recordings.acquire = broken)],
+    ['the reservation of the output', (r) => (r.routes.acquire = broken)],
+    ['the watch on the output', (r) => (r.options.midi.onDisconnect = broken)],
+    [
+      'listening to the page',
+      () => vi.spyOn(window, 'addEventListener').mockImplementationOnce(broken),
+    ],
+  ])('gives everything back and says so: %s', async (_, arrange) => {
+    const r = rig(),
+      listened = vi.spyOn(document, 'addEventListener'),
+      left = vi.spyOn(document, 'removeEventListener');
+    arrange(r);
+    expect(await startMultiSoundRun(r.options).done).toEqual({
+      status: 'failed',
+      failure: { code: 'unexpected', sound: 0, message: 'Broken.' },
+      sounds: [1, 2, 3].map((program) => ({ status: 'not-started', name: `Sound ${program}` })),
+    });
+    expect(r.log).toEqual([]);
+    free(r);
+    expect(left.mock.calls).toEqual(listened.mock.calls);
+  });
+
+  it('is not disturbed by who listens to the reservations', async () => {
+    const r = rig(programs(1, 2));
+    r.recordings.subscribe(broken);
+    r.routes.subscribe(broken);
+    expect((await startMultiSoundRun(r.options).done).status).toBe('completed');
+    free(r);
+    // Nor when the run is refused.
+    r.options.plan = programs(1);
+    expect((await startMultiSoundRun(r.options).done).status).toBe('refused');
+    free(r);
+  });
+
+  it('gives back the rest when one thing cannot be given back', async () => {
+    const names = ['watch', 'recording', 'output'] as const;
+    for (const name of names) {
+      const r = rig(programs(1, 2)),
+        { midi, routes, recordings } = r.options,
+        given: string[] = [];
+      const giveBack = (own: (typeof names)[number], release: () => void) => () => {
+        given.push(own);
+        release();
+        if (own === name) broken();
+      };
+      r.options.midi = {
+        ...midi,
+        onDisconnect: (listener) => giveBack('watch', midi.onDisconnect(listener)),
+      };
+      const acquireRecording = recordings!.acquire.bind(recordings),
+        acquireOutput = routes!.acquire.bind(routes);
+      recordings!.acquire = (owner) => {
+        const lease = acquireRecording(owner)!;
+        return { ...lease, release: giveBack('recording', lease.release) };
+      };
+      routes!.acquire = (...args) => {
+        const lease = acquireOutput(...args)!;
+        return { ...lease, release: giveBack('output', lease.release) };
+      };
+      expect(await startMultiSoundRun(r.options).done, name).toMatchObject({
+        status: 'failed',
+        failure: { code: 'unexpected', sound: 1, message: 'Broken.' },
+        sounds: [{ status: 'saved' }, { status: 'saved' }],
+      });
+      expect(new Set(given), name).toEqual(new Set(names));
+      free(r);
+    }
+  });
+});
+
 describe('ending a run early', () => {
   /** Places in the second of three sounds, and how many notes of it were played by then. */
   const places: Record<string, string> = {
