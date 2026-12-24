@@ -912,6 +912,25 @@ describe('a key that the app proposes', { timeout: 120_000 }, () => {
     ]);
   });
 
+  it('is only the common one for a take without a clear note, as long as there is one', async () => {
+    sounds = (sent) => (sent === 72 ? 'noise' : sent - 12);
+    const { user } = await record(3);
+    await trim(user, 'take-3');
+    const last = row('take-3');
+    // The estimate for imported files would say A3 here.
+    expect(last.queryByText(/sounds like|suggests/)).toBeNull();
+    expect(last.getByText(/^We couldn’t identify a clear note/)).toBeVisible();
+    expect(moves()).toEqual(['Move 3 takes 1 octave lower']);
+    await user.click(moveAll());
+    expect(keys()).toEqual([36, 48, 60]);
+    await apply(user, 3);
+    expect(await exported()).toEqual([
+      [36, 0, 36],
+      [48, 37, 48],
+      [60, 49, 127],
+    ]);
+  });
+
   it('may be that of a take which replaces a sound that is not exported, as Add allows it', async () => {
     range(48, 72, 24);
     sounds = (sent) => (sent === 72 ? 60 : sent);

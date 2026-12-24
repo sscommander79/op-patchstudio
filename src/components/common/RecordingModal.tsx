@@ -842,6 +842,13 @@ export function RecordingModal({
     resolution === 'replace' && (currentZone ?? chosenZone)?.included === false
       ? among.find((take) => take.selected)?.id
       : undefined;
+  /** A take without an answer gets no proposal of its own while its run has one, or may get one. */
+  const proposalFromRun = ({ id, run }: ReviewTake) =>
+    takes.some((other) => other.run === run && isUnheard(other))
+      ? 'waiting'
+      : sharedRuns.some(({ moving }) => moving.includes(id))
+        ? 'nothing'
+        : undefined;
   // Looked at again on every change, so the reason does not stay when it has gone.
   const refusal = (() => {
     const keys = refusedKeys && correctionKeys(sentTakes, refusedKeys),
@@ -1709,7 +1716,8 @@ export function RecordingModal({
                               ? undefined
                               : isUnheard(take)
                                 ? 'waiting'
-                                : heardAndSent(sentTakes[index])?.heardNote
+                                : (heardAndSent(sentTakes[index])?.heardNote ??
+                                  proposalFromRun(take))
                           }
                           onAccept={
                             // A key that the app proposes for a sent note is checked at once. One

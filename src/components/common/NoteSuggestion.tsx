@@ -12,9 +12,10 @@ interface Props {
   suggestedNote?: number;
   /**
    * What another check of the same recording surely heard. It is proposed instead of a second opinion
-   * of this one; while that check is `waiting`, nothing is.
+   * of this one. While that check is `waiting`, nothing is proposed, and with `nothing` only the
+   * picker is there, because the caller has another proposal.
    */
-  heard?: number | 'waiting';
+  heard?: number | 'waiting' | 'nothing';
   /** Takes the proposed key instead of `onConfirm`, for a caller that checks it first. */
   onAccept?: (note: number) => void;
   targetNote?: number;
