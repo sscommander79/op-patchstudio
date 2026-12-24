@@ -635,8 +635,8 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
     if (!recording) return [{ field: 'input', message: BUSY[busy ?? 'recorder'] }];
     taken.push(() => recording.release());
     const output = routes.acquire(outputId, 'autosampling');
-    if (output) taken.push(() => output.release());
     if (!output) return [{ field: 'output', message: 'Something else is using this MIDI output.' }];
+    taken.push(() => output.release());
     taken.push(() => document.removeEventListener('visibilitychange', visibility));
     document.addEventListener('visibilitychange', visibility);
     taken.push(() => window.removeEventListener('pagehide', leaving));
