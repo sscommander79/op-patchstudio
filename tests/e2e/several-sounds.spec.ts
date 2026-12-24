@@ -3,6 +3,8 @@ import JSZip from 'jszip';
 import { expect, test, type Locator, type Page } from './control-audit-test';
 import { downloadDevicePreset, expectMultisampleLoaded, gotoWorkspace } from './workspace-actions';
 
+/** A page can stand still for some seconds on a loaded machine, as in `openWorkspace`. */
+const OPENING = { timeout: 20_000 };
 /** Counted from 1, as in the list. This program sounds an octave below each key. */
 const LOW = 3;
 /** A synthesizer inside the page. Each program has a sound of its own, and MIDI selects it. */
@@ -122,7 +124,7 @@ const fillStorage = (page: Page, full: boolean) =>
 async function openRecorder(page: Page) {
   await page.getByRole('button', { name: 'Record takes', exact: true }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Record takes' });
-  await expect(dialog).toBeVisible();
+  await expect(dialog).toBeVisible(OPENING);
   return dialog;
 }
 /** Opens the recorder with this instrument and two notes an octave apart. */
@@ -200,8 +202,9 @@ test('three sounds become three presets, one is corrected, and it opens from the
   await expect(sounds).toHaveCount(3);
   await button(summary(dialog), 'Open the Library').click();
   await expect(dialog).toBeHidden();
-  for (const name of ['Bass', 'Lead', 'Low']) await expect(load(page, name)).toBeVisible();
+  for (const name of ['Bass', 'Lead', 'Low']) await expect(load(page, name)).toBeVisible(OPENING);
   await load(page, 'Low').click();
+  await expect(page.getByRole('region', { name: /Multisample instrument/ })).toBeVisible(OPENING);
   await expectMultisampleLoaded(page, 2);
   const path = await (await downloadDevicePreset(page)).path(),
     zip = await JSZip.loadAsync(await readFile(path)),
@@ -243,7 +246,7 @@ test('by hand it waits with the focus on its question, and Stop there keeps what
   await goOn(dialog).click({ timeout: 30_000 });
   await heading(dialog, 'Both sounds are saved in the Library');
   await button(summary(dialog), 'Open the Library').click();
-  for (const name of ['Bass', 'Lead', 'Pad']) await expect(load(page, name)).toBeVisible();
+  for (const name of ['Bass', 'Lead', 'Pad']) await expect(load(page, name)).toBeVisible(OPENING);
 });
 
 test('Undo and Redo of the open project stay as they were, whatever comes of a run', async ({
