@@ -123,7 +123,7 @@ describe('Find loop in the waveform editor', () => {
     expect(Math.round(saved[2]! * RATE)).toBe(start);
     expect(Math.round(saved[3]! * RATE)).toBe(end);
     expect(saved.slice(0, 2)).toEqual([0, 3]);
-  }, 20_000);
+  });
 
   it('plays a chosen loop as a loop while the instrument has looping off', async () => {
     let frame: FrameRequestCallback | undefined;
@@ -207,7 +207,7 @@ describe('Find loop in the waveform editor', () => {
     expect(loopButtons()).toHaveLength(0);
     expect(loopFrames()).toEqual([4000, 20_000]);
     expect(audio.playWithADSR).not.toHaveBeenCalled();
-  }, 20_000);
+  });
 
   it.each([
     [() => makeBuffer(() => 0), /silent/],

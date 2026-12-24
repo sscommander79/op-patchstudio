@@ -270,10 +270,10 @@ const setupSteps: Record<Profile, string[]> = {
 };
 /** A kit has nothing to confirm, neither a box nor a step that waits for it. */
 const kitCheckStep = 'Play a test note and listen to the test recording before recording the kit.';
-/** A note that is missing already keeps the run that it is missing in. */
+/** The same note can be missing in several runs. */
 const joined = (missing: RunNote[], more: RunNote[]) => [
   ...missing,
-  ...more.filter((note) => !missing.some((other) => sameNote(other, note))),
+  ...more.filter((note) => !missing.some((other) => sameRequest(other, note))),
 ];
 const summary: React.CSSProperties = { minHeight: 44, lineHeight: '44px', cursor: 'pointer' };
 // Reading the property never asks for permission; only Enable MIDI does.
@@ -637,6 +637,16 @@ export function AutoSamplingPanel(props: Props) {
       all.push(warned);
     return all;
   }, []);
+  /** Told apart only when the same note is missing in several runs. The earliest is the first. */
+  const missingRuns = (missing: RunNote) =>
+      missingNotes
+        .filter((other) => sameNote(other, missing))
+        .map(({ run }) => run)
+        .sort((a, b) => a - b),
+    describeMissing = (missing: RunNote) => {
+      const runs = missingRuns(missing);
+      return `${describe(missing)}${runs.length > 1 ? `, run ${runs.indexOf(missing.run) + 1} of ${runs.length}` : ''}`;
+    };
   const describeRetry = (retry: Retry) =>
     `${describe(retry)}${retry.position ? ` (take ${retry.position} in review)` : ''}`;
   // Only as long as the tray shows it like this.
@@ -1760,6 +1770,8 @@ export function AutoSamplingPanel(props: Props) {
           <p>
             Completed takes are still in review. Fix the connection or recording issue, then record
             each missing note with the current settings.
+            {missingNotes.some((missing) => missingRuns(missing).length > 1) &&
+              ' A note that is missing in several recording runs is listed for each. Run 1 is the earliest.'}
           </p>
           {guided && !checkReady && (
             <button
@@ -1773,13 +1785,13 @@ export function AutoSamplingPanel(props: Props) {
           <div className="studio-action-row">
             {missingNotes.map((missing) => (
               <button
-                key={missing.note}
+                key={`${missing.run}:${missing.note}`}
                 type="button"
                 onClick={() => void begin(missing.note, { missing })}
                 disabled={running || disabled || previewActive || (guided && !checkReady)}
                 style={button}
               >
-                Record missing {describeNote(missing.note)}
+                Record missing {describeMissing(missing)}
               </button>
             ))}
           </div>

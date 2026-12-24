@@ -124,6 +124,9 @@ export default defineConfig({
     exclude: ['**/node_modules/**', '**/dist/**', 'tests/e2e/**', 'tests/dev-origin/**', 'tests/visual/**'],
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
+    // A limit is there to end a test that hangs, not to measure a busy machine.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     coverage: {
       reporter: ['text', 'json', 'html'],
       exclude: [

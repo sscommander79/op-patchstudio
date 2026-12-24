@@ -897,7 +897,11 @@ export function RecordingModal({
   const active = ['requesting-permission', 'armed', 'recording', 'waiting-for-quiet'].includes(
       status.state,
     ),
-    unheard = isOpen && !automaticActive && !active && !busy ? takes.find(isUnheard) : undefined,
+    unheard =
+      isOpen && !automaticActive && !active && !busy
+        ? // Add waits for these.
+          (takes.find((take) => take.selected && isUnheard(take)) ?? takes.find(isUnheard))
+        : undefined,
     unheardId = unheard?.id,
     unheardAudio = unheard?.audioBuffer,
     unheardSection = unheard?.section,
@@ -930,10 +934,27 @@ export function RecordingModal({
       (take) => !sharedRuns.some(({ run }) => run === take.run),
     ).length,
     severalRuns = runsOf(sentTakes).length > 1;
+  /** The take that Replace puts into a chosen zone that is not exported, as Add does it. */
+  const intoExcluded = (among: readonly ReviewTake[]) =>
+    resolution === 'replace' && (currentZone ?? chosenZone)?.included === false
+      ? among.find((take) => take.selected)?.id
+      : undefined;
+  /** For a take without a key: only how the sound differs, because the key it had is open. */
+  const differenceText = (take: SentTake) => {
+    const heard = heardAndSent(take);
+    return heard?.semitones ? wrongKeyText(heard, heard.sentNote, noteLabel) : undefined;
+  };
+  /** A take without an answer gets no proposal of its own while its run has one, or may get one. */
+  const proposalFromRun = ({ id, run }: ReviewTake) =>
+    takes.some((other) => other.run === run && isUnheard(other))
+      ? 'waiting'
+      : sharedRuns.some(({ moving }) => moving.includes(id))
+        ? 'nothing'
+        : undefined;
   // Looked at again on every change, so the reason does not stay when it has gone.
   const refusal = (() => {
     const keys = refusedKeys && correctionKeys(sentTakes, refusedKeys),
-      result = keys && moveToKeys(sentTakes, keys, state.multisampleFiles);
+      result = keys && moveToKeys(sentTakes, keys, state.multisampleFiles, intoExcluded(takes));
     return result && 'conflict' in result ? keyConflictText(result.conflict, noteLabel) : undefined;
   })();
   useEffect(() => {
@@ -946,7 +967,8 @@ export function RecordingModal({
       among = current.map(asSent),
       keys = correctionKeys(among, of);
     if (!keys) return;
-    const result = moveToKeys(current, keys, stateRef.current.multisampleFiles);
+    const zones = stateRef.current.multisampleFiles,
+      result = moveToKeys(current, keys, zones, intoExcluded(current));
     if ('conflict' in result) {
       setRefusedKeys(of);
       return;
@@ -994,6 +1016,8 @@ export function RecordingModal({
       setHeardAnnouncement('');
       return;
     }
+    // Behind the question nobody hears it. It is told when the recorder is back.
+    if (confirmDiscard) return;
     const known = announcedHeardRef.current,
       fresh = wrongTakes.filter(({ audioBuffer }) => !known.audio.has(audioBuffer));
     if (!fresh.length) {
@@ -1004,7 +1028,7 @@ export function RecordingModal({
     fresh.forEach(({ audioBuffer }) => known.audio.add(audioBuffer));
     known.takes = wrongTakes.length;
     setHeardAnnouncement(`${wrongKeysText(wrongTakes.length)} See the review tray.`);
-  }, [stillListening, wrongTakes]);
+  }, [confirmDiscard, stillListening, wrongTakes]);
   const confirmTakeNote = (id: string, rootNote: number) => {
     if (!Number.isInteger(rootNote) || rootNote < 0 || rootNote > 127) return;
     updateTakes((current) =>
@@ -1873,8 +1897,10 @@ export function RecordingModal({
                               ? undefined
                               : isUnheard(take)
                                 ? 'waiting'
-                                : heardAndSent(sentTakes[index])?.heardNote
+                                : (heardAndSent(sentTakes[index])?.heardNote ??
+                                  proposalFromRun(take))
                           }
+                          heardText={differenceText(sentTakes[index])}
                           onAccept={
                             // A key that the app proposes for a sent note is checked at once. One
                             // that the user picks is checked when the takes are added.

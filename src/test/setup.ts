@@ -1,5 +1,9 @@
 import '@testing-library/jest-dom';
+import { configure } from '@testing-library/react';
 import { vi } from 'vitest';
+
+// findBy and waitFor end as soon as they succeed, so only a failing wait takes this long.
+configure({ asyncUtilTimeout: 5_000 });
 
 // Mock AudioBuffer class
 class MockAudioBuffer {

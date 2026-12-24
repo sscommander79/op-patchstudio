@@ -341,11 +341,7 @@ describe('Stop when the sound fades', () => {
       { onTake } = show({ createCapture });
     await user.click(start());
     expect(
-      await screen.findByText(
-        'Waiting for the input to become quiet before MIDI note 48...',
-        undefined,
-        { timeout: 3_000 },
-      ),
+      await screen.findByText('Waiting for the input to become quiet before MIDI note 48...'),
     ).toBeInTheDocument();
     expect(sent()).toEqual([]);
     settle({ settled: true, noise: 0 });
@@ -366,9 +362,7 @@ describe('Stop when the sound fades', () => {
         },
       });
       await user.click(screen.getByRole('button', { name }));
-      await screen.findByText(/^Waiting for the input to become quiet/, undefined, {
-        timeout: 3_000,
-      });
+      await screen.findByText(/^Waiting for the input to become quiet/);
       act(() => lose());
       expect(await screen.findByRole('alert')).toHaveTextContent('Input lost.');
       await waitFor(() => expect(start()).toBeEnabled());

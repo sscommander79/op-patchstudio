@@ -44,8 +44,6 @@ vi.mock('../../utils/recordingApplication', async (importOriginal) => {
   };
 });
 
-// Long enough for a busy machine; a run of this instrument itself takes milliseconds.
-vi.setConfig({ testTimeout: 60_000 });
 const RATE = 8_000;
 /** What the instrument does with a note. Everything else sounds. */
 let silent: Set<number>, lost: Set<number>, clipped: Set<number>;
@@ -416,8 +414,10 @@ describe('recording a drum kit', () => {
   });
 
   it('asks nothing about keys and listens for no wrong note', async () => {
-    const { user } = await openKit(2);
-    await run(user, 2);
+    // What a multisample would be warned about, with a proposal to move the takes.
+    compareWithSentNote.mockResolvedValue({ kind: 'different', heardNote: 24, semitones: -12, cents: 0 }); // prettier-ignore
+    const { user } = await openKit(4);
+    await run(user, 4);
     await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(compareWithSentNote).not.toHaveBeenCalled();
     expect(screen.queryByLabelText(/^Root note for take/)).toBeNull();
@@ -425,6 +425,10 @@ describe('recording a drum kit', () => {
     expect(screen.queryByLabelText('End note')).toBeNull();
     expect(screen.queryByLabelText('Note step')).toBeNull();
     expect(document.querySelector('[data-takes-without-key]')?.textContent).toBe('');
+    expect(document.querySelector('.studio-note-suggestion')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Notes that differ' })).toBeNull();
+    expect(screen.queryByText(/octave|semitone/)).toBeNull();
+    expect(document.querySelector('.studio-heard-announcement')?.textContent).toBe('');
   });
 });
 
