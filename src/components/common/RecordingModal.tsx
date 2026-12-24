@@ -665,8 +665,9 @@ export function RecordingModal({
     }),
     [],
   );
-  const makeSession = (generation: number) =>
-    new CaptureSession({
+  const makeSession = (generation: number) => {
+    let failed = false;
+    const session: CaptureSession = new CaptureSession({
       mediaDevices: navigator.mediaDevices,
       workletUrl: captureWorkletUrl,
       createContext: (rate) =>
@@ -684,7 +685,13 @@ export function RecordingModal({
       },
       getRetainedUsage: usage,
       onStatus: (value) => {
-        if (generation === generationRef.current) setStatus(value);
+        // What went wrong stays on the screen while the input is cleaned up.
+        if (generation !== generationRef.current || failed) return;
+        setStatus(value);
+        if (value.state !== 'error') return;
+        failed = true;
+        // Nothing more can be recorded with it, so others may record as soon as it is closed.
+        if (sessionRef.current === session) void dispose();
       },
       onError: (value) => {
         if (generation === generationRef.current) setError(value);
@@ -739,6 +746,8 @@ export function RecordingModal({
         }
       },
     });
+    return session;
+  };
   const makeAutomaticCapture = useCallback(
     (
       callbacks: AutoCaptureCallbacks,
@@ -1630,7 +1639,7 @@ export function RecordingModal({
                   )}
                   <button
                     onClick={() => void stop()}
-                    disabled={!sessionRef.current || automaticActive}
+                    disabled={!sessionRef.current || status.state === 'error' || automaticActive}
                     {...emphasis(active)}
                   >
                     Stop recording

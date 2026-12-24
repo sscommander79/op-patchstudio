@@ -49,6 +49,8 @@ let silent: (program: number, note: number) => boolean;
 let clipped = false;
 /** Holds the instrument back between a note and its take, and an input before it opens. */
 let holdNote: Promise<void> | undefined, holdInput: Promise<void> | undefined;
+/** Why an input does not open, and what holds it back when it is closed. */
+let inputError: string | undefined, holdClose: Promise<void> | undefined;
 let sequence = 0;
 interface Deps {
   onStatus: (status: { state: string; elapsedFrames?: number }) => void;
@@ -74,6 +76,11 @@ vi.mock('../../audio/recording/captureSession', async (importOriginal) => ({
     async enableInput(_device: string, admit?: (rate: number) => boolean) {
       this.set('requesting-permission');
       await holdInput;
+      if (inputError) {
+        this.set('error');
+        this.deps.onError?.(inputError);
+        return false;
+      }
       if (admit?.(RATE) === false) return false;
       this.set('monitoring');
       return true;
@@ -109,6 +116,7 @@ vi.mock('../../audio/recording/captureSession', async (importOriginal) => ({
       if (this.status.state !== 'closed') this.set('stopped');
     }
     async dispose() {
+      await holdClose;
       this.set('closed');
     }
   },
@@ -233,7 +241,7 @@ beforeEach(async () => {
   });
   silent = () => false;
   clipped = false;
-  holdNote = holdInput = undefined;
+  holdNote = holdInput = holdClose = inputError = undefined;
   sessions.length = 0;
   midi.outputs[0].state = 'connected';
   send.mockReset();
@@ -1194,6 +1202,51 @@ describe('the reservation of recording', () => {
     expect(recordingLeases.current()).toBe('recorder');
     input.open();
     await screen.findByText(/^Sound check passed/);
+    await waitFor(() => expect(recordingLeases.current()).toBeUndefined());
+  });
+
+  it('is given back when an input does not open, once that is closed', async () => {
+    const user = open(),
+      closing = gate();
+    inputError = 'Microphone permission was denied.';
+    holdClose = closing.closed;
+    await user.click(button('Enable input'));
+    expect(alerts()).toEqual([inputError]);
+    expect(recordingLeases.current()).toBe('recorder');
+    closing.open();
+    await waitFor(() => expect(recordingLeases.current()).toBeUndefined());
+    // It still says what went wrong, and can be tried again.
+    expect(alerts()).toEqual([inputError]);
+    expect(text('[data-studio-recording-status]')).toContain(
+      'Default input: problem, see the message below',
+    );
+    expect(button('Stop recording')).toBeDisabled();
+    inputError = undefined;
+    await user.click(button('Enable input'));
+    expect(recordingLeases.current()).toBe('recorder');
+    expect(alerts()).toEqual([]);
+    await user.click(button('Start recording'));
+    expect(sessions.at(-1)!.status.state).toBe('recording');
+  });
+
+  it('is given back when an open input fails, but never that of a newer one', async () => {
+    const user = open(),
+      fail = ({ deps }: (typeof sessions)[number]) =>
+        act(async () => {
+          deps.onStatus({ state: 'error' });
+          deps.onError?.('The selected input disconnected.');
+        });
+    await user.click(button('Enable input'));
+    const [first] = sessions;
+    await fail(first);
+    expect(recordingLeases.current()).toBeUndefined();
+    expect(alerts()).toEqual(['The selected input disconnected.']);
+    await user.click(button('Enable input'));
+    expect(sessions).toHaveLength(2);
+    await fail(first);
+    expect(recordingLeases.current()).toBe('recorder');
+    expect(sessions[1].status.state).toBe('monitoring');
+    await user.click(button('Stop recording'));
     await waitFor(() => expect(recordingLeases.current()).toBeUndefined());
   });
 
