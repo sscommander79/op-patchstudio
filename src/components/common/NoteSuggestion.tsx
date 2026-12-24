@@ -15,6 +15,8 @@ interface Props {
    * of this one; while that check is `waiting`, nothing is.
    */
   heard?: number | 'waiting';
+  /** Takes the proposed key instead of `onConfirm`, for a caller that checks it first. */
+  onAccept?: (note: number) => void;
   targetNote?: number;
   pickerLabel?: string;
   pickerId?: string;
@@ -29,6 +31,7 @@ export function NoteSuggestion({
   section,
   suggestedNote,
   heard,
+  onAccept,
   targetNote,
   pickerLabel = 'Assign to key',
   pickerId,
@@ -141,7 +144,7 @@ export function NoteSuggestion({
               type="button"
               className="studio-button-primary"
               disabled={disabled}
-              onClick={() => assign(suggestion!)}
+              onClick={() => (onAccept ?? onConfirm)(suggestion!)}
             >
               Yes, assign to {noteLabel(suggestion!)}
             </button>

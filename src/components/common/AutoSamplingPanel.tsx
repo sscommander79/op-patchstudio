@@ -22,6 +22,13 @@ interface AudioDevice {
   label: string;
 }
 export type GuidedSamplingStep = 'connect' | 'capture' | 'review' | 'finish';
+/** A note of a run. */
+interface RunNote {
+  note: number;
+  run: number;
+}
+/** Runs keep their number as long as the page is open, also when this panel is opened again. */
+let lastRun = 0;
 /** A take in review, as far as a retry needs to know it. */
 interface ReviewedTake {
   id: string;
@@ -34,10 +41,9 @@ interface ReviewedTake {
   /** Its place as review shows it, such as "2 of 5". Several takes can have the same note. */
   position?: string;
 }
-interface Retry {
+interface Retry extends RunNote {
   /** The take that asked for it. */
   takeId: string;
-  note: number;
   /** Tray space of that take while it is in review. Without it, the retry adds a take. */
   replacedBytes?: number;
   position?: string;
@@ -64,8 +70,12 @@ interface Props {
   /** Takes that were added to the project. Nothing is left to retry for them. */
   appliedTakeIds?: readonly string[];
   createCapture: (callbacks: AutoCaptureCallbacks, request: AutoCaptureRequest) => AutoCapture;
-  /** `replaces` names the one take in review that this result takes the place of. */
-  onTake: (result: AutoSampleResult, replaces?: string) => void;
+  /**
+   * `replaces` names the one take in review that this result takes the place of. `run` is the same
+   * for all takes of a range, also for its retries and for notes that are recorded later because it
+   * was interrupted.
+   */
+  onTake: (result: AutoSampleResult & { run: number }, replaces?: string) => void;
   onRunningChange: (running: boolean) => void;
   guidedStep?: GuidedSamplingStep;
   onGuidedStepChange?: (step: GuidedSamplingStep) => void;
@@ -202,6 +212,11 @@ const setupSteps: Record<Profile, string[]> = {
     'Play a test note and listen to the test recording before recording the range.',
   ],
 };
+/** A note that is missing already keeps the run that it is missing in. */
+const joined = (missing: RunNote[], more: RunNote[]) => [
+  ...missing,
+  ...more.filter(({ note }) => !missing.some((other) => other.note === note)),
+];
 const summary: React.CSSProperties = { minHeight: 44, lineHeight: '44px', cursor: 'pointer' };
 // Reading the property never asks for permission; only Enable MIDI does.
 function midiApiAvailable() {
@@ -289,15 +304,17 @@ export function AutoSamplingPanel(props: Props) {
     [running, setRunning] = useState(false),
     [progress, setProgress] = useState(''),
     [error, setError] = useState(''),
-    [warnedTakes, setWarnedTakes] = useState<Array<{ takeId: string; note: number }>>([]),
+    [warnedTakes, setWarnedTakes] = useState<Array<RunNote & { takeId: string }>>([]),
+    /** Every take that was recorded, the latest last. */
+    [recorded, setRecorded] = useState<Array<{ takeId: string; note: number }>>([]),
     [failedRetry, setFailedRetry] = useState<
       { takeId: string; note: number; messages: string[] } | undefined
     >(),
-    [unfinishedNotes, setUnfinishedNotes] = useState<number[]>([]),
+    [unfinishedNotes, setUnfinishedNotes] = useState<RunNote[]>([]),
     [inputResolutionRequired, setInputResolutionRequired] = useState(false),
     [checkEvidence, setCheckEvidence] = useState<CheckEvidence | undefined>(),
     [heardConfirmed, setHeardConfirmed] = useState(false);
-  const pendingNotesRef = useRef<number[]>([]);
+  const pendingNotesRef = useRef<RunNote[]>([]);
   const routesRef = useRef(saved.routes),
     samplerRef = useRef<AutoSampler | undefined>(undefined),
     leaseRef = useRef<RouteLease | undefined>(undefined),
@@ -481,18 +498,22 @@ export function AutoSamplingPanel(props: Props) {
   };
   // A retry belongs to one take and sends its note again, whatever key the take is on by now. While
   // that take is in review, only that take is replaced. Once it was removed, the note is recorded as
-  // a new take, unless another take of it is there already. Applying it settles the matter.
-  const retries = warnedTakes.reduce<Retry[]>((all, { takeId, note }) => {
-    const take = reviewTakes?.find(({ id }) => id === takeId);
+  // a new take, unless another take of it is there already. Adding that one, or a take of the same
+  // note that was recorded later, settles the matter.
+  const retries = warnedTakes.reduce<Retry[]>((all, { takeId, note, run }) => {
+    const take = reviewTakes?.find(({ id }) => id === takeId),
+      since = recorded.slice(recorded.findIndex((other) => other.takeId === takeId));
     if (appliedTakeIds?.includes(takeId)) return all;
-    if (take) all.push({ takeId, note, replacedBytes: take.bytes, position: take.position });
-    else if (!reviewTakes) all.push({ takeId, note, replacedBytes: 0 });
+    if (take) all.push({ takeId, note, run, replacedBytes: take.bytes, position: take.position });
+    else if (!reviewTakes) all.push({ takeId, note, run, replacedBytes: 0 });
+    else if (since.some((other) => other.note === note && appliedTakeIds?.includes(other.takeId)))
+      return all;
     else if (
       ![...reviewTakes.map((other) => other.sentNote), ...all.map((retry) => retry.note)].includes(
         note,
       )
     )
-      all.push({ takeId, note });
+      all.push({ takeId, note, run });
     return all;
   }, []);
   const describeRetry = ({ note, position }: Retry) =>
@@ -501,7 +522,14 @@ export function AutoSamplingPanel(props: Props) {
   useEffect(() => {
     onOpenRetriesChange?.(openRetries ? openRetries.split('|') : []);
   }, [onOpenRetriesChange, openRetries]);
-  const begin = async (onlyNote?: number, retry?: Retry, checkSound = false) => {
+  const begin = async (
+    onlyNote?: number,
+    {
+      retry,
+      missing,
+      checkSound = false,
+    }: { retry?: Retry; missing?: RunNote; checkSound?: boolean } = {},
+  ) => {
     if (samplerRef.current || stopOperationRef.current) return;
     setError('');
     if (checkSound) {
@@ -514,6 +542,8 @@ export function AutoSamplingPanel(props: Props) {
       lease: RouteLease | undefined,
       barrier: CleanupBarrier | undefined;
     const replacing = retry?.replacedBytes !== undefined,
+      // Only what belongs to an earlier run continues it. The instrument may have changed since then.
+      run = (retry ?? missing)?.run ?? ++lastRun,
       runId = ++runIdRef.current,
       evidenceGeneration = evidenceGenerationRef.current,
       runRouteKey = routeKey;
@@ -549,9 +579,8 @@ export function AutoSamplingPanel(props: Props) {
       if (!checkSound) {
         // A retry keeps the key of its take, and a note that is missing gets a key in review when its
         // own is taken. A new range or note has to fit from the start.
-        const recovering =
-            retry !== undefined || (onlyNote !== undefined && missingNotes.includes(onlyNote)),
-          conflict = recovering ? undefined : notes.find((note) => existingRoots.includes(note));
+        const conflict =
+          retry || missing ? undefined : notes.find((note) => existingRoots.includes(note));
         if (conflict !== undefined)
           throw new Error(
             `MIDI root ${conflict} is already occupied. Resolve the destination before capture.`,
@@ -575,7 +604,7 @@ export function AutoSamplingPanel(props: Props) {
         throw new Error('Choose a connected MIDI output before starting.');
       lease = midiRoutes.acquire(outputId, 'autosampling');
       if (!lease) throw new Error('This MIDI output is busy with track capture.');
-      pendingNotesRef.current = checkSound || retry ? [] : [...notes];
+      pendingNotesRef.current = checkSound || retry ? [] : notes.map((note) => ({ note, run }));
       const earlierUnfinished = unfinishedNotes;
       if (onlyNote === undefined) setUnfinishedNotes([]);
       if (!checkSound) setFailedRetry(undefined);
@@ -644,10 +673,9 @@ export function AutoSamplingPanel(props: Props) {
             }
             return;
           }
-          pendingNotesRef.current = pendingNotesRef.current.filter(
-            (note) => note !== result.rootNote,
-          );
-          setUnfinishedNotes((current) => current.filter((note) => note !== result.rootNote));
+          const others = ({ note }: RunNote) => note !== result.rootNote;
+          pendingNotesRef.current = pendingNotesRef.current.filter(others);
+          setUnfinishedNotes((current) => current.filter(others));
           runTakeCountRef.current += 1;
           failedAgain = !!retry && !result.selected;
           if (replacing && failedAgain) {
@@ -658,10 +686,11 @@ export function AutoSamplingPanel(props: Props) {
             });
             return;
           }
-          onTake(result, replacing ? retry.takeId : undefined);
+          onTake({ ...result, run }, replacing ? retry.takeId : undefined);
+          setRecorded((current) => [...current, { takeId: result.take.id, note: result.rootNote }]);
           setWarnedTakes((current) => [
             ...current.filter(({ takeId }) => takeId !== retry?.takeId),
-            ...(result.selected ? [] : [{ takeId: result.take.id, note: result.rootNote }]),
+            ...(result.selected ? [] : [{ takeId: result.take.id, note: result.rootNote, run }]),
           ]);
         },
         onProgress: (completed, total, note) => {
@@ -683,10 +712,7 @@ export function AutoSamplingPanel(props: Props) {
               // Nothing was played, so there is nothing new to finish.
               pendingNotesRef.current = [];
               setUnfinishedNotes(earlierUnfinished);
-            } else
-              setUnfinishedNotes((current) => [
-                ...new Set([...current, ...pendingNotesRef.current]),
-              ]);
+            } else setUnfinishedNotes((current) => joined(current, pendingNotesRef.current));
             setError(message);
           } else if (!mountedRef.current) {
             if (sampler?.noteMaySound) onStuckNote?.(message);
@@ -763,7 +789,7 @@ export function AutoSamplingPanel(props: Props) {
         setRunning(false);
         onRunningChange(false);
         const hasTakes = runTakeCountRef.current > 0 || retainedCount > 0;
-        setUnfinishedNotes((current) => [...new Set([...current, ...pendingNotesRef.current])]);
+        setUnfinishedNotes((current) => joined(current, pendingNotesRef.current));
         setProgress(
           hasTakes
             ? 'Automatic recording stopped. Finished takes remain in review.'
@@ -1074,7 +1100,7 @@ export function AutoSamplingPanel(props: Props) {
           <div className="studio-action-row">
             <button
               type="button"
-              onClick={() => void begin(settings.startNote, undefined, true)}
+              onClick={() => void begin(settings.startNote, { checkSound: true })}
               disabled={running || disabled || previewActive}
               {...emphasis(guided && midiEnabled && !hasEvidence)}
             >
@@ -1296,7 +1322,7 @@ export function AutoSamplingPanel(props: Props) {
                 <button
                   key={retry.takeId}
                   type="button"
-                  onClick={() => void begin(retry.note, retry)}
+                  onClick={() => void begin(retry.note, { retry })}
                   disabled={running || disabled || previewActive}
                   style={button}
                 >
@@ -1330,7 +1356,7 @@ export function AutoSamplingPanel(props: Props) {
                   <button
                     key={retry.takeId}
                     type="button"
-                    onClick={() => void begin(retry.note, retry)}
+                    onClick={() => void begin(retry.note, { retry })}
                     disabled={running || disabled || previewActive || !checkReady}
                     style={button}
                   >
@@ -1383,15 +1409,15 @@ export function AutoSamplingPanel(props: Props) {
             </button>
           )}
           <div className="studio-action-row">
-            {missingNotes.map((note) => (
+            {missingNotes.map((missing) => (
               <button
-                key={note}
+                key={missing.note}
                 type="button"
-                onClick={() => void begin(note)}
+                onClick={() => void begin(missing.note, { missing })}
                 disabled={running || disabled || previewActive || (guided && !checkReady)}
                 style={button}
               >
-                Record missing {describeNote(note)}
+                Record missing {describeNote(missing.note)}
               </button>
             ))}
           </div>

@@ -530,7 +530,11 @@ describe('the identity of a take', { timeout: 30_000 }, () => {
     expect(new Set(keys()).size).toBe(2);
     // It has no key yet: its own is taken, and nothing is decided for the user.
     expect(screen.queryByRole('button', { name: /^Record missing C3/ })).not.toBeInTheDocument();
-    expect(screen.getByText(/Another recording already uses the key C3/)).toBeVisible();
+    expect(
+      screen.getByText(
+        /The new take for C3 has no key yet, because another recording uses that key/,
+      ),
+    ).toBeVisible();
     expect(button('Add selected takes')).toBeDisabled();
     expect(warnings()).toEqual([]);
     await user.click(within(rows()[1]).getByRole('button', { name: 'Yes, assign to C4' }));

@@ -1222,11 +1222,9 @@ describe('RecordingModal review workflow', () => {
       expect(retryButtons()).toEqual([expect.stringMatching(/54/)]);
       await user.click(screen.getByRole('button', { name: /^Retry .*54/ }));
       // Two takes never get the same key by themselves.
-      expect(await screen.findByLabelText('Root note for take take-3')).toHaveValue(55);
+      expect(await screen.findByLabelText('Root note for take take-3')).toHaveValue(53);
       expect(root('take-1')).toHaveValue(54);
-      expect(
-        screen.getByText(/already uses the key .*Choose one in the review tray/),
-      ).toBeVisible();
+      expect(screen.getByText(/has no key yet, because another recording uses/)).toBeVisible();
       await waitFor(() => expect(retryButtons()).toEqual([]));
       expect(screen.getByRole('button', { name: 'Add selected takes' })).toBeDisabled();
     });
