@@ -455,6 +455,16 @@ describe('pads that already have a sound', () => {
     expect(await exported()).toEqual(kit([1, 36], [2, 37], [3, 38]));
   });
 
+  it('and are emptied after the run need no answer any more', async () => {
+    const { user } = await openKit(2, [snare]);
+    await user.click(replace());
+    await run(user, 2);
+    dispatch({ type: 'CLEAR_DRUM_SAMPLE', payload: 1 });
+    expect(row(37).getByText(/The pad is empty/)).toBeVisible();
+    await add(user);
+    expect(await exported()).toEqual(kit([1, 36], [2, 37]));
+  });
+
   it('that change while the takes are being prepared refuse all of them, until it is decided', async () => {
     const { user } = await openKit(2);
     await run(user, 2);
@@ -676,6 +686,36 @@ describe('a take that needs a retry', () => {
     expect(await exported()).toEqual(kit([1, 36], [2, 37]));
   });
 
+  it('needs none once it was removed and a later run recorded its pad', async () => {
+    clipped = new Set([36]);
+    const { user } = await openKit(1);
+    await run(user, 1);
+    clipped = new Set();
+    await run(user, 2);
+    expect(button(/^Retry pad 1, /)).toBeEnabled();
+    await user.click(screen.getAllByRole('button', { name: /^Remove take/ })[0]);
+    expect(screen.queryByRole('button', { name: /^Retry/ })).toBeNull();
+  });
+
+  it('is offered for each pad when one note was recorded for two of them', async () => {
+    clipped = new Set([36]);
+    const { user } = await openKit(1);
+    await run(user, 1);
+    set('First pad', 5);
+    await run(user, 2);
+    for (const remove of screen.getAllByRole('button', { name: /^Remove take/ }))
+      await user.click(remove);
+    expect(screen.getAllByRole('button', { name: /^Retry/ })).toHaveLength(2);
+    clipped = new Set();
+    await user.click(button(/^Retry pad 1, /));
+    await finished(1);
+    await user.click(button(/^Retry pad 5, /));
+    await finished(2);
+    expect(screen.queryByRole('button', { name: /^Retry/ })).toBeNull();
+    await add(user);
+    expect(await exported()).toEqual(kit([1, 36], [5, 36]));
+  });
+
   it('stays when the retry is silent, which is said and is no silent pad', async () => {
     clipped = new Set([37]);
     const { user } = await openKit(2);
@@ -766,6 +806,13 @@ describe('the keyboard focus', () => {
     await user.keyboard('{Enter}');
     expect(screen.getByRole('group', { name: 'Record notes automatically' })).toHaveFocus();
     set('Number of pads', 2);
+    // A sound check gives the focus back to its own button.
+    button('Try the next pad').focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(button('Stop automatic recording')).toHaveFocus());
+    go();
+    await waitFor(() => expect(button('Try the next pad')).toHaveFocus());
+    hold = new Promise((resolve) => (go = resolve));
     start().focus();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(button('Stop automatic recording')).toHaveFocus());
