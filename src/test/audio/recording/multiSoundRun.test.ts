@@ -1537,6 +1537,58 @@ describe('what goes wrong during a run', () => {
   });
 });
 
+describe('while the input between two sounds closes', () => {
+  /** Changes the capture that is open while the second sound is chosen. */
+  const between = (r: Rig, dispose: (cb: AutoCaptureCallbacks) => Promise<void>) => {
+    const { createCapture } = r.options;
+    let captures = 0;
+    r.options.createCapture = (cb, request) => {
+      const capture = createCapture(cb, request),
+        usual = capture.dispose;
+      if ((captures += 1) === 4)
+        capture.dispose = async () => {
+          await usual();
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          await dispose(cb);
+        };
+      return capture;
+    };
+  };
+  it.each<[string, (cb: AutoCaptureCallbacks) => Promise<void>, RegExp]>([
+    ['reports an error', async (cb) => cb.onError('Interrupted.'), /^Interrupted\.$/],
+    [
+      'cannot be closed',
+      async () => {
+        throw new Error('Device busy.');
+      },
+      /could not be closed.*Device busy/,
+    ],
+  ])('ends before the next note when it %s', async (_, dispose, message) => {
+    const r = rig();
+    between(r, dispose);
+    const outcome = await startMultiSoundRun(r.options).done;
+    expect(outcome).toMatchObject({
+      status: 'failed',
+      failure: { code: 'capture', sound: 1, message: expect.stringMatching(message) },
+    });
+    expect(statuses(outcome)).toEqual(['saved', 'unfinished', 'not-started']);
+    expect(notes(r, 'on')).toHaveLength(2);
+    expect(r.recordings.current()).toBeUndefined();
+  });
+
+  it('tells after a stop as well that it could not be closed', async () => {
+    const r = rig();
+    between(r, () => Promise.reject(new Error('Device busy.')));
+    const run = startMultiSoundRun(r.options);
+    r.at('193 1', () => void run.stop());
+    expect(await run.done).toMatchObject({
+      status: 'stopped',
+      reason: 'user',
+      failure: { code: 'capture', sound: 1 },
+    });
+  });
+});
+
 describe('what the run says', () => {
   /** Words for takes in review, which a run does not have. */
   const wrongHere =

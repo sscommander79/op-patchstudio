@@ -35,6 +35,7 @@ import {
 import {
   INPUT_CLOSED,
   OUTPUT_GONE,
+  closingText,
   noteText,
   rangeFailureText,
   recorderText,
@@ -364,8 +365,11 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
       }
     } finally {
       resume = undefined;
+      // An error counts until the input is really closed.
+      await input.dispose().catch((reason) => {
+        fail({ code: 'capture', sound, message: closingText(textOf(reason)) });
+      });
       closed = true;
-      await input.dispose().catch(() => undefined);
     }
     checkGoingOn();
   };

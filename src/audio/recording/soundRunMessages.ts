@@ -27,6 +27,8 @@ export const recorderText = (message: string) =>
     message,
   );
 
+export const closingText = (reason: string) =>
+  `The audio input could not be closed. Check it ${BEFORE_THE_REST}. (${reason})`;
 export const sendText = (reason: string) =>
   `The MIDI output could not send a message. Check it ${BEFORE_THE_REST}. (${reason})`;
 export const stuckNoteText = (note: number, reason: string) =>
