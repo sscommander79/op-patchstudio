@@ -9,7 +9,8 @@
  * length may be off by a whole factor, so the notes at simple ratios to it are tested against the
  * partials in the spectrum. A note passes only when every clear partial is one of its harmonics AND
  * the harmonics that only this note explains are strong enough. The first rule excludes notes that
- * are too high, the second notes that are too low, so two octaves can never both pass.
+ * are too high, the second notes that are too low, so two octaves can never both pass. At the end
+ * the whole sound is checked for parts at another note.
  */
 import { analysisReader, checkNoteAnalysis, repeatLength } from './noteSuggestion';
 import { sectionForAnalysis, type SampleSection } from './sampleSection';
@@ -36,6 +37,7 @@ const LOWEST_HZ = 32;
 const HIGHEST_HZ = 2140;
 /** Slower movement is rumble, not a tone. */
 const LOWEST_PARTIAL_HZ = 20;
+const HIGHEST_PARTIAL_HZ = 18000;
 const FRAME = 4096;
 const WINDOWS = 12;
 const MOST_CENTS_OFF = 35;
@@ -50,6 +52,12 @@ const FAINTEST_FOREIGN = 0.125;
 const FAINTEST_LOWER_NOTE = 0.06;
 const FAINTEST_LOWER_ROW = 0.09;
 const WEAKEST_FUNDAMENTAL = 0.3;
+/** How much of a sound must be at the note. By time less: noise may cover the quieter parts. */
+const HELD_ENERGY = 0.78;
+const HELD_TIME = 0.6;
+/** For a part: how far from repeating it may be, and how clearly only the note repeats like that. */
+const MOST_DIFFERENCE = 0.4;
+const LEAST_FUNDAMENTAL = 0.06;
 /** Only a starting point, so a rough repeat will do. */
 const ROUGH_REPEAT = 0.35;
 /** The shortest repeat can be a half or a multiple of the real one. */
@@ -57,8 +65,8 @@ const RATIOS = [1 / 3, 1 / 2, 1, 2, 3];
 
 const noteOf = (hz: number) => 69 + 12 * Math.log2(hz / 440);
 
-/** Magnitudes of a Hann-windowed frame, up to half the rate. */
-function spectrum(samples: Float64Array): Float64Array {
+/** Amplitudes in a Hann-windowed frame, up to half the rate. */
+function spectrum(samples: ArrayLike<number>): Float64Array {
   const size = samples.length,
     re = new Float64Array(size),
     im = new Float64Array(size);
@@ -84,20 +92,18 @@ function spectrum(samples: Float64Array): Float64Array {
       }
     }
   }
-  return Float64Array.from({ length: size / 2 }, (_, i) => Math.hypot(re[i], im[i]));
+  return Float64Array.from({ length: size / 2 }, (_, i) => (4 * Math.hypot(re[i], im[i])) / size);
 }
 
-/** Clear peaks with levels relative to the strongest. Noise peaks are left out. */
-function partialsOf(samples: Float64Array, rate: number): Peak[] {
+/** Clear peaks between two frequencies. Noise peaks are left out. */
+function peaksOf(samples: ArrayLike<number>, rate: number, from: number, to: number): Peak[] {
   const bins = spectrum(samples),
-    width = rate / samples.length;
-  // The filter lets some sound above 0.42 of the rate through and folds it back.
-  const last = Math.floor((0.42 * rate) / width),
-    first = Math.ceil(LOWEST_PARTIAL_HZ / width);
+    width = rate / samples.length,
+    first = Math.max(1, Math.ceil(from / width)),
+    last = Math.floor(to / width);
   const noise = bins.slice(first, last).sort()[Math.floor((last - first) / 2)] ?? 0;
   const found: Peak[] = [];
-  let strongest = 0;
-  for (let i = Math.max(1, first); i < last; i++) {
+  for (let i = first; i < last; i++) {
     if (bins[i] <= bins[i - 1] || bins[i] < bins[i + 1] || bins[i] < 4 * noise) continue;
     const left = Math.log(bins[i - 1] + 1e-12),
       center = Math.log(bins[i] + 1e-12),
@@ -105,9 +111,25 @@ function partialsOf(samples: Float64Array, rate: number): Peak[] {
       curve = left - 2 * center + right,
       shift = curve ? (0.5 * (left - right)) / curve : 0;
     found.push({ hz: (i + shift) * width, level: bins[i] });
-    strongest = Math.max(strongest, bins[i]);
   }
-  return found
+  return found;
+}
+
+/**
+ * The partials of a frame, with levels relative to the strongest. The slower copy has only the
+ * lower ones. The overtones of a high note lie above it, and only they may show that a clear tone
+ * is the second harmonic of the note and not the note itself, so those come from the sound itself.
+ */
+function partialsOf(slower: Float64Array, rate: number, sound: Float32Array, soundRate: number) {
+  // The filter lets some sound above 0.42 of the rate through and folds it back.
+  const limit = 0.42 * rate,
+    size = 2 ** Math.floor(Math.log2(sound.length)),
+    peaks = [
+      ...peaksOf(slower, rate, LOWEST_PARTIAL_HZ, limit),
+      ...peaksOf(sound.subarray(0, size), soundRate, limit, Math.min(HIGHEST_PARTIAL_HZ, 0.48 * soundRate)), // prettier-ignore
+    ];
+  const strongest = peaks.reduce((most, { level }) => Math.max(most, level), 0);
+  return peaks
     .map(({ hz, level }) => ({ hz, level: level / strongest }))
     .filter(({ level }) => level >= FAINTEST_PARTIAL);
 }
@@ -195,11 +217,16 @@ function provenFundamental(partials: Peak[], hz: number, resolution: number): nu
   return hz;
 }
 
-function windowNote(samples: Float64Array, rate: number): number | null {
+function windowNote(
+  samples: Float64Array,
+  rate: number,
+  sound: Float32Array,
+  soundRate: number,
+): number | null {
   const middle = samples.slice(FRAME / 4, (3 * FRAME) / 4);
   const period = repeatLength(middle, rate, ROUGH_REPEAT, LOWEST_HZ, HIGHEST_HZ);
   if (period === null) return null;
-  const partials = partialsOf(samples, rate);
+  const partials = partialsOf(samples, rate, sound, soundRate);
   let heard: number | null = null;
   for (const ratio of RATIOS) {
     const hz = provenFundamental(partials, (rate / period) * ratio, rate / FRAME);
@@ -241,6 +268,68 @@ async function blockPowers(
   return powers;
 }
 
+/** How much a stretch differs from the sound `lag` samples later: 0 repeats, 1 unrelated. */
+function difference(data: Float32Array, start: number, length: number, lag: number, step: number) {
+  let least = 2;
+  for (const offset of [Math.floor(lag), Math.ceil(lag)]) {
+    let changed = 0,
+      all = 0;
+    for (let i = start; i < start + length; i += step) {
+      const here = data[i] ?? 0,
+        there = data[i + offset] ?? 0;
+      changed += (here - there) * (here - there);
+      all += here * here + there * there;
+    }
+    if (all > 0) least = Math.min(least, changed / all);
+  }
+  return least;
+}
+
+/**
+ * The windows only sample a long sound, and an arpeggio can show them the same note every time.
+ * This looks at every sounding block: does it repeat like the note, and not like one an octave or a
+ * twelfth above it? Most of the sound must, by energy and by time.
+ */
+async function holdsThroughout(
+  data: Float32Array,
+  powers: Float64Array,
+  sounding: number[],
+  block: number,
+  sampleRate: number,
+  note: number,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const period = sampleRate / (440 * Math.pow(2, (note - 69) / 12)),
+    // A few periods show a neighbouring key; more than 40 ms would turn vibrato into another note.
+    periods = Math.min(4, Math.max(1, Math.floor((0.04 * sampleRate) / period))),
+    length = Math.max(block, Math.round(period)),
+    step = Math.max(1, Math.floor(sampleRate / 12000));
+  let energy = 0,
+    heldEnergy = 0,
+    held = 0;
+  for (const [n, b] of sounding.entries()) {
+    if (n % 100 === 0) {
+      await pause();
+      checkNoteAnalysis(signal);
+    }
+    energy += powers[b];
+    // Backwards as well: where a sound starts, stops or jumps, only one side still is the note.
+    const holds = [1, -1].some((way) => {
+      const after = (count: number) =>
+          difference(data, b * block, length, way * count * period, step),
+        same = Math.max(after(1), after(periods));
+      return (
+        same <= MOST_DIFFERENCE &&
+        Math.min(after(periods - 1 / 2), after(periods - 1 / 3)) >= same + LEAST_FUNDAMENTAL
+      );
+    });
+    if (!holds) continue;
+    held++;
+    heldEnergy += powers[b];
+  }
+  return held >= sounding.length * HELD_TIME && heldEnergy >= energy * HELD_ENERGY;
+}
+
 async function channelNote(
   data: Float32Array,
   powers: Float64Array,
@@ -261,8 +350,8 @@ async function channelNote(
   const starts = sounding
     .filter((b) => b >= sounding[0] + 2 && b * block + frameLength <= sounding.at(-1)! * block)
     .map((b) => b * block);
-  // Too short to see whether the note holds (under about 0.45 s of clear sound).
-  if (starts.length < 3) return null;
+  // Too short to see whether the note holds (under about 0.45 s of clear sound, gaps not counted).
+  if (!starts.length || (sounding.length - 5) * block < frameLength) return null;
 
   const heard: { note: number; energy: number }[] = [],
     moves: number[] = [];
@@ -280,7 +369,7 @@ async function channelNote(
     allEnergy += full;
     // Mostly above the analysed range: what is left of it says nothing about the note.
     if (!(kept * stride >= full * 0.5)) continue;
-    const note = windowNote(samples, rate);
+    const note = windowNote(samples, rate, data.subarray(start, start + frameLength), sampleRate);
     if (note === null) continue;
     heard.push({ note, energy: full });
     moves.push(movement(samples, rate));
@@ -292,7 +381,12 @@ async function channelNote(
   moves.sort((a, b) => a - b);
   if (Math.abs(moves[Math.floor(moves.length / 2)]) > MOST_MOVEMENT) return null;
   const average = heard.reduce((sum, { note }) => sum + note, 0) / heard.length;
-  return heard.every(({ note }) => Math.abs(note - average) < 0.35) ? average : null;
+  if (!heard.every(({ note }) => Math.abs(note - average) < 0.35)) return null;
+  // The attack is left out here too: a loud one may hold most of the energy.
+  const body = sounding.filter((b) => b >= sounding[0] + 2);
+  return (await holdsThroughout(data, powers, body, block, sampleRate, average, signal))
+    ? average
+    : null;
 }
 
 async function heardNote(audio: AnalysisAudio, signal?: AbortSignal): Promise<number | null> {

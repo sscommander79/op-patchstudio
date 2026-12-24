@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { compareWithSentNote, type NoteComparison } from '../../utils/heardNote';
 
 // Every sound is generated with fixed seeds, odd tunings and random phases, so no test depends on
@@ -81,6 +81,34 @@ function audio(rate: number, ...channels: Float32Array[]): AudioBuffer {
 }
 const compare = (data: Float32Array, sent: number, rate = 44100) =>
   compareWithSentNote(audio(rate, data), sent);
+/** Notes in turn, `[note, seconds]`, each starting where the last one stopped. */
+function sequence(rate: number, seconds: number, turns: [number, number][], wave = 'sine') {
+  const out = new Float32Array(Math.round(rate * seconds)),
+    voices = new Map(
+      turns.map(([note]) => [note, tone(note, WAVES[wave], { rate, seconds, seed: note })]),
+    );
+  for (let turn = 0, at = 0; at < out.length; turn++) {
+    const [note, length] = turns[turn % turns.length],
+      end = Math.min(out.length, at + Math.round(length * rate));
+    out.set(voices.get(note)!.subarray(at, end), at);
+    at = end;
+  }
+  return out;
+}
+/** Sounds with silence between them: [sound, gain, silence after it in seconds]. */
+function inARow(rate: number, ...parts: [Float32Array, number, number][]): Float32Array {
+  const lengths = parts.map(([sound, , rest]) => sound.length + Math.round(rest * rate)),
+    out = new Float32Array(lengths.reduce((a, b) => a + b, 0));
+  let at = 0;
+  parts.forEach(([sound, gain], i) => {
+    out.set(
+      sound.map((v) => (v * gain) / 0.4),
+      at,
+    );
+    at += lengths[i];
+  });
+  return out;
+}
 const summary = (result: NoteComparison) =>
   result.kind === 'unclear' ? 'unclear' : `${result.kind} ${result.heardNote}`;
 
@@ -164,6 +192,22 @@ describe('comparing a recording with the note that was sent', { timeout: 60000 }
       for (const at of [2, 3])
         for (const note of [41, 58, 70])
           expect(summary(await compare(tone(note, loud(at)), note))).toBe(`same ${note}`);
+    });
+
+    it('for a loud attack, a long decay, a tremolo and a note that starts again', async () => {
+      const rate = 48000,
+        held = (note: number, seconds = 8) => tone(note, WAVES.saw, { rate, seconds, seed: note }),
+        shapes: ((t: number) => number)[] = [
+          (t) => (1 + 6 * Math.exp(-t / 0.04)) * Math.exp(-t / 2),
+          (t) => Math.exp(-t / 0.8),
+          (t) => 0.6 + 0.4 * Math.sin(25 * t),
+          (t) => (t % 1.1 < 0.9 ? 1 : 0),
+        ];
+      for (const [i, shape] of shapes.entries())
+        for (const note of [38, 53, 74])
+          expect(summary(await compare(shaped(held(note), shape, rate), note, rate)), `${i}`).toBe(
+            `same ${note}`,
+          );
     });
 
     it('with silence around the sound and a long decay into noise', async () => {
@@ -310,6 +354,62 @@ describe('comparing a recording with the note that was sent', { timeout: 60000 }
       await none(tone(52, WAVES.saw, { seconds: 2.2, bend: (t) => (t < 0.45 ? 500 : 0) }));
     });
 
+    it('for a high note whose overtones above the analysed range contradict its octave', async () => {
+      // The 5th to 9th harmonics show that the strong octave belongs to a note an octave lower.
+      const cases: [number, Spectrum][] = [
+        [84, [[1, 0.04], [2, 1], [4, 0.35], [5, 0.6], [6, 0.55]]],
+        [83, [[1, 0.03], [2, 1], [5, 0.45], [7, 0.4], [9, 0.35]]],
+        [88, [[1, 0.03], [2, 1], [3, 0.01], [5, 0.3], [7, 0.3]]],
+      ]; // prettier-ignore
+      for (const [note, spectrum] of cases)
+        for (const rate of [44100, 48000, 96000])
+          expect(await compare(tone(note, spectrum, { rate }), note, rate)).toEqual({
+            kind: 'unclear',
+          });
+    });
+
+    it('for notes that take turns, also when every window hears the same one', async () => {
+      const rate = 48000,
+        sounds = [
+          // 12 windows about one second apart all hear the first note of these.
+          sequence(rate, 11.5, [[57, 0.5], [69, 0.5]]),
+          sequence(rate, 11.42, [[69, 0.5], [57, 0.5]]),
+          sequence(rate, 11.5, [[57, 0.25], [69, 0.25]], 'saw'),
+          sequence(rate, 6, [[57, 0.3], [69, 0.21], [57, 0.4], [69, 0.33]], 'saw'),
+          sequence(rate, 17, [[60, 0.25], [60, 0.25], [60, 0.25], [72, 0.25]], 'square'),
+          sequence(rate, 9, [[57, 0.37], [64, 0.37]]),
+        ]; // prettier-ignore
+      for (const sound of sounds) {
+        await none(sound, rate);
+        // Short steps with silence between them.
+        await none(sound.map((v, i) => (i % 12000 < 9000 ? v : 0)), rate); // prettier-ignore
+      }
+      // The second note is quieter, but there half of the time.
+      const accents = sequence(rate, 11.5, [
+        [57, 0.5],
+        [69, 0.5],
+      ]);
+      await none(accents.map((v, i) => (Math.floor(i / 24000) % 2 ? 0.3 * v : v)), rate); // prettier-ignore
+    });
+
+    it('for a loud note at the end that is too short for a window', async () => {
+      const rate = 48000,
+        sound = (note: number, seconds: number) => tone(note, WAVES.sine, { rate, seconds });
+      await none(inARow(rate, [sound(69, 4), 0.1, 0.6], [sound(57, 0.32), 0.8, 0.2]), rate);
+      for (const seconds of [0.1, 0.2])
+        await none(inARow(rate, [sound(69, 4), 0.1, 0.6], [sound(57, seconds), 0.8, 0.2]), rate);
+    });
+
+    it('for a short sound that a later click makes look longer', async () => {
+      const rate = 48000,
+        click = noise(0.005, 3, rate);
+      for (const wave of ['sine', 'saw'])
+        for (const rest of [0.245, 0.3, 0.5]) {
+          const short = tone(69, WAVES[wave], { rate, seconds: 0.2 });
+          await none(inARow(rate, [short, 0.4, rest], [click, 0.4, 0.3]), rate);
+        }
+    });
+
     it('for a note about halfway between two keys', async () => {
       for (const cents of [42, 50, 58])
         for (const wave of ['sine', 'saw']) await none(tone(52 + cents / 100, WAVES[wave]));
@@ -350,16 +450,73 @@ describe('comparing a recording with the note that was sent', { timeout: 60000 }
     expect(data).toEqual(before);
   });
 
-  it('can be cancelled before and during the work', async () => {
-    const take = audio(44100, tone(57, WAVES.saw)),
-      stopped = AbortSignal.abort();
-    await expect(compareWithSentNote(take, 57, { signal: stopped })).rejects.toMatchObject({
-      name: 'AbortError',
+  describe('leaves room for the recorder', () => {
+    afterEach(() => vi.restoreAllMocks());
+    const wait = globalThis.setTimeout;
+    /** Calls `atPause` with its number at every pause in the work, and measures the work between. */
+    function watchPauses(atPause: (count: number) => void = () => {}) {
+      const work: number[] = [];
+      let since = process.cpuUsage();
+      const stretch = () => {
+        const { user, system } = process.cpuUsage(since);
+        work.push((user + system) / 1000);
+      };
+      vi.spyOn(globalThis, 'setTimeout').mockImplementation(((resume: () => void) => {
+        stretch();
+        atPause(work.length);
+        return wait(() => {
+          since = process.cpuUsage();
+          resume();
+        }, 0);
+      }) as unknown as typeof setTimeout);
+      return { work, stretch };
+    }
+    const longTake = () => {
+      const left = tone(45, WAVES.saw, { rate: 48000, seconds: 20 });
+      return audio(48000, left, left.map((v) => -v)); // prettier-ignore
+    };
+
+    it('by doing 20 stereo seconds in small stretches', async () => {
+      const take = longTake();
+      await compareWithSentNote(take, 45); // The first run also compiles the code.
+      const { work, stretch } = watchPauses();
+      expect(summary(await compareWithSentNote(take, 45))).toBe('same 45');
+      stretch();
+      // Processor time, so that a busy machine makes no difference.
+      const all = work.reduce((a, b) => a + b, 0);
+      expect(Math.max(...work)).toBeLessThan(Math.max(20, all / 4));
+      // Loudness and the final check look at every second; each pauses at least every two seconds.
+      expect(work.length).toBeGreaterThanOrEqual(2 * (9 + 12 + 10));
     });
-    const controller = new AbortController(),
-      running = compareWithSentNote(take, 57, { signal: controller.signal });
-    setTimeout(() => controller.abort(), 0);
-    await expect(running).rejects.toMatchObject({ name: 'AbortError' });
+
+    it('by stopping at once when it is cancelled, in every part of the work', async () => {
+      const take = longTake();
+      const stopAt = async (pause: number) => {
+        const controller = new AbortController(),
+          sides = vi.spyOn(take, 'getChannelData'),
+          { work } = watchPauses((count) => count === pause && controller.abort());
+        await expect(
+          compareWithSentNote(take, 45, { signal: controller.signal }),
+        ).rejects.toMatchObject({ name: 'AbortError' });
+        const read = sides.mock.calls.map(([side]) => side);
+        vi.restoreAllMocks();
+        expect(work).toHaveLength(pause);
+        return read;
+      };
+      // Measuring the loudness: the rest of this side and the whole other side are skipped.
+      expect(await stopAt(1)).toEqual([0]);
+      expect(await stopAt(5)).toEqual([0]);
+      // Listening in the windows, and the final check of the first side.
+      expect(await stopAt(25)).toEqual([0, 1]);
+      expect(await stopAt(36)).toEqual([0, 1]);
+    });
+
+    it('by not starting when it is already cancelled', async () => {
+      const take = audio(44100, tone(57, WAVES.saw));
+      await expect(
+        compareWithSentNote(take, 57, { signal: AbortSignal.abort() }),
+      ).rejects.toMatchObject({ name: 'AbortError' });
+    });
   });
 
   it('never names a wrong note in a random sweep, and still answers most clear sounds', async () => {
