@@ -267,8 +267,7 @@ const held = {
 };
 const ends = {
   'letting go': () => {
-    const [button] = screen.getAllByTitle('play');
-    fireEvent.keyUp(button, { key: ' ' });
+    for (const button of screen.getAllByTitle('play')) fireEvent.keyUp(button, { key: ' ' });
   },
   'opening the editor': () => open('waveform'),
   'leaving the view': cleanup,
@@ -371,6 +370,44 @@ describe('the drum page', () => {
     await wake();
     expect(started).toBe(1);
     expect(onPlayed).toHaveBeenCalledOnce();
+  });
+
+  const go = (phase: RegExp) => fireEvent.click(screen.getByRole('button', { name: phase }));
+  const previews = [
+    [
+      'a pad',
+      /Prepare$/,
+      () => fireEvent.click(screen.getByRole('button', { name: /^(KD1 drum key|Pad 1, KD1)/ })),
+    ],
+    ['the Focus view', /Prepare$/, listen],
+    ['the table', /Prepare$/, listen],
+    ['the selected sound', /Try the kit$/, play],
+    ['a key', /Try the kit$/, () => fireEvent.keyDown(document, { key: 'a' })],
+  ] as const;
+  describe.each(previews)('leaving the phase of %s', (from, phase, start) => {
+    beforeEach(() => {
+      show('drum page');
+      if (from === 'the table')
+        fireEvent.click(screen.getByRole('button', { name: 'Table', hidden: true }));
+      go(phase);
+    });
+
+    it('starts nothing late', async () => {
+      const wake = asleep();
+      start();
+      go(/Export$/);
+      await wake();
+      expect(started).toBe(0);
+    });
+
+    it('ends what plays, and what is said about it', async () => {
+      start();
+      await waitFor(() => expect(sounding.size).toBe(1));
+      go(/Export$/);
+      expect(sounding.size).toBe(0);
+      go(phase);
+      expect(screen.queryByText(/^Playing/)).toBeNull();
+    });
   });
 
   it('says that the selected sound could not be played', async () => {

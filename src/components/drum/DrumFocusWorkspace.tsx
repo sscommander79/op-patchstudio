@@ -16,6 +16,8 @@ interface DrumFocusWorkspaceProps {
   onClearAll?: () => void;
   selectedIndex: number;
   onSelect: (index: number, expectedAsset?: DrumSample) => void;
+  /** The phase of the page. Previews end when it changes. */
+  phase?: string;
   onFileUpload: (index: number, file: File) => void;
   onClear: (index: number) => void;
   onRecord: (index: number) => void;
@@ -25,6 +27,7 @@ interface DrumFocusWorkspaceProps {
 
 export function DrumFocusWorkspace({
   compact = false,
+  phase,
   onAddSounds,
   onClearAll,
   selectedIndex,
@@ -89,6 +92,13 @@ export function DrumFocusWorkspace({
   }, [detail]);
   const [organizeOpen, setOrganizeOpen] = useState(false);
   const [previewMessage, setPreviewMessage] = useState('');
+  useEffect(
+    () => () => {
+      stopCurrentPlayback();
+      setPreviewMessage('');
+    },
+    [phase, stopCurrentPlayback],
+  );
   const input = useRef<HTMLInputElement>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [zoomOpen, setZoomOpen] = useState(false);

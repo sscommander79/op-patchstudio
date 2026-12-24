@@ -39,7 +39,15 @@ export function DrumTool({
   const [phase, setPhase] = useState<'choose' | 'prepare' | 'try' | 'export'>('prepare');
   const [finishedFile, setFinishedFile] = useState<string | null>(null);
   const [previewStatus, setPreviewStatus] = useState('');
-  const { play } = useAudioPlayer();
+  const { play, stopCurrentPlayback } = useAudioPlayer();
+  // The page and its views stay mounted, so each phase ends its own previews when it is left.
+  useEffect(
+    () => () => {
+      stopCurrentPlayback();
+      setPreviewStatus('');
+    },
+    [phase, stopCurrentPlayback],
+  );
   useEffect(() => {
     document.body.classList.add('drum-design-active');
     return () => document.body.classList.remove('drum-design-active');
@@ -641,6 +649,7 @@ export function DrumTool({
       )}
       <DrumKeyboardContainer
         hidden={phase !== 'prepare'}
+        phase={phase}
         onFileUpload={handleFileUpload}
         isOrganizeMode={isOrganizeMode}
         setIsOrganizeMode={setIsOrganizeMode}
@@ -652,6 +661,7 @@ export function DrumTool({
         {workspaceView === 'focus' ? (
           <DrumFocusWorkspace
             compact
+            phase={phase}
             onAddSounds={() => setPhase('choose')}
             onClearAll={handleClearAll}
             selectedIndex={selectedSampleIndex}
@@ -664,6 +674,7 @@ export function DrumTool({
           />
         ) : (
           <DrumSampleTable
+            phase={phase}
             onFileUpload={handleFileUpload}
             onFilesUpload={handleFilesUpload}
             onClearSample={handleClearSample}

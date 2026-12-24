@@ -12,6 +12,8 @@ import { INTERNAL_SAMPLE_DRAG_TYPE } from '../../utils/externalFileIntake';
 import { AUDIO_FILE_ACCEPT } from '../../utils/audioFormats';
 
 interface DrumSampleTableProps {
+  /** The phase of the page. Previews end when it changes. */
+  phase?: string;
   onFileUpload: (index: number, file: File) => void;
   onFilesUpload?: (startIndex: number, files: File[]) => void;
   onClearSample: (index: number) => void;
@@ -76,6 +78,7 @@ const organizedIndices = [
 const defaultIndices = Array.from({ length: 24 }, (_, i) => i);
 
 export function DrumSampleTable({
+  phase,
   onFileUpload,
   onFilesUpload,
   onClearSample,
@@ -87,6 +90,7 @@ export function DrumSampleTable({
 }: DrumSampleTableProps) {
   const { state, dispatch } = useAppContext();
   const { play, stopCurrentPlayback } = useAudioPlayer();
+  useEffect(() => stopCurrentPlayback, [phase, stopCurrentPlayback]);
   const fileInputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const [isMobile, setIsMobile] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
