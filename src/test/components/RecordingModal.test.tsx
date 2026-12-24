@@ -1246,6 +1246,7 @@ describe('RecordingModal review workflow', () => {
       const { user } = await recordRange();
       await user.click(screen.getByRole('checkbox', { name: 'Select take take-1' }));
       await user.click(screen.getByRole('checkbox', { name: 'Select take take-2' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Add selected takes' })).toBeEnabled()); // prettier-ignore
       await user.click(screen.getByRole('button', { name: 'Add selected takes' }));
       await waitFor(() =>
         expect(screen.getByLabelText('Loaded multisample count')).toHaveTextContent('1'),
@@ -1583,7 +1584,7 @@ describe('RecordingModal review workflow', () => {
       await waitFor(() => expect(button('Return to review')).toBeEnabled());
       await user.click(button('Return to review'));
       expect(takes()).toHaveLength(6);
-      expect(button('Add selected takes')).toBeEnabled();
+      await waitFor(() => expect(button('Add selected takes')).toBeEnabled(), { timeout: 20_000 });
     }, 40_000);
 
     it('is open with a full tray, no MIDI output and no valid check', async () => {
@@ -1611,7 +1612,9 @@ describe('RecordingModal review workflow', () => {
         expect(button('Continue to record')).toBeDisabled();
         await user.click(button('Return to review'));
         expect(takes()).toHaveLength(32);
-        expect(button('Add selected takes')).toBeEnabled();
+        await waitFor(() => expect(button('Add selected takes')).toBeEnabled(), {
+          timeout: 20_000,
+        });
       } finally {
         midi.outputs[0].state = 'connected';
       }
@@ -1651,6 +1654,7 @@ describe('RecordingModal review workflow', () => {
       const removed = takes()[1].getAttribute('aria-label')!.replace('Root note for take ', '');
       await waitFor(() => expect(button('Remove take ' + removed)).toBeEnabled());
       await user.click(button('Remove take ' + removed));
+      await waitFor(() => expect(button('Add selected takes')).toBeEnabled());
       await user.click(button('Add selected takes'));
       await waitFor(() =>
         expect(screen.getByLabelText('Loaded multisample count')).toHaveTextContent('1'),

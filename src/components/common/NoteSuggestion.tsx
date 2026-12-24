@@ -37,7 +37,8 @@ export function NoteSuggestion({
   pickerId,
 }: Props) {
   const [choosing, setChoosing] = useState(false),
-    [seenNote, setSeenNote] = useState(confirmedNote);
+    [seenNote, setSeenNote] = useState(confirmedNote),
+    [assignedHere, setAssignedHere] = useState<number>();
   if (seenNote !== confirmedNote) {
     setSeenNote(confirmedNote);
     // Something else gave the recording its key, so this picker is not waiting for one any more.
@@ -82,6 +83,7 @@ export function NoteSuggestion({
     onChangeRequested?.();
   };
   const assign = (note: number) => {
+    setAssignedHere(note);
     onConfirm(note);
     setChoosing(false);
   };
@@ -89,7 +91,11 @@ export function NoteSuggestion({
     <div className="studio-note-suggestion" style={{ flexBasis: '100%', padding: '12px 0' }}>
       {assigned ? (
         <>
-          <p role="status" style={{ margin: '0 0 8px' }}>
+          {/* A key that came from elsewhere, for many takes at once, is announced there. */}
+          <p
+            role={assignedHere === confirmedNote ? 'status' : undefined}
+            style={{ margin: '0 0 8px' }}
+          >
             Assigned to {noteLabel(confirmedNote)}
           </p>
           <button

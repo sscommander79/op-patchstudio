@@ -38,6 +38,8 @@ interface ReviewedTake {
   sentNote?: number;
   /** Tray space it uses, which a successful retry gives back. */
   bytes: number;
+  /** Whether it is added next. */
+  selected?: boolean;
   /** Its place as review shows it, such as "2 of 5". Several takes can have the same note. */
   position?: string;
 }
@@ -310,6 +312,8 @@ export function AutoSamplingPanel(props: Props) {
     [failedRetry, setFailedRetry] = useState<
       { takeId: string; note: number; messages: string[] } | undefined
     >(),
+    /** A retry that review keeps although it needs another one, because the first take is gone. */
+    [keptRetry, setKeptRetry] = useState<{ takeId: string; note: number } | undefined>(),
     [unfinishedNotes, setUnfinishedNotes] = useState<RunNote[]>([]),
     [inputResolutionRequired, setInputResolutionRequired] = useState(false),
     [checkEvidence, setCheckEvidence] = useState<CheckEvidence | undefined>(),
@@ -518,6 +522,12 @@ export function AutoSamplingPanel(props: Props) {
   }, []);
   const describeRetry = ({ note, position }: Retry) =>
     `${describeNote(note)}${position ? ` (take ${position} in review)` : ''}`;
+  // Only as long as the tray shows it like this.
+  const kept = keptRetry && reviewTakes?.find(({ id }) => id === keptRetry.takeId),
+    keptText =
+      keptRetry && (!reviewTakes || (kept && !kept.selected))
+        ? `The new attempt for ${describeNote(keptRetry.note)} needs another retry. It waits in review and is not selected.`
+        : '';
   const openRetries = retries.map(({ takeId }) => takeId).join('|');
   useEffect(() => {
     onOpenRetriesChange?.(openRetries ? openRetries.split('|') : []);
@@ -607,7 +617,10 @@ export function AutoSamplingPanel(props: Props) {
       pendingNotesRef.current = checkSound || retry ? [] : notes.map((note) => ({ note, run }));
       const earlierUnfinished = unfinishedNotes;
       if (onlyNote === undefined) setUnfinishedNotes([]);
-      if (!checkSound) setFailedRetry(undefined);
+      if (!checkSound) {
+        setFailedRetry(undefined);
+        setKeptRetry(undefined);
+      }
       barrier = createCleanupBarrier();
       leaseRef.current = lease;
       cleanupBarrierRef.current = barrier;
@@ -673,9 +686,6 @@ export function AutoSamplingPanel(props: Props) {
             }
             return;
           }
-          const others = ({ note }: RunNote) => note !== result.rootNote;
-          pendingNotesRef.current = pendingNotesRef.current.filter(others);
-          setUnfinishedNotes((current) => current.filter(others));
           runTakeCountRef.current += 1;
           failedAgain = !!retry && !result.selected;
           if (replacing && failedAgain) {
@@ -686,6 +696,11 @@ export function AutoSamplingPanel(props: Props) {
             });
             return;
           }
+          // Only now is the note recorded, and only for this run.
+          const others = (other: RunNote) => other.note !== result.rootNote || other.run !== run;
+          pendingNotesRef.current = pendingNotesRef.current.filter(others);
+          setUnfinishedNotes((current) => current.filter(others));
+          if (failedAgain) setKeptRetry({ takeId: result.take.id, note: result.rootNote });
           onTake({ ...result, run }, replacing ? retry.takeId : undefined);
           setRecorded((current) => [...current, { takeId: result.take.id, note: result.rootNote }]);
           setWarnedTakes((current) => [
@@ -697,11 +712,6 @@ export function AutoSamplingPanel(props: Props) {
           if (runId !== runIdRef.current || checkSound) return;
           if (!failedAgain)
             setProgress(`Recorded ${completed} of ${total}: ${describeNote(note)}.`);
-          // Without the first take, this one is all there is of the note, so review keeps it.
-          else if (!replacing)
-            setProgress(
-              `The new attempt for ${describeNote(note)} needs another retry. It waits in review and is not selected.`,
-            );
         },
         onError: (message) => {
           if (coveredRef.current && mountedRef.current && sampler?.noteMaySound)
@@ -1423,7 +1433,7 @@ export function AutoSamplingPanel(props: Props) {
           </div>
         </section>
       )}
-      {progress && <p role="status">{progress}</p>}
+      {(progress || keptText) && <p role="status">{progress || keptText}</p>}
       {failedRetry && (!reviewTakes || reviewTakes.some(({ id }) => id === failedRetry.takeId)) && (
         <p role="alert">
           The new attempt for {describeNote(failedRetry.note)} was not used, and the first take

@@ -843,7 +843,7 @@ export function RecordingModal({
     if (refusedKeys && !refusal) setRefusedKeys(undefined);
   }, [refusal, refusedKeys]);
   const correctKeys = (of: Correction) => {
-    if (busy || automaticActive) return;
+    if (busy || automaticActive || active) return;
     // From what is there now: a second press, or a change just before this one, finds it corrected.
     const current = takesRef.current,
       among = current.map(asSent),
@@ -887,7 +887,7 @@ export function RecordingModal({
     const next =
       row &&
       (row.querySelector<HTMLElement>('[data-corrected-take]') ??
-        row.querySelector<HTMLElement>('.studio-note-suggestion button'));
+        row.querySelector<HTMLElement>('.studio-note-suggestion button:enabled'));
     (next || trayRef.current)?.focus();
   }, [takes]);
   // Told once for all takes together, when the last one was listened to.
@@ -958,8 +958,11 @@ export function RecordingModal({
   /** Replacing is still possible, or chosen. Until it is ruled out the text tells what it does. */
   const mayReplace = !!occupied && resolution !== 'choose-free',
     isFull = !mayReplace && instrument === 'multisample' && !placesForTakes(zoneCount, 0);
+  /** Automatic takes that are selected. They are added only after all of them were listened to. */
+  const selectedSent = takes.filter((take) => take.selected && take.sentNote !== undefined),
+    unheardSelected = selectedSent.filter(isUnheard).length;
   const apply = async () => {
-    if (automaticActive || busy) return;
+    if (automaticActive || busy || unheardSelected) return;
     // Only what the dialog shows now is added. A take that is still being recorded ends below.
     const { selected, adding } = divideTakes(resolution === 'replace');
     if (!selected.length) return;
@@ -1495,6 +1498,7 @@ export function RecordingModal({
                   rootNote: take.rootNote,
                   sentNote: take.sentNote,
                   bytes: takeBytes(take),
+                  selected: take.selected,
                   position: reviewPosition(index),
                 }))}
                 appliedTakeIds={appliedTakeIds}
@@ -1585,7 +1589,7 @@ export function RecordingModal({
                       <button
                         type="button"
                         className="studio-button-primary"
-                        disabled={busy || automaticActive}
+                        disabled={busy || automaticActive || active}
                         onClick={() => correctKeys({ run: shared.run })}
                       >
                         Move {shared.moving.length} take{shared.moving.length === 1 ? '' : 's'}
@@ -1667,6 +1671,8 @@ export function RecordingModal({
                           beforeOpen={() => void stopPreview()}
                           onChange={(section) => {
                             void stopPreview();
+                            // The reason was about the sound before.
+                            setRefusedKeys(undefined);
                             updateTakes((current) =>
                               current.map((item) =>
                                 item.id === take.id
@@ -1712,7 +1718,7 @@ export function RecordingModal({
                           take={sentTakes[index]}
                           confirmed={!!take.noteConfirmed}
                           noteLabel={noteLabel}
-                          disabled={busy || automaticActive}
+                          disabled={busy || automaticActive || active}
                           refusal={
                             refusedKeys && 'take' in refusedKeys && refusedKeys.take === take.id
                               ? refusal
@@ -1978,6 +1984,7 @@ export function RecordingModal({
             aria-hidden={confirmDiscard || undefined}
             style={{
               display: 'flex',
+              flexWrap: 'wrap',
               justifyContent: 'flex-end',
               gap: 8,
               marginTop: 14,
@@ -1986,6 +1993,13 @@ export function RecordingModal({
               flexShrink: 0,
             }}
           >
+            {unheardSelected > 0 && !automaticActive && (
+              <p id="add-waits" style={{ flexBasis: '100%', margin: 0, textAlign: 'right' }}>
+                {active
+                  ? 'The takes can be added once the recording has ended and they were listened to.'
+                  : `Listening to take ${selectedSent.length - unheardSelected + 1} of ${selectedSent.length}…`}
+              </p>
+            )}
             <button onClick={requestClose} style={button}>
               {guided ? 'Continue editing' : 'Cancel'}
             </button>
@@ -1993,9 +2007,11 @@ export function RecordingModal({
               ref={addRef}
               onKeyDown={ignoreHeldEnter}
               onClick={() => void apply()}
+              aria-describedby={unheardSelected > 0 && !automaticActive ? 'add-waits' : undefined}
               disabled={
                 automaticActive ||
                 busy ||
+                unheardSelected > 0 ||
                 !takes.some((take) => take.selected) ||
                 isFull ||
                 (instrument === 'multisample' &&
