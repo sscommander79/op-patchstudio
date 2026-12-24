@@ -59,6 +59,12 @@ export interface PreparedRecordingApplication {
   target: RecordingTarget;
 }
 
+/** The part of a project that takes are added to. */
+export type RecordingProject = Pick<
+  AppState,
+  'drumSamples' | 'multisampleFiles' | 'midiNoteMapping' | 'importedMultisamplePreset'
+>;
+
 /**
  * How many takes a multisample has a place for, of which `replaced` places are those of zones that
  * go. The rest stays in review. A project from an earlier version may have more than 24 zones.
@@ -195,7 +201,7 @@ function assertPads(
 export async function prepareRecordingApplication(options: {
   instrument: 'drum' | 'multisample';
   takes: readonly RecordingTakeDraft[];
-  state: AppState;
+  state: RecordingProject;
   target: RecordingTarget;
   /** How many of the takes were agreed to. More places can have become free since. */
   atMost?: number;
@@ -298,7 +304,7 @@ export async function prepareRecordingApplication(options: {
 
 export function finalizeRecordingApplication(
   prepared: PreparedRecordingApplication,
-  state: AppState,
+  state: RecordingProject,
 ) {
   if (!prepared.assets.length) throw new Error('Prepared recording assets are empty');
   if (prepared.instrument === 'drum') {
