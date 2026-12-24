@@ -33,6 +33,38 @@ test('successive sounds become presets that open and export with their own audio
   expect(sorted('Lead.preset')).toEqual(regions([48, 0.75], [60, 0.125]));
 });
 
+test('the audio of a zone is stored once, and is read as its file as well', async ({ context }) => {
+  const page = await openLab(context);
+  const result = await page.evaluate(async () => {
+    const { save, take, db } = window.lab;
+    await save('Bass', [take(48, 0.25)]);
+    const [{ data }] = await db.getAllPresets(),
+      { audioBlob, file } = data.multisampleFiles[0],
+      [audio, copy] = await Promise.all(
+        [audioBlob, file].map(async (item: Blob) => new Uint8Array(await item.arrayBuffer())),
+      );
+    // The row as it is in the database.
+    const row = await new Promise<typeof data>((resolve, reject) => {
+      const all = db.db.transaction('presets').objectStore('presets').getAll();
+      all.onsuccess = () => resolve(all.result[0].data);
+      all.onerror = () => reject(all.error);
+    });
+    const [zone] = row.multisampleFiles;
+    return {
+      file: [file instanceof File, file.name, file.type],
+      sizes: [audio.length, copy.length],
+      same: audio.every((byte, index) => byte === copy[index]),
+      once: zone.audioBlob.bytes === zone.file.bytes,
+    };
+  });
+  expect(result).toEqual({
+    file: [true, 'MIDI 48.opfloat', 'application/vnd.op-patchstudio.float32'],
+    sizes: [24 + 4410 * 8, 24 + 4410 * 8],
+    same: true,
+    once: true,
+  });
+});
+
 test('two tabs that save the same name at once both keep their sound', async ({ context }) => {
   const pages = await Promise.all([openLab(context), openLab(context)]);
   await Promise.all(
