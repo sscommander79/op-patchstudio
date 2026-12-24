@@ -5,7 +5,7 @@ import { deserializeLibraryPreset } from './libraryUtils';
 import { buildDeviceExportPreflight, isMappedDrumSample } from './deviceExportPreflight';
 import { allocateUniqueExportNames } from './exportPlanning';
 import { generateDrumPatch, generateMultisamplePatch } from './patchGeneration';
-import { sanitizeName } from './audio';
+import { presetFolderStem } from './presetNames';
 
 export interface BatchExportProgress {
   completed: number;
@@ -29,15 +29,7 @@ export function libraryPresetFolderNames(
   presets: readonly Pick<LibraryPreset, 'name'>[],
 ): string[] {
   return allocateUniqueExportNames(
-    presets.map((preset) => {
-      let stem = sanitizeName(preset.name)
-        .trim()
-        .replace(/^[. ]+|[. ]+$/g, '')
-        .slice(0, 64)
-        .trim();
-      if (!stem || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem)) stem = 'Preset';
-      return `${stem}.preset`;
-    }),
+    presets.map((preset) => `${presetFolderStem(preset.name)}.preset`),
   );
 }
 
