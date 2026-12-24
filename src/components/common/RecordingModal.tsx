@@ -1057,26 +1057,29 @@ export function RecordingModal({
         row.querySelector<HTMLElement>('.studio-note-suggestion button:enabled'));
     (next || trayRef.current)?.focus();
   }, [takes]);
-  // Told once for all takes together, when the last one was listened to.
-  const stillListening = takes.some(isUnheard);
+  // Told once for all takes together: the selected ones when the last of them was listened to,
+  // because they can be added then, and the others at the end.
+  const listeningToSelected = takes.some((take) => take.selected && isUnheard(take)),
+    stillListening = takes.some(isUnheard);
   useEffect(() => {
-    if (stillListening || !wrongTakes.length) {
+    const due = stillListening ? wrongTakes.filter(({ selected }) => selected) : wrongTakes;
+    if (listeningToSelected || !due.length) {
       setHeardAnnouncement('');
       return;
     }
     // Behind the question nobody hears it. It is told when the recorder is back.
     if (confirmDiscard) return;
     const known = announcedHeardRef.current,
-      fresh = wrongTakes.filter(({ audioBuffer }) => !known.audio.has(audioBuffer));
+      fresh = due.filter(({ audioBuffer }) => !known.audio.has(audioBuffer));
     if (!fresh.length) {
       // Corrected or removed since then: what was told is no longer true.
-      if (wrongTakes.length !== known.takes) setHeardAnnouncement('');
+      if (due.length !== known.takes) setHeardAnnouncement('');
       return;
     }
     fresh.forEach(({ audioBuffer }) => known.audio.add(audioBuffer));
-    known.takes = wrongTakes.length;
-    setHeardAnnouncement(`${wrongKeysText(wrongTakes.length)} See the review tray.`);
-  }, [confirmDiscard, stillListening, wrongTakes]);
+    known.takes = due.length;
+    setHeardAnnouncement(`${wrongKeysText(due.length)} See the review tray.`);
+  }, [confirmDiscard, listeningToSelected, stillListening, wrongTakes]);
   const confirmTakeNote = (id: string, rootNote: number) => {
     if (!Number.isInteger(rootNote) || rootNote < 0 || rootNote > 127) return;
     updateTakes((current) =>

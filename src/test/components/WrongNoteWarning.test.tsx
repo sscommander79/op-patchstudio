@@ -1496,6 +1496,31 @@ describe('a selected take beside one that is not selected', { timeout: 120_000 }
     expect(picker()).toBe(before);
     expect(before).toHaveFocus();
   });
+
+  it('has its warning announced when it was heard, and the other one after that', async () => {
+    range(48, 60);
+    sounds = (sent) => sent - 12;
+    const releaseFirst = holdBack(48),
+      releaseSecond = holdBack(60),
+      { user } = open();
+    await user.click(start());
+    await recorded(2);
+    await user.click(screen.getByRole('checkbox', { name: 'Select take take-2' }));
+    await user.click(button('Cancel'));
+    await releaseFirst();
+    await waitFor(() => expect(warnings()).toHaveLength(1), { timeout: 60_000 });
+    expect(announced()).toBe('');
+    await user.click(button('Resume recording'));
+    expect(announced()).toMatch(/^1 take does not sound like the key it is on\./);
+    const told: string[] = [],
+      watching = new MutationObserver(() => told.push(announced()!));
+    watching.observe(document.querySelector('.studio-heard-announcement')!, { childList: true, characterData: true, subtree: true }); // prettier-ignore
+    await releaseSecond();
+    await waitFor(() => expect(warnings()).toHaveLength(2), { timeout: 60_000 });
+    await pause();
+    watching.disconnect();
+    expect(told.filter(Boolean)).toEqual([expect.stringMatching(/^2 takes do not sound like/)]);
+  });
 });
 
 describe('small rules of a correction', { timeout: 120_000 }, () => {
