@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppContextProvider, useAppContext, type AppAction } from '../../context/AppContext';
 import { RecordingModal, type RecordingTarget } from '../../components/common/RecordingModal';
 import type { SessionTake } from '../../audio/recording/captureSession';
+import type { ExpectedAssetIdentity } from '../../utils/recordingApplication';
 import { generateDrumPatch } from '../../utils/patchGeneration';
 import { buttonEnabled } from '../buttonEnabled';
 
@@ -165,6 +166,7 @@ const button = (name: string | RegExp) => screen.getByRole('button', { name }),
 function open(
   loaded: Array<[number, string, number]> = [],
   target: RecordingTarget = { kind: 'drum' },
+  onLoaded?: () => void,
 ) {
   const page = (isOpen: boolean) => (
     <StrictMode>
@@ -176,6 +178,7 @@ function open(
   );
   const view = render(page(false));
   for (const sound of loaded) load(...sound);
+  onLoaded?.();
   view.rerender(page(true));
   return { user: userEvent.setup(), show: (isOpen: boolean) => view.rerender(page(isOpen)) };
 }
@@ -1236,6 +1239,104 @@ describe('the sound check of a kit', () => {
     await user.click(button('Try the next pad'));
     await screen.findByText(/Sound check passed on pad 1, /);
     expect(notesOn()).toEqual([38, 36]);
+  });
+});
+
+describe('a take recorded by hand for a pad with a sound', () => {
+  const radio = (name: RegExp | string) => screen.getByRole('radio', { name }) as HTMLInputElement,
+    byHand = {
+      replace: () => radio('Replace'),
+      empty: () => radio('Choose empty pad'),
+      cancel: () => radio('Cancel'),
+    },
+    inKit = { keep: () => radio(/^Keep it/), replace: () => radio(/^Replace it/) };
+  /** The recorder is opened for pad 1, which has a sound, and one take is recorded by hand. */
+  async function byHandFirst(replace: boolean) {
+    // As the editor opens it: with what is on the pad at that moment.
+    const target = { kind: 'drum' as const, padIndex: 0, expected: { audioBuffer: null, file: null } as ExpectedAssetIdentity }, // prettier-ignore
+      { user } = open([[1, 'kick.wav', 900]], target, () => {
+        const { audioBuffer, file } = context.state.drumSamples[0];
+        target.expected = { audioBuffer, file };
+      });
+    await user.click(button('Start recording'));
+    await waitFor(() => expect(button('Stop recording')).toBeEnabled());
+    await user.click(button('Stop recording'));
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    if (replace) await user.click(byHand.replace());
+    await choose(user);
+    set('Number of pads', 2);
+    return user;
+  }
+
+  it('does not replace it when the kit is told to keep it after that', async () => {
+    const user = await byHandFirst(true);
+    // It is one answer, so the kit knows it as well.
+    expect(inKit.replace()).toBeChecked();
+    await user.click(inKit.keep());
+    expect(byHand.replace()).not.toBeChecked();
+    await run(user, 2);
+    expect(notesOn()).toEqual([37]);
+    await user.click(button('Add selected takes'));
+    expect(alerts()).toEqual([expect.stringMatching(/Choose how to resolve/)]);
+    expect(await exported()).toEqual([[1, 900]]);
+    await user.click(byHand.empty());
+    expect(inKit.keep()).toBeChecked();
+    await add(user);
+    expect((await exported()).slice(0, 2)).toEqual([
+      [1, 900],
+      [2, framesOf(37)],
+    ]);
+    expect(await exported()).toHaveLength(3);
+  });
+
+  it('replaces it when that was chosen after the kit was told to keep it', async () => {
+    const user = await byHandFirst(false);
+    await user.click(inKit.keep());
+    await run(user, 2);
+    await user.click(byHand.replace());
+    expect(inKit.keep()).not.toBeChecked();
+    expect(inKit.replace()).toBeChecked();
+    await add(user);
+    expect(alerts()).toEqual([]);
+    // The take by hand has the length that goes with no note at all.
+    expect(await exported()).toEqual([
+      [1, framesOf(0)],
+      [2, framesOf(37)],
+    ]);
+  });
+
+  it('asks again when the answer is taken back for a take of the kit', async () => {
+    const user = await byHandFirst(true);
+    await run(user, 3);
+    const forPad = row(36).getByRole('checkbox', { name: /^Replace/ });
+    expect(forPad).toBeChecked();
+    await user.click(forPad);
+    expect(byHand.replace()).not.toBeChecked();
+    expect(inKit.replace()).not.toBeChecked();
+    await user.click(button('Add selected takes'));
+    expect(alerts()).toHaveLength(1);
+    expect(await exported()).toEqual([[1, 900]]);
+  });
+
+  it.each(['empty', 'cancel'] as const)(
+    'asks the kit again when it goes elsewhere after all: %s',
+    async (other) => {
+      const user = await byHandFirst(true);
+      await user.click(byHand[other]());
+      expect(inKit.replace()).not.toBeChecked();
+      expect(inKit.keep()).not.toBeChecked();
+      await user.click(start());
+      expect(alerts()).toEqual([expect.stringMatching(/pad 1, which already has a sound/)]);
+      expect(notesOn()).toEqual([]);
+    },
+  );
+
+  it('leaves an answer that was given in the kit when it goes elsewhere', async () => {
+    const user = await byHandFirst(false);
+    await user.click(inKit.replace());
+    expect(byHand.replace()).not.toBeChecked();
+    await user.click(byHand.empty());
+    expect(inKit.replace()).toBeChecked();
   });
 });
 

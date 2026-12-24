@@ -346,6 +346,26 @@ export function RecordingModal({
           : take,
       ),
     );
+    // The takes without a pad of their own ask again, when the sound they were to replace is kept.
+    if (
+      choice !== 'replace' &&
+      target.kind === 'drum' &&
+      target.padIndex !== undefined &&
+      indices.includes(target.padIndex)
+    )
+      setResolution((current) => (current === 'replace' ? '' : current));
+  };
+  /**
+   * The answer for the takes without a pad of their own. Replace is the same answer about the sound
+   * for the kit, and it is taken back there when these takes go elsewhere after all.
+   */
+  const resolveTarget = (next: Resolution) => {
+    if (target.kind === 'drum' && target.padIndex !== undefined) {
+      if (next === 'replace') decideAboutPads([target.padIndex], 'replace');
+      else if (resolution === 'replace') decideAboutPads([target.padIndex], undefined);
+    }
+    setReplaceDropped(false);
+    setResolution(next);
   };
   useEffect(() => {
     if (!padsNow) setPadsRefused(false);
@@ -2029,8 +2049,7 @@ export function RecordingModal({
                           (take) => take.selected,
                         )?.id;
                         replacingRootRef.current = targetRoot;
-                        setReplaceDropped(false);
-                        setResolution('replace');
+                        resolveTarget('replace');
                         if (target.kind === 'multisample' && targetRoot !== undefined)
                           updateTakes((current) => {
                             const first = current.find((item) => item.selected);
@@ -2052,8 +2071,7 @@ export function RecordingModal({
                       name="resolution"
                       checked={resolution === 'choose-empty' || resolution === 'choose-free'}
                       onChange={() => {
-                        setReplaceDropped(false);
-                        setResolution(target.kind === 'drum' ? 'choose-empty' : 'choose-free');
+                        resolveTarget(target.kind === 'drum' ? 'choose-empty' : 'choose-free');
                         if (target.kind === 'multisample') {
                           updateTakes((current) => {
                             const first = current.find((item) => item.selected);
@@ -2104,10 +2122,7 @@ export function RecordingModal({
                       type="radio"
                       name="resolution"
                       checked={resolution === 'cancel'}
-                      onChange={() => {
-                        setReplaceDropped(false);
-                        setResolution('cancel');
-                      }}
+                      onChange={() => resolveTarget('cancel')}
                     />{' '}
                     Cancel
                   </label>
