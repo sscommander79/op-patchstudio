@@ -34,10 +34,13 @@ import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { midiNoteToString } from '../../utils/audio';
 import {
   DRUM_PADS,
+  asDecided,
+  decidePad,
   decidePads,
   decisionsNow,
   onPadsNow,
   padConflictText,
+  padSound,
   type PadDecision,
   type PadDestination,
 } from '../../utils/drumPads';
@@ -275,7 +278,8 @@ export function RecordingModal({
     applyAbortRef = useRef<AbortController | undefined>(undefined),
     previewGenerationRef = useRef(0),
     pendingPreviewContextsRef = useRef(new Set<AudioContext>()),
-    stateRef = useRef(state);
+    stateRef = useRef(state),
+    padDecisionsRef = useRef(padDecisions);
   const dialogRef = useRef<HTMLElement>(null),
     discardRef = useRef<HTMLDivElement>(null),
     resumeRef = useRef<HTMLButtonElement>(null),
@@ -289,6 +293,7 @@ export function RecordingModal({
     wasBusy = useRef(false),
     wasAsked = useRef(false);
   stateRef.current = state;
+  padDecisionsRef.current = padDecisions;
   const updateTakes = useCallback((update: (current: ReviewTake[]) => ReviewTake[]) => {
     const next = update(takesRef.current);
     takesRef.current = next;
@@ -330,8 +335,18 @@ export function RecordingModal({
   useEffect(() => {
     setPadDecisions((current) => decisionsNow(current, state.drumSamples));
   }, [state.drumSamples]);
-  const decideAboutPads = (indices: number[], choice: PadDecision['choice'] | undefined) =>
-    setPadDecisions((current) => decidePads(current, indices, state.drumSamples, choice));
+  /** One answer about the sounds on these pads now, for the kit and for every take in review. */
+  const decideAboutPads = (indices: number[], choice: PadDecision['choice'] | undefined) => {
+    const pads = state.drumSamples;
+    setPadDecisions((current) => decidePads(current, indices, pads, choice));
+    updateTakes((current) =>
+      current.map((take) =>
+        take.pad && indices.includes(take.pad.padIndex) && padSound(pads, take.pad.padIndex)
+          ? { ...take, pad: decidePad(take.pad.padIndex, pads, choice === 'replace') }
+          : take,
+      ),
+    );
+  };
   useEffect(() => {
     if (!padsNow) setPadsRefused(false);
     else if (padsRefused) padRefusalRef.current?.scrollIntoView?.({ block: 'nearest' });
@@ -700,8 +715,12 @@ export function RecordingModal({
       if (result.pad) {
         const others = takesRef.current.filter((take) => take.id !== replaces),
           replaced = takesRef.current.find((take) => take.id === replaces),
-          // A retry goes where it is decided by now that the first take goes.
-          pad = replaced?.pad ?? result.pad,
+          // As it is decided by now, whatever was decided about the first take of a retry.
+          pad = asDecided(
+            replaced?.pad ?? result.pad,
+            padDecisionsRef.current,
+            stateRef.current.drumSamples,
+          ),
           { padIndex } = pad;
         const review: ReviewTake = {
           ...result.take,
@@ -1853,12 +1872,9 @@ export function RecordingModal({
                               : other.selected && openedForPad === take.pad!.padIndex),
                         )}
                         disabled={busy || automaticActive}
-                        onDecide={(pad) => {
-                          updateTakes((current) =>
-                            current.map((item) => (item.id === take.id ? { ...item, pad } : item)),
-                          );
-                          decideAboutPads([pad.padIndex], pad.replace ? 'replace' : undefined);
-                        }}
+                        onDecide={(replace) =>
+                          decideAboutPads([take.pad!.padIndex], replace ? 'replace' : undefined)
+                        }
                       />
                     )}
                     {instrument === 'multisample' && (

@@ -1,11 +1,5 @@
 import type { DrumSample } from '../../context/AppContext';
-import {
-  decidePad,
-  onPadsNow,
-  padConflict,
-  padSound,
-  type PadDestination,
-} from '../../utils/drumPads';
+import { onPadsNow, padConflict, padSound, type PadDestination } from '../../utils/drumPads';
 
 /** Where a take of a drum kit goes, and what is decided about the sound that is there now. */
 export function PadTake({
@@ -23,7 +17,7 @@ export function PadTake({
   /** Another take in review is meant for the same pad. */
   shared: boolean;
   disabled: boolean;
-  onDecide: (destination: PadDestination) => void;
+  onDecide: (replace: boolean) => void;
 }) {
   const { padIndex } = destination,
     sound = padSound(pads, padIndex),
@@ -41,7 +35,7 @@ export function PadTake({
               type="checkbox"
               disabled={disabled}
               checked={!conflict}
-              onChange={(event) => onDecide(decidePad(padIndex, pads, event.target.checked))}
+              onChange={(event) => onDecide(event.target.checked)}
             />{' '}
             Replace “{sound.name}” on pad {padIndex + 1}
           </label>

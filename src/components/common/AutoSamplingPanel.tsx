@@ -19,7 +19,6 @@ import { midiRoutes, type RouteLease } from '../../midi/routeLease';
 import type { DrumSample } from '../../context/AppContext';
 import {
   DRUM_PADS,
-  asDecided,
   drumRunNotes,
   drumRunResult,
   planDrumRun,
@@ -700,26 +699,20 @@ export function AutoSamplingPanel(props: Props) {
       evidenceGeneration = evidenceGenerationRef.current,
       runRouteKey = routeKey;
     /** What a drum kit records now, each note with its pad. */
-    const asked: RunNote[] | undefined = !kit
-        ? undefined
-        : checkSound
-          ? checkRows
-              .filter(({ note }) => note === onlyNote)
-              .map(({ note, padIndex }) => ({
-                note,
-                run,
-                pad: { padIndex, expected: { audioBuffer: null, file: null }, replace: false },
-              }))
-          : (again ??
-            (retry
-              ? [retry]
-              : drumRunNotes(kit).notes?.map(({ note, pad }) => ({ note, run, pad })))),
-      // Notes of an earlier run too: since then something else may have been decided.
-      kitNotes = asked?.map((note) =>
-        note.pad && drums
-          ? { ...note, pad: asDecided(note.pad, drums.decisions, drums.pads) }
-          : note,
-      );
+    const kitNotes: RunNote[] | undefined = !kit
+      ? undefined
+      : checkSound
+        ? checkRows
+            .filter(({ note }) => note === onlyNote)
+            .map(({ note, padIndex }) => ({
+              note,
+              run,
+              pad: { padIndex, expected: { audioBuffer: null, file: null }, replace: false },
+            }))
+        : (again ??
+          (retry
+            ? [retry]
+            : drumRunNotes(kit).notes?.map(({ note, pad }) => ({ note, run, pad }))));
     // A kit has no last note or step: it plays exactly the notes above.
     const runSettings = kit ? { ...settings, endNote: settings.startNote, step: 1 } : settings;
     const asPlanned = (note: number): RunNote =>

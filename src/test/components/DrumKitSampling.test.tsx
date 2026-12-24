@@ -615,6 +615,110 @@ describe('the latest answer about the sound on a pad', () => {
     await isAskedAgain(user);
   });
 
+  it('is the same in the kit and in review, and a retry keeps it', async () => {
+    clipped = new Set([37]);
+    const user = await replacing();
+    await run(user, 2);
+    for (const [choice, ticked] of [
+      [/^Keep/, false],
+      [/^Replace/, true],
+      [/^Keep/, false],
+    ] as const) {
+      await user.click(radio(choice));
+      expect(tick().matches(':checked')).toBe(ticked);
+    }
+    const place = rows().findIndex((group) => within(group).queryByDisplayValue('MIDI 37'));
+    clipped = new Set();
+    await user.click(button(/^Retry pad 2, /));
+    // Nothing can be decided while it is recorded, neither here nor there.
+    await finished(2);
+    expect(within(rows()[place]).queryByDisplayValue('MIDI 37')).not.toBeNull();
+    expect(radio(/^Keep/)).toBeChecked();
+    await isAskedAgain(user);
+    expect(await exported()).toEqual([[2, 900]]);
+  });
+
+  it('to keep holds for a take in review that is added without a retry', async () => {
+    const user = await replacing();
+    await run(user, 2);
+    await user.click(radio(/^Keep/));
+    await isAskedAgain(user);
+  });
+
+  it('is one answer for two takes that are meant for the pad', async () => {
+    const user = await replacing();
+    await run(user, 2);
+    await run(user, 4);
+    await user.click(tick(37, 1));
+    expect([tick(37, 0), tick(37, 1)].map((box) => box.matches(':checked'))).toEqual([
+      false,
+      false,
+    ]);
+    expect(radio(/^Replace/).checked).toBe(false);
+    await user.click(tick(37, 0));
+    expect(tick(37, 1)).toBeChecked();
+    expect(radio(/^Replace/).checked).toBe(true);
+    await user.click(radio(/^Keep/));
+    expect(tick(37, 0)).not.toBeChecked();
+    expect(tick(37, 1)).not.toBeChecked();
+  });
+
+  it('is only about the sound that is there now', async () => {
+    const user = await replacing();
+    await run(user, 2);
+    load(2, 'other.wav', 901);
+    expect(tick()).not.toBeChecked();
+    await user.click(radio(/^Replace/));
+    expect(tick()).toBeChecked();
+    await user.click(radio(/^Keep/));
+    await user.click(button('Add selected takes'));
+    expect(alerts()).toEqual([expect.stringMatching(/Pad 2 already has a sound/)]);
+    await user.click(tick());
+    await add(user);
+    expect(await exported()).toEqual(kit([1, 36], [2, 37]));
+    expect(context.state.drumSamples.slice(24)).toMatchObject([{ name: 'other.wav' }]);
+  });
+
+  it('says nothing about a sound that was not there when it was given', async () => {
+    const { user } = await openKit(3, [[3, 'hat.wav', 901], snare]);
+    await user.click(radio(/^Replace/));
+    await run(user, 3);
+    dispatch({ type: 'UNDO' });
+    await user.click(radio(/^Keep/));
+    dispatch({ type: 'REDO' });
+    expect(tick(37)).toBeChecked();
+    expect(tick(38)).not.toBeChecked();
+  });
+
+  it('cannot be changed while a retry is being recorded', async () => {
+    clipped = new Set([37]);
+    const user = await replacing();
+    await run(user, 2);
+    let go = () => {};
+    hold = new Promise((resolve) => (go = resolve));
+    await user.click(button(/^Retry pad 2, /));
+    await waitFor(() => expect(notesOn()).toHaveLength(3));
+    expect(radio(/^Keep/)).toBeDisabled();
+    expect(tick()).toBeDisabled();
+    go();
+    await finished(2);
+  });
+
+  it('is asked for by a retry after Undo, also when its first take is still there', async () => {
+    clipped = new Set([37]);
+    const user = await replacing();
+    await run(user, 2);
+    clipped = new Set();
+    await run(user, 4);
+    await user.click(row(36, 1).getByRole('button', { name: /^Remove take/ }));
+    await add(user);
+    dispatch({ type: 'UNDO' });
+    expect(context.state.drumSamples[1]).toMatchObject({ name: 'snare.wav' });
+    await user.click(button(/^Retry pad 2, /));
+    await finished(1);
+    await isAskedAgain(user);
+  });
+
   it('is still to replace when only the take was removed', async () => {
     clipped = new Set([37]);
     const user = await replacing();
