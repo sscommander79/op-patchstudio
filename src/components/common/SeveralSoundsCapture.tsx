@@ -11,6 +11,7 @@ import {
 import { isInTopDialog } from '../../hooks/useOwnedDialog';
 import { useSeveralSounds } from '../../hooks/useSeveralSounds';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
+import { noControlHasFocus } from '../../utils/noControlHasFocus';
 
 const { fewestSounds, mostSounds } = SOUND_PLAN_LIMITS;
 const HIDDEN = 'The recording stops when this window or tab is hidden.';
@@ -134,8 +135,7 @@ export function SeveralSoundsCapture({
     before.current = { isRunning, summaryId };
     // A run that did not begin leaves no summary, which would take the focus of its Stop button.
     if (!current.isRunning || isRunning || current.summaryId !== summaryId) return;
-    if (document.activeElement === document.body && isInTopDialog(sectionRef.current))
-      sectionRef.current?.focus();
+    if (noControlHasFocus() && isInTopDialog(sectionRef.current)) sectionRef.current?.focus();
   }, [isRunning, summaryId]);
   useEffect(() => {
     if (!problem) onRefused(false);
@@ -380,10 +380,9 @@ function SoundRun({
     stopRef = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     if (!isInTopDialog(stopRef.current)) return;
-    const focused = document.activeElement;
     if (asks) goOnRef.current?.focus();
     // The button that was pressed last has gone.
-    else if (!focused || focused === document.body) stopRef.current?.focus();
+    else if (noControlHasFocus()) stopRef.current?.focus();
   }, [asks]);
   return (
     <div className="studio-sounds-run" role="group" aria-label="Recording several sounds">

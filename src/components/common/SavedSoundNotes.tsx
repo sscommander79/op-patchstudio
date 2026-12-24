@@ -10,6 +10,7 @@ import {
   type Correction,
 } from '../../utils/heardNoteCorrection';
 import type { SavedSound } from '../../utils/savedSoundCorrection';
+import { noControlHasFocus } from '../../utils/noControlHasFocus';
 import { HeardNote, SharedNotes } from './HeardNotes';
 
 /**
@@ -48,9 +49,7 @@ export function SavedSoundNotes({
     if (busy || !asked) return;
     askedRef.current = undefined;
     // The button that was pressed was turned off meanwhile, or has gone.
-    const focused = document.activeElement;
-    if (focused && focused !== document.body && !focused.matches(':disabled')) return;
-    if (!isInTopDialog(boxRef.current)) return;
+    if (!noControlHasFocus() || !isInTopDialog(boxRef.current)) return;
     const take =
       'take' in asked
         ? [...(boxRef.current?.querySelectorAll<HTMLElement>('[data-saved-take]') ?? [])].find(

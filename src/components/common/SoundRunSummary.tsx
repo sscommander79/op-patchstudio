@@ -13,6 +13,7 @@ import { SOUND_PLAN_LIMITS } from '../../audio/recording/soundPlan';
 import { isInTopDialog } from '../../hooks/useOwnedDialog';
 import { useSeveralSounds } from '../../hooks/useSeveralSounds';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
+import { noControlHasFocus } from '../../utils/noControlHasFocus';
 import { SavedSoundNotes } from './SavedSoundNotes';
 
 const count = (number: number, word: string) => `${number} ${word}${number === 1 ? '' : 's'}`;
@@ -136,11 +137,10 @@ export function SoundRunSummary({ noteLabel, covered, ...props }: Props) {
     if (shown && !covered) severalSounds.stuckNoteSeen();
   }, [covered, shown]);
   useLayoutEffect(() => {
-    const isNew = shown && shown.id !== shownRef.current,
-      focused = document.activeElement;
+    const isNew = shown && shown.id !== shownRef.current;
     shownRef.current = summary?.id;
     // The button that had the focus went with the run.
-    if (isNew && (!focused || focused === document.body) && isInTopDialog(headingRef.current))
+    if (isNew && noControlHasFocus() && isInTopDialog(headingRef.current))
       headingRef.current?.focus();
   }, [shown, summary]);
   return (

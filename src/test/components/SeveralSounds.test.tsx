@@ -653,6 +653,26 @@ describe('correcting a saved sound', () => {
   });
   const saved = (index: number) => within(within(summary()!).getAllByRole('listitem')[index]);
 
+  it('has the focus where it belongs in Safari, which gives a pressed button none', async () => {
+    await openList(['Bass', 'Lead'], { byHand: true });
+    const press = (pressed: HTMLElement) => {
+      pressed.parentElement!.closest<HTMLElement>('[tabindex="-1"]')!.focus();
+      expect(document.activeElement).not.toBe(document.body);
+      fireEvent.click(pressed);
+    };
+    const note = gate();
+    holdNote = note.closed;
+    press(start());
+    await waitFor(() => expect(button('Stop automatic recording')).toHaveFocus());
+    note.open();
+    await waitFor(() => expect(goOn()).toHaveFocus());
+    press(button('Stop automatic recording'));
+    await finished();
+    expect(screen.getByRole('heading', { name: '1 of 2 sounds is saved in the Library' })).toHaveFocus(); // prettier-ignore
+    press(saved(0).getByRole('button', { name: 'Move 2 takes 1 octave lower' }));
+    expect(await screen.findByText('2 takes were moved 1 octave lower.')).toHaveFocus();
+  });
+
   it('moves all takes of exactly that preset, once', async () => {
     const refreshed = vi.fn();
     const user = await openList(['Bass', 'Lead']);
