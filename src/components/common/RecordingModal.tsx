@@ -985,7 +985,7 @@ export function RecordingModal({
   };
   /**
    * The key to propose for a take that has none. The one correction for its whole run goes before
-   * it, and a take without an answer waits for the others, because there may be one.
+   * it, so a take without an answer gets no estimate before the others were heard, only the picker.
    */
   const ownProposal = (take: ReviewTake) =>
     isUnheard(take)
@@ -994,7 +994,7 @@ export function RecordingModal({
         ? 'nothing'
         : (heardAndSent(asSent(take))?.heardNote ??
           (takes.some((other) => other.run === take.run && isUnheard(other))
-            ? 'waiting'
+            ? 'nothing'
             : undefined));
   // Looked at again on every change, so the reason does not stay when it, or its proposal, has gone.
   const refusal = (() => {
