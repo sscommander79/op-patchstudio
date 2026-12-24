@@ -31,6 +31,18 @@ import { planProjectAudioCapacity } from '../../utils/audioSlicing';
 import { chosenZoneText, fullInstrument, locateChosenZone } from '../../utils/multisampleZones';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { midiNoteToString } from '../../utils/audio';
+import { compareWithSentNote, type NoteComparison } from '../../utils/heardNote';
+import {
+  distanceText,
+  heardAndSent,
+  keyConflictText,
+  keyName,
+  moveToKeys,
+  sharedDifference,
+  wrongKey,
+  wrongKeyText,
+  type SentTake,
+} from '../../utils/heardNoteCorrection';
 
 export interface GuidedRecordingIntent {
   source: 'hardware' | 'software';
@@ -51,6 +63,12 @@ interface ReviewTake extends SessionTake {
   rootNote: number;
   noteConfirmed?: boolean;
   diagnostics?: TakeDiagnostic[];
+  /** The note that was sent for an automatic take. Never changes, unlike its key `rootNote`. */
+  sentNote?: number;
+  /** What was heard, and in exactly which audio. */
+  heard?: { audioBuffer: AudioBuffer; section?: SampleSection; result: NoteComparison };
+  /** The audio that the user chose the key for. */
+  keyChosenFor?: AudioBuffer;
 }
 type Resolution = '' | 'replace' | 'choose-empty' | 'choose-free' | 'cancel';
 const box: React.CSSProperties = {
@@ -95,6 +113,25 @@ const stateText: Record<CaptureStatus['state'], string> = {
 function takeBytes(take: SessionTake) {
   return 2 * take.frames * take.channels * 4 + 24;
 }
+const UNCLEAR: NoteComparison = { kind: 'unclear' };
+/** The answer for the audio and section that the take has now, if there is one yet. */
+function heardIn(take: ReviewTake): NoteComparison | undefined {
+  // The sound that was still ringing may be the one that is heard.
+  if (take.diagnostics?.some(({ kind }) => kind === 'previous-sound')) return UNCLEAR;
+  const { heard } = take;
+  return heard?.audioBuffer === take.audioBuffer && heard.section === take.section
+    ? heard.result
+    : undefined;
+}
+const asSent = (take: ReviewTake): SentTake => ({
+  id: take.id,
+  name: take.name,
+  rootNote: take.rootNote,
+  sentNote: take.sentNote,
+  comparison: heardIn(take),
+  keyChosen: take.keyChosenFor === take.audioBuffer,
+});
+const isUnheard = (take: ReviewTake) => take.sentNote !== undefined && !heardIn(take);
 const guidedPhases = [
   ['connect', 'Connect'],
   ['check', 'Check'],
@@ -133,6 +170,9 @@ export function RecordingModal({
     [previewActive, setPreviewActive] = useState(false),
     [automaticActive, setAutomaticActive] = useState(false),
     [confirmDiscard, setConfirmDiscard] = useState(false);
+  /** A correction that was asked for and refused: of one take by its id, or of all of them. */
+  const [refusedKeys, setRefusedKeys] = useState<{ take?: string } | undefined>(),
+    [heardAnnouncement, setHeardAnnouncement] = useState('');
   /** The added takes wait for an answer, because Undo could not keep what they replace. */
   const [question, setQuestion] = useState(false),
     /** The zone that the recorder was opened for has been replaced, so nothing is left to replace. */
@@ -181,6 +221,10 @@ export function RecordingModal({
     resumeRef = useRef<HTMLButtonElement>(null),
     closeRef = useRef<HTMLButtonElement>(null),
     addRef = useRef<HTMLButtonElement>(null),
+    trayRef = useRef<HTMLHeadingElement>(null),
+    /** Where the focus goes once a correction has taken its button away. */
+    correctedRef = useRef<{ take?: string } | undefined>(undefined),
+    announcedHeardRef = useRef(new Set<AudioBuffer>()),
     finishRef = useRef<HTMLButtonElement>(null),
     wasBusy = useRef(false),
     wasAsked = useRef(false);
@@ -313,6 +357,9 @@ export function RecordingModal({
     setTargetUsed(false);
     setReplaceDropped(false);
     setLateTakeIds([]);
+    setRefusedKeys(undefined);
+    setHeardAnnouncement('');
+    announcedHeardRef.current.clear();
     setGuidedStep('connect');
     setCommittedCount(0);
     setGuidedAudioVersion(0);
@@ -555,31 +602,61 @@ export function RecordingModal({
     },
     [usage],
   );
+  const noteLabel = useCallback(
+    (note: number) => midiNoteToString(note, state.midiNoteMapping),
+    [state.midiNoteMapping],
+  );
   const retainAutomaticTake = useCallback(
     (result: AutoSampleResult, replaces?: string) => {
       if (generationRef.current < 1) return;
-      const review: ReviewTake = {
-          ...result.take,
-          name: `MIDI ${result.rootNote}`,
-          rootNote: result.rootNote,
-          selected: result.selected,
-          noteConfirmed: true,
-          diagnostics: result.diagnostics,
-        },
-        replaced = takesRef.current.some(
-          (take) => take.id === replaces && take.rootNote === result.rootNote,
+      const sentNote = result.rootNote,
+        others = takesRef.current,
+        zones = stateRef.current.multisampleFiles,
+        replaced = others.find((take) => take.id === replaces),
+        // A note can be recorded late, when another take or zone has been given its key.
+        taken = [...others, ...zones.filter((zone) => zone.included !== false)].some(
+          (other) => other.rootNote === sentNote,
         );
+      const review: ReviewTake = {
+        ...result.take,
+        sentNote,
+        selected: result.selected,
+        diagnostics: result.diagnostics,
+        // The new recording takes the place of the old one on the key that it has by now.
+        ...(replaced
+          ? {
+              name: replaced.name,
+              rootNote: replaced.rootNote,
+              noteConfirmed: replaced.noteConfirmed || replaced.rootNote === sentNote,
+            }
+          : {
+              name: keyName(sentNote),
+              rootNote: taken
+                ? (proposeUnusedRootNotes(
+                    zones,
+                    1,
+                    sentNote,
+                    others.map((take) => take.rootNote),
+                  )[0] ?? sentNote)
+                : sentNote,
+              noteConfirmed: !taken,
+            }),
+      };
       updateTakes((current) =>
         replaced
           ? current.map((take) => (take.id === replaces ? review : take))
           : [...current, review],
       );
-      if (replaces && !replaced)
-        setFeedback(
+      if (replaced) return;
+      const told = [
+        replaces &&
           'The take to replace has changed, so the new recording was added as a separate take.',
-        );
+        taken &&
+          `Another recording already uses the key ${noteLabel(sentNote)}, so the new take has no key yet. Choose one in the review tray.`,
+      ].filter(Boolean);
+      if (told.length) setFeedback(told.join(' '));
     },
-    [updateTakes],
+    [noteLabel, updateTakes],
   );
   const changeAutomatic = useCallback(
     (running: boolean) => {
@@ -702,10 +779,112 @@ export function RecordingModal({
     }
   };
   const audition = (take: ReviewTake) => auditionBuffer(take.audioBuffer, take.id, take.section);
+  /** Listens to the takes one after another, and never while anything is being recorded. */
+  const active = ['requesting-permission', 'armed', 'recording', 'waiting-for-quiet'].includes(
+      status.state,
+    ),
+    unheard = isOpen && !automaticActive && !active && !busy ? takes.find(isUnheard) : undefined,
+    unheardId = unheard?.id,
+    unheardAudio = unheard?.audioBuffer,
+    unheardSection = unheard?.section,
+    unheardNote = unheard?.sentNote;
+  useEffect(() => {
+    if (!unheardAudio || unheardNote === undefined) return;
+    const controller = new AbortController(),
+      { signal } = controller;
+    void compareWithSentNote(unheardAudio, unheardNote, { section: unheardSection, signal })
+      .catch(() => UNCLEAR)
+      .then((result) => {
+        if (signal.aborted) return;
+        updateTakes((current) =>
+          current.map((take) =>
+            take.id === unheardId &&
+            take.audioBuffer === unheardAudio &&
+            take.section === unheardSection
+              ? { ...take, heard: { audioBuffer: unheardAudio, section: unheardSection, result } }
+              : take,
+          ),
+        );
+      });
+    return () => controller.abort();
+  }, [unheardAudio, unheardId, unheardNote, unheardSection, updateTakes]);
+  const sentTakes = useMemo(() => takes.map(asSent), [takes]),
+    wrongTakes = takes.filter((take, index) => take.noteConfirmed && wrongKey(sentTakes[index])),
+    shared = sharedDifference(sentTakes);
+  /** The keys that a correction gives now, or nothing when there is nothing to correct. */
+  const correctedKeys = (of: { take?: string }, among: readonly SentTake[]) => {
+    if (of.take === undefined) {
+      const all = sharedDifference(among);
+      return all && new Map(among.filter(({ id }) => all.moving.includes(id)).map((take) => [take.id, take.rootNote + all.semitones])); // prettier-ignore
+    }
+    const take = among.find(({ id }) => id === of.take),
+      heard = take && wrongKey(take);
+    return heard && new Map([[of.take, heard.heardNote]]);
+  };
+  // Looked at again on every change, so the reason does not stay when it has gone.
+  const refusal = (() => {
+    const keys = refusedKeys && correctedKeys(refusedKeys, sentTakes),
+      result = keys && moveToKeys(takes, keys, state.multisampleFiles);
+    return result && 'conflict' in result ? keyConflictText(result.conflict, noteLabel) : undefined;
+  })();
+  useEffect(() => {
+    if (refusedKeys && !refusal) setRefusedKeys(undefined);
+  }, [refusal, refusedKeys]);
+  const correctKeys = (of: { take?: string }) => {
+    if (busy || automaticActive) return;
+    // From what is there now: a second press, or a change just before this one, finds it corrected.
+    const current = takesRef.current,
+      among = current.map(asSent),
+      keys = correctedKeys(of, among);
+    if (!keys) return;
+    const result = moveToKeys(current, keys, stateRef.current.multisampleFiles);
+    if ('conflict' in result) {
+      setRefusedKeys(of);
+      return;
+    }
+    const all = of.take === undefined ? sharedDifference(among) : undefined;
+    setRefusedKeys(undefined);
+    updateTakes(() =>
+      result.takes.map((take) =>
+        keys.has(take.id) && heardAndSent(asSent(take)) ? { ...take, noteConfirmed: true } : take,
+      ),
+    );
+    if (all)
+      setFeedback(
+        `${keys.size} take${keys.size === 1 ? ' was' : 's were'} moved ${distanceText(all.semitones)}.`,
+      );
+    correctedRef.current = of;
+  };
+  useLayoutEffect(() => {
+    const corrected = correctedRef.current;
+    correctedRef.current = undefined;
+    if (!corrected || !isInTopDialog(closeRef.current)) return;
+    const line = [
+      ...(dialogRef.current?.querySelectorAll<HTMLElement>('[data-corrected-take]') ?? []),
+    ].find(({ dataset }) => dataset.correctedTake === corrected.take);
+    (line ?? trayRef.current)?.focus();
+  }, [takes]);
+  // Told once for all takes together, when the last one was listened to.
+  const stillListening = takes.some(isUnheard);
+  useEffect(() => {
+    if (stillListening || !wrongTakes.length) {
+      setHeardAnnouncement('');
+      return;
+    }
+    const known = announcedHeardRef.current,
+      fresh = wrongTakes.filter(({ audioBuffer }) => !known.has(audioBuffer));
+    if (!fresh.length) return;
+    fresh.forEach(({ audioBuffer }) => known.add(audioBuffer));
+    setHeardAnnouncement(`${wrongKeysText(wrongTakes.length)} See the review tray.`);
+  }, [stillListening, wrongTakes]);
   const confirmTakeNote = (id: string, rootNote: number) => {
     if (!Number.isInteger(rootNote) || rootNote < 0 || rootNote > 127) return;
     updateTakes((current) =>
-      current.map((take) => (take.id === id ? { ...take, rootNote, noteConfirmed: true } : take)),
+      current.map((take) =>
+        take.id === id
+          ? { ...take, rootNote, noteConfirmed: true, keyChosenFor: take.audioBuffer }
+          : take,
+      ),
     );
     if (
       occupied &&
@@ -838,14 +1017,10 @@ export function RecordingModal({
     }
   };
   if (!isOpen) return null;
-  const active = ['requesting-permission', 'armed', 'recording', 'waiting-for-quiet'].includes(
-      status.state,
-    ),
-    configured = !!sessionRef.current && status.state !== 'error',
+  const configured = !!sessionRef.current && status.state !== 'error',
     used = usage(),
     guided = instrument === 'multisample' && !!guidedIntent;
-  const noteLabel = (note: number) => midiNoteToString(note, state.midiNoteMapping),
-    peak = Math.max(0, ...(status.peaks || [0])),
+  const peak = Math.max(0, ...(status.peaks || [0])),
     takeSeconds = (status.elapsedFrames || 0) / (status.sampleRate || 1),
     inputName = devices.find((device) => device.deviceId === deviceId)?.label || 'Default input';
   /** Names the take and the zone that Replace swaps, from what is here now. */
@@ -1278,6 +1453,7 @@ export function RecordingModal({
                 reviewTakes={takes.map((take, index) => ({
                   id: take.id,
                   rootNote: take.rootNote,
+                  sentNote: take.sentNote,
                   bytes: takeBytes(take),
                   position: reviewPosition(index),
                 }))}
@@ -1312,6 +1488,9 @@ export function RecordingModal({
                 {feedback}
               </p>
             )}
+            <p className="studio-heard-announcement" aria-live="polite">
+              {heardAnnouncement}
+            </p>
             {takes
               .filter((take) => lateTakeIds.includes(take.id))
               .map((take) => (
@@ -1325,7 +1504,9 @@ export function RecordingModal({
               className={guided ? 'studio-guided-review' : undefined}
             >
               <div className="studio-tray-heading">
-                <h3>Review tray</h3>
+                <h3 ref={trayRef} tabIndex={-1}>
+                  Review tray
+                </h3>
                 {guided && (
                   <button
                     type="button"
@@ -1342,6 +1523,40 @@ export function RecordingModal({
                 {Math.min(100, Math.round((used.bytes / RECORDING_LIMITS.ownedBytes) * 100))}% of
                 recording space used
               </p>
+              {(wrongTakes.length > 0 || shared) && (
+                <div className="studio-heard-notes" role="group" aria-label="Notes that differ">
+                  {shared ? (
+                    <>
+                      <p>
+                        <strong>
+                          The takes sound {distanceText(shared.semitones)} than the notes that were
+                          sent.
+                        </strong>{' '}
+                        This was heard clearly in {shared.sure} takes.{' '}
+                        {shared.unanswered > 0 &&
+                          `${shared.unanswered} other take${shared.unanswered === 1 ? ' has' : 's have'} no clear note. The button moves ${shared.unanswered === 1 ? 'it' : 'them'} too, because the same instrument played ${shared.unanswered === 1 ? 'it' : 'them'}. `}
+                        {shared.staying > 0 &&
+                          `${shared.staying} take${shared.staying === 1 ? ' stays on the key' : 's stay on the keys'} you chose. `}
+                        {heardCause}
+                      </p>
+                      <button
+                        type="button"
+                        className="studio-button-primary"
+                        disabled={busy || automaticActive}
+                        onClick={() => correctKeys({})}
+                      >
+                        Move {shared.moving.length} take{shared.moving.length === 1 ? '' : 's'}{' '}
+                        {distanceText(shared.semitones)}
+                      </button>
+                      {refusal && refusedKeys?.take === undefined && <p role="alert">{refusal}</p>}
+                    </>
+                  ) : (
+                    <p>
+                      <strong>{wrongKeysText(wrongTakes.length)}</strong> {heardCause}
+                    </p>
+                  )}
+                </div>
+              )}
               {!takes.length ? (
                 <p>No takes yet. The project changes only after Add selected takes.</p>
               ) : (
@@ -1421,6 +1636,13 @@ export function RecordingModal({
                           confirmedNote={take.noteConfirmed ? take.rootNote : undefined}
                           disabled={busy || automaticActive || active}
                           onConfirm={(note) => confirmTakeNote(take.id, note)}
+                          heard={
+                            take.sentNote === undefined
+                              ? undefined
+                              : isUnheard(take)
+                                ? 'waiting'
+                                : heardAndSent(sentTakes[index])?.heardNote
+                          }
                           onChangeRequested={() =>
                             updateTakes((current) =>
                               current.map((item) =>
@@ -1428,6 +1650,14 @@ export function RecordingModal({
                               ),
                             )
                           }
+                        />
+                        <HeardNote
+                          take={sentTakes[index]}
+                          confirmed={!!take.noteConfirmed}
+                          noteLabel={noteLabel}
+                          disabled={busy || automaticActive}
+                          refusal={refusedKeys?.take === take.id ? refusal : undefined}
+                          onUse={() => correctKeys({ take: take.id })}
                         />
                         <details>
                           <summary>Note number</summary>
@@ -1511,7 +1741,12 @@ export function RecordingModal({
                             return first
                               ? current.map((take) =>
                                   take.id === first.id
-                                    ? { ...take, rootNote: targetRoot, noteConfirmed: true }
+                                    ? {
+                                        ...take,
+                                        rootNote: targetRoot,
+                                        noteConfirmed: true,
+                                        keyChosenFor: take.audioBuffer,
+                                      }
                                     : take,
                                 )
                               : current;
@@ -1720,6 +1955,54 @@ export function RecordingModal({
   );
 }
 
+const heardCause =
+  'The octave or transpose setting of your instrument can be the cause. Moving a take changes only the key that plays it, not the recording.';
+const wrongKeysText = (count: number) =>
+  count === 1
+    ? '1 take does not sound like the key it is on.'
+    : `${count} takes do not sound like the keys they are on.`;
+/** The note that was sent for a take and the one it sounds like, when these differ. */
+function HeardNote({
+  take,
+  confirmed,
+  noteLabel,
+  disabled,
+  refusal,
+  onUse,
+}: {
+  take: SentTake;
+  confirmed: boolean;
+  noteLabel: (note: number) => string;
+  disabled: boolean;
+  refusal?: string;
+  onUse: () => void;
+}) {
+  // Without a key, the question which key to assign already names the note that is heard.
+  if (!confirmed) return null;
+  const wrong = wrongKey(take),
+    heard = heardAndSent(take);
+  if (wrong)
+    return (
+      <div className="studio-heard-note" data-wrong-note>
+        <p>{wrongKeyText(wrong, take.rootNote, noteLabel)}</p>
+        <button
+          type="button"
+          className="studio-button-secondary"
+          disabled={disabled}
+          onClick={onUse}
+        >
+          Move to {noteLabel(wrong.heardNote)}
+        </button>
+        {refusal && <p role="alert">{refusal}</p>}
+      </div>
+    );
+  return heard?.semitones && heard.heardNote === take.rootNote ? (
+    <p className="studio-heard-note" tabIndex={-1} data-corrected-take={take.id}>
+      This take is on {noteLabel(heard.heardNote)}, the note it sounds like.{' '}
+      {noteLabel(heard.sentNote)} was sent.
+    </p>
+  ) : null;
+}
 function Numeric({
   label,
   text = label,

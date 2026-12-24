@@ -1297,3 +1297,14 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 /* A recorder button that waits while takes are being added. It keeps the focus, so it is not disabled. */
 [data-recording-modal] button[data-paused] { opacity: .5; cursor: default; }
 /* End X1. */
+
+/* S2: a take that sounds at another note than the one that was sent. */
+.studio-heard-notes, .studio-heard-note { flex: 1 1 100%; min-width: 0; box-sizing: border-box; overflow-wrap: anywhere; }
+.studio-heard-notes, .studio-heard-note[data-wrong-note] { padding: .75rem; border: 1px solid var(--studio-warning); border-radius: 6px; }
+.studio-heard-notes { margin-bottom: .75rem; }
+.studio-heard-notes p, .studio-heard-note p { margin: 0; }
+p.studio-heard-note { margin: 0; font-size: .85rem; }
+.studio-heard-notes button, .studio-heard-note button { min-height: 44px; height: auto; max-width: 100%; margin-top: .6rem; padding: .5rem .75rem; white-space: normal; }
+.studio-heard-notes [role="alert"], .studio-heard-note [role="alert"] { margin-top: .6rem; }
+.studio-heard-announcement { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* End S2. */

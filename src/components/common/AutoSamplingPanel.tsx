@@ -25,7 +25,10 @@ export type GuidedSamplingStep = 'connect' | 'capture' | 'review' | 'finish';
 /** A take in review, as far as a retry needs to know it. */
 interface ReviewedTake {
   id: string;
+  /** The key it is on, which the user can change. */
   rootNote: number;
+  /** The note that was sent for it. A retry sends that again. */
+  sentNote?: number;
   /** Tray space it uses, which a successful retry gives back. */
   bytes: number;
   /** Its place as review shows it, such as "2 of 5". Several takes can have the same note. */
@@ -419,16 +422,6 @@ export function AutoSamplingPanel(props: Props) {
   useEffect(() => {
     if (!covered) unseenStuckNoteRef.current = undefined;
   }, [covered]);
-  // A warned take can be given another note, and may be gone the next moment. Keep its last one.
-  useEffect(() => {
-    setWarnedTakes((current) => {
-      const next = current.map((warned) => {
-        const note = reviewTakes?.find(({ id }) => id === warned.takeId)?.rootNote ?? warned.note;
-        return note === warned.note ? warned : { ...warned, note };
-      });
-      return next.some((warned, index) => warned !== current[index]) ? next : current;
-    });
-  }, [reviewTakes]);
   const setNumber = (key: Exclude<keyof AutoSampleSettings, 'stopWhenFaded'>, value: number) =>
     setSettings((current) => ({ ...current, [key]: value }));
   const enableMidi = async () => {
@@ -476,7 +469,9 @@ export function AutoSamplingPanel(props: Props) {
   useEffect(() => {
     onConnectionReadyChange?.(routeChosen);
   }, [onConnectionReadyChange, routeChosen]);
-  const missingNotes = unfinishedNotes.filter((note) => !existingRoots.includes(note));
+  // A note is missing until it was recorded. Another take or zone on its key does not change that:
+  // a take that sounds an octave off may have been moved there.
+  const missingNotes = unfinishedNotes;
   useEffect(() => {
     onUnfinishedCountChange?.(missingNotes.length);
   }, [onUnfinishedCountChange, missingNotes.length]);
@@ -484,21 +479,19 @@ export function AutoSamplingPanel(props: Props) {
     const name = noteLabel?.(note);
     return name ? `${name} (MIDI ${note})` : `MIDI note ${note}`;
   };
-  // A retry belongs to one take and follows it. While that take is in review, its present note is
-  // recorded again and only that take is replaced. Once it was removed, its last note is recorded
-  // as a new take, unless something else has the note by now. Applying it settles the matter.
+  // A retry belongs to one take and sends its note again, whatever key the take is on by now. While
+  // that take is in review, only that take is replaced. Once it was removed, the note is recorded as
+  // a new take, unless another take of it is there already. Applying it settles the matter.
   const retries = warnedTakes.reduce<Retry[]>((all, { takeId, note }) => {
     const take = reviewTakes?.find(({ id }) => id === takeId);
     if (appliedTakeIds?.includes(takeId)) return all;
-    if (take)
-      all.push({
-        takeId,
-        note: take.rootNote,
-        replacedBytes: take.bytes,
-        position: take.position,
-      });
+    if (take) all.push({ takeId, note, replacedBytes: take.bytes, position: take.position });
     else if (!reviewTakes) all.push({ takeId, note, replacedBytes: 0 });
-    else if (![...existingRoots, ...all.map((retry) => retry.note)].includes(note))
+    else if (
+      ![...reviewTakes.map((other) => other.sentNote), ...all.map((retry) => retry.note)].includes(
+        note,
+      )
+    )
       all.push({ takeId, note });
     return all;
   }, []);
@@ -554,9 +547,11 @@ export function AutoSamplingPanel(props: Props) {
       const refused = refusal(undefined, notes.length);
       if (refused && checkSound) throw new Error(refused);
       if (!checkSound) {
-        const conflict = notes.find(
-          (note) => existingRoots.includes(note) && !(replacing && note === onlyNote),
-        );
+        // A retry keeps the key of its take, and a note that is missing gets a key in review when its
+        // own is taken. A new range or note has to fit from the start.
+        const recovering =
+            retry !== undefined || (onlyNote !== undefined && missingNotes.includes(onlyNote)),
+          conflict = recovering ? undefined : notes.find((note) => existingRoots.includes(note));
         if (conflict !== undefined)
           throw new Error(
             `MIDI root ${conflict} is already occupied. Resolve the destination before capture.`,

@@ -1157,24 +1157,25 @@ describe('RecordingModal review workflow', () => {
       const { user } = await recordRange();
       await setNote(user, 'take-1', '54');
       await setNote(user, 'take-2', '48');
-      expect(retryButtons()).toEqual([expect.stringMatching(/48/)]);
+      expect(retryButtons()).toEqual([expect.stringMatching(/54/)]);
       await user.click(screen.getByRole('button', { name: /^Retry / }));
       await screen.findByLabelText('Root note for take take-3');
-      // The good recording is still there, under the note it was given.
+      // The good recording is still there, and both stay on the key they were given.
       expect(root('take-1')).toHaveValue(54);
       expect(root('take-3')).toHaveValue(48);
       expect(screen.queryByLabelText('Root note for take take-2')).not.toBeInTheDocument();
-      expect(notesOn()).toEqual([[0x90, 48, 100]]);
+      expect(notesOn()).toEqual([[0x90, 54, 100]]);
       await waitFor(() => expect(retryButtons()).toEqual([]));
     });
 
-    it('records the note that the take has now', async () => {
+    it('sends the same note again and keeps the key that the take has now', async () => {
       const { user } = await recordRange();
       await setNote(user, 'take-2', '60');
-      await user.click(screen.getByRole('button', { name: /^Retry .*60/ }));
+      await user.click(screen.getByRole('button', { name: /^Retry .*54/ }));
       await screen.findByLabelText('Root note for take take-3');
       expect(root('take-1')).toHaveValue(48);
       expect(root('take-3')).toHaveValue(60);
+      expect(notesOn()).toEqual([[0x90, 54, 100]]);
       expect(screen.getAllByLabelText(/^Root note for take/)).toHaveLength(2);
     });
 
@@ -1191,16 +1192,16 @@ describe('RecordingModal review workflow', () => {
       expect(retryButtons()).toEqual([]);
     });
 
-    it('records the last note of a take that was given another note and then removed', async () => {
+    it('sends the same note for a take that was given another key and then removed', async () => {
       const { user } = await recordRange();
       await setNote(user, 'take-2', '60');
       await user.click(screen.getByRole('button', { name: 'Remove take take-2' }));
-      expect(retryButtons()).toEqual([expect.stringMatching(/60/)]);
-      await user.click(screen.getByRole('button', { name: /^Retry .*60/ }));
+      expect(retryButtons()).toEqual([expect.stringMatching(/54/)]);
+      await user.click(screen.getByRole('button', { name: /^Retry .*54/ }));
       await screen.findByLabelText('Root note for take take-3');
       expect(root('take-1')).toHaveValue(48);
-      expect(root('take-3')).toHaveValue(60);
-      expect(notesOn()).toEqual([[0x90, 60, 100]]);
+      expect(root('take-3')).toHaveValue(54);
+      expect(notesOn()).toEqual([[0x90, 54, 100]]);
       await waitFor(() => expect(retryButtons()).toEqual([]));
     });
 
@@ -1214,10 +1215,32 @@ describe('RecordingModal review workflow', () => {
       await waitFor(() => expect(retryButtons()).toEqual([]));
     });
 
-    it('is no longer offered for a removed take whose note another take has now', async () => {
+    it('stays for a removed take whose key another take has now, and then asks for a key', async () => {
       const { user } = await recordRange();
       await user.click(screen.getByRole('button', { name: 'Remove take take-2' }));
       await setNote(user, 'take-1', '54');
+      expect(retryButtons()).toEqual([expect.stringMatching(/54/)]);
+      await user.click(screen.getByRole('button', { name: /^Retry .*54/ }));
+      // Two takes never get the same key by themselves.
+      expect(await screen.findByLabelText('Root note for take take-3')).toHaveValue(55);
+      expect(root('take-1')).toHaveValue(54);
+      expect(
+        screen.getByText(/already uses the key .*Choose one in the review tray/),
+      ).toBeVisible();
+      await waitFor(() => expect(retryButtons()).toEqual([]));
+      expect(screen.getByRole('button', { name: 'Add selected takes' })).toBeDisabled();
+    });
+
+    it('is no longer offered for a removed take when another take of the note is there', async () => {
+      const { user } = await recordRange();
+      await user.click(screen.getByRole('button', { name: 'Remove take take-2' }));
+      for (const label of ['End note', 'Start note']) {
+        await user.clear(screen.getByLabelText(label));
+        await user.type(screen.getByLabelText(label), '54');
+      }
+      await user.click(screen.getByRole('button', { name: 'Record first note only' }));
+      await screen.findByLabelText('Root note for take take-3');
+      await setNote(user, 'take-3', '70');
       expect(retryButtons()).toEqual([]);
     });
 
@@ -1255,13 +1278,14 @@ describe('RecordingModal review workflow', () => {
     it('is told apart from the retry of another take with the same note', async () => {
       const { user } = await recordRange();
       nextLevels = [quietLevel];
-      for (const label of ['Start note', 'End note']) {
+      // Its key is free again, so the same note can be recorded once more.
+      await setNote(user, 'take-2', '60');
+      for (const label of ['End note', 'Start note']) {
         await user.clear(screen.getByLabelText(label));
-        await user.type(screen.getByLabelText(label), '60');
+        await user.type(screen.getByLabelText(label), '54');
       }
       await user.click(screen.getByRole('button', { name: 'Start automatic recording' }));
       await screen.findByLabelText('Root note for take take-3');
-      await setNote(user, 'take-3', '54');
       expect(retryButtons()).toEqual([
         expect.stringMatching(/54.*2 of 3 in review/),
         expect.stringMatching(/54.*3 of 3 in review/),
