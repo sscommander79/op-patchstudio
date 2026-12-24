@@ -123,7 +123,11 @@ function shorter(budget: AutoSampleBudget) {
     }),
     percent = greatest(100, 1, 0, (value) => {
       const timing = scaled(value / 100);
-      return timing.holdSeconds >= SHORTEST_NOTE_SECONDS && fits({ ...budget, ...timing });
+      return (
+        timing.holdSeconds > 0 &&
+        timing.holdSeconds + timing.tailSeconds >= SHORTEST_NOTE_SECONDS &&
+        fits({ ...budget, ...timing })
+      );
     });
   if (percent === undefined) return undefined;
   const to = scaled(percent / 100),
@@ -142,9 +146,18 @@ function smallerRange(
   return fewestNotes <= most ? 'raising Note step' : 'lowering End note';
 }
 
+/** The most notes that fit when nothing else changes, if the range is the user's to change. */
+function fewerNotes(budget: AutoSampleBudget) {
+  if (budget.purpose !== 'range' || !budget.range) return undefined;
+  const most = greatest(budget.notes, 1, 1, (value) => fits({ ...budget, notes: value }));
+  return most === undefined
+    ? undefined
+    : `record at most ${most} at a time by ${smallerRange(budget.range, most)}`;
+}
+
 /** What the user can do about a refusal. Each entry is enough on its own. */
 function remedies(budget: AutoSampleBudget): string[] {
-  const { retained, project = EMPTY_PROJECT, notes } = budget,
+  const { retained, project = EMPTY_PROJECT } = budget,
     found: string[] = [],
     emptyTray = { retained: { count: 0, bytes: 0 }, replacedBytes: undefined },
     emptyProject = { project: EMPTY_PROJECT },
@@ -160,28 +173,27 @@ function remedies(budget: AutoSampleBudget): string[] {
     // The next recording needs a zone as well.
     zoneLeft = (budget.freeZones ?? Infinity) > retained.count,
     timing = shorter(budget),
-    fewer =
-      budget.purpose === 'range' && budget.range
-        ? greatest(notes, 1, 1, (value) => fits({ ...budget, notes: value }))
-        : undefined;
+    fewer = fewerNotes(budget);
   if (timing) found.push(timing);
-  if (fewer !== undefined)
-    found.push(`record at most ${fewer} at a time by ${smallerRange(budget.range!, fewer)}`);
+  if (fewer) found.push(fewer);
   if (retained.count) {
     if (zoneLeft && fits({ ...budget, ...added })) found.push('add or remove the takes in review');
     else if (fits({ ...budget, ...emptyTray })) found.push('remove the takes in review');
   }
   if (fits({ ...budget, ...emptyProject })) found.push('remove audio from the project');
   if (found.length) return found;
-  // No single step is enough, so say what to remove first, and what to lower after that.
+  // No single step is enough, so say what to remove first, and what to change after that.
   const emptied = { ...budget, ...emptyTray, ...emptyProject },
     remove = [
       ...(retained.count ? ['the takes in review'] : []),
       ...(project.samples || project.decodedBytes ? ['audio from the project'] : []),
     ].join(' and '),
-    lower = fits(emptied) ? undefined : shorter(emptied);
-  return remove || lower
-    ? [[...(remove ? [`remove ${remove}`] : []), ...(lower ? [lower] : [])].join(', and ')]
+    enough = fits(emptied),
+    change = enough ? undefined : (shorter(emptied) ?? fewerNotes(emptied));
+  // Half a way out would only be refused again.
+  if (!enough && !change) return [];
+  return remove || change
+    ? [[...(remove ? [`remove ${remove}`] : []), ...(change ? [change] : [])].join(', and ')]
     : [];
 }
 
