@@ -3,6 +3,7 @@
  * concerned, whether they all differ alike, and which keys a correction gives them. Nothing here
  * changes anything by itself, and nothing depends on where the takes are kept.
  */
+import type { TakeDiagnosticKind } from '../audio/recording/autoSampler';
 import type { NoteComparison } from './heardNote';
 import {
   nearestFreeRoot,
@@ -52,6 +53,20 @@ export function heardAndSent({ sentNote, comparison }: SentTake): DifferentNote 
 export function wrongKey(take: SentTake): DifferentNote | undefined {
   const heard = heardAndSent(take);
   return heard && take.keyChosen !== 'now' && heard.heardNote !== take.rootNote ? heard : undefined;
+}
+
+/** An earlier sound was still ringing when the note began, so it may be that one that is heard. */
+export const mayBeAnotherSound = (diagnostics: readonly TakeDiagnosticKind[] = []) =>
+  diagnostics.includes('previous-sound');
+/**
+ * What a take counts as sounding at, wherever it is kept: what listening to it gave, unless that may
+ * be about another sound. Then the answer is known without listening, and it is that nothing is.
+ */
+export function believedComparison(
+  diagnostics: readonly TakeDiagnosticKind[] | undefined,
+  heard: NoteComparison | undefined,
+): NoteComparison | undefined {
+  return mayBeAnotherSound(diagnostics) ? { kind: 'unclear' } : heard;
 }
 
 export interface SharedDifference {
@@ -229,3 +244,11 @@ export function keyConflictText(
     return `Nothing was changed. “${conflict.take}” would need a key outside the range of MIDI notes, 0 to 127.`;
   return `Nothing was changed. “${conflict.take}” would go to ${noteLabel(conflict.rootNote)}, and “${conflict.by}” ${conflict.where === 'review' ? 'in review' : 'in your instrument'} already uses that key.`;
 }
+export const heardCause =
+  'The octave or transpose setting of your instrument can be the cause. Moving a take changes only the key that plays it, not the recording.';
+export const wrongKeysText = (count: number, other = false) =>
+  count === 1
+    ? `1 ${other ? 'other ' : ''}take does not sound like the key it is on.`
+    : `${count} ${other ? 'other ' : ''}takes do not sound like the keys they are on.`;
+export const movedText = (count: number, semitones: number) =>
+  `${count} take${count === 1 ? ' was' : 's were'} moved ${distanceText(semitones)}.`;

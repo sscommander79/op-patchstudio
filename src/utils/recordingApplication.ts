@@ -59,6 +59,12 @@ export interface PreparedRecordingApplication {
   target: RecordingTarget;
 }
 
+/** The part of a project that takes are added to. */
+export type RecordingProject = Pick<
+  AppState,
+  'drumSamples' | 'multisampleFiles' | 'midiNoteMapping' | 'importedMultisamplePreset'
+>;
+
 /**
  * How many takes a multisample has a place for, of which `replaced` places are those of zones that
  * go. The rest stays in review. A project from an earlier version may have more than 24 zones.
@@ -66,7 +72,8 @@ export interface PreparedRecordingApplication {
 export const placesForTakes = (zoneCount: number, replaced: number) =>
   Math.max(0, 24 - zoneCount) + replaced;
 
-function filename(value: string) {
+/** The name of the file that a take with this name is kept in. */
+export function recordingFileName(value: string) {
   const base = (value.trim() || 'Recorded take').replace(/\.opfloat$/i, '').slice(0, 120);
   return `${base}.opfloat`;
 }
@@ -195,7 +202,7 @@ function assertPads(
 export async function prepareRecordingApplication(options: {
   instrument: 'drum' | 'multisample';
   takes: readonly RecordingTakeDraft[];
-  state: AppState;
+  state: RecordingProject;
   target: RecordingTarget;
   /** How many of the takes were agreed to. More places can have become free since. */
   atMost?: number;
@@ -276,7 +283,7 @@ export async function prepareRecordingApplication(options: {
   for (const take of candidates) {
     if (options.signal?.aborted) throw new DOMException('Recording Apply canceled', 'AbortError');
     const payload = encodeStoredAudio(take.audioBuffer);
-    const file = new File([payload], filename(take.name), { type: STORED_AUDIO_TYPE });
+    const file = new File([payload], recordingFileName(take.name), { type: STORED_AUDIO_TYPE });
     assets.push({
       section: take.section,
       id: take.id,
@@ -298,7 +305,7 @@ export async function prepareRecordingApplication(options: {
 
 export function finalizeRecordingApplication(
   prepared: PreparedRecordingApplication,
-  state: AppState,
+  state: RecordingProject,
 ) {
   if (!prepared.assets.length) throw new Error('Prepared recording assets are empty');
   if (prepared.instrument === 'drum') {

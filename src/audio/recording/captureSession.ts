@@ -1,7 +1,16 @@
 import type { FadeRequest, QuietRequest, QuietResult } from './listening';
+import { closeContext } from './closeContext';
 import type { CaptureOptions, CompletedSilence, CompletionReason } from './captureCore';
+import type { OpenedInput } from './openedInput';
 
 export const RECORDING_LIMITS = { takes: 32, ownedBytes: 256 * 1024 * 1024, flushMs: 500 } as const;
+
+/** A browser can leave a call for an input unanswered for good. Its permission question may. */
+const INPUT_LIMITS = {
+  /** From the permission until the input is open, with the last chance at its end. */
+  openMs: 20_000,
+  lastChanceMs: 1_000,
+} as const;
 
 /** Left out by a recorder that cannot tell. Infinite when the wall clock was set back meanwhile. */
 export interface CaptureClockGap {
@@ -109,7 +118,12 @@ interface SetupAttempt {
   context?: AudioContext;
   source?: MediaStreamAudioSourceNode;
   node?: AudioWorkletNode;
+  /** Ends the limit for its opening. */
+  endLimit?: () => void;
   released: boolean;
+  /** Settles when it is given up, so that nobody goes on waiting for the browser. */
+  givenUp: Promise<void>;
+  giveUp: () => void;
 }
 
 export function captureErrorMessage(reason: unknown) {
@@ -127,9 +141,22 @@ export function captureErrorMessage(reason: unknown) {
     : 'Recording could not start. Check the input and retry.';
 }
 
+/** What the recorder says when it ends for one of these reasons. A run has its own words for them. */
+export const CAPTURE_ENDED = {
+  processor: 'The capture processor stopped. Re-enable the input to continue.',
+  disconnected: 'The selected input disconnected. Reconnect it, then re-enable input.',
+  interrupted: 'Audio capture was interrupted. Re-enable the input to continue.',
+  notOpened:
+    'The audio input did not open within 20 seconds. Reconnect it or choose another input, close other audio apps, then try again.',
+  full: 'Recording capacity is full. Remove or add reviewed takes before enabling input.',
+  fullForMore: 'Recording capacity is full. Remove or add reviewed takes before recording more.',
+} as const;
+
 function stopTracks(stream: MediaStream | undefined) {
   stream?.getTracks().forEach((track) => track.stop());
 }
+
+const hasEnded = (track: MediaStreamTrack) => track.readyState === 'ended';
 
 function errorIdentity(reason: unknown) {
   const error = reason as { name?: string; message?: string };
@@ -157,15 +184,16 @@ export class CaptureSession {
   private flushTimedOut = false;
   private terminalError = false;
   private disposed = false;
+  /** The contexts that are being closed. */
+  private readonly closings = new Set<Promise<void>>();
   private readonly processorError = () => {
-    void this.fail('The capture processor stopped. Re-enable the input to continue.');
+    void this.fail(CAPTURE_ENDED.processor);
   };
   private readonly trackEnded = () => {
-    void this.fail('The selected input disconnected. Reconnect it, then re-enable input.');
+    void this.fail(CAPTURE_ENDED.disconnected);
   };
   private readonly contextState = () => {
-    if (this.context && this.context.state !== 'running')
-      void this.fail('Audio capture was interrupted. Re-enable the input to continue.');
+    if (this.context && this.context.state !== 'running') void this.fail(CAPTURE_ENDED.interrupted);
   };
 
   private readonly deps: CaptureSessionDependencies;
@@ -188,10 +216,10 @@ export class CaptureSession {
   }
 
   /**
-   * `admit` is asked as soon as the real input rate is known. If it returns false the input is
-   * closed again without an error, because the caller already knows why.
+   * `admit` is asked as soon as the real input rate is known, and is told which input it is. If it
+   * returns false the input is closed again without an error, because the caller already knows why.
    */
-  async enableInput(deviceId: string, admit?: (sampleRate: number) => boolean) {
+  async enableInput(deviceId: string, admit?: (sampleRate: number, input: OpenedInput) => boolean) {
     if (this.disposed) this.disposed = false;
     this.terminalError = false;
     const generation = ++this.generation;
@@ -201,11 +229,16 @@ export class CaptureSession {
     await this.releaseGraph(false);
     if (generation !== this.generation) return false;
     this.setStatus({ state: 'requesting-permission' });
-    const attempt: SetupAttempt = { generation, released: false };
+    let giveUp!: () => void;
+    const givenUp = new Promise<void>((resolve) => {
+      giveUp = resolve;
+    });
+    const attempt: SetupAttempt = { generation, released: false, givenUp, giveUp };
     this.setupAttempt = attempt;
-    let stream: MediaStream;
+    /** Waits for an answer of the browser, but not after the attempt was given up. */
+    const answered = (answer: Promise<unknown>) => Promise.race([answer, givenUp]);
     try {
-      stream = await this.deps.mediaDevices.getUserMedia({
+      const permission = this.deps.mediaDevices.getUserMedia({
         audio: {
           ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
           echoCancellation: false,
@@ -213,6 +246,13 @@ export class CaptureSession {
           noiseSuppression: false,
         },
       });
+      await answered(
+        permission.then((granted) => {
+          // An answer that nobody waits for any longer must not leave the input open.
+          if (attempt.released) stopTracks(granted);
+          else attempt.stream = granted;
+        }),
+      );
     } catch (reason) {
       if (this.setupAttempt === attempt) this.setupAttempt = undefined;
       if (generation !== this.generation) return false;
@@ -220,12 +260,8 @@ export class CaptureSession {
         `Requesting audio input failed (${errorIdentity(reason)}). ${captureErrorMessage(reason)}`,
       );
     }
-    attempt.stream = stream;
-    if (attempt.released) {
-      stopTracks(stream);
-      attempt.stream = undefined;
-      return false;
-    }
+    const { stream } = attempt;
+    if (attempt.released || !stream) return false;
     if (generation !== this.generation || this.disposed) {
       await this.releaseSetupAttempt(attempt);
       return false;
@@ -237,6 +273,7 @@ export class CaptureSession {
     }
     const track = tracks[0],
       settings = track.getSettings();
+    const opened = { deviceId: settings.deviceId, groupId: settings.groupId, label: track.label };
     const reportedRate = settings.sampleRate;
     const reportedChannels = settings.channelCount;
     if (reportedRate !== undefined && (reportedRate < 8_000 || reportedRate > 96_000)) {
@@ -249,7 +286,7 @@ export class CaptureSession {
         'Choose a mono or stereo input. Multichannel capture is not yet supported.',
       );
     }
-    if (reportedRate !== undefined && admit && !admit(reportedRate)) {
+    if (reportedRate !== undefined && admit && !admit(reportedRate, opened)) {
       await this.releaseSetupAttempt(attempt);
       if (generation === this.generation) this.setStatus({ state: 'stopped' });
       return false;
@@ -263,9 +300,14 @@ export class CaptureSession {
         retained.bytes + this.reservationBytes(reportedRate, 2) > RECORDING_LIMITS.ownedBytes)
     ) {
       await this.releaseSetupAttempt(attempt);
-      return this.reject(
-        'Recording capacity is full. Remove or add reviewed takes before enabling input.',
-      );
+      return this.reject(CAPTURE_ENDED.full);
+    }
+    attempt.endLimit = this.limitOpening();
+    // From here on, because an input that goes while it opens tells it only once.
+    track.addEventListener('ended', this.trackEnded);
+    if (hasEnded(track)) {
+      await this.fail(CAPTURE_ENDED.disconnected);
+      return false;
     }
     let context: AudioContext | undefined;
     let stage = 'creating the audio capture context';
@@ -278,7 +320,7 @@ export class CaptureSession {
         throw new Error(
           `The browser could not preserve the reported ${reportedRate} Hz input rate.`,
         );
-      if (reportedRate === undefined && admit && !admit(context.sampleRate)) {
+      if (reportedRate === undefined && admit && !admit(context.sampleRate, opened)) {
         await this.releaseSetupAttempt(attempt);
         if (generation === this.generation) this.setStatus({ state: 'stopped' });
         return false;
@@ -287,19 +329,17 @@ export class CaptureSession {
         retained.bytes + this.reservationBytes(context.sampleRate, 2) >
         RECORDING_LIMITS.ownedBytes
       )
-        throw new Error(
-          'Recording capacity is full. Remove or add reviewed takes before enabling input.',
-        );
+        throw new Error(CAPTURE_ENDED.full);
       if (context.state === 'running') {
         stage = 'suspending the audio capture context for graph setup';
-        await context.suspend();
+        await answered(context.suspend());
       }
       if (generation !== this.generation || this.disposed) {
         await this.releaseSetupAttempt(attempt);
         return false;
       }
       stage = 'loading the local capture processor';
-      await context.audioWorklet.addModule(this.deps.workletUrl);
+      await answered(context.audioWorklet.addModule(this.deps.workletUrl));
       if (generation !== this.generation || this.disposed) {
         await this.releaseSetupAttempt(attempt);
         return false;
@@ -319,6 +359,7 @@ export class CaptureSession {
       });
       attempt.source = source;
       attempt.node = node;
+      node.addEventListener('processorerror', this.processorError);
       const pendingMessages: ProcessorMessage[] = [];
       node.port.onmessage = (event) => {
         pendingMessages.push(event.data);
@@ -326,12 +367,18 @@ export class CaptureSession {
       source.connect(node);
       node.connect(context.destination);
       stage = 'resuming the connected audio capture graph';
-      await context.resume();
+      await answered(context.resume());
       if (generation !== this.generation || this.disposed) {
         await this.releaseSetupAttempt(attempt);
         return false;
       }
+      // Its event may still be on the way.
+      if (hasEnded(track)) {
+        await this.fail(CAPTURE_ENDED.disconnected);
+        return false;
+      }
       if (this.setupAttempt === attempt) this.setupAttempt = undefined;
+      attempt.endLimit();
       attempt.stream = undefined;
       attempt.context = undefined;
       attempt.source = undefined;
@@ -342,8 +389,6 @@ export class CaptureSession {
       this.context = context;
       this.source = source;
       this.node = node;
-      track.addEventListener('ended', this.trackEnded);
-      node.addEventListener('processorerror', this.processorError);
       context.addEventListener('statechange', this.contextState);
       node.port.onmessage = (event) => {
         void this.handleMessage(event.data, generation);
@@ -360,11 +405,13 @@ export class CaptureSession {
       }
       return true;
     } catch (reason) {
+      // Told before the cleaning up, which can take some seconds.
+      if (generation === this.generation)
+        this.reject(
+          `${stage[0].toUpperCase()}${stage.slice(1)} failed (${errorIdentity(reason)}). ${captureErrorMessage(reason)}`,
+        );
       await this.releaseSetupAttempt(attempt);
-      if (generation !== this.generation) return false;
-      return this.reject(
-        `${stage[0].toUpperCase()}${stage.slice(1)} failed (${errorIdentity(reason)}). ${captureErrorMessage(reason)}`,
-      );
+      return false;
     }
   }
 
@@ -422,6 +469,7 @@ export class CaptureSession {
       this.forceStopResolver?.();
       const operation = (async () => {
         await this.releaseGraph(false);
+        await this.closed();
         if (generation === this.generation && !this.disposed)
           this.setStatus({ state: this.terminalError ? 'error' : 'stopped' });
       })();
@@ -479,11 +527,15 @@ export class CaptureSession {
   }
 
   async dispose() {
-    if (this.disposed) return;
+    if (this.disposed) {
+      await this.closed();
+      return;
+    }
     this.disposed = true;
     const generation = ++this.generation;
     this.forceStopResolver?.();
     await this.releaseGraph(true);
+    await this.closed();
     if (generation === this.generation && this.disposed) this.setStatus({ state: 'closed' });
   }
 
@@ -578,9 +630,7 @@ export class CaptureSession {
         !Number.isSafeInteger(peakOwnedBytes) ||
         peakOwnedBytes > RECORDING_LIMITS.ownedBytes
       ) {
-        await this.fail(
-          'Recording capacity is full. Remove or add reviewed takes before recording more.',
-        );
+        await this.fail(CAPTURE_ENDED.fullForMore);
         return;
       }
       this.pendingMaterializations += 1;
@@ -668,6 +718,33 @@ export class CaptureSession {
       ring = ringFrames * channels * 4;
     return ring + 5 * maxPcm + 48;
   }
+  /** Fails what is opening now when it takes too long. Returns how to end that. */
+  private limitOpening() {
+    const set = this.deps.setTimer ?? window.setTimeout,
+      clear = this.deps.clearTimer ?? window.clearTimeout,
+      { openMs, lastChanceMs } = INPUT_LIMITS;
+    let timer: number;
+    // In a page that was frozen the timer comes before the answers that were waiting. So these get
+    // some time in a page that runs, and again when it was frozen just then.
+    const lastChance = (again: boolean) => {
+      const asked = performance.now();
+      timer = set(() => {
+        if (again && performance.now() - asked > 2 * lastChanceMs) lastChance(false);
+        else void this.fail(CAPTURE_ENDED.notOpened);
+      }, lastChanceMs);
+    };
+    timer = set(() => lastChance(true), openMs - lastChanceMs);
+    return () => clear(timer);
+  }
+  private closeContext(context: AudioContext) {
+    const closing = closeContext(context, this.deps);
+    this.closings.add(closing);
+    void closing.then(() => this.closings.delete(closing));
+    return closing;
+  }
+  private async closed() {
+    await Promise.all(this.closings);
+  }
   private async releaseGraph(closePort: boolean) {
     this.quietResolver?.({ settled: false });
     this.quietResolver = undefined;
@@ -703,7 +780,7 @@ export class CaptureSession {
     }
     source?.disconnect();
     stopTracks(stream);
-    const contextClosing = context ? context.close().catch(() => undefined) : undefined;
+    const contextClosing = context ? this.closeContext(context) : undefined;
     if (setupClosing && contextClosing) await Promise.all([setupClosing, contextClosing]);
     else if (setupClosing) await setupClosing;
     else if (contextClosing) await contextClosing;
@@ -711,6 +788,8 @@ export class CaptureSession {
   private async releaseSetupAttempt(attempt: SetupAttempt) {
     if (attempt.released) return;
     attempt.released = true;
+    attempt.endLimit?.();
+    attempt.giveUp();
     if (this.setupAttempt === attempt) this.setupAttempt = undefined;
     const stream = attempt.stream,
       context = attempt.context,
@@ -720,7 +799,11 @@ export class CaptureSession {
     attempt.context = undefined;
     attempt.source = undefined;
     attempt.node = undefined;
+    stream
+      ?.getAudioTracks()
+      .forEach((track) => track.removeEventListener('ended', this.trackEnded));
     if (node) {
+      node.removeEventListener('processorerror', this.processorError);
       node.port.onmessage = null;
       try {
         node.port.postMessage({ type: 'close' });
@@ -732,6 +815,6 @@ export class CaptureSession {
     }
     source?.disconnect();
     stopTracks(stream);
-    if (context) await context.close().catch(() => undefined);
+    if (context) await this.closeContext(context);
   }
 }

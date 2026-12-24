@@ -892,6 +892,8 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 /* Guided capture fields share one label row so a wrapped label does not offset its control. */
 .studio-guided-fields > label { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
 .studio-guided-fields > label > :is(select, input) { margin-top: auto; }
+/* Safari ignores min-height on a styled select, which then stands lower than the number fields. */
+.studio-guided-fields > label > select { height: max(44px, calc(1.3em + 1rem + 2px)); box-sizing: border-box; }
 
 /* The zone picker in the focused multisample heading had no styles and rendered with the browser's
  * default (bluish-gray in Firefox/WebKit) text. */
@@ -1320,6 +1322,8 @@ p.studio-heard-note { margin: 0; font-size: .85rem; }
 .studio-kit-capture button { min-height: 44px; height: auto; max-width: 100%; white-space: normal; }
 .studio-kit-capture button:disabled { opacity: .5; }
 .studio-kit-capture input[type="number"] { width: 100%; min-height: 44px; box-sizing: border-box; padding: .5rem .75rem; border: 1px solid var(--studio-border); border-radius: 4px; background: var(--studio-panel); color: inherit; }
+/* Name, number and hint share the rows of the grid, so that a name or a hint of two lines moves no number. */
+.studio-kit-capture .studio-guided-fields > label { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: .25rem; }
 .studio-kit-capture .studio-guided-fields > label > input { margin-top: 0; }
 .studio-kit-capture summary { min-height: 44px; line-height: 44px; cursor: pointer; }
 .studio-kit-map { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); gap: .25rem .75rem; margin: .75rem 0; padding: 0; list-style: none; font-size: .85rem; }
@@ -1334,3 +1338,34 @@ p.studio-heard-note { margin: 0; font-size: .85rem; }
 .studio-pad-take { flex: 1 1 100%; }
 .studio-pad-take p { margin: 0; font-size: .85rem; }
 /* End F2. */
+
+/* F3: recording several sounds, each as a preset of its own, and what came of it. */
+.studio-sounds, .studio-sounds-choice, .studio-sounds-summary { min-width: 0; box-sizing: border-box; overflow-wrap: anywhere; }
+.studio-sounds:focus, .studio-sounds-summary h3:focus { outline-offset: 3px; }
+.studio-sounds fieldset, .studio-sounds-choice { min-width: 0; margin: .75rem 0; padding: .75rem; border: 1px solid var(--studio-border); border-radius: 6px; }
+.studio-sounds p:not(.studio-sounds-told), .studio-sounds-summary p { margin: .5rem 0; }
+.studio-sounds label:has(> :is([type="radio"], [type="checkbox"])), .studio-sounds-choice label { display: flex; align-items: center; gap: .55rem; min-height: 44px; }
+.studio-sounds :is([type="radio"], [type="checkbox"]), .studio-sounds-choice input { flex-shrink: 0; width: 20px; height: 20px; min-height: 0; margin: 0; }
+.studio-sounds input[type="text"] { width: 100%; min-height: 44px; box-sizing: border-box; padding: .5rem .75rem; border: 1px solid var(--studio-border); border-radius: 4px; background: var(--studio-panel); color: inherit; }
+.studio-sounds input[aria-invalid="true"] { border-color: var(--studio-warning); }
+.studio-sounds small { display: block; }
+.studio-sounds ol, .studio-sounds-summary ol { display: grid; gap: .5rem; margin: .5rem 0; padding: 0; list-style: none; }
+.studio-sounds li { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr)); align-items: start; gap: .5rem; min-width: 0; padding: .5rem 0; border-top: 1px solid var(--studio-border); }
+.studio-sounds li > [data-sound-field$=":name"] { grid-column: 1 / -1; }
+.studio-sounds li > button { align-self: end; }
+.studio-sounds button, .studio-sounds-summary button { min-height: 44px; height: auto; max-width: 100%; white-space: normal; }
+.studio-sounds button:not(.studio-button-primary), .studio-sounds-summary button { padding: .5rem .75rem; border: 1px solid var(--studio-border); border-radius: 4px; background: var(--studio-panel); color: inherit; }
+.studio-sounds button:is(:disabled, [aria-disabled="true"]), .studio-sounds-summary button:disabled { opacity: .5; }
+.studio-sounds-run, .studio-sounds-summary { margin: .75rem 0; padding: .75rem; border: 1px solid var(--studio-border); border-radius: 6px; background: var(--studio-recess); }
+.studio-sounds-run :is(h4, p), .studio-sounds-summary :is(h3, h4) { margin: 0; }
+.studio-sounds-run > * + :is(p, button) { margin-top: .6rem; }
+.studio-sounds-run button { display: block; }
+.studio-sounds-summary li { min-width: 0; padding: .3rem .6rem; border-left: 3px solid var(--studio-warning); }
+.studio-sounds-summary li[data-sound-status="saved"] { border-left-color: var(--studio-border); }
+.studio-sounds-summary li p { margin: .2rem 0; font-size: .85rem; }
+.studio-sounds-told { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.studio-sound-back { box-sizing: border-box; margin: .75rem 0; padding: .75rem; border: 1px solid var(--studio-warning); border-radius: 6px; background: var(--studio-recess); overflow-wrap: anywhere; }
+.studio-sound-back p { margin: 0; }
+.studio-sound-back label { display: flex; align-items: center; gap: .55rem; min-height: 44px; margin-top: .5rem; }
+.studio-sound-back input { flex-shrink: 0; width: 20px; height: 20px; min-height: 0; margin: 0; }
+/* End F3. */

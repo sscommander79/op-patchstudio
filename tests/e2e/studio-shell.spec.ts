@@ -63,7 +63,7 @@ test('drum sound path reaches manual recording; Help search and navigation prese
   await expect(page.getByRole('heading', { name: 'What are you working on?' })).toBeVisible();
   await page.getByRole('button', { name: 'Record a sound', exact: true }).click();
   const recorder = page.getByRole('dialog', { name: 'Record takes' });
-  await expect(recorder).toBeVisible();
+  await expect(recorder).toBeVisible({ timeout: 20_000 });
   await expect(recorder.getByLabel('Recording starts')).toBeFocused();
   await page.goBack();
   await expect(recorder).toBeVisible();
@@ -99,7 +99,7 @@ test('automatic multisampling and drum setup reach their actual recorders', asyn
   await page.getByRole('button', { name: /A hardware instrument/ }).click();
   await page.getByRole('button', { name: 'Connect and check sound' }).click();
   const recorder = page.getByRole('dialog', { name: 'Record takes' });
-  await expect(recorder).toBeVisible();
+  await expect(recorder).toBeVisible({ timeout: 20_000 });
   await expect(recorder.locator('[data-studio-automatic-panel]')).toBeFocused();
   await expect(recorder.getByText('Guided automatic recording')).toBeVisible();
   await expect(
@@ -113,7 +113,7 @@ test('automatic multisampling and drum setup reach their actual recorders', asyn
     .click();
   await page.getByRole('button', { name: 'Setup guide: build a drum kit' }).click();
   await page.getByRole('button', { name: 'Open editor and Record takes' }).click();
-  await expect(recorder).toBeVisible();
+  await expect(recorder).toBeVisible({ timeout: 20_000 });
   await expect(recorder.getByText('Guided automatic recording')).toHaveCount(0);
   await expect(recorder.getByLabel('Recording starts')).toBeFocused();
 });

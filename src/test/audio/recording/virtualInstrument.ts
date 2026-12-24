@@ -25,6 +25,8 @@ export interface PlayedNote {
 export interface VirtualInstrumentOptions {
   /** A function is asked again each time the input is opened. */
   sampleRate?: number | (() => number);
+  /** What the browser tells of its track. Asked again each time the input is opened. */
+  tells?: () => { deviceId?: string; groupId?: string; label?: string };
   channels?: number;
   /** One sample of everything the input hears at `frame`. */
   sound: (
@@ -136,8 +138,11 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
   ): AutoCapture => {
     requests.push(request);
     if (typeof options.sampleRate === 'function') sampleRate = readRate();
+    const { label, ...ids } = options.tells?.() ?? {};
     const track = {
+      label,
       getSettings: () => ({
+        ...ids,
         ...(options.reportRate === false ? {} : { sampleRate }),
         channelCount: channels,
       }),

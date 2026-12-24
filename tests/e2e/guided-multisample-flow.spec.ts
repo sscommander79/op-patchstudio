@@ -65,7 +65,7 @@ for (const finishAction of ['Continue editing', 'Save to library', 'Review OP-XY
     const recorder = page.getByRole('dialog', { name: 'Record takes' });
     await expect(
       recorder.getByRole('heading', { name: 'Connect and check', exact: true }),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 20_000 });
     await expect(recorder.getByRole('heading', { name: 'Review tray' })).toBeHidden();
     const evidence = () =>
       page.evaluate(

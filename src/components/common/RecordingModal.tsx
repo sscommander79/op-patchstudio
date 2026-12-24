@@ -2,6 +2,7 @@ import { audioContextManager } from '../../utils/audioContext';
 import { SampleSectionPicker } from './SampleSectionPicker';
 import { normalizeSection, type SampleSection } from '../../utils/sampleSection';
 import { NoteSuggestion } from './NoteSuggestion';
+import { HeardNote, SharedNotes } from './HeardNotes';
 import { PadTake } from './PadTake';
 import { DraftNumberInput } from './DraftNumberInput';
 import { UndoLossWarning } from './UndoLossWarning';
@@ -13,6 +14,7 @@ import {
   type CaptureStatus,
   type SessionTake,
 } from '../../audio/recording/captureSession';
+import { closeContext } from '../../audio/recording/closeContext';
 import {
   prepareRecordingApplication,
   placesForTakes,
@@ -21,6 +23,10 @@ import {
 } from '../../utils/recordingApplication';
 import { useAppContext, type DrumSample, type MultisampleFile } from '../../context/AppContext';
 import { isInTopDialog, useOwnedDialog } from '../../hooks/useOwnedDialog';
+import { RecorderReservation, type EndUse } from '../../audio/recording/recordingLease';
+import { severalSounds } from '../../audio/recording/severalSounds';
+import { useSeveralSounds } from '../../hooks/useSeveralSounds';
+import { SoundRunSummary } from './SoundRunSummary';
 import { AutoSamplingPanel, type GuidedSamplingStep } from './AutoSamplingPanel';
 import type {
   AutoCaptureCallbacks,
@@ -46,18 +52,21 @@ import {
 } from '../../utils/drumPads';
 import { compareWithSentNote, type NoteComparison } from '../../utils/heardNote';
 import {
+  believedComparison,
   correctionKeys,
-  distanceText,
+  heardCause,
   heardAndSent,
   keyConflictText,
   keyName,
   makeRoom,
+  movedText,
   moveToKeys,
   notesText,
   runsOf,
   sharedDifferences,
   wrongKey,
   wrongKeyText,
+  wrongKeysText,
   type Correction,
   type SentTake,
 } from '../../utils/heardNoteCorrection';
@@ -142,12 +151,13 @@ function takeBytes(take: SessionTake) {
 const UNCLEAR: NoteComparison = { kind: 'unclear' };
 /** The answer for the audio and section that the take has now, if there is one yet. */
 function heardIn(take: ReviewTake): NoteComparison | undefined {
-  // The sound that was still ringing may be the one that is heard.
-  if (take.diagnostics?.some(({ kind }) => kind === 'previous-sound')) return UNCLEAR;
-  const { heard } = take;
-  return heard?.audioBuffer === take.audioBuffer && heard.section === take.section
-    ? heard.result
-    : undefined;
+  const { diagnostics, heard } = take;
+  return believedComparison(
+    diagnostics?.map(({ kind }) => kind),
+    heard?.audioBuffer === take.audioBuffer && heard.section === take.section
+      ? heard.result
+      : undefined,
+  );
 }
 const asSent = (take: ReviewTake): SentTake => ({
   id: take.id,
@@ -224,8 +234,13 @@ export function RecordingModal({
   const [resolution, setResolution] = useState<Resolution>(''),
     [applying, setApplying] = useState(false),
     [previewActive, setPreviewActive] = useState(false),
-    [automaticActive, setAutomaticActive] = useState(false),
+    [rangeActive, setAutomaticActive] = useState(false),
     [confirmDiscard, setConfirmDiscard] = useState(false);
+  const { running: soundsRunning, summary: soundsSummary } = useSeveralSounds(),
+    // A run can still be ending when the recorder is opened again.
+    automaticActive = rangeActive || !!soundsRunning,
+    /** Where to go once the recorder is closed. */
+    openLibraryRef = useRef(false);
   /** A correction that was asked for and refused. */
   const [refusedKeys, setRefusedKeys] = useState<Correction | undefined>(),
     [heardAnnouncement, setHeardAnnouncement] = useState('');
@@ -262,7 +277,13 @@ export function RecordingModal({
     }, []),
     guidedIntentRef = useRef(guidedIntent);
   guidedIntentRef.current = guidedIntent;
+  const [reservation] = useState(() => new RecorderReservation()),
+    reserveInput = useCallback(() => reservation.use(), [reservation]),
+    /** For the input of the session. */
+    endUseRef = useRef<EndUse | undefined>(undefined);
   const sessionRef = useRef<CaptureSession | undefined>(undefined),
+    /** The one that was made last. It stays here when it is closed, so that no older one speaks. */
+    latestSessionRef = useRef<CaptureSession | undefined>(undefined),
     previewRef = useRef<
       { context: AudioContext; source: AudioBufferSourceNode; id: string } | undefined
     >(undefined),
@@ -286,6 +307,8 @@ export function RecordingModal({
     closeRef = useRef<HTMLButtonElement>(null),
     addRef = useRef<HTMLButtonElement>(null),
     trayRef = useRef<HTMLHeadingElement>(null),
+    /** Counts what the input was asked for, because only the last of it goes on. */
+    inputRequestRef = useRef(0),
     /** Where the focus goes once a correction has taken its button away. */
     correctedRef = useRef<Correction | undefined>(undefined),
     announcedHeardRef = useRef({ audio: new WeakSet<AudioBuffer>(), takes: 0 }),
@@ -335,7 +358,10 @@ export function RecordingModal({
   useEffect(() => {
     setPadDecisions((current) => decisionsNow(current, state.drumSamples));
   }, [state.drumSamples]);
-  /** One answer about the sounds on these pads now, for the kit and for every take in review. */
+  /**
+   * One answer about the sounds on these pads now, for the kit and for the takes in review that have
+   * a pad. Takes without one are not told to replace anything here: that is asked once more.
+   */
   const decideAboutPads = (indices: number[], choice: PadDecision['choice'] | undefined) => {
     const pads = state.drumSamples;
     setPadDecisions((current) => decidePads(current, indices, pads, choice));
@@ -346,6 +372,26 @@ export function RecordingModal({
           : take,
       ),
     );
+    // The takes without a pad of their own ask again, when the sound they were to replace is kept.
+    if (
+      choice !== 'replace' &&
+      target.kind === 'drum' &&
+      target.padIndex !== undefined &&
+      indices.includes(target.padIndex)
+    )
+      setResolution((current) => (current === 'replace' ? '' : current));
+  };
+  /**
+   * The answer for the takes without a pad of their own. Replace here counts for the kit as well, but
+   * not the other way round. It is taken back there when these takes go elsewhere after all.
+   */
+  const resolveTarget = (next: Resolution) => {
+    if (target.kind === 'drum' && target.padIndex !== undefined) {
+      if (next === 'replace') decideAboutPads([target.padIndex], 'replace');
+      else if (resolution === 'replace') decideAboutPads([target.padIndex], undefined);
+    }
+    setReplaceDropped(false);
+    setResolution(next);
   };
   useEffect(() => {
     if (!padsNow) setPadsRefused(false);
@@ -381,8 +427,8 @@ export function RecordingModal({
       }
       owned.source.disconnect();
     }
-    const closing = pending.map((context) => context.close().catch(() => undefined));
-    if (owned) closing.push(owned.context.close().catch(() => undefined));
+    const closing = pending.map((context) => closeContext(context));
+    if (owned) closing.push(closeContext(owned.context));
     await Promise.all(closing);
   }, []);
   const stopPreview = useCallback(async () => {
@@ -390,9 +436,15 @@ export function RecordingModal({
     await releasePreview(true);
   }, [releasePreview]);
   const dispose = useCallback(async () => {
-    const owned = sessionRef.current;
+    const owned = sessionRef.current,
+      endUse = endUseRef.current;
     sessionRef.current = undefined;
-    await owned?.dispose();
+    endUseRef.current = undefined;
+    try {
+      await owned?.dispose();
+    } finally {
+      endUse?.();
+    }
   }, []);
   const close = useCallback(() => {
     generationRef.current += 1;
@@ -407,8 +459,13 @@ export function RecordingModal({
     void stopPreview();
     void dispose();
     onClose();
+    if (!openLibraryRef.current) return;
+    openLibraryRef.current = false;
+    requestAnimationFrame(() =>
+      window.dispatchEvent(new CustomEvent('opstudio-open-workspace', { detail: 'library' })),
+    );
   }, [dispose, onClose, stopPreview]);
-  const requestClose = useCallback(() => {
+  const askToClose = useCallback(() => {
     if (
       takesRef.current.length ||
       automaticActive ||
@@ -419,11 +476,25 @@ export function RecordingModal({
     }
     close();
   }, [automaticActive, close, status.state]);
+  const requestClose = useCallback(() => {
+      openLibraryRef.current = false;
+      askToClose();
+    }, [askToClose]),
+    /** Takes in review are asked about first, as always. */
+    openLibrary = () => {
+      openLibraryRef.current = true;
+      askToClose();
+    },
+    /** Whatever was to come after closing does not come later either. */
+    resume = useCallback(() => {
+      openLibraryRef.current = false;
+      setConfirmDiscard(false);
+    }, []);
   useOwnedDialog({ active: isOpen, dialogRef, onClose: requestClose });
   useOwnedDialog({
     active: isOpen && confirmDiscard,
     dialogRef: discardRef,
-    onClose: () => setConfirmDiscard(false),
+    onClose: resume,
   });
   useEffect(() => {
     if (!isOpen) {
@@ -606,8 +677,9 @@ export function RecordingModal({
     }),
     [],
   );
-  const makeSession = (generation: number) =>
-    new CaptureSession({
+  const makeSession = (generation: number) => {
+    let failed = false;
+    const session: CaptureSession = new CaptureSession({
       mediaDevices: navigator.mediaDevices,
       workletUrl: captureWorkletUrl,
       createContext: (rate) =>
@@ -625,7 +697,15 @@ export function RecordingModal({
       },
       getRetainedUsage: usage,
       onStatus: (value) => {
-        if (generation === generationRef.current) setStatus(value);
+        // What went wrong stays on the screen while the input is cleaned up.
+        if (generation !== generationRef.current || failed) return;
+        // An input that was replaced can still be closing, also when the newer one has failed.
+        if (latestSessionRef.current !== session) return;
+        setStatus(value);
+        if (value.state !== 'error') return;
+        failed = true;
+        // Nothing more can be recorded with it, so others may record as soon as it is closed.
+        if (sessionRef.current === session) void dispose();
       },
       onError: (value) => {
         if (generation === generationRef.current) setError(value);
@@ -680,10 +760,15 @@ export function RecordingModal({
         }
       },
     });
+    return session;
+  };
   const makeAutomaticCapture = useCallback(
-    (callbacks: AutoCaptureCallbacks, { maxSeconds, addsTake }: AutoCaptureRequest) => {
+    (
+      callbacks: AutoCaptureCallbacks,
+      { maxSeconds, addsTake, held }: AutoCaptureRequest & { held?: ReturnType<typeof usage> },
+    ) => {
       const generation = generationRef.current;
-      return new CaptureSession({
+      const session: CaptureSession = new CaptureSession({
         mediaDevices: navigator.mediaDevices,
         workletUrl: captureWorkletUrl,
         createContext: (rate) =>
@@ -691,17 +776,23 @@ export function RecordingModal({
         createWorkletNode: (context, options) =>
           new AudioWorkletNode(context, 'op-patchstudio-capture', options),
         capture: { mode: 'manual', preRollSeconds: 0, maxSeconds },
-        getRetainedUsage: usage,
+        getRetainedUsage: () => {
+          const { count, bytes } = usage();
+          return { count: count + (held?.count ?? 0), bytes: bytes + (held?.bytes ?? 0) };
+        },
         addsTake,
         onStatus: (value) => {
           callbacks.onStatus(value);
-          if (generation === generationRef.current) setStatus(value);
+          if (generation === generationRef.current && latestSessionRef.current === session)
+            setStatus(value);
         },
         // The automatic sampling panel shows it, next to the notes it concerns.
         onError: callbacks.onError,
         onTake: callbacks.onTake,
         onSilence: callbacks.onSilence,
       });
+      latestSessionRef.current = session;
+      return session;
     },
     [usage],
   );
@@ -795,32 +886,70 @@ export function RecordingModal({
     (running: boolean) => {
       setAutomaticActive(running);
       if (!running) return;
+      inputRequestRef.current += 1;
       // Manual recording can only have left a failed input behind. It is not part of this run.
       setError('');
       void dispose();
     },
     [dispose],
   );
-  const enable = async () => {
+  /** For a run of several sounds, like `changeAutomatic` for a range. */
+  const prepareSounds = useCallback(async () => {
+    inputRequestRef.current += 1;
+    setError('');
+    await dispose();
+  }, [dispose]);
+  const tellStuckNote = useCallback(
+    (message: string) =>
+      dispatch({
+        type: 'ADD_NOTIFICATION',
+        payload: {
+          id: crypto.randomUUID(),
+          type: 'error',
+          title: 'A note may still be sounding',
+          message,
+        },
+      }),
+    [dispatch],
+  );
+  // The recorder was closed before its summary could say this.
+  useEffect(() => {
+    if (isOpen || instrument !== 'multisample' || !soundsSummary) return;
+    const stuckNote = severalSounds.takeStuckNote();
+    if (stuckNote) tellStuckNote(stuckNote);
+  }, [instrument, isOpen, soundsSummary, tellStuckNote]);
+  /** Opens the input. Gives the session when it is open and nothing else was asked for since. */
+  const enable = async (request = ++inputRequestRef.current) => {
     if (busy) return;
     if (!supported) {
       setError('Recording requires a supported browser on HTTPS; import an audio file instead.');
       return;
     }
     const generation = generationRef.current,
-      applyGeneration = applyGenerationRef.current;
+      applyGeneration = applyGenerationRef.current,
+      isReplaced = () =>
+        generation !== generationRef.current ||
+        applyGeneration !== applyGenerationRef.current ||
+        request !== inputRequestRef.current;
     setError('');
     await stopPreview();
-    if (generation !== generationRef.current || applyGeneration !== applyGenerationRef.current)
-      return;
+    if (isReplaced()) return;
     await dispose();
-    if (generation !== generationRef.current || applyGeneration !== applyGenerationRef.current)
+    if (isReplaced()) return;
+    let endUse: EndUse;
+    try {
+      endUse = reserveInput();
+    } catch (reason) {
+      setError((reason as Error).message);
       return;
+    }
     const session = makeSession(generation);
-    sessionRef.current = session;
+    sessionRef.current = latestSessionRef.current = session;
+    endUseRef.current = endUse;
     const enabled = await session.enableInput(deviceId);
     if (generation !== generationRef.current) {
       await session.dispose();
+      endUse();
       if (sessionRef.current === session) sessionRef.current = undefined;
       return;
     }
@@ -828,34 +957,46 @@ export function RecordingModal({
       const found = await session.enumerateInputs();
       if (generation === generationRef.current && found.length) setDevices(found);
     }
+    return enabled && !isReplaced() ? session : undefined;
   };
   const start = async (kind: 'start' | 'arm') => {
     if (busy) return;
     const generation = generationRef.current,
       // Takes that are added meanwhile end every recording, also one that is about to begin.
-      applyGeneration = applyGenerationRef.current;
+      applyGeneration = applyGenerationRef.current,
+      // Known from the start, so that Stop ends it also while a take that played still closes.
+      request = ++inputRequestRef.current,
+      isReplaced = () =>
+        generation !== generationRef.current ||
+        applyGeneration !== applyGenerationRef.current ||
+        request !== inputRequestRef.current;
     await stopPreview();
-    if (generation !== generationRef.current || applyGeneration !== applyGenerationRef.current)
-      return;
-    if (!sessionRef.current) await enable();
+    if (isReplaced()) return;
+    const session = sessionRef.current ?? (await enable(request));
     if (
-      generation !== generationRef.current ||
-      applyGeneration !== applyGenerationRef.current ||
-      sessionRef.current?.status.state === 'error'
+      isReplaced() ||
+      !session ||
+      session !== sessionRef.current ||
+      session.status.state === 'error'
     )
       return;
     try {
-      if (kind === 'arm') sessionRef.current?.arm();
-      else sessionRef.current?.start();
+      if (kind === 'arm') session.arm();
+      else session.start();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Recording could not start.');
     }
   };
   const stop = async () => {
-    const owned = sessionRef.current;
+    inputRequestRef.current += 1;
+    const owned = sessionRef.current,
+      endUse = endUseRef.current;
     if (!owned) return;
     await owned.stop();
-    if (sessionRef.current === owned) sessionRef.current = undefined;
+    // Otherwise it is being disposed of, which ends the use as well.
+    if (sessionRef.current !== owned) return;
+    sessionRef.current = undefined;
+    endUse?.();
   };
   const auditionBuffer = async (audioBuffer: AudioBuffer, id: string, section?: SampleSection) => {
     const generation = generationRef.current,
@@ -880,7 +1021,7 @@ export function RecordingModal({
         generation !== generationRef.current ||
         previewGeneration !== previewGenerationRef.current
       ) {
-        await context.close().catch(() => undefined);
+        await closeContext(context);
         return;
       }
       const source = context.createBufferSource();
@@ -902,7 +1043,7 @@ export function RecordingModal({
       } else source.start();
     } catch (reason) {
       pendingPreviewContextsRef.current.delete(context);
-      await context.close().catch(() => undefined);
+      await closeContext(context);
       if (
         generation === generationRef.current &&
         previewGeneration === previewGenerationRef.current
@@ -965,7 +1106,7 @@ export function RecordingModal({
   };
   /**
    * The key to propose for a take that has none. The one correction for its whole run goes before
-   * it, and a take without an answer waits for the others, because there may be one.
+   * it, so a take without an answer gets no estimate before the others were heard, only the picker.
    */
   const ownProposal = (take: ReviewTake) =>
     isUnheard(take)
@@ -974,7 +1115,7 @@ export function RecordingModal({
         ? 'nothing'
         : (heardAndSent(asSent(take))?.heardNote ??
           (takes.some((other) => other.run === take.run && isUnheard(other))
-            ? 'waiting'
+            ? 'nothing'
             : undefined));
   // Looked at again on every change, so the reason does not stay when it, or its proposal, has gone.
   const refusal = (() => {
@@ -1015,10 +1156,7 @@ export function RecordingModal({
           : take,
       ),
     );
-    if (all)
-      setFeedback(
-        `${keys.size} take${keys.size === 1 ? ' was' : 's were'} moved ${distanceText(all.semitones)}.`,
-      );
+    if (all) setFeedback(movedText(keys.size, all.semitones));
     correctedRef.current = of;
   };
   useLayoutEffect(() => {
@@ -1037,26 +1175,29 @@ export function RecordingModal({
         row.querySelector<HTMLElement>('.studio-note-suggestion button:enabled'));
     (next || trayRef.current)?.focus();
   }, [takes]);
-  // Told once for all takes together, when the last one was listened to.
-  const stillListening = takes.some(isUnheard);
+  // Told once for all takes together: the selected ones when the last of them was listened to,
+  // because they can be added then, and the others at the end.
+  const listeningToSelected = takes.some((take) => take.selected && isUnheard(take)),
+    stillListening = takes.some(isUnheard);
   useEffect(() => {
-    if (stillListening || !wrongTakes.length) {
+    const due = stillListening ? wrongTakes.filter(({ selected }) => selected) : wrongTakes;
+    if (listeningToSelected || !due.length) {
       setHeardAnnouncement('');
       return;
     }
     // Behind the question nobody hears it. It is told when the recorder is back.
     if (confirmDiscard) return;
     const known = announcedHeardRef.current,
-      fresh = wrongTakes.filter(({ audioBuffer }) => !known.audio.has(audioBuffer));
+      fresh = due.filter(({ audioBuffer }) => !known.audio.has(audioBuffer));
     if (!fresh.length) {
       // Corrected or removed since then: what was told is no longer true.
-      if (wrongTakes.length !== known.takes) setHeardAnnouncement('');
+      if (due.length !== known.takes) setHeardAnnouncement('');
       return;
     }
     fresh.forEach(({ audioBuffer }) => known.audio.add(audioBuffer));
-    known.takes = wrongTakes.length;
-    setHeardAnnouncement(`${wrongKeysText(wrongTakes.length)} See the review tray.`);
-  }, [confirmDiscard, stillListening, wrongTakes]);
+    known.takes = due.length;
+    setHeardAnnouncement(`${wrongKeysText(due.length)} See the review tray.`);
+  }, [confirmDiscard, listeningToSelected, stillListening, wrongTakes]);
   const confirmTakeNote = (id: string, rootNote: number) => {
     if (!Number.isInteger(rootNote) || rootNote < 0 || rootNote > 127) return;
     updateTakes((current) =>
@@ -1208,16 +1349,6 @@ export function RecordingModal({
   };
   if (!isOpen) return null;
   const openedFor = (target.kind === 'drum' && target.padIndex) || 0;
-  const tellStuckNote = (message: string) =>
-    dispatch({
-      type: 'ADD_NOTIFICATION',
-      payload: {
-        id: crypto.randomUUID(),
-        type: 'error',
-        title: 'A note may still be sounding',
-        message,
-      },
-    });
   // From the takes as they are now, so it goes as soon as they have a key or are removed.
   const withoutKey = takes
     .filter((take) => take.sentNote !== undefined && take.provisional)
@@ -1360,14 +1491,17 @@ export function RecordingModal({
           >
             <strong>Discard recording work?</strong>
             <p>
-              Recording will stop and any takes still in review will be lost. Added takes stay in
-              the project.
+              {soundsRunning
+                ? 'Recording will stop. The sounds that are already saved stay in the Library, and a sound that is still being recorded is lost. A sound that is being saved may still be finished. The summary shows it when you open the recorder again.'
+                : 'Recording will stop and any takes still in review will be lost. Added takes stay in the project.'}
+              {soundsRunning && takes.length > 0 && ' Takes still in review will be lost as well.'}
             </p>
             <div style={{ display: 'flex', gap: 8 }}>
               <button
                 ref={resumeRef}
                 type="button"
-                onClick={() => setConfirmDiscard(false)}
+                onKeyDown={ignoreHeldEnter}
+                onClick={resume}
                 style={button}
               >
                 Resume recording
@@ -1473,7 +1607,8 @@ export function RecordingModal({
                 >
                   <div>
                     <strong>Input</strong>
-                    <div aria-live="polite">
+                    {/* Several sounds open and close the input for every note, and tell it themselves. */}
+                    <div aria-live={soundsRunning ? 'off' : 'polite'}>
                       {inputName}: {stateText[status.state]}
                     </div>
                   </div>
@@ -1535,7 +1670,7 @@ export function RecordingModal({
                   )}
                   <button
                     onClick={() => void stop()}
-                    disabled={!sessionRef.current || automaticActive}
+                    disabled={!sessionRef.current || status.state === 'error' || automaticActive}
                     {...emphasis(active)}
                   >
                     Stop recording
@@ -1671,6 +1806,12 @@ export function RecordingModal({
                 }))}
                 appliedTakeIds={appliedTakeIds}
                 createCapture={makeAutomaticCapture}
+                reserveInput={reserveInput}
+                severalSoundsWith={{
+                  createCapture: makeAutomaticCapture,
+                  midiNoteMapping: state.midiNoteMapping,
+                  prepare: prepareSounds,
+                }}
                 onTake={retainAutomaticTake}
                 covered={confirmDiscard}
                 onStuckNote={tellStuckNote}
@@ -1682,6 +1823,17 @@ export function RecordingModal({
                 onStopAudition={stopPreview}
                 onCheckBytesChange={setCheckBytes}
                 previewActive={previewActive}
+              />
+            )}
+            {instrument === 'multisample' && (
+              <SoundRunSummary
+                noteLabel={noteLabel}
+                covered={confirmDiscard}
+                hasList={
+                  !guided || (guidedIntent?.source !== 'software' && guidedStep === 'capture')
+                }
+                disabled={automaticActive || active || busy}
+                onOpenLibrary={openLibrary}
               />
             )}
             {instrument === 'drum' &&
@@ -1714,6 +1866,7 @@ export function RecordingModal({
                   }))}
                   appliedTakeIds={appliedTakeIds}
                   createCapture={makeAutomaticCapture}
+                  reserveInput={reserveInput}
                   onTake={retainAutomaticTake}
                   covered={confirmDiscard}
                   onStuckNote={tellStuckNote}
@@ -1780,34 +1933,18 @@ export function RecordingModal({
               {(otherWrong > 0 || sharedRuns.length > 0) && (
                 <div className="studio-heard-notes" role="group" aria-label="Notes that differ">
                   {sharedRuns.map((shared) => (
-                    <div key={shared.run ?? 'run'}>
-                      <p>
-                        <strong>
-                          The takes
-                          {severalRuns && ` for ${notesText(shared.notes, noteLabel)}`} sound{' '}
-                          {distanceText(shared.semitones)} than the notes that were sent.
-                        </strong>{' '}
-                        This was heard clearly in {shared.sure} takes.{' '}
-                        {shared.unanswered > 0 &&
-                          `${shared.unanswered} other take${shared.unanswered === 1 ? ' has' : 's have'} no clear note. The button moves ${shared.unanswered === 1 ? 'it' : 'them'} too, because the same instrument played ${shared.unanswered === 1 ? 'it' : 'them'}. `}
-                        {shared.staying > 0 &&
-                          `${shared.staying} take${shared.staying === 1 ? ' stays on the key' : 's stay on the keys'} you chose. `}
-                      </p>
-                      <button
-                        type="button"
-                        className="studio-button-primary"
-                        disabled={busy || automaticActive || active}
-                        onClick={() => correctKeys({ run: shared.run })}
-                      >
-                        Move {shared.moving.length} take{shared.moving.length === 1 ? '' : 's'}
-                        {severalRuns && ` for ${notesText(shared.notes, noteLabel)}`}{' '}
-                        {distanceText(shared.semitones)}
-                      </button>
-                      {refusal &&
-                        refusedKeys &&
-                        'run' in refusedKeys &&
-                        refusedKeys.run === shared.run && <p role="alert">{refusal}</p>}
-                    </div>
+                    <SharedNotes
+                      key={shared.run ?? 'run'}
+                      shared={shared}
+                      of={severalRuns ? notesText(shared.notes, noteLabel) : undefined}
+                      disabled={busy || automaticActive || active}
+                      refusal={
+                        refusedKeys && 'run' in refusedKeys && refusedKeys.run === shared.run
+                          ? refusal
+                          : undefined
+                      }
+                      onMove={() => correctKeys({ run: shared.run })}
+                    />
                   ))}
                   <p>
                     {otherWrong > 0 && (
@@ -2029,8 +2166,7 @@ export function RecordingModal({
                           (take) => take.selected,
                         )?.id;
                         replacingRootRef.current = targetRoot;
-                        setReplaceDropped(false);
-                        setResolution('replace');
+                        resolveTarget('replace');
                         if (target.kind === 'multisample' && targetRoot !== undefined)
                           updateTakes((current) => {
                             const first = current.find((item) => item.selected);
@@ -2052,8 +2188,7 @@ export function RecordingModal({
                       name="resolution"
                       checked={resolution === 'choose-empty' || resolution === 'choose-free'}
                       onChange={() => {
-                        setReplaceDropped(false);
-                        setResolution(target.kind === 'drum' ? 'choose-empty' : 'choose-free');
+                        resolveTarget(target.kind === 'drum' ? 'choose-empty' : 'choose-free');
                         if (target.kind === 'multisample') {
                           updateTakes((current) => {
                             const first = current.find((item) => item.selected);
@@ -2104,10 +2239,7 @@ export function RecordingModal({
                       type="radio"
                       name="resolution"
                       checked={resolution === 'cancel'}
-                      onChange={() => {
-                        setReplaceDropped(false);
-                        setResolution('cancel');
-                      }}
+                      onChange={() => resolveTarget('cancel')}
                     />{' '}
                     Cancel
                   </label>
@@ -2260,59 +2392,6 @@ export function RecordingModal({
   );
 }
 
-const heardCause =
-  'The octave or transpose setting of your instrument can be the cause. Moving a take changes only the key that plays it, not the recording.';
-const wrongKeysText = (count: number, other = false) =>
-  count === 1
-    ? `1 ${other ? 'other ' : ''}take does not sound like the key it is on.`
-    : `${count} ${other ? 'other ' : ''}takes do not sound like the keys they are on.`;
-/** The note that was sent for a take and the one it sounds like, when these differ. */
-function HeardNote({
-  take,
-  confirmed,
-  noteLabel,
-  disabled,
-  refusal,
-  onUse,
-}: {
-  take: SentTake;
-  confirmed: boolean;
-  noteLabel: (note: number) => string;
-  disabled: boolean;
-  refusal?: string;
-  onUse: () => void;
-}) {
-  // Without a key, the question which key to assign already names the note that is heard.
-  if (!confirmed)
-    return refusal ? (
-      <div className="studio-heard-note">
-        <p role="alert">{refusal}</p>
-      </div>
-    ) : null;
-  const wrong = wrongKey(take),
-    heard = heardAndSent(take);
-  if (wrong)
-    return (
-      <div className="studio-heard-note" data-wrong-note>
-        <p>{wrongKeyText(wrong, take.rootNote, noteLabel)}</p>
-        <button
-          type="button"
-          className="studio-button-secondary"
-          disabled={disabled}
-          onClick={onUse}
-        >
-          Move to {noteLabel(wrong.heardNote)}
-        </button>
-        {refusal && <p role="alert">{refusal}</p>}
-      </div>
-    );
-  return heard?.semitones && heard.heardNote === take.rootNote ? (
-    <p className="studio-heard-note" tabIndex={-1} data-corrected-take={take.id}>
-      This take is on {noteLabel(heard.heardNote)}, the note it sounds like.{' '}
-      {noteLabel(heard.sentNote)} was sent.
-    </p>
-  ) : null;
-}
 function Numeric({
   label,
   text = label,
