@@ -359,6 +359,30 @@ describe('recording several sounds', () => {
     );
   });
 
+  it('keeps to the plan and settings that it started with, whatever becomes of them', async () => {
+    const usual = rig(programs(1, 2)),
+      r = rig(programs(1, 2)),
+      plan = r.options.plan as Extract<SoundPlan, { changeBy: 'program' }>,
+      own = { ...settings };
+    r.options.settings = own;
+    const expected = await startMultiSoundRun(usual.options).done,
+      change = () => {
+        Object.assign(own, { channel: 9, startNote: 0, step: 1, holdSeconds: 0, velocity: 1 });
+        Object.assign(plan, { changeBy: 'hand', loadingSeconds: 0 });
+        Object.assign(plan.sounds[1], { name: 'Other', program: 77 });
+        (plan.sounds as unknown[]).push({ name: 'Third', program: 3 });
+      };
+    // While a note sounds, so that its note-off could go to another channel.
+    r.at('145 48 100', change);
+    expect(await startMultiSoundRun(r.options).done).toEqual(expected);
+    expect(r.log).toEqual(usual.log);
+    // And before anything was done, but after the checks.
+    const early = rig(programs(1, 2)),
+      run = startMultiSoundRun(early.options);
+    (early.options.plan.sounds as unknown[]).length = 0;
+    expect(await run.done).toEqual(expected);
+  });
+
   it('has the output for itself from the first message to the last', async () => {
     const r = rig(programs(1, 2)),
       owners = new Set<string | undefined>(),

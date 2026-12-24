@@ -103,6 +103,7 @@ export type SoundRunProgress = { sound: number } & (
 
 export type SoundsInMemory = Pick<SoundSpace, 'retained' | 'checkBytes'>;
 export interface MultiSoundRunOptions {
+  /** Copied at the start, like the settings. A later change has no effect on the run. */
   plan: SoundPlan;
   /** The same notes and timing for every sound. The program changes use its channel. */
   settings: AutoSampleSettings;
@@ -146,8 +147,6 @@ const takeBytes = ({ take }: AutoSampleResult) => 2 * take.frames * take.channel
 
 export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun {
   const {
-      plan,
-      settings,
       audioDeviceId,
       outputId,
       midi,
@@ -158,6 +157,9 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
       routes = midiRoutes,
       sleep = delay,
     } = options,
+    // As they are now. What was checked is what is done, also when a form goes on changing.
+    plan = structuredClone(options.plan),
+    settings = structuredClone(options.settings),
     ending = new AbortController(),
     { signal } = ending,
     sounds = plan.sounds.map(({ name }): SoundOutcome => ({ status: 'not-started', name }));
