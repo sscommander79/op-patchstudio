@@ -44,7 +44,8 @@ export interface SoundPlanProblem {
     | 'loading'
     | 'range'
     | 'space'
-    | 'output';
+    | 'output'
+    | 'input';
   message: string;
 }
 /** What is in memory next to the sound that is recorded, and the input rate once it is known. */

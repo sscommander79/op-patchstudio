@@ -1,8 +1,8 @@
 /**
  * Records several sounds of one instrument, one after another, and saves each as a preset.
  *
- * One run has the MIDI output and the audio input for itself from its first message to its last,
- * also between sounds and while it waits for the user. It holds the audio of one sound at most:
+ * One run has the MIDI output, and recording in this tab, for itself from before its first message
+ * until everything is closed, also between sounds and while it waits for the user. It holds the audio of one sound at most:
  * a sound is saved, or given up, before anything is done for the next. So whenever a run ends, also
  * when the page is closed, every preset that it reported is complete and nothing else was stored.
  */
@@ -26,6 +26,12 @@ import {
   type TakeDiagnosticKind,
 } from './autoSampler';
 import { isSameSound, soundLikenessText, soundPrint, type SoundPrint } from './soundLikeness';
+import {
+  recordingLeases,
+  type RecordingLease,
+  type RecordingLeaseRegistry,
+  type RecordingOwner,
+} from './recordingLease';
 import {
   programMessages,
   soundPlanProblems,
@@ -112,7 +118,11 @@ export interface MultiSoundRunOptions {
   audioDeviceId: string;
   outputId: string;
   midi: { isConnected: () => boolean; send: (message: number[]) => void };
-  /** `held` is what the run has in memory, for the recorder's own count next to `inMemory`. */
+  /**
+   * Must not ask for the reservation of recording itself: the run has it until it is over.
+   * `held` is what the run has in memory, for the recorder's own count next to
+   * `inMemory`.
+   */
   createCapture: (
     callbacks: AutoCaptureCallbacks,
     request: AutoCaptureRequest & { held: { count: number; bytes: number } },
@@ -126,6 +136,7 @@ export interface MultiSoundRunOptions {
   saveSound?: typeof saveSoundPreset;
   compare?: typeof compareWithSentNote;
   routes?: RouteLeaseRegistry;
+  recordings?: RecordingLeaseRegistry;
   sleep?: (ms: number) => Promise<void>;
 }
 export interface MultiSoundRun {
@@ -137,6 +148,10 @@ export interface MultiSoundRun {
   soundChanged: () => void;
 }
 
+const BUSY: Record<RecordingOwner, string> = {
+  recorder: 'The recorder is using an audio input. Stop it first, then start again.',
+  'several-sounds': 'Several sounds are being recorded already. Wait for them, or stop that first.',
+};
 /** Thrown to leave the steps of a run that has ended. The reason is kept elsewhere. */
 const ENDED = new DOMException('The run has ended.', 'AbortError');
 const delay = (ms: number) =>
@@ -158,6 +173,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
       saveSound = saveSoundPreset,
       compare = compareWithSentNote,
       routes = midiRoutes,
+      recordings = recordingLeases,
       sleep = delay,
     } = options,
     // As they are now. What was checked is what is done, also when a form goes on changing.
@@ -524,16 +540,25 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
     leaving = () => void stop('left');
 
   const run = async (): Promise<MultiSoundOutcome> => {
-    let lease: RouteLease | undefined;
+    const leases: Array<RouteLease | RecordingLease> = [];
+    const release = () => leases.forEach((lease) => lease.release());
     problems = soundPlanProblems(plan, settings, inMemory());
     if (!problems.length && !midi.isConnected())
       problems = [{ field: 'output', message: 'Choose a connected MIDI output before starting.' }];
     if (!problems.length) {
-      lease = routes.acquire(outputId, 'autosampling');
-      if (!lease)
+      const busy = recordings.current(),
+        recording = recordings.acquire('several-sounds'),
+        output = recording && routes.acquire(outputId, 'autosampling');
+      if (recording) leases.push(recording);
+      if (output) leases.push(output);
+      if (busy) problems = [{ field: 'input', message: BUSY[busy] }];
+      else if (!output)
         problems = [{ field: 'output', message: 'Something else is using this MIDI output.' }];
     }
-    if (problems.length) return { status: 'refused', problems, sounds };
+    if (problems.length) {
+      release();
+      return { status: 'refused', problems, sounds };
+    }
     problems = undefined;
     document.addEventListener('visibilitychange', visibility);
     window.addEventListener('pagehide', leaving);
@@ -551,7 +576,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
     } finally {
       document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('pagehide', leaving);
-      lease?.release();
+      release();
     }
     if (problems) {
       const { name } = plan.sounds[0];

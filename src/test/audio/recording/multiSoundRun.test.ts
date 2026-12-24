@@ -14,6 +14,7 @@ import {
   type SoundRunProgress,
 } from '../../../audio/recording/multiSoundRun';
 import type { SoundPlan } from '../../../audio/recording/soundPlan';
+import { RecordingLeaseRegistry } from '../../../audio/recording/recordingLease';
 import { RouteLeaseRegistry } from '../../../midi/routeLease';
 import { sharedDifferences, wrongKey } from '../../../utils/heardNoteCorrection';
 import type { SoundPresetRequest, SoundSaveOutcome } from '../../../utils/soundPreset';
@@ -48,6 +49,7 @@ interface Rig {
   callbacks: AutoCaptureCallbacks[];
   requests: Array<Parameters<MultiSoundRunOptions['createCapture']>[1]>;
   routes: RouteLeaseRegistry;
+  recordings: RecordingLeaseRegistry;
   /** Runs `action` the first time that this line is logged. */
   at: (line: string, action: () => void) => void;
   /** Lets the run wait here until the returned function is called. */
@@ -68,7 +70,8 @@ function rig(
     requests: Rig['requests'] = [],
     saves: SoundPresetRequest[] = [],
     progress: SoundRunProgress[] = [],
-    routes = new RouteLeaseRegistry();
+    routes = new RouteLeaseRegistry(),
+    recordings = new RecordingLeaseRegistry();
   let program = 0,
     note = 0,
     captures = 0;
@@ -139,6 +142,7 @@ function rig(
     createCapture,
     midiNoteMapping: 'C3',
     routes,
+    recordings,
     sleep: async (ms) => did(`wait ${ms}`),
     onProgress: (value) => progress.push(value),
     compare: async (_audio, heardNote) => ({ kind: 'same', heardNote, cents: 0 }),
@@ -163,6 +167,7 @@ function rig(
     callbacks,
     requests,
     routes,
+    recordings,
     at: (line, action) => void actions.set(line, action),
     hold: (line) => {
       let release!: () => void;
@@ -401,21 +406,51 @@ describe('recording several sounds', () => {
     expect(await run.done).toEqual(expected);
   });
 
-  it('has the output for itself from the first message to the last', async () => {
-    const r = rig(programs(1, 2)),
-      owners = new Set<string | undefined>(),
-      { midi, saveSound, sleep, createCapture } = r.options,
-      look = () => owners.add(r.routes.current('synth'));
+  it.each([
+    ['program', programs(1, 2)],
+    ['hand', byHand],
+  ])('has the output and recording for itself until everything is over: %s', async (_, plan) => {
+    const r = rig(plan),
+      seen = new Set<string>(),
+      { midi, saveSound, sleep, createCapture, compare } = r.options,
+      look = (where: string) => {
+        seen.add(where);
+        expect([r.routes.current('synth'), r.recordings.current()], where).toEqual([
+          'autosampling',
+          'several-sounds',
+        ]);
+      };
     r.options = {
       ...r.options,
-      midi: { ...midi, send: (message) => (look(), midi.send(message)) },
-      saveSound: (request) => (look(), saveSound!(request)),
-      sleep: (ms) => (look(), sleep!(ms)),
-      createCapture: (...args) => (look(), createCapture(...args)),
+      midi: { ...midi, send: (message) => (look('send'), midi.send(message)) },
+      saveSound: (request) => (look('save'), saveSound!(request)),
+      compare: (...args) => (look('check'), compare!(...args)),
+      sleep: (ms) => (look('sleep'), sleep!(ms)),
+      createCapture: (...args) => {
+        look('open');
+        const capture = createCapture(...args),
+          { dispose } = capture;
+        capture.dispose = async () => {
+          await dispose();
+          look('closed');
+        };
+        return capture;
+      },
+      onSound: () => look('told'),
+      onProgress: ({ step }) => {
+        look(step);
+        if (step === 'change-by-hand')
+          setTimeout(() => {
+            look('by hand');
+            run.soundChanged();
+          });
+      },
     };
-    await startMultiSoundRun(r.options).done;
-    expect([...owners]).toEqual(['autosampling']);
-    expect(r.routes.current('synth')).toBeUndefined();
+    const run = startMultiSoundRun(r.options);
+    look('started');
+    expect((await run.done).status).toBe('completed');
+    expect(seen).toContain(plan.changeBy === 'program' ? 'loading' : 'by hand');
+    expect([r.routes.current('synth'), r.recordings.current()]).toEqual([undefined, undefined]);
   });
 
   it('goes on after a sound whose notes are all silent, and lists what it left out', async () => {
@@ -650,6 +685,48 @@ describe('what is refused', () => {
     expect(r.routes.current('synth')).toBe('stem-capture');
   });
 
+  it.each([
+    ['several-sounds', /several sounds .*already/i],
+    ['recorder', /recorder .*input/i],
+  ] as const)('is refused while something else records: %s', async (owner, message) => {
+    const r = rig();
+    r.recordings.acquire(owner);
+    expect(await startMultiSoundRun(r.options).done).toMatchObject({
+      status: 'refused',
+      problems: [{ field: 'input', message: expect.stringMatching(message) }],
+    });
+    expect(r.log).toEqual([]);
+    expect(r.recordings.current()).toBe(owner);
+    // The output is free for something else.
+    expect(r.routes.current('synth')).toBeUndefined();
+  });
+
+  it('is refused next to a run with another output, also between its sounds', async () => {
+    const first = rig(byHand),
+      second = rig(),
+      run = startMultiSoundRun(first.options),
+      other = () =>
+        startMultiSoundRun({
+          ...second.options,
+          outputId: 'another synth',
+          recordings: first.recordings,
+        }).done;
+    expect(await other()).toMatchObject({ status: 'refused', problems: [{ field: 'input' }] });
+    await vi.waitFor(() => expect(first.progress.at(-1)?.step).toBe('change-by-hand'));
+    expect(await other()).toMatchObject({ status: 'refused', problems: [{ field: 'input' }] });
+    expect(second.log).toEqual([]);
+    run.soundChanged();
+    expect((await run.done).status).toBe('completed');
+    expect((await other()).status).toBe('completed');
+  });
+
+  it('frees recording again when the output is refused', async () => {
+    const r = rig();
+    r.routes.acquire('synth', 'devices');
+    await startMultiSoundRun(r.options).done;
+    expect(r.recordings.current()).toBeUndefined();
+  });
+
   it('is refused at the real input rate before the first message', async () => {
     const r = rig(),
       { createCapture } = r.options;
@@ -732,6 +809,7 @@ describe('ending a run early', () => {
       expect(messages(r)).toHaveLength(sent);
       expect(notes(r, 'off')).toHaveLength(notes(r, 'on').length);
       expect(r.routes.current('synth')).toBeUndefined();
+      expect(r.recordings.current()).toBeUndefined();
       // Every input that was opened is closed again.
       expect(r.log.filter((line) => line.startsWith('close'))).toHaveLength(
         r.log.filter((line) => line.startsWith('open')).length,
@@ -885,9 +963,11 @@ describe('ending a run early', () => {
     await vi.waitFor(() => expect(r.log).toContain('close 2'));
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(r.routes.current('synth')).toBe('autosampling');
+    expect(r.recordings.current()).toBe('several-sounds');
     close();
     await run.done;
     expect(r.routes.current('synth')).toBeUndefined();
+    expect(r.recordings.current()).toBeUndefined();
   });
 
   it.each([
@@ -900,7 +980,11 @@ describe('ending a run early', () => {
       if (reason === 'hidden') vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
       happen();
     });
-    const run = startMultiSoundRun({ ...r.options, routes: new RouteLeaseRegistry() });
+    const run = startMultiSoundRun({
+      ...r.options,
+      routes: new RouteLeaseRegistry(),
+      recordings: new RecordingLeaseRegistry(),
+    });
     expect(await run.done).toMatchObject({ status: 'stopped', reason });
   });
 
