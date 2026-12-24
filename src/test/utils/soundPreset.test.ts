@@ -13,7 +13,11 @@ import {
   savePresetToLibrary,
   type LibraryPreset,
 } from '../../utils/libraryUtils';
-import { buildLibraryBatchArchive, renderSavedPreset } from '../../utils/libraryBatchExport';
+import {
+  buildLibraryBatchArchive,
+  libraryPresetFolderNames,
+  renderSavedPreset,
+} from '../../utils/libraryBatchExport';
 import {
   finalizeRecordingApplication,
   prepareRecordingApplication,
@@ -187,6 +191,15 @@ describe('saving a recorded sound as a preset of its own', () => {
     const saved = (await stored()).find(({ name }) => name === 'Bass 3')!;
     expect(saved.data.multisampleSettings!.presetName).toBe('Bass 3');
     expect(saved.id).toBe((second as { presetId: string }).presetId);
+  });
+
+  it('is called what its folder on the device will be called', async () => {
+    await save({ name: 'Preset' });
+    expect(await save({ name: 'CON.Pad' })).toMatchObject({ status: 'saved', name: 'Preset 2' });
+    const presets = await stored(),
+      saved = presets.find(({ name }) => name === 'Preset 2')!;
+    expect(saved.data.multisampleSettings!.presetName).toBe('Preset 2');
+    expect(libraryPresetFolderNames(presets).sort()).toEqual(['Preset 2.preset', 'Preset.preset']);
   });
 
   it('stops between takes while it prepares', async () => {

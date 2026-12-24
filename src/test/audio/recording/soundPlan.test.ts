@@ -57,6 +57,13 @@ describe('the list of sounds', () => {
     ]);
   });
 
+  it.each(['CON.Pad', 'aux', 'Com1'])('refuses %s, which the device would not show', (name) => {
+    expect(found(byHand('Lead', name))).toEqual([
+      { sound: 1, field: 'name', message: expect.stringMatching(`“${name}”.*reserve`) },
+    ]);
+    expect(found(byHand('Lead', `My ${name}`))).toEqual([]);
+  });
+
   it('refuses names that differ only in case, spaces or a last dot', () => {
     for (const twin of ['bass one', 'Bass  One ', 'Bass One.'])
       expect(found(byHand('Bass One', 'Lead', twin))).toEqual([

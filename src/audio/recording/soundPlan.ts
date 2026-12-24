@@ -1,6 +1,11 @@
 /** Several sounds of one instrument that are recorded one after another, and what they may be. */
 import { getInvalidPresetNameChars } from '../../utils/audio';
-import { PRESET_NAME_LENGTH, cleanPresetName, presetNameKey } from '../../utils/presetNames';
+import {
+  PRESET_NAME_LENGTH,
+  cleanPresetName,
+  ownFolderStem,
+  presetNameKey,
+} from '../../utils/presetNames';
 import { autoSampleRefusal, type AutoSampleBudget } from './autoSampleCapacity';
 import { validateAutoSampleSettings, type AutoSampleSettings } from './autoSampler';
 
@@ -86,6 +91,8 @@ function nameProblem(name: string, position: number): string | undefined {
     return `The name of sound ${position} has characters that the OP-XY cannot use: ${invalid.join(' ')} Use letters, digits, spaces and # - ( ) .`;
   if (!/[a-z0-9]/i.test(clean))
     return `The name of sound ${position} needs at least one letter or a digit.`;
+  if (ownFolderStem(clean) === undefined)
+    return `Sound ${position} cannot be called “${clean}”, because computers reserve that name. Put another word in front of it.`;
   if (clean.length > PRESET_NAME_LENGTH)
     return `The name of sound ${position} has ${clean.length} characters. It can have at most ${PRESET_NAME_LENGTH}.`;
   return undefined;

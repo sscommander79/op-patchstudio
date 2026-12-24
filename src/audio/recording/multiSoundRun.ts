@@ -51,7 +51,7 @@ export type SoundOutcome =
       status: 'saved';
       name: string;
       presetId: string;
-      /** Differs from `name` when that was taken in the library. */
+      /** What the preset is called. Has a number when `name` was taken in the library. */
       savedName: string;
       notes: SavedNote[];
       omitted: SoundNote[];

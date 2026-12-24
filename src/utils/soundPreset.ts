@@ -28,8 +28,9 @@ export interface SoundPresetRequest {
   signal?: AbortSignal;
 }
 /**
- * `saved` only after the storage confirmed it. `name` is the free name that the preset got, and
- * `revision` is for correcting it later.
+ * `saved` only after the storage confirmed it. `name` is what the preset is called: the wanted name,
+ * with a number when that was taken, or “Preset” when it cannot be a folder on the device. `revision`
+ * is for correcting it later.
  */
 export type SoundSaveOutcome =
   | { status: 'saved'; presetId: string; name: string; revision: string }
