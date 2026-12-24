@@ -39,6 +39,8 @@ const LOWEST_PARTIAL_HZ = 20;
 const FRAME = 4096;
 const WINDOWS = 12;
 const MOST_CENTS_OFF = 35;
+/** Semitones within a frame (about a third of a second), in the typical frame of a take. */
+const MOST_MOVEMENT = 0.15;
 /** Partials this far from a harmonic still belong to it (chorus, vibrato, stiff strings). */
 const HARMONIC_CENTS = 60;
 const HARMONICS = 12;
@@ -48,6 +50,8 @@ const FAINTEST_FOREIGN = 0.125;
 const FAINTEST_LOWER_NOTE = 0.06;
 const FAINTEST_LOWER_ROW = 0.09;
 const WEAKEST_FUNDAMENTAL = 0.3;
+/** Only a starting point, so a rough repeat will do. */
+const ROUGH_REPEAT = 0.35;
 /** The shortest repeat can be a half or a multiple of the real one. */
 const RATIOS = [1 / 3, 1 / 2, 1, 2, 3];
 
@@ -193,7 +197,7 @@ function provenFundamental(partials: Peak[], hz: number, resolution: number): nu
 
 function windowNote(samples: Float64Array, rate: number): number | null {
   const middle = samples.slice(FRAME / 4, (3 * FRAME) / 4);
-  const period = repeatLength(middle, rate, 0.35, LOWEST_HZ, HIGHEST_HZ);
+  const period = repeatLength(middle, rate, ROUGH_REPEAT, LOWEST_HZ, HIGHEST_HZ);
   if (period === null) return null;
   const partials = partialsOf(samples, rate);
   let heard: number | null = null;
@@ -204,6 +208,16 @@ function windowNote(samples: Float64Array, rate: number): number | null {
     heard = hz;
   }
   return heard === null ? null : noteOf(heard);
+}
+
+/** How far the pitch moves, in semitones, from the first to the second half of a frame. */
+function movement(samples: Float64Array, rate: number): number {
+  const [before, after] = [0, FRAME / 2].map((from) =>
+    repeatLength(samples.slice(from, from + FRAME / 2), rate, ROUGH_REPEAT, LOWEST_HZ, HIGHEST_HZ),
+  );
+  const moved = before && after ? 12 * Math.log2(before / after) : 0;
+  // A larger jump is one repeat found twice as long as the other, not a movement.
+  return Math.abs(moved) < 3 ? moved : 0;
 }
 
 const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -250,7 +264,8 @@ async function channelNote(
   // Too short to see whether the note holds (under about 0.45 s of clear sound).
   if (starts.length < 3) return null;
 
-  const heard: { note: number; energy: number }[] = [];
+  const heard: { note: number; energy: number }[] = [],
+    moves: number[] = [];
   let allEnergy = 0;
   for (let w = 0; w < WINDOWS; w++) {
     // Yield between bounded windows so cancel and the recording controls stay responsive.
@@ -266,11 +281,16 @@ async function channelNote(
     // Mostly above the analysed range: what is left of it says nothing about the note.
     if (!(kept * stride >= full * 0.5)) continue;
     const note = windowNote(samples, rate);
-    if (note !== null) heard.push({ note, energy: full });
+    if (note === null) continue;
+    heard.push({ note, energy: full });
+    moves.push(movement(samples, rate));
   }
   // Most of the sound, by time and by energy, must give an answer, and always the same one.
   if (heard.length < WINDOWS * 0.75) return null;
   if (heard.reduce((sum, { energy }) => sum + energy, 0) < allEnergy * 0.6) return null;
+  // Vibrato moves both ways and a glide into the note soon stops; a glide through it goes on.
+  moves.sort((a, b) => a - b);
+  if (Math.abs(moves[Math.floor(moves.length / 2)]) > MOST_MOVEMENT) return null;
   const average = heard.reduce((sum, { note }) => sum + note, 0) / heard.length;
   return heard.every(({ note }) => Math.abs(note - average) < 0.35) ? average : null;
 }

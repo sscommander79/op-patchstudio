@@ -227,6 +227,15 @@ describe('comparing a recording with the note that was sent', { timeout: 60000 }
       await none(low.map((v) => Math.tanh(10 * v)));
     });
 
+    it('for two sounds that take turns or lie far apart', async () => {
+      const late = tone(50, WAVES.saw, { seconds: 1.4 });
+      const first = noise(1.4, 6);
+      await none(late.map((v, i) => (i < 0.55 * 44100 ? 0.6 * first[i] : v)));
+      const note = shaped(tone(80, WAVES.saw, { seconds: 1.4 }), (t) => Math.exp(-t / 0.2));
+      await none(mix([note, 1], [tone(43.2, WAVES.sine, { seconds: 1.4 }), 0.2]));
+      await none(mix([tone(28, WAVES.sine), 0.6], [tone(82, WAVES.sine), 1]));
+    });
+
     it('for a distorted fifth, which gains a faint tone an octave below', async () => {
       for (const wave of ['sine', 'saw', 'triangle', 'square'])
         for (const drive of [4, 12]) {
@@ -256,6 +265,8 @@ describe('comparing a recording with the note that was sent', { timeout: 60000 }
       // Measured on Pigments: the sent note is 20 dB below its octave.
       for (const faint of [0.1, 0.2])
         await none(tone(60, [[1, faint], [2, 1], [3, 0.04], [5, 0.02]])); // prettier-ignore
+      // A whole row of faint partials belongs to the lower note.
+      await none(tone(38, [[1, 0.045], [2, 0.035], [3, 1], [4, 0.03], [5, 0.03], [6, 0.1]])); // prettier-ignore
     });
 
     it('for a missing or very weak fundamental', async () => {
@@ -285,6 +296,13 @@ describe('comparing a recording with the note that was sent', { timeout: 60000 }
       for (const steps of [12, -12, 7, 1])
         await none(tone(52, WAVES.saw, { bend: (t) => (t < 0.45 ? 0 : steps * 100) }));
       await none(tone(52, WAVES.saw, { bend: (t) => 700 * t }));
+      // Still a third of a semitone away while it is loud, and gone before it arrives.
+      for (const wave of ['sine', 'saw', 'square'])
+        await none(
+          shaped(tone(45, WAVES[wave], { bend: (t) => 200 * Math.exp(-t / 0.29) }), (t) =>
+            Math.exp(-t / 0.25),
+          ),
+        );
       await none(tone(52, WAVES.saw, { seconds: 2.2, bend: (t) => (t < 0.45 ? 500 : 0) }));
     });
 
