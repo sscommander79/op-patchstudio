@@ -14,6 +14,7 @@ import {
   type MultiSoundRunOptions,
   type SoundRunProgress,
 } from '../../../audio/recording/multiSoundRun';
+import * as likeness from '../../../audio/recording/soundLikeness';
 import type { SoundPlan } from '../../../audio/recording/soundPlan';
 import { RecordingLeaseRegistry } from '../../../audio/recording/recordingLease';
 import { RouteLeaseRegistry } from '../../../midi/routeLease';
@@ -1538,6 +1539,29 @@ describe('what goes wrong during a run', () => {
       expect(r.saves).toHaveLength(2);
     },
   );
+
+  it('compares a sound with the one before it only while the run goes on', async () => {
+    const alike = async (stopping: boolean) => {
+      const r = rig(programs(1, 2), () => 0.5),
+        { saveSound } = r.options,
+        prints = vi.spyOn(likeness, 'soundPrint'),
+        run = startMultiSoundRun({
+          ...r.options,
+          saveSound: async (request) => {
+            const saved = await saveSound!(request);
+            // Too late to undo it.
+            if (stopping && request.name === 'Sound 2') void run.stop();
+            return saved;
+          },
+        }),
+        { status, sounds } = await run.done;
+      expect(statuses({ sounds })).toEqual(['saved', 'saved']);
+      return [status, prints.mock.calls.length];
+    };
+    expect(await alike(false)).toEqual(['completed', 4]);
+    vi.restoreAllMocks();
+    expect(await alike(true)).toEqual(['stopped', 2]);
+  });
 
   it('ends in order when a listener of the page throws', async () => {
     const r = rig();

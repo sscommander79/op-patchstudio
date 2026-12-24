@@ -571,7 +571,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
       });
       if (saved.status === 'failed') throw fail({ code: 'storage', sound, message: saved.message });
       if (saved.status === 'stopped') throw ENDED;
-      const remark = likeness(name);
+      const remark = signal.aborted ? undefined : likeness(name);
       // Also when the run was stopped meanwhile: this is what the storage says happened.
       const outcome: SoundOutcome = {
         status: 'saved',
