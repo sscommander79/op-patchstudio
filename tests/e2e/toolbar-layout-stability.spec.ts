@@ -226,7 +226,10 @@ async function resizeToolbarContainer(
   context = `${target}px container`,
 ) {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const offset = await main.evaluate((element) => window.innerWidth - element.clientWidth);
+    // Against the width that was set. `innerWidth` on a phone is as wide as whatever sticks out of
+    // the page, so an offset taken from it changes with every width.
+    const { width } = page.viewportSize()!;
+    const offset = width - (await main.evaluate((element) => element.clientWidth));
     await page.setViewportSize({ width: target + offset, height: 900 });
     if ((await main.evaluate((element) => element.clientWidth)) === target) break;
   }
