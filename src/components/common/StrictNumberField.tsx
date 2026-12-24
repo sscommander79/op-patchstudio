@@ -37,7 +37,10 @@ export function StrictNumberField({
   onProblem,
 }: Props) {
   const [draft, setDraft] = useState(String(value)),
-    hintId = useId();
+    hintId = useId(),
+    typed = draft.trim() ? Number(draft) : undefined;
+  // Another number than the typed one was set elsewhere. An empty field is no 0.
+  if (!problem && typed !== value && draft !== String(value)) setDraft(String(value));
   const change = (text: string) => {
     setDraft(text);
     const next = Number(text),
@@ -59,8 +62,7 @@ export function StrictNumberField({
         max={max}
         step={step}
         disabled={disabled}
-        // Another number than the typed one was set elsewhere.
-        value={problem || Number(draft) === value ? draft : String(value)}
+        value={draft}
         onChange={(event) => change(event.target.value)}
         style={style}
       />

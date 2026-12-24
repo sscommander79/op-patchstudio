@@ -389,6 +389,32 @@ describe('recording a drum kit', () => {
     expect(alerts().join()).not.toMatch(/Velocity/);
   });
 
+  it.each([
+    ['First note', ''],
+    ['First note', '-'],
+    ['First note', '1e'],
+    ['Hold duration', ''],
+    ['Release tail', ' '],
+    ['Between-note settling', ''],
+  ])('shows the stored 0 of %s after “%s” and a change of profile', async (label, typed) => {
+    remember({}, { startNote: 0 });
+    const { user } = await openKit(2);
+    const profile = (name: string) => user.selectOptions(field('Routing profile'), name);
+    await profile('ableton');
+    set(label, 3);
+    fireEvent.change(field(label), { target: { value: typed } });
+    expect(field(label)).toBeInvalid();
+    await profile('custom');
+    expect(field(label).value).toBe('0');
+    expect(field(label)).toBeValid();
+    // As it is stored, not as a number was typed for another profile.
+    fireEvent.change(field(label), { target: { value: '00' } });
+    await profile('ableton');
+    expect(field(label).value).toBe('3');
+    await profile('custom');
+    expect(field(label).value).toBe('0');
+  });
+
   it('says before the run that the takes would not fit', async () => {
     const { user } = await openKit(24);
     await run(user, 24);
