@@ -1163,5 +1163,93 @@ describe('useAudioPlayer', () => {
         }
       });
     });
+
+    describe('a release in Firefox while the envelope is still moving', () => {
+      const agent = navigator.userAgent;
+      afterEach(() =>
+        Object.defineProperty(navigator, 'userAgent', { configurable: true, value: agent }),
+      );
+
+      /** A gain that follows its schedule, as browsers do: also after its value is written. */
+      const automatedGain = (now: () => number) => {
+        let events: Array<{ ramp: boolean; time: number; value: number }> = [];
+        const add = (ramp: boolean, value: number, time: number) => {
+          events = [...events, { ramp, time, value }].sort((a, b) => a.time - b.time);
+        };
+        return {
+          pending: () => events.filter(({ time }) => time > now()).length,
+          param: {
+            get value() {
+              const next = events.findIndex(({ time }) => time > now());
+              const last = events.at(next === -1 ? -1 : next - 1)!;
+              if (next < 1 || !events[next].ramp) return last.value;
+              const { time, value } = events[next];
+              const part = (now() - last.time) / (time - last.time);
+              return last.value + (value - last.value) * part;
+            },
+            set value(value: number) {
+              add(false, value, now());
+            },
+            setValueAtTime: (value: number, time: number) => add(false, value, time),
+            linearRampToValueAtTime: (value: number, time: number) => add(true, value, time),
+            cancelScheduledValues: (from: number) => {
+              events = events.filter(({ time }) => time < from);
+            },
+            setValueCurveAtTime: () => {
+              throw new DOMException('Not here', 'NotSupportedError');
+            },
+          },
+        };
+      };
+
+      // 5982 is one second: up in the first, down to half in the second.
+      it.each([
+        ['the attack', true, 0.2],
+        ['the decay', true, 1.3],
+        ['the attack, without curves and with the loop left', false, 0.2],
+        ['the decay, without curves and with the loop left', false, 1.3],
+      ])('fades to silence and stays there: %s', async (_name, loopOnRelease, seconds) => {
+        Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Firefox' });
+        let now = 0;
+        const { pending, param } = automatedGain(() => now);
+        const context = {
+          get currentTime() {
+            return now;
+          },
+        };
+        mockAudioContext.createGain.mockReturnValue({ ...mockGainNode, gain: param, context });
+        const { result } = renderHook(() => useAudioPlayer());
+        await act(async () => {
+          await result.current.playWithADSR(mockBuffer, 'pad', {
+            adsr: { attack: 5982, decay: 5982, sustain: 16384, release: 5982 },
+            loopEnabled: true,
+            loopOnRelease,
+          });
+        });
+        const atCleanup: Array<{ gain: number; pending: number }> = [];
+        mockSource.disconnect.mockImplementation(() =>
+          atCleanup.push({ gain: param.value, pending: pending() }),
+        );
+        const pass = (ms: number) => {
+          for (let step = 0; step < ms; step += 5) {
+            now += 0.005;
+            vi.advanceTimersByTime(5);
+          }
+        };
+        pass(seconds * 1000);
+        const released = param.value;
+        expect(released).toBeGreaterThan(0.2);
+        expect(pending()).toBeGreaterThan(0);
+        act(() => result.current.releaseNote('pad'));
+        expect(param.value).toBeCloseTo(released, 6);
+        const heard = [param.value];
+        for (let step = 0; step < 240; step += 1) {
+          pass(5);
+          heard.push(param.value);
+        }
+        expect(heard.every((gain, i) => i === 0 || gain <= heard[i - 1])).toBe(true);
+        expect(atCleanup).toEqual([{ gain: 0, pending: 0 }]);
+      });
+    });
   });
 });

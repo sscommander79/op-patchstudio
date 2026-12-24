@@ -138,6 +138,12 @@ const createFirefoxFade = (
   const stepDuration = (fadeDuration * 1000) / fadeSteps;
   const maxFadeDuration = FIREFOX_FALLBACK_CONSTANTS.MAX_FADE_DURATION;
 
+  // What is left of the attack and decay would go on over the steps below. They are ramps between
+  // points, so they can be cancelled at any time; Firefox cannot cancel a running value curve.
+  const now = gainNode.context.currentTime;
+  gainNode.gain.cancelScheduledValues(now);
+  gainNode.gain.setValueAtTime(startGain, now);
+
   // Create timer tracker for this fade operation
   const timerTracker: FadeTimerTracker = {};
 
@@ -546,13 +552,15 @@ export function useAudioPlayer() {
         currentTime + AUDIO_CONSTANTS.AUDIO_SCHEDULE_BUFFER,
       );
 
+      // Before cancelling, which puts a ramp back to where it began.
+      const currentGain = gainNode.gain.value;
       try {
         // Cancel any pending scheduled operations to prevent overlaps
         gainNode.gain.cancelScheduledValues(safeReleaseTime);
 
         if (adsrReleaseTime > 0) {
           // Release: exponential curve to 0
-          const releaseCurve = generateExponentialCurve(gainNode.gain.value, 0, 2.0);
+          const releaseCurve = generateExponentialCurve(currentGain, 0, 2.0);
           gainNode.gain.setValueCurveAtTime(releaseCurve, safeReleaseTime, adsrReleaseTime);
         } else {
           // Instant release
@@ -569,7 +577,7 @@ export function useAudioPlayer() {
             if (noteId && noteState) {
               createFirefoxFade(
                 gainNode,
-                gainNode.gain.value,
+                currentGain,
                 adsrReleaseTime,
                 noteState.owner,
                 voiceTimersRef.current,
@@ -578,7 +586,7 @@ export function useAudioPlayer() {
             } else {
               createFirefoxFade(
                 gainNode,
-                gainNode.gain.value,
+                currentGain,
                 adsrReleaseTime,
                 Symbol('unowned-fade'),
                 voiceTimersRef.current,
