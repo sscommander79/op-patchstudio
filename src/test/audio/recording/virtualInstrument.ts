@@ -34,6 +34,8 @@ export interface VirtualInstrumentOptions {
     /** Frame at which the input was opened last. */
     openedAt: number,
   ) => number;
+  /** What the second channel hears instead. */
+  secondChannel?: VirtualInstrumentOptions['sound'];
   /** How long the page takes to answer each meter message. */
   meterAcknowledgementSeconds?: number;
   /** How late the page receives each meter message. */
@@ -233,13 +235,18 @@ export async function virtualInstrument(options: VirtualInstrumentOptions) {
   const playBlock = (zeros = false) => {
     worklet.currentFrame = frame;
     worklet.sampleRate = sampleRate;
-    const block = Float32Array.from({ length: BLOCK }, (_, index) =>
-      zeros ? 0 : options.sound(frame + index, notes, sampleRate, openedAt),
-    );
+    const hear = (sound: VirtualInstrumentOptions['sound']) =>
+        Float32Array.from({ length: BLOCK }, (_, index) =>
+          zeros ? 0 : sound(frame + index, notes, sampleRate, openedAt),
+        ),
+      block = hear(options.sound),
+      second = options.secondChannel && hear(options.secondChannel);
     running?.process(
       [
         frame >= deliversFrom && frame - openedAt >= (options.audioDelaySeconds ?? 0) * sampleRate
-          ? Array.from({ length: channels }, () => block.slice())
+          ? Array.from({ length: channels }, (_, channel) =>
+              (channel === 1 && second ? second : block).slice(),
+            )
           : [],
       ],
       [[new Float32Array(BLOCK)]],

@@ -5,6 +5,7 @@ import {
   fadeThreshold,
   heardThreshold,
   isOnlyBackground,
+  levelsBefore,
   quietThreshold,
   type FadeRequest,
   type QuietRequest,
@@ -211,20 +212,22 @@ const DIAGNOSTICS: Record<TakeDiagnosticKind, Omit<TakeDiagnostic, 'kind'>> = {
 const NOT_ABOVE_PREVIOUS =
   'The note was not clearly louder than what was already sounding before it. Stop that sound first.';
 
-/** The loudest sample from one frame of a take up to another. */
-function peakBetween(take: SessionTake, from: number, to: number) {
-  let peak = 0;
-  for (let channel = 0; channel < take.audioBuffer.numberOfChannels; channel += 1) {
+/** The loudest sample of each channel from one frame of a take up to another. */
+function peaksBetween(take: SessionTake, from: number, to: number) {
+  return Array.from({ length: take.audioBuffer.numberOfChannels }, (_, channel) => {
     const data = take.audioBuffer.getChannelData(channel);
+    let peak = 0;
     for (let frame = from; frame < to; frame += 1)
       peak = Math.max(peak, Math.abs(data[frame] || 0));
-  }
-  return peak;
+    return peak;
+  });
 }
 /** The first frame that can hold the note. What was recorded before it says nothing about it. */
 const noteStart = (take: SessionTake) => Math.min(take.framesBeforeNote ?? 0, take.frames);
+/** The loudest sample of the note itself on each channel. */
+const notePeaks = (take: SessionTake) => peaksBetween(take, noteStart(take), take.frames);
 /** The loudest sample of the note itself. */
-export const notePeak = (take: SessionTake) => peakBetween(take, noteStart(take), take.frames);
+export const notePeak = (take: SessionTake) => Math.max(0, ...notePeaks(take));
 
 /** For how long the note had been quiet, without a break, when its take ended. */
 function quietAtEnd(take: SessionTake, noise: number | undefined) {
@@ -267,7 +270,7 @@ function inspectTake(
   const from = noteStart(take),
     peak = notePeak(take),
     /** The note is played a moment after recording starts, or up to a second when that is slow. */
-    lead = peakBetween(take, 0, from);
+    lead = Math.max(0, ...peaksBetween(take, 0, from));
   let clipped = 0,
     total = 0;
   for (let channel = 0; channel < take.audioBuffer.numberOfChannels; channel += 1) {
@@ -313,8 +316,8 @@ interface RunInput {
   sampleRate?: number;
   /** Background noise. `measured` without a `noise` means that it could not be told. */
   noise?: number;
-  /** The loudest of that background, also when it is too low to count as noise. */
-  background?: number;
+  /** The loudest of that background on each channel, also when it is too low to count as noise. */
+  background?: readonly number[];
   measured?: boolean;
   /** The last take ended in a full window of quiet, so a short look will do before the next. */
   endedQuiet?: boolean;
@@ -324,6 +327,8 @@ const stuckNote = (note: number, reason: Error) =>
   `Note-off for MIDI note ${note} could not be sent, so it may still be sounding. Stop the note on the instrument, check the MIDI output, then retry. (${reason.message})`;
 const kHz = (rate: number) => `${Number((rate / 1000).toFixed(1))} kHz`;
 const NOTICEABLE_WAIT_MS = 1_000;
+/** One step of a 16-bit file. */
+const SMALLEST_STEP = 2 ** -15;
 
 export class AutoSampler {
   /** True once the output has refused a note-off: that note may still be sounding. */
@@ -626,12 +631,14 @@ export class AutoSampler {
         candidate.completionReason === 'fade' ||
         Math.min(quietSeconds, releasedSeconds) >= LISTENING.fadeWindowSeconds;
       // An earlier sound that went on is no background: a soft note may be hidden in it, so unless
-      // there is nothing at all, that take is for the user to judge.
-      const peak = notePeak(candidate);
+      // there is nothing that 16 bits can hold, that take is for the user to judge. Background may
+      // also have come or gone since the first note, so it has to fit what was there just now too.
+      const peaks = notePeaks(candidate);
       if (
         this.deps.onSilent &&
-        isOnlyBackground(peak, input.background ?? 0) &&
-        (peak === 0 || !found('previous-sound'))
+        (peaks.every((peak) => peak < SMALLEST_STEP) ||
+          (!found('previous-sound') &&
+            isOnlyBackground(peaks, input.background, before && levelsBefore(before))))
       )
         return { silence: { frames, sampleRate } };
       return {
@@ -709,8 +716,7 @@ export class AutoSampler {
       if (!input.measured) {
         input.measured = true;
         input.noise = result.noise;
-        if (result.noise !== undefined)
-          input.background = Math.max(result.noise, result.level ?? 0);
+        if (result.noise !== undefined) input.background = levelsBefore(result);
       }
       if (announced) this.deps.onWaiting?.(note, false);
       return result;

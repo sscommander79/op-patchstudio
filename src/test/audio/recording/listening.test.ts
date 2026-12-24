@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CaptureCore, type CaptureOptions } from '../../../audio/recording/captureCore';
 import {
   LISTENING,
+  RecentPeaks,
   fadeThreshold,
   heardThreshold,
   quietThreshold,
@@ -441,4 +442,15 @@ describe('thresholds', () => {
         if (background > -66) expect(heardLevel / quietLevel).toBeGreaterThan(db(1));
       }
   });
+});
+
+it('knows the loudest sample of each channel in the last window only', () => {
+  const recent = new RecentPeaks(1, RATE),
+    left = new Float32Array(3 * RATE).fill(0.001),
+    right = new Float32Array(3 * RATE).fill(0.002);
+  // Louder until one window before the end.
+  left.fill(0.5, 0, 2 * RATE - 1);
+  right[2 * RATE + 10] = -0.004;
+  for (let frame = 0; frame < left.length; frame += 1) recent.push([left, right], frame);
+  expect(recent.levels()).toEqual([expect.closeTo(0.001), expect.closeTo(0.004)]);
 });

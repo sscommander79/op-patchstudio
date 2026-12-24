@@ -34,13 +34,21 @@ const kit =
       noise * Math.sin(frame * 1.3),
     );
 
-async function start(options: VirtualInstrumentOptions, listens = true) {
+async function start(options: VirtualInstrumentOptions, listens = true, tellsChannels = true) {
   const rig = await virtualInstrument(options),
     results: AutoSampleResult[] = [],
     silent: number[][] = [],
     errors: string[] = [];
+  const createCapture: typeof rig.createCapture = (...request) => {
+    const capture = rig.createCapture(...request),
+      listen = capture.awaitQuiet!.bind(capture);
+    if (!tellsChannels)
+      capture.awaitQuiet = async (wait) => ({ ...(await listen(wait)), levels: undefined });
+    return capture;
+  };
   const sampler = new AutoSampler({
     ...rig,
+    createCapture,
     onTake: (result) => results.push(result),
     ...(listens ? { onSilent: (...told) => silent.push(told) } : {}),
     onError: (message) => errors.push(message),
@@ -156,6 +164,79 @@ describe('notes that stay silent in a run that expects some', () => {
       });
     },
   );
+
+  it.each(['left', 'right'])(
+    'keeps a soft hit on the %s beside noise on the other side',
+    async (side) => {
+      const hits = kit([36, 37, 38], 0.005),
+        soft: VirtualInstrumentOptions['sound'] = (frame, notes) => {
+          const at = notes.find(({ note }) => note === 37)?.on;
+          return at !== undefined && frame - at < 400 ? 0.004 * Math.sin(frame * 0.7) : 0;
+        };
+      const { rig, sampler, silent, results, errors } = await start({
+        channels: 2,
+        ...(side === 'left'
+          ? { sound: soft, secondChannel: hits }
+          : { sound: hits, secondChannel: soft }),
+      });
+      await rig.finish(sampler.run(settings, 'input'));
+      expect(errors).toEqual([]);
+      expect(silent.map(([note]) => note)).toEqual([36, 38]);
+      expect(results).toMatchObject([
+        { rootNote: 37, selected: false, diagnostics: [{ kind: 'silent' }] },
+      ]);
+    },
+  );
+
+  it.each([1, 2])(
+    'keeps a soft hit after noise that has stopped (%d channels)',
+    async (channels) => {
+      const { rig, sampler, silent, results, errors } = await start({
+        channels,
+        sound: (frame, notes) => {
+          const [first, second] = notes;
+          if (second) return frame - second.on < 400 ? 0.0015 * Math.sin(frame * 0.7) : 0;
+          return first?.off === undefined ? 0.002 * Math.sin(frame * 1.3) : 0;
+        },
+      });
+      await rig.finish(sampler.run({ ...settings, endNote: 37 }, 'input'));
+      expect(errors).toEqual([]);
+      expect(silent.map(([note]) => note)).toEqual([36]);
+      expect(results).toMatchObject([{ rootNote: 37, selected: false }]);
+    },
+  );
+
+  it('keeps noise that came after the first note, which may be a sound', async () => {
+    const { rig, sampler, silent, results } = await start({
+      sound: (frame, [first, second]) =>
+        (second ? 0.0008 : first ? 0.0008 : 0.0002) * Math.sin(frame * 1.3),
+    });
+    await rig.finish(sampler.run({ ...settings, endNote: 37 }, 'input'));
+    expect(silent).toEqual([]);
+    expect(results).toMatchObject([
+      { rootNote: 36, selected: false },
+      { rootNote: 37, selected: false },
+    ]);
+  });
+
+  it('keeps a take when the background of one channel is not known', async () => {
+    const { rig, sampler, silent, results } = await start(
+      { channels: 2, sound: (frame) => 0.002 * Math.sin(frame * 1.3) },
+      true,
+      false,
+    );
+    await rig.finish(sampler.run({ ...settings, endNote: 36 }, 'input'));
+    expect(silent).toEqual([]);
+    expect(results).toMatchObject([{ rootNote: 36, selected: false }]);
+  });
+
+  it('finds what is smaller than one step of 16 bits silent, after digital silence too', async () => {
+    const { rig, sampler, silent } = await start({
+      sound: (frame, [first]) => (first ? 0.00002 * Math.sin(frame * 0.7) : 0),
+    });
+    await rig.finish(sampler.run({ ...settings, endNote: 37 }, 'input'));
+    expect(silent.map(([note]) => note)).toEqual([36, 37]);
+  });
 
   it('finds digital silence silent, also after a sound that went on', async () => {
     const { rig, sampler, silent, results } = await start({
