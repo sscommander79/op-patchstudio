@@ -1,3 +1,4 @@
+import JSZip from 'jszip';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   appReducer,
@@ -8,6 +9,7 @@ import {
 } from '../../context/AppContext';
 import type { PreparedAudioImport } from '../../utils/audioImport';
 import { indexedDB } from '../../utils/indexedDB';
+import { buildLibraryBatchArchive } from '../../utils/libraryBatchExport';
 import {
   deserializeLibraryPreset,
   savePresetToLibrary,
@@ -729,13 +731,38 @@ const stores: [string, Way][] = [
       }),
   ],
   [
-    // It renders what was read from the Library, and matches no names.
+    // It renders what was read from the Library, and matches no names. What the device gets is
+    // read back from the exported patch, which has the included zones only.
     'a batch export from the Library',
-    async (state) => ({
-      ...initialState,
-      ...(await deserializeLibraryPreset(await inLibrary(state))),
-      drumSamples: initialState.drumSamples,
-    }),
+    async (state) => {
+      const saved = await inLibrary({
+          ...state,
+          // The sounds keep their own rate and depth, because nothing can resample them here.
+          multisampleSettings: { ...state.multisampleSettings, sampleRate: 0, bitDepth: 0 },
+        }),
+        archive = await JSZip.loadAsync(await buildLibraryBatchArchive([saved])),
+        patch = JSON.parse(await archive.file('Saved.preset/patch.json')!.async('string')) as {
+          regions: Record<string, number>[];
+        },
+        { multisampleFiles } = await deserializeLibraryPreset(saved),
+        exported = multisampleFiles.filter((zone) => zone.included !== false);
+      expect(patch.regions.map((region) => region['pitch.keycenter']).sort()).toEqual(
+        exported.map((zone) => zone.rootNote).sort(),
+      );
+      return project(
+        multisampleFiles.map((zone) => {
+          const region = patch.regions.find(
+            (item) => zone.included !== false && item['pitch.keycenter'] === zone.rootNote,
+          );
+          return region
+            ? {
+                ...zone,
+                loopCrossfade: { fraction: region['loop.crossfade'] / region.framecount },
+              }
+            : zone;
+        }),
+      );
+    },
   ],
 ];
 /** Ways that match names again without storing anything. */
@@ -922,6 +949,46 @@ describe('the selected zone after recordings were added', () => {
     expect(selected(undone.present)).toBe('target.wav');
     expect(selected(reduceHistory(undone, { type: 'REDO' }, appReducer).present)).toBe(
       'first.opfloat',
+    );
+  });
+  it.each([0, 1])('stays selected when several on its key were processed (%i)', (index) => {
+    const processed = ({ multisampleFiles }: AppState): AppAction => ({
+      type: 'BATCH_EDIT',
+      payload: multisampleFiles.map((zone, place) => ({
+        type: 'UPDATE_MULTISAMPLE_FILE',
+        payload: { index: place, updates: { audioBuffer: duplicateZone(zone.name).audioBuffer } },
+      })),
+    });
+    const before = {
+      ...project([excluded('one.wav'), excluded('two.wav')]),
+      selectedMultisample: index,
+    };
+    const name = names(before)[index];
+    let history = reduceHistory(createHistory(before), processed(before), appReducer);
+    expect(selected(history.present)).toBe(name);
+    for (const type of ['UNDO', 'REDO', 'UNDO'] as const) {
+      history = reduceHistory(history, { type }, appReducer);
+      expect(selected(history.present), type).toBe(name);
+    }
+  });
+  it('is guessed by its key when two zones have the same source', () => {
+    const { file } = excluded('one.wav');
+    const zones = [included('high.wav', 90), ...[62, 60].map((key) => excluded('slice.wav', key))];
+    const before = {
+      ...project(zones.map((zone, place) => (place ? { ...zone, file } : zone))),
+      selectedMultisample: 2,
+    };
+    const action: AppAction = {
+      type: 'BATCH_EDIT',
+      payload: [1, 2].map((index) => ({
+        type: 'UPDATE_MULTISAMPLE_FILE',
+        payload: { index, updates: { audioBuffer: duplicateZone('new').audioBuffer } },
+      })),
+    };
+    let history = reduceHistory(createHistory(before), action, appReducer);
+    history = reduceHistory(history, { type: 'UNDO' }, appReducer);
+    expect(history.present.multisampleFiles[history.present.selectedMultisample!].rootNote).toBe(
+      60,
     );
   });
   it.each([0, 2, 3])('stays selected when it is another one (%i)', async (index) => {

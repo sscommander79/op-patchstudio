@@ -199,6 +199,12 @@ export function selectionAfter(
   if (hasSameAudio(after[index], selected)) return index;
   const same = after.findIndex((zone) => hasSameAudio(zone, selected));
   if (same >= 0) return same;
+  // Processing gives a zone new audio but not a new source, and it can do so to several at once.
+  const fromSource = (zones: readonly ChosenZone[]) =>
+    zones.flatMap((zone, place) => (selected.file && zone.file === selected.file ? [place] : []));
+  const [source, ...others] = fromSource(after);
+  if (source !== undefined && !others.length && fromSource(before.multisampleFiles).length === 1)
+    return source;
   const successor = after.findIndex(
     (zone) =>
       zone.rootNote === selected.rootNote &&
