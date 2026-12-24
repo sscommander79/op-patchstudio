@@ -240,8 +240,7 @@ export function DrumKeyboard({
         return;
       }
       try {
-        onPlaySample?.(index);
-        await play(sample.audioBuffer, {
+        const started = await play(sample.audioBuffer, {
           inFrame:
             sample.inPoint !== undefined
               ? Math.floor(sample.inPoint * sample.audioBuffer.sampleRate)
@@ -255,6 +254,7 @@ export function DrumKeyboard({
           pan: sample.pan || 0,
           reverse: sample.reverse || false,
         });
+        if (started) onPlaySample?.(index);
       } catch (error) {
         console.error('Error playing sample:', error);
       }

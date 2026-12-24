@@ -504,20 +504,21 @@ export function DrumTool({
       setPreviewStatus('Choose a loaded key in Prepare first.');
       return;
     }
-    try {
-      await play(selected.audioBuffer, {
-        inFrame: Math.round(selected.inPoint * selected.audioBuffer.sampleRate),
-        outFrame: Math.round(selected.outPoint * selected.audioBuffer.sampleRate),
-        playbackRate: 2 ** (selected.transpose / 12),
-        gain: selected.gain,
-        pan: selected.pan,
-        reverse: selected.reverse,
-      });
-      setPreviewStatus(`Playing ${selected.name}`);
-      window.dispatchEvent(new CustomEvent('opstudio-sample-played'));
-    } catch {
-      setPreviewStatus('Could not play this sound. Try Listen again.');
-    }
+    setPreviewStatus('');
+    const started = await play(selected.audioBuffer, {
+      inFrame: Math.round(selected.inPoint * selected.audioBuffer.sampleRate),
+      outFrame: Math.round(selected.outPoint * selected.audioBuffer.sampleRate),
+      playbackRate: 2 ** (selected.transpose / 12),
+      gain: selected.gain,
+      pan: selected.pan,
+      reverse: selected.reverse,
+    });
+    // Null: stopped or replaced before it could start, so there is nothing to say about it.
+    if (started === null) return;
+    setPreviewStatus(
+      started ? `Playing ${selected.name}` : 'Could not play this sound. Try Listen again.',
+    );
+    if (started) window.dispatchEvent(new CustomEvent('opstudio-sample-played'));
   };
   const titles = {
     choose: 'where are your drum sounds?',

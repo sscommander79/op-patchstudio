@@ -212,6 +212,8 @@ export function useAudioPlayer() {
   const currentSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const currentGainNodeRef = useRef<GainNode | null>(null);
   const playRequestRef = useRef(0);
+  /** Which notes may still start: those that were asked for since all of them were last stopped. */
+  const noteEpochRef = useRef(0);
   const currentPanNodeRef = useRef<StereoPannerNode | null>(null);
   const stateRef = useRef<AudioPlayerState>({
     isPlaying: false,
@@ -450,6 +452,7 @@ export function useAudioPlayer() {
         cleanupNoteState(noteId, noteState);
       }
       activeNotes.clear();
+      noteEpochRef.current += 1;
 
       // Stop current playback
       stopCurrentPlayback();
@@ -768,16 +771,18 @@ export function useAudioPlayer() {
   // Play with ADSR envelope support
   const playWithADSR = useCallback(
     async (audioBuffer: AudioBuffer, noteId: string, options: ADSRPlaybackOptions = {}) => {
+      const epoch = noteEpochRef.current,
+        cancelled = () => options.signal?.aborted || epoch !== noteEpochRef.current;
       try {
-        if (options.signal?.aborted) return null;
+        if (cancelled()) return null;
         const audioContext = await audioContextManager.getAudioContext();
-        if (options.signal?.aborted) return null;
+        if (cancelled()) return null;
 
         // Ensure audio context is fully ready before proceeding
         if (audioContext.state !== 'running' && typeof audioContext.resume === 'function') {
           console.warn('Audio context not running, attempting to resume...');
           await audioContext.resume();
-          if (options.signal?.aborted) return null;
+          if (cancelled()) return null;
 
           // Wait for the audio context to be fully running with proper error handling
           let attempts = 0;
@@ -800,7 +805,7 @@ export function useAudioPlayer() {
               const resolveTimer = setTimeout(resolve, checkInterval);
               addTimer(resolveTimer);
             });
-            if (options.signal?.aborted) return null;
+            if (cancelled()) return null;
             removeTimer(resumeTimer);
             attempts++;
           }
@@ -822,7 +827,7 @@ export function useAudioPlayer() {
             const resolveTimer = setTimeout(resolve, 50);
             addTimer(resolveTimer);
           });
-          if (options.signal?.aborted) return null;
+          if (cancelled()) return null;
           removeTimer(stabilityTimer);
         }
 
@@ -849,7 +854,7 @@ export function useAudioPlayer() {
         }
 
         // Create new audio nodes for this note
-        if (options.signal?.aborted) return null;
+        if (cancelled()) return null;
         const source = audioContext.createBufferSource();
         const gainNode = audioContext.createGain();
         const panNode = audioContext.createStereoPanner();
@@ -1045,6 +1050,8 @@ export function useAudioPlayer() {
 
   // Force stop all notes (useful for cleaning up looped notes)
   const stopAllNotes = useCallback(() => {
+    // One that is still waiting for the audio device does not start any more either.
+    noteEpochRef.current += 1;
     for (const [noteId] of activeNotesRef.current) {
       releaseNote(noteId, true); // Force stop
     }
@@ -1055,6 +1062,7 @@ export function useAudioPlayer() {
     return activeNotesRef.current.size;
   }, []);
 
+  /** True when the sound has started, false when it could not, and null when it was stopped first. */
   const play = useCallback(
     async (
       audioBuffer: AudioBuffer,
@@ -1062,14 +1070,14 @@ export function useAudioPlayer() {
         inFrame?: number;
         outFrame?: number;
       } = {},
-    ) => {
+    ): Promise<boolean | null> => {
       // Stop any current playback
       stopCurrentPlayback();
       const request = playRequestRef.current;
 
       try {
         const audioContext = await audioContextManager.getAudioContext();
-        if (request !== playRequestRef.current) return false;
+        if (request !== playRequestRef.current) return null;
         let buffer = audioBuffer;
 
         // Apply reverse if enabled
@@ -1152,6 +1160,7 @@ export function useAudioPlayer() {
 
         return true;
       } catch (error) {
+        if (request !== playRequestRef.current) return null;
         console.error('Error playing audio:', error);
         stateRef.current.isPlaying = false;
         return false;

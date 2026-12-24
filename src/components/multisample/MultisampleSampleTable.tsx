@@ -75,7 +75,10 @@ export function MultisampleSampleTable({
       .map(zoneConflictLabel)
       .join(', ');
   const { playWithADSR, releaseNote, stopAllNotes } = useAudioPlayer();
-  const playRequest = useRef<AbortController>(null);
+  /** Ends every sound that is still waiting for the audio device. */
+  const waiting = useRef<AbortController>(null);
+  /** The sounds that were started since the last stop. */
+  const playing = useRef(new Set<string>());
   const [draggedItem, setDraggedItem] = useState<number | null>(null);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -86,7 +89,6 @@ export function MultisampleSampleTable({
   const browseFileInputRef = useRef<HTMLInputElement>(null);
   const [isMobile, setIsMobile] = useState(false);
   const [isKeyHelpTooltipVisible, setIsKeyHelpTooltipVisible] = useState(false);
-  const [currentPlayingNoteId, setCurrentPlayingNoteId] = useState<string | null>(null);
 
   // Detect mobile screen size
   React.useEffect(() => {
@@ -294,13 +296,12 @@ export function MultisampleSampleTable({
       const playMode = state.multisampleSettings.playmode;
 
       // Use the ADSR-enabled audio player with the same functionality as keyboard play
-      const noteId = `multisample-table-${index}-${Date.now()}`;
-      setCurrentPlayingNoteId(noteId);
-      const request = new AbortController();
-      playRequest.current = request;
+      const noteId = `multisample-table-${index}-${crypto.randomUUID()}`;
+      playing.current.add(noteId);
+      waiting.current ??= new AbortController();
 
       await playWithADSR(sample.audioBuffer, noteId, {
-        signal: request.signal,
+        signal: waiting.current.signal,
         playbackRate: 1, // No pitch shifting for table play
         gain: state.multisampleSettings.gain || 0,
         pan: 0, // No pan control for multisample
@@ -322,23 +323,18 @@ export function MultisampleSampleTable({
       });
     } catch (error) {
       console.error('Error playing sample:', error);
-      setCurrentPlayingNoteId(null);
     }
   };
 
   const stopPlayback = () => {
-    // A sound that is still waiting for the audio device would start after its key was let go.
-    playRequest.current?.abort();
-    if (currentPlayingNoteId) {
-      if (state.multisampleSettings.loopOnRelease) {
-        // For loop on release, trigger release phase
-        releaseNote(currentPlayingNoteId);
-      } else {
-        // For normal playback, stop immediately
-        releaseNote(currentPlayingNoteId, true); // Force stop
-      }
-      setCurrentPlayingNoteId(null);
-    }
+    // Sounds that are still waiting for the audio device would start after their key was let go. There
+    // can be several, of two rows or of two keys that are held on one.
+    waiting.current?.abort();
+    waiting.current = null;
+    // A loop that ends with the release goes on into it. Everything else stops at once.
+    for (const noteId of playing.current)
+      releaseNote(noteId, !state.multisampleSettings.loopOnRelease);
+    playing.current.clear();
   };
 
   const openFileDialog = (index: number) => {

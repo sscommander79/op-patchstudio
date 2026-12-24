@@ -125,25 +125,27 @@ export function DrumFocusWorkspace({
   const audition = async (index: number) => {
     const item = state.drumSamples[index];
     if (!item?.isLoaded || !item.audioBuffer) return;
-    try {
-      await play(item.audioBuffer, {
-        inFrame: Math.round(item.inPoint * item.audioBuffer.sampleRate),
-        outFrame: Math.round(item.outPoint * item.audioBuffer.sampleRate),
-        playbackRate: 2 ** (item.transpose / 12),
-        gain: item.gain,
-        pan: item.pan,
-        reverse: item.reverse,
-      });
-      onPlayed?.(index);
-      setPreviewMessage(`Playing ${item.name}`);
-    } catch {
-      setPreviewMessage('Could not play this sound. Try Listen again.');
-    }
+    setPreviewMessage('');
+    const started = await play(item.audioBuffer, {
+      inFrame: Math.round(item.inPoint * item.audioBuffer.sampleRate),
+      outFrame: Math.round(item.outPoint * item.audioBuffer.sampleRate),
+      playbackRate: 2 ** (item.transpose / 12),
+      gain: item.gain,
+      pan: item.pan,
+      reverse: item.reverse,
+    });
+    // Null: stopped or replaced before it could start, so there is nothing to say about it.
+    if (started === null) return;
+    if (started) onPlayed?.(index);
+    setPreviewMessage(
+      started ? `Playing ${item.name}` : 'Could not play this sound. Try Listen again.',
+    );
   };
 
   // The editor plays sounds of its own, so nothing from here may go on under it.
   const openEditor = () => {
     stopCurrentPlayback();
+    setPreviewMessage('');
     setZoomOpen(true);
   };
 
