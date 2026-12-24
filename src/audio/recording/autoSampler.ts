@@ -625,12 +625,8 @@ export class AutoSampler {
       input.endedQuiet =
         candidate.completionReason === 'fade' ||
         Math.min(quietSeconds, releasedSeconds) >= LISTENING.fadeWindowSeconds;
-      // What is left of an earlier sound is no background. Under it a soft note may be hidden.
-      if (
-        this.deps.onSilent &&
-        !found('previous-sound') &&
-        isOnlyBackground(notePeak(candidate), input.background ?? 0)
-      )
+      // What is left of an earlier sound is no background: under that a soft note may be hidden.
+      if (this.deps.onSilent && isOnlyBackground(notePeak(candidate), input.background ?? 0))
         return { silence: { frames, sampleRate } };
       return {
         take: candidate,

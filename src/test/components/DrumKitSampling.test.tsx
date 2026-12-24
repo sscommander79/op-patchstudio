@@ -695,6 +695,16 @@ describe('the latest answer about the sound on a pad', () => {
     await isAskedAgain(user);
   });
 
+  it('is forgotten when the recorder is closed', async () => {
+    const { user, show } = await openKit(2, [snare]);
+    await user.click(radio(/^Replace/));
+    show(false);
+    show(true);
+    await choose(user);
+    set('Number of pads', 2);
+    expect([radio(/^Keep/).checked, radio(/^Replace/).checked]).toEqual([false, false]);
+  });
+
   it('to keep holds for the sounds that were there, not for more pads', async () => {
     const { user } = await openKit(2, [snare, [4, 'hat.wav', 901]]);
     await user.click(radio(/^Keep/));
