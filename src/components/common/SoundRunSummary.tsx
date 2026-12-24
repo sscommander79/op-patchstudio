@@ -13,13 +13,15 @@ import { SOUND_PLAN_LIMITS } from '../../audio/recording/soundPlan';
 import { isInTopDialog } from '../../hooks/useOwnedDialog';
 import { useSeveralSounds } from '../../hooks/useSeveralSounds';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
+import { SavedSoundNotes } from './SavedSoundNotes';
 
 const count = (number: number, word: string) => `${number} ${word}${number === 1 ? '' : 's'}`;
 const isSaved = ({ status }: SoundOutcome) => status === 'saved';
 
 function headingText({ sounds }: MultiSoundOutcome) {
   const saved = sounds.filter(isSaved).length;
-  if (saved === sounds.length) return `All ${saved} sounds are saved in the Library`;
+  if (saved === sounds.length)
+    return `${saved === 2 ? 'Both' : `All ${saved}`} sounds are saved in the Library`;
   return `${saved || 'None'} of ${sounds.length} sounds ${saved === 1 ? 'is' : 'are'} saved in the Library`;
 }
 /** Why the run ended before its last sound, or why something went wrong while it was ending. */
@@ -153,7 +155,7 @@ export function SoundRunSummary({ noteLabel, covered, ...props }: Props) {
   );
 }
 function ShownSummary({
-  summary: { outcome },
+  summary: { id, outcome },
   headingRef,
   noteLabel,
   hasList,
@@ -183,6 +185,15 @@ function ShownSummary({
           <li key={index} data-sound-status={sound.status}>
             <h4>{sound.name}</h4>
             <SoundResult sound={sound} noteLabel={noteLabel} />
+            {sound.status === 'saved' && (
+              <SavedSoundNotes
+                run={id}
+                index={index}
+                sound={sound.correctable}
+                noteLabel={noteLabel}
+                disabled={disabled}
+              />
+            )}
           </li>
         ))}
       </ol>

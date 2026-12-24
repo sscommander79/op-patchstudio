@@ -203,6 +203,7 @@ function gate() {
 
 let stored: Record<string, string>;
 beforeEach(async () => {
+  vi.restoreAllMocks();
   await database.clearAll();
   stored = {
     'op-patchstudio:auto-sampling:v1': JSON.stringify({
@@ -635,6 +636,120 @@ describe('recording several sounds', () => {
     await new Promise((resolve) => requestAnimationFrame(resolve));
     expect(opened).toHaveBeenCalledOnce();
     window.removeEventListener('opstudio-open-workspace', opened);
+  });
+});
+
+describe('correcting a saved sound', () => {
+  /** What the instrument sounds at when this note is sent. */
+  let heard: (note: number) => number | undefined;
+  beforeEach(() => {
+    heard = (note) => note - 12;
+    compareWithSentNote.mockImplementation(async (_, sentNote: number) => {
+      const heardNote = heard(sentNote),
+        semitones = (heardNote ?? 0) - sentNote;
+      if (heardNote === undefined) return { kind: 'unclear' };
+      return { kind: semitones ? 'different' : 'same', heardNote, semitones, cents: 0 };
+    });
+  });
+  const saved = (index: number) => within(within(summary()!).getAllByRole('listitem')[index]);
+
+  it('moves all takes of exactly that preset, once', async () => {
+    const refreshed = vi.fn();
+    const user = await openList(['Bass', 'Lead']);
+    await user.click(start());
+    await finished();
+    expect(screen.getByRole('heading', { name: 'Both sounds are saved in the Library' })).toBeVisible(); // prettier-ignore
+    expect(results()[0]).toMatch(/The takes sound 1 octave lower than the notes that were sent\./);
+    window.addEventListener('library-refresh', refreshed);
+    const correct = vi.spyOn(database, 'changePresetAtRevision'),
+      move = saved(1).getByRole('button', { name: 'Move 2 takes 1 octave lower' });
+    move.focus();
+    fireEvent.click(move);
+    // A second press while the first is saved, also in another sound, does nothing.
+    fireEvent.click(move);
+    fireEvent.click(saved(0).getByRole('button', { name: 'Move 2 takes 1 octave lower' }));
+    expect(await screen.findByText('2 takes were moved 1 octave lower.')).toHaveFocus();
+    expect(correct).toHaveBeenCalledOnce();
+    expect(await library()).toEqual({ Bass: [60, 48], Lead: [48, 36] });
+    expect(refreshed).toHaveBeenCalledOnce();
+    window.removeEventListener('library-refresh', refreshed);
+    expect(saved(1).queryByRole('button')).toBeNull();
+    expect(saved(1).getAllByText(/the note it sounds like/)).toHaveLength(2);
+    expect(saved(0).getByRole('button', { name: 'Move 2 takes 1 octave lower' })).toBeEnabled();
+  });
+
+  it('moves one take after another, also after the recorder was closed in between', async () => {
+    // Different distances, so there is nothing to correct for all at once.
+    heard = (note) => (note === 48 ? 50 : 72);
+    const user = await openList(['Bass', 'Lead']);
+    await user.click(start());
+    await finished();
+    expect(saved(0).queryByRole('button', { name: /^Move 2/ })).toBeNull();
+    expect(results()[0]).toContain('2 takes do not sound like the keys they are on.');
+    const [low, high] = saved(0).getAllByRole('button', { name: /^Move to/ });
+    expect(high).toBeEnabled();
+    fireEvent.click(low);
+    await user.click(button('Close'));
+    await user.click(button('Open recorder'));
+    await waitFor(() => expect(saved(0).getAllByRole('button')).toHaveLength(1));
+    await user.click(saved(0).getByRole('button', { name: /^Move to/ }));
+    await waitFor(() => expect(saved(0).queryByRole('button')).toBeNull());
+    expect(await library()).toEqual({ Bass: [72, 50], Lead: [60, 48] });
+    // What was corrected last says so, and has the focus.
+    expect(document.activeElement).toHaveTextContent('the note it sounds like');
+  });
+
+  it('is refused with the reason when the preset was changed or deleted, and offered no more', async () => {
+    const user = await openList(['Bass', 'Lead']);
+    await user.click(start());
+    await finished();
+    const presets = await database.getAllPresets(),
+      called = (name: string) => presets.find((preset) => preset.name === name)!;
+    await database.deletePreset(called('Lead').id);
+    await user.click(saved(1).getByRole('button', { name: /^Move 2/ }));
+    expect(await saved(1).findByRole('alert')).toHaveTextContent(
+      '“Lead” is no longer in the Library',
+    );
+    expect(saved(1).queryByRole('button')).toBeNull();
+    await database.savePreset({ ...called('Bass'), name: 'Mine' });
+    await user.click(saved(0).getByRole('button', { name: /^Move 2/ }));
+    expect(await saved(0).findByRole('alert')).toHaveTextContent('was changed somewhere else');
+    expect(await library()).toEqual({ Mine: [60, 48] });
+  });
+
+  it('can be tried again when the storage was full', async () => {
+    const user = await openList(['Bass', 'Lead']);
+    await user.click(start());
+    await finished();
+    vi.spyOn(database, 'changePresetAtRevision').mockResolvedValueOnce({
+      status: 'failed',
+      error: new DOMException('full', 'QuotaExceededError'),
+    });
+    await user.click(saved(0).getByRole('button', { name: /^Move 2/ }));
+    expect(await saved(0).findByRole('alert')).toHaveTextContent('storage of this browser is full');
+    await user.click(saved(0).getByRole('button', { name: /^Move 2/ }));
+    await screen.findByText('2 takes were moved 1 octave lower.');
+    expect(saved(0).queryByRole('alert')).toBeNull();
+    expect(await library()).toEqual({ Bass: [48, 36], Lead: [60, 48] });
+  });
+
+  it('says which takes nobody has listened to', async () => {
+    const listening = gate();
+    const user = await openList(['Bass', 'Lead']);
+    compareWithSentNote.mockImplementation((_, __, { signal }: { signal: AbortSignal }) =>
+      Promise.race([
+        listening.closed.then(() => ({ kind: 'unclear' })),
+        new Promise((_, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('stopped')));
+        }),
+      ]),
+    );
+    await user.click(start());
+    await waitFor(() => expect(text('[data-sounds-step]')).toContain('Listening to its notes'));
+    await user.click(button('Stop automatic recording'));
+    await finished();
+    expect(results()[0]).toContain('The recording ended before 2 takes were listened to.');
+    expect(saved(0).queryByRole('button')).toBeNull();
   });
 });
 
