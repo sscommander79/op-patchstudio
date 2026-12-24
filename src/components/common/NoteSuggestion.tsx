@@ -150,7 +150,7 @@ export function NoteSuggestion({
               type="button"
               className="studio-button-primary"
               disabled={disabled}
-              onClick={() => (onAccept ?? onConfirm)(suggestion!)}
+              onClick={() => (onAccept ?? assign)(suggestion!)}
             >
               Yes, assign to {noteLabel(suggestion!)}
             </button>
