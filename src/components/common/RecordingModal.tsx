@@ -305,6 +305,8 @@ export function RecordingModal({
     closeRef = useRef<HTMLButtonElement>(null),
     addRef = useRef<HTMLButtonElement>(null),
     trayRef = useRef<HTMLHeadingElement>(null),
+    /** Counts what the input was asked for, because only the last of it goes on. */
+    inputRequestRef = useRef(0),
     /** Where the focus goes once a correction has taken its button away. */
     correctedRef = useRef<Correction | undefined>(undefined),
     announcedHeardRef = useRef({ audio: new WeakSet<AudioBuffer>(), takes: 0 }),
@@ -695,6 +697,8 @@ export function RecordingModal({
       onStatus: (value) => {
         // What went wrong stays on the screen while the input is cleaned up.
         if (generation !== generationRef.current || failed) return;
+        // An input that was replaced can still be closing.
+        if (sessionRef.current && sessionRef.current !== session) return;
         setStatus(value);
         if (value.state !== 'error') return;
         failed = true;
@@ -877,6 +881,7 @@ export function RecordingModal({
     (running: boolean) => {
       setAutomaticActive(running);
       if (!running) return;
+      inputRequestRef.current += 1;
       // Manual recording can only have left a failed input behind. It is not part of this run.
       setError('');
       void dispose();
@@ -885,6 +890,7 @@ export function RecordingModal({
   );
   /** For a run of several sounds, like `changeAutomatic` for a range. */
   const prepareSounds = useCallback(async () => {
+    inputRequestRef.current += 1;
     setError('');
     await dispose();
   }, [dispose]);
@@ -907,6 +913,7 @@ export function RecordingModal({
     const stuckNote = severalSounds.takeStuckNote();
     if (stuckNote) tellStuckNote(stuckNote);
   }, [instrument, isOpen, soundsSummary, tellStuckNote]);
+  /** Opens the input. Gives the session when it is open and nothing else was asked for since. */
   const enable = async () => {
     if (busy) return;
     if (!supported) {
@@ -914,14 +921,17 @@ export function RecordingModal({
       return;
     }
     const generation = generationRef.current,
-      applyGeneration = applyGenerationRef.current;
+      applyGeneration = applyGenerationRef.current,
+      request = ++inputRequestRef.current,
+      isReplaced = () =>
+        generation !== generationRef.current ||
+        applyGeneration !== applyGenerationRef.current ||
+        request !== inputRequestRef.current;
     setError('');
     await stopPreview();
-    if (generation !== generationRef.current || applyGeneration !== applyGenerationRef.current)
-      return;
+    if (isReplaced()) return;
     await dispose();
-    if (generation !== generationRef.current || applyGeneration !== applyGenerationRef.current)
-      return;
+    if (isReplaced()) return;
     let endUse: EndUse;
     try {
       endUse = reserveInput();
@@ -943,6 +953,7 @@ export function RecordingModal({
       const found = await session.enumerateInputs();
       if (generation === generationRef.current && found.length) setDevices(found);
     }
+    return enabled && !isReplaced() ? session : undefined;
   };
   const start = async (kind: 'start' | 'arm') => {
     if (busy) return;
@@ -952,21 +963,24 @@ export function RecordingModal({
     await stopPreview();
     if (generation !== generationRef.current || applyGeneration !== applyGenerationRef.current)
       return;
-    if (!sessionRef.current) await enable();
+    const session = sessionRef.current ?? (await enable());
     if (
       generation !== generationRef.current ||
       applyGeneration !== applyGenerationRef.current ||
-      sessionRef.current?.status.state === 'error'
+      !session ||
+      session !== sessionRef.current ||
+      session.status.state === 'error'
     )
       return;
     try {
-      if (kind === 'arm') sessionRef.current?.arm();
-      else sessionRef.current?.start();
+      if (kind === 'arm') session.arm();
+      else session.start();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Recording could not start.');
     }
   };
   const stop = async () => {
+    inputRequestRef.current += 1;
     const owned = sessionRef.current,
       endUse = endUseRef.current;
     if (!owned) return;
