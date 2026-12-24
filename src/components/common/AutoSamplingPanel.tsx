@@ -151,6 +151,8 @@ interface CheckEvidence {
   level: string;
   /** Things worth knowing that do not fail the check. */
   notices: string[];
+  /** What was told when it had passed. */
+  told?: string;
 }
 const defaults: AutoSampleSettings = {
   startNote: 48,
@@ -592,6 +594,16 @@ export function AutoSamplingPanel(props: Props) {
     invalidateCheck();
     setProgress('');
   }, [invalidateCheck, routeKey]);
+  // With a wrong number in a field there are no rows, and nobody knows yet which notes are left.
+  const checkedNoteLeft =
+    !!checkEvidence &&
+    !!kit?.rows.length &&
+    !checkRows.some(({ note }) => note === checkEvidence.rootNote);
+  useEffect(() => {
+    if (!checkedNoteLeft) return;
+    setProgress((current) => (current === checkEvidence?.told ? '' : current));
+    invalidateCheck();
+  }, [checkEvidence, checkedNoteLeft, invalidateCheck]);
   const checkReady =
     checkEvidence?.routeKey === routeKey &&
     (!guided || heardConfirmed) &&
@@ -967,11 +979,10 @@ export function AutoSamplingPanel(props: Props) {
           pendingCheck.audioBuffer.length * pendingCheck.audioBuffer.numberOfChannels * 4;
         checkBytesRef.current = bytes;
         onCheckBytesChange(bytes);
-        setCheckEvidence(pendingCheck);
+        const told = `Sound check passed on ${describePlanned(pendingCheck.rootNote)}: ${pendingCheck.level}. ${pendingCheck.notices.map((notice) => `${notice} `).join('')}${forDrums ? 'Listen to the test recording to hear whether it is the right sound.' : 'Listen to the test recording and confirm what you heard.'}`;
+        setCheckEvidence({ ...pendingCheck, told });
         setHeardConfirmed(false);
-        setProgress(
-          `Sound check passed on ${describePlanned(pendingCheck.rootNote)}: ${pendingCheck.level}. ${pendingCheck.notices.map((notice) => `${notice} `).join('')}${forDrums ? 'Listen to the test recording to hear whether it is the right sound.' : 'Listen to the test recording and confirm what you heard.'}`,
-        );
+        setProgress(told);
       } else if (checkSound && evidenceGenerationRef.current === evidenceGeneration)
         invalidateCheck();
     } catch (reason) {

@@ -1013,6 +1013,38 @@ describe('the sound check of a kit', () => {
     expect(notesOn().slice(2)).toEqual([36, 37, 38]);
   });
 
+  it('is forgotten when its note leaves the kit, and only then', async () => {
+    const { user } = await openKit(3, [[3, 'hat.wav', 900]]);
+    const passed = () => screen.queryByText(/Sound check passed on pad 2, /),
+      listen = () => screen.queryByRole('button', { name: 'Listen to test recording' });
+    await user.selectOptions(field('Pad for the test note'), '37');
+    await user.click(button('Play a test note'));
+    await screen.findByText(/Sound check passed on pad 2, /);
+    set('Number of pads', 2);
+    // While it is being typed nobody knows the first note.
+    fireEvent.change(field('First note'), { target: { value: '' } });
+    set('First note', 37);
+    expect(passed()).toBeVisible();
+    expect(listen()).toBeVisible();
+    set('First note', 38);
+    expect(passed()).toBeNull();
+    expect(listen()).toBeNull();
+    set('First note', 37);
+    expect(listen()).toBeNull();
+  });
+
+  it('is forgotten for a pad that is kept, but what a run told stays', async () => {
+    const { user } = await openKit(2);
+    await user.click(button('Play a test note'));
+    await screen.findByText(/Sound check passed on pad 1, /);
+    await run(user, 2);
+    load(1, 'kick.wav', 900);
+    expect(button('Listen to test recording')).toBeVisible();
+    await user.click(screen.getByRole('radio', { name: /^Keep/ }));
+    expect(screen.queryByRole('button', { name: 'Listen to test recording' })).toBeNull();
+    expect(screen.getByText(/^Finished\. 2 notes/)).toBeVisible();
+  });
+
   it.each(['custom', 'nina-digitakt', 'ableton'])(
     'asks for no confirmation that a kit does not have (%s)',
     async (profile) => {
