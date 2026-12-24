@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir:'./tests/e2e',
-  testMatch:'recovery-integrity.spec.ts',
+  testMatch:['recovery-integrity.spec.ts','sound-presets.spec.ts'],
   fullyParallel:true,
   forbidOnly:!!process.env.CI,
   retries:process.env.CI?2:0,
