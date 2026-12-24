@@ -36,7 +36,7 @@ function fixture() {
   return {
     ...initialState,
     drumSettings: { ...initialState.drumSettings, normalize: false, sampleRate: 0 },
-    drumSamples: [sample, { ...sample, name: 'second.wav' }],
+    drumSamples: [sample, { ...sample, name: 'second.wav', assignedKey: 1 }],
   };
 }
 function setup(children: React.ReactNode, state = fixture()) {
