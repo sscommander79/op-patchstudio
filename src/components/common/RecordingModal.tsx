@@ -2,6 +2,7 @@ import { audioContextManager } from '../../utils/audioContext';
 import { SampleSectionPicker } from './SampleSectionPicker';
 import { normalizeSection, type SampleSection } from '../../utils/sampleSection';
 import { NoteSuggestion } from './NoteSuggestion';
+import { HeardNote, SharedNotes } from './HeardNotes';
 import { PadTake } from './PadTake';
 import { DraftNumberInput } from './DraftNumberInput';
 import { UndoLossWarning } from './UndoLossWarning';
@@ -52,17 +53,19 @@ import { compareWithSentNote, type NoteComparison } from '../../utils/heardNote'
 import {
   believedComparison,
   correctionKeys,
-  distanceText,
+  heardCause,
   heardAndSent,
   keyConflictText,
   keyName,
   makeRoom,
+  movedText,
   moveToKeys,
   notesText,
   runsOf,
   sharedDifferences,
   wrongKey,
   wrongKeyText,
+  wrongKeysText,
   type Correction,
   type SentTake,
 } from '../../utils/heardNoteCorrection';
@@ -1084,10 +1087,7 @@ export function RecordingModal({
           : take,
       ),
     );
-    if (all)
-      setFeedback(
-        `${keys.size} take${keys.size === 1 ? ' was' : 's were'} moved ${distanceText(all.semitones)}.`,
-      );
+    if (all) setFeedback(movedText(keys.size, all.semitones));
     correctedRef.current = of;
   };
   useLayoutEffect(() => {
@@ -1859,34 +1859,18 @@ export function RecordingModal({
               {(otherWrong > 0 || sharedRuns.length > 0) && (
                 <div className="studio-heard-notes" role="group" aria-label="Notes that differ">
                   {sharedRuns.map((shared) => (
-                    <div key={shared.run ?? 'run'}>
-                      <p>
-                        <strong>
-                          The takes
-                          {severalRuns && ` for ${notesText(shared.notes, noteLabel)}`} sound{' '}
-                          {distanceText(shared.semitones)} than the notes that were sent.
-                        </strong>{' '}
-                        This was heard clearly in {shared.sure} takes.{' '}
-                        {shared.unanswered > 0 &&
-                          `${shared.unanswered} other take${shared.unanswered === 1 ? ' has' : 's have'} no clear note. The button moves ${shared.unanswered === 1 ? 'it' : 'them'} too, because the same instrument played ${shared.unanswered === 1 ? 'it' : 'them'}. `}
-                        {shared.staying > 0 &&
-                          `${shared.staying} take${shared.staying === 1 ? ' stays on the key' : 's stay on the keys'} you chose. `}
-                      </p>
-                      <button
-                        type="button"
-                        className="studio-button-primary"
-                        disabled={busy || automaticActive || active}
-                        onClick={() => correctKeys({ run: shared.run })}
-                      >
-                        Move {shared.moving.length} take{shared.moving.length === 1 ? '' : 's'}
-                        {severalRuns && ` for ${notesText(shared.notes, noteLabel)}`}{' '}
-                        {distanceText(shared.semitones)}
-                      </button>
-                      {refusal &&
-                        refusedKeys &&
-                        'run' in refusedKeys &&
-                        refusedKeys.run === shared.run && <p role="alert">{refusal}</p>}
-                    </div>
+                    <SharedNotes
+                      key={shared.run ?? 'run'}
+                      shared={shared}
+                      of={severalRuns ? notesText(shared.notes, noteLabel) : undefined}
+                      disabled={busy || automaticActive || active}
+                      refusal={
+                        refusedKeys && 'run' in refusedKeys && refusedKeys.run === shared.run
+                          ? refusal
+                          : undefined
+                      }
+                      onMove={() => correctKeys({ run: shared.run })}
+                    />
                   ))}
                   <p>
                     {otherWrong > 0 && (
@@ -2346,59 +2330,6 @@ export function RecordingModal({
   );
 }
 
-const heardCause =
-  'The octave or transpose setting of your instrument can be the cause. Moving a take changes only the key that plays it, not the recording.';
-const wrongKeysText = (count: number, other = false) =>
-  count === 1
-    ? `1 ${other ? 'other ' : ''}take does not sound like the key it is on.`
-    : `${count} ${other ? 'other ' : ''}takes do not sound like the keys they are on.`;
-/** The note that was sent for a take and the one it sounds like, when these differ. */
-function HeardNote({
-  take,
-  confirmed,
-  noteLabel,
-  disabled,
-  refusal,
-  onUse,
-}: {
-  take: SentTake;
-  confirmed: boolean;
-  noteLabel: (note: number) => string;
-  disabled: boolean;
-  refusal?: string;
-  onUse: () => void;
-}) {
-  // Without a key, the question which key to assign already names the note that is heard.
-  if (!confirmed)
-    return refusal ? (
-      <div className="studio-heard-note">
-        <p role="alert">{refusal}</p>
-      </div>
-    ) : null;
-  const wrong = wrongKey(take),
-    heard = heardAndSent(take);
-  if (wrong)
-    return (
-      <div className="studio-heard-note" data-wrong-note>
-        <p>{wrongKeyText(wrong, take.rootNote, noteLabel)}</p>
-        <button
-          type="button"
-          className="studio-button-secondary"
-          disabled={disabled}
-          onClick={onUse}
-        >
-          Move to {noteLabel(wrong.heardNote)}
-        </button>
-        {refusal && <p role="alert">{refusal}</p>}
-      </div>
-    );
-  return heard?.semitones && heard.heardNote === take.rootNote ? (
-    <p className="studio-heard-note" tabIndex={-1} data-corrected-take={take.id}>
-      This take is on {noteLabel(heard.heardNote)}, the note it sounds like.{' '}
-      {noteLabel(heard.sentNote)} was sent.
-    </p>
-  ) : null;
-}
 function Numeric({
   label,
   text = label,
