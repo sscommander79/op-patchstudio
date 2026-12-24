@@ -268,6 +268,8 @@ const setupSteps: Record<Profile, string[]> = {
     'Play a test note and listen to the test recording before recording the range.',
   ],
 };
+/** A kit has nothing to confirm, neither a box nor a step that waits for it. */
+const kitCheckStep = 'Play a test note and listen to the test recording before recording the kit.';
 /** A note that is missing already keeps the run that it is missing in. */
 const joined = (missing: RunNote[], more: RunNote[]) => [
   ...missing,
@@ -766,7 +768,9 @@ export function AutoSamplingPanel(props: Props) {
         if (refused) throw new Error(refused);
         if ((guided || (onlyNote === undefined && profile !== 'custom')) && !checkReady)
           throw new Error(
-            'Check sound first: play a test note, listen to the test recording, and confirm the intended instrument before recording with the current settings.',
+            forDrums
+              ? 'Check sound first: play a test note and listen to the test recording before recording with the current settings.'
+              : 'Check sound first: play a test note, listen to the test recording, and confirm the intended instrument before recording with the current settings.',
           );
       }
       if (inputResolutionRequired || desiredAudioRef.current)
@@ -963,7 +967,7 @@ export function AutoSamplingPanel(props: Props) {
         setCheckEvidence(pendingCheck);
         setHeardConfirmed(false);
         setProgress(
-          `Sound check passed on ${describePlanned(pendingCheck.rootNote)}: ${pendingCheck.level}. ${pendingCheck.notices.map((notice) => `${notice} `).join('')}Listen to the test recording and confirm what you heard.`,
+          `Sound check passed on ${describePlanned(pendingCheck.rootNote)}: ${pendingCheck.level}. ${pendingCheck.notices.map((notice) => `${notice} `).join('')}${forDrums ? 'Listen to the test recording to hear whether it is the right sound.' : 'Listen to the test recording and confirm what you heard.'}`,
         );
       } else if (checkSound && evidenceGenerationRef.current === evidenceGeneration)
         invalidateCheck();
@@ -1340,14 +1344,19 @@ export function AutoSamplingPanel(props: Props) {
           <details>
             <summary style={summary}>Connection checklist</summary>
             <ol>
-              {setupSteps[profile].map((step) => (
+              {(forDrums
+                ? [...setupSteps[profile].slice(0, -1), kitCheckStep]
+                : setupSteps[profile]
+              ).map((step) => (
                 <li key={step}>{step}</li>
               ))}
             </ol>
             <p>
               The check measures the sound that comes back but cannot identify the instrument, and
-              this app does not play the incoming sound while it records. Listen to the test
-              recording and confirm it yourself.
+              this app does not play the incoming sound while it records.{' '}
+              {forDrums
+                ? 'Listen to the test recording to hear what was recorded.'
+                : 'Listen to the test recording and confirm it yourself.'}
             </p>
           </details>
           <h4>2. Check</h4>

@@ -823,6 +823,26 @@ describe('the sound check of a kit', () => {
     expect(notesOn().slice(2)).toEqual([36, 37, 38]);
   });
 
+  it.each(['custom', 'nina-digitakt', 'ableton'])(
+    'asks for no confirmation that a kit does not have (%s)',
+    async (profile) => {
+      const { user } = await openKit(2);
+      await user.selectOptions(field('Routing profile'), profile);
+      set('Number of pads', 2);
+      await user.selectOptions(field('MIDI output'), 'virtual');
+      if (profile !== 'custom') {
+        await user.click(start());
+        expect(alerts()).toEqual([expect.stringMatching(/^Check sound first/)]);
+        expect(alerts().join()).not.toMatch(/confirm/i);
+      }
+      for (const label of ['Hold duration', 'Release tail', 'Between-note settling']) set(label, 0);
+      await user.click(button('Play a test note'));
+      await screen.findByText(/Sound check passed on pad 1, .*Listen to the test recording/);
+      const panel = screen.getByRole('group', { name: 'Record notes automatically' });
+      expect(within(panel).queryByText(/\bconfirm\b/i)).toBeNull();
+    },
+  );
+
   it('can use any pad that is recorded, and starts again after the last', async () => {
     const { user } = await openKit(3, [[2, 'snare.wav', 900]]);
     await user.click(screen.getByRole('radio', { name: /^Keep/ }));
