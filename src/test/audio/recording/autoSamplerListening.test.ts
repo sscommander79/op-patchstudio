@@ -996,6 +996,21 @@ describe('automatic sampling that listens', () => {
       });
     });
 
+    it('listens again after an interruption, and does not call silence a previous sound', async () => {
+      const { rig, results, run } = await start(
+          { sound: decaying(200) },
+          { endNote: 61, tailSeconds: 1.5, stopWhenFaded },
+        ),
+        running = run();
+      await rig.until(() => rig.waits.length === 2);
+      const from = rig.seconds();
+      await rig.until(() => rig.seconds() > from + LISTENING.inputStartSeconds + 0.15);
+      expect(rig.notes).toHaveLength(1);
+      rig.stopInput(0.016);
+      expect(await rig.finish(running)).toMatchObject({ status: 'completed' });
+      expect(results.map(kinds)).toEqual([[], []]);
+    });
+
     it('trusts the input again after the wall clock was set back before the recording', async () => {
       const { rig, results, running } = await begin();
       await rig.until(() => rig.toProcessor.includes('await-quiet'));

@@ -163,6 +163,8 @@ export class CaptureCore {
   private framesBeforeNote?: number;
   private quietWait?: QuietWait;
   private inputStartFrames = 0;
+  /** True once the input was interrupted during the present wait for quiet. */
+  private listeningAgain = false;
   /** True once a wait for quiet has ended, and false when too much input was missing after that. */
   private quietHolds?: boolean;
   private missingSinceQuiet = 0;
@@ -213,6 +215,7 @@ export class CaptureCore {
       throw new Error('Waiting for quiet is only possible while monitoring');
     this.quietWait = new QuietWait(request, this.options.sampleRate);
     this.quietHolds = undefined;
+    this.listeningAgain = false;
     this.inputStartFrames =
       (request.inputStartSeconds ?? LISTENING.inputStartSeconds) * this.options.sampleRate;
   }
@@ -259,6 +262,7 @@ export class CaptureCore {
     this.ringWrite = 0;
     this.ringLength = 0;
     this.quietWait?.interrupt();
+    this.listeningAgain = true;
     this.missingSinceQuiet += missingSeconds;
     if (this.quietHolds && this.missingSinceQuiet > LISTENING.clockGapSeconds)
       this.quietHolds = false;
@@ -315,8 +319,10 @@ export class CaptureCore {
         else this.rearmQuietFrames = 0;
         if (!this.pendingTake && this.rearmQuietFrames >= this.options.rearmFrames)
           this.state = 'armed';
-      } else if (this.quietWait && frame - this.inputStart >= this.inputStartFrames) {
-        quiet = this.quietWait.push(peak);
+      } else if (this.quietWait) {
+        if (frame - this.inputStart >= this.inputStartFrames) quiet = this.quietWait.push(peak);
+        // The time before the first listening is known to the caller, and not a disturbance.
+        else if (this.listeningAgain) quiet = this.quietWait.skip();
         if (quiet) {
           this.quietWait = undefined;
           this.quietHolds = true;

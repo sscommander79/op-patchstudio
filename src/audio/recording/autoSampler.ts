@@ -656,7 +656,12 @@ export class AutoSampler {
         generation,
       );
       // The recorder keeps the time. This limit only covers a clock that froze.
-      const limit = (inputStartSeconds + maxSeconds + LISTENING.takeOverheadSeconds) * 1000,
+      const limit =
+          (inputStartSeconds +
+            maxSeconds +
+            LISTENING.listenAgainSeconds +
+            LISTENING.takeOverheadSeconds) *
+          1000,
         result = await this.withTimeout(quiet, limit, late, generation);
       if (!input.measured) {
         input.measured = true;
