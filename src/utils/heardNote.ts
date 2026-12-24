@@ -337,7 +337,7 @@ export async function compareWithSentNote(
   checkNoteAnalysis(signal);
   if (note === null || !Number.isInteger(sentNote)) return { kind: 'unclear' };
   const rounded = Math.round(note),
-    cents = Math.round((note - rounded) * 100);
+    cents = Math.round((note - rounded) * 100) || 0; // never -0
   if (Math.abs(cents) > MOST_CENTS_OFF) return { kind: 'unclear' };
   return rounded === sentNote
     ? { kind: 'same', heardNote: rounded, cents }

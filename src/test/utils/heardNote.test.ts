@@ -231,9 +231,13 @@ describe('comparing a recording with the note that was sent', { timeout: 60000 }
       const late = tone(50, WAVES.saw, { seconds: 1.4 });
       const first = noise(1.4, 6);
       await none(late.map((v, i) => (i < 0.55 * 44100 ? 0.6 * first[i] : v)));
-      const note = shaped(tone(80, WAVES.saw, { seconds: 1.4 }), (t) => Math.exp(-t / 0.2));
-      await none(mix([note, 1], [tone(43.2, WAVES.sine, { seconds: 1.4 }), 0.2]));
-      await none(mix([tone(28, WAVES.sine), 0.6], [tone(82, WAVES.sine), 1]));
+      // The previous note, an octave lower, outlasts the new one.
+      const note = shaped(tone(72, WAVES.sine, { seconds: 2 }), (t) => Math.exp(-t / 0.3));
+      const tail = shaped(tone(60, WAVES.sine, { seconds: 2, seed: 2 }), (t) => Math.exp(-t / 2));
+      for (const gain of [0.4, 0.5]) await none(mix([note, 1], [tail, gain]));
+      const bright = upTo(12, (n) => 1 / n);
+      for (const high of [74, 76, 79])
+        await none(mix([tone(26, bright), 1], [tone(high, bright, { seed: 2 }), 0.65]));
     });
 
     it('for a distorted fifth, which gains a faint tone an octave below', async () => {
