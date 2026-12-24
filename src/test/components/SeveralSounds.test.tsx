@@ -10,6 +10,7 @@ import { LONGEST_TEXT, loadSoundList, newSoundList } from '../../audio/recording
 import { RecordingModal, type GuidedRecordingIntent } from '../../components/common/RecordingModal';
 import { AppContextProvider, useAppContext, useProjectHistory } from '../../context/AppContext';
 import { midiRoutes } from '../../midi/routeLease';
+import { audioContextManager } from '../../utils/audioContext';
 import type { NoteComparison } from '../../utils/heardNote';
 import { indexedDB as database } from '../../utils/indexedDB';
 import type { LibraryPresetData } from '../../utils/libraryUtils';
@@ -1487,6 +1488,39 @@ describe('the reservation of recording', () => {
     await screen.findByText(/^Sound check passed/);
     await waitFor(() => expect(recordingLeases.current()).toBeUndefined());
   });
+
+  it.each(['Start recording', 'Wait for sound'])(
+    'is not taken by “%s” when Stop came while a take that played was closing',
+    async (name) => {
+      const user = open(),
+        closing = gate(),
+        createContext = audioContextManager.createContext.bind(audioContextManager);
+      await user.click(button('Record first note only'));
+      await screen.findByRole('group', { name: /^Take / });
+      if (name === 'Wait for sound')
+        await user.selectOptions(screen.getByLabelText('Recording starts'), 'sound');
+      await user.click(button('Enable input'));
+      const opened = sessions.length;
+      vi.spyOn(audioContextManager, 'createContext').mockImplementation((options) =>
+        Object.assign(createContext(options), {
+          close: () => closing.closed,
+          createBufferSource: () => ({ connect: vi.fn(), disconnect: vi.fn(), start: vi.fn(), stop: vi.fn() }), // prettier-ignore
+        }),
+      );
+      await user.click(button(/^Listen to take/));
+      await user.click(button(name));
+      await user.click(button('Stop recording'));
+      closing.open();
+      await act(() => new Promise<void>((resolve) => void setTimeout(resolve, 30)));
+      expect(sessions).toHaveLength(opened);
+      expect(sessions.at(-1)!.status.state).toBe('stopped');
+      expect(recordingLeases.current()).toBeUndefined();
+      // The next request is as good as any.
+      await user.click(button('Enable input'));
+      await waitFor(() => expect(sessions.at(-1)!.status.state).toBe('monitoring'));
+      expect(sessions).toHaveLength(opened + 1);
+    },
+  );
 
   it('is given back when an input does not open, once that is closed', async () => {
     const user = open(),

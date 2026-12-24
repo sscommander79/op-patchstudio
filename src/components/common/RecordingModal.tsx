@@ -282,6 +282,8 @@ export function RecordingModal({
     /** For the input of the session. */
     endUseRef = useRef<EndUse | undefined>(undefined);
   const sessionRef = useRef<CaptureSession | undefined>(undefined),
+    /** The one that was made last. It stays here when it is closed, so that no older one speaks. */
+    latestSessionRef = useRef<CaptureSession | undefined>(undefined),
     previewRef = useRef<
       { context: AudioContext; source: AudioBufferSourceNode; id: string } | undefined
     >(undefined),
@@ -697,8 +699,8 @@ export function RecordingModal({
       onStatus: (value) => {
         // What went wrong stays on the screen while the input is cleaned up.
         if (generation !== generationRef.current || failed) return;
-        // An input that was replaced can still be closing.
-        if (sessionRef.current && sessionRef.current !== session) return;
+        // An input that was replaced can still be closing, also when the newer one has failed.
+        if (latestSessionRef.current !== session) return;
         setStatus(value);
         if (value.state !== 'error') return;
         failed = true;
@@ -766,7 +768,7 @@ export function RecordingModal({
       { maxSeconds, addsTake, held }: AutoCaptureRequest & { held?: ReturnType<typeof usage> },
     ) => {
       const generation = generationRef.current;
-      return new CaptureSession({
+      const session: CaptureSession = new CaptureSession({
         mediaDevices: navigator.mediaDevices,
         workletUrl: captureWorkletUrl,
         createContext: (rate) =>
@@ -781,13 +783,16 @@ export function RecordingModal({
         addsTake,
         onStatus: (value) => {
           callbacks.onStatus(value);
-          if (generation === generationRef.current) setStatus(value);
+          if (generation === generationRef.current && latestSessionRef.current === session)
+            setStatus(value);
         },
         // The automatic sampling panel shows it, next to the notes it concerns.
         onError: callbacks.onError,
         onTake: callbacks.onTake,
         onSilence: callbacks.onSilence,
       });
+      latestSessionRef.current = session;
+      return session;
     },
     [usage],
   );
@@ -914,7 +919,7 @@ export function RecordingModal({
     if (stuckNote) tellStuckNote(stuckNote);
   }, [instrument, isOpen, soundsSummary, tellStuckNote]);
   /** Opens the input. Gives the session when it is open and nothing else was asked for since. */
-  const enable = async () => {
+  const enable = async (request = ++inputRequestRef.current) => {
     if (busy) return;
     if (!supported) {
       setError('Recording requires a supported browser on HTTPS; import an audio file instead.');
@@ -922,7 +927,6 @@ export function RecordingModal({
     }
     const generation = generationRef.current,
       applyGeneration = applyGenerationRef.current,
-      request = ++inputRequestRef.current,
       isReplaced = () =>
         generation !== generationRef.current ||
         applyGeneration !== applyGenerationRef.current ||
@@ -940,7 +944,7 @@ export function RecordingModal({
       return;
     }
     const session = makeSession(generation);
-    sessionRef.current = session;
+    sessionRef.current = latestSessionRef.current = session;
     endUseRef.current = endUse;
     const enabled = await session.enableInput(deviceId);
     if (generation !== generationRef.current) {
@@ -959,14 +963,18 @@ export function RecordingModal({
     if (busy) return;
     const generation = generationRef.current,
       // Takes that are added meanwhile end every recording, also one that is about to begin.
-      applyGeneration = applyGenerationRef.current;
+      applyGeneration = applyGenerationRef.current,
+      // Known from the start, so that Stop ends it also while a take that played still closes.
+      request = ++inputRequestRef.current,
+      isReplaced = () =>
+        generation !== generationRef.current ||
+        applyGeneration !== applyGenerationRef.current ||
+        request !== inputRequestRef.current;
     await stopPreview();
-    if (generation !== generationRef.current || applyGeneration !== applyGenerationRef.current)
-      return;
-    const session = sessionRef.current ?? (await enable());
+    if (isReplaced()) return;
+    const session = sessionRef.current ?? (await enable(request));
     if (
-      generation !== generationRef.current ||
-      applyGeneration !== applyGenerationRef.current ||
+      isReplaced() ||
       !session ||
       session !== sessionRef.current ||
       session.status.state === 'error'

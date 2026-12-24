@@ -130,6 +130,28 @@ describe('an input that is asked for again while the one before it still closes'
   );
 });
 
+describe('an input that fails while the one before it still closes', () => {
+  it('stays failed, with its reason, when that is closed', async () => {
+    const user = open();
+    await user.click(button('Enable input'));
+    await isOn();
+    const closing = gate();
+    holdClose = closing.closed;
+    await user.click(button('Enable input'));
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockRejectedValue(
+      new DOMException('No', 'NotFoundError'),
+    );
+    await user.click(button('Enable input'));
+    await waitFor(() => expect(state()).toBe('error'));
+    expect(alerts()).toEqual([expect.stringMatching(/No audio input was found/)]);
+    closing.open();
+    await settle();
+    expect(state()).toBe('error');
+    expect(alerts()).toEqual([expect.stringMatching(/No audio input was found/)]);
+    await waitFor(() => expect(recordingLeases.current()).toBeUndefined());
+  });
+});
+
 describe('stopping while the input opens', () => {
   it.each(['Start recording', 'Wait for sound'])(
     'ends “%s” as well, without an error',
