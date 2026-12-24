@@ -72,7 +72,8 @@ export type RecordingProject = Pick<
 export const placesForTakes = (zoneCount: number, replaced: number) =>
   Math.max(0, 24 - zoneCount) + replaced;
 
-function filename(value: string) {
+/** The name of the file that a take with this name is kept in. */
+export function recordingFileName(value: string) {
   const base = (value.trim() || 'Recorded take').replace(/\.opfloat$/i, '').slice(0, 120);
   return `${base}.opfloat`;
 }
@@ -282,7 +283,7 @@ export async function prepareRecordingApplication(options: {
   for (const take of candidates) {
     if (options.signal?.aborted) throw new DOMException('Recording Apply canceled', 'AbortError');
     const payload = encodeStoredAudio(take.audioBuffer);
-    const file = new File([payload], filename(take.name), { type: STORED_AUDIO_TYPE });
+    const file = new File([payload], recordingFileName(take.name), { type: STORED_AUDIO_TYPE });
     assets.push({
       section: take.section,
       id: take.id,

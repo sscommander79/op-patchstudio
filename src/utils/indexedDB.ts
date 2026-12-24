@@ -13,6 +13,10 @@ type BinaryRecord = {
 function isBinaryRecord(value: unknown): value is BinaryRecord {
   return value !== null && typeof value === 'object' && '__opPatchBinary' in value;
 }
+/** The same file under another name, in the form in which `changePresetAtRevision` gives it. */
+export function renamedStoredFile<T>(file: T, name: string): T {
+  return isBinaryRecord(file) ? { ...file, name } : file;
+}
 async function prepareDatabaseValue(value: unknown): Promise<unknown> {
   if (value instanceof Blob) {
     let bytes = binaryBytes.get(value);

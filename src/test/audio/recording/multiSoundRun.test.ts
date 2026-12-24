@@ -145,7 +145,12 @@ function rig(
       await did(`save ${request.name}`);
       return request.signal?.aborted
         ? { status: 'stopped' }
-        : { status: 'saved', presetId: `id ${request.name}`, name: request.name };
+        : {
+            status: 'saved',
+            presetId: `id ${request.name}`,
+            name: request.name,
+            revision: 'first',
+          };
     },
   };
   return {
@@ -799,7 +804,7 @@ describe('what goes wrong during a run', () => {
   });
 
   it.each([
-    ['saved', { status: 'saved', presetId: 'late', name: 'Sound 2' }, 'saved'],
+    ['saved', { status: 'saved', presetId: 'late', revision: 'first', name: 'Sound 2' }, 'saved'],
     ['failed', { status: 'failed', message: 'The storage is full.' }, 'unfinished'],
   ] as const)(
     'waits after a stop for a preset that was being committed, which was then %s',

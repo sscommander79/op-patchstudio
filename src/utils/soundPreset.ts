@@ -27,9 +27,12 @@ export interface SoundPresetRequest {
   midiNoteMapping: AppState['midiNoteMapping'];
   signal?: AbortSignal;
 }
-/** `saved` only after the storage confirmed it. `name` is the free name that the preset got. */
+/**
+ * `saved` only after the storage confirmed it. `name` is the free name that the preset got, and
+ * `revision` is for correcting it later.
+ */
 export type SoundSaveOutcome =
-  | { status: 'saved'; presetId: string; name: string }
+  | { status: 'saved'; presetId: string; name: string; revision: string }
   | { status: 'stopped' }
   | { status: 'failed'; message: string };
 
@@ -100,8 +103,10 @@ export async function saveSoundPreset(request: SoundPresetRequest): Promise<Soun
         (row, taken) => renamed(row, freePresetName(name, [...taken, ...otherNames])),
         signal,
       );
-    if (outcome.status === 'saved')
-      return { status: 'saved', presetId: preset.id, name: outcome.summary.name };
+    if (outcome.status === 'saved') {
+      const { name: savedName, revisionToken } = outcome.summary;
+      return { status: 'saved', presetId: preset.id, name: savedName, revision: revisionToken! };
+    }
     return outcome.status === 'stopped'
       ? outcome
       : { status: 'failed', message: failureText(name, outcome.error) };
