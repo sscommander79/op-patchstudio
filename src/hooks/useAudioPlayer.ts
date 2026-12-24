@@ -12,7 +12,6 @@ import {
 const FIREFOX_FALLBACK_CONSTANTS = {
   MAX_FADE_DURATION: 30000, // 30 seconds protection timeout
   FADE_STEPS: 20, // Number of steps for manual fade
-  MIN_GAIN_THRESHOLD: 0.001, // Minimum gain value for fade
   CLEANUP_DELAY: 100, // Small delay after fade completes
 } as const;
 
@@ -111,6 +110,8 @@ interface NoteEnvelopeState {
   loopOnRelease: boolean;
   loopStart?: number;
   loopEnd?: number;
+  /** Tells the owner that the voice ended by itself. Taken away once used, or when it is stopped. */
+  onEnded?: () => void;
 }
 
 // Browser detection for Web Audio API compatibility
@@ -118,6 +119,10 @@ const isFirefox = (): boolean => {
   if (typeof window === 'undefined') return false;
   return navigator.userAgent.includes('Firefox');
 };
+
+/** Exponential progress, fast at first, that is exactly 0 at the start and exactly 1 at the end. */
+const curveProgress = (t: number, factor: number): number =>
+  t >= 1 ? 1 : (1 - Math.exp(-factor * t)) / (1 - Math.exp(-factor));
 
 // Shared Firefox fallback fade function
 const createFirefoxFade = (
@@ -132,7 +137,12 @@ const createFirefoxFade = (
   const fadeSteps = FIREFOX_FALLBACK_CONSTANTS.FADE_STEPS;
   const stepDuration = (fadeDuration * 1000) / fadeSteps;
   const maxFadeDuration = FIREFOX_FALLBACK_CONSTANTS.MAX_FADE_DURATION;
-  const minGain = FIREFOX_FALLBACK_CONSTANTS.MIN_GAIN_THRESHOLD;
+
+  // What is left of the attack and decay would go on over the steps below. They are ramps between
+  // points, so they can be cancelled at any time; Firefox cannot cancel a running value curve.
+  const now = gainNode.context.currentTime;
+  gainNode.gain.cancelScheduledValues(now);
+  gainNode.gain.setValueAtTime(startGain, now);
 
   // Create timer tracker for this fade operation
   const timerTracker: FadeTimerTracker = {};
@@ -143,7 +153,7 @@ const createFirefoxFade = (
       clearInterval(timerTracker.fadeInterval);
       delete timerTracker.fadeInterval;
     }
-    gainNode.gain.value = minGain; // Emergency stop
+    gainNode.gain.value = 0; // Emergency stop
 
     // Only cleanup if not already completed
     if (!extendedGainNode.__cleanupCompleted) {
@@ -160,24 +170,9 @@ const createFirefoxFade = (
     currentStep++;
     const progress = currentStep / fadeSteps;
 
-    // Handle edge cases for exponential fade
-    let newGain: number;
-    if (startGain <= 0) {
-      // If startGain is 0 or negative, fade directly to minGain
-      newGain = minGain;
-    } else if (startGain <= minGain) {
-      // If startGain is already at or below minGain, stay at minGain
-      newGain = minGain;
-    } else {
-      // Proper exponential fade: y = startGain * e^(-progress * fadeFactor)
-      // fadeFactor controls the curve steepness (higher = steeper fade)
-      const fadeFactor = 3.0; // Adjust this for different fade characteristics
-      newGain = startGain * Math.exp(-progress * fadeFactor);
-      // Ensure we don't go below minGain
-      newGain = Math.max(newGain, minGain);
-    }
-
-    gainNode.gain.value = newGain;
+    // Higher factor = steeper fade. The last step is zero, so that the cut after it is silent.
+    const fadeFactor = 3.0;
+    gainNode.gain.value = Math.max(0, startGain) * (1 - curveProgress(progress, fadeFactor));
 
     if (currentStep >= fadeSteps) {
       if (timerTracker.fadeInterval !== undefined) {
@@ -188,7 +183,6 @@ const createFirefoxFade = (
         clearTimeout(timerTracker.fadeTimeoutProtection);
         delete timerTracker.fadeTimeoutProtection;
       }
-      gainNode.gain.value = minGain; // Final fade to near-zero
 
       // Schedule completion callback, but only if not already completed
       if (!extendedGainNode.__cleanupCompleted) {
@@ -345,6 +339,8 @@ export function useAudioPlayer() {
 
       // Update envelope phase
       noteState.envelopePhase = 'finished';
+      // Whoever stops or replaces a voice knows that it is gone; a late timer must not say so.
+      noteState.onEnded = undefined;
 
       // Clear last note reference if this was the last note
       if (lastNoteRef.current === noteState) {
@@ -355,6 +351,16 @@ export function useAudioPlayer() {
       verifyCleanup(noteState);
     },
     [verifyCleanup, cleanupTimerRegistry],
+  );
+
+  // Clean up a voice whose release is over, and tell its owner, who did not stop it.
+  const finishNote = useCallback(
+    (noteId: string, noteState: NoteEnvelopeState) => {
+      const { onEnded } = noteState;
+      cleanupNoteState(noteId, noteState);
+      onEnded?.();
+    },
+    [cleanupNoteState],
   );
 
   const stopCurrentPlayback = useCallback(() => {
@@ -455,10 +461,10 @@ export function useAudioPlayer() {
       for (let i = 0; i <= numPoints; i++) {
         const t = i / numPoints;
         // Exponential curve: fast start, slow finish (convex)
-        const exponentialT = Math.exp(-factor * t);
-        const value = startValue + (endValue - startValue) * (1 - exponentialT);
-        points.push(value);
+        points.push(startValue + (endValue - startValue) * curveProgress(t, factor));
       }
+      // Exactly on the target, so that nothing jumps where the curve ends.
+      points[numPoints] = endValue;
 
       return points;
     },
@@ -546,13 +552,15 @@ export function useAudioPlayer() {
         currentTime + AUDIO_CONSTANTS.AUDIO_SCHEDULE_BUFFER,
       );
 
+      // Before cancelling, which puts a ramp back to where it began.
+      const currentGain = gainNode.gain.value;
       try {
         // Cancel any pending scheduled operations to prevent overlaps
         gainNode.gain.cancelScheduledValues(safeReleaseTime);
 
         if (adsrReleaseTime > 0) {
           // Release: exponential curve to 0
-          const releaseCurve = generateExponentialCurve(gainNode.gain.value, 0, 2.0);
+          const releaseCurve = generateExponentialCurve(currentGain, 0, 2.0);
           gainNode.gain.setValueCurveAtTime(releaseCurve, safeReleaseTime, adsrReleaseTime);
         } else {
           // Instant release
@@ -569,16 +577,16 @@ export function useAudioPlayer() {
             if (noteId && noteState) {
               createFirefoxFade(
                 gainNode,
-                gainNode.gain.value,
+                currentGain,
                 adsrReleaseTime,
                 noteState.owner,
                 voiceTimersRef.current,
-                () => cleanupNoteState(noteId, noteState),
+                () => finishNote(noteId, noteState),
               );
             } else {
               createFirefoxFade(
                 gainNode,
-                gainNode.gain.value,
+                currentGain,
                 adsrReleaseTime,
                 Symbol('unowned-fade'),
                 voiceTimersRef.current,
@@ -597,13 +605,7 @@ export function useAudioPlayer() {
         }
       }
     },
-    [
-      cleanupNoteState,
-      convertADSRValues,
-      generateExponentialCurve,
-      handleAudioError,
-      isFirefoxBrowser,
-    ],
+    [finishNote, convertADSRValues, generateExponentialCurve, handleAudioError, isFirefoxBrowser],
   );
 
   // Trigger release phase for a note
@@ -644,7 +646,7 @@ export function useAudioPlayer() {
               adsrReleaseTime,
               noteState.owner,
               voiceTimersRef.current,
-              () => cleanupNoteState(noteId, noteState),
+              () => finishNote(noteId, noteState),
             );
           } else {
             // Chrome/other browsers: use the original Web Audio API approach
@@ -663,19 +665,19 @@ export function useAudioPlayer() {
 
               // Schedule cleanup after the release phase completes
               const timerId = setTimeout(() => {
-                cleanupNoteState(noteId, noteState);
+                finishNote(noteId, noteState);
                 removeTimer(timerId);
               }, adsrReleaseTime * 1000);
 
               addTimer(timerId);
             } catch (error) {
               handleAudioError(error, 'loop on release Web Audio API', () => {
-                cleanupNoteState(noteId, noteState);
+                finishNote(noteId, noteState);
               });
             }
           }
         } else {
-          cleanupNoteState(noteId, noteState);
+          finishNote(noteId, noteState);
         }
         return;
       }
@@ -688,7 +690,7 @@ export function useAudioPlayer() {
       } catch (error) {
         console.warn('Error during ADSR release, falling back to instant stop:', error);
         // Fallback: use centralized cleanup
-        cleanupNoteState(noteId, noteState);
+        finishNote(noteId, noteState);
         return;
       }
 
@@ -716,7 +718,7 @@ export function useAudioPlayer() {
         }
         // Small delay to ensure the gain change has been applied
         const timerId = setTimeout(() => {
-          cleanupNoteState(noteId, noteState);
+          finishNote(noteId, noteState);
           removeTimer(timerId);
         }, 10);
         addTimer(timerId);
@@ -742,7 +744,7 @@ export function useAudioPlayer() {
               }
             }
           }
-          cleanupNoteState(noteId, noteState);
+          finishNote(noteId, noteState);
           removeTimer(timerId);
         }, adsrReleaseTime * 1000);
         addTimer(timerId);
@@ -750,7 +752,7 @@ export function useAudioPlayer() {
     },
     [
       addTimer,
-      cleanupNoteState,
+      finishNote,
       convertADSRValues,
       generateExponentialCurve,
       handleAudioError,
@@ -962,9 +964,12 @@ export function useAudioPlayer() {
           loopOnRelease,
           loopStart,
           loopEnd,
+          onEnded: options.onEnded,
         };
 
-        // Store note state
+        // Store note state. A voice that is replaced under its name has nothing more to tell.
+        const replaced = activeNotesRef.current.get(noteId);
+        if (replaced) replaced.onEnded = undefined;
         activeNotesRef.current.set(noteId, noteState);
         lastNoteRef.current = noteState;
 
@@ -975,6 +980,8 @@ export function useAudioPlayer() {
 
         // Set up cleanup when source ends
         source.onended = () => {
+          const { onEnded } = noteState;
+          noteState.onEnded = undefined;
           const currentNoteState = activeNotesRef.current.get(noteId);
           // Only clean up if the note is not in release phase (ADSR will handle cleanup)
           if (currentNoteState === noteState && noteState.envelopePhase !== 'release') {
@@ -982,7 +989,7 @@ export function useAudioPlayer() {
           } else if (currentNoteState !== noteState) {
             disconnectVoiceNodes({ source, gain: gainNode, panner: panNode });
           }
-          options.onEnded?.();
+          onEnded?.();
         };
 
         return noteId;
