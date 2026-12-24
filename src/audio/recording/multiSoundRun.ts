@@ -217,7 +217,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
     sentAnything = false,
     /** The place of the sound that the run is at. */
     current = 0,
-    /** False once all notes of that sound were played. */
+    /** False once the last note of that sound was recorded. The output is not needed for the rest. */
     playing = true,
     outputLost = false,
     resume: (() => void) | undefined;
@@ -386,12 +386,24 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
         playedNotes += 1;
         sounds[sound] = { status: 'unfinished', name, playedNotes, totalNotes };
         tellProgress();
+      },
+      /** The recorder has closed a note, and nothing more is sent for it. */
+      recorded = () => {
+        if (playedNotes === totalNotes - 1) playing = false;
       };
     const own = new AutoSampler({
       createCapture: (callbacks, request) => {
         const capture = createCapture(
             {
               ...callbacks,
+              onTake: (take) => {
+                recorded();
+                callbacks.onTake(take);
+              },
+              onSilence: (silence) => {
+                recorded();
+                callbacks.onSilence?.(silence);
+              },
               onError: (message) => {
                 facts.recorder ??= message;
                 callbacks.onError(message);
@@ -536,7 +548,6 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
     try {
       await changeSound(sound);
       const omitted = await recordRange(sound);
-      playing = false;
       if (!held.length) {
         finish(sound, { status: 'skipped', name, omitted });
         return;

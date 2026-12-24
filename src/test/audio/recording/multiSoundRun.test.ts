@@ -1218,6 +1218,87 @@ describe('what goes wrong during a run', () => {
       });
     });
 
+    describe('after the last note of a sound was recorded', () => {
+      /** Loses the output at the end of the second sound, whose last note has the sixth input. */
+      const moments: Record<string, (r: Rig, lose: () => void) => void> = {
+        'as soon as its take is there': (r, lose) => {
+          const { createCapture } = r.options;
+          r.options.createCapture = (cb, request) =>
+            createCapture(
+              {
+                ...cb,
+                onTake: (take) => (cb.onTake(take), take.id === '2:60' && lose()),
+                onSilence: (silence) => (
+                  cb.onSilence?.(silence),
+                  r.callbacks.length === 6 && lose()
+                ),
+              },
+              request,
+            );
+        },
+        'while its input closes': (r, lose) => {
+          const close = r.hold('close 6');
+          r.at('close 6', () => (lose(), close()));
+        },
+        'when that is told': (r, lose) => {
+          r.options.onProgress = (now) => {
+            if (now.sound === 1 && now.step === 'recording' && now.playedNotes === 2) lose();
+          };
+        },
+      };
+      it.each(Object.entries(moments))(
+        'saves that sound, and then ends: %s',
+        async (_, arrange) => {
+          const r = rig();
+          arrange(r, r.unplug);
+          const outcome = await startMultiSoundRun(r.options).done;
+          expect(outcome).toMatchObject({ status: 'failed', failure: { ...lost, sound: 2 } });
+          expect(outcome).not.toHaveProperty('stuckNote');
+          expect(statuses(outcome)).toEqual(['saved', 'saved', 'not-started']);
+          expect(r.saves[1].takes.map(({ id }) => id)).toEqual(['2:48', '2:60']);
+          // Nothing is missing after the last sound.
+          const last = rig(programs(1, 2));
+          arrange(last, last.unplug);
+          expect((await startMultiSoundRun(last.options).done).status).toBe('completed');
+          // The same for a last note that is silent.
+          const silent = rig(programs(1, 2, 3), (_program, note) =>
+            note === 60 ? 'silence' : 0.5,
+          );
+          arrange(silent, silent.unplug);
+          expect(statuses(await startMultiSoundRun(silent.options).done)).toEqual([
+            'saved',
+            'saved',
+            'not-started',
+          ]);
+        },
+      );
+
+      it.each(Object.entries(moments))(
+        'still ends for an error of the input: %s',
+        async (_, arrange) => {
+          const r = rig();
+          arrange(r, () => {
+            r.unplug();
+            r.callbacks.at(-1)!.onError('Interrupted.');
+          });
+          const outcome = await startMultiSoundRun(r.options).done;
+          expect(outcome).toMatchObject({
+            status: 'failed',
+            failure: { code: 'capture', sound: 1, message: 'Interrupted.' },
+          });
+          expect(statuses(outcome)).toEqual(['saved', 'unfinished', 'not-started']);
+        },
+      );
+
+      it('has not happened yet while an earlier note is finished', async () => {
+        const r = rig();
+        r.at('close 5', () => r.unplug());
+        const outcome = await startMultiSoundRun(r.options).done;
+        expect(outcome).toMatchObject({ status: 'failed', failure: { ...lost, sound: 1 } });
+        expect(statuses(outcome)).toEqual(['saved', 'unfinished', 'not-started']);
+      });
+    });
+
     it('is not misled when it comes back before the next sound', async () => {
       // The instrument may have been switched off and on, and by hand nothing would be sent to it.
       const r = rig(byHand);
