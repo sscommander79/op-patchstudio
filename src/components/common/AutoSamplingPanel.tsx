@@ -1241,7 +1241,8 @@ export function AutoSamplingPanel(props: Props) {
     setCheckNote(next.note);
     void begin(next.note, { checkSound: true });
   };
-  // Opening the panel took its button away. Starting and ending a run turn buttons off and on.
+  // Opening the panel took its button away. Starting and ending a run turn buttons off and on, or
+  // take away the one that stops a sound check between several sounds.
   useEffect(() => {
     if (forDrums && isInTopDialog(panelRef.current)) panelRef.current?.focus();
   }, [forDrums]);
@@ -1249,17 +1250,17 @@ export function AutoSamplingPanel(props: Props) {
     const panel = panelRef.current,
       focused = document.activeElement,
       pressed = pressedRef.current;
-    if (!forDrums || !panel || !pressed || !isInTopDialog(panel)) return;
+    if (!(forDrums || several) || !panel || !pressed || !isInTopDialog(panel)) return;
     if (focused && focused !== document.body && !focused.matches(':disabled')) return;
     const usable = (control: Element | null) =>
       control?.isConnected && panel.contains(control) && !control.matches(':disabled')
         ? (control as HTMLElement)
         : undefined;
-    (running
-      ? usable(panel.querySelector('[data-kit-stop]'))
+    (ownRunning
+      ? usable(panel.querySelector('[data-kit-stop], [data-own-stop]'))
       : (usable(pressed) ?? usable(panel.querySelector('[data-kit-start]')) ?? panel)
     )?.focus();
-  }, [forDrums, running]);
+  }, [forDrums, ownRunning, several]);
   /** Going back to review only shows what is there, so it needs no valid sound check. */
   const returnToReview = () => {
     onStopAudition();
@@ -1332,6 +1333,18 @@ export function AutoSamplingPanel(props: Props) {
   );
   const emphasis = (primary: boolean) =>
     primary ? { className: 'studio-button-primary' } : { style: button };
+  /** Ends what this panel records itself. A run of several sounds has a button of its own. */
+  const ownStop = (
+    <button
+      type="button"
+      data-own-stop
+      onClick={() => void stop()}
+      disabled={!ownRunning}
+      {...emphasis(ownRunning)}
+    >
+      Stop automatic recording
+    </button>
+  );
   return (
     <fieldset
       ref={panelRef}
@@ -1548,7 +1561,12 @@ export function AutoSamplingPanel(props: Props) {
               </button>
             )}
             {guidedStep === 'connect' && (
-              <button type="button" onClick={() => void stop()} disabled={!running} style={button}>
+              <button
+                type="button"
+                onClick={() => void stop()}
+                disabled={!ownRunning}
+                style={button}
+              >
                 Stop sound check
               </button>
             )}
@@ -1753,14 +1771,7 @@ export function AutoSamplingPanel(props: Props) {
                 >
                   Start automatic recording
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void stop()}
-                  disabled={!running}
-                  {...emphasis(running)}
-                >
-                  Stop automatic recording
-                </button>
+                {ownStop}
                 <button
                   type="button"
                   onClick={() => void begin(settings.startNote)}
@@ -1771,6 +1782,7 @@ export function AutoSamplingPanel(props: Props) {
                 </button>
               </>
             )}
+            {several && ownRunning && ownStop}
             {!guided &&
               !several &&
               retries.map((retry) => (
@@ -1807,7 +1819,7 @@ export function AutoSamplingPanel(props: Props) {
                 checkBytes: checkBytesRef.current,
               }}
               settingsProblem={fieldProblem}
-              blocked={disabled || previewActive || (guided && !checkReady)}
+              blocked={running || disabled || previewActive || (guided && !checkReady)}
               refused={startRefused}
               onRefused={setStartRefused}
               onStart={() => void beginSounds()}
@@ -1909,7 +1921,7 @@ export function AutoSamplingPanel(props: Props) {
             >
               Record more notes
             </button>
-            <button type="button" onClick={() => void stop()} disabled={!running}>
+            <button type="button" onClick={() => void stop()} disabled={!ownRunning}>
               Stop automatic recording
             </button>
           </div>

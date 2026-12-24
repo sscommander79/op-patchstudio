@@ -280,6 +280,71 @@ describe('choosing several sounds', () => {
   });
 });
 
+describe('stopping what the panel itself records while several sounds are chosen', () => {
+  const stops = () => screen.queryAllByRole('button', { name: /^Stop (automatic|sound)/ }),
+    released = () => waitFor(() => expect(recordingLeases.current()).toBeUndefined());
+
+  it('stops the sound check while the permission is asked for', async () => {
+    const user = open();
+    await chooseSeveral(user);
+    expect(stops()).toHaveLength(0);
+    holdInput = gate().closed;
+    await user.click(button('Play a test note'));
+    expect(stops()).toHaveLength(1);
+    await user.click(button('Stop automatic recording'));
+    await released();
+    expect(stops()).toHaveLength(0);
+    expect(sent()).toEqual([]);
+    expect(button('Play a test note')).toHaveFocus();
+  });
+
+  it('stops the test note while it sounds', async () => {
+    const user = open();
+    await chooseSeveral(user);
+    type('Hold duration', 5);
+    await user.click(button('Play a test note'));
+    await waitFor(() => expect(notesOn()).toEqual([48]));
+    expect(start()).toBeDisabled();
+    expect(stops()).toHaveLength(1);
+    expect(stops()[0]).toHaveFocus();
+    await user.click(button('Stop automatic recording'));
+    await released();
+    expect(sent()).toEqual([
+      [0x90, 48, 100],
+      [0x80, 48, 0],
+    ]);
+    expect(screen.queryByText(/^Sound check passed/)).toBeNull();
+    expect(start()).toBeEnabled();
+  });
+
+  it('stops a missing note, and the note is still missing then', async () => {
+    const user = open();
+    type('Hold duration', 5);
+    await user.click(start());
+    await waitFor(() => expect(notesOn()).toEqual([48]));
+    expect(stops()).toHaveLength(1);
+    await user.click(button('Stop automatic recording'));
+    await released();
+    await chooseSeveral(user);
+    await user.click(button(/^Record missing .*48/));
+    await waitFor(() => expect(notesOn()).toEqual([48, 48]));
+    expect(stops()).toHaveLength(1);
+    await user.click(button('Stop automatic recording'));
+    await released();
+    expect(button(/^Record missing .*48/)).toBeEnabled();
+  });
+
+  it('has one Stop in the guided sound check too', async () => {
+    const user = open('hardware');
+    severalSounds.choose(true);
+    holdInput = gate().closed;
+    await user.click(button('Play a test note'));
+    expect(stops()).toHaveLength(1);
+    await user.click(button('Stop sound check'));
+    await released();
+  });
+});
+
 describe('the list of sounds', () => {
   it('shows each problem at its field, and never changes what was typed', async () => {
     const user = open();
