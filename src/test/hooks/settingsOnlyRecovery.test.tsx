@@ -90,12 +90,10 @@ it('a real delayed decode failure leaves current edits committed without another
       payload: 'preserve during slow decode',
     });
   });
-  await waitFor(
-    async () =>
-      expect((await sessions.loadSession())?.drumSettings.presetName).toBe(
-        'preserve during slow decode',
-      ),
-    { timeout: 3000 },
+  await waitFor(async () =>
+    expect((await sessions.loadSession())?.drumSettings.presetName).toBe(
+      'preserve during slow decode',
+    ),
   );
   await act(async () => {
     release(new ArrayBuffer(24));
