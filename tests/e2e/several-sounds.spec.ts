@@ -244,6 +244,11 @@ test('by hand it waits with the focus on its question, and Stop there keeps what
   await button(summary(dialog), /^Put 2 sounds/).click();
   await expect(dialog.getByLabel('Name of sound 1')).toHaveValue('Lead');
   await expect(dialog.getByLabel('Name of sound 1')).toBeFocused();
+  // The instrument was asked to change its sound, so the earlier sound check no longer counts.
+  await start(dialog);
+  await expect(dialog.getByRole('alert').filter({ hasText: /^Check sound first/ })).toBeVisible();
+  expect(await played(page)).toEqual([]);
+  await check(page, dialog);
   await start(dialog);
   await goOn(dialog).click({ timeout: 30_000 });
   await heading(dialog, 'Both sounds are saved in the Library');
@@ -375,9 +380,13 @@ test('the list, the run and the summary fit small screens and large text', async
   await heading(dialog, '1 of 2 sounds is saved in the Library');
   // With a sound that can be corrected, too.
   await dialog.getByRole('radio', { name: /program change$/ }).check();
+  await check(page, dialog);
   await start(dialog);
   await expect(summary(dialog).getByRole('button', { name: /^Move 2/ })).toBeVisible({
     timeout: 60_000,
   });
   await fits('.studio-sounds-summary', 1);
+  // What goes on with one sound asks first which sound the instrument is on.
+  await dialog.getByRole('radio', { name: /^One sound/ }).check();
+  await fits('.studio-sound-back', 1);
 });
