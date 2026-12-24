@@ -1,0 +1,470 @@
+/**
+ * Records several sounds of one instrument, one after another, and saves each as a preset.
+ *
+ * One run has the MIDI output and the audio input for itself from its first message to its last,
+ * also between sounds and while it waits for the user. It holds the audio of one sound at most:
+ * a sound is saved, or given up, before anything is done for the next. So whenever a run ends, also
+ * when the page is closed, every preset that it reported is complete and nothing else was stored.
+ */
+import type { AppState } from '../../context/AppContext';
+import { midiRoutes, type RouteLease, type RouteLeaseRegistry } from '../../midi/routeLease';
+import { saveSoundPreset } from '../../utils/soundPreset';
+import { autoSampleTakeSeconds } from './autoSampleCapacity';
+import {
+  AutoSampler,
+  validateAutoSampleSettings,
+  type AutoCapture,
+  type AutoCaptureCallbacks,
+  type AutoCaptureRequest,
+  type AutoSampleFailureCode,
+  type AutoSampleResult,
+  type AutoSampleSettings,
+  type TakeDiagnosticKind,
+} from './autoSampler';
+import {
+  programMessages,
+  soundPlanProblems,
+  soundSpaceRefusal,
+  type SoundPlan,
+  type SoundPlanProblem,
+  type SoundSpace,
+} from './soundPlan';
+
+/** What a note of a sound was like. Holds no audio. */
+export interface SoundNote {
+  /** The note that was sent. */
+  note: number;
+  diagnostics: TakeDiagnosticKind[];
+  /** The same in words, in the same order. */
+  messages: string[];
+}
+export interface SavedNote extends SoundNote {
+  takeId: string;
+}
+export type SoundOutcome =
+  /** `omitted` are the notes without a usable take. They are not in the preset. */
+  | {
+      status: 'saved';
+      name: string;
+      presetId: string;
+      /** Differs from `name` when that was taken in the library. */
+      savedName: string;
+      notes: SavedNote[];
+      omitted: SoundNote[];
+    }
+  /** Recorded to the end, but no note had a usable take. */
+  | { status: 'skipped'; name: string; omitted: SoundNote[] }
+  /** The run ended here. What was recorded of this sound is gone. */
+  | { status: 'unfinished'; name: string; playedNotes: number; totalNotes: number }
+  | { status: 'not-started'; name: string };
+
+export type SoundStopReason = 'user' | 'hidden' | 'left' | 'disconnected';
+export interface SoundRunFailure {
+  code: AutoSampleFailureCode | 'storage' | 'unexpected';
+  /** The place of the sound in the list, from 0. */
+  sound: number;
+  note?: number;
+  message: string;
+}
+/** `sounds` always has one entry for each sound of the plan, in its order. */
+export type MultiSoundOutcome = {
+  sounds: SoundOutcome[];
+  /** A note could not be released and may still be sounding. Says what to do about it. */
+  stuckNote?: string;
+} & (
+  | { status: 'completed' }
+  /** Nothing was sent to the instrument. */
+  | { status: 'refused'; problems: SoundPlanProblem[] }
+  /** `failure`: something went wrong as well while the run was ending. */
+  | { status: 'stopped'; reason: SoundStopReason; failure?: SoundRunFailure }
+  | { status: 'failed'; failure: SoundRunFailure }
+);
+
+export type SoundRunProgress = { sound: number } & (
+  | { step: 'opening-input' | 'loading' | 'saving' }
+  /** The run waits for `soundChanged`. */
+  | { step: 'change-by-hand' }
+  | { step: 'recording'; playedNotes: number; totalNotes: number }
+  | { step: 'waiting-for-quiet'; note: number }
+);
+
+export type SoundsInMemory = Pick<SoundSpace, 'retained' | 'checkBytes'>;
+export interface MultiSoundRunOptions {
+  plan: SoundPlan;
+  /** The same notes and timing for every sound. The program changes use its channel. */
+  settings: AutoSampleSettings;
+  audioDeviceId: string;
+  outputId: string;
+  midi: { isConnected: () => boolean; send: (message: number[]) => void };
+  /** `held` is what the run has in memory, for the recorder's own count next to `inMemory`. */
+  createCapture: (
+    callbacks: AutoCaptureCallbacks,
+    request: AutoCaptureRequest & { held: { count: number; bytes: number } },
+  ) => AutoCapture;
+  /** Audio in memory that is not part of the run: takes in review and the sound check. */
+  inMemory?: () => SoundsInMemory;
+  midiNoteMapping: AppState['midiNoteMapping'];
+  onProgress?: (progress: SoundRunProgress) => void;
+  /** Called as soon as a sound is saved or skipped. */
+  onSound?: (sound: number, outcome: SoundOutcome) => void;
+  saveSound?: typeof saveSoundPreset;
+  routes?: RouteLeaseRegistry;
+  sleep?: (ms: number) => Promise<void>;
+}
+export interface MultiSoundRun {
+  /** Settles when everything was released. Never rejects. */
+  done: Promise<MultiSoundOutcome>;
+  /** Sends nothing more, except the note-off for a note that sounds. Resolves like `done`. */
+  stop: (reason?: SoundStopReason) => Promise<MultiSoundOutcome>;
+  /** The user has changed the sound by hand. Does nothing while the run does not wait for it. */
+  soundChanged: () => void;
+}
+
+/** Thrown to leave the steps of a run that has ended. The reason is kept elsewhere. */
+const ENDED = new DOMException('The run has ended.', 'AbortError');
+const delay = (ms: number) =>
+  new Promise<void>((resolve) => {
+    window.setTimeout(resolve, ms);
+  });
+const textOf = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
+/** As the recorder counts a take: twice its audio and a header. */
+const takeBytes = ({ take }: AutoSampleResult) => 2 * take.frames * take.channels * 4 + 24;
+
+export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun {
+  const {
+      plan,
+      settings,
+      audioDeviceId,
+      outputId,
+      midi,
+      inMemory = (): SoundsInMemory => ({}),
+      midiNoteMapping,
+      saveSound = saveSoundPreset,
+      routes = midiRoutes,
+      sleep = delay,
+    } = options,
+    ending = new AbortController(),
+    { signal } = ending,
+    sounds = plan.sounds.map(({ name }): SoundOutcome => ({ status: 'not-started', name }));
+  /** Takes of the sound that is being recorded. Emptied before the next one. */
+  const held: AutoSampleResult[] = [];
+  let sampler: AutoSampler | undefined,
+    stopReason: SoundStopReason | undefined,
+    failure: SoundRunFailure | undefined,
+    problems: SoundPlanProblem[] | undefined,
+    stuckNote: string | undefined,
+    sentAnything = false,
+    resume: (() => void) | undefined;
+
+  const end = () => {
+    // Sends the note-off at once, before anything else can happen.
+    void sampler?.cancel();
+    ending.abort();
+  };
+  const fail = (reason: SoundRunFailure) => {
+    failure ??= reason;
+    end();
+    return ENDED;
+  };
+  const checkGoingOn = () => {
+    if (signal.aborted) throw ENDED;
+  };
+  const unlessEnded = async <T>(work: Promise<T>) => {
+    checkGoingOn();
+    let leave!: () => void;
+    try {
+      return await Promise.race([
+        work,
+        new Promise<never>((_, reject) => {
+          leave = () => reject(ENDED);
+          signal.addEventListener('abort', leave);
+        }),
+      ]).finally(checkGoingOn);
+    } finally {
+      signal.removeEventListener('abort', leave);
+    }
+  };
+  const progress = (value: SoundRunProgress) => {
+    if (!signal.aborted) options.onProgress?.(value);
+  };
+  const finish = (sound: number, outcome: SoundOutcome) => {
+    sounds[sound] = outcome;
+    options.onSound?.(sound, outcome);
+  };
+
+  const heldUsage = () => ({
+    count: held.length,
+    bytes: held.reduce((sum, result) => sum + takeBytes(result), 0),
+  });
+  const refusal = (sampleRate: number, notes?: number) => {
+    const { retained = { count: 0, bytes: 0 }, checkBytes } = inMemory(),
+      own = heldUsage();
+    return soundSpaceRefusal(settings, {
+      notes,
+      sampleRate,
+      checkBytes,
+      retained: { count: retained.count + own.count, bytes: retained.bytes + own.bytes },
+    });
+  };
+  const createCapture = (callbacks: AutoCaptureCallbacks, request: AutoCaptureRequest) => {
+    const capture = options.createCapture(callbacks, { ...request, held: heldUsage() }),
+      dispose = capture.dispose.bind(capture);
+    let closing: Promise<void> | undefined;
+    // Whoever asks waits for the real end, so the input is free when the run is over.
+    capture.dispose = () => (closing ??= dispose());
+    return capture;
+  };
+  const send = (sound: number, message: number[]) => {
+    checkGoingOn();
+    if (!midi.isConnected())
+      throw fail({
+        code: 'midi-output',
+        sound,
+        message: 'The selected MIDI output disconnected. Reconnect it, then retry.',
+      });
+    try {
+      sentAnything = true;
+      midi.send(message);
+    } catch (reason) {
+      throw fail({ code: 'midi-output', sound, message: textOf(reason) });
+    }
+  };
+
+  /**
+   * Gets the instrument to the next sound. The input is open meanwhile: without it, or without room
+   * for a sound at its rate, nothing is sent, and it is noticed when it goes away during a wait.
+   */
+  const changeSound = async (sound: number) => {
+    progress({ step: 'opening-input', sound });
+    let opened = false,
+      closed = false,
+      refused: string | undefined;
+    const input = createCapture(
+      {
+        onStatus: () => undefined,
+        onTake: () => undefined,
+        onError: (message) => {
+          if (!closed) fail({ code: opened ? 'capture' : 'input', sound, message });
+        },
+      },
+      { maxSeconds: autoSampleTakeSeconds(settings), addsTake: false },
+    );
+    try {
+      opened = await unlessEnded(
+        input.enableInput(audioDeviceId, (sampleRate) => {
+          refused = refusal(sampleRate);
+          return refused === undefined;
+        }),
+      );
+      if (refused !== undefined && !sentAnything) {
+        problems = [{ field: 'space', message: refused }];
+        end();
+        throw ENDED;
+      }
+      if (!opened)
+        throw fail({
+          code: refused === undefined ? 'input' : 'capacity',
+          sound,
+          message:
+            refused ??
+            'Audio input could not be enabled. Check permission and the selected device, then retry.',
+        });
+      if (plan.changeBy === 'program') {
+        for (const message of programMessages(plan.sounds[sound], settings.channel))
+          send(sound, message);
+        progress({ step: 'loading', sound });
+        if (plan.loadingSeconds > 0) await unlessEnded(sleep(plan.loadingSeconds * 1000));
+      } else if (sound > 0) {
+        const changed = new Promise<void>((resolve) => {
+          resume = resolve;
+        });
+        progress({ step: 'change-by-hand', sound });
+        await unlessEnded(changed);
+      }
+    } finally {
+      resume = undefined;
+      closed = true;
+      await input.dispose().catch(() => undefined);
+    }
+    checkGoingOn();
+  };
+
+  /** Plays the range once. Usable takes are in `held` afterwards, the other notes are returned. */
+  const recordRange = async (sound: number) => {
+    const omitted: SoundNote[] = [],
+      totalNotes = validateAutoSampleSettings(settings).length,
+      { name } = plan.sounds[sound];
+    let playedNotes = 0,
+      over = false,
+      reported: string | undefined;
+    const tellProgress = () => progress({ step: 'recording', sound, playedNotes, totalNotes }),
+      played = () => {
+        playedNotes += 1;
+        sounds[sound] = { status: 'unfinished', name, playedNotes, totalNotes };
+        tellProgress();
+      };
+    const own = new AutoSampler({
+      createCapture,
+      admit: ({ sampleRate, notes }) => refusal(sampleRate, notes),
+      midi: {
+        isConnected: midi.isConnected,
+        noteOn: (note, velocity, channel) => {
+          sentAnything = true;
+          midi.send([0x90 | (channel - 1), note, velocity]);
+        },
+        noteOff: (note, channel) => midi.send([0x80 | (channel - 1), note, 0]),
+      },
+      sleep,
+      onWaiting: (note, waiting) => {
+        if (waiting) progress({ step: 'waiting-for-quiet', sound, note });
+        else tellProgress();
+      },
+      onTake: (result) => {
+        if (result.selected) held.push(result);
+        else
+          omitted.push({
+            note: result.rootNote,
+            diagnostics: result.diagnostics.map(({ kind }) => kind),
+            messages: result.warnings,
+          });
+        played();
+      },
+      onSilent: (note) => {
+        omitted.push({ note, diagnostics: ['silent'], messages: ['No sound was heard.'] });
+        played();
+      },
+      onError: (message) => {
+        reported ??= message;
+        if (own.noteMaySound) stuckNote = message;
+        // The range is complete, but something is wrong with the input. Go no further.
+        if (over) fail({ code: 'capture', sound, message });
+      },
+    });
+    sampler = own;
+    tellProgress();
+    const outcome = await own.run(settings, audioDeviceId);
+    over = true;
+    checkGoingOn();
+    if (outcome.status === 'failed') throw fail({ ...outcome.failure, sound });
+    // Whatever was reported as an error is one, also when all notes seem to be there.
+    if (outcome.status !== 'completed' || reported !== undefined)
+      throw fail({
+        code: 'capture',
+        sound,
+        message: reported ?? 'Recording ended before all notes were played.',
+      });
+    return omitted;
+  };
+
+  const recordSound = async (sound: number) => {
+    const { name } = plan.sounds[sound];
+    sounds[sound] = {
+      status: 'unfinished',
+      name,
+      playedNotes: 0,
+      totalNotes: validateAutoSampleSettings(settings).length,
+    };
+    try {
+      await changeSound(sound);
+      const omitted = await recordRange(sound);
+      if (!held.length) {
+        finish(sound, { status: 'skipped', name, omitted });
+        return;
+      }
+      progress({ step: 'saving', sound });
+      const saved = await saveSound({
+        name,
+        otherNames: plan.sounds.filter((_, other) => other !== sound).map((other) => other.name),
+        takes: held.map(({ take, rootNote }) => ({
+          id: take.id,
+          rootNote,
+          audioBuffer: take.audioBuffer,
+        })),
+        midiNoteMapping,
+        signal,
+      });
+      if (saved.status === 'failed') throw fail({ code: 'storage', sound, message: saved.message });
+      if (saved.status === 'stopped') throw ENDED;
+      // Also when the run was stopped meanwhile: this is what the storage says happened.
+      finish(sound, {
+        status: 'saved',
+        name,
+        presetId: saved.presetId,
+        savedName: saved.name,
+        notes: held.map(({ take, rootNote, diagnostics, warnings }) => ({
+          note: rootNote,
+          takeId: take.id,
+          diagnostics: diagnostics.map(({ kind }) => kind),
+          messages: warnings,
+        })),
+        omitted,
+      });
+    } finally {
+      held.length = 0;
+    }
+  };
+
+  const stop = (reason: SoundStopReason = 'user') => {
+    if (!signal.aborted) {
+      stopReason = reason;
+      end();
+    }
+    return done;
+  };
+  const visibility = () => {
+      if (document.hidden) void stop('hidden');
+    },
+    leaving = () => void stop('left');
+
+  const run = async (): Promise<MultiSoundOutcome> => {
+    let lease: RouteLease | undefined;
+    problems = soundPlanProblems(plan, settings, inMemory());
+    if (!problems.length && !midi.isConnected())
+      problems = [{ field: 'output', message: 'Choose a connected MIDI output before starting.' }];
+    if (!problems.length) {
+      lease = routes.acquire(outputId, 'autosampling');
+      if (!lease)
+        problems = [{ field: 'output', message: 'Something else is using this MIDI output.' }];
+    }
+    if (problems.length) return { status: 'refused', problems, sounds };
+    problems = undefined;
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('pagehide', leaving);
+    let current = 0;
+    try {
+      // The caller has the run by then, so that it can be stopped from the first event on.
+      await Promise.resolve();
+      visibility();
+      for (; current < plan.sounds.length; current += 1) {
+        checkGoingOn();
+        await recordSound(current);
+      }
+    } catch (reason) {
+      if (reason !== ENDED) fail({ code: 'unexpected', sound: current, message: textOf(reason) });
+    } finally {
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('pagehide', leaving);
+      lease?.release();
+    }
+    if (problems) {
+      const { name } = plan.sounds[0];
+      sounds[0] = { status: 'not-started', name };
+      return { status: 'refused', problems, sounds };
+    }
+    // The message of a failure already says it when a note could not be released.
+    const stuck =
+      stuckNote !== undefined && !failure?.message.includes(stuckNote) ? { stuckNote } : {};
+    if (stopReason)
+      return {
+        status: 'stopped',
+        reason: stopReason,
+        sounds,
+        ...(failure && { failure }),
+        ...stuck,
+      };
+    if (failure) return { status: 'failed', failure, sounds, ...stuck };
+    return { status: 'completed', sounds };
+  };
+  const done = run();
+  return { done, stop, soundChanged: () => resume?.() };
+}

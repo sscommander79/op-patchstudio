@@ -1,0 +1,894 @@
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  AutoSampler,
+  type AutoCapture,
+  type AutoCaptureCallbacks,
+  type AutoCaptureRequest,
+} from '../../../audio/recording/autoSampler';
+import type { SessionTake } from '../../../audio/recording/captureSession';
+import {
+  startMultiSoundRun,
+  type MultiSoundRunOptions,
+  type SoundRunProgress,
+} from '../../../audio/recording/multiSoundRun';
+import type { SoundPlan } from '../../../audio/recording/soundPlan';
+import { RouteLeaseRegistry } from '../../../midi/routeLease';
+import type { SoundPresetRequest, SoundSaveOutcome } from '../../../utils/soundPreset';
+
+const settings = {
+  startNote: 48,
+  endNote: 60,
+  step: 12,
+  velocity: 100,
+  channel: 2,
+  holdSeconds: 1,
+  tailSeconds: 1,
+  settleSeconds: 0.25,
+  readinessTimeoutSeconds: 2,
+};
+const programs = (...list: number[]): SoundPlan => ({
+  changeBy: 'program',
+  loadingSeconds: 2,
+  sounds: list.map((program) => ({ name: `Sound ${program}`, program })),
+});
+const byHand: SoundPlan = { changeBy: 'hand', sounds: [{ name: 'One' }, { name: 'Two' }] };
+
+/** What a note of a program sounds like: a level, digital silence, or a take with other samples. */
+type Sound = number | 'silence' | number[];
+interface Rig {
+  /** Everything that happened outside the run, in order. */
+  log: string[];
+  options: MultiSoundRunOptions;
+  saves: SoundPresetRequest[];
+  progress: SoundRunProgress[];
+  /** Capture callbacks, the latest last. */
+  callbacks: AutoCaptureCallbacks[];
+  requests: Array<Parameters<MultiSoundRunOptions['createCapture']>[1]>;
+  routes: RouteLeaseRegistry;
+  /** Runs `action` the first time that this line is logged. */
+  at: (line: string, action: () => void) => void;
+  /** Lets the run wait here until the returned function is called. */
+  hold: (line: string) => () => void;
+}
+/**
+ * An instrument that changes its sound with the program, with everything around the run faked.
+ * `sound` tells what a program plays on a note.
+ */
+function rig(
+  plan: SoundPlan = programs(1, 2, 3),
+  sound: (program: number, note: number) => Sound = (program) => ((program % 9) + 1) / 10,
+): Rig {
+  const log: string[] = [],
+    actions = new Map<string, () => void>(),
+    holds = new Map<string, Promise<void>>(),
+    callbacks: AutoCaptureCallbacks[] = [],
+    requests: Rig['requests'] = [],
+    saves: SoundPresetRequest[] = [],
+    progress: SoundRunProgress[] = [],
+    routes = new RouteLeaseRegistry();
+  let program = 0,
+    note = 0,
+    captures = 0;
+  const did = async (line: string) => {
+    log.push(line);
+    const action = actions.get(line);
+    actions.delete(line);
+    // As in a browser, nothing else runs inside a call. It runs right after it.
+    if (action) queueMicrotask(action);
+    await holds.get(line);
+  };
+  const createCapture: MultiSoundRunOptions['createCapture'] = (
+    cb: AutoCaptureCallbacks,
+    request: AutoCaptureRequest & { held: { count: number; bytes: number } },
+  ): AutoCapture => {
+    const id = (captures += 1);
+    callbacks.push(cb);
+    requests.push(request);
+    return {
+      enableInput: async (_device, admit) => {
+        await did(`open ${id}`);
+        return admit?.(8_000) !== false;
+      },
+      start: () => cb.onStatus({ state: 'recording', elapsedFrames: 1 }),
+      stop: async () => {
+        const played = sound(program, note);
+        if (played === 'silence')
+          cb.onSilence?.({
+            startFrame: 0,
+            endFrame: 4,
+            frames: 4,
+            reason: 'manual',
+            sampleRate: 8_000,
+          });
+        else {
+          const samples = typeof played === 'number' ? Array<number>(4).fill(played) : played,
+            // Not from an AudioContext, whose stand-in for tests keeps everything it made.
+            audioBuffer = new AudioBuffer({ numberOfChannels: 1, length: 4, sampleRate: 8_000 });
+          audioBuffer.getChannelData(0).set(samples);
+          const take: SessionTake = {
+            id: `${program}:${note}`,
+            audioBuffer,
+            frames: 4,
+            sampleRate: 8_000,
+            channels: 1,
+            actualPreRollFrames: 0,
+            completionReason: 'manual',
+          };
+          cb.onTake(take);
+        }
+      },
+      dispose: async () => did(`close ${id}`),
+    };
+  };
+  const options: MultiSoundRunOptions = {
+    plan,
+    settings,
+    audioDeviceId: 'audio',
+    outputId: 'synth',
+    midi: {
+      isConnected: () => true,
+      send: (message) => {
+        if (message[0] >> 4 === 0xc) program = message[1] + 1;
+        if (message[0] >> 4 === 0x9) note = message[1];
+        void did(message.join(' '));
+      },
+    },
+    createCapture,
+    midiNoteMapping: 'C3',
+    routes,
+    sleep: async (ms) => did(`wait ${ms}`),
+    onProgress: (value) => progress.push(value),
+    saveSound: async (request) => {
+      saves.push(request);
+      await did(`save ${request.name}`);
+      return request.signal?.aborted
+        ? { status: 'stopped' }
+        : { status: 'saved', presetId: `id ${request.name}`, name: request.name };
+    },
+  };
+  return {
+    log,
+    options,
+    saves,
+    progress,
+    callbacks,
+    requests,
+    routes,
+    at: (line, action) => void actions.set(line, action),
+    hold: (line) => {
+      let release!: () => void;
+      holds.set(
+        line,
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+      );
+      return release;
+    },
+  };
+}
+/** Really collects garbage, so that a `WeakRef` tells whether anything still holds its target. */
+async function collectGarbage() {
+  setFlagsFromString('--expose_gc');
+  const collect = runInNewContext('gc') as () => void;
+  // A target that was looked at stays until the current task has ended.
+  await new Promise((resolve) => setTimeout(resolve));
+  collect();
+}
+const messages = ({ log }: Rig) => log.filter((line) => /^\d/.test(line));
+const notes = (r: Rig, kind: 'on' | 'off') =>
+  messages(r).filter((line) => line.startsWith(kind === 'on' ? '145 ' : '129 '));
+const statuses = ({ sounds }: { sounds: Array<{ status: string }> }) =>
+  sounds.map(({ status }) => status);
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('recording several sounds', () => {
+  it('changes the program, waits, plays the range, and saves before it goes on', async () => {
+    const r = rig(programs(1, 128)),
+      told = vi.fn(),
+      outcome = await startMultiSoundRun({ ...r.options, onSound: told }).done;
+    const range = (first: number) => [
+      'wait 2000',
+      `close ${first}`,
+      ...[48, 60].flatMap((note, index) => [
+        `open ${first + 1 + index}`,
+        `145 ${note} 100`,
+        'wait 1000',
+        `129 ${note} 0`,
+        'wait 1000',
+        `close ${first + 1 + index}`,
+        ...(index ? [] : ['wait 250']),
+      ]),
+    ];
+    expect(r.log).toEqual([
+      'open 1',
+      '193 0',
+      ...range(1),
+      'save Sound 1',
+      'open 4',
+      '193 127',
+      ...range(4),
+      'save Sound 128',
+    ]);
+    expect(outcome).toEqual({
+      status: 'completed',
+      sounds: [1, 128].map((program) => ({
+        status: 'saved',
+        name: `Sound ${program}`,
+        savedName: `Sound ${program}`,
+        presetId: `id Sound ${program}`,
+        notes: [48, 60].map((note) => ({
+          note,
+          takeId: `${program}:${note}`,
+          diagnostics: [],
+          messages: [],
+        })),
+        omitted: [],
+      })),
+    });
+    expect(told.mock.calls).toEqual(outcome.sounds.map((sound, index) => [index, sound]));
+  });
+
+  it('saves the audio of the intended sound on the notes that were sent', async () => {
+    const r = rig(programs(3, 1), (program, note) => program / 10 + note / 1000),
+      levels: unknown[] = [];
+    const { saveSound } = r.options;
+    r.options.saveSound = (request) => {
+      levels.push([
+        request.name,
+        ...request.takes.map(({ rootNote, audioBuffer }) => [
+          rootNote,
+          Number(audioBuffer.getChannelData(0)[0].toFixed(3)),
+        ]),
+      ]);
+      return saveSound!(request);
+    };
+    await startMultiSoundRun(r.options).done;
+    expect(levels).toEqual([
+      ['Sound 3', [48, 0.348], [60, 0.36]],
+      ['Sound 1', [48, 0.148], [60, 0.16]],
+    ]);
+    expect(r.saves.map(({ otherNames, midiNoteMapping }) => [otherNames, midiNoteMapping])).toEqual(
+      [
+        [['Sound 1'], 'C3'],
+        [['Sound 3'], 'C3'],
+      ],
+    );
+  });
+
+  it('sends bank and program on the channel of the notes, and keeps to the loading time', async () => {
+    const r = rig({
+      changeBy: 'program',
+      loadingSeconds: 7.5,
+      sounds: [
+        { name: 'A', program: 5, bankMsb: 1, bankLsb: 2 },
+        { name: 'B', program: 5, bankMsb: 1, bankLsb: 3 },
+      ],
+    });
+    r.options.settings = { ...settings, channel: 16 };
+    await startMultiSoundRun(r.options).done;
+    expect(r.log.slice(0, 6)).toEqual([
+      'open 1',
+      '191 0 1',
+      '191 32 2',
+      '207 4',
+      'wait 7500',
+      'close 1',
+    ]);
+    expect(messages(r).filter((line) => line.startsWith('191 32'))).toEqual([
+      '191 32 2',
+      '191 32 3',
+    ]);
+  });
+
+  it('has the output for itself from the first message to the last', async () => {
+    const r = rig(programs(1, 2)),
+      owners = new Set<string | undefined>(),
+      { midi, saveSound, sleep, createCapture } = r.options,
+      look = () => owners.add(r.routes.current('synth'));
+    r.options = {
+      ...r.options,
+      midi: { ...midi, send: (message) => (look(), midi.send(message)) },
+      saveSound: (request) => (look(), saveSound!(request)),
+      sleep: (ms) => (look(), sleep!(ms)),
+      createCapture: (...args) => (look(), createCapture(...args)),
+    };
+    await startMultiSoundRun(r.options).done;
+    expect([...owners]).toEqual(['autosampling']);
+    expect(r.routes.current('synth')).toBeUndefined();
+  });
+
+  it('goes on after a sound whose notes are all silent, and lists what it left out', async () => {
+    const clipped = [1, 1, -1, -1],
+      r = rig(programs(1, 2, 3, 4), (program, note) => {
+        if (program === 1) return 'silence';
+        if (program === 2) return note === 48 ? clipped : 0.4;
+        return program === 3 ? 0.00001 : 0.3;
+      }),
+      outcome = await startMultiSoundRun(r.options).done;
+    expect(outcome.status).toBe('completed');
+    const silent = (note: number) => ({
+      note,
+      diagnostics: ['silent'],
+      messages: ['No sound was heard.'],
+    });
+    expect(outcome.sounds).toEqual([
+      { status: 'skipped', name: 'Sound 1', omitted: [silent(48), silent(60)] },
+      expect.objectContaining({
+        status: 'saved',
+        notes: [expect.objectContaining({ note: 60 })],
+        omitted: [{ note: 48, diagnostics: ['clipped'], messages: ['Capture appears clipped.'] }],
+      }),
+      { status: 'skipped', name: 'Sound 3', omitted: [silent(48), silent(60)] },
+      expect.objectContaining({ status: 'saved', omitted: [] }),
+    ]);
+    expect(r.saves.map(({ name, takes }) => [name, takes.map(({ rootNote }) => rootNote)])).toEqual(
+      [
+        ['Sound 2', [60]],
+        ['Sound 4', [48, 60]],
+      ],
+    );
+  });
+
+  it('keeps takes that are only worth a remark, and tells the remark', async () => {
+    const r = rig(programs(1, 2)),
+      { createCapture } = r.options;
+    r.options.createCapture = (cb, request) =>
+      createCapture(
+        { ...cb, onTake: (take) => cb.onTake({ ...take, greatestClockGapSeconds: 1 }) },
+        request,
+      );
+    const outcome = await startMultiSoundRun(r.options).done;
+    expect(outcome.sounds[0]).toMatchObject({
+      status: 'saved',
+      notes: [48, 60].map((note) => ({
+        note,
+        diagnostics: ['input-paused'],
+        messages: [expect.stringMatching(/paused for a moment/)],
+      })),
+      omitted: [],
+    });
+  });
+
+  it('tells where it is', async () => {
+    const r = rig(programs(1, 2));
+    await startMultiSoundRun(r.options).done;
+    expect(r.progress.filter(({ sound }) => sound === 1)).toEqual([
+      { step: 'opening-input', sound: 1 },
+      { step: 'loading', sound: 1 },
+      { step: 'recording', sound: 1, playedNotes: 0, totalNotes: 2 },
+      { step: 'recording', sound: 1, playedNotes: 1, totalNotes: 2 },
+      { step: 'recording', sound: 1, playedNotes: 2, totalNotes: 2 },
+      { step: 'saving', sound: 1 },
+    ]);
+  });
+});
+
+describe('changing the sound by hand', () => {
+  it('waits between sounds, with the input and the output still taken, and sends no program', async () => {
+    const r = rig(byHand),
+      run = startMultiSoundRun(r.options);
+    // Too early: there is nothing to continue yet.
+    run.soundChanged();
+    await vi.waitFor(() => expect(r.progress.at(-1)).toEqual({ step: 'change-by-hand', sound: 1 }));
+    const before = r.log.length;
+    expect(r.log.slice(-3)).toEqual(['close 3', 'save One', 'open 4']);
+    expect(r.routes.current('synth')).toBe('autosampling');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(r.log).toHaveLength(before);
+    run.soundChanged();
+    run.soundChanged();
+    expect((await run.done).status).toBe('completed');
+    expect(r.saves.map(({ name }) => name)).toEqual(['One', 'Two']);
+    expect(messages(r).every((line) => /^(145|129) /.test(line))).toBe(true);
+  });
+
+  it('notices while it waits that the input went away', async () => {
+    const r = rig(byHand),
+      run = startMultiSoundRun(r.options);
+    await vi.waitFor(() => expect(r.progress.at(-1)?.step).toBe('change-by-hand'));
+    const sent = messages(r).length;
+    r.callbacks.at(-1)!.onError('The selected input disconnected.');
+    run.soundChanged();
+    expect(await run.done).toMatchObject({
+      status: 'failed',
+      failure: { code: 'capture', sound: 1, message: 'The selected input disconnected.' },
+      sounds: [{ status: 'saved' }, { status: 'unfinished', playedNotes: 0, totalNotes: 2 }],
+    });
+    expect(messages(r)).toHaveLength(sent);
+    expect(r.routes.current('synth')).toBeUndefined();
+  });
+});
+
+describe('what is refused', () => {
+  const refusals: Record<string, (r: Rig) => void> = {
+    name: (r) => (r.options.plan = { changeBy: 'hand', sounds: [{ name: 'A' }, { name: ' a' }] }),
+    program: (r) => (r.options.plan = programs(1, 129)),
+    range: (r) => (r.options.settings = { ...settings, startNote: 127 }),
+    // Known before the input is open: the tray is full.
+    space: (r) => (r.options.inMemory = () => ({ retained: { count: 32, bytes: 0 } })),
+    output: (r) => (r.options.midi.isConnected = () => false),
+  };
+  it.each(Object.keys(refusals))('is refused without touching anything: %s', async (field) => {
+    const r = rig();
+    refusals[field](r);
+    const outcome = await startMultiSoundRun(r.options).done;
+    expect(outcome).toMatchObject({ status: 'refused', problems: [{ field }] });
+    expect(new Set(statuses(outcome))).toEqual(new Set(['not-started']));
+    expect(r.log).toEqual([]);
+    expect(r.routes.current('synth')).toBeUndefined();
+  });
+
+  it('is refused when something else has the output, which keeps it', async () => {
+    const r = rig();
+    r.routes.acquire('synth', 'stem-capture');
+    expect(await startMultiSoundRun(r.options).done).toMatchObject({
+      status: 'refused',
+      problems: [{ field: 'output' }],
+    });
+    expect(r.log).toEqual([]);
+    expect(r.routes.current('synth')).toBe('stem-capture');
+  });
+
+  it('is refused at the real input rate before the first message', async () => {
+    const r = rig(),
+      { createCapture } = r.options;
+    r.options.settings = { ...settings, startNote: 40, endNote: 63, step: 1, tailSeconds: 6 };
+    r.options.createCapture = (...args) => {
+      const capture = createCapture(...args),
+        { enableInput } = capture;
+      capture.enableInput = async (device, admit) => {
+        await enableInput(device);
+        return admit!(96_000);
+      };
+      return capture;
+    };
+    expect(await startMultiSoundRun(r.options).done).toEqual({
+      status: 'refused',
+      problems: [{ field: 'space', message: expect.stringMatching(/96 kHz/) }],
+      sounds: [1, 2, 3].map((program) => ({ status: 'not-started', name: `Sound ${program}` })),
+    });
+    expect(r.log).toEqual(['open 1', 'close 1']);
+  });
+
+  it('sends nothing when the input cannot be opened', async () => {
+    const r = rig(),
+      { createCapture } = r.options;
+    r.options.createCapture = (cb, request) => ({
+      ...createCapture(cb, request),
+      enableInput: async () => {
+        cb.onError('Microphone permission was denied.');
+        return false;
+      },
+    });
+    expect(await startMultiSoundRun(r.options).done).toMatchObject({
+      status: 'failed',
+      failure: { code: 'input', sound: 0, message: 'Microphone permission was denied.' },
+    });
+    expect(messages(r)).toEqual([]);
+  });
+});
+
+describe('ending a run early', () => {
+  /** Places in the second of three sounds, and how many notes of it were played by then. */
+  const places: Record<string, string> = {
+    'while the input opens': 'open 4',
+    'right after the program change': '193 1',
+    'after a note-on': '145 60 100',
+    'while a note settles': 'close 5',
+    'while the sound is saved': 'save Sound 2',
+  };
+  const begin = (
+    r: Rig,
+    line: string,
+    action: (run: ReturnType<typeof startMultiSoundRun>) => void,
+  ) => {
+    let hits = 0;
+    const run = startMultiSoundRun(r.options);
+    const arm = () =>
+      r.at(line, () => {
+        // Notes are the same for every sound. The second sound is meant.
+        if (line.startsWith('145') && ++hits < 2) queueMicrotask(arm);
+        else action(run);
+      });
+    arm();
+    return run;
+  };
+
+  it.each(Object.entries(places))(
+    'keeps finished presets and sends nothing more %s',
+    async (_, line) => {
+      const r = rig();
+      let sent = -1;
+      const run = begin(r, line, (own) => {
+        void own.stop();
+        sent = messages(r).length;
+      });
+      const outcome = await run.done;
+      expect(outcome).toMatchObject({ status: 'stopped', reason: 'user' });
+      expect(outcome).not.toHaveProperty('failure');
+      expect(statuses(outcome)).toEqual(['saved', 'unfinished', 'not-started']);
+      // The note-off of a sounding note is sent during `stop`, not later.
+      expect(messages(r)).toHaveLength(sent);
+      expect(notes(r, 'off')).toHaveLength(notes(r, 'on').length);
+      expect(r.routes.current('synth')).toBeUndefined();
+      // Every input that was opened is closed again.
+      expect(r.log.filter((line) => line.startsWith('close'))).toHaveLength(
+        r.log.filter((line) => line.startsWith('open')).length,
+      );
+      // What comes late changes nothing.
+      const { log, progress } = r,
+        counts = [log.length, progress.length];
+      for (const callback of r.callbacks) callback.onError('late');
+      run.soundChanged();
+      expect(await run.stop('left')).toBe(outcome);
+      await new Promise((resolve) => setTimeout(resolve));
+      expect([log.length, progress.length]).toEqual(counts);
+    },
+  );
+
+  it('ends a wait for the loading time or for the user at once', async () => {
+    for (const plan of [programs(1, 2), byHand]) {
+      const r = rig(plan);
+      if (plan.changeBy === 'program') r.hold('wait 2000');
+      const run = startMultiSoundRun(r.options);
+      await vi.waitFor(() =>
+        expect(['loading', 'change-by-hand']).toContain(r.progress.at(-1)?.step),
+      );
+      expect(await run.stop()).toMatchObject({ status: 'stopped' });
+      expect(r.routes.current('synth')).toBeUndefined();
+    }
+  });
+
+  it('does not wait for the browser to ask about the microphone', async () => {
+    const r = rig();
+    r.hold('open 1');
+    const run = startMultiSoundRun(r.options);
+    await vi.waitFor(() => expect(r.log).toEqual(['open 1']));
+    expect(await run.stop()).toMatchObject({ status: 'stopped' });
+    expect(r.log).toEqual(['open 1', 'close 1']);
+  });
+
+  it('releases the output only after the input was really closed', async () => {
+    const r = rig(),
+      close = r.hold('close 2');
+    const run = begin(r, '145 48 100', () => undefined);
+    r.at('145 48 100', () => void run.stop());
+    await vi.waitFor(() => expect(r.log).toContain('close 2'));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(r.routes.current('synth')).toBe('autosampling');
+    close();
+    await run.done;
+    expect(r.routes.current('synth')).toBeUndefined();
+  });
+
+  it.each([
+    ['hidden', () => document.dispatchEvent(new Event('visibilitychange'))],
+    ['left', () => window.dispatchEvent(new Event('pagehide'))],
+  ])('ends when the page is %s, and no longer listens afterwards', async (reason, happen) => {
+    const r = rig();
+    begin(r, '145 60 100', () => undefined);
+    r.at('145 60 100', () => {
+      if (reason === 'hidden') vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+      happen();
+    });
+    const run = startMultiSoundRun({ ...r.options, routes: new RouteLeaseRegistry() });
+    expect(await run.done).toMatchObject({ status: 'stopped', reason });
+  });
+
+  it('listens to the page only while it runs', async () => {
+    const listeners = new Set<unknown>();
+    for (const target of [document, window]) {
+      const { addEventListener: add, removeEventListener: remove } = target;
+      vi.spyOn(target, 'addEventListener').mockImplementation((...args: unknown[]) => {
+        listeners.add(args[1]);
+        return add.apply(target, args as never);
+      });
+      vi.spyOn(target, 'removeEventListener').mockImplementation((...args: unknown[]) => {
+        listeners.delete(args[1]);
+        return remove.apply(target, args as never);
+      });
+    }
+    const r = rig(programs(1, 2));
+    let during = 0;
+    r.at('save Sound 1', () => (during = listeners.size));
+    expect((await startMultiSoundRun(r.options).done).status).toBe('completed');
+    expect(during).toBe(2);
+    expect(listeners.size).toBe(0);
+  });
+
+  it('does not start on a page that is hidden already', async () => {
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    const r = rig();
+    expect(await startMultiSoundRun(r.options).done).toMatchObject({
+      status: 'stopped',
+      reason: 'hidden',
+    });
+    expect(r.log).toEqual([]);
+  });
+
+  it('reports a note that could not be released', async () => {
+    const r = rig(),
+      { midi } = r.options,
+      { send } = midi;
+    midi.send = (message) => {
+      if (message[0] === 129) throw new Error('Port closed.');
+      send(message);
+    };
+    const run = startMultiSoundRun(r.options);
+    r.at('145 48 100', () => void run.stop('disconnected'));
+    expect(await run.done).toMatchObject({
+      status: 'stopped',
+      reason: 'disconnected',
+      stuckNote: expect.stringMatching(/note 48 .*may still be sounding.*Port closed/),
+    });
+    // Without a stop, the same refusal ends the run by itself and is told once.
+    const failed = await startMultiSoundRun(r.options).done;
+    expect(failed).toMatchObject({
+      status: 'failed',
+      failure: { code: 'midi-output', sound: 0, note: 48, message: expect.stringMatching(/48/) },
+    });
+    expect(failed).not.toHaveProperty('stuckNote');
+  });
+});
+
+describe('what goes wrong during a run', () => {
+  it('ends with what the recorder says when it fails during a note', async () => {
+    const r = rig(),
+      run = startMultiSoundRun(r.options);
+    r.at('save Sound 1', () =>
+      r.at('145 48 100', () => r.callbacks.at(-1)!.onError('Interrupted.')),
+    );
+    expect(await run.done).toMatchObject({
+      status: 'failed',
+      failure: { code: 'capture', sound: 1, note: 48, message: 'Interrupted.' },
+      sounds: [
+        { status: 'saved' },
+        { status: 'unfinished', playedNotes: 0, totalNotes: 2 },
+        { status: 'not-started' },
+      ],
+    });
+    expect(notes(r, 'off')).toHaveLength(3);
+    expect(notes(r, 'on')).toHaveLength(3);
+  });
+
+  it('never takes a reported error for a success, however late it comes', async () => {
+    // Reported by the last capture of a sound, after its take: every note seems to be there.
+    const r = rig(),
+      run = startMultiSoundRun(r.options);
+    r.at('save Sound 1', () => r.callbacks.at(-1)!.onError('Something broke.'));
+    const outcome = await run.done;
+    expect(outcome).toMatchObject({
+      status: 'failed',
+      failure: { code: 'capture', sound: 0, message: 'Something broke.' },
+    });
+    expect(statuses(outcome)).toEqual(['unfinished', 'not-started', 'not-started']);
+    const late = rig(),
+      { createCapture } = late.options;
+    let captures = 0;
+    late.options.createCapture = (cb, request) => {
+      const capture = createCapture(cb, request),
+        { dispose } = capture,
+        last = ++captures === 3;
+      capture.dispose = async () => {
+        await dispose();
+        if (last) cb.onError('Failed while closing.');
+      };
+      return capture;
+    };
+    expect(await startMultiSoundRun(late.options).done).toMatchObject({
+      status: 'failed',
+      failure: { message: 'Failed while closing.' },
+    });
+    expect(late.saves).toEqual([]);
+    // Even if the notes were ever called complete in spite of it.
+    vi.spyOn(AutoSampler.prototype, 'run').mockImplementation(async function (this: AutoSampler) {
+      const { deps } = this as unknown as { deps: { onError: (message: string) => void } };
+      deps.onError('Something else broke.');
+      return { status: 'completed', notes: [] };
+    });
+    expect(await startMultiSoundRun(rig().options).done).toMatchObject({
+      status: 'failed',
+      failure: { code: 'capture', message: 'Something else broke.' },
+    });
+  });
+
+  it('ends when the output disconnects between the messages', async () => {
+    const r = rig(),
+      { midi } = r.options;
+    r.at('save Sound 1', () => (midi.isConnected = () => false));
+    const outcome = await startMultiSoundRun(r.options).done;
+    expect(outcome).toMatchObject({ status: 'failed', failure: { code: 'midi-output', sound: 1 } });
+    expect(statuses(outcome)).toEqual(['saved', 'unfinished', 'not-started']);
+    expect(messages(r).filter((line) => line.startsWith('193'))).toEqual(['193 0']);
+  });
+
+  it('sends no program after a bank that was refused', async () => {
+    const r = rig({
+        changeBy: 'program',
+        loadingSeconds: 1,
+        sounds: [
+          { name: 'A', program: 1, bankMsb: 1 },
+          { name: 'B', program: 2, bankMsb: 1 },
+        ],
+      }),
+      send = vi.fn(() => {
+        throw new Error('Port closed.');
+      });
+    r.options.midi.send = send;
+    expect(await startMultiSoundRun(r.options).done).toMatchObject({
+      status: 'failed',
+      failure: { code: 'midi-output', sound: 0, message: 'Port closed.' },
+    });
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it('ends when the storage is full, with the presets that were saved before', async () => {
+    const r = rig(),
+      { saveSound } = r.options;
+    r.options.saveSound = (request): Promise<SoundSaveOutcome> =>
+      request.name === 'Sound 2'
+        ? Promise.resolve({ status: 'failed', message: 'The storage is full.' })
+        : saveSound!(request);
+    const outcome = await startMultiSoundRun(r.options).done;
+    expect(outcome).toMatchObject({
+      status: 'failed',
+      failure: { code: 'storage', sound: 1, message: 'The storage is full.' },
+      sounds: [
+        { status: 'saved' },
+        { status: 'unfinished', playedNotes: 2, totalNotes: 2 },
+        { status: 'not-started' },
+      ],
+    });
+    expect(messages(r).filter((line) => line.startsWith('193'))).toHaveLength(2);
+  });
+
+  it.each([
+    ['saved', { status: 'saved', presetId: 'late', name: 'Sound 2' }, 'saved'],
+    ['failed', { status: 'failed', message: 'The storage is full.' }, 'unfinished'],
+  ] as const)(
+    'waits after a stop for a preset that was being committed, which was then %s',
+    async (_, result, status) => {
+      const r = rig(),
+        { saveSound } = r.options;
+      let commit!: () => void;
+      const told = vi.fn();
+      r.options.onSound = told;
+      r.options.saveSound = async (request) => {
+        const usual = await saveSound!(request);
+        if (request.name !== 'Sound 2') return usual;
+        await new Promise<void>((resolve) => {
+          commit = resolve;
+        });
+        return result;
+      };
+      const run = startMultiSoundRun(r.options);
+      await vi.waitFor(() => expect(commit).toBeTypeOf('function'));
+      let ended = false;
+      const stopping = run.stop().then((outcome) => ((ended = true), outcome));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(ended).toBe(false);
+      expect(r.routes.current('synth')).toBe('autosampling');
+      commit();
+      const outcome = await stopping;
+      expect(outcome).toMatchObject({ status: 'stopped', reason: 'user' });
+      expect(statuses(outcome)).toEqual(['saved', status, 'not-started']);
+      expect((outcome as { failure?: { code: string } }).failure?.code).toBe(
+        status === 'saved' ? undefined : 'storage',
+      );
+      expect(told).toHaveBeenCalledTimes(status === 'saved' ? 2 : 1);
+      expect(r.saves).toHaveLength(2);
+    },
+  );
+
+  it('ends in order when a listener of the page throws', async () => {
+    const r = rig();
+    r.options.onSound = () => {
+      throw new Error('Rendering failed.');
+    };
+    expect(await startMultiSoundRun(r.options).done).toMatchObject({
+      status: 'failed',
+      failure: { code: 'unexpected', sound: 0, message: 'Rendering failed.' },
+      sounds: [{ status: 'saved' }, { status: 'not-started' }, { status: 'not-started' }],
+    });
+    expect(r.routes.current('synth')).toBeUndefined();
+  });
+});
+
+describe('the audio in memory', () => {
+  /** Follows every recorded buffer without holding it. */
+  function watched(r: Rig) {
+    const buffers: Array<{ take: string; buffer: WeakRef<AudioBuffer> }> = [],
+      { createCapture } = r.options;
+    r.options.createCapture = (cb, request) =>
+      createCapture(
+        {
+          ...cb,
+          onTake: (take) => {
+            buffers.push({ take: take.id, buffer: new WeakRef(take.audioBuffer) });
+            cb.onTake(take);
+          },
+        },
+        request,
+      );
+    return async () => {
+      // What only this test holds on to.
+      r.saves.length = r.callbacks.length = 0;
+      await collectGarbage();
+      return buffers.flatMap(({ take, buffer }) => (buffer.deref() ? [take] : []));
+    };
+  }
+
+  it('is never more than that of one sound', async () => {
+    const r = rig(programs(1, 2, 3)),
+      alive = watched(r),
+      { createCapture, saveSound } = r.options,
+      before: string[][] = [],
+      saving: string[][] = [];
+    r.options.saveSound = async (request) => {
+      saving.push(await alive());
+      return saveSound!(request);
+    };
+    r.options.createCapture = (...args) => {
+      const capture = createCapture(...args),
+        { enableInput } = capture;
+      capture.enableInput = async (...input) => {
+        before.push(await alive());
+        return enableInput(...input);
+      };
+      return capture;
+    };
+    const run = startMultiSoundRun(r.options),
+      outcome = await run.done;
+    expect(outcome.status).toBe('completed');
+    // The input opens for the change of the sound and for each of its two notes.
+    expect(before).toEqual([[], [], ['1:48'], [], [], ['2:48'], [], [], ['3:48']]);
+    expect(saving).toEqual([
+      ['1:48', '1:60'],
+      ['2:48', '2:60'],
+      ['3:48', '3:60'],
+    ]);
+    expect(await alive()).toEqual([]);
+    // Still reachable until here, so that nothing went only because the run itself did.
+    expect([run, outcome]).toHaveLength(2);
+  });
+
+  it.each(['storage', 'capture', 'stop'])('is let go when a run ends early: %s', async (how) => {
+    const r = rig(programs(1, 2)),
+      alive = watched(r);
+    if (how === 'storage')
+      r.options.saveSound = async () => ({ status: 'failed', message: 'The storage is full.' });
+    const run = startMultiSoundRun(r.options);
+    if (how === 'capture') r.at('145 60 100', () => r.callbacks.at(-1)!.onError('Broken.'));
+    if (how === 'stop') r.at('145 60 100', () => void run.stop());
+    const outcome = await run.done;
+    expect(outcome.status).toBe(how === 'stop' ? 'stopped' : 'failed');
+    expect(await alive()).toEqual([]);
+    expect([run, outcome]).toHaveLength(2);
+  });
+
+  it('is counted for the recorder and for the room that the next note needs', async () => {
+    const r = rig(programs(1, 2)),
+      kept = { retained: { count: 3, bytes: 1_000 }, checkBytes: 16 };
+    r.options.inMemory = () => kept;
+    await startMultiSoundRun(r.options).done;
+    // Four mono frames, twice, and a header.
+    const one = { count: 1, bytes: 2 * 4 * 4 + 24 },
+      none = { count: 0, bytes: 0 };
+    expect(r.requests.map(({ held }) => held)).toEqual([none, none, one, none, none, one]);
+    // With this much in review the first note of a sound still fits, and the second does not.
+    const full = rig(programs(1, 2));
+    full.options.settings = { ...settings, holdSeconds: 2, tailSeconds: 6 };
+    let bytes = 0;
+    full.options.inMemory = () => ({ retained: { count: 1, bytes } });
+    full.at('close 2', () => (bytes = 255 * 1024 * 1024));
+    expect(await startMultiSoundRun(full.options).done).toMatchObject({
+      status: 'failed',
+      failure: { code: 'capacity', sound: 0, note: 60 },
+    });
+    expect(notes(full, 'on')).toHaveLength(1);
+  });
+});

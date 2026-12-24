@@ -30,7 +30,16 @@ export type SoundPlan =
 export interface SoundPlanProblem {
   /** The place of the sound in the list, from 0. Without it the problem is with the whole run. */
   sound?: number;
-  field: 'count' | 'name' | 'program' | 'bankMsb' | 'bankLsb' | 'loading' | 'range' | 'space';
+  field:
+    | 'count'
+    | 'name'
+    | 'program'
+    | 'bankMsb'
+    | 'bankLsb'
+    | 'loading'
+    | 'range'
+    | 'space'
+    | 'output';
   message: string;
 }
 /** What is in memory next to the sound that is recorded, and the input rate once it is known. */
