@@ -63,6 +63,32 @@ describe('bringing back the sounds that were not saved', () => {
     expect(withUnsaved(next, ran, onlyFirst).rows).toEqual(next.rows);
   });
 
+  it('keeps a new row that has numbers but no name yet', () => {
+    const blank = nextRow(ran),
+      typed = { ...nextRow([...ran, blank]), program: '77' },
+      bank = { ...nextRow([...ran, blank, typed]), bankLsb: '3' },
+      cleared = { ...nextRow(ran), program: '' };
+    expect(blank.program).toBe('4');
+    const { rows } = withUnsaved(
+      list({ rows: [...ran, blank, typed, bank, cleared] }),
+      ran,
+      onlyFirst,
+    );
+    expect(rows.map(({ name, program, bankLsb }) => [name, program, bankLsb])).toEqual([
+      ['Lead', '2', ''],
+      ['Pad', '3', ''],
+      ['', '77', ''],
+      ['', '78', '3'],
+    ]);
+  });
+
+  it('keeps a saved row without its name only when a number was typed since then', () => {
+    const rows = [{ ...bass, name: '' }, lead, pad];
+    expect(names(withUnsaved(list({ rows }), ran, onlyFirst))).toEqual(['Lead', 'Pad']);
+    rows[0].program = '9';
+    expect(names(withUnsaved(list({ rows }), ran, onlyFirst))).toEqual(['Lead', 'Pad', '']);
+  });
+
   it('always has places for two', () => {
     expect(names(withUnsaved(list({ rows: ran }), ran, (index) => index < 2))).toEqual(['Pad', '']);
   });
