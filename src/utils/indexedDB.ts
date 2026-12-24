@@ -209,6 +209,12 @@ function summarizePreset(preset: PresetData): PresetSummary {
   };
 }
 
+/** What became of a preset that was to be added. `saved` only after the transaction completed. */
+export type PresetAddOutcome =
+  | { status: 'saved'; summary: PresetSummary }
+  | { status: 'stopped' }
+  | { status: 'failed'; error: unknown };
+
 export interface LibraryCollection {
   key: string;
   id: string;
@@ -622,6 +628,71 @@ class IndexedDBManager {
       tx.onabort = tx.onerror = () =>
         reject(tx.error ?? request.error ?? new Error('Preset transaction aborted'));
     });
+  }
+
+  /**
+   * Adds a preset under a name that is free. The names are read, and the preset and its summary
+   * written, in one transaction, so nothing that another tab saves can come in between.
+   *
+   * `signal` takes everything back for as long as that is possible. A transaction that is being
+   * committed can still go either way then, so the outcome is always what really happened.
+   */
+  async addNamedPreset(
+    preset: PresetData,
+    nameIt: (preset: PresetData, takenNames: readonly string[]) => PresetData,
+    signal?: AbortSignal,
+  ): Promise<PresetAddOutcome> {
+    try {
+      const prepared = (await prepareDatabaseValue(preset)) as PresetData;
+      if (signal?.aborted) return { status: 'stopped' };
+      await this.ensureInit();
+      if (signal?.aborted) return { status: 'stopped' };
+      return await new Promise<PresetAddOutcome>((resolve) => {
+        const tx = this.db!.transaction([STORES.PRESETS, STORES.PRESET_SUMMARIES], 'readwrite'),
+          presets = tx.objectStore(STORES.PRESETS),
+          summaries = tx.objectStore(STORES.PRESET_SUMMARIES);
+        let summary: PresetSummary, failure: unknown;
+        const stop = () => {
+          try {
+            tx.abort();
+          } catch {
+            // It is being committed, or over. Its own events tell how that ended.
+          }
+        };
+        const settle = (outcome: PresetAddOutcome) => {
+          signal?.removeEventListener('abort', stop);
+          resolve(outcome);
+        };
+        signal?.addEventListener('abort', stop);
+        tx.oncomplete = () => settle({ status: 'saved', summary });
+        tx.onabort = () => {
+          const error = failure ?? tx.error;
+          settle(
+            // Aborted by `stop`, a transaction has no error.
+            signal?.aborted && !error
+              ? { status: 'stopped' }
+              : { status: 'failed', error: error ?? new Error('Preset transaction aborted') },
+          );
+        };
+        const known = summaries.getAll();
+        known.onsuccess = () => {
+          try {
+            const taken = (known.result as PresetSummary[])
+                .map(({ name }) => name)
+                .filter((name) => typeof name === 'string'),
+              named = nameIt(prepared, taken);
+            summary = summarizePreset(named);
+            presets.add(named);
+            summaries.add(summary);
+          } catch (error) {
+            failure = error;
+            stop();
+          }
+        };
+      });
+    } catch (error) {
+      return { status: 'failed', error };
+    }
   }
 
   async getPreset(id: string): Promise<PresetData | null> {
