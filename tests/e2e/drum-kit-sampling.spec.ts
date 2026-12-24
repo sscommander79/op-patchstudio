@@ -265,3 +265,30 @@ test('it fits small screens and large text, and works with the keyboard', async 
     }
   }
 });
+
+test('the fields next to each other are level, also below a label of two lines', async ({
+  page,
+}) => {
+  await installDrumMachine(page);
+  await gotoWorkspace(page, 'drum');
+  const dialog = await openKit(page, 2);
+  for (const percent of [100, 200]) {
+    await page.addStyleTag({ content: `html{font-size:${percent}% !important}` });
+    for (const width of [1280, 640, 600, 420, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      const slanted = await dialog.locator('.studio-guided-fields').evaluateAll((grids) =>
+        grids.flatMap((grid) => {
+          const fields = [...grid.children].map((label) => ({
+            row: Math.round(label.getBoundingClientRect().top),
+            top: label.querySelector('input, select')!.getBoundingClientRect().top,
+            name: label.querySelector('input, select')!.getAttribute('aria-label'),
+          }));
+          return fields.filter(({ row, top }) =>
+            fields.some((other) => other.row === row && other.top < top - 1),
+          );
+        }),
+      );
+      expect(slanted, `at ${width} px, ${percent}%`).toEqual([]);
+    }
+  }
+});
