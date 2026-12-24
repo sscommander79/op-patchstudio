@@ -1016,6 +1016,7 @@ describe('ending a run early', () => {
       };
       r.options.onProgress = ({ step }) => called(step);
       r.options.onSound = (_, { status }) => called(status);
+      r.options.onSoundChange = () => called('sound-change');
       const run = startMultiSoundRun(r.options);
       await vi.runAllTimersAsync();
       return { calls, outcome: await run.done, after: r.log.slice(logged), r };
@@ -1037,6 +1038,7 @@ describe('ending a run early', () => {
             'saving',
             'saved',
             'checking-notes',
+            'sound-change',
             plan.changeBy === 'program' ? 'loading' : 'change-by-hand',
           ]),
         );

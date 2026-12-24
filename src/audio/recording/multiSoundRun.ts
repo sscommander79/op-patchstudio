@@ -296,11 +296,11 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
   };
   const send = (sound: number, message: number[]) => {
     if (!midi.isConnected()) throw fail({ code: 'midi-output', sound, message: OUTPUT_GONE });
+    options.onSoundChange?.();
     // Asked last, so that nothing can come between the answer and the message.
     checkGoingOn();
     try {
       sentAnything = true;
-      options.onSoundChange?.();
       midi.send(message);
     } catch (reason) {
       throw fail({ code: 'midi-output', sound, message: sendText(textOf(reason)) });
