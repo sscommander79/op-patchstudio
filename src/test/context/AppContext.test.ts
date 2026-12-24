@@ -25,9 +25,9 @@ describe('AppContext - REORDER_DRUM_SAMPLES', () => {
 
     const newState = appReducer(stateWithSamples, action);
 
-    // Verify the reordering worked correctly
-    expect(newState.drumSamples[0].name).toBe('Sample 2');
-    expect(newState.drumSamples[1].name).toBe('Sample 3');
+    // Two pads swap, and the pad between them keeps its sound.
+    expect(newState.drumSamples[0].name).toBe('Sample 3');
+    expect(newState.drumSamples[1].name).toBe('Sample 2');
     expect(newState.drumSamples[2].name).toBe('Sample 1');
   });
 
@@ -306,7 +306,8 @@ describe('AppContext - SWAP_DRUM_SAMPLES', () => {
     expect(newState.drumSamples[1].name).toBe('Crash Cymbal');
 
     // Verify the assignedKey properties were updated correctly
-    expect(newState.drumSamples[0].assignedKey).toBeUndefined();
+    // A sound that is on a pad has the key of that pad.
+    expect(newState.drumSamples[0]).toMatchObject({ isAssigned: true, assignedKey: 0 });
     expect(newState.drumSamples[1].assignedKey).toBe(1);
   });
 });

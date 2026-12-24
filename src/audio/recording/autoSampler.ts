@@ -145,6 +145,8 @@ interface Dependencies {
    */
   onSilent?: (note: number, completed: number, total: number) => void;
   onProgress?: (completed: number, total: number, note: number) => void;
+  /** Why the run will fail, before the input is closed, which can take some seconds. */
+  onEnding?: (failure: AutoSampleFailure) => void;
   onError?: (message: string) => void;
 }
 
@@ -318,6 +320,13 @@ class AutoSampleError extends Error {
   }
 }
 
+const isAbort = (reason: unknown) => reason instanceof DOMException && reason.name === 'AbortError';
+const failureOf = (reason: unknown, note: number | undefined): AutoSampleFailure => ({
+  code: reason instanceof AutoSampleError ? reason.code : 'capture',
+  note,
+  message: reason instanceof Error ? reason.message : String(reason),
+});
+
 /**
  * What a run knows about its input. Its rate, noise and background are set before its first note,
  * then frozen.
@@ -430,21 +439,13 @@ export class AutoSampler {
       }
       return { status: 'completed', notes: outcomes };
     } catch (reason) {
-      if (reason instanceof DOMException && reason.name === 'AbortError')
+      if (isAbort(reason))
         return runState.captureFailure
           ? { status: 'failed', notes: outcomes, failure: runState.captureFailure }
           : { status: 'stopped', notes: outcomes };
-      const message = reason instanceof Error ? reason.message : String(reason);
-      this.deps.onError?.(message);
-      return {
-        status: 'failed',
-        notes: outcomes,
-        failure: {
-          code: reason instanceof AutoSampleError ? reason.code : 'capture',
-          note: current,
-          message,
-        },
-      };
+      const failure = failureOf(reason, current);
+      this.deps.onError?.(failure.message);
+      return { status: 'failed', notes: outcomes, failure };
     } finally {
       if (this.runState === runState) this.runState = undefined;
     }
@@ -507,8 +508,9 @@ export class AutoSampler {
         onError: (reason) => {
           if (generation !== this.generation) return;
           const message = [reason, this.releaseOwnedNote()].filter(Boolean).join(' ');
-          if (this.runState)
-            this.runState.captureFailure = { code: opened ? 'capture' : 'input', note, message };
+          const failure: AutoSampleFailure = { code: opened ? 'capture' : 'input', note, message };
+          if (this.runState) this.runState.captureFailure = failure;
+          this.deps.onEnding?.(failure);
           this.deps.onError?.(message);
           void this.cancel();
         },
@@ -669,10 +671,12 @@ export class AutoSampler {
         warnings: diagnostics.map((item) => item.message),
       };
     } catch (reason) {
-      const stuck = this.releaseOwnedNote();
-      if (!stuck) throw reason;
-      const message = reason instanceof Error ? reason.message : String(reason);
-      throw new AutoSampleError('midi-output', `${message} ${stuck}`);
+      const stuck = this.releaseOwnedNote(),
+        error = stuck
+          ? new AutoSampleError('midi-output', `${failureOf(reason, note).message} ${stuck}`)
+          : reason;
+      if (!isAbort(error)) this.deps.onEnding?.(failureOf(error, note));
+      throw error;
     } finally {
       await capture.dispose().catch(() => undefined);
       if (this.active?.capture === capture) this.active = undefined;

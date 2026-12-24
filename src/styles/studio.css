@@ -1107,9 +1107,10 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 /* Stack name and status before either can squeeze the editable input. */
 @container studio-toolbar (max-width: 32rem) {
   .studio-toolbar-main, .studio-toolbar--file-actions .studio-toolbar-main { grid-template-columns: minmax(0, 1fr); }
-  /* Reserve two lines without moving actions as full save sentences change. */
+  /* Reserve two lines without moving actions as full save sentences change. The limit has a little
+     room, because two lines can be a fraction of a pixel taller than 3.4em after rounding. */
   .studio-shell .studio-save-state { min-height: max(38px, 3.4em); line-height: 1.7; }
-  .studio-save-state > .studio-save-state-full { white-space: normal; text-overflow: clip; max-height: 3.4em; }
+  .studio-save-state > .studio-save-state-full { white-space: normal; text-overflow: clip; max-height: 3.45em; }
 }
 @container studio-toolbar (max-width: 12rem) {
   .studio-shell .studio-toolbar-actions { grid-template-columns: minmax(0, 1fr); }
@@ -1259,9 +1260,10 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 @media (max-width: 640px) {
   .studio-toolbar { position: static; padding: .5rem; }
   .studio-toolbar-main, .studio-toolbar--file-actions .studio-toolbar-main { grid-template-columns: minmax(0, 1fr); }
-  /* Reserve two lines without moving actions as full save sentences change. */
+  /* Reserve two lines without moving actions as full save sentences change. The limit has a little
+     room, because two lines can be a fraction of a pixel taller than 3.4em after rounding. */
   .studio-shell .studio-save-state { min-height: max(38px, 3.4em); line-height: 1.7; }
-  .studio-save-state > .studio-save-state-full { white-space: normal; text-overflow: clip; max-height: 3.4em; }
+  .studio-save-state > .studio-save-state-full { white-space: normal; text-overflow: clip; max-height: 3.45em; }
   .studio-toolbar-actions { width: 100%; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
   .studio-toolbar-actions > * { width: 100%; box-sizing: border-box; }
   .studio-project-menu-popover { left: 0; right: auto; }

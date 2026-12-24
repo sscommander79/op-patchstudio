@@ -6,6 +6,7 @@ import type { AppState, DrumSample, MultisampleFile } from '../context/AppContex
 import { normalizeSecondRanges } from './loopEditing';
 import { countPcm24Hazards } from './pcmQuantisation';
 import { planAudioConversion } from './exportPlanning';
+import { displacedDrumText, drumPadClashes, exportedPad } from './drumPlaces';
 
 export interface DeviceExportPreflight {
   name: string;
@@ -83,13 +84,7 @@ function validSample(
 }
 
 export function isMappedDrumSample(sample: DrumSample, index: number): boolean {
-  return (
-    (sample.isAssigned &&
-      typeof sample.assignedKey === 'number' &&
-      sample.assignedKey >= 0 &&
-      sample.assignedKey < 24) ||
-    (index < 24 && sample.isAssigned !== false)
-  );
+  return exportedPad(sample, index) !== undefined;
 }
 
 export function buildDeviceExportPreflight(
@@ -115,6 +110,7 @@ export function buildDeviceExportPreflight(
         midiNoteToString(root, state.midiNoteMapping),
       ),
     );
+  else errors.push(...drumPadClashes(state.drumSamples));
   const loaded = indexed.map((item) => item.sample);
   const mapped =
     instrument === 'drum'
@@ -178,6 +174,8 @@ export function buildDeviceExportPreflight(
         `${sample.name || sample.file.name} has ${playableSeconds.toFixed(1)} playable seconds. OP-XY documentation lists a limit of 20 seconds; trim or slice it before transfer.`,
       );
   }
+  const displaced = instrument === 'drum' ? displacedDrumText(state.drumSamples) : undefined;
+  if (displaced) warnings.push(displaced);
   if (unassigned.length && !includeUnassigned)
     warnings.push(
       `${unassigned.length} retained unassigned ${unassigned.length === 1 ? 'sample is' : 'samples are'} omitted from this device preset. Project backups still retain all audio.`,

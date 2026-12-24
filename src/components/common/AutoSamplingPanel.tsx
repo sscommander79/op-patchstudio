@@ -57,6 +57,8 @@ const sameNote = (a: RunNote, b: RunNote) =>
 const sameRequest = (a: RunNote, b: RunNote) => a.run === b.run && sameNote(a, b);
 /** Runs keep their number as long as the page is open, also when this panel is opened again. */
 let lastRun = 0;
+/** What `soundChanges` was when a run began. */
+const changesAtRun = new Map<number, number>();
 /** A take in review, as far as a retry needs to know it. */
 interface ReviewedTake {
   id: string;
@@ -460,7 +462,9 @@ export function AutoSamplingPanel(props: Props) {
     [soundBackAt, setSoundBackAt] = useState<number | undefined>(),
     [soundRefused, setSoundRefused] = useState(false),
     soundChanged = soundChanges !== soundsBefore,
-    soundIsBack = soundBackAt === soundChanges;
+    soundIsBack = soundBackAt === soundChanges,
+    /** Whether a note was recorded, or was to be, before the last change of the sound. */
+    isFromBefore = ({ run }: RunNote) => changesAtRun.get(run) !== soundChanges;
   const pendingNotesRef = useRef<RunNote[]>([]);
   const routesRef = useRef(saved.routes),
     samplerRef = useRef<AutoSampler | undefined>(undefined),
@@ -862,9 +866,13 @@ export function AutoSamplingPanel(props: Props) {
       return;
     }
     setStartRefused(false);
-    // Something new can rely on a sound check that was made since. What goes on with an earlier
-    // recording cannot: the check may have been for the next sound.
-    if (!checkSound && soundChanged && !soundIsBack && (retry || missing || again || !checkReady)) {
+    // Something new can rely on a sound check that was made since. What goes on with a recording
+    // from before the change cannot: the check may have been for the next sound.
+    const earlier = retry ?? missing ?? again?.[0],
+      needsSoundBack = earlier
+        ? [earlier, ...(again ?? [])].some(isFromBefore)
+        : !checkSound && !checkReady;
+    if (soundChanged && !soundIsBack && needsSoundBack) {
       setError('');
       setSoundRefused(true);
       soundBackRef.current?.focus();
@@ -889,10 +897,11 @@ export function AutoSamplingPanel(props: Props) {
       barrier: CleanupBarrier | undefined;
     const replacing = retry?.replacedBytes !== undefined,
       // Only what belongs to an earlier run continues it. The instrument may have changed since then.
-      run = (retry ?? missing ?? again?.[0])?.run ?? ++lastRun,
+      run = earlier?.run ?? ++lastRun,
       runId = ++runIdRef.current,
       evidenceGeneration = evidenceGenerationRef.current,
       runRouteKey = routeKey;
+    if (!earlier) changesAtRun.set(run, soundChanges);
     /** What a drum kit records now, each note with its pad. */
     const kitNotes: RunNote[] | undefined = !kit
       ? undefined
@@ -1336,9 +1345,9 @@ export function AutoSamplingPanel(props: Props) {
     soundChanged &&
     !soundsRunning &&
     (showCapture || showReview || forDrums) &&
-    (missingNotes.length > 0 ||
-      silentAgain.length > 0 ||
-      (retries.length > 0 && (showReview || (!guided && !several))) ||
+    (missingNotes.some(isFromBefore) ||
+      silentAgain.some(isFromBefore) ||
+      (retries.some(isFromBefore) && (showReview || (!guided && !several))) ||
       (!guided && !several && (!checkReady || soundIsBack)));
   /** A wrong number that refuses the sound check, although its field is only in the Record step. */
   const wrongInRecord = RANGE_ONLY.find((label) => fieldProblems[label]);

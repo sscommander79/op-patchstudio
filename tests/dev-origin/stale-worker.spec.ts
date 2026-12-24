@@ -124,19 +124,22 @@ test('the dev server retires a legacy OP-PatchStudio worker without reloading ta
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('ServiceWorker.enable');
 
+  // Making the project is not what is tested, and a cold dev server on a busy computer is slow.
+  const preparation = { timeout: 30_000 };
+
   // 0. Real project data: save the Studio Seed kit to the library through the current app.
   await startDevServer({});
   await page.goto(`${origin}/#/studio/drum`, { waitUntil: 'domcontentloaded' });
   await page.getByText('Advanced settings +', { exact: true }).click();
-  await page.getByRole('button', { name: 'Load demo kit', exact: true }).click({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Load demo kit', exact: true }).click(preparation);
   await expect(
     page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded' }),
-  ).toBeVisible();
+  ).toBeVisible(preparation);
   await page.locator('details.studio-project-menu summary').click();
   await page.getByRole('button', { name: 'Save to library', exact: true }).click();
   await expect(
     page.getByText('Saved drum kit “Studio Seed” to the library in this browser.'),
-  ).toBeVisible();
+  ).toBeVisible(preparation);
   await page.evaluate(() => localStorage.setItem('opstudio-dev-origin-probe', 'kept'));
   expect(await registrations(page)).toEqual([]);
   await stopDevServer();

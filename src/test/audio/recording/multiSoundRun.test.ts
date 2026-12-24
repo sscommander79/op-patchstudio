@@ -1677,6 +1677,19 @@ describe('the input of a run', () => {
     expect(r.log.filter((line) => line.startsWith('open'))).toHaveLength(ways.length);
   });
 
+  it('is judged once for the whole run, and not again by each sound', async () => {
+    const r = rig(programs(1, 2)),
+      // Seen from the second one alone, the third would be another one.
+      ways: OpenedInput[] = [
+        { groupId: 'a', label: 'Interface' },
+        { deviceId: 'id-1' },
+        { deviceId: 'id-2', label: 'Interface' },
+      ];
+    r.options.audioDeviceId = '';
+    r.tells((opening) => ways[opening - 1] ?? {});
+    expect(await startMultiSoundRun(r.options).done).toMatchObject({ status: 'completed' });
+  });
+
   it('may be another one in the next run', async () => {
     for (const input of [mine, other]) {
       const r = rig(programs(1, 2));
@@ -1718,6 +1731,77 @@ describe('why a run is ending', () => {
     r.options.inMemory = () => (r.log.length ? { retained: { count: 32, bytes: 0 } } : {});
     const { early, outcome } = await toldBeforeClosing(r, 1);
     expect(outcome).toMatchObject({ status: 'refused', problems: [{ message: early[0] }] });
+  });
+
+  describe('stays the reason when the run is stopped while it is cleaned up', () => {
+    const hide = () => {
+      vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    const stoppedWhileClosing = async (r: Rig, how: string) => {
+      const told: string[] = [],
+        close = r.hold('close 2'),
+        run = startMultiSoundRun({ ...r.options, onEnding: (message) => told.push(message) });
+      await vi.waitFor(() => expect(r.log).toContain('close 2'));
+      expect(told).toHaveLength(1);
+      if (how === 'Stop') void run.stop();
+      else hide();
+      close();
+      const outcome = await run.done;
+      expect(outcome).toMatchObject({
+        status: 'failed',
+        failure: { sound: 0, note: 48, message: told[0] },
+      });
+      return outcome;
+    };
+
+    it.each(['Stop', 'hidden'])('after an input that did not open: %s', async (how) => {
+      const r = rig(programs(1, 2));
+      r.at('open 2', () => r.callbacks[1].onError(CAPTURE_ENDED.notOpened));
+      r.hold('open 2');
+      expect(await stoppedWhileClosing(r, how)).toMatchObject({ failure: { code: 'input' } });
+    });
+
+    it.each(['Stop', 'hidden'])('after an input that delivers nothing: %s', async (how) => {
+      const r = rig(programs(1, 2)),
+        { createCapture } = r.options;
+      r.options.settings = { ...settings, readinessTimeoutSeconds: 0.1 };
+      r.options.createCapture = (...args) => ({
+        ...createCapture(...args),
+        start: () => undefined,
+      });
+      expect(await stoppedWhileClosing(r, how)).toMatchObject({ failure: { code: 'readiness' } });
+      expect(notes(r, 'on')).toEqual([]);
+    });
+  });
+
+  it('stays a refusal when the run is stopped while the input closes', async () => {
+    const r = rig(programs(1, 2)),
+      { createCapture } = r.options;
+    let release!: () => void;
+    const closed = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    r.options.inMemory = () => (r.log.length ? { retained: { count: 32, bytes: 0 } } : {});
+    r.options.createCapture = (...args) => {
+      const capture = createCapture(...args),
+        { enableInput } = capture;
+      capture.enableInput = async (...input) => {
+        const opened = await enableInput(...input);
+        await closed;
+        return opened;
+      };
+      return capture;
+    };
+    const told = vi.fn(),
+      run = startMultiSoundRun({ ...r.options, onEnding: told });
+    await vi.waitFor(() => expect(told).toHaveBeenCalledOnce());
+    void run.stop();
+    release();
+    expect(await run.done).toMatchObject({
+      status: 'refused',
+      problems: [{ message: told.mock.calls[0][0] }],
+    });
   });
 
   it('is not told when the user has stopped it', async () => {

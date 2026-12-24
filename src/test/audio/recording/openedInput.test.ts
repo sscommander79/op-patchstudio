@@ -33,9 +33,24 @@ describe('the input that a run began with', () => {
       { deviceId: 'id-2', groupId: '', label: '' },
     ],
     [
-      'only the group is told',
-      { deviceId: 'default', groupId: 'group-1' },
-      { deviceId: 'default', groupId: 'group-2', label: '' },
+      'one with a longer name of the same make, by its group',
+      { deviceId: 'default', groupId: 'group-1', label: 'Default - Yeti' },
+      { deviceId: 'default', groupId: 'group-2', label: 'Default - Yeti Nano' },
+    ],
+    [
+      'one with a longer name of the same make, by its id',
+      { deviceId: 'id-1', label: 'Yeti (046d:0ab7)' },
+      { deviceId: 'id-2', label: 'Yeti Nano (046d:0ab8)' },
+    ],
+    [
+      'one whose name begins with that of the first',
+      { groupId: 'group-1', label: 'Yeti' },
+      { groupId: 'group-2', label: 'Yeti - Stereo' },
+    ],
+    [
+      'the same name with the numbers of another maker',
+      { deviceId: 'default', groupId: 'group-1', label: 'Default - USB Audio (1111:2222)' },
+      { deviceId: 'default', groupId: 'group-2', label: 'Default - USB Audio (3333:4444)' },
     ],
     ['only the label is told', { label: 'Scarlett 2i2 USB' }, { label: 'Built-in Microphone' }],
     [
@@ -69,6 +84,12 @@ describe('the input that a run began with', () => {
     ['the id has another form', safari, { ...safari, deviceId: 'ID_1' }],
     ['only the label is there with a new id', { ...safari, groupId: '' }, { ...safari, groupId: '', deviceId: 'id-2' }], // prettier-ignore
     ['the group has another form', chrome, { ...chrome, groupId: 'GROUP_1' }],
+    ['the group has another form, and nothing else is told', { groupId: 'group-1' }, { deviceId: 'default', groupId: 'GROUP_1', label: '' }], // prettier-ignore
+    ['the name is only a part of the other', safari, { groupId: 'group-1', label: 'Scarlett' }],
+    ['the name is only a part, and nothing else is told', { label: 'Yeti' }, { label: 'Yeti Nano' }], // prettier-ignore
+    ['the group and the ending in brackets have another form', chrome, { ...chrome, groupId: 'GROUP_1', label: 'Scarlett 2i2 usb' }], // prettier-ignore
+    ['the group has another form, and only one label says how it is connected', { ...safari, deviceId: '' }, { groupId: 'GROUP_1', label: 'Default - Scarlett 2i2 USB (Built-in)' }], // prettier-ignore
+    ['the label is only the word for it, and the group has another form', { ...chrome, label: 'Standard - Scarlett' }, { ...chrome, groupId: 'GROUP_1', label: 'Standard' }], // prettier-ignore
     ['the label is only the word for it', chrome, { ...chrome, label: 'Default' }],
     ['the label is only the word for it in German', { ...chrome, label: 'Standard - Scarlett' }, { ...chrome, label: 'Standard' }], // prettier-ignore
     ['the word for it is in French', { ...chrome, label: 'Par défaut - Scarlett 2i2 USB' }, safari],

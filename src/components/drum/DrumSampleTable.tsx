@@ -12,6 +12,8 @@ import { INTERNAL_SAMPLE_DRAG_TYPE } from '../../utils/externalFileIntake';
 import { AUDIO_FILE_ACCEPT } from '../../utils/audioFormats';
 
 interface DrumSampleTableProps {
+  /** The phase of the page. Previews end when it changes. */
+  phase?: string;
   onFileUpload: (index: number, file: File) => void;
   onFilesUpload?: (startIndex: number, files: File[]) => void;
   onClearSample: (index: number) => void;
@@ -76,6 +78,7 @@ const organizedIndices = [
 const defaultIndices = Array.from({ length: 24 }, (_, i) => i);
 
 export function DrumSampleTable({
+  phase,
   onFileUpload,
   onFilesUpload,
   onClearSample,
@@ -86,7 +89,8 @@ export function DrumSampleTable({
   onSelectSample,
 }: DrumSampleTableProps) {
   const { state, dispatch } = useAppContext();
-  const { play } = useAudioPlayer();
+  const { play, stopCurrentPlayback } = useAudioPlayer();
+  useEffect(() => stopCurrentPlayback, [phase, stopCurrentPlayback]);
   const fileInputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const [isMobile, setIsMobile] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
@@ -218,18 +222,7 @@ export function DrumSampleTable({
 
     // Handle sample assignment and swapping
     if (draggedItem !== null && draggedItem !== targetIndex) {
-      const draggedSample = state.drumSamples[draggedItem];
-
-      // If dropping an unassigned sample on a drum key (0-23), assign it
-      if (targetIndex < 24 && draggedSample && !draggedSample.isAssigned) {
-        dispatch({
-          type: 'ASSIGN_DRUM_SAMPLE',
-          payload: {
-            sampleIndex: draggedItem,
-            targetKeyIndex: targetIndex,
-          },
-        });
-      } else if (draggedItem < 24 && targetIndex < 24) {
+      if (draggedItem < 24 && targetIndex < 24) {
         // Both are drum keys (0-23) - swap the samples while keeping key names fixed
         dispatch({
           type: 'SWAP_DRUM_SAMPLES',
@@ -239,7 +232,7 @@ export function DrumSampleTable({
           },
         });
       } else {
-        // Handle reordering of unassigned samples or mixed scenarios
+        // To, from or among the sounds that wait without a pad
         dispatch({
           type: 'REORDER_DRUM_SAMPLES',
           payload: {
@@ -271,6 +264,8 @@ export function DrumSampleTable({
   const openZoomModal = (index: number) => {
     const sample = state.drumSamples[index];
     if (sample && sample.audioBuffer) {
+      // The editor plays sounds of its own, so nothing from here may go on under it.
+      stopCurrentPlayback();
       setSelectedSample({
         index,
         audioBuffer: sample.audioBuffer,

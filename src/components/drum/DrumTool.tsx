@@ -39,7 +39,15 @@ export function DrumTool({
   const [phase, setPhase] = useState<'choose' | 'prepare' | 'try' | 'export'>('prepare');
   const [finishedFile, setFinishedFile] = useState<string | null>(null);
   const [previewStatus, setPreviewStatus] = useState('');
-  const { play } = useAudioPlayer();
+  const { play, stopCurrentPlayback } = useAudioPlayer();
+  // The page and its views stay mounted, so each phase ends its own previews when it is left.
+  useEffect(
+    () => () => {
+      stopCurrentPlayback();
+      setPreviewStatus('');
+    },
+    [phase, stopCurrentPlayback],
+  );
   useEffect(() => {
     document.body.classList.add('drum-design-active');
     return () => document.body.classList.remove('drum-design-active');
@@ -504,20 +512,21 @@ export function DrumTool({
       setPreviewStatus('Choose a loaded key in Prepare first.');
       return;
     }
-    try {
-      await play(selected.audioBuffer, {
-        inFrame: Math.round(selected.inPoint * selected.audioBuffer.sampleRate),
-        outFrame: Math.round(selected.outPoint * selected.audioBuffer.sampleRate),
-        playbackRate: 2 ** (selected.transpose / 12),
-        gain: selected.gain,
-        pan: selected.pan,
-        reverse: selected.reverse,
-      });
-      setPreviewStatus(`Playing ${selected.name}`);
-      window.dispatchEvent(new CustomEvent('opstudio-sample-played'));
-    } catch {
-      setPreviewStatus('Could not play this sound. Try Listen again.');
-    }
+    setPreviewStatus('');
+    const started = await play(selected.audioBuffer, {
+      inFrame: Math.round(selected.inPoint * selected.audioBuffer.sampleRate),
+      outFrame: Math.round(selected.outPoint * selected.audioBuffer.sampleRate),
+      playbackRate: 2 ** (selected.transpose / 12),
+      gain: selected.gain,
+      pan: selected.pan,
+      reverse: selected.reverse,
+    });
+    // Null: stopped or replaced before it could start, so there is nothing to say about it.
+    if (started === null) return;
+    setPreviewStatus(
+      started ? `Playing ${selected.name}` : 'Could not play this sound. Try Listen again.',
+    );
+    if (started) window.dispatchEvent(new CustomEvent('opstudio-sample-played'));
   };
   const titles = {
     choose: 'where are your drum sounds?',
@@ -640,6 +649,7 @@ export function DrumTool({
       )}
       <DrumKeyboardContainer
         hidden={phase !== 'prepare'}
+        phase={phase}
         onFileUpload={handleFileUpload}
         isOrganizeMode={isOrganizeMode}
         setIsOrganizeMode={setIsOrganizeMode}
@@ -651,6 +661,7 @@ export function DrumTool({
         {workspaceView === 'focus' ? (
           <DrumFocusWorkspace
             compact
+            phase={phase}
             onAddSounds={() => setPhase('choose')}
             onClearAll={handleClearAll}
             selectedIndex={selectedSampleIndex}
@@ -663,6 +674,7 @@ export function DrumTool({
           />
         ) : (
           <DrumSampleTable
+            phase={phase}
             onFileUpload={handleFileUpload}
             onFilesUpload={handleFilesUpload}
             onClearSample={handleClearSample}

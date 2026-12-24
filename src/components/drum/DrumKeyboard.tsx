@@ -140,6 +140,8 @@ export { getOrganizeModeLabel, getOrganizeModeLabelFull };
 
 interface DrumKeyboardProps {
   hidden?: boolean;
+  /** The phase of the page. Previews end when it changes. */
+  phase?: string;
   onFileUpload?: (index: number, file: File) => void;
   selectedMidiChannel?: number;
   midiState?: WebMidiState;
@@ -153,6 +155,7 @@ interface DrumKeyboardProps {
 export function DrumKeyboard({
   onFileUpload,
   hidden = false,
+  phase,
   selectedMidiChannel,
   midiState: externalMidiState,
   onMidiEventExternal,
@@ -204,7 +207,8 @@ export function DrumKeyboard({
   }, [pointerActivations, heldPointers]);
   const [pendingUploadIndex, setPendingUploadIndex] = useState<number | null>(null);
   const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
-  const { play } = useAudioPlayer();
+  const { play, stopCurrentPlayback } = useAudioPlayer();
+  useEffect(() => stopCurrentPlayback, [phase, stopCurrentPlayback]);
   const internalWebMidi = useWebMidi();
   const onMidiEvent = onMidiEventExternal ?? internalWebMidi.onMidiEvent;
   const midiState = externalMidiState ?? internalWebMidi.state;
@@ -240,8 +244,7 @@ export function DrumKeyboard({
         return;
       }
       try {
-        onPlaySample?.(index);
-        await play(sample.audioBuffer, {
+        const started = await play(sample.audioBuffer, {
           inFrame:
             sample.inPoint !== undefined
               ? Math.floor(sample.inPoint * sample.audioBuffer.sampleRate)
@@ -255,6 +258,7 @@ export function DrumKeyboard({
           pan: sample.pan || 0,
           reverse: sample.reverse || false,
         });
+        if (started) onPlaySample?.(index);
       } catch (error) {
         console.error('Error playing sample:', error);
       }

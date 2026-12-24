@@ -26,39 +26,53 @@ const wordsOf = (text: string) =>
     .filter(Boolean)
     .join(' ');
 
-/** The label, and what is left without the word for “default” that Chrome puts before it. */
-function namesOf({ deviceId, label = '' }: OpenedInput) {
-  const whole = wordsOf(label),
-    dash = label.indexOf(' - '),
-    hasWord = dash >= 0 && (deviceId === 'default' || deviceId === 'communications');
-  if (!whole || whole === 'default') return [];
-  const name = hasWord ? wordsOf(label.slice(dash)) : whole.replace(/^default /, '');
-  return name ? [whole, name] : [whole];
+/** What Chrome puts behind a name: the numbers of a USB device, or how it is connected. */
+const ENDING =
+  /\((?:[\da-f]{4}:[\da-f]{4}|built-in|usb|bluetooth(?: le)?|virtual|aggregate|airplay|hdmi|displayport|firewire|thunderbolt|pci|avb)\)\s*$/i;
+
+/** A label without what is only presentation. `word` is the one for “default” before the name. */
+function nameOf({ deviceId, label = '' }: OpenedInput) {
+  const dash = label.indexOf(' - '),
+    isStandIn = deviceId === 'default' || deviceId === 'communications',
+    first = dash > 0 ? wordsOf(label.slice(0, dash)) : '',
+    word = isStandIn || first === 'default' ? first : '',
+    text = word ? label.slice(dash) : label,
+    ending = wordsOf(ENDING.exec(text)?.[0] ?? ''),
+    name = wordsOf(text.replace(ENDING, ''));
+  return name && name !== 'default' ? { name, ending, word } : undefined;
 }
-/** Some labels say more than others: a port, a way of connection. One in the other is enough. */
-function compareNames(a: OpenedInput, b: OpenedInput): Answer {
-  const names = namesOf(a),
-    others = namesOf(b),
+/** `part` when one name says all that the other does and more, as “Yeti” and “Yeti Nano” do. */
+function compareNames(a: OpenedInput, b: OpenedInput): Answer | 'part' {
+  const one = nameOf(a),
+    other = nameOf(b),
     holds = (long: string, short: string) => ` ${long} `.includes(` ${short} `);
-  if (!names.length || !others.length) return 'unknown';
-  return names.some((name) => others.some((other) => holds(name, other) || holds(other, name)))
-    ? 'same'
-    : 'other';
+  // The word alone is no name.
+  if (!one || !other || one.name === other.word || other.name === one.word) return 'unknown';
+  if (one.name === other.name)
+    return one.ending === other.ending || !one.ending || !other.ending ? 'same' : 'part';
+  return holds(one.name, other.name) || holds(other.name, one.name) ? 'part' : 'other';
 }
 const compareIds = (a: string | undefined, b: string | undefined): Answer =>
   !isOwnId(a) || !isOwnId(b) ? 'unknown' : a === b ? 'same' : 'other';
 
 /**
  * Only what is clear counts, because a mistake here ends a run in which all is well. An equal id
- * decides, and so does another name. A new id or group alone does not when something else is equal.
+ * decides, and so does quite another name. A group alone may only be written in another way.
  */
 function isOther(a: OpenedInput, b: OpenedInput) {
   const id = compareIds(a.deviceId, b.deviceId),
-    group = compareIds(a.groupId, b.groupId),
-    name = compareNames(a, b),
-    count = (wanted: Answer) => [id, group, name].filter((answer) => answer === wanted).length;
+    group = compareIds(a.groupId, b.groupId);
   if (id === 'same') return false;
-  return name === 'other' || count('other') > count('same');
+  switch (compareNames(a, b)) {
+    case 'other':
+      return true;
+    case 'part':
+      return id === 'other' || group === 'other';
+    case 'same':
+      return id === 'other' && group === 'other';
+    case 'unknown':
+      return id === 'other' && group !== 'same';
+  }
 }
 
 /**
@@ -75,7 +89,7 @@ export function inputWatch(askedFor: string) {
     known = {
       deviceId: isOwnId(known.deviceId) ? known.deviceId : input.deviceId || known.deviceId,
       groupId: known.groupId || input.groupId,
-      label: namesOf(known).length ? known.label : input.label || known.label,
+      label: nameOf(known) ? known.label : input.label || known.label,
     };
     return true;
   };

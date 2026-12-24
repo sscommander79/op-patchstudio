@@ -74,7 +74,12 @@ export function MultisampleSampleTable({
       .filter((conflict) => conflict.indices.includes(index))
       .map(zoneConflictLabel)
       .join(', ');
-  const { playWithADSR, releaseNote } = useAudioPlayer();
+  const { playWithADSR, releaseNote, stopAllNotes } = useAudioPlayer();
+  /**
+   * What the play button of each row has started: the sounds, and what ends those of them that still
+   * wait for the audio device.
+   */
+  const previews = useRef(new Map<number, { notes: Set<string>; waiting: AbortController }>());
   const [draggedItem, setDraggedItem] = useState<number | null>(null);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -85,7 +90,6 @@ export function MultisampleSampleTable({
   const browseFileInputRef = useRef<HTMLInputElement>(null);
   const [isMobile, setIsMobile] = useState(false);
   const [isKeyHelpTooltipVisible, setIsKeyHelpTooltipVisible] = useState(false);
-  const [currentPlayingNoteId, setCurrentPlayingNoteId] = useState<string | null>(null);
 
   // Detect mobile screen size
   React.useEffect(() => {
@@ -293,10 +297,16 @@ export function MultisampleSampleTable({
       const playMode = state.multisampleSettings.playmode;
 
       // Use the ADSR-enabled audio player with the same functionality as keyboard play
-      const noteId = `multisample-table-${index}-${Date.now()}`;
-      setCurrentPlayingNoteId(noteId);
+      const noteId = `multisample-table-${index}-${crypto.randomUUID()}`;
+      const preview = previews.current.get(index) ?? {
+        notes: new Set<string>(),
+        waiting: new AbortController(),
+      };
+      preview.notes.add(noteId);
+      previews.current.set(index, preview);
 
       await playWithADSR(sample.audioBuffer, noteId, {
+        signal: preview.waiting.signal,
         playbackRate: 1, // No pitch shifting for table play
         gain: state.multisampleSettings.gain || 0,
         pan: 0, // No pan control for multisample
@@ -318,20 +328,21 @@ export function MultisampleSampleTable({
       });
     } catch (error) {
       console.error('Error playing sample:', error);
-      setCurrentPlayingNoteId(null);
     }
   };
 
-  const stopPlayback = () => {
-    if (currentPlayingNoteId) {
-      if (state.multisampleSettings.loopOnRelease) {
-        // For loop on release, trigger release phase
-        releaseNote(currentPlayingNoteId);
-      } else {
-        // For normal playback, stop immediately
-        releaseNote(currentPlayingNoteId, true); // Force stop
-      }
-      setCurrentPlayingNoteId(null);
+  /**
+   * Ends what one play button has started, or all of it. Only its own: the button that loses the focus
+   * hears of it after another one was pressed.
+   */
+  const stopPlayback = (index?: number) => {
+    for (const [row, { notes, waiting }] of previews.current) {
+      if (index !== undefined && row !== index) continue;
+      // It would start after its key was let go. There can be several, of two keys that are held.
+      waiting.abort();
+      // A loop that ends with the release goes on into it. Everything else stops at once.
+      for (const noteId of notes) releaseNote(noteId, !state.multisampleSettings.loopOnRelease);
+      previews.current.delete(row);
     }
   };
 
@@ -367,6 +378,10 @@ export function MultisampleSampleTable({
   };
 
   const openZoomModal = (index: number) => {
+    // The editor plays sounds of its own, so nothing from here may go on under it, not even a loop
+    // that is being released.
+    stopPlayback();
+    stopAllNotes();
     setZoomSampleIndex(index);
     setZoomModalOpen(true);
   };
@@ -586,18 +601,19 @@ export function MultisampleSampleTable({
                               onKeyUp={(event) => {
                                 if (event.key === 'Enter' || event.key === ' ') {
                                   event.preventDefault();
-                                  stopPlayback();
+                                  stopPlayback(index);
                                 }
                               }}
-                              onBlur={stopPlayback}
-                              onMouseUp={stopPlayback}
-                              onMouseLeave={stopPlayback}
+                              onBlur={() => stopPlayback(index)}
+                              onMouseUp={() => stopPlayback(index)}
+                              onMouseLeave={() => stopPlayback(index)}
                               onTouchStart={() =>
                                 playSample(index).catch((error) => {
                                   console.error('Error playing sample:', error);
                                 })
                               }
-                              onTouchEnd={stopPlayback}
+                              onTouchEnd={() => stopPlayback(index)}
+                              onTouchCancel={() => stopPlayback(index)}
                               style={actionButtonStyle}
                               title="play"
                             >
@@ -1201,18 +1217,19 @@ export function MultisampleSampleTable({
                           onKeyUp={(event) => {
                             if (event.key === 'Enter' || event.key === ' ') {
                               event.preventDefault();
-                              stopPlayback();
+                              stopPlayback(index);
                             }
                           }}
-                          onBlur={stopPlayback}
-                          onMouseUp={stopPlayback}
-                          onMouseLeave={stopPlayback}
+                          onBlur={() => stopPlayback(index)}
+                          onMouseUp={() => stopPlayback(index)}
+                          onMouseLeave={() => stopPlayback(index)}
                           onTouchStart={() =>
                             playSample(index).catch((error) => {
                               console.error('Error playing sample:', error);
                             })
                           }
-                          onTouchEnd={stopPlayback}
+                          onTouchEnd={() => stopPlayback(index)}
+                          onTouchCancel={() => stopPlayback(index)}
                           style={actionButtonStyle}
                           title="play"
                         >

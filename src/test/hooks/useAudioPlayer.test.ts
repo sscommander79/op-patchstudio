@@ -866,6 +866,50 @@ describe('useAudioPlayer', () => {
       expect(mockSource.start).not.toHaveBeenCalled();
     });
 
+    it.each(['stopAllNotes', 'unmount'] as const)(
+      'starts none of the notes that wait for the audio device after %s',
+      async (how) => {
+        const { audioContextManager } = await import('../../utils/audioContext');
+        let resolveContext!: (context: AudioContext) => void;
+        vi.mocked(audioContextManager.getAudioContext).mockReturnValue(
+          new Promise((resolve) => {
+            resolveContext = resolve;
+          }),
+        );
+        const { result, unmount } = renderHook(() => useAudioPlayer());
+        const waiting = [
+          result.current.playWithADSR(mockBuffer, 'first'),
+          result.current.playWithADSR(mockBuffer, 'second'),
+        ];
+        act(how === 'unmount' ? unmount : result.current.stopAllNotes);
+        const later = how === 'unmount' ? [] : [result.current.playWithADSR(mockBuffer, 'third')];
+        resolveContext(mockAudioContext as unknown as AudioContext);
+        await act(async () => {
+          expect(await Promise.all(waiting)).toEqual([null, null]);
+          expect(await Promise.all(later)).toEqual(later.length ? ['third'] : []);
+        });
+        expect(mockSource.start).toHaveBeenCalledTimes(later.length);
+      },
+    );
+
+    it('tells a sound that was replaced before it started from one that could not start', async () => {
+      const { audioContextManager } = await import('../../utils/audioContext');
+      const { result } = renderHook(() => useAudioPlayer());
+      await act(async () => {
+        const replaced = result.current.play(mockBuffer);
+        expect(await result.current.play(mockBuffer)).toBe(true);
+        expect(await replaced).toBeNull();
+      });
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.mocked(audioContextManager.getAudioContext).mockRejectedValue(new Error('no device'));
+      await act(async () => {
+        const replaced = result.current.play(mockBuffer);
+        expect(await result.current.play(mockBuffer)).toBe(false);
+        expect(await replaced).toBeNull();
+      });
+      error.mockRestore();
+    });
+
     it('reverses a copied buffer and reports natural completion without mutating source', async () => {
       const { result } = renderHook(() => useAudioPlayer());
       const original = new Float32Array([1, 2, 3, 4]);

@@ -234,6 +234,8 @@ export function RecordingModal({
   const [resolution, setResolution] = useState<Resolution>(''),
     [applying, setApplying] = useState(false),
     [previewActive, setPreviewActive] = useState(false),
+    /** The request of a recording that is about to start, from the press on, so that Stop can end it. */
+    [startingRequest, setStartingRequest] = useState<number | undefined>(),
     [rangeActive, setAutomaticActive] = useState(false),
     [confirmDiscard, setConfirmDiscard] = useState(false);
   const { running: soundsRunning, summary: soundsSummary } = useSeveralSounds(),
@@ -282,8 +284,8 @@ export function RecordingModal({
     /** For the input of the session. */
     endUseRef = useRef<EndUse | undefined>(undefined);
   const sessionRef = useRef<CaptureSession | undefined>(undefined),
-    /** The one that was made last. It stays here when it is closed, so that no older one speaks. */
-    latestSessionRef = useRef<CaptureSession | undefined>(undefined),
+    /** Counts the sessions, because only the last one speaks. It does not hold on to any audio. */
+    lastSessionRef = useRef(0),
     previewRef = useRef<
       { context: AudioContext; source: AudioBufferSourceNode; id: string } | undefined
     >(undefined),
@@ -678,6 +680,7 @@ export function RecordingModal({
     [],
   );
   const makeSession = (generation: number) => {
+    const id = ++lastSessionRef.current;
     let failed = false;
     const session: CaptureSession = new CaptureSession({
       mediaDevices: navigator.mediaDevices,
@@ -700,7 +703,7 @@ export function RecordingModal({
         // What went wrong stays on the screen while the input is cleaned up.
         if (generation !== generationRef.current || failed) return;
         // An input that was replaced can still be closing, also when the newer one has failed.
-        if (latestSessionRef.current !== session) return;
+        if (id !== lastSessionRef.current) return;
         setStatus(value);
         if (value.state !== 'error') return;
         failed = true;
@@ -767,8 +770,9 @@ export function RecordingModal({
       callbacks: AutoCaptureCallbacks,
       { maxSeconds, addsTake, held }: AutoCaptureRequest & { held?: ReturnType<typeof usage> },
     ) => {
-      const generation = generationRef.current;
-      const session: CaptureSession = new CaptureSession({
+      const generation = generationRef.current,
+        id = ++lastSessionRef.current;
+      return new CaptureSession({
         mediaDevices: navigator.mediaDevices,
         workletUrl: captureWorkletUrl,
         createContext: (rate) =>
@@ -783,7 +787,7 @@ export function RecordingModal({
         addsTake,
         onStatus: (value) => {
           callbacks.onStatus(value);
-          if (generation === generationRef.current && latestSessionRef.current === session)
+          if (generation === generationRef.current && id === lastSessionRef.current)
             setStatus(value);
         },
         // The automatic sampling panel shows it, next to the notes it concerns.
@@ -791,8 +795,6 @@ export function RecordingModal({
         onTake: callbacks.onTake,
         onSilence: callbacks.onSilence,
       });
-      latestSessionRef.current = session;
-      return session;
     },
     [usage],
   );
@@ -944,7 +946,7 @@ export function RecordingModal({
       return;
     }
     const session = makeSession(generation);
-    sessionRef.current = latestSessionRef.current = session;
+    sessionRef.current = session;
     endUseRef.current = endUse;
     const enabled = await session.enableInput(deviceId);
     if (generation !== generationRef.current) {
@@ -959,13 +961,10 @@ export function RecordingModal({
     }
     return enabled && !isReplaced() ? session : undefined;
   };
-  const start = async (kind: 'start' | 'arm') => {
-    if (busy) return;
+  const begin = async (kind: 'start' | 'arm', request: number) => {
     const generation = generationRef.current,
       // Takes that are added meanwhile end every recording, also one that is about to begin.
       applyGeneration = applyGenerationRef.current,
-      // Known from the start, so that Stop ends it also while a take that played still closes.
-      request = ++inputRequestRef.current,
       isReplaced = () =>
         generation !== generationRef.current ||
         applyGeneration !== applyGenerationRef.current ||
@@ -987,8 +986,20 @@ export function RecordingModal({
       setError(reason instanceof Error ? reason.message : 'Recording could not start.');
     }
   };
+  const start = async (kind: 'start' | 'arm') => {
+    if (busy) return;
+    // Known from the start, so that Stop ends it also while a take that played still closes.
+    const request = ++inputRequestRef.current;
+    setStartingRequest(request);
+    try {
+      await begin(kind, request);
+    } finally {
+      setStartingRequest((current) => (current === request ? undefined : current));
+    }
+  };
   const stop = async () => {
     inputRequestRef.current += 1;
+    setStartingRequest(undefined);
     const owned = sessionRef.current,
       endUse = endUseRef.current;
     if (!owned) return;
@@ -1670,7 +1681,11 @@ export function RecordingModal({
                   )}
                   <button
                     onClick={() => void stop()}
-                    disabled={!sessionRef.current || status.state === 'error' || automaticActive}
+                    disabled={
+                      (startingRequest === undefined &&
+                        (!sessionRef.current || status.state === 'error')) ||
+                      automaticActive
+                    }
                     {...emphasis(active)}
                   >
                     Stop recording

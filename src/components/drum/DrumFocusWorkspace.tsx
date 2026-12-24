@@ -3,7 +3,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAppContext, useProjectHistory, type DrumSample } from '../../context/AppContext';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 import { useProjectEditGesture } from '../../hooks/useProjectEditGesture';
-import { isMappedDrumSample } from '../../utils/deviceExportPreflight';
 import { AUDIO_FILE_ACCEPT } from '../../utils/audioFormats';
 import { DraftNumberInput } from '../common/DraftNumberInput';
 import { SmallWaveform } from '../common/SmallWaveform';
@@ -17,6 +16,8 @@ interface DrumFocusWorkspaceProps {
   onClearAll?: () => void;
   selectedIndex: number;
   onSelect: (index: number, expectedAsset?: DrumSample) => void;
+  /** The phase of the page. Previews end when it changes. */
+  phase?: string;
   onFileUpload: (index: number, file: File) => void;
   onClear: (index: number) => void;
   onRecord: (index: number) => void;
@@ -26,6 +27,7 @@ interface DrumFocusWorkspaceProps {
 
 export function DrumFocusWorkspace({
   compact = false,
+  phase,
   onAddSounds,
   onClearAll,
   selectedIndex,
@@ -37,7 +39,7 @@ export function DrumFocusWorkspace({
   onPlayed,
 }: DrumFocusWorkspaceProps) {
   const { state, dispatch } = useAppContext();
-  const { play } = useAudioPlayer();
+  const { play, stopCurrentPlayback } = useAudioPlayer();
   const { canUndo } = useProjectHistory();
   const [detail, setDetail] = useState({
     selectedIndex,
@@ -90,15 +92,23 @@ export function DrumFocusWorkspace({
   }, [detail]);
   const [organizeOpen, setOrganizeOpen] = useState(false);
   const [previewMessage, setPreviewMessage] = useState('');
+  useEffect(
+    () => () => {
+      stopCurrentPlayback();
+      setPreviewMessage('');
+    },
+    [phase, stopCurrentPlayback],
+  );
   const input = useRef<HTMLInputElement>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [zoomOpen, setZoomOpen] = useState(false);
   const [target, setTarget] = useState(0);
   const sample = state.drumSamples[selectedIndex];
-  const mapped = sample ? isMappedDrumSample(sample, selectedIndex) : selectedIndex < 24;
+  // By its place, as everything here shows and plays it.
+  const mapped = selectedIndex < 24;
   const unassigned = state.drumSamples
     .map((item, index) => ({ item, index }))
-    .filter(({ item, index }) => item?.isLoaded && !isMappedDrumSample(item, index));
+    .filter(({ item, index }) => item?.isLoaded && index >= 24);
   const occupant = state.drumSamples[target];
   const [trim, setTrim] = useState({
     inPoint: sample?.inPoint ?? 0,
@@ -125,20 +135,28 @@ export function DrumFocusWorkspace({
   const audition = async (index: number) => {
     const item = state.drumSamples[index];
     if (!item?.isLoaded || !item.audioBuffer) return;
-    try {
-      await play(item.audioBuffer, {
-        inFrame: Math.round(item.inPoint * item.audioBuffer.sampleRate),
-        outFrame: Math.round(item.outPoint * item.audioBuffer.sampleRate),
-        playbackRate: 2 ** (item.transpose / 12),
-        gain: item.gain,
-        pan: item.pan,
-        reverse: item.reverse,
-      });
-      onPlayed?.(index);
-      setPreviewMessage(`Playing ${item.name}`);
-    } catch {
-      setPreviewMessage('Could not play this sound. Try Listen again.');
-    }
+    setPreviewMessage('');
+    const started = await play(item.audioBuffer, {
+      inFrame: Math.round(item.inPoint * item.audioBuffer.sampleRate),
+      outFrame: Math.round(item.outPoint * item.audioBuffer.sampleRate),
+      playbackRate: 2 ** (item.transpose / 12),
+      gain: item.gain,
+      pan: item.pan,
+      reverse: item.reverse,
+    });
+    // Null: stopped or replaced before it could start, so there is nothing to say about it.
+    if (started === null) return;
+    if (started) onPlayed?.(index);
+    setPreviewMessage(
+      started ? `Playing ${item.name}` : 'Could not play this sound. Try Listen again.',
+    );
+  };
+
+  // The editor plays sounds of its own, so nothing from here may go on under it.
+  const openEditor = () => {
+    stopCurrentPlayback();
+    setPreviewMessage('');
+    setZoomOpen(true);
   };
 
   const selectFromEditor = (index: number, expectedAsset?: DrumSample) => {
@@ -241,7 +259,7 @@ export function DrumFocusWorkspace({
                 height={130}
                 inPoint={Math.round(sample.inPoint * sample.audioBuffer.sampleRate)}
                 outPoint={Math.round(sample.outPoint * sample.audioBuffer.sampleRate)}
-                onZoomEdit={() => setZoomOpen(true)}
+                onZoomEdit={openEditor}
               />
             )}
           </div>
@@ -276,7 +294,7 @@ export function DrumFocusWorkspace({
           <DrumFunctionButton
             icon="trim"
             disabled={!sample?.isLoaded || !sample.audioBuffer}
-            onClick={() => setZoomOpen(true)}
+            onClick={openEditor}
           >
             Trim
           </DrumFunctionButton>
@@ -532,7 +550,7 @@ export function DrumFocusWorkspace({
                 height={116}
                 inPoint={Math.round(sample.inPoint * sample.audioBuffer.sampleRate)}
                 outPoint={Math.round(sample.outPoint * sample.audioBuffer.sampleRate)}
-                onZoomEdit={() => setZoomOpen(true)}
+                onZoomEdit={openEditor}
               />
             )}
             <div className="studio-sample-controls">
@@ -655,11 +673,7 @@ export function DrumFocusWorkspace({
               Detailed edit
             </button>
             {sample.audioBuffer && (
-              <button
-                type="button"
-                className="studio-button-secondary"
-                onClick={() => setZoomOpen(true)}
-              >
+              <button type="button" className="studio-button-secondary" onClick={openEditor}>
                 Zoom and edit waveform
               </button>
             )}

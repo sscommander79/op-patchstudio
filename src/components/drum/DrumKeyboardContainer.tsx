@@ -10,6 +10,8 @@ import type { MidiEvent } from '../../utils/midi';
 
 interface DrumKeyboardContainerProps {
   hidden?: boolean;
+  /** The phase of the page. Previews end when it changes. */
+  phase?: string;
   onFileUpload?: (index: number, file: File) => void;
   isOrganizeMode: boolean;
   setIsOrganizeMode: (value: boolean) => void;
@@ -24,6 +26,7 @@ interface DrumKeyboardContainerProps {
 export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({
   onFileUpload,
   hidden = false,
+  phase,
   isOrganizeMode,
   setIsOrganizeMode,
   selectedSampleIndex,
@@ -362,6 +365,7 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({
       {/* Keyboard */}
       <DrumKeyboard
         hidden={hidden}
+        phase={phase}
         onFileUpload={onFileUpload}
         selectedMidiChannel={selectedMidiChannel}
         midiState={midiState}

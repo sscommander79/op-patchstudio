@@ -55,7 +55,7 @@ function loaded(name: string, value: number) {
 }
 const project = (): AppState => ({
   ...initialState,
-  drumSamples: [loaded('first.wav', 0.5), loaded('second.wav', 0.25)],
+  drumSamples: [loaded('first.wav', 0.5), { ...loaded('second.wav', 0.25), assignedKey: 1 }],
 });
 const restore = (state: AppState): AppAction => ({
   type: 'RESTORE_SESSION',
