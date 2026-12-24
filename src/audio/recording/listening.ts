@@ -28,6 +28,11 @@ export const LISTENING = {
    * The 2 dB between them cover how much the peaks of a soft note in noise vary.
    */
   heardAboveDb: 8,
+  /**
+   * A note that is no louder than this above the loudest of the background is nothing but that
+   * background: its peaks vary by 1 to 3 dB.
+   */
+  backgroundDb: 3,
   /** A steady level above this is a held sound, not background noise. */
   loudestNoiseDb: -40,
   /**
@@ -91,6 +96,7 @@ const QUIET = gain(LISTENING.quietDb),
   BELOW_PEAK = gain(-LISTENING.belowPeakDb),
   ABOVE_NOISE = gain(LISTENING.aboveNoiseDb),
   HEARD_ABOVE = gain(LISTENING.heardAboveDb),
+  BACKGROUND = gain(LISTENING.backgroundDb),
   LOUDEST_NOISE = gain(LISTENING.loudestNoiseDb),
   STEADY_SPREAD = gain(4),
   /** Noise below this moves no threshold, so there is no need to measure it. */
@@ -111,6 +117,13 @@ export function quietThreshold(noise = 0) {
 /** The level a note has to reach, given the loudest of what was there without it. */
 export function heardThreshold(before = 0) {
   return Math.max(QUIET, before * HEARD_ABOVE);
+}
+/**
+ * Whether a note shows nothing but the known background. Between this and `heardThreshold` it is not
+ * sure that a note was heard, so it needs a listener.
+ */
+export function isOnlyBackground(peak: number, background: number) {
+  return peak <= background * BACKGROUND;
 }
 
 export interface QuietRequest {

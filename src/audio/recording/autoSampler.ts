@@ -4,6 +4,7 @@ import {
   LISTENING,
   fadeThreshold,
   heardThreshold,
+  isOnlyBackground,
   quietThreshold,
   type FadeRequest,
   type QuietRequest,
@@ -131,7 +132,8 @@ interface Dependencies {
   /**
    * Given when notes without a sound are expected, as in a drum kit with empty keys. Such a note is
    * reported here instead of through `onTake`, and the run goes on. That covers digital silence, and
-   * a take that holds nothing but the background noise. Left out, silence ends the run.
+   * a take that holds nothing but the background that was measured before it. A sound that is only
+   * very quiet is a take to retry, as always. Left out, silence ends the run.
    */
   onSilent?: (note: number, completed: number, total: number) => void;
   onProgress?: (completed: number, total: number, note: number) => void;
@@ -224,14 +226,6 @@ const noteStart = (take: SessionTake) => Math.min(take.framesBeforeNote ?? 0, ta
 /** The loudest sample of the note itself. */
 export const notePeak = (take: SessionTake) => peakBetween(take, noteStart(take), take.frames);
 
-/**
- * The take holds nothing but the background. When an earlier sound was still there, a soft note may
- * be hidden under it, so that is not known.
- */
-const heardNothing = ({ diagnostics }: AutoSampleResult) =>
-  diagnostics.some(({ kind }) => kind === 'silent') &&
-  !diagnostics.some(({ kind }) => kind === 'previous-sound');
-
 /** For how long the note had been quiet, without a break, when its take ended. */
 function quietAtEnd(take: SessionTake, noise: number | undefined) {
   const from = noteStart(take),
@@ -314,11 +308,13 @@ class AutoSampleError extends Error {
   }
 }
 
-/** What a run knows about its input. The first two are set before its first note, then frozen. */
+/** What a run knows about its input. The first three are set before its first note, then frozen. */
 interface RunInput {
   sampleRate?: number;
   /** Background noise. `measured` without a `noise` means that it could not be told. */
   noise?: number;
+  /** The loudest of that background, also when it is too low to count as noise. */
+  background?: number;
   measured?: boolean;
   /** The last take ended in a full window of quiet, so a short look will do before the next. */
   endedQuiet?: boolean;
@@ -393,8 +389,8 @@ export class AutoSampler {
           runState.input,
         );
         if (generation !== this.generation) throw abortError();
-        if ('silence' in result || (this.deps.onSilent && heardNothing(result))) {
-          const { frames, sampleRate } = 'silence' in result ? result.silence : result.take;
+        if ('silence' in result) {
+          const { frames, sampleRate } = result.silence;
           outcomes.push({ kind: 'silent', note, frames, sampleRate });
           if (!this.deps.onSilent)
             throw new AutoSampleError(
@@ -456,7 +452,7 @@ export class AutoSampler {
     deviceId: string,
     remaining: number,
     input: RunInput,
-  ): Promise<AutoSampleResult | { silence: SessionSilence }> {
+  ): Promise<AutoSampleResult | { silence: Pick<SessionSilence, 'frames' | 'sampleRate'> }> {
     let opened = false,
       candidate: SessionTake | undefined,
       silence: SessionSilence | undefined,
@@ -629,6 +625,13 @@ export class AutoSampler {
       input.endedQuiet =
         candidate.completionReason === 'fade' ||
         Math.min(quietSeconds, releasedSeconds) >= LISTENING.fadeWindowSeconds;
+      // What is left of an earlier sound is no background. Under it a soft note may be hidden.
+      if (
+        this.deps.onSilent &&
+        !found('previous-sound') &&
+        isOnlyBackground(notePeak(candidate), input.background ?? 0)
+      )
+        return { silence: { frames, sampleRate } };
       return {
         take: candidate,
         rootNote: note,
@@ -704,6 +707,8 @@ export class AutoSampler {
       if (!input.measured) {
         input.measured = true;
         input.noise = result.noise;
+        if (result.noise !== undefined)
+          input.background = Math.max(result.noise, result.level ?? 0);
       }
       if (announced) this.deps.onWaiting?.(note, false);
       return result;
