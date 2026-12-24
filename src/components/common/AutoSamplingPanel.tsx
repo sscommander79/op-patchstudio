@@ -384,7 +384,6 @@ export function AutoSamplingPanel(props: Props) {
     [unfinishedNotes, setUnfinishedNotes] = useState<RunNote[]>([]),
     /** Notes that were recorded to the end and did not sound. Only a drum kit goes on after them. */
     [silentNotes, setSilentNotes] = useState<RunNote[]>([]),
-    [nothingHeard, setNothingHeard] = useState(false),
     [firstPad, setFirstPad] = useState(drums?.firstPad ?? 0),
     [kitSize, setKitSize] = useState(() => fittingSize(initial, firstPad)),
     [kitRefused, setKitRefused] = useState(false),
@@ -810,7 +809,6 @@ export function AutoSamplingPanel(props: Props) {
         setSilentNotes((current) =>
           again ? current.filter((note) => !again.some((other) => sameRequest(other, note))) : [],
         );
-        setNothingHeard(false);
       }
       if (!checkSound) {
         setFailedRetry(undefined);
@@ -932,7 +930,6 @@ export function AutoSamplingPanel(props: Props) {
             pendingNotesRef.current = pendingNotesRef.current.filter(others);
             setUnfinishedNotes((current) => current.filter(others));
             setSilentNotes((current) => [...current.filter(others), planned]);
-            if (!again) setNothingHeard(silentCount === total);
             setProgress(
               completed === total
                 ? drumRunResult(total, silentCount, warnedCount)
@@ -1716,7 +1713,11 @@ export function AutoSamplingPanel(props: Props) {
             onRetry: () => void begin(retry.note, { retry }),
           }))}
           silent={toldNotes(silentNotes)}
-          allSilent={nothingHeard}
+          allSilent={
+            !running &&
+            !missingNotes.length &&
+            !recorded.some(({ run }) => run === silentNotes[0]?.run)
+          }
           onSilentAgain={() => void begin(undefined, { again: silentNotes })}
           missing={toldNotes(missingNotes)}
           onMissing={() => void begin(undefined, { again: missingNotes })}

@@ -50,6 +50,8 @@ let silent: Set<number>, lost: Set<number>, clipped: Set<number>;
 let sequence = 0;
 /** Holds the instrument back between a note and its take. */
 let hold: Promise<void> | undefined;
+/** What the input says when it is opened, which is when it is known how much space takes need. */
+let inputRate: number;
 /** Each note has a length of its own, by which it is recognised in the export. */
 const framesOf = (note: number) => 4_000 + note;
 const isNoteOn = ([status]: number[]) => status === 0x90;
@@ -79,8 +81,9 @@ vi.mock('../../audio/recording/captureSession', () => ({
       this.status = { state };
       this.deps.onStatus({ ...this.status, elapsedFrames: state === 'recording' ? 128 : 0 });
     }
-    async enableInput(deviceId: string) {
+    async enableInput(deviceId: string, admit?: (sampleRate: number) => boolean) {
       devicesUsed.push(deviceId);
+      if (admit && !admit(inputRate)) return false;
       this.set('monitoring');
       return true;
     }
@@ -255,6 +258,7 @@ beforeEach(() => {
   lost = new Set();
   clipped = new Set();
   hold = undefined;
+  inputRate = RATE;
   onPrepared = undefined;
   sequence = 0;
   devicesUsed.length = 0;
@@ -935,9 +939,63 @@ describe('silent and unfinished notes', () => {
   it('are the advice to check the instrument when nothing was heard at all', async () => {
     silent = new Set([36, 37]);
     const { user } = await openKit(2);
-    await run(user, 0);
+    let go = () => {};
+    const wait = () => (hold = new Promise((resolve) => (go = resolve)));
+    void wait();
+    await user.click(start());
+    await waitFor(() => expect(notesOn()).toEqual([36]));
+    const goOn = go;
+    void wait();
+    goOn();
+    await waitFor(() => expect(notesOn()).toEqual([36, 37]));
+    // The second note may still be heard.
+    expect(silentPads()).toMatch(/pad 1, /);
+    expect(silentPads()).not.toMatch(/MIDI channel/);
+    go();
+    await finished(0);
     expect(silentPads()).toMatch(/MIDI channel/);
     expect(button('Record the 2 silent notes again')).toBeEnabled();
+  });
+
+  it('are that advice again when nothing was heard the second time either', async () => {
+    silent = new Set([36, 37]);
+    const { user } = await openKit(2);
+    const again = () => user.click(button('Record the 2 silent notes again'));
+    await run(user, 0);
+    // The input is too fast to keep the takes, which only shows once it is open.
+    inputRate = 8_000_000;
+    await again();
+    await finished(0);
+    expect(alerts()).toEqual([expect.stringMatching(/not enough space/)]);
+    expect(notesOn()).toEqual([36, 37]);
+    expect(silentPads()).toMatch(/No note was heard at all/);
+    inputRate = RATE;
+    await again();
+    await finished(0);
+    expect(notesOn()).toEqual([36, 37, 36, 37]);
+    expect(silentPads()).toMatch(/No note was heard at all/);
+    silent = new Set([37]);
+    await again();
+    await finished(1);
+    expect(silentPads()).toMatch(/pad 2, /);
+    expect(silentPads()).not.toMatch(/No note was heard at all/);
+    await user.click(button('Record the silent note again'));
+    await finished(1);
+    // Another note of that run was heard.
+    expect(silentPads()).not.toMatch(/No note was heard at all/);
+  });
+
+  it('are that advice when what was unfinished stays silent too', async () => {
+    silent = new Set([36]);
+    lost = new Set([37]);
+    const { user } = await openKit(2);
+    await run(user, 0);
+    expect(silentPads()).not.toMatch(/No note was heard at all/);
+    lost = new Set();
+    silent = new Set([36, 37]);
+    await user.click(button('Record the missing note'));
+    await finished(0);
+    expect(silentPads()).toMatch(/pad 1, .*pad 2, .*No note was heard at all/);
   });
 
   it('are unfinished when the recording is lost, which ends the run', async () => {
