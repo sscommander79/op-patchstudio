@@ -321,6 +321,38 @@ describe('recording a drum kit', () => {
   });
 
   it.each([
+    ['16 notes past 127', 'First note', 120, 36, /MIDI 127/],
+    ['16 pads past 24', 'First pad', 20, 1, /past pad 24/],
+  ])('refuses %s, and does not choose another number', async (_, label, value, fits, message) => {
+    const { user } = open();
+    await choose(user);
+    expect(field('Number of pads').value).toBe('16');
+    set(label, value);
+    expect(field('Number of pads').value).toBe('16');
+    await user.click(start());
+    expect(alerts()).toEqual([expect.stringMatching(message)]);
+    expect(midi.outputs[0].send).not.toHaveBeenCalled();
+    set(label, fits);
+    expect(mapping()).toHaveLength(16);
+    expect(saved().pads).toBe(16);
+  });
+
+  it('cuts a remembered number to what fits when it is loaded, and still remembers it', async () => {
+    remember({}, { startNote: 120 });
+    const { user } = open([], { kind: 'drum', padIndex: 19 });
+    await choose(user);
+    expect(field('First pad').value).toBe('20');
+    expect(field('Number of pads').value).toBe('5');
+    expect(saved().pads).toBe(16);
+    set('First pad', 1);
+    expect(field('Number of pads').value).toBe('5');
+    await user.selectOptions(field('Routing profile'), 'ableton');
+    expect(field('Number of pads').value).toBe('16');
+    await user.selectOptions(field('Routing profile'), 'custom');
+    expect(field('Number of pads').value).toBe('8');
+  });
+
+  it.each([
     ['notes past 127', { 'First note': 120, 'Number of pads': 9 }, /MIDI 127/],
     ['pads past 24', { 'First pad': 20, 'Number of pads': 6 }, /past pad 24/],
   ])('refuses %s before a message is sent, and stops saying so', async (_, values, message) => {

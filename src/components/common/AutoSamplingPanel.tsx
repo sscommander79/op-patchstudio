@@ -176,6 +176,14 @@ const drumDefaults: AutoSampleSettings = {
   tailSeconds: 5,
 };
 const DEFAULT_PADS = 16;
+/**
+ * The size that is shown and the one to remember. Only a remembered size is cut to what fits, once.
+ * What is shown after that is never changed for the user.
+ */
+const fittingSize = ({ settings, pads = DEFAULT_PADS }: RouteConfig, firstPad: number) => ({
+  pads: Math.max(1, Math.min(pads, DRUM_PADS - firstPad, 128 - settings.startNote)),
+  saved: pads,
+});
 const storageKey = 'op-patchstudio:auto-sampling:v1';
 /** Kept apart, so that recording drums never changes the settings for multisamples. */
 const drumStorageKey = 'op-patchstudio:auto-sampling-drums:v1';
@@ -377,9 +385,8 @@ export function AutoSamplingPanel(props: Props) {
     /** Notes that were recorded to the end and did not sound. Only a drum kit goes on after them. */
     [silentNotes, setSilentNotes] = useState<RunNote[]>([]),
     [nothingHeard, setNothingHeard] = useState(false),
-    /** A size that the user chose is kept. The remembered one is cut to what fits. */
-    [kitSize, setKitSize] = useState({ pads: initial.pads ?? DEFAULT_PADS, chosen: false }),
     [firstPad, setFirstPad] = useState(drums?.firstPad ?? 0),
+    [kitSize, setKitSize] = useState(() => fittingSize(initial, firstPad)),
     [kitRefused, setKitRefused] = useState(false),
     /** Numbers of a kit that cannot be used, by the label of their field. The settings lack them. */
     [fieldProblems, setFieldProblems] = useState<Readonly<Record<string, string>>>({}),
@@ -477,7 +484,7 @@ export function AutoSamplingPanel(props: Props) {
     if (desiredAudioRef.current && audioDeviceId !== desiredAudioRef.current) return;
     routesRef.current = {
       ...routesRef.current,
-      [profile]: { audioDeviceId, outputId, settings, ...(forDrums && { pads: kitSize.pads }) },
+      [profile]: { audioDeviceId, outputId, settings, ...(forDrums && { pads: kitSize.saved }) },
     };
     try {
       localStorage.setItem(
@@ -487,7 +494,7 @@ export function AutoSamplingPanel(props: Props) {
     } catch {
       /* capture remains available */
     }
-  }, [audioDeviceId, forDrums, kitSize.pads, outputId, profile, settings]);
+  }, [audioDeviceId, forDrums, kitSize.saved, outputId, profile, settings]);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -546,11 +553,8 @@ export function AutoSamplingPanel(props: Props) {
         );
     }
   };
-  const kitCount = kitSize.chosen
-      ? kitSize.pads
-      : Math.max(1, Math.min(kitSize.pads, DRUM_PADS - firstPad, 128 - settings.startNote)),
-    // Which note goes to which pad is not known while one of these numbers is wrong.
-    planProblem = ['First note', 'Number of pads', 'First pad']
+  // Which note goes to which pad is not known while one of these numbers is wrong.
+  const planProblem = ['First note', 'Number of pads', 'First pad']
       .map((label) => fieldProblems[label])
       .find(Boolean),
     kit =
@@ -561,7 +565,7 @@ export function AutoSamplingPanel(props: Props) {
             {
               firstNote: settings.startNote,
               firstPad,
-              count: kitCount,
+              count: kitSize.pads,
               decisions: drums.decisions,
             },
             drums.pads,
@@ -1086,14 +1090,14 @@ export function AutoSamplingPanel(props: Props) {
         audioDeviceId: desiredAudioRef.current ?? audioDeviceId,
         outputId,
         settings,
-        ...(forDrums && { pads: kitSize.pads }),
+        ...(forDrums && { pads: kitSize.saved }),
       },
     };
     const route = routesRef.current[next];
     setProfile(next);
     setOutputId(route.outputId);
     setSettings(route.settings);
-    setKitSize({ pads: route.pads ?? DEFAULT_PADS, chosen: false });
+    setKitSize(fittingSize(route, firstPad));
     setFieldProblems({});
     desiredAudioRef.current =
       route.audioDeviceId && route.audioDeviceId !== audioDeviceId ? route.audioDeviceId : null;
@@ -1676,10 +1680,10 @@ export function AutoSamplingPanel(props: Props) {
         <DrumKitCapture
           firstNote={settings.startNote}
           firstPad={firstPad}
-          count={kitCount}
+          count={kitSize.pads}
           onFirstNote={(note) => setNumber('startNote', note)}
           onFirstPad={setFirstPad}
-          onCount={(pads) => setKitSize({ pads, chosen: true })}
+          onCount={(pads) => setKitSize({ pads, saved: pads })}
           field={strictField}
           rows={kit.rows}
           problem={kitProblem}
