@@ -22,11 +22,13 @@ import {
   drumRunNotes,
   drumRunResult,
   planDrumRun,
-  type OccupiedPads,
+  type PadDecision,
   type PadDestination,
 } from '../../utils/drumPads';
 import { isInTopDialog } from '../../hooks/useOwnedDialog';
+import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { DrumKitCapture } from './DrumKitCapture';
+import { StrictNumberField, type FieldProblem } from './StrictNumberField';
 
 interface AudioDevice {
   deviceId: string;
@@ -87,6 +89,9 @@ interface Props {
     pads: readonly DrumSample[];
     /** The pad to begin with, counted from 0, until the user chooses another. */
     firstPad: number;
+    /** What the user decided last about the sounds on the pads, here or in review. */
+    decisions: readonly PadDecision[];
+    onDecide: (padIndices: number[], choice: PadDecision['choice']) => void;
   };
   /** Zones Apply could still fill. Left out where that does not limit anything. */
   freeZones?: number;
@@ -146,6 +151,8 @@ interface CheckEvidence {
   level: string;
   /** Things worth knowing that do not fail the check. */
   notices: string[];
+  /** What was told when it had passed. */
+  told?: string;
 }
 const defaults: AutoSampleSettings = {
   startNote: 48,
@@ -262,10 +269,12 @@ const setupSteps: Record<Profile, string[]> = {
     'Play a test note and listen to the test recording before recording the range.',
   ],
 };
-/** A note that is missing already keeps the run that it is missing in. */
+/** A kit has nothing to confirm, neither a box nor a step that waits for it. */
+const kitCheckStep = 'Play a test note and listen to the test recording before recording the kit.';
+/** The same note can be missing in several runs. */
 const joined = (missing: RunNote[], more: RunNote[]) => [
   ...missing,
-  ...more.filter((note) => !missing.some((other) => sameNote(other, note))),
+  ...more.filter((note) => !missing.some((other) => sameRequest(other, note))),
 ];
 const summary: React.CSSProperties = { minHeight: 44, lineHeight: '44px', cursor: 'pointer' };
 // Reading the property never asks for permission; only Enable MIDI does.
@@ -371,8 +380,9 @@ export function AutoSamplingPanel(props: Props) {
     /** A size that the user chose is kept. The remembered one is cut to what fits. */
     [kitSize, setKitSize] = useState({ pads: initial.pads ?? DEFAULT_PADS, chosen: false }),
     [firstPad, setFirstPad] = useState(drums?.firstPad ?? 0),
-    [occupiedPads, setOccupiedPads] = useState<OccupiedPads | undefined>(),
     [kitRefused, setKitRefused] = useState(false),
+    /** Numbers of a kit that cannot be used, by the label of their field. The settings lack them. */
+    [fieldProblems, setFieldProblems] = useState<Readonly<Record<string, string>>>({}),
     [checkNote, setCheckNote] = useState<number | undefined>(),
     [inputResolutionRequired, setInputResolutionRequired] = useState(false),
     [checkEvidence, setCheckEvidence] = useState<CheckEvidence | undefined>(),
@@ -539,13 +549,25 @@ export function AutoSamplingPanel(props: Props) {
   const kitCount = kitSize.chosen
       ? kitSize.pads
       : Math.max(1, Math.min(kitSize.pads, DRUM_PADS - firstPad, 128 - settings.startNote)),
+    // Which note goes to which pad is not known while one of these numbers is wrong.
+    planProblem = ['First note', 'Number of pads', 'First pad']
+      .map((label) => fieldProblems[label])
+      .find(Boolean),
     kit =
       drums &&
-      planDrumRun(
-        { firstNote: settings.startNote, firstPad, count: kitCount, occupied: occupiedPads },
-        drums.pads,
-      ),
-    kitProblem = kit && drumRunNotes(kit).problem,
+      (planProblem
+        ? { rows: [], problem: planProblem }
+        : planDrumRun(
+            {
+              firstNote: settings.startNote,
+              firstPad,
+              count: kitCount,
+              decisions: drums.decisions,
+            },
+            drums.pads,
+          )),
+    fieldProblem = Object.values(fieldProblems)[0] as string | undefined,
+    kitProblem = kit && (fieldProblem ?? drumRunNotes(kit).problem),
     /** Pads that the run records, or would once it is decided what happens to their sounds. */
     checkRows = kit?.rows.filter(({ action }) => action !== 'keep') ?? [],
     checkRow = checkRows.find(({ note }) => note === checkNote) ?? checkRows[0];
@@ -572,6 +594,16 @@ export function AutoSamplingPanel(props: Props) {
     invalidateCheck();
     setProgress('');
   }, [invalidateCheck, routeKey]);
+  // With a wrong number in a field there are no rows, and nobody knows yet which notes are left.
+  const checkedNoteLeft =
+    !!checkEvidence &&
+    !!kit?.rows.length &&
+    !checkRows.some(({ note }) => note === checkEvidence.rootNote);
+  useEffect(() => {
+    if (!checkedNoteLeft) return;
+    setProgress((current) => (current === checkEvidence?.told ? '' : current));
+    invalidateCheck();
+  }, [checkEvidence, checkedNoteLeft, invalidateCheck]);
   const checkReady =
     checkEvidence?.routeKey === routeKey &&
     (!guided || heardConfirmed) &&
@@ -616,6 +648,16 @@ export function AutoSamplingPanel(props: Props) {
       all.push(warned);
     return all;
   }, []);
+  /** Told apart only when the same note is missing in several runs. The earliest is the first. */
+  const missingRuns = (missing: RunNote) =>
+      missingNotes
+        .filter((other) => sameNote(other, missing))
+        .map(({ run }) => run)
+        .sort((a, b) => a - b),
+    describeMissing = (missing: RunNote) => {
+      const runs = missingRuns(missing);
+      return `${describe(missing)}${runs.length > 1 ? `, run ${runs.indexOf(missing.run) + 1} of ${runs.length}` : ''}`;
+    };
   const describeRetry = (retry: Retry) =>
     `${describe(retry)}${retry.position ? ` (take ${retry.position} in review)` : ''}`;
   // Only as long as the tray shows it like this.
@@ -644,7 +686,8 @@ export function AutoSamplingPanel(props: Props) {
     } = {},
   ) => {
     if (samplerRef.current || stopOperationRef.current) return;
-    if (kitProblem && !again && !retry && !checkSound) {
+    // What a field shows is what is used, so with a wrong number nothing at all is played.
+    if (fieldProblem || (kitProblem && !again && !retry && !checkSound)) {
       setError('');
       setKitRefused(true);
       return;
@@ -740,7 +783,9 @@ export function AutoSamplingPanel(props: Props) {
         if (refused) throw new Error(refused);
         if ((guided || (onlyNote === undefined && profile !== 'custom')) && !checkReady)
           throw new Error(
-            'Check sound first: play a test note, listen to the test recording, and confirm the intended instrument before recording with the current settings.',
+            forDrums
+              ? 'Check sound first: play a test note and listen to the test recording before recording with the current settings.'
+              : 'Check sound first: play a test note, listen to the test recording, and confirm the intended instrument before recording with the current settings.',
           );
       }
       if (inputResolutionRequired || desiredAudioRef.current)
@@ -934,11 +979,10 @@ export function AutoSamplingPanel(props: Props) {
           pendingCheck.audioBuffer.length * pendingCheck.audioBuffer.numberOfChannels * 4;
         checkBytesRef.current = bytes;
         onCheckBytesChange(bytes);
-        setCheckEvidence(pendingCheck);
+        const told = `Sound check passed on ${describePlanned(pendingCheck.rootNote)}: ${pendingCheck.level}. ${pendingCheck.notices.map((notice) => `${notice} `).join('')}${forDrums ? 'Listen to the test recording to hear whether it is the right sound.' : 'Listen to the test recording and confirm what you heard.'}`;
+        setCheckEvidence({ ...pendingCheck, told });
         setHeardConfirmed(false);
-        setProgress(
-          `Sound check passed on ${describePlanned(pendingCheck.rootNote)}: ${pendingCheck.level}. ${pendingCheck.notices.map((notice) => `${notice} `).join('')}Listen to the test recording and confirm what you heard.`,
-        );
+        setProgress(told);
       } else if (checkSound && evidenceGenerationRef.current === evidenceGeneration)
         invalidateCheck();
     } catch (reason) {
@@ -1050,6 +1094,7 @@ export function AutoSamplingPanel(props: Props) {
     setOutputId(route.outputId);
     setSettings(route.settings);
     setKitSize({ pads: route.pads ?? DEFAULT_PADS, chosen: false });
+    setFieldProblems({});
     desiredAudioRef.current =
       route.audioDeviceId && route.audioDeviceId !== audioDeviceId ? route.audioDeviceId : null;
     setInputResolutionRequired(false);
@@ -1111,9 +1156,19 @@ export function AutoSamplingPanel(props: Props) {
     onGuidedStepChange?.('review');
   };
   const continueWithRetries = retries.length > 0 || missingNotes.length > 0;
+  /** A multisample keeps its fields, which correct a number when they are left. */
+  const strictField = (label: string): FieldProblem => ({
+    problem: fieldProblems[label],
+    onProblem: (reason) =>
+      setFieldProblems(({ [label]: _, ...others }) =>
+        reason ? { ...others, [label]: reason } : others,
+      ),
+  });
+  const strict = (label: string) => (forDrums ? { strict: strictField(label) } : {});
   const holdField = (
     <NumberField
       label="Hold duration"
+      {...strict('Hold duration')}
       hint="seconds each note is held"
       value={settings.holdSeconds}
       min={0}
@@ -1127,6 +1182,7 @@ export function AutoSamplingPanel(props: Props) {
     <>
       <NumberField
         label="Release tail"
+        {...strict('Release tail')}
         hint={
           settings.stopWhenFaded
             ? 'longest time to record after release, in seconds'
@@ -1141,6 +1197,7 @@ export function AutoSamplingPanel(props: Props) {
       />
       <NumberField
         label="Between-note settling"
+        {...strict('Between-note settling')}
         hint="seconds between notes"
         value={settings.settleSeconds}
         min={0}
@@ -1151,6 +1208,7 @@ export function AutoSamplingPanel(props: Props) {
       />
       <NumberField
         label="Audio readiness timeout"
+        {...strict('Audio readiness timeout')}
         hint="seconds to wait for the input"
         value={settings.readinessTimeoutSeconds}
         min={0.1}
@@ -1262,6 +1320,7 @@ export function AutoSamplingPanel(props: Props) {
               </label>
               <NumberField
                 label="MIDI channel"
+                {...strict('MIDI channel')}
                 value={settings.channel}
                 min={1}
                 max={16}
@@ -1271,6 +1330,7 @@ export function AutoSamplingPanel(props: Props) {
               />
               <NumberField
                 label="Velocity"
+                {...strict('Velocity')}
                 value={settings.velocity}
                 min={1}
                 max={127}
@@ -1298,14 +1358,19 @@ export function AutoSamplingPanel(props: Props) {
           <details>
             <summary style={summary}>Connection checklist</summary>
             <ol>
-              {setupSteps[profile].map((step) => (
+              {(forDrums
+                ? [...setupSteps[profile].slice(0, -1), kitCheckStep]
+                : setupSteps[profile]
+              ).map((step) => (
                 <li key={step}>{step}</li>
               ))}
             </ol>
             <p>
               The check measures the sound that comes back but cannot identify the instrument, and
-              this app does not play the incoming sound while it records. Listen to the test
-              recording and confirm it yourself.
+              this app does not play the incoming sound while it records.{' '}
+              {forDrums
+                ? 'Listen to the test recording to hear what was recorded.'
+                : 'Listen to the test recording and confirm it yourself.'}
             </p>
           </details>
           <h4>2. Check</h4>
@@ -1351,6 +1416,7 @@ export function AutoSamplingPanel(props: Props) {
           <div className="studio-action-row">
             <button
               type="button"
+              onKeyDown={ignoreHeldEnter}
               onClick={() =>
                 void begin(drums ? checkRow?.note : settings.startNote, { checkSound: true })
               }
@@ -1362,6 +1428,7 @@ export function AutoSamplingPanel(props: Props) {
             {checkRows.length > 1 && (
               <button
                 type="button"
+                onKeyDown={ignoreHeldEnter}
                 onClick={tryNextPad}
                 disabled={running || disabled || previewActive}
                 style={button}
@@ -1613,11 +1680,16 @@ export function AutoSamplingPanel(props: Props) {
           onFirstNote={(note) => setNumber('startNote', note)}
           onFirstPad={setFirstPad}
           onCount={(pads) => setKitSize({ pads, chosen: true })}
+          field={strictField}
           rows={kit.rows}
           problem={kitProblem}
           refused={kitRefused}
-          occupied={occupiedPads}
-          onOccupied={setOccupiedPads}
+          onDecide={(choice) =>
+            drums.onDecide(
+              kit.rows.map(({ padIndex }) => padIndex),
+              choice,
+            )
+          }
           describeNote={describeNote}
           timing={
             settings.stopWhenFaded
@@ -1702,6 +1774,8 @@ export function AutoSamplingPanel(props: Props) {
           <p>
             Completed takes are still in review. Fix the connection or recording issue, then record
             each missing note with the current settings.
+            {missingNotes.some((missing) => missingRuns(missing).length > 1) &&
+              ' A note that is missing in several recording runs is listed for each. Run 1 is the earliest.'}
           </p>
           {guided && !checkReady && (
             <button
@@ -1715,13 +1789,13 @@ export function AutoSamplingPanel(props: Props) {
           <div className="studio-action-row">
             {missingNotes.map((missing) => (
               <button
-                key={missing.note}
+                key={`${missing.run}:${missing.note}`}
                 type="button"
                 onClick={() => void begin(missing.note, { missing })}
                 disabled={running || disabled || previewActive || (guided && !checkReady)}
                 style={button}
               >
-                Record missing {describeNote(missing.note)}
+                Record missing {describeMissing(missing)}
               </button>
             ))}
           </div>
@@ -1749,6 +1823,7 @@ function NumberField({
   step,
   disabled,
   set,
+  strict,
 }: {
   label: string;
   inputLabel?: string;
@@ -1759,7 +1834,17 @@ function NumberField({
   step: number;
   disabled: boolean;
   set: (value: number) => void;
+  /** Refuses a number that cannot be used, instead of correcting it. */
+  strict?: FieldProblem;
 }) {
+  const style = { ...button, width: '100%' };
+  if (strict)
+    return (
+      <StrictNumberField
+        {...{ label, hint, value, min, max, step, disabled, set, style }}
+        {...strict}
+      />
+    );
   return (
     <label>
       {label}
@@ -1771,7 +1856,7 @@ function NumberField({
         step={step}
         disabled={disabled}
         onValueChange={set}
-        style={{ ...button, width: '100%' }}
+        style={style}
       />
       {hint && <small style={{ display: 'block' }}>{hint}</small>}
     </label>

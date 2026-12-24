@@ -160,6 +160,7 @@ function addZone(rootNote: number, name: string, included = true) {
 }
 function open(target: RecordingTarget = { kind: 'multisample' }) {
   const user = userEvent.setup();
+  let current = target;
   const page = (isOpen: boolean) => (
     <StrictMode>
       <AppContextProvider>
@@ -168,13 +169,19 @@ function open(target: RecordingTarget = { kind: 'multisample' }) {
           isOpen={isOpen}
           onClose={vi.fn()}
           instrument="multisample"
-          target={target}
+          target={current}
         />
       </AppContextProvider>
     </StrictMode>
   );
   const view = render(page(true));
-  return { user, show: (isOpen: boolean) => view.rerender(page(isOpen)) };
+  return {
+    user,
+    show: (isOpen: boolean, next = current) => {
+      current = next;
+      view.rerender(page(isOpen));
+    },
+  };
 }
 const settings = {
   startNote: 48,
@@ -905,6 +912,86 @@ describe('a key that the app proposes', { timeout: 120_000 }, () => {
     ]);
   });
 
+  it('tells which note was sent and how far the sound is from it, with one action', async () => {
+    range(60, 60);
+    sounds = (sent) => sent - 12;
+    const { user } = await record(1);
+    await trim(user, 'take-1');
+    const take = row('take-1');
+    expect(take.getByText(/sounds like/)).toHaveTextContent(
+      'C3 was sent, but this take sounds like C2, 1 octave lower. Assign it to the C2 key?',
+    );
+    expect(take.queryByRole('button', { name: /^Move to/ })).toBeNull();
+    await user.click(accept('take-1'));
+    sounds = (sent) => sent;
+    await recordAlso(user, 72, 72, 2);
+    await trim(user, 'take-2');
+    expect(row('take-2').getByText(/sounds like/)).toHaveTextContent(
+      'This recording sounds like C4. Assign it to the C4 key?',
+    );
+  });
+
+  it('is only the common one for a take without a clear note, as long as there is one', async () => {
+    sounds = (sent) => (sent === 72 ? 'noise' : sent - 12);
+    const { user } = await record(3);
+    await trim(user, 'take-3');
+    const last = row('take-3');
+    // The estimate for imported files would say A3 here.
+    expect(last.queryByText(/sounds like|suggests/)).toBeNull();
+    expect(last.getByText(/^We couldn’t identify a clear note/)).toBeVisible();
+    expect(moves()).toEqual(['Move 3 takes 1 octave lower']);
+    await user.click(moveAll());
+    expect(keys()).toEqual([36, 48, 60]);
+    await apply(user, 3);
+    expect(await exported()).toEqual([
+      [36, 0, 36],
+      [48, 37, 48],
+      [60, 49, 127],
+    ]);
+  });
+
+  it('gives way to a common one that comes later, and returns when that has gone', async () => {
+    sounds = (sent) => (sent === 72 ? 'noise' : sent - 12);
+    failing = new Set([60]);
+    const { user } = open();
+    await user.click(start());
+    await settled(1);
+    failing.clear();
+    await continueWith(user, /^Record missing C4/, 2);
+    await trim(user, 'take-2');
+    await waitFor(() => expect(accept('take-2')).toBeVisible());
+    await continueWith(user, /^Record missing C3/, 3);
+    expect(moves()).toEqual(['Move 3 takes 1 octave lower']);
+    expect(row('take-2').queryByText(/sounds like|suggests/)).toBeNull();
+    await user.click(button('Remove take take-3'));
+    expect(moves()).not.toContain('Move 3 takes 1 octave lower');
+    await waitFor(() => expect(accept('take-2')).toBeVisible());
+  });
+
+  it('may be that of a take which replaces a sound that is not exported, as Add allows it', async () => {
+    range(48, 72, 24);
+    sounds = (sent) => (sent === 72 ? 60 : sent);
+    const { user, show } = open();
+    addZone(60, 'Out.wav', false);
+    show(false);
+    show(true, { kind: 'multisample', rootNote: 60, zone: context.state.multisampleFiles[0] });
+    await user.click(start());
+    await settled(2);
+    choose('take-1', 60);
+    await user.click(move('C3'));
+    expect(refusals()).toHaveLength(1);
+    await user.click(screen.getByRole('radio', { name: 'Replace' }));
+    // Now the first take goes into the zone that holds no key, so the reason has gone.
+    expect(refusals()).toEqual([]);
+    await user.click(move('C3'));
+    expect(keys()).toEqual([60, 60]);
+    await apply(user, 2);
+    expect(await exported()).toEqual([[60, 0, 127]]);
+    expect(
+      context.state.multisampleFiles.map(({ rootNote, included }) => [rootNote, included !== false]),
+    ).toEqual(expect.arrayContaining([[60, false], [60, true]])); // prettier-ignore
+  });
+
   it('leaves the rule for a key that is chosen by hand: Add says what is wrong', async () => {
     range(60, 60);
     const { user } = open();
@@ -1238,6 +1325,17 @@ describe('adding takes', { timeout: 120_000 }, () => {
     expect(reason()).toBeUndefined();
   });
 
+  it('listens to the selected takes first', async () => {
+    const { user, release } = await heldBack(48, 72);
+    await user.click(screen.getByRole('checkbox', { name: 'Select take take-1' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select take take-2' }));
+    expect(listening.calls.at(-1)!.note).toBe(72);
+    const before = listening.calls.length;
+    await release();
+    await settled(3);
+    expect(listening.calls.slice(before).map(({ note }) => note)).toEqual([48, 60]);
+  });
+
   it('goes on after a trim, and after a manual recording that came in between', async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const { user, release } = await heldBack(48, 60);
@@ -1264,6 +1362,10 @@ describe('adding takes', { timeout: 120_000 }, () => {
     await release();
     await waitFor(() => expect(reason()).toBeUndefined(), { timeout: 60_000 });
     expect(warnings()).toHaveLength(1);
+    // Nobody could hear it there, so it is announced when the recorder can be reached again.
+    expect(announced()).toBe('');
+    await user.click(button('Resume recording'));
+    expect(announced()).toMatch(/^1 take does not sound like the key it is on\./);
   });
 });
 
@@ -1352,6 +1454,34 @@ describe('a note that another run still misses', { timeout: 120_000 }, () => {
     await user.click(button(/^Record missing C3/));
     await waitFor(() => expect(keys()).toHaveLength(2));
     expect(screen.queryByRole('button', { name: /^Record missing/ })).toBeNull();
+  });
+});
+
+describe('a note that is missing in two runs', { timeout: 120_000 }, () => {
+  it('is listed for each, and recorded for the one that was chosen', async () => {
+    range(48, 60);
+    sounds = (sent) => sent - 12;
+    failing = new Set([60]);
+    const { user } = open();
+    await user.click(start());
+    await settled(1);
+    for (const label of ['End note', 'Start note'])
+      fireEvent.change(screen.getByLabelText(label), { target: { value: '60' } });
+    expect(button('Record missing C3 (MIDI 60)')).toBeEnabled();
+    await user.click(button('Record first note only'));
+    await screen.findByRole('button', { name: 'Record missing C3 (MIDI 60), run 2 of 2' });
+    await buttonEnabled('Start automatic recording');
+    expect(screen.getByText(/Run 1 is the earliest/)).toBeVisible();
+    failing.clear();
+    await user.click(button('Record missing C3 (MIDI 60), run 1 of 2'));
+    await settled(2);
+    // It went into the first run, which has two takes now that differ alike.
+    expect(moves()).toEqual(['Move 2 takes 1 octave lower']);
+    expect(screen.queryByText(/Run 1 is the earliest/)).toBeNull();
+    await user.click(button('Record missing C3 (MIDI 60)'));
+    await settled(3);
+    expect(screen.queryByRole('button', { name: /^Record missing/ })).toBeNull();
+    expect(moves()).toEqual(['Move 2 takes for C2 and C3 1 octave lower']);
   });
 });
 

@@ -88,6 +88,107 @@ describe('notes that stay silent in a run that expects some', () => {
     ]);
   });
 
+  it.each([
+    ['after digital silence', 0, 0.0008],
+    ['after digital silence, near the smallest step of 16 bits', 0, 0.00004],
+    ['only a little louder than the background', 0.002, 0.0045],
+  ])('keeps a very quiet hit %s as a take to look at, and goes on', async (_, noise, level) => {
+    const hits = kit([37], noise);
+    const { rig, sampler, results, silent, errors } = await start({
+      sound: (frame, notes) => {
+        const at = notes.find(({ note }) => note === 37)?.on;
+        return (
+          hits(frame, notes) +
+          (at !== undefined && frame - at < 400 ? (level - noise) * Math.sin(frame * 0.7) : 0)
+        );
+      },
+    });
+    expect(await rig.finish(sampler.run(settings, 'input'))).toMatchObject({
+      status: 'completed',
+      notes: [
+        { kind: 'take', note: 36, selected: true },
+        { kind: 'take', note: 37, selected: false },
+        { kind: 'take', note: 38, selected: true },
+      ],
+    });
+    expect(silent).toEqual([]);
+    expect(errors).toEqual([]);
+    expect(results[1].diagnostics).toMatchObject([{ kind: 'silent', severity: 'retry' }]);
+  });
+
+  it('does not take what is left of an earlier hit for background', async () => {
+    const { rig, sampler, silent, results } = await start({
+      sound: (frame, notes) => {
+        const [first, second] = notes;
+        if (second) return frame - second.on < 400 ? 0.0008 * Math.sin(frame * 0.7) : 0;
+        // Quiet enough for the next note to begin, and gone by then.
+        return first ? (frame - first.on < 1_600 ? 0.5 : 0.0009) * Math.sin(frame * 0.7) : 0;
+      },
+    });
+    await rig.finish(sampler.run({ ...settings, endNote: 37 }, 'input'));
+    expect(silent).toEqual([]);
+    expect(results).toMatchObject([
+      { rootNote: 36, selected: true },
+      { rootNote: 37, selected: false },
+    ]);
+  });
+
+  it.each([0, 0.002])(
+    'keeps a soft hit that comes after a sound which went on (noise %d)',
+    async (noise) => {
+      const { rig, sampler, silent, results, errors } = await start({
+        sound: (frame, notes) => {
+          const [first, second] = notes,
+            background = noise * Math.sin(frame * 1.3);
+          if (!first) return background;
+          // The first hit rings until the second note is played, longer than anyone waits for it.
+          if (!second) return background + 0.2 * Math.sin(frame * 0.7);
+          return background + (frame - second.on < 400 ? 0.0006 * Math.sin(frame * 1.3) : 0);
+        },
+      });
+      await rig.finish(sampler.run({ ...settings, endNote: 37 }, 'input'));
+      expect(silent).toEqual([]);
+      expect(errors).toEqual([]);
+      expect(results.map(({ rootNote }) => rootNote)).toEqual([36, 37]);
+      expect(results[1]).toMatchObject({
+        selected: false,
+        diagnostics: [{ kind: 'silent' }, { kind: 'previous-sound' }],
+      });
+    },
+  );
+
+  it('finds digital silence silent, also after a sound that went on', async () => {
+    const { rig, sampler, silent, results } = await start({
+      sound: (frame, [first, second]) => (first && !second ? 0.2 * Math.sin(frame * 0.7) : 0),
+    });
+    await rig.finish(sampler.run({ ...settings, endNote: 37 }, 'input'));
+    expect(silent.map(([note]) => note)).toEqual([37]);
+    expect(results.map(({ rootNote }) => rootNote)).toEqual([36]);
+  });
+
+  it('finds the smallest steps of a converter silent as well', async () => {
+    const hits = kit([36, 38]);
+    const { rig, sampler, silent } = await start({
+      sound: (frame, notes) => hits(frame, notes) + ((frame * 7) % 5 === 0 ? 0.00003 : 0),
+    });
+    await rig.finish(sampler.run(settings, 'input'));
+    expect(silent.map(([note]) => note)).toEqual([36, 38]);
+  });
+
+  it('finds noise silent that is not the same from one moment to the next', async () => {
+    let seed = 1;
+    const random = () => (seed = (seed * 16_807) % 2_147_483_647) / 2_147_483_647,
+      hits = kit([36, 38]);
+    // Close to the noise of a converter: many small steps, now and then a larger one.
+    const { rig, sampler, silent } = await start({
+      sound: (frame, notes) =>
+        hits(frame, notes) +
+        0.0004 * Math.sqrt(-2 * Math.log(random())) * Math.cos(2 * Math.PI * random()),
+    });
+    await rig.finish(sampler.run(settings, 'input'));
+    expect(silent.map(([note]) => note)).toEqual([36, 38]);
+  });
+
   it('keeps what cannot be told from an earlier sound as a take to retry', async () => {
     // The sound goes on whatever is played, so nobody knows whether the note made one.
     const { rig, sampler, results, silent } = await start({

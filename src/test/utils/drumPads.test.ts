@@ -1,16 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { initialState, type DrumSample } from '../../context/AppContext';
 import {
+  asDecided,
   decidePad,
+  decidePads,
+  decisionsNow,
   drumRunNotes,
   onPadsNow,
   padConflict,
   padConflictText,
   padList,
   planDrumRun,
-  replaceSounds,
   type DrumRunRequest,
-  type OccupiedPads,
 } from '../../utils/drumPads';
 
 const sound = (name: string): DrumSample => ({
@@ -70,8 +71,8 @@ describe('the plan of a drum run', () => {
   it('asks about pads that have a sound, and neither choice moves another note', () => {
     const kit = pads({ 1: sound('snare.wav') }),
       open = planDrumRun(request(), kit),
-      kept = planDrumRun(request({ occupied: { choice: 'keep' } }), kit),
-      replaced = planDrumRun(request({ occupied: replaceSounds(open.rows) }), kit);
+      kept = planDrumRun(request({ decisions: decidePads([], [1], kit, 'keep') }), kit),
+      replaced = planDrumRun(request({ decisions: decidePads([], [1], kit, 'replace') }), kit);
     expect(actions(open)).toEqual(['record', 'undecided', 'record']);
     expect(drumRunNotes(open).problem).toMatch(/pad 2, which already has a sound/);
     expect(actions(kept)).toEqual(['record', 'keep', 'record']);
@@ -87,22 +88,26 @@ describe('the plan of a drum run', () => {
     ]);
   });
 
-  it('holds a choice to replace only for the sounds and pads it was made for', () => {
-    const snare = sound('snare.wav'),
-      kit = pads({ 1: snare }),
-      occupied: OccupiedPads = replaceSounds(planDrumRun(request(), kit).rows);
-    for (const changed of [
-      pads({ 1: sound('other.wav') }),
-      pads({ 1: snare, 2: sound('hat.wav') }),
-      pads({ 2: snare }),
-    ])
-      expect(actions(planDrumRun(request({ occupied }), changed))).toContain('undecided');
-  });
+  it.each(['replace', 'keep'] as const)(
+    'holds a choice to %s only for the sounds and pads it was made for',
+    (choice) => {
+      const snare = sound('snare.wav'),
+        kit = pads({ 1: snare }),
+        decisions = decidePads([], [0, 1, 2], kit, choice);
+      for (const changed of [
+        pads({ 1: sound('other.wav') }),
+        pads({ 1: snare, 2: sound('hat.wav') }),
+        pads({ 2: snare }),
+      ])
+        expect(actions(planDrumRun(request({ decisions }), changed))).toContain('undecided');
+    },
+  );
 
   it('has nothing to record when every pad is kept', () => {
     const kit = pads({ 0: sound('a'), 1: sound('b'), 2: sound('c') });
     expect(
-      drumRunNotes(planDrumRun(request({ occupied: { choice: 'keep' } }), kit)).problem,
+      drumRunNotes(planDrumRun(request({ decisions: decidePads([], [0, 1, 2], kit, 'keep') }), kit))
+        .problem,
     ).toMatch(/nothing to record/);
   });
 });
@@ -120,6 +125,22 @@ describe('the pad of a take', () => {
     const chosen = onPadsNow(decidePad(2, pads({ 2: kick }), true), pads());
     expect(padConflict(chosen, pads())).toBeUndefined();
     expect(padConflict(chosen, pads({ 2: kick }))).toBe('changed');
+  });
+  it('of an earlier plan follows the latest answer about the sound that is there', () => {
+    const kit = pads({ 2: kick }),
+      planned = decidePad(2, kit, true),
+      replace = decidePads([], [2], kit, 'replace'),
+      other = pads({ 2: sound('other') });
+    expect(padConflict(asDecided(planned, replace, kit), kit)).toBeUndefined();
+    expect(padConflict(asDecided(decidePad(2, pads(), false), replace, kit), kit)).toBeUndefined();
+    for (const choice of ['keep', undefined] as const)
+      expect(padConflict(asDecided(planned, decidePads(replace, [2], kit, choice), kit), kit)).toBe(
+        'undecided',
+      );
+    expect(padConflict(asDecided(planned, replace, other), other)).toBe('changed');
+    // Once the sound was gone, the answer about it is as well.
+    expect(decisionsNow(replace, kit)).toBe(replace);
+    expect(decisionsNow(replace, other)).toEqual([]);
   });
   it('is named in one text with every other pad that stands in the way', () => {
     const kit = pads({ 0: kick, 4: sound('late.wav') }),

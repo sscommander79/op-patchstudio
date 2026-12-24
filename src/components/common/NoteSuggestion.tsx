@@ -12,9 +12,12 @@ interface Props {
   suggestedNote?: number;
   /**
    * What another check of the same recording surely heard. It is proposed instead of a second opinion
-   * of this one; while that check is `waiting`, nothing is.
+   * of this one. While that check is `waiting`, nothing is proposed, and with `nothing` only the
+   * picker is there, because the caller has another proposal.
    */
-  heard?: number | 'waiting';
+  heard?: number | 'waiting' | 'nothing';
+  /** What was heard, in the words of the caller. Said instead of only naming the note. */
+  heardText?: string;
   /** Takes the proposed key instead of `onConfirm`, for a caller that checks it first. */
   onAccept?: (note: number) => void;
   targetNote?: number;
@@ -31,6 +34,7 @@ export function NoteSuggestion({
   section,
   suggestedNote,
   heard,
+  heardText,
   onAccept,
   targetNote,
   pickerLabel = 'Assign to key',
@@ -67,7 +71,12 @@ export function NoteSuggestion({
   const analysed = analysis?.buffer === input,
     ready = heard === undefined ? analysed : heard !== 'waiting',
     heardNote =
-      typeof heard === 'number' ? heard : ready && analysed ? analysis.result?.midiNote : undefined;
+      typeof heard === 'number'
+        ? heard
+        : // Only while nobody else has a proposal, or knows that there is none.
+          heard === undefined && analysed
+          ? analysis.result?.midiNote
+          : undefined;
   const explicitTarget =
     Number.isInteger(targetNote) && targetNote! >= 0 && targetNote! <= 127 ? targetNote : undefined;
   const suggestion =
@@ -142,7 +151,7 @@ export function NoteSuggestion({
         <>
           <p role="status" style={{ margin: '0 0 12px' }}>
             {heardNote !== undefined && explicitTarget === undefined
-              ? `This recording sounds like ${noteLabel(suggestion!)}. Assign it to the ${noteLabel(suggestion!)} key?`
+              ? `${heardText ?? `This recording sounds like ${noteLabel(suggestion!)}.`} Assign it to the ${noteLabel(suggestion!)} key?`
               : `Your file or chosen destination suggests ${noteLabel(suggestion!)}. Assign it to the ${noteLabel(suggestion!)} key?`}
           </p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -150,7 +159,7 @@ export function NoteSuggestion({
               type="button"
               className="studio-button-primary"
               disabled={disabled}
-              onClick={() => (onAccept ?? onConfirm)(suggestion!)}
+              onClick={() => (onAccept ?? assign)(suggestion!)}
             >
               Yes, assign to {noteLabel(suggestion!)}
             </button>

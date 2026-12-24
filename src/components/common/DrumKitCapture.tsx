@@ -1,13 +1,7 @@
 import type { ReactNode } from 'react';
-import { DraftNumberInput } from './DraftNumberInput';
+import { StrictNumberField, type FieldProblem } from './StrictNumberField';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
-import {
-  DRUM_PADS,
-  padList,
-  replaceSounds,
-  type DrumRunRow,
-  type OccupiedPads,
-} from '../../utils/drumPads';
+import { DRUM_PADS, padList, type DrumRunRow, type PadDecision } from '../../utils/drumPads';
 
 /** What was asked of one note and pad, told as "pad 3, D2 (MIDI 38)". */
 interface Told {
@@ -21,13 +15,15 @@ interface Props {
   onFirstNote: (note: number) => void;
   onFirstPad: (padIndex: number) => void;
   onCount: (count: number) => void;
+  /** What is wrong with the number in a field, by its label. */
+  field: (label: string) => FieldProblem;
   rows: readonly DrumRunRow[];
   /** Why this cannot be recorded, if so. */
   problem?: string;
   /** Start was pressed all the same. */
   refused: boolean;
-  occupied?: OccupiedPads;
-  onOccupied: (choice: OccupiedPads) => void;
+  /** The same answer for all pads shown that have a sound. */
+  onDecide: (choice: PadDecision['choice']) => void;
   describeNote: (note: number) => string;
   timing: string;
   /** The fields and explanations of the times, which are the same for every instrument. */
@@ -62,8 +58,7 @@ export function DrumKitCapture({
   rows,
   problem,
   refused,
-  occupied,
-  onOccupied,
+  onDecide,
   describeNote,
   running,
   blocked,
@@ -75,7 +70,7 @@ export function DrumKitCapture({
   const taken = rows.filter(({ sound }) => sound),
     kept = rows.filter(({ action }) => action === 'keep'),
     played = rows.length - kept.length,
-    decided = !rows.some(({ action }) => action === 'undecided'),
+    all = (choice: PadDecision['choice']) => taken.every(({ action }) => action === choice),
     pads = (some: readonly DrumRunRow[]) => padList(some.map(({ padIndex }) => padIndex)),
     unavailable = running || blocked;
   return (
@@ -86,8 +81,10 @@ export function DrumKitCapture({
         stays silent leaves its pad as it is, and the recording goes on with the next one.
       </p>
       <div className="studio-guided-fields">
-        <KitNumber
+        <StrictNumberField
           label="First note"
+          {...props.field('First note')}
+          step={1}
           hint={describeNote(props.firstNote)}
           value={props.firstNote}
           min={0}
@@ -95,8 +92,10 @@ export function DrumKitCapture({
           disabled={running}
           set={props.onFirstNote}
         />
-        <KitNumber
+        <StrictNumberField
           label="Number of pads"
+          {...props.field('Number of pads')}
+          step={1}
           hint="one note for each pad"
           value={props.count}
           min={1}
@@ -104,8 +103,10 @@ export function DrumKitCapture({
           disabled={running}
           set={props.onCount}
         />
-        <KitNumber
+        <StrictNumberField
           label="First pad"
+          {...props.field('First pad')}
+          step={1}
           hint="the pad for the first note"
           value={props.firstPad + 1}
           min={1}
@@ -137,8 +138,8 @@ export function DrumKitCapture({
             <input
               type="radio"
               name="kit-occupied"
-              checked={decided && occupied?.choice === 'keep'}
-              onChange={() => onOccupied({ choice: 'keep' })}
+              checked={all('keep')}
+              onChange={() => onDecide('keep')}
             />{' '}
             Keep {taken.length === 1 ? 'it' : 'them'} and skip{' '}
             {taken.length === 1 ? 'its note' : 'their notes'}
@@ -147,8 +148,8 @@ export function DrumKitCapture({
             <input
               type="radio"
               name="kit-occupied"
-              checked={decided && occupied?.choice === 'replace'}
-              onChange={() => onOccupied(replaceSounds(rows))}
+              checked={all('replace')}
+              onChange={() => onDecide('replace')}
             />{' '}
             Replace {taken.length === 1 ? 'it' : 'them'} with the new recording
             {taken.length === 1 ? '' : 's'}
@@ -283,28 +284,5 @@ export function DrumKitCapture({
         </section>
       )}
     </section>
-  );
-}
-
-function KitNumber({
-  label,
-  hint,
-  set,
-  ...input
-}: {
-  label: string;
-  hint: string;
-  value: number;
-  min: number;
-  max: number;
-  disabled: boolean;
-  set: (value: number) => void;
-}) {
-  return (
-    <label>
-      {label}
-      <DraftNumberInput aria-label={label} step={1} onValueChange={set} {...input} />
-      <small>{hint}</small>
-    </label>
   );
 }
