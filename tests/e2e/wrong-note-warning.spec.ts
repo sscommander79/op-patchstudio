@@ -1,0 +1,220 @@
+import { readFile } from 'node:fs/promises';
+import JSZip from 'jszip';
+import { expect, test, type Locator, type Page } from './control-audit-test';
+import { downloadDevicePreset, expectMultisampleLoaded, gotoWorkspace } from './workspace-actions';
+
+/** An instrument inside the page: it answers MIDI on its own input, an octave below each key. */
+async function installLowInstrument(page: Page) {
+  await page.addInitScript(() => {
+    let play: ((note: number) => void) | undefined, release: (() => void) | undefined;
+    const sent: number[] = [];
+    Object.defineProperty(window, 'instrumentNotes', { value: sent });
+    const getUserMedia = async () => {
+      const context = new AudioContext({ sampleRate: 48_000 });
+      await context.resume();
+      const destination = context.createMediaStreamDestination(),
+        // An input is never quite silent, and always delivers audio.
+        hum = new OscillatorNode(context, { frequency: 50 }),
+        humLevel = new GainNode(context, { gain: 0.0003 });
+      hum.connect(humLevel).connect(destination);
+      hum.start();
+      play = (note) => {
+        const now = context.currentTime,
+          level = new GainNode(context, { gain: 0 }),
+          wave = context.createPeriodicWave(
+            new Float32Array(5),
+            Float32Array.from([0, 1, 0.5, 0.3, 0.2]),
+          ),
+          voice = new OscillatorNode(context, {
+            frequency: 440 * 2 ** ((note - 12 - 69) / 12),
+          });
+        voice.setPeriodicWave(wave);
+        level.gain.setValueAtTime(0, now);
+        level.gain.linearRampToValueAtTime(0.4, now + 0.01);
+        voice.connect(level).connect(destination);
+        voice.start();
+        release = () => {
+          level.gain.setTargetAtTime(0, context.currentTime, 0.03);
+          voice.stop(context.currentTime + 0.4);
+        };
+      };
+      const track = destination.stream.getAudioTracks()[0],
+        stop = track.stop.bind(track);
+      track.stop = () => {
+        stop();
+        void context.close();
+      };
+      return destination.stream;
+    };
+    const events = new EventTarget();
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia,
+        enumerateDevices: async () => [
+          {
+            deviceId: 'low-instrument',
+            groupId: 'low',
+            kind: 'audioinput',
+            label: 'Low instrument',
+          },
+        ],
+        getSupportedConstraints: () => ({}),
+        addEventListener: events.addEventListener.bind(events),
+        removeEventListener: events.removeEventListener.bind(events),
+      },
+    });
+    class Output extends EventTarget {
+      id = 'low-instrument-midi';
+      name = 'Low instrument';
+      manufacturer = 'Test';
+      type = 'output';
+      state = 'connected';
+      connection = 'open';
+      onstatechange = null;
+      send(data: Uint8Array | number[]) {
+        const [status, note, velocity] = Array.from(data);
+        if ((status & 0xf0) === 0x90 && velocity > 0) {
+          sent.push(note);
+          play?.(note);
+        } else if ((status & 0xf0) === 0x80) release?.();
+      }
+      clear() {}
+      async open() {
+        return this;
+      }
+      async close() {
+        return this;
+      }
+    }
+    const output = new Output(),
+      access = Object.assign(new EventTarget(), {
+        inputs: new Map(),
+        outputs: new Map([[output.id, output]]),
+        sysexEnabled: false,
+        onstatechange: null,
+      });
+    Object.defineProperty(navigator, 'requestMIDIAccess', {
+      configurable: true,
+      value: async () => access,
+    });
+  });
+}
+async function recordRange(page: Page, start: number, end: number) {
+  await gotoWorkspace(page, 'multisample');
+  await page.getByRole('button', { name: 'Record takes', exact: true }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'Record takes' });
+  await dialog.getByRole('button', { name: 'Enable MIDI' }).click();
+  await dialog.getByLabel('MIDI output').selectOption('low-instrument-midi');
+  await dialog.getByText('Optional timing details', { exact: true }).click();
+  for (const [label, value] of [
+    ['Start note', start],
+    ['End note', end],
+    ['Note step', 12],
+    ['Hold duration', 0.9],
+    ['Release tail', 0.5],
+    ['Between-note settling', 0],
+  ] as const)
+    await dialog.getByLabel(label, { exact: true }).fill(String(value));
+  await dialog.getByRole('button', { name: 'Start automatic recording' }).click();
+  await expect(dialog.locator('input[aria-label^="Root note for take"]')).toHaveCount(
+    (end - start) / 12 + 1,
+    { timeout: 60_000 },
+  );
+  return dialog;
+}
+const keys = (dialog: Locator) =>
+  dialog
+    .locator('input[aria-label^="Root note for take"]')
+    .evaluateAll((nodes) => nodes.map((node) => Number((node as HTMLInputElement).value)));
+
+test.setTimeout(120_000);
+
+test('a run that sounds an octave low is told, corrected together, and exported on the right keys', async ({
+  page,
+}) => {
+  await installLowInstrument(page);
+  const dialog = await recordRange(page, 48, 72),
+    warnings = dialog.locator('[data-wrong-note]'),
+    all = dialog.getByRole('group', { name: 'Notes that differ' });
+  await expect(warnings).toHaveCount(3, { timeout: 30_000 });
+  await expect(warnings.first()).toContainText(
+    'C2 was sent, but this take sounds like C1, 1 octave lower.',
+  );
+  await expect(all).toContainText('octave or transpose setting');
+  expect(await keys(dialog)).toEqual([48, 60, 72]);
+  await all.getByRole('button', { name: 'Move 3 takes 1 octave lower' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(warnings).toHaveCount(0);
+  await expect.poll(() => keys(dialog)).toEqual([36, 48, 60]);
+  await expect(dialog.getByRole('heading', { name: 'Review tray' })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Add selected takes' }).click();
+  await expect(dialog.getByRole('status').filter({ hasText: '3 takes added' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expectMultisampleLoaded(page, 3);
+  const name = page.getByRole('textbox', { name: 'Instrument name', exact: true });
+  await name.fill('Low instrument');
+  await name.blur();
+  const path = await (await downloadDevicePreset(page)).path(),
+    zip = await JSZip.loadAsync(await readFile(path)),
+    entry = Object.values(zip.files).find(({ name }) => name.endsWith('patch.json'))!,
+    patch = JSON.parse(await entry.async('string')) as {
+      regions: { 'pitch.keycenter': number; lokey: number; hikey: number }[];
+    };
+  expect(patch.regions.map((r) => [r['pitch.keycenter'], r.lokey, r.hikey])).toEqual([
+    [36, 0, 36],
+    [48, 37, 48],
+    [60, 49, 127],
+  ]);
+  expect(await page.evaluate(() => Reflect.get(window, 'instrumentNotes'))).toEqual([48, 60, 72]);
+});
+
+test('the warning fits small screens and large text, and one take is corrected alone', async ({
+  page,
+}) => {
+  await installLowInstrument(page);
+  const dialog = await recordRange(page, 60, 72),
+    boxes = dialog.locator('.studio-heard-notes, .studio-heard-note');
+  await expect(boxes).toHaveCount(3, { timeout: 30_000 });
+  // The key of the first take is free only after the second one has left it: this is refused.
+  await dialog.getByRole('button', { name: 'Move to C3', exact: true }).click();
+  await expect(boxes.getByRole('alert')).toContainText('Nothing was changed.');
+  expect(await keys(dialog)).toEqual([60, 72]);
+  for (const [width, percent] of [
+    [390, 100],
+    [320, 100],
+    [390, 200],
+  ]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.addStyleTag({ content: `html{font-size:${percent}% !important}` });
+    for (const box of await boxes.all()) {
+      await box.scrollIntoViewIfNeeded();
+      const layout = await box.evaluate((element) => {
+        const outer = element.getBoundingClientRect();
+        return {
+          left: outer.left,
+          right: outer.right,
+          spills: [element, ...element.querySelectorAll('*')].some((part) => {
+            const inner = part.getBoundingClientRect();
+            return (
+              part.scrollWidth > part.clientWidth + 1 && getComputedStyle(part).display !== 'inline'
+            ) || inner.right > outer.right + 1; // prettier-ignore
+          }),
+          buttons: [...element.querySelectorAll('button')].map((button) => {
+            const { width, height } = button.getBoundingClientRect();
+            return Math.min(width, height);
+          }),
+        };
+      });
+      expect(layout.left, `left at ${width} px, ${percent}%`).toBeGreaterThanOrEqual(0);
+      expect(layout.right, `right at ${width} px, ${percent}%`).toBeLessThanOrEqual(width);
+      expect(layout.spills, `text at ${width} px, ${percent}%`).toBe(false);
+      for (const size of layout.buttons) expect(size).toBeGreaterThanOrEqual(44);
+    }
+  }
+  await dialog.getByRole('button', { name: 'Move to C2', exact: true }).click();
+  await expect.poll(() => keys(dialog)).toEqual([48, 72]);
+  // The reason has gone, and so has the message.
+  await expect(boxes.getByRole('alert')).toHaveCount(0);
+  await expect(dialog.locator('[data-corrected-take]')).toBeFocused();
+});
