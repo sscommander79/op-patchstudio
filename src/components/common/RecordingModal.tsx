@@ -224,7 +224,7 @@ export function RecordingModal({
     trayRef = useRef<HTMLHeadingElement>(null),
     /** Where the focus goes once a correction has taken its button away. */
     correctedRef = useRef<{ take?: string } | undefined>(undefined),
-    announcedHeardRef = useRef(new Set<AudioBuffer>()),
+    announcedHeardRef = useRef({ audio: new WeakSet<AudioBuffer>(), takes: 0 }),
     finishRef = useRef<HTMLButtonElement>(null),
     wasBusy = useRef(false),
     wasAsked = useRef(false);
@@ -359,7 +359,7 @@ export function RecordingModal({
     setLateTakeIds([]);
     setRefusedKeys(undefined);
     setHeardAnnouncement('');
-    announcedHeardRef.current.clear();
+    announcedHeardRef.current = { audio: new WeakSet(), takes: 0 };
     setGuidedStep('connect');
     setCommittedCount(0);
     setGuidedAudioVersion(0);
@@ -872,9 +872,14 @@ export function RecordingModal({
       return;
     }
     const known = announcedHeardRef.current,
-      fresh = wrongTakes.filter(({ audioBuffer }) => !known.has(audioBuffer));
-    if (!fresh.length) return;
-    fresh.forEach(({ audioBuffer }) => known.add(audioBuffer));
+      fresh = wrongTakes.filter(({ audioBuffer }) => !known.audio.has(audioBuffer));
+    if (!fresh.length) {
+      // Corrected or removed since then: what was told is no longer true.
+      if (wrongTakes.length !== known.takes) setHeardAnnouncement('');
+      return;
+    }
+    fresh.forEach(({ audioBuffer }) => known.audio.add(audioBuffer));
+    known.takes = wrongTakes.length;
     setHeardAnnouncement(`${wrongKeysText(wrongTakes.length)} See the review tray.`);
   }, [stillListening, wrongTakes]);
   const confirmTakeNote = (id: string, rootNote: number) => {

@@ -386,10 +386,16 @@ describe(
 
     it('offers no common correction when takes differ in different ways', async () => {
       sounds = (sent) => (sent === 72 ? sent : sent - 12);
-      await record(3);
+      const { user } = await record(3);
       expect(warnings()).toHaveLength(2);
       expect(offersAll()).toBe(false);
       expect(announced()).toMatch(/^2 takes do not sound like the keys they are on\./);
+      // What was told is no longer true once one of them is on its note.
+      await user.click(button('Remove take take-3'));
+      expect(warnings()).toHaveLength(2);
+      await user.click(move('C1'));
+      expect(warnings()).toHaveLength(1);
+      expect(announced()).toBe('');
     });
 
     it('changes nothing at all when one key is taken, and explains it only while that is so', async () => {
