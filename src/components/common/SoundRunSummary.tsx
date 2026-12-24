@@ -136,6 +136,7 @@ export function SoundRunSummary({ noteLabel, covered, ...props }: Props) {
     headingRef = useRef<HTMLHeadingElement>(null),
     resultRef = useRef<HTMLParagraphElement>(null),
     shownRef = useRef(shown?.id),
+    cameBehindRef = useRef(false),
     // Behind a dialog nobody hears the result or gets to it, so both wait until that has gone.
     inTop = useInTopDialog(resultRef),
     result = shown
@@ -147,11 +148,17 @@ export function SoundRunSummary({ noteLabel, covered, ...props }: Props) {
     if (shown && !covered) severalSounds.stuckNoteSeen();
   }, [covered, shown]);
   useLayoutEffect(() => {
-    if (!isInTopDialog(resultRef.current)) return;
-    const isNew = shown && shown.id !== shownRef.current;
+    const isNew = !!shown && shown.id !== shownRef.current;
+    if (!isInTopDialog(resultRef.current)) {
+      cameBehindRef.current = isNew;
+      return;
+    }
+    const cameBehind = cameBehindRef.current;
+    cameBehindRef.current = false;
     shownRef.current = summary?.id;
-    // The button that had the focus went with the run.
-    if (isNew && noControlHasFocus()) headingRef.current?.focus();
+    // The button that had the focus went with the run, or the dialog above gave the focus back just
+    // now. Otherwise the user is at something else.
+    if (isNew && (cameBehind || noControlHasFocus())) headingRef.current?.focus();
   }, [inTop, shown, summary]);
   return (
     <>

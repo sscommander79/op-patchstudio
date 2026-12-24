@@ -818,6 +818,38 @@ describe('recording several sounds', () => {
     expect(text('[data-sounds-result]')).toBe('Both sounds are saved in the Library.');
   });
 
+  it('leads to the result that came behind it although Close has the focus again', async () => {
+    const user = await openList(['Bass', 'Lead']),
+      note = gate();
+    holdNote = note.closed;
+    await user.click(start());
+    await waitFor(() => expect(notesOn()).toEqual([48]));
+    await user.click(button('Close'));
+    note.open();
+    await waitFor(() => expect(severalSounds.get().running).toBeUndefined());
+    await user.click(button('Resume recording'));
+    const heading = screen.getByRole('heading', { name: /^Both sounds are saved/ });
+    await waitFor(() => expect(heading).toHaveFocus());
+    // Once: after that the user goes where they like.
+    await user.click(button('Recording help'));
+    await user.click(button('Close this summary'));
+    expect(heading).not.toHaveFocus();
+  });
+
+  it('leaves the focus alone when the result comes after the question', async () => {
+    const user = await openList(['Bass', 'Lead']),
+      note = gate();
+    holdNote = note.closed;
+    await user.click(start());
+    await waitFor(() => expect(notesOn()).toEqual([48]));
+    await user.click(button('Close'));
+    await user.click(button('Resume recording'));
+    await waitFor(() => expect(button('Close')).toHaveFocus());
+    note.open();
+    await finished();
+    expect(button('Close')).toHaveFocus();
+  });
+
   it('tells why it failed, and a note that still sounds, also when the recorder was closed', async () => {
     const user = await openList(['Bass', 'Lead']);
     // Long enough that the note still sounds when the output goes.
