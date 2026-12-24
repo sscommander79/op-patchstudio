@@ -567,6 +567,28 @@ describe('silent and unfinished notes', () => {
     expect(await exported()).toEqual(kit([1, 36], [2, 37]));
   });
 
+  it('leave nothing behind when the recorder is closed during them and opened again', async () => {
+    const { user, show } = await openKit(3);
+    let go = () => {};
+    hold = new Promise((resolve) => (go = resolve));
+    await user.click(start());
+    await waitFor(() => expect(notesOn()).toEqual([36]));
+    show(false);
+    show(true);
+    go();
+    await choose(user);
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(rows()).toHaveLength(0);
+    expect(notesOn()).toEqual([36]);
+    expect(silentPads()).toBe('');
+    expect(screen.queryByRole('region', { name: 'Unfinished notes' })).toBeNull();
+    hold = undefined;
+    midi.outputs[0].send.mockClear();
+    set('Number of pads', 1);
+    await run(user, 1);
+    expect(notesOn()).toEqual([36]);
+  });
+
   it('stop where the user stops them', async () => {
     const { user } = await openKit(3);
     let go = () => {};
@@ -714,6 +736,23 @@ describe('a take that needs a retry', () => {
     expect(screen.queryByRole('button', { name: /^Retry/ })).toBeNull();
     await add(user);
     expect(await exported()).toEqual(kit([1, 36], [5, 36]));
+  });
+
+  it('is kept with its pad when it was removed and the new one is no better', async () => {
+    clipped = new Set([37]);
+    const { user } = await openKit(2);
+    await run(user, 2);
+    await user.click(row(37).getByRole('button', { name: /^Remove take/ }));
+    await user.click(button(/^Retry pad 2, /));
+    await finished(2);
+    expect(selected()).toEqual([true, false]);
+    expect(screen.getByText(/new attempt for pad 2, .* needs another retry/)).toBeVisible();
+    silent = new Set([37]);
+    await user.click(row(37).getByRole('button', { name: /^Remove take/ }));
+    await user.click(button(/^Retry pad 2, /));
+    await finished(1);
+    expect(screen.getByText(/This time pad 2, .* stayed silent/)).toBeVisible();
+    expect(silentPads()).toBe('');
   });
 
   it('stays when the retry is silent, which is said and is no silent pad', async () => {
