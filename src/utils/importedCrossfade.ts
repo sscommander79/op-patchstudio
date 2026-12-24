@@ -144,6 +144,27 @@ export function associateImportedCrossfades(
   return { files: mapped, notice: messages.length ? messages.join(' ') : undefined };
 }
 
+/**
+ * Crossfades are matched by name again when zones are loaded, and whenever a file is imported. Where
+ * that would give a zone another crossfade than it has now, it gets its own one like one that was
+ * set in the editor, which matching leaves alone. None is then a crossfade of zero. This goes for
+ * every place that stores zones, and for zones that stay when another one is replaced.
+ */
+export function keepCrossfades(
+  files: readonly MultisampleFile[],
+  preset: ImportedPresetJson | null | undefined,
+): MultisampleFile[] {
+  // A stored file has lost its folder, so after loading its name alone is what is matched.
+  const loaded = files.map((file) => ({ ...file, file: null, name: file.file?.name ?? file.name })),
+    matches = [files, loaded].map((zones) => associateImportedCrossfades(zones, preset).files);
+  return files.map((file, index) => {
+    const fraction = file.loopCrossfade?.fraction;
+    return matches.every((zones) => zones[index].loopCrossfade?.fraction === fraction)
+      ? file
+      : { ...file, loopCrossfade: { fraction: fraction ?? 0 } };
+  });
+}
+
 export function importedCrossfadeNotice(
   files: readonly MultisampleFile[],
   preset: ImportedPresetJson | null | undefined,

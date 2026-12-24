@@ -2,7 +2,16 @@ import { useEffect, useRef, type RefObject } from 'react';
 
 const FOCUSABLE =
   'summary, button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-const dialogStack: symbol[] = [];
+interface OpenDialog {
+  dialogRef: RefObject<HTMLElement | null>;
+}
+const dialogStack: OpenDialog[] = [];
+
+/** Whether focus may be moved to a control, which must not happen behind a dialog above it. */
+export const isInTopDialog = (control: Element | null | undefined) => {
+  const top = dialogStack.at(-1);
+  return !top || !!top.dialogRef.current?.contains(control ?? null);
+};
 
 function isVisibleControl(control: HTMLElement, dialog: HTMLElement) {
   if (control.hidden || control.closest('[hidden], [aria-hidden="true"]')) return false;
@@ -35,14 +44,13 @@ export function useOwnedDialog({
   onClose: () => void;
   returnFocus?: HTMLElement | null;
 }) {
-  const id = useRef(Symbol('owned-dialog'));
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const returnRef = useRef(returnFocus);
   returnRef.current = returnFocus;
   useEffect(() => {
     if (!active) return;
-    const token = id.current,
+    const token: OpenDialog = { dialogRef },
       previous =
         returnRef.current ??
         (document.activeElement instanceof HTMLElement ? document.activeElement : null);

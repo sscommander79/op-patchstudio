@@ -1882,7 +1882,10 @@ describe('RecordingModal review workflow', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       /All MIDI root notes are already reserved/,
     );
-    expect(screen.queryAllByLabelText(/Name for take/)).toHaveLength(0);
+    // The recording itself is kept, without a key and not selected.
+    expect(screen.getAllByLabelText(/Name for take/)).toHaveLength(1);
+    expect(screen.getByRole('checkbox', { name: /^Select take/ })).not.toBeChecked();
+    expect(screen.queryByText(/^Assigned to/)).toBeNull();
   });
 
   it('explains the disabled Add only while Cancel is the chosen occupied-target resolution', async () => {

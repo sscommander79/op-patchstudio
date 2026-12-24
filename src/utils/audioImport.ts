@@ -1,5 +1,10 @@
 import { nativeRateFailure } from './nativeAudioDecoder';
-import { occupiedRootIndices, assertMultisampleOccupants } from './multisampleZones';
+import {
+  occupiedRootIndices,
+  assertMultisampleOccupants,
+  chosenZoneIndex,
+  fullInstrument,
+} from './multisampleZones';
 import { normalizeSection, type SampleSection } from './sampleSection';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import { readAudioMetadata, type AudioMetadata } from './audioFormats';
@@ -8,7 +13,7 @@ import { midiNoteToString } from './audio';
 import { planProjectAudioCapacity } from './audioSlicing';
 import type { ExpectedAssetIdentity } from './recordingApplication';
 import { applyZeroCrossingToMarkers } from './audio';
-import { associateImportedCrossfades } from './importedCrossfade';
+import { associateImportedCrossfades, keepCrossfades } from './importedCrossfade';
 import { validateProjectArchiveMetadata } from './projectArchive';
 import { preflightAudioImport } from './audioImportPreflight';
 import { audioContextManager } from './audioContext';
@@ -31,6 +36,8 @@ export type ImportDestination =
     }
   | { kind: 'drum-asset'; decision: 'replace'; expected: ExpectedAssetIdentity }
   | { kind: 'drum-unassigned' }
+  /** Gives exactly this zone the new sound, in its place. Its key and export setting stay. */
+  | { kind: 'multisample-zone'; zone: MultisampleFile }
   | {
       kind: 'multisample-root';
       expectedOccupants?: ExpectedAssetIdentity[];
@@ -49,6 +56,8 @@ export interface ImportCommit {
   multisampleFiles: MultisampleFile[];
   appliedIds: string[];
   retainedIds: string[];
+  /** Why a new zone was not added to an instrument that is full. */
+  noRoom?: string;
   assignedCount: number;
   overflowCount: number;
 }
@@ -318,6 +327,7 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
   if (prepared.expectedProjectGeneration !== (state.projectGeneration ?? 0))
     throw new Error('The project was replaced while audio was preparing. Start this import again.');
   if (!prepared.assets.length) throw new Error('Prepared import is empty');
+  let replacedOne = false;
   const byId = new Map(prepared.assets.map((asset) => [asset.id, asset]));
   const ids = new Set<string>();
   for (const selection of prepared.selections) {
@@ -331,12 +341,13 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
   const appliedIds: string[] = [],
     retainedIds: string[] = [];
   let assignedCount = 0,
-    overflowCount = 0;
+    overflowCount = 0,
+    noRoom: string | undefined;
   for (const selection of prepared.selections) {
     const asset = byId.get(selection.id)!;
     const destination = selection.destination;
     if (prepared.instrument === 'drum') {
-      if (destination.kind === 'multisample-root')
+      if (destination.kind === 'multisample-root' || destination.kind === 'multisample-zone')
         throw new Error('Import destination does not match drum mode');
       const trial = [...drums];
       if (destination.kind === 'drum-unassigned') {
@@ -380,18 +391,19 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
         retainedIds.push(asset.id);
       }
     } else {
-      if (destination.kind !== 'multisample-root')
+      if (destination.kind !== 'multisample-root' && destination.kind !== 'multisample-zone')
         throw new Error('Import destination does not match multisample mode');
-      if (
-        !Number.isInteger(destination.rootNote) ||
-        destination.rootNote < 0 ||
-        destination.rootNote > 127
-      )
+      const chosen = destination.kind === 'multisample-zone' ? destination.zone : undefined;
+      const { rootNote } = destination.kind === 'multisample-zone' ? destination.zone : destination;
+      if (!Number.isInteger(rootNote) || rootNote < 0 || rootNote > 127)
         throw new Error('Invalid root note. Edit the root to a whole MIDI value from 0 to 127');
       const trial = [...multis];
-      const occupants = occupiedRootIndices(trial, destination.rootNote);
+      let replaces = Boolean(chosen);
+      const chosenIndex = chosen ? chosenZoneIndex(trial, chosen) : -1;
+      const occupants = occupiedRootIndices(trial, rootNote);
       const index = occupants[0] ?? -1;
-      if (destination.decision === 'replace') {
+      if (destination.kind === 'multisample-zone') trial.splice(chosenIndex, 1);
+      else if (destination.decision === 'replace') {
         identity(trial[index], destination.expected, 'The multisample replacement target');
         assertMultisampleOccupants(
           occupants.map((index) => trial[index]),
@@ -399,16 +411,19 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
             (destination.expected ? [destination.expected] : undefined),
         );
         for (const occupied of [...occupants].reverse()) trial.splice(occupied, 1);
+        replaces = true;
       } else if (index >= 0) {
         retainedIds.push(asset.id);
         continue;
       }
       const capacity = Math.max(0, Math.max(24, multis.length) - trial.length);
       if (capacity < 1) {
+        noRoom ??= fullInstrument(multis.length).refusal;
         retainedIds.push(asset.id);
         continue;
       }
-      let added = multisample(asset, destination.rootNote, state.midiNoteMapping);
+      let added = multisample(asset, rootNote, state.midiNoteMapping);
+      if (chosen) added.included = chosen.included;
       if (state.multisampleSettings.autoZeroCrossing) {
         const adjusted = applyZeroCrossingToMarkers(
           asset.audioBuffer,
@@ -425,27 +440,43 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
           loopEnd: adjusted.loopEnd ?? added.loopEnd,
         };
       }
-      trial.push(added);
-      trial.sort((a, b) => b.rootNote - a.rootNote);
+      if (chosen) trial.splice(chosenIndex, 0, added);
+      else {
+        trial.push(added);
+        trial.sort((a, b) => b.rootNote - a.rootNote);
+      }
       try {
         planProjectAudioCapacity([...drums, ...trial], []);
         validateProjectArchiveMetadata({ ...state, drumSamples: drums, multisampleFiles: trial });
         multis = trial;
         appliedIds.push(asset.id);
         assignedCount++;
-      } catch {
+        replacedOne ||= replaces;
+      } catch (reason) {
+        // It was meant for one zone and nothing else, so whoever chose that is told why.
+        if (chosen) throw reason;
         retainedIds.push(asset.id);
       }
     }
   }
-  if (prepared.instrument === 'multisample')
-    multis = associateImportedCrossfades(multis, state.importedMultisamplePreset).files;
+  if (prepared.instrument === 'multisample') {
+    const associated = associateImportedCrossfades(multis, state.importedMultisamplePreset).files;
+    // A name can have become unique because a zone gave its place to another sound. That is
+    // no reason to change the zones that nobody chose, now or at a later import.
+    const kept = keepCrossfades(multis, state.importedMultisamplePreset);
+    multis = replacedOne
+      ? multis.map(
+          (zone, index) => (state.multisampleFiles.includes(zone) ? kept : associated)[index],
+        )
+      : associated;
+  }
   validateProjectArchiveMetadata({ ...state, drumSamples: drums, multisampleFiles: multis });
   return {
     drumSamples: drums,
     multisampleFiles: multis,
     appliedIds,
     retainedIds,
+    noRoom,
     assignedCount,
     overflowCount,
   };
