@@ -118,7 +118,10 @@ describe('what is said about it', () => {
     // The same note of the sound after it is compared with a wrong one, and tells nothing.
     expect(text([48])).toMatch(/record it again\. Listen to the sounds after it as well\.$/);
     expect(text([48], 'program', true)).toMatch(/record it again\.$/);
-    expect(text([48, 54, 60])).not.toMatch(/after it/);
+    // A slow instrument that plays one note for each sound is noticed only like this.
+    expect(text([48, 54, 60])).toMatch(/Loading time\. Listen to the sounds after it as well\.$/);
+    expect(text([48, 54, 60], 'program', true)).toMatch(/raise Loading time\.$/);
+    expect(text([48, 54, 60], 'hand')).not.toMatch(/after it/);
     // By hand nothing loads on its own, and a later note says nothing about loading.
     expect(text([48], 'hand')).toBeUndefined();
     expect(text([60])).toBeUndefined();

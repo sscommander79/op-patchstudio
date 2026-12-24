@@ -111,13 +111,14 @@ export function soundLikenessText({
   /** No sound comes after this one. */
   last: boolean;
 }): string | undefined {
+  const others = last ? '' : ' Listen to the sounds after it as well.';
   if (notes.length && notes.length === of.length)
     return `“${name}” sounds the same as “${other}”. ${
       changeBy === 'program'
-        ? `The instrument may not follow program changes on channel ${channel}. Check its MIDI settings, or raise Loading time.`
+        ? `The instrument may not follow program changes on channel ${channel}. Check its MIDI settings, or raise Loading time.${others}`
         : 'Check that the sound was changed on the instrument.'
     }`;
   const first = notes.length > 0 && notes.every((note, index) => note === of[index]);
   if (!first || changeBy !== 'program') return undefined;
-  return `The first ${notes.length === 1 ? 'note' : `${notes.length} notes`} of “${name}” ${notes.length === 1 ? 'sounds' : 'sound'} like “${other}”. The instrument may need longer to load a sound. Raise Loading time and record it again.${last ? '' : ' Listen to the sounds after it as well.'}`;
+  return `The first ${notes.length === 1 ? 'note' : `${notes.length} notes`} of “${name}” ${notes.length === 1 ? 'sounds' : 'sound'} like “${other}”. The instrument may need longer to load a sound. Raise Loading time and record it again.${others}`;
 }
