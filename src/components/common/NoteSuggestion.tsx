@@ -10,6 +10,11 @@ interface Props {
   confirmedNote?: number;
   section?: SampleSection;
   suggestedNote?: number;
+  /**
+   * What another check of the same recording surely heard. It is proposed instead of a second opinion
+   * of this one; while that check is `waiting`, nothing is.
+   */
+  heard?: number | 'waiting';
   targetNote?: number;
   pickerLabel?: string;
   pickerId?: string;
@@ -23,6 +28,7 @@ export function NoteSuggestion({
   confirmedNote,
   section,
   suggestedNote,
+  heard,
   targetNote,
   pickerLabel = 'Assign to key',
   pickerId,
@@ -43,7 +49,7 @@ export function NoteSuggestion({
     result: NoteEstimate | null;
   } | null>(null);
   useEffect(() => {
-    if (disabled) return;
+    if (disabled || heard !== undefined) return;
     const controller = new AbortController();
     void suggestOriginalNote(input, controller.signal)
       .then((result) => {
@@ -53,14 +59,16 @@ export function NoteSuggestion({
         if (!controller.signal.aborted) setAnalysis({ buffer: input, result: null });
       });
     return () => controller.abort();
-  }, [input, disabled]);
-  const ready = analysis?.buffer === input,
-    result = ready ? analysis.result : null;
+  }, [input, disabled, heard]);
+  const analysed = analysis?.buffer === input,
+    ready = heard === undefined ? analysed : heard !== 'waiting',
+    heardNote =
+      typeof heard === 'number' ? heard : ready && analysed ? analysis.result?.midiNote : undefined;
   const explicitTarget =
     Number.isInteger(targetNote) && targetNote! >= 0 && targetNote! <= 127 ? targetNote : undefined;
   const suggestion =
     explicitTarget ??
-    result?.midiNote ??
+    heardNote ??
     (Number.isInteger(suggestedNote) && suggestedNote! >= 0 && suggestedNote! <= 127
       ? suggestedNote
       : undefined);
@@ -124,7 +132,7 @@ export function NoteSuggestion({
       ) : (
         <>
           <p role="status" style={{ margin: '0 0 12px' }}>
-            {result && explicitTarget === undefined
+            {heardNote !== undefined && explicitTarget === undefined
               ? `This recording sounds like ${noteLabel(suggestion!)}. Assign it to the ${noteLabel(suggestion!)} key?`
               : `Your file or chosen destination suggests ${noteLabel(suggestion!)}. Assign it to the ${noteLabel(suggestion!)} key?`}
           </p>

@@ -138,3 +138,18 @@ it.each([73, undefined])(
     expect(confirm).toHaveBeenCalledWith(expected);
   },
 );
+it('proposes what another check heard, and never a second opinion', async () => {
+  mocks.suggest.mockResolvedValue({ midiNote: 69 });
+  const props = { audioBuffer: buffer, noteLabel: label, onConfirm: vi.fn(), suggestedNote: 60 };
+  const view = render(<NoteSuggestion {...props} heard="waiting" />);
+  await Promise.resolve();
+  expect(screen.queryByRole('button', { name: /Yes, assign/ })).not.toBeInTheDocument();
+  view.rerender(<NoteSuggestion {...props} heard={57} />);
+  expect(
+    screen.getByText('This recording sounds like Note 57. Assign it to the Note 57 key?'),
+  ).toBeInTheDocument();
+  expect(mocks.suggest).not.toHaveBeenCalled();
+  // Without such an answer it listens itself, as before.
+  view.rerender(<NoteSuggestion {...props} />);
+  expect(await screen.findByRole('button', { name: 'Yes, assign to A4' })).toBeInTheDocument();
+});
