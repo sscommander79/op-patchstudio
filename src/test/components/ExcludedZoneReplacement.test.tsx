@@ -969,6 +969,24 @@ describe('recording onto an excluded zone', () => {
       expect(replacement(dialog)).toBeChecked();
       expect(dialog.queryByText(dropped)).toBeNull();
     });
+    it.each(['old.wav', 'kept.wav'])(
+      'may be for a free note instead, before the first take is there (%s)',
+      async (name) => {
+        const user = setup();
+        const dialog = await record(user, name, 0);
+        await user.click(dialog.getByRole('radio', { name: 'Choose free note' }));
+        await user.click(dialog.getByRole('button', { name: 'Start recording' }));
+        await dialog.findByRole('textbox', { name: /^Name for take/ });
+        // The key is only proposed, so it is still asked for.
+        expect(dialog.queryByText(/^Assigned to/)).toBeNull();
+        expect(add(RECORD)).toBeDisabled();
+        confirmKey('take-1', 64);
+        await user.click(add(RECORD));
+        await waitFor(() => expect(zones()).toHaveLength(4));
+        expect(names()).toEqual(expect.arrayContaining(['kept.wav', 'spare.wav', 'old.wav']));
+        expect(zones().find((item) => item.name.startsWith('Take 1'))?.rootNote).toBe(64);
+      },
+    );
     it.each(['Replace', 'Cancel'])(
       'is dropped when the included zone leaves the key, so that Add works again (%s)',
       async (choice) => {

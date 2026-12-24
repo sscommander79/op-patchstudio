@@ -199,7 +199,9 @@ export function RecordingModal({
       target.kind === 'multisample' ? (currentZone?.rootNote ?? target.rootNote) : undefined;
   // Read when a take arrives, which may be long after the input was opened.
   const targetRootRef = useRef(targetRoot),
-    targetUsedRef = useRef(false);
+    targetUsedRef = useRef(false),
+    resolutionRef = useRef(resolution);
+  resolutionRef.current = resolution;
   targetRootRef.current = targetRoot;
   targetUsedRef.current = targetUsed;
   const occupied = useMemo(
@@ -487,7 +489,11 @@ export function RecordingModal({
           hasKey = true;
         if (instrument === 'multisample') {
           const explicitRoot =
-              existing.length === 0 && !targetUsedRef.current ? targetRootRef.current : undefined,
+              existing.length === 0 &&
+              !targetUsedRef.current &&
+              resolutionRef.current !== 'choose-free'
+                ? targetRootRef.current
+                : undefined,
             start = targetRootRef.current ?? 60;
           const proposed =
             explicitRoot ??
