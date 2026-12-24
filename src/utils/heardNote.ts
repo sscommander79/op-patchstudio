@@ -58,6 +58,23 @@ const HELD_TIME = 0.6;
 /** For a part: how far from repeating it may be, and how clearly only the note repeats like that. */
 const MOST_DIFFERENCE = 0.4;
 const LEAST_FUNDAMENTAL = 0.06;
+/** Parts of a period after which a note 2, 3, 5 or 7 times as high repeats, but the note least. */
+const HARMONIC_LAGS = [1 / 2, 1 / 3, 2 / 5, 3 / 7];
+/**
+ * Another note in between takes the answer away when it lasts this many 20 ms blocks and is at most
+ * about 15 dB quieter than the note. A shorter or fainter one can stay unnoticed.
+ */
+const OTHER_BLOCKS = 3;
+const OTHER_POWER = 0.03;
+/** How exactly it must repeat: a note does, noise, a click or a beating chorus does not. */
+const OTHER_REPEAT = 0.1;
+/** Semitones. Vibrato and a bend stay nearer to the note. */
+const OTHER_DISTANCE = 0.7;
+/**
+ * The same note sounds like its octave while a filter or chorus takes its odd harmonics away. What
+ * is left of them, as a part of the energy, tells it from a real octave, which has none.
+ */
+const OTHER_HARMONICS = 0.005;
 /** Only a starting point, so a rough repeat will do. */
 const ROUGH_REPEAT = 0.35;
 /** The shortest repeat can be a half or a multiple of the real one. */
@@ -285,10 +302,18 @@ function difference(data: Float32Array, start: number, length: number, lag: numb
   return least;
 }
 
+/** The least difference near a lag that lies between two samples. */
+function leastDifference(data: Float32Array, start: number, length: number, lag: number) {
+  const at = Math.round(lag),
+    [left, center, right] = [at - 1, at, at + 1].map((l) => difference(data, start, length, l, 1)),
+    curve = left - 2 * center + right;
+  return curve > 0 ? Math.max(0, center - (left - right) ** 2 / (8 * curve)) : center;
+}
+
 /**
  * The windows only sample a long sound, and an arpeggio can show them the same note every time.
- * This looks at every sounding block: does it repeat like the note, and not like one an octave or a
- * twelfth above it? Most of the sound must, by energy and by time.
+ * This looks at every sounding block: does it repeat like the note, and not like one of its
+ * harmonics? Most of the sound must, by energy and by time.
  */
 async function holdsThroughout(
   data: Float32Array,
@@ -305,8 +330,9 @@ async function holdsThroughout(
     length = Math.max(block, Math.round(period)),
     step = Math.max(1, Math.floor(sampleRate / 12000));
   let energy = 0,
-    heldEnergy = 0,
-    held = 0;
+    heldEnergy = 0;
+  const held: number[] = [],
+    others: number[] = [];
   for (const [n, b] of sounding.entries()) {
     if (n % 100 === 0) {
       await pause();
@@ -320,14 +346,60 @@ async function holdsThroughout(
         same = Math.max(after(1), after(periods));
       return (
         same <= MOST_DIFFERENCE &&
-        Math.min(after(periods - 1 / 2), after(periods - 1 / 3)) >= same + LEAST_FUNDAMENTAL
+        HARMONIC_LAGS.every((lag) => after(periods - lag) >= same + LEAST_FUNDAMENTAL)
       );
     });
-    if (!holds) continue;
-    held++;
-    heldEnergy += powers[b];
+    (holds ? held : others).push(b);
+    if (holds) heldEnergy += powers[b];
   }
-  return held >= sounding.length * HELD_TIME && heldEnergy >= energy * HELD_ENERGY;
+  if (held.length < sounding.length * HELD_TIME || heldEnergy < energy * HELD_ENERGY) return false;
+  return !(await soundsBetween(data, powers, held, others, block, sampleRate, note, signal));
+}
+
+/**
+ * Is there another note where the sound does not repeat like the one that was heard? Those parts are
+ * too small to count above, but an ordinary note has noise, beating or silence there, not a pitch.
+ */
+async function soundsBetween(
+  data: Float32Array,
+  powers: Float64Array,
+  held: number[],
+  others: number[],
+  block: number,
+  sampleRate: number,
+  note: number,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const { read, rate, stride } = analysisReader(sampleRate),
+    length = Math.floor((OTHER_BLOCKS * block) / stride),
+    whole = sampleRate / (440 * Math.pow(2, (note - 69) / 12)),
+    usual = held.map((b) => powers[b]).sort((a, b) => a - b)[held.length >> 1];
+  let looked = 0;
+  for (let n = 0; n + OTHER_BLOCKS <= others.length; n++) {
+    const b = others[n];
+    if (others[n + OTHER_BLOCKS - 1] !== b + OTHER_BLOCKS - 1) continue;
+    let power = 0;
+    for (let i = 0; i < OTHER_BLOCKS; i++) power += powers[b + i] / OTHER_BLOCKS;
+    if (power < usual * OTHER_POWER) continue;
+    if (looked++ % 20 === 0) {
+      await pause();
+      checkNoteAnalysis(signal);
+    }
+    const period = repeatLength(
+      read(data, b * block, length),
+      rate,
+      OTHER_REPEAT,
+      LOWEST_HZ,
+      HIGHEST_HZ,
+    );
+    if (!period || Math.abs(noteOf(rate / period) - note) <= OTHER_DISTANCE) continue;
+    const times = whole / (period * stride),
+      harmonic = Math.round(times),
+      left = (lag: number) => leastDifference(data, b * block, OTHER_BLOCKS * block, lag);
+    if (harmonic < 2 || Math.abs(12 * Math.log2(times / harmonic)) > OTHER_DISTANCE) return true;
+    if (left(whole / harmonic) - left(whole) < OTHER_HARMONICS) return true;
+  }
+  return false;
 }
 
 async function channelNote(

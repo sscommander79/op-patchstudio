@@ -210,6 +210,23 @@ describe('comparing a recording with the note that was sent', { timeout: 60000 }
           );
     });
 
+    it('for a note that loses its odd harmonics, or its pitch, for a moment', async () => {
+      // A chorus or phaser can do that. A tenth of a second then sounds much like the octave.
+      const dips = (t: number) => t % 1.3 > 1.2;
+      for (const note of [45, 57, 76])
+        for (const wave of ['saw', 'square']) {
+          const partial = (n: number, t: number) => (n % 2 && dips(t) ? 0.095 : 1),
+            strong: Spectrum = WAVES[wave].flatMap(([n, a]) => (n % 2 ? [[n, a]] : [[n, a], [n, a]])), // prettier-ignore
+            sound = tone(note, [...strong, [2, 0.5]], { rate: 48000, seconds: 6, partial });
+          expect(summary(await compare(sound, note, 48000))).toBe(`same ${note}`);
+        }
+      const hiss = noise(6, 9, 48000),
+        covered = tone(57, WAVES.saw, { rate: 48000, seconds: 6 }).map((v, i) =>
+          dips(i / 48000) ? hiss[i] : v,
+        );
+      expect(summary(await compare(covered, 57, 48000))).toBe('same 57');
+    });
+
     it('with silence around the sound and a long decay into noise', async () => {
       const rate = 48000,
         data = new Float32Array(rate * 4),
@@ -390,6 +407,24 @@ describe('comparing a recording with the note that was sent', { timeout: 60000 }
         [69, 0.5],
       ]);
       await none(accents.map((v, i) => (Math.floor(i / 24000) % 2 ? 0.3 * v : v)), rate); // prettier-ignore
+    });
+
+    it('for a second note in between that is short or quiet, down to its limit', async () => {
+      const rate = 48000;
+      /** `rest` notes of A4, and then a shorter one at another note. */
+      const pattern = (note: number, main: number, other: number, gain: number, wave = 'sine') => {
+        const turns: [number, number][] = [[69, main], [note, other]]; // prettier-ignore
+        const at = (i: number) => (i / rate) % (main + other) >= main;
+        return sequence(rate, 11.42, turns, wave).map((v, i) => (at(i) ? gain * v : v));
+      };
+      await none(pattern(57, 0.75, 0.25, 0.6), rate);
+      await none(pattern(81, 0.875, 0.125, 0.8), rate);
+      for (const note of [57, 64, 70, 76, 81, 88, 97, 103])
+        for (const wave of ['sine', 'saw']) await none(pattern(note, 1.4, 0.1, 0.25, wave), rate);
+      // A quarter of the level is 12 dB below, and 60 ms is enough. A shorter or fainter one can stay unnoticed, but is never the answer.
+      await none(pattern(57, 1.17, 0.07, 0.25), rate);
+      expect(summary(await compare(pattern(57, 1.4, 0.1, 0.1), 69, rate))).toBe('same 69');
+      expect(summary(await compare(pattern(81, 1.17, 0.03, 1), 69, rate))).toBe('same 69');
     });
 
     it('for a loud note at the end that is too short for a window', async () => {
