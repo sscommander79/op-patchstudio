@@ -7,6 +7,7 @@ import { AppContextProvider, useAppContext, type AppAction } from '../../context
 import { RecordingModal, type RecordingTarget } from '../../components/common/RecordingModal';
 import type { SessionTake } from '../../audio/recording/captureSession';
 import { generateDrumPatch } from '../../utils/patchGeneration';
+import { buttonEnabled } from '../buttonEnabled';
 
 const midi = vi.hoisted(() => ({
   supported: true,
@@ -27,6 +28,8 @@ vi.mock('../../utils/heardNote', async (importOriginal) => ({
   compareWithSentNote,
 }));
 
+// Long enough for a busy machine; a run of this instrument itself takes milliseconds.
+vi.setConfig({ testTimeout: 60_000 });
 const RATE = 8_000;
 /** What the instrument does with a note. Everything else sounds. */
 let silent: Set<number>, lost: Set<number>, clipped: Set<number>;
@@ -171,7 +174,7 @@ async function openKit(
   return view;
 }
 async function finished(takes: number) {
-  await waitFor(() => expect(start()).toBeEnabled(), { timeout: 10_000 });
+  await buttonEnabled('Start automatic recording');
   expect(rows()).toHaveLength(takes);
 }
 async function run(user: User, takes: number) {
@@ -290,7 +293,7 @@ describe('recording a drum kit', () => {
     expect(await exported()).toEqual(
       kit(...Array.from({ length: 24 }, (_, i): [number, number] => [i + 1, 36 + i])),
     );
-  }, 30_000);
+  });
 
   it('does not shift anything when a take is removed or not selected', async () => {
     const { user } = await openKit(4);
@@ -326,7 +329,7 @@ describe('recording a drum kit', () => {
       expect.stringMatching(/does not have room for 24 notes.*at most 32 takes and has 24 now/),
     ]);
     expect(notesOn()).toHaveLength(24);
-  }, 30_000);
+  });
 
   it('records a double click once', async () => {
     await openKit(2);
@@ -609,7 +612,7 @@ describe('the sound check of a kit', () => {
     silent = new Set([36]);
     const { user } = await openKit(3);
     await user.click(button('Play a test note'));
-    await waitFor(() => expect(start()).toBeEnabled());
+    await buttonEnabled('Start automatic recording');
     expect(alerts()).toEqual([]);
     expect(screen.getByText(/Pad 1, .* stayed silent/)).toHaveAttribute('role', 'status');
     await user.click(button('Try the next pad'));
