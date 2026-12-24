@@ -12,6 +12,7 @@ import { AppContextProvider, useAppContext, useProjectHistory } from '../../cont
 import { midiRoutes } from '../../midi/routeLease';
 import { audioContextManager } from '../../utils/audioContext';
 import type { NoteComparison } from '../../utils/heardNote';
+import { collectGarbage } from '../fixtures/garbage';
 import { indexedDB as database } from '../../utils/indexedDB';
 import type { LibraryPresetData } from '../../utils/libraryUtils';
 
@@ -795,6 +796,45 @@ describe('recording several sounds', () => {
     expect(recordingLeases.current()).toBeUndefined();
   });
 
+  it('announces that reason once, and does not cut it off when all is over', async () => {
+    const user = await openList(['Bass', 'Brass']),
+      closing = gate();
+    inputError = 'The audio input could not be used.';
+    holdClose = closing.closed;
+    await user.click(start());
+    await waitFor(() => expect(text('[data-sounds-announcement]')).toBe(inputError));
+    closing.open();
+    await finished();
+    expect(text('[data-sounds-announcement]')).toBe(inputError);
+    expect(text('[data-sounds-result]')).toBe('None of 2 sounds are saved in the Library.');
+    expect(summary()).toHaveTextContent(inputError);
+    // The next run is told as always.
+    inputError = undefined;
+    await user.click(start());
+    await waitFor(() => expect(text('[data-sounds-announcement]')).toMatch(/^Recording sound/));
+    await finished();
+    expect(text('[data-sounds-announcement]')).toBe('');
+  });
+
+  it('announces it with the result when a question was in front of it', async () => {
+    const user = await openList(['Bass', 'Brass']),
+      input = gate(),
+      closing = gate();
+    holdInput = input.closed;
+    await user.click(start());
+    await user.click(button('Close'));
+    const resume = await screen.findByRole('button', { name: 'Resume recording' });
+    inputError = 'The audio input could not be used.';
+    holdClose = closing.closed;
+    input.open();
+    await waitFor(() => expect(severalSounds.get().running?.ending).toBe(inputError));
+    closing.open();
+    await waitFor(() => expect(severalSounds.get().running).toBeUndefined());
+    await user.click(resume);
+    await waitFor(() => expect(text('[data-sounds-result]')).toContain(inputError));
+    expect(text('[data-sounds-announcement]')).toBe('');
+  });
+
   it('waits until the user has changed the sound by hand', async () => {
     const user = await openList(['Bass', 'Lead'], { byHand: true });
     await user.click(start());
@@ -1206,6 +1246,36 @@ describe('an earlier recording after several sounds', () => {
     expect(screen.getAllByRole('group', { name: /^Take / })).toHaveLength(1);
   });
 
+  it('does not ask before a retry of a take that was recorded after a new sound check', async () => {
+    const user = open();
+    clipped = true;
+    await user.click(button('Record first note only'));
+    await screen.findByRole('button', { name: /^Retry/ });
+    clipped = false;
+    await chooseSeveral(user);
+    await recordSeveral(user);
+    await finished();
+    await chooseOne(user);
+    await check(user);
+    // The key of the first take is taken in review, so this one is recorded on another.
+    type('Start note', 50);
+    await check(user);
+    clipped = true;
+    await user.click(button('Record first note only'));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Retry/ })).toHaveLength(2));
+    clipped = false;
+    send.mockClear();
+    const [before, after] = screen.getAllByRole('button', { name: /^Retry/ });
+    await user.click(before);
+    expect(alerts()).toContainEqual(expect.stringMatching(refusal));
+    expect(sent()).toEqual([]);
+    await user.click(after);
+    await waitFor(() => expect(notesOn()).toEqual([50]));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Retry/ })).toHaveLength(1));
+    // What is from before is still to be asked about.
+    expect(asks()).not.toBeNull();
+  });
+
   it('needs a new sound check for a new recording, and then asks for nothing else', async () => {
     const user = await openList(['Bass', 'Brass']);
     await user.click(start());
@@ -1521,6 +1591,30 @@ describe('correcting a saved sound', () => {
   });
 });
 
+describe('the audio of an input', () => {
+  it.each(['Enable input', 'Record first note only'])(
+    'is let go when the recorder is closed: %s',
+    async (name) => {
+      const user = open();
+      await user.click(button(name));
+      await waitFor(() => expect(sessions).toHaveLength(1));
+      if (name !== 'Enable input') {
+        await screen.findByRole('group', { name: /^Take / });
+        await waitFor(() => expect(recordingLeases.current()).toBeUndefined());
+      }
+      const session = new WeakRef(sessions[0]);
+      sessions.length = 0;
+      await user.click(screen.getAllByRole('button', { name: 'Close' })[0]);
+      if (name !== 'Enable input') await user.click(button('Stop and discard'));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(async () => {
+        await collectGarbage();
+        expect(session.deref()).toBeUndefined();
+      });
+    },
+  );
+});
+
 describe('the reservation of recording', () => {
   it('is held by the recorder while its input is open, and by a run from start to end', async () => {
     const user = open();
@@ -1567,6 +1661,38 @@ describe('the reservation of recording', () => {
       await user.click(button('Enable input'));
       await waitFor(() => expect(sessions.at(-1)!.status.state).toBe('monitoring'));
       expect(sessions).toHaveLength(opened + 1);
+    },
+  );
+
+  it.each(['Start recording', 'Wait for sound'])(
+    'is not taken by “%s” when Stop came before any input was open',
+    async (name) => {
+      const user = open(),
+        closing = gate(),
+        createContext = audioContextManager.createContext.bind(audioContextManager);
+      await user.click(button('Record first note only'));
+      await screen.findByRole('group', { name: /^Take / });
+      if (name === 'Wait for sound')
+        await user.selectOptions(screen.getByLabelText('Recording starts'), 'sound');
+      const opened = sessions.length;
+      vi.spyOn(audioContextManager, 'createContext').mockImplementation((options) =>
+        Object.assign(createContext(options), {
+          close: () => closing.closed,
+          createBufferSource: () => ({ connect: vi.fn(), disconnect: vi.fn(), start: vi.fn(), stop: vi.fn() }), // prettier-ignore
+        }),
+      );
+      await user.click(button(/^Listen to take/));
+      expect(button('Stop recording')).toBeDisabled();
+      await user.click(button(name));
+      expect(button('Stop recording')).toBeEnabled();
+      await user.click(button('Stop recording'));
+      expect(button('Stop recording')).toBeDisabled();
+      closing.open();
+      await act(() => new Promise<void>((resolve) => void setTimeout(resolve, 30)));
+      expect(sessions).toHaveLength(opened);
+      expect(recordingLeases.current()).toBeUndefined();
+      expect(alerts()).toEqual([]);
+      expect(button('Stop recording')).toBeDisabled();
     },
   );
 

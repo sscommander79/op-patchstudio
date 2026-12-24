@@ -33,12 +33,18 @@ export interface RunningSounds {
   stopping: boolean;
   /** Why it is ending by itself. What it has reserved is given back a little later. */
   ending?: string;
+  /** Whoever began it tells the reason, because nothing was sent to the instrument. */
+  isRefusal?: boolean;
+  /** `ending` was announced, with nothing in front of the recorder. */
+  reasonTold?: boolean;
 }
 export interface SoundRunSummary {
   id: number;
   outcome: MultiSoundOutcome;
   /** The list as it was recorded. */
   rows: readonly SoundRow[];
+  /** What was announced already of why it ended, while the run was still being cleaned up. */
+  reasonTold?: string;
 }
 export interface SeveralSounds {
   /** Chosen instead of one sound. Every visit begins with one. */
@@ -127,7 +133,7 @@ async function start(
         ...request,
         plan,
         onProgress: (progress) => changeRunning({ progress }),
-        onEnding: (ending) => changeRunning({ ending }),
+        onEnding: (ending, isRefusal) => changeRunning({ ending, isRefusal }),
         onSoundChange: () => change({ soundChanges: store.get().soundChanges + 1 }),
         onSound: (index, sound) => {
           const sounds = store.get().running?.sounds.map((old, at) => (at === index ? sound : old));
@@ -148,7 +154,9 @@ async function start(
     change({ running: undefined });
     return outcome.problems.map(({ message }) => message);
   }
-  change({ running: undefined, summary: { id: ++lastRun, outcome, rows } });
+  const now = store.get().running,
+    reasonTold = now?.reasonTold ? now.ending : undefined;
+  change({ running: undefined, summary: { id: ++lastRun, outcome, rows, reasonTold } });
   return undefined;
 }
 
@@ -173,6 +181,8 @@ export const severalSounds = {
   soundChanged: () => run?.soundChanged(),
   /** The instrument is on the right sound again, up to this change or to the last one. */
   answerFor: (answeredChanges = store.get().soundChanges) => change({ answeredChanges }),
+  /** Whoever listens has heard why the run is ending, so its summary does not say it again. */
+  reasonTold: () => changeRunning({ reasonTold: true }),
   closeSummary: () => change({ summary: undefined }),
   /** Gives the sounds that were not saved back to the list, and shows it. False without room. */
   listUnsaved: () => {

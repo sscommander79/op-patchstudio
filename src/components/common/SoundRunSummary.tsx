@@ -140,7 +140,10 @@ export function SoundRunSummary({ noteLabel, covered, ...props }: Props) {
     // Behind a dialog nobody hears the result or gets to it, so both wait until that has gone.
     inTop = useInTopDialog(resultRef),
     result = shown
-      ? [`${headingText(shown.outcome)}.`, ...reasonsText(shown.outcome)].join(' ')
+      ? [
+          `${headingText(shown.outcome)}.`,
+          ...reasonsText(shown.outcome).filter((reason) => reason !== shown.reasonTold),
+        ].join(' ')
       : '',
     [told, setTold] = useState('');
   if (inTop && told !== result) setTold(result);

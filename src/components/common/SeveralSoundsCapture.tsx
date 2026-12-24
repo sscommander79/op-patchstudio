@@ -136,9 +136,18 @@ export function SeveralSoundsCapture({
   });
   // Behind a dialog nobody hears it, so it is told when that has gone.
   const inTop = useInTopDialog(sectionRef),
-    toTell = running ? announcement(running) : '',
-    [told, setTold] = useState('');
+    [told, setTold] = useState(''),
+    toTell = running
+      ? announcement(running)
+      : // It is not taken away while it may still be read aloud.
+        told && told === summary?.reasonTold
+        ? told
+        : '';
   if (inTop && told !== toTell) setTold(toTell);
+  const isReasonTold = inTop && !!running?.ending && told === running.ending;
+  useEffect(() => {
+    if (isReasonTold) severalSounds.reasonTold();
+  }, [isReasonTold]);
   const isRunning = !!running,
     summaryId = summary?.id,
     before = useRef({ isRunning, summaryId });
@@ -373,9 +382,10 @@ function announcement({
   changeBy,
   stopping,
   ending,
+  isRefusal,
 }: RunningSounds) {
   const name = `“${names[sound]}”`;
-  if (ending) return ending;
+  if (ending) return isRefusal ? '' : ending;
   if (stopping) return 'Stopping the recording.';
   if (step === 'change-by-hand')
     return `Change the sound on your instrument to ${name}, then press “I have changed it, go on”.`;
