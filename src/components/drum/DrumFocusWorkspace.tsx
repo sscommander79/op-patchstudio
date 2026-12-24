@@ -36,7 +36,7 @@ export function DrumFocusWorkspace({
   onPlayed,
 }: DrumFocusWorkspaceProps) {
   const { state, dispatch } = useAppContext();
-  const { play } = useAudioPlayer();
+  const { play, stopCurrentPlayback } = useAudioPlayer();
   const { canUndo } = useProjectHistory();
   const [detail, setDetail] = useState({
     selectedIndex,
@@ -141,6 +141,12 @@ export function DrumFocusWorkspace({
     }
   };
 
+  // The editor plays sounds of its own, so nothing from here may go on under it.
+  const openEditor = () => {
+    stopCurrentPlayback();
+    setZoomOpen(true);
+  };
+
   const selectFromEditor = (index: number, expectedAsset?: DrumSample) => {
     // WebKit can blur a focused editor control to body before clicking another button.
     // An explicit selection action inside this view still owns its collapse/recovery.
@@ -241,7 +247,7 @@ export function DrumFocusWorkspace({
                 height={130}
                 inPoint={Math.round(sample.inPoint * sample.audioBuffer.sampleRate)}
                 outPoint={Math.round(sample.outPoint * sample.audioBuffer.sampleRate)}
-                onZoomEdit={() => setZoomOpen(true)}
+                onZoomEdit={openEditor}
               />
             )}
           </div>
@@ -276,7 +282,7 @@ export function DrumFocusWorkspace({
           <DrumFunctionButton
             icon="trim"
             disabled={!sample?.isLoaded || !sample.audioBuffer}
-            onClick={() => setZoomOpen(true)}
+            onClick={openEditor}
           >
             Trim
           </DrumFunctionButton>
@@ -532,7 +538,7 @@ export function DrumFocusWorkspace({
                 height={116}
                 inPoint={Math.round(sample.inPoint * sample.audioBuffer.sampleRate)}
                 outPoint={Math.round(sample.outPoint * sample.audioBuffer.sampleRate)}
-                onZoomEdit={() => setZoomOpen(true)}
+                onZoomEdit={openEditor}
               />
             )}
             <div className="studio-sample-controls">
@@ -655,11 +661,7 @@ export function DrumFocusWorkspace({
               Detailed edit
             </button>
             {sample.audioBuffer && (
-              <button
-                type="button"
-                className="studio-button-secondary"
-                onClick={() => setZoomOpen(true)}
-              >
+              <button type="button" className="studio-button-secondary" onClick={openEditor}>
                 Zoom and edit waveform
               </button>
             )}

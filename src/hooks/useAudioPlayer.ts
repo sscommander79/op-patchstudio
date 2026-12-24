@@ -211,6 +211,7 @@ const createFirefoxFade = (
 export function useAudioPlayer() {
   const currentSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const currentGainNodeRef = useRef<GainNode | null>(null);
+  const playRequestRef = useRef(0);
   const currentPanNodeRef = useRef<StereoPannerNode | null>(null);
   const stateRef = useRef<AudioPlayerState>({
     isPlaying: false,
@@ -364,6 +365,8 @@ export function useAudioPlayer() {
   );
 
   const stopCurrentPlayback = useCallback(() => {
+    // One that is still waiting for the audio device does not start any more either.
+    playRequestRef.current += 1;
     if (currentSourceRef.current) {
       try {
         currentSourceRef.current.stop();
@@ -1062,9 +1065,11 @@ export function useAudioPlayer() {
     ) => {
       // Stop any current playback
       stopCurrentPlayback();
+      const request = playRequestRef.current;
 
       try {
         const audioContext = await audioContextManager.getAudioContext();
+        if (request !== playRequestRef.current) return false;
         let buffer = audioBuffer;
 
         // Apply reverse if enabled

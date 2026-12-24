@@ -86,7 +86,7 @@ export function DrumSampleTable({
   onSelectSample,
 }: DrumSampleTableProps) {
   const { state, dispatch } = useAppContext();
-  const { play } = useAudioPlayer();
+  const { play, stopCurrentPlayback } = useAudioPlayer();
   const fileInputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const [isMobile, setIsMobile] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
@@ -260,6 +260,8 @@ export function DrumSampleTable({
   const openZoomModal = (index: number) => {
     const sample = state.drumSamples[index];
     if (sample && sample.audioBuffer) {
+      // The editor plays sounds of its own, so nothing from here may go on under it.
+      stopCurrentPlayback();
       setSelectedSample({
         index,
         audioBuffer: sample.audioBuffer,

@@ -74,7 +74,8 @@ export function MultisampleSampleTable({
       .filter((conflict) => conflict.indices.includes(index))
       .map(zoneConflictLabel)
       .join(', ');
-  const { playWithADSR, releaseNote } = useAudioPlayer();
+  const { playWithADSR, releaseNote, stopAllNotes } = useAudioPlayer();
+  const playRequest = useRef<AbortController>(null);
   const [draggedItem, setDraggedItem] = useState<number | null>(null);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -295,8 +296,11 @@ export function MultisampleSampleTable({
       // Use the ADSR-enabled audio player with the same functionality as keyboard play
       const noteId = `multisample-table-${index}-${Date.now()}`;
       setCurrentPlayingNoteId(noteId);
+      const request = new AbortController();
+      playRequest.current = request;
 
       await playWithADSR(sample.audioBuffer, noteId, {
+        signal: request.signal,
         playbackRate: 1, // No pitch shifting for table play
         gain: state.multisampleSettings.gain || 0,
         pan: 0, // No pan control for multisample
@@ -323,6 +327,8 @@ export function MultisampleSampleTable({
   };
 
   const stopPlayback = () => {
+    // A sound that is still waiting for the audio device would start after its key was let go.
+    playRequest.current?.abort();
     if (currentPlayingNoteId) {
       if (state.multisampleSettings.loopOnRelease) {
         // For loop on release, trigger release phase
@@ -367,6 +373,10 @@ export function MultisampleSampleTable({
   };
 
   const openZoomModal = (index: number) => {
+    // The editor plays sounds of its own, so nothing from here may go on under it, not even a loop
+    // that is being released.
+    stopPlayback();
+    stopAllNotes();
     setZoomSampleIndex(index);
     setZoomModalOpen(true);
   };
