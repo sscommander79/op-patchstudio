@@ -15,7 +15,7 @@ import {
 } from '../../../audio/recording/multiSoundRun';
 import type { SoundPlan } from '../../../audio/recording/soundPlan';
 import { RouteLeaseRegistry } from '../../../midi/routeLease';
-import { sharedDifferences } from '../../../utils/heardNoteCorrection';
+import { sharedDifferences, wrongKey } from '../../../utils/heardNoteCorrection';
 import type { SoundPresetRequest, SoundSaveOutcome } from '../../../utils/soundPreset';
 
 const settings = {
@@ -307,11 +307,13 @@ describe('recording several sounds', () => {
     ]);
   });
 
-  it('says so when the instrument went on with the sound before', async () => {
-    // Program 2 is loaded too late for its first note, and program 4 is ignored.
-    const level = (program: number, note: number) =>
-        program === 1 || (program === 2 && note === 48) ? 0.5 : 0.3,
-      r = rig(programs(1, 2, 3, 4)),
+  /** What is remarked on each sound when its notes last. `ringing`: over an earlier sound. */
+  const remarks = async (
+    plan: SoundPlan,
+    level: (program: number, note: number) => number,
+    ringing = false,
+  ) => {
+    const r = rig(plan),
       { createCapture, midi } = r.options;
     let program = 0,
       note = 0;
@@ -329,6 +331,7 @@ describe('recording several sounds', () => {
           ...callbacks,
           onTake: (take) => {
             const frames = 12_000,
+              framesBeforeNote = ringing ? 400 : 0,
               audioBuffer = new AudioBuffer({
                 numberOfChannels: 1,
                 length: frames,
@@ -339,24 +342,39 @@ describe('recording several sounds', () => {
               .set(
                 Array.from(
                   { length: frames },
-                  (_, frame) => level(program, note) * Math.sin((frame * note) / 100),
+                  (_, frame) =>
+                    level(program, note) *
+                    (frame < framesBeforeNote ? 0.05 : 1) *
+                    Math.sin((frame * note) / 100),
                 ),
               );
-            callbacks.onTake({ ...take, audioBuffer, frames });
+            callbacks.onTake({ ...take, audioBuffer, frames, framesBeforeNote });
           },
         },
         request,
       );
     const { sounds } = await startMultiSoundRun(r.options).done;
-    expect(sounds.map((sound) => (sound.status === 'saved' ? sound.remark : sound.status))).toEqual(
-      [
-        undefined,
-        expect.stringMatching(/^The first note of “Sound 2” sounds like “Sound 1”/),
-        // Only its last note is alike, which says nothing about loading.
-        undefined,
-        expect.stringMatching(/^“Sound 4” sounds the same as “Sound 3”.*channel 2/),
-      ],
-    );
+    return sounds.map((sound) => (sound.status === 'saved' ? sound.remark : sound.status));
+  };
+
+  it('says so when the instrument went on with the sound before', async () => {
+    // Program 2 is loaded too late for its first note, and program 4 is ignored.
+    expect(
+      await remarks(programs(1, 2, 3, 4), (program, note) =>
+        program === 1 || (program === 2 && note === 48) ? 0.5 : 0.3,
+      ),
+    ).toEqual([
+      undefined,
+      expect.stringMatching(/^The first note of “Sound 2” sounds like “Sound 1”/),
+      // Only its last note is alike, which says nothing about loading.
+      undefined,
+      expect.stringMatching(/^“Sound 4” sounds the same as “Sound 3”.*channel 2/),
+    ]);
+  });
+
+  it('blames nothing on the instrument when an earlier sound was still ringing', async () => {
+    expect(await remarks(programs(1, 2), () => 0.5)).toEqual([undefined, expect.any(String)]);
+    expect(await remarks(programs(1, 2), () => 0.5, true)).toEqual([undefined, undefined]);
   });
 
   it('keeps to the plan and settings that it started with, whatever becomes of them', async () => {
@@ -492,6 +510,51 @@ describe('what the notes of a saved sound are', () => {
     // The next sound waits, because the audio of this one is still held.
     const at = r.log.indexOf('save Sound 1');
     expect(r.log.slice(at, at + 4)).toEqual(['save Sound 1', 'listen 48', 'listen 60', 'open 4']);
+  });
+
+  it('is not known when an earlier sound was still ringing, which may be what is heard', async () => {
+    // The last note of the sound before still rings when the first note of each sound starts.
+    const ringing = (r: Rig, which: string[]) => {
+      const { createCapture } = r.options;
+      r.options.createCapture = (cb, request) =>
+        createCapture(
+          {
+            ...cb,
+            onTake: (take) =>
+              cb.onTake(which.includes(take.id) ? { ...take, framesBeforeNote: 1 } : take),
+          },
+          request,
+        );
+    };
+    const r = rig(programs(1, 2), () => [0.02, 0.5, 0.5, 0.5]),
+      listened: string[] = [],
+      told = vi.fn();
+    ringing(r, ['1:48', '2:48', '2:60']);
+    r.options.settings = { ...settings, endNote: 72 };
+    r.options.onSound = told;
+    r.options.compare = async (_audio, note) => {
+      listened.push(`${r.saves.length}:${note}`);
+      return lower(note - 12);
+    };
+    const { sounds } = await startMultiSoundRun(r.options).done,
+      [first, second] = sounds.map(
+        (sound) => (sound.status === 'saved' ? sound.correctable.takes : undefined)!,
+      );
+    expect(sounds[0]).toMatchObject({ notes: [{ diagnostics: ['previous-sound'] }, {}, {}] });
+    expect(first.map(({ comparison }) => comparison)).toEqual([
+      { kind: 'unclear' },
+      lower(48),
+      lower(60),
+    ]);
+    // Neither is a correction offered for the take itself, nor does it count for the common one.
+    expect(wrongKey(first[0])).toBeUndefined();
+    expect(sharedDifferences(first)).toMatchObject([{ semitones: -12, sure: 2, unanswered: 1 }]);
+    // One sure answer is not enough for a common correction, whatever the doubtful ones sound like.
+    expect(sharedDifferences(second)).toEqual([]);
+    expect(second.filter(wrongKey).map(({ id }) => id)).toEqual(['2:72']);
+    // It is certain from the start, so there is no time in which something else is offered.
+    expect(told.mock.calls[0][1].correctable.takes[0].comparison).toEqual({ kind: 'unclear' });
+    expect(listened).toEqual(['1:60', '1:72', '2:72']);
   });
 
   it('stays open for what a stop left no time for, and the sound is saved all the same', async () => {

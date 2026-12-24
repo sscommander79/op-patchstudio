@@ -9,7 +9,7 @@
 import type { AppState } from '../../context/AppContext';
 import { midiRoutes, type RouteLease, type RouteLeaseRegistry } from '../../midi/routeLease';
 import { compareWithSentNote, type NoteComparison } from '../../utils/heardNote';
-import { keyName } from '../../utils/heardNoteCorrection';
+import { believedComparison, keyName, mayBeAnotherSound } from '../../utils/heardNoteCorrection';
 import type { SavedSound } from '../../utils/savedSoundCorrection';
 import { saveSoundPreset } from '../../utils/soundPreset';
 import { autoSampleTakeSeconds } from './autoSampleCapacity';
@@ -22,6 +22,7 @@ import {
   type AutoSampleFailureCode,
   type AutoSampleResult,
   type AutoSampleSettings,
+  type TakeDiagnostic,
   type TakeDiagnosticKind,
 } from './autoSampler';
 import { isSameSound, soundLikenessText, soundPrint, type SoundPrint } from './soundLikeness';
@@ -59,7 +60,8 @@ export type SoundOutcome =
       remark?: string;
       /**
        * For `correctSavedSound`, which gives the next one. Its takes get their `comparison` after
-       * the sound was saved, one by one. Those that the run did not get to have none.
+       * the sound was saved. Those that the run did not get to have none, and those that began while
+       * an earlier sound was still ringing are unclear from the start.
        */
       correctable: SavedSound;
     }
@@ -119,7 +121,7 @@ export interface MultiSoundRunOptions {
   inMemory?: () => SoundsInMemory;
   midiNoteMapping: AppState['midiNoteMapping'];
   onProgress?: (progress: SoundRunProgress) => void;
-  /** Called as soon as a sound is saved or skipped, and again when its notes were checked. */
+  /** Called as soon as a sound is saved or skipped, and again when its notes were listened to. */
   onSound?: (sound: number, outcome: SoundOutcome) => void;
   saveSound?: typeof saveSoundPreset;
   compare?: typeof compareWithSentNote;
@@ -142,6 +144,7 @@ const delay = (ms: number) =>
     window.setTimeout(resolve, ms);
   });
 const textOf = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
+const kindsOf = (diagnostics: readonly TakeDiagnostic[]) => diagnostics.map(({ kind }) => kind);
 /** As the recorder counts a take: twice its audio and a header. */
 const takeBytes = ({ take }: AutoSampleResult) => 2 * take.frames * take.channels * 4 + 24;
 
@@ -357,7 +360,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
         else
           omitted.push({
             note: result.rootNote,
-            diagnostics: result.diagnostics.map(({ kind }) => kind),
+            diagnostics: kindsOf(result.diagnostics),
             messages: result.warnings,
           });
         played();
@@ -394,7 +397,13 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
   /** Compares the sound in `held` with the one before it, and remembers it for the next one. */
   const likeness = (name: string) => {
     const last = before,
-      prints = new Map(held.map(({ rootNote, take }) => [rootNote, soundPrint(take)]));
+      prints = new Map(
+        held.map(({ rootNote, take, diagnostics }) => [
+          rootNote,
+          // An earlier sound that rings on in both would make them alike.
+          mayBeAnotherSound(kindsOf(diagnostics)) ? undefined : soundPrint(take),
+        ]),
+      );
     before = { name, prints };
     if (!last) return undefined;
     const of = [...prints.keys()];
@@ -412,8 +421,12 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
   const checkNotes = async (sound: number, saved: SoundOutcome & { status: 'saved' }) => {
     progress({ step: 'checking-notes', sound });
     const heard = new Map<string, NoteComparison>();
+    const known = new Set(
+      saved.correctable.takes.flatMap(({ id, comparison }) => (comparison ? [id] : [])),
+    );
     for (const { take, rootNote } of held) {
       if (signal.aborted) break;
+      if (known.has(take.id)) continue;
       try {
         heard.set(take.id, await compare(take.audioBuffer, rootNote, { signal }));
       } catch {
@@ -422,7 +435,10 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
       }
     }
     const { correctable } = saved,
-      takes = correctable.takes.map((take) => ({ ...take, comparison: heard.get(take.id) }));
+      takes = correctable.takes.map((take) => ({
+        ...take,
+        comparison: take.comparison ?? heard.get(take.id),
+      }));
     if (heard.size) finish(sound, { ...saved, correctable: { ...correctable, takes } });
   };
 
@@ -466,7 +482,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
         notes: held.map(({ take, rootNote, diagnostics, warnings }) => ({
           note: rootNote,
           takeId: take.id,
-          diagnostics: diagnostics.map(({ kind }) => kind),
+          diagnostics: kindsOf(diagnostics),
           messages: warnings,
         })),
         omitted,
@@ -475,13 +491,17 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
           presetId: saved.presetId,
           name: saved.name,
           revision: saved.revision,
-          takes: held.map(({ take, rootNote }) => ({
-            id: take.id,
-            name: keyName(rootNote),
-            rootNote,
-            sentNote: rootNote,
-            run: sound,
-          })),
+          takes: held.map(({ take, rootNote, diagnostics }) => {
+            const comparison = believedComparison(kindsOf(diagnostics), undefined);
+            return {
+              id: take.id,
+              name: keyName(rootNote),
+              rootNote,
+              sentNote: rootNote,
+              run: sound,
+              ...(comparison && { comparison }),
+            };
+          }),
         },
       };
       finish(sound, outcome);

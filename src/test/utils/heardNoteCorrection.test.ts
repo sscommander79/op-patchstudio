@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  believedComparison,
   correctionKeys,
   distanceText,
   keyConflictText,
@@ -29,6 +30,21 @@ function take(sent: number, semitones: number | 'unclear' | 'waiting', more: Par
 const manual = (rootNote: number, name = 'Mine'): SentTake => ({ id: name, name, rootNote });
 /** Of takes that all belong to one run. */
 const shared = (takes: SentTake[]) => sharedDifferences(takes)[0];
+
+describe('what a take counts as sounding at', () => {
+  it('is what was heard, but nothing when an earlier sound was still ringing', () => {
+    const heard: NoteComparison = { kind: 'different', heardNote: 48, semitones: -12, cents: 0 };
+    for (const diagnostics of [undefined, [], ['tail-cut', 'input-paused'] as const]) {
+      expect(believedComparison(diagnostics, heard)).toBe(heard);
+      expect(believedComparison(diagnostics, undefined)).toBeUndefined();
+    }
+    // Also before anybody has listened, so nobody has to.
+    for (const known of [heard, undefined])
+      expect(believedComparison(['tail-cut', 'previous-sound'], known)).toEqual({
+        kind: 'unclear',
+      });
+  });
+});
 
 describe('the warning on one take', () => {
   it('names both notes only when the take surely sounds at another note than its key', () => {

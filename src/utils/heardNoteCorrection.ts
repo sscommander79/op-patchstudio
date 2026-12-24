@@ -3,6 +3,7 @@
  * concerned, whether they all differ alike, and which keys a correction gives them. Nothing here
  * changes anything by itself, and nothing depends on where the takes are kept.
  */
+import type { TakeDiagnosticKind } from '../audio/recording/autoSampler';
 import type { NoteComparison } from './heardNote';
 import {
   nearestFreeRoot,
@@ -52,6 +53,20 @@ export function heardAndSent({ sentNote, comparison }: SentTake): DifferentNote 
 export function wrongKey(take: SentTake): DifferentNote | undefined {
   const heard = heardAndSent(take);
   return heard && take.keyChosen !== 'now' && heard.heardNote !== take.rootNote ? heard : undefined;
+}
+
+/** An earlier sound was still ringing when the note began, so it may be that one that is heard. */
+export const mayBeAnotherSound = (diagnostics: readonly TakeDiagnosticKind[] = []) =>
+  diagnostics.includes('previous-sound');
+/**
+ * What a take counts as sounding at, wherever it is kept: what listening to it gave, unless that may
+ * be about another sound. Then the answer is known without listening, and it is that nothing is.
+ */
+export function believedComparison(
+  diagnostics: readonly TakeDiagnosticKind[] | undefined,
+  heard: NoteComparison | undefined,
+): NoteComparison | undefined {
+  return mayBeAnotherSound(diagnostics) ? { kind: 'unclear' } : heard;
 }
 
 export interface SharedDifference {
