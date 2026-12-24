@@ -50,6 +50,7 @@ import {
 } from '../../utils/drumPads';
 import { compareWithSentNote, type NoteComparison } from '../../utils/heardNote';
 import {
+  believedComparison,
   correctionKeys,
   distanceText,
   heardAndSent,
@@ -146,12 +147,13 @@ function takeBytes(take: SessionTake) {
 const UNCLEAR: NoteComparison = { kind: 'unclear' };
 /** The answer for the audio and section that the take has now, if there is one yet. */
 function heardIn(take: ReviewTake): NoteComparison | undefined {
-  // The sound that was still ringing may be the one that is heard.
-  if (take.diagnostics?.some(({ kind }) => kind === 'previous-sound')) return UNCLEAR;
-  const { heard } = take;
-  return heard?.audioBuffer === take.audioBuffer && heard.section === take.section
-    ? heard.result
-    : undefined;
+  const { diagnostics, heard } = take;
+  return believedComparison(
+    diagnostics?.map(({ kind }) => kind),
+    heard?.audioBuffer === take.audioBuffer && heard.section === take.section
+      ? heard.result
+      : undefined,
+  );
 }
 const asSent = (take: ReviewTake): SentTake => ({
   id: take.id,
