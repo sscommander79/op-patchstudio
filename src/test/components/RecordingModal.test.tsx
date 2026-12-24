@@ -1240,8 +1240,14 @@ describe('RecordingModal review workflow', () => {
       await user.click(screen.getByRole('button', { name: /^Retry .*54/ }));
       await screen.findByLabelText('Root note for take take-3');
       await waitFor(() => expect(screen.getByRole('button', { name: /^Retry / })).toBeEnabled());
+      expect(screen.queryByText(/Recorded 1 of 1/)).not.toBeInTheDocument();
+      expect(
+        screen.getByText(/new attempt for .*54.* needs another retry.*waits in review/i),
+      ).toHaveAttribute('role', 'status');
       await user.click(screen.getByRole('button', { name: /^Retry .*54/ }));
       await screen.findByLabelText('Root note for take take-4');
+      expect(await screen.findByText(/Recorded 1 of 1/)).toBeInTheDocument();
+      expect(screen.queryByText(/needs another retry/i)).not.toBeInTheDocument();
       expect(screen.getAllByLabelText(/^Root note for take/)).toHaveLength(2);
       expect(root('take-1')).toHaveValue(48);
     });

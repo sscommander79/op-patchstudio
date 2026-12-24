@@ -526,7 +526,7 @@ export function AutoSamplingPanel(props: Props) {
       runRouteKey = routeKey;
     runTakeCountRef.current = 0;
     let refusedAtStart = false,
-      unusedRetry = false,
+      failedAgain = false,
       passing = '';
     /** Says what is going on right now. It goes when the run ends, unless a result took its place. */
     const setPassing = (message: string) => {
@@ -654,8 +654,8 @@ export function AutoSamplingPanel(props: Props) {
           );
           setUnfinishedNotes((current) => current.filter((note) => note !== result.rootNote));
           runTakeCountRef.current += 1;
-          if (replacing && !result.selected) {
-            unusedRetry = true;
+          failedAgain = !!retry && !result.selected;
+          if (replacing && failedAgain) {
             setFailedRetry({
               takeId: retry.takeId,
               note: result.rootNote,
@@ -670,8 +670,14 @@ export function AutoSamplingPanel(props: Props) {
           ]);
         },
         onProgress: (completed, total, note) => {
-          if (runId === runIdRef.current && !checkSound && !unusedRetry)
+          if (runId !== runIdRef.current || checkSound) return;
+          if (!failedAgain)
             setProgress(`Recorded ${completed} of ${total}: ${describeNote(note)}.`);
+          // Without the first take, this one is all there is of the note, so review keeps it.
+          else if (!replacing)
+            setProgress(
+              `The new attempt for ${describeNote(note)} needs another retry. It waits in review and is not selected.`,
+            );
         },
         onError: (message) => {
           if (coveredRef.current && mountedRef.current && sampler?.noteMaySound)
