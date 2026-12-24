@@ -795,6 +795,45 @@ describe('recording several sounds', () => {
     expect(recordingLeases.current()).toBeUndefined();
   });
 
+  it('announces that reason once, and does not cut it off when all is over', async () => {
+    const user = await openList(['Bass', 'Brass']),
+      closing = gate();
+    inputError = 'The audio input could not be used.';
+    holdClose = closing.closed;
+    await user.click(start());
+    await waitFor(() => expect(text('[data-sounds-announcement]')).toBe(inputError));
+    closing.open();
+    await finished();
+    expect(text('[data-sounds-announcement]')).toBe(inputError);
+    expect(text('[data-sounds-result]')).toBe('None of 2 sounds are saved in the Library.');
+    expect(summary()).toHaveTextContent(inputError);
+    // The next run is told as always.
+    inputError = undefined;
+    await user.click(start());
+    await waitFor(() => expect(text('[data-sounds-announcement]')).toMatch(/^Recording sound/));
+    await finished();
+    expect(text('[data-sounds-announcement]')).toBe('');
+  });
+
+  it('announces it with the result when a question was in front of it', async () => {
+    const user = await openList(['Bass', 'Brass']),
+      input = gate(),
+      closing = gate();
+    holdInput = input.closed;
+    await user.click(start());
+    await user.click(button('Close'));
+    const resume = await screen.findByRole('button', { name: 'Resume recording' });
+    inputError = 'The audio input could not be used.';
+    holdClose = closing.closed;
+    input.open();
+    await waitFor(() => expect(severalSounds.get().running?.ending).toBe(inputError));
+    closing.open();
+    await waitFor(() => expect(severalSounds.get().running).toBeUndefined());
+    await user.click(resume);
+    await waitFor(() => expect(text('[data-sounds-result]')).toContain(inputError));
+    expect(text('[data-sounds-announcement]')).toBe('');
+  });
+
   it('waits until the user has changed the sound by hand', async () => {
     const user = await openList(['Bass', 'Lead'], { byHand: true });
     await user.click(start());
