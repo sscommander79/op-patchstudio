@@ -416,6 +416,73 @@ describe('the numbers that all sounds share', () => {
     expect(programs()).toEqual([0, 1]);
   });
 
+  it.each([
+    ['End note', '', 60],
+    ['End note', '128', 60],
+    ['Note step', '0', 12],
+    ['Note step', '1.5', 12],
+  ] as const)(
+    'can be corrected in Record without a sound check: %s “%s”',
+    async (label, wrong, right) => {
+      const user = await openRecord(),
+        back = `Correct ${label} in Record`;
+      ['Bass', 'Lead'].forEach((name, index) => type(`Name of sound ${index + 1}`, name));
+      type(label, wrong);
+      type('Hold duration', 0.1);
+      await user.click(button('Back to Connect and check'));
+      await user.click(button('Play a test note'));
+      expect(alerts()).toEqual([expect.stringMatching(`^${label} must be`)]);
+      expect(button('Continue to record')).toBeDisabled();
+      await user.click(button(back));
+      expect(field(label).value).toBe(wrong);
+      expect(start()).toBeDisabled();
+      type(label, right);
+      expect(start()).toBeDisabled();
+      await user.click(button('Back to Connect and check'));
+      expect(screen.queryByRole('button', { name: back })).toBeNull();
+      expect(sent()).toEqual([]);
+      await user.click(button('Play a test note'));
+      await screen.findByText(/^Sound check passed/);
+      await user.click(screen.getByRole('checkbox', { name: /I heard/ }));
+      await user.click(button('Continue to record'));
+      expect(start()).toBeEnabled();
+    },
+  );
+
+  const refusesEndNote = async (user: User) => {
+    expect(field('End note').value).toBe('60.5');
+    expect(field('End note')).toHaveAccessibleDescription(/^End note must be a whole number/);
+    await user.click(button('Play a test note'));
+    expect(alerts()).toContainEqual(expect.stringMatching(/^End note must be a whole number/));
+    expect(sent()).toEqual([]);
+    expect(sessions).toHaveLength(0);
+  };
+  it('are looked at when they come from one sound', async () => {
+    const user = open();
+    type('End note', 60.5);
+    fireEvent.blur(field('End note'));
+    await chooseSeveral(user);
+    await refusesEndNote(user);
+    type('End note', 60);
+    expect(field('End note')).toHaveAttribute('aria-invalid', 'false');
+    await check(user);
+  });
+
+  it('are looked at when they come with a profile', async () => {
+    const preferences = JSON.parse(stored['op-patchstudio:auto-sampling:v1']);
+    preferences.routes.ableton = structuredClone(preferences.routes.custom);
+    preferences.routes.ableton.settings.endNote = 60.5;
+    stored['op-patchstudio:auto-sampling:v1'] = JSON.stringify(preferences);
+    const user = open();
+    await chooseSeveral(user);
+    type('End note', 62);
+    await user.selectOptions(field('Routing profile'), 'ableton');
+    await refusesEndNote(user);
+    await user.selectOptions(field('Routing profile'), 'custom');
+    expect(field('End note').value).toBe('62');
+    await check(user);
+  });
+
   it('are corrected as always for one sound', async () => {
     open('hardware');
     type('MIDI channel', 17);

@@ -1,4 +1,5 @@
 import { useId, useState, type CSSProperties } from 'react';
+import { numberProblem, type NumberRange } from '../../utils/numberProblem';
 
 /** How a field reports a number that cannot be used, and what it reported last. */
 export interface FieldProblem {
@@ -8,15 +9,12 @@ export interface FieldProblem {
   /** Without a reason once the number can be used. */
   onProblem: (reason?: string, typed?: string) => void;
 }
-interface Props extends FieldProblem {
+interface Props extends FieldProblem, NumberRange {
   label: string;
   inputLabel?: string;
   hint?: string;
   /** The last number that could be used. */
   value: number;
-  min: number;
-  max: number;
-  step: number;
   disabled: boolean;
   set: (value: number) => void;
   style?: CSSProperties;
@@ -45,16 +43,13 @@ export function StrictNumberField({
     hintId = useId(),
     typed = draft.trim() ? Number(draft) : undefined;
   // Another number than the typed one was set elsewhere. An empty field is no 0.
-  if (!problem && typed !== value && draft !== String(value)) setDraft(String(value));
+  if (typedBefore === undefined && typed !== value && draft !== String(value))
+    setDraft(String(value));
   const change = (text: string) => {
     setDraft(text);
-    const next = Number(text),
-      whole = step === 1;
-    if (text.trim() && next >= min && next <= max && (!whole || Number.isInteger(next))) {
-      onProblem();
-      set(next);
-    } else
-      onProblem(`${label} must be a ${whole ? 'whole ' : ''}number from ${min} to ${max}.`, text);
+    const reason = numberProblem(label, text, { min, max, step });
+    onProblem(reason, reason && text);
+    if (!reason) set(Number(text));
   };
   return (
     <label>

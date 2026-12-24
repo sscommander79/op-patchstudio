@@ -32,6 +32,7 @@ import { severalSounds, type SoundRunRequest } from '../../audio/recording/sever
 import { isInTopDialog } from '../../hooks/useOwnedDialog';
 import { useSeveralSounds } from '../../hooks/useSeveralSounds';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
+import { numberProblem, type NumberRange } from '../../utils/numberProblem';
 import { DrumKitCapture } from './DrumKitCapture';
 import { SeveralSoundsCapture, SoundCountChoice } from './SeveralSoundsCapture';
 import { SoundBackConfirm } from './SoundBackConfirm';
@@ -215,6 +216,35 @@ const button: React.CSSProperties = {
 const noop = () => {};
 const CHECK_FIRST =
   'Check sound first: play a test note, listen to the test recording, and confirm the intended instrument before recording with the current settings.';
+
+/** The numbers of a recording, by the label of their field. */
+const NUMBERS = {
+  'MIDI channel': { setting: 'channel', range: { min: 1, max: 16, step: 1 } },
+  Velocity: { setting: 'velocity', range: { min: 1, max: 127, step: 1 } },
+  'Start note': { setting: 'startNote', range: { min: 0, max: 127, step: 1 } },
+  'End note': { setting: 'endNote', range: { min: 0, max: 127, step: 1 } },
+  'Note step': { setting: 'step', range: { min: 1, max: 127, step: 1 } },
+  'Hold duration': { setting: 'holdSeconds', range: { min: 0, max: 17.9, step: 0.05 } },
+  'Release tail': { setting: 'tailSeconds', range: { min: 0, max: 17.9, step: 0.05 } },
+  'Between-note settling': { setting: 'settleSeconds', range: { min: 0, max: 5, step: 0.05 } },
+  'Audio readiness timeout': {
+    setting: 'readinessTimeoutSeconds',
+    range: { min: 0.1, max: 10, step: 0.1 },
+  },
+} as const satisfies Record<string, { setting: keyof AutoSampleSettings; range: NumberRange }>;
+/** These are only in the step that records. The sound check does not use them. */
+const RANGE_ONLY = ['End note', 'Note step'];
+type FieldProblems = Readonly<Record<string, { reason: string; typed?: string }>>;
+/** What is wrong with the numbers themselves, whoever set them. A kit has no last note or step. */
+const problemsIn = (settings: AutoSampleSettings, forDrums: boolean): FieldProblems =>
+  Object.fromEntries(
+    Object.entries(NUMBERS).flatMap(([name, { setting, range }]) => {
+      if (forDrums && RANGE_ONLY.includes(name)) return [];
+      const label = forDrums && setting === 'startNote' ? 'First note' : name,
+        reason = numberProblem(label, String(settings[setting]), range);
+      return reason ? [[label, { reason }]] : [];
+    }),
+  );
 
 function loadPreferences(forDrums: boolean): Preferences {
   const usual = forDrums ? drumDefaults : defaults,
@@ -410,12 +440,10 @@ export function AutoSamplingPanel(props: Props) {
     /** Pads of earlier notes that could not be recorded again without an answer about them. */
     [askedPads, setAskedPads] = useState<number[]>([]),
     /**
-     * Numbers of a kit or of several sounds that cannot be used, by the label of their field. The
-     * settings lack them.
+     * Numbers that were typed for a kit or for several sounds and cannot be used, by the label of
+     * their field. The settings lack them.
      */
-    [fieldProblems, setFieldProblems] = useState<
-      Readonly<Record<string, { reason: string; typed?: string }>>
-    >({}),
+    [typedProblems, setTypedProblems] = useState<FieldProblems>({}),
     [checkNote, setCheckNote] = useState<number | undefined>(),
     [inputResolutionRequired, setInputResolutionRequired] = useState(false),
     [checkEvidence, setCheckEvidence] = useState<CheckEvidence | undefined>(),
@@ -571,7 +599,7 @@ export function AutoSamplingPanel(props: Props) {
   // Nobody can see or stop the run once this panel has gone.
   useEffect(() => (forDrums ? undefined : severalSounds.stop), [forDrums]);
   // The fields of the other choice show the numbers that are used.
-  useEffect(() => setFieldProblems({}), [several]);
+  useEffect(() => setTypedProblems({}), [several]);
   const setNumber = (key: Exclude<keyof AutoSampleSettings, 'stopWhenFaded'>, value: number) =>
     setSettings((current) => ({ ...current, [key]: value }));
   const enableMidi = async () => {
@@ -595,6 +623,11 @@ export function AutoSamplingPanel(props: Props) {
         );
     }
   };
+  /** One sound for a multisample keeps its fields, which correct a number when they are left. */
+  const isStrict = forDrums || several,
+    fieldProblems: FieldProblems = isStrict
+      ? { ...problemsIn(settings, forDrums), ...typedProblems }
+      : {};
   // Which note goes to which pad is not known while one of these numbers is wrong.
   const planProblem = ['First note', 'Number of pads', 'First pad']
       .map((label) => fieldProblems[label]?.reason)
@@ -1231,7 +1264,7 @@ export function AutoSamplingPanel(props: Props) {
     setOutputId(route.outputId);
     setSettings(route.settings);
     setKitSize(fittingSize(route, firstPad));
-    setFieldProblems({});
+    setTypedProblems({});
     desiredAudioRef.current =
       route.audioDeviceId && route.audioDeviceId !== audioDeviceId ? route.audioDeviceId : null;
     setInputResolutionRequired(false);
@@ -1302,26 +1335,25 @@ export function AutoSamplingPanel(props: Props) {
       silentAgain.length > 0 ||
       (retries.length > 0 && (showReview || (!guided && !several))) ||
       (!guided && !several && (!checkReady || soundIsBack)));
+  /** A wrong number that refuses the sound check, although its field is only in the Record step. */
+  const wrongInRecord = RANGE_ONLY.find((label) => fieldProblems[label]);
   const continueWithRetries = retries.length > 0 || missingNotes.length > 0;
-  /** One sound for a multisample keeps its fields, which correct a number when they are left. */
   const strictField = (label: string): FieldProblem => ({
     problem: fieldProblems[label]?.reason,
     typed: fieldProblems[label]?.typed,
     onProblem: (reason, typed) =>
-      setFieldProblems(({ [label]: _, ...others }) =>
+      setTypedProblems(({ [label]: _, ...others }) =>
         reason ? { ...others, [label]: { reason, typed } } : others,
       ),
   });
-  const strict = (label: string) => (forDrums || several ? { strict: strictField(label) } : {});
+  const strict = (label: string) => (isStrict ? { strict: strictField(label) } : {});
   const holdField = (
     <NumberField
       label="Hold duration"
       {...strict('Hold duration')}
       hint="seconds each note is held"
       value={settings.holdSeconds}
-      min={0}
-      max={17.9}
-      step={0.05}
+      {...NUMBERS['Hold duration'].range}
       disabled={running}
       set={(value) => setNumber('holdSeconds', value)}
     />
@@ -1337,9 +1369,7 @@ export function AutoSamplingPanel(props: Props) {
             : 'seconds recorded after release'
         }
         value={settings.tailSeconds}
-        min={0}
-        max={17.9}
-        step={0.05}
+        {...NUMBERS['Release tail'].range}
         disabled={running}
         set={(value) => setNumber('tailSeconds', value)}
       />
@@ -1348,9 +1378,7 @@ export function AutoSamplingPanel(props: Props) {
         {...strict('Between-note settling')}
         hint="seconds between notes"
         value={settings.settleSeconds}
-        min={0}
-        max={5}
-        step={0.05}
+        {...NUMBERS['Between-note settling'].range}
         disabled={running}
         set={(value) => setNumber('settleSeconds', value)}
       />
@@ -1359,9 +1387,7 @@ export function AutoSamplingPanel(props: Props) {
         {...strict('Audio readiness timeout')}
         hint="seconds to wait for the input"
         value={settings.readinessTimeoutSeconds}
-        min={0.1}
-        max={10}
-        step={0.1}
+        {...NUMBERS['Audio readiness timeout'].range}
         disabled={running}
         set={(value) => setNumber('readinessTimeoutSeconds', value)}
       />
@@ -1482,9 +1508,7 @@ export function AutoSamplingPanel(props: Props) {
                 label="MIDI channel"
                 {...strict('MIDI channel')}
                 value={settings.channel}
-                min={1}
-                max={16}
-                step={1}
+                {...NUMBERS['MIDI channel'].range}
                 disabled={running}
                 set={(value) => setNumber('channel', value)}
               />
@@ -1492,9 +1516,7 @@ export function AutoSamplingPanel(props: Props) {
                 label="Velocity"
                 {...strict('Velocity')}
                 value={settings.velocity}
-                min={1}
-                max={127}
-                step={1}
+                {...NUMBERS['Velocity'].range}
                 disabled={running}
                 set={(value) => setNumber('velocity', value)}
               />
@@ -1548,9 +1570,7 @@ export function AutoSamplingPanel(props: Props) {
                 {...strict('Start note')}
                 hint={noteLabel?.(settings.startNote)}
                 value={settings.startNote}
-                min={0}
-                max={127}
-                step={1}
+                {...NUMBERS['Start note'].range}
                 disabled={running}
                 set={(value) => setNumber('startNote', value)}
               />
@@ -1652,6 +1672,16 @@ export function AutoSamplingPanel(props: Props) {
           )}
           {guided && (
             <div className="studio-guided-actions">
+              {wrongInRecord && (
+                <button
+                  type="button"
+                  onClick={() => onGuidedStepChange?.('capture')}
+                  disabled={running || previewActive}
+                  {...emphasis(true)}
+                >
+                  Correct {wrongInRecord} in Record
+                </button>
+              )}
               {continueWithRetries ? (
                 <button
                   type="button"
@@ -1713,9 +1743,7 @@ export function AutoSamplingPanel(props: Props) {
               {...strict('Start note')}
               hint={noteLabel?.(settings.startNote)}
               value={settings.startNote}
-              min={0}
-              max={127}
-              step={1}
+              {...NUMBERS['Start note'].range}
               disabled={running}
               set={(value) => setNumber('startNote', value)}
             />
@@ -1724,9 +1752,7 @@ export function AutoSamplingPanel(props: Props) {
               {...strict('End note')}
               hint={noteLabel?.(settings.endNote)}
               value={settings.endNote}
-              min={0}
-              max={127}
-              step={1}
+              {...NUMBERS['End note'].range}
               disabled={running}
               set={(value) => setNumber('endNote', value)}
             />
@@ -1735,9 +1761,7 @@ export function AutoSamplingPanel(props: Props) {
               {...strict('Note step')}
               hint="semitones between notes"
               value={settings.step}
-              min={1}
-              max={127}
-              step={1}
+              {...NUMBERS['Note step'].range}
               disabled={running}
               set={(value) => setNumber('step', value)}
             />
