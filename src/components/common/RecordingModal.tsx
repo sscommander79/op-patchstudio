@@ -1044,15 +1044,24 @@ export function RecordingModal({
     const heard = heardAndSent(take);
     return heard?.semitones ? wrongKeyText(heard, heard.sentNote, noteLabel) : undefined;
   };
-  /** A take without an answer gets no proposal of its own while its run has one, or may get one. */
-  const proposalFromRun = ({ id, run }: ReviewTake) =>
-    takes.some((other) => other.run === run && isUnheard(other))
+  /**
+   * The key to propose for a take that has none. The one correction for its whole run goes before
+   * it, and a take without an answer waits for the others, because there may be one.
+   */
+  const ownProposal = (take: ReviewTake) =>
+    isUnheard(take)
       ? 'waiting'
-      : sharedRuns.some(({ moving }) => moving.includes(id))
+      : sharedRuns.some(({ moving }) => moving.includes(take.id))
         ? 'nothing'
-        : undefined;
-  // Looked at again on every change, so the reason does not stay when it has gone.
+        : (heardAndSent(asSent(take))?.heardNote ??
+          (takes.some((other) => other.run === take.run && isUnheard(other))
+            ? 'waiting'
+            : undefined));
+  // Looked at again on every change, so the reason does not stay when it, or its proposal, has gone.
   const refusal = (() => {
+    const refused = refusedKeys && 'take' in refusedKeys ? refusedKeys.take : undefined,
+      own = takes.find(({ id }) => id === refused);
+    if (own && !own.noteConfirmed && typeof ownProposal(own) === 'string') return undefined;
     const keys = refusedKeys && correctionKeys(sentTakes, refusedKeys),
       result = keys && moveToKeys(sentTakes, keys, state.multisampleFiles, intoExcluded(takes));
     return result && 'conflict' in result ? keyConflictText(result.conflict, noteLabel) : undefined;
@@ -1980,14 +1989,7 @@ export function RecordingModal({
                           confirmedNote={take.noteConfirmed ? take.rootNote : undefined}
                           disabled={busy || automaticActive || active}
                           onConfirm={(note) => confirmTakeNote(take.id, note)}
-                          heard={
-                            take.sentNote === undefined
-                              ? undefined
-                              : isUnheard(take)
-                                ? 'waiting'
-                                : (heardAndSent(sentTakes[index])?.heardNote ??
-                                  proposalFromRun(take))
-                          }
+                          heard={take.sentNote === undefined ? undefined : ownProposal(take)}
                           heardText={differenceText(sentTakes[index])}
                           onAccept={
                             // A key that the app proposes for a sent note is checked at once. One

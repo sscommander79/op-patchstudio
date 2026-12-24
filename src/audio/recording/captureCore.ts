@@ -2,6 +2,7 @@ import {
   FadeWatch,
   LISTENING,
   QuietWait,
+  RecentPeaks,
   type FadeRequest,
   type QuietRequest,
   type QuietResult,
@@ -165,6 +166,8 @@ export class CaptureCore {
   private framesBeforeNote?: number;
   private framesBeforeRelease?: number;
   private quietWait?: QuietWait;
+  /** Only for more than one channel. */
+  private recentPeaks?: RecentPeaks;
   private inputStartFrames = 0;
   /** True once the input was interrupted during the present wait for quiet. */
   private listeningAgain = false;
@@ -217,6 +220,10 @@ export class CaptureCore {
     if (this.state !== 'monitoring')
       throw new Error('Waiting for quiet is only possible while monitoring');
     this.quietWait = new QuietWait(request, this.options.sampleRate);
+    this.recentPeaks =
+      this.options.channels > 1
+        ? new RecentPeaks(request.windowSeconds, this.options.sampleRate)
+        : undefined;
     this.quietHolds = undefined;
     this.listeningAgain = false;
     this.inputStartFrames =
@@ -329,10 +336,13 @@ export class CaptureCore {
         if (!this.pendingTake && this.rearmQuietFrames >= this.options.rearmFrames)
           this.state = 'armed';
       } else if (this.quietWait) {
-        if (frame - this.inputStart >= this.inputStartFrames) quiet = this.quietWait.push(peak);
-        // The time before the first listening is known to the caller, and not a disturbance.
-        else if (this.listeningAgain) quiet = this.quietWait.skip();
+        if (frame - this.inputStart >= this.inputStartFrames) {
+          this.recentPeaks?.push(channels, offset);
+          quiet = this.quietWait.push(peak);
+          // The time before the first listening is known to the caller, and not a disturbance.
+        } else if (this.listeningAgain) quiet = this.quietWait.skip();
         if (quiet) {
+          if (quiet.settled && this.recentPeaks) quiet.levels = this.recentPeaks.levels();
           this.quietWait = undefined;
           this.quietHolds = true;
           this.missingSinceQuiet = 0;

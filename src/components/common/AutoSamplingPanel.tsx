@@ -22,7 +22,9 @@ import {
   DRUM_PADS,
   drumRunNotes,
   drumRunResult,
+  padAction,
   planDrumRun,
+  undecidedText,
   type PadDecision,
   type PadDestination,
 } from '../../utils/drumPads';
@@ -189,6 +191,14 @@ const drumDefaults: AutoSampleSettings = {
   tailSeconds: 5,
 };
 const DEFAULT_PADS = 16;
+/**
+ * The size that is shown and the one to remember. Only a remembered size is cut to what fits, once.
+ * What is shown after that is never changed for the user.
+ */
+const fittingSize = ({ settings, pads = DEFAULT_PADS }: RouteConfig, firstPad: number) => ({
+  pads: Math.max(1, Math.min(pads, DRUM_PADS - firstPad, 128 - settings.startNote)),
+  saved: pads,
+});
 const storageKey = 'op-patchstudio:auto-sampling:v1';
 /** Kept apart, so that recording drums never changes the settings for multisamples. */
 const drumStorageKey = 'op-patchstudio:auto-sampling-drums:v1';
@@ -393,11 +403,11 @@ export function AutoSamplingPanel(props: Props) {
     [unfinishedNotes, setUnfinishedNotes] = useState<RunNote[]>([]),
     /** Notes that were recorded to the end and did not sound. Only a drum kit goes on after them. */
     [silentNotes, setSilentNotes] = useState<RunNote[]>([]),
-    [nothingHeard, setNothingHeard] = useState(false),
-    /** A size that the user chose is kept. The remembered one is cut to what fits. */
-    [kitSize, setKitSize] = useState({ pads: initial.pads ?? DEFAULT_PADS, chosen: false }),
     [firstPad, setFirstPad] = useState(drums?.firstPad ?? 0),
+    [kitSize, setKitSize] = useState(() => fittingSize(initial, firstPad)),
     [startRefused, setStartRefused] = useState(false),
+    /** Pads of earlier notes that could not be recorded again without an answer about them. */
+    [askedPads, setAskedPads] = useState<number[]>([]),
     /** Numbers of a kit that cannot be used, by the label of their field. The settings lack them. */
     [fieldProblems, setFieldProblems] = useState<Readonly<Record<string, string>>>({}),
     [checkNote, setCheckNote] = useState<number | undefined>(),
@@ -499,7 +509,7 @@ export function AutoSamplingPanel(props: Props) {
     if (desiredAudioRef.current && audioDeviceId !== desiredAudioRef.current) return;
     routesRef.current = {
       ...routesRef.current,
-      [profile]: { audioDeviceId, outputId, settings, ...(forDrums && { pads: kitSize.pads }) },
+      [profile]: { audioDeviceId, outputId, settings, ...(forDrums && { pads: kitSize.saved }) },
     };
     try {
       localStorage.setItem(
@@ -509,7 +519,7 @@ export function AutoSamplingPanel(props: Props) {
     } catch {
       /* capture remains available */
     }
-  }, [audioDeviceId, forDrums, kitSize.pads, outputId, profile, settings]);
+  }, [audioDeviceId, forDrums, kitSize.saved, outputId, profile, settings]);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -572,11 +582,8 @@ export function AutoSamplingPanel(props: Props) {
         );
     }
   };
-  const kitCount = kitSize.chosen
-      ? kitSize.pads
-      : Math.max(1, Math.min(kitSize.pads, DRUM_PADS - firstPad, 128 - settings.startNote)),
-    // Which note goes to which pad is not known while one of these numbers is wrong.
-    planProblem = ['First note', 'Number of pads', 'First pad']
+  // Which note goes to which pad is not known while one of these numbers is wrong.
+  const planProblem = ['First note', 'Number of pads', 'First pad']
       .map((label) => fieldProblems[label])
       .find(Boolean),
     kit =
@@ -587,7 +594,7 @@ export function AutoSamplingPanel(props: Props) {
             {
               firstNote: settings.startNote,
               firstPad,
-              count: kitCount,
+              count: kitSize.pads,
               decisions: drums.decisions,
             },
             drums.pads,
@@ -640,7 +647,18 @@ export function AutoSamplingPanel(props: Props) {
   }, [onConnectionReadyChange, routeChosen]);
   // A note is missing until it was recorded. Another take or zone on its key does not change that:
   // a take that sounds an octave off may have been moved there.
-  const missingNotes = unfinishedNotes;
+  const actionNow = ({ pad }: RunNote) =>
+      pad && drums ? padAction(pad.padIndex, drums.pads, drums.decisions) : 'record',
+    // Nothing is played for a pad that is kept. Its notes come back when that is decided otherwise.
+    isWanted = (note: RunNote) => actionNow(note) !== 'keep',
+    missingNotes = unfinishedNotes.filter(isWanted),
+    silentAgain = silentNotes.filter(isWanted),
+    openPads = askedPads.filter(
+      (padIndex) => drums && padAction(padIndex, drums.pads, drums.decisions) === 'undecided',
+    );
+  useEffect(() => {
+    if (askedPads.length && !openPads.length) setAskedPads([]);
+  }, [askedPads.length, openPads.length]);
   useEffect(() => {
     onUnfinishedCountChange?.(missingNotes.length);
   }, [onUnfinishedCountChange, missingNotes.length]);
@@ -787,6 +805,12 @@ export function AutoSamplingPanel(props: Props) {
       return;
     }
     setStartRefused(false);
+    const undecided = (again ?? []).filter((note) => actionNow(note) === 'undecided');
+    setAskedPads(undecided.map(({ pad }) => pad!.padIndex));
+    if (undecided.length) {
+      setError('');
+      return;
+    }
     pressedRef.current = document.activeElement;
     setError('');
     if (checkSound) {
@@ -893,7 +917,6 @@ export function AutoSamplingPanel(props: Props) {
         setSilentNotes((current) =>
           again ? current.filter((note) => !again.some((other) => sameRequest(other, note))) : [],
         );
-        setNothingHeard(false);
       }
       if (!checkSound) {
         setFailedRetry(undefined);
@@ -1015,7 +1038,6 @@ export function AutoSamplingPanel(props: Props) {
             pendingNotesRef.current = pendingNotesRef.current.filter(others);
             setUnfinishedNotes((current) => current.filter(others));
             setSilentNotes((current) => [...current.filter(others), planned]);
-            if (!again) setNothingHeard(silentCount === total);
             setProgress(
               completed === total
                 ? drumRunResult(total, silentCount, warnedCount)
@@ -1174,14 +1196,14 @@ export function AutoSamplingPanel(props: Props) {
         audioDeviceId: desiredAudioRef.current ?? audioDeviceId,
         outputId,
         settings,
-        ...(forDrums && { pads: kitSize.pads }),
+        ...(forDrums && { pads: kitSize.saved }),
       },
     };
     const route = routesRef.current[next];
     setProfile(next);
     setOutputId(route.outputId);
     setSettings(route.settings);
-    setKitSize({ pads: route.pads ?? DEFAULT_PADS, chosen: false });
+    setKitSize(fittingSize(route, firstPad));
     setFieldProblems({});
     desiredAudioRef.current =
       route.audioDeviceId && route.audioDeviceId !== audioDeviceId ? route.audioDeviceId : null;
@@ -1797,10 +1819,10 @@ export function AutoSamplingPanel(props: Props) {
         <DrumKitCapture
           firstNote={settings.startNote}
           firstPad={firstPad}
-          count={kitCount}
+          count={kitSize.pads}
           onFirstNote={(note) => setNumber('startNote', note)}
           onFirstPad={setFirstPad}
-          onCount={(pads) => setKitSize({ pads, chosen: true })}
+          onCount={(pads) => setKitSize({ pads, saved: pads })}
           field={strictField}
           rows={kit.rows}
           problem={kitProblem}
@@ -1827,14 +1849,18 @@ export function AutoSamplingPanel(props: Props) {
           blocked={disabled || previewActive}
           onStart={() => void begin()}
           onStop={() => void stop()}
-          retries={retries.map((retry) => ({
+          retries={retries.filter(isWanted).map((retry) => ({
             key: retry.takeId,
             text: describeRetry(retry),
             onRetry: () => void begin(retry.note, { retry }),
           }))}
-          silent={toldNotes(silentNotes)}
-          allSilent={nothingHeard}
-          onSilentAgain={() => void begin(undefined, { again: silentNotes })}
+          silent={toldNotes(silentAgain)}
+          allSilent={
+            !running &&
+            !missingNotes.length &&
+            !recorded.some(({ run }) => run === silentNotes[0]?.run)
+          }
+          onSilentAgain={() => void begin(undefined, { again: silentAgain })}
           missing={toldNotes(missingNotes)}
           onMissing={() => void begin(undefined, { again: missingNotes })}
         />
@@ -1930,6 +1956,13 @@ export function AutoSamplingPanel(props: Props) {
         </p>
       )}
       {error && <p role="alert">{error}</p>}
+      {openPads.length > 0 && (
+        <p role="alert">
+          {undecidedText(openPads)}
+          {openPads.some((open) => !kit?.rows.some(({ padIndex }) => padIndex === open)) &&
+            ' Set First pad and Number of pads so that the question is about it.'}
+        </p>
+      )}
     </fieldset>
   );
 }

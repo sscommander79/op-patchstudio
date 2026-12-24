@@ -486,13 +486,11 @@ describe('recording several sounds', () => {
       }),
       outcome = await startMultiSoundRun(r.options).done;
     expect(outcome.status).toBe('completed');
-    const silent = (note: number, message = 'No sound was heard.') => ({
-        note,
-        diagnostics: ['silent'],
-        messages: [message],
-      }),
-      // Not nothing, but too quiet to be a sound.
-      faint = (note: number) => silent(note, 'Capture appears silent.');
+    const silent = (note: number) => ({
+      note,
+      diagnostics: ['silent'],
+      messages: ['No sound was heard.'],
+    });
     expect(outcome.sounds).toEqual([
       { status: 'skipped', name: 'Sound 1', omitted: [silent(48), silent(60)] },
       expect.objectContaining({
@@ -500,7 +498,7 @@ describe('recording several sounds', () => {
         notes: [expect.objectContaining({ note: 60 })],
         omitted: [{ note: 48, diagnostics: ['clipped'], messages: ['Capture appears clipped.'] }],
       }),
-      { status: 'skipped', name: 'Sound 3', omitted: [faint(48), faint(60)] },
+      { status: 'skipped', name: 'Sound 3', omitted: [silent(48), silent(60)] },
       expect.objectContaining({ status: 'saved', omitted: [] }),
     ]);
     expect(r.saves.map(({ name, takes }) => [name, takes.map(({ rootNote }) => rootNote)])).toEqual(

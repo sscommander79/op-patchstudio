@@ -120,7 +120,7 @@ export function NoteSuggestion({
         <>
           <p>
             {suggestion === undefined
-              ? 'We couldn’t identify a clear note. Which key should play this recording?'
+              ? `${(heard === 'nothing' && heardText) || 'We couldn’t identify a clear note.'} Which key should play this recording?`
               : 'Which key should play this recording at its original pitch?'}
           </p>
           <label>

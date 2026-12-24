@@ -1025,7 +1025,10 @@ describe('recording onto an excluded zone', () => {
         const dialog = await record(user, 'kept.wav');
         await user.click(dialog.getByRole('radio', { name: choice }));
         update(0, { rootNote: 48, note: 'C2' });
-        expect(dialog.queryByRole('radio')).toBeNull();
+        // The automatic recording in the same dialog has radios of its own.
+        expect(
+          dialog.queryByRole('radio', { name: /^(Replace|Cancel|Choose free note)$/ }),
+        ).toBeNull();
         const notice = dialog.queryByText(
           'The recording that you chose to replace is no longer on that key, so nothing is replaced.',
         );
