@@ -158,6 +158,28 @@ describe('patch loop frame contract', () => {
     });
   });
 
+  it('rounds the points as everywhere when the audio is cut at the loop end', async () => {
+    const state = multiState(true, true);
+    const points = { loopStart: 17688 / 48000, loopEnd: 49795 / 48000 };
+    Object.assign(state.multisampleFiles[0], {
+      audioBuffer: makeTone(48000, 1046.5),
+      originalSampleRate: 48000,
+      inPoint: 0,
+      outPoint: 2,
+      ...points,
+      duration: 2,
+    });
+    // Without the cut another pair of points joins better here, see above.
+    audioMocks.converted = makeTone(22050, 1046.5);
+    const { patch } = await archive(
+      await generateMultisamplePatch(state, 'cut', 22050, 16, 'mono', 0, 'wav'),
+    );
+    expect(patch.regions[0]).toMatchObject({
+      'loop.start': Math.round(points.loopStart * 22050),
+      'loop.end': Math.round(points.loopEnd * 22050),
+    });
+  });
+
   it('keeps loop metadata disabled in the audio container when patch looping is off', async () => {
     audioMocks.converted = makeAudio(200, 200);
     const { patch, audio } = await archive(

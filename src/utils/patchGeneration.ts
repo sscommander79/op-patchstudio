@@ -385,12 +385,12 @@ async function exportMultisampleAudio(
         })
       : sourceBuffer;
     requireUsableBuffer(sample.name, buffer);
-    const ranges = exportedRanges(
-      sourceBuffer,
-      buffer,
-      { start: sample.inPoint, end: sample.outPoint },
-      { start: sample.loopStart, end: sample.loopEnd },
-    );
+    const points = { start: sample.inPoint, end: sample.outPoint },
+      loop = { start: sample.loopStart, end: sample.loopEnd };
+    // The audio that is cut at the loop end has nothing after it to choose the points by.
+    const ranges = state.multisampleSettings.cutAtLoopEnd
+      ? normalizeSecondRanges(buffer.length, buffer.sampleRate, points, loop)
+      : exportedRanges(sourceBuffer, buffer, points, loop);
     const blob = await exportAudioBuffer(buffer, {
       format: audioFormat,
       bitDepth: conversion.bitDepth,
