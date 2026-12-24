@@ -243,6 +243,15 @@ describe('choosing a replacement file for an excluded zone', () => {
     expect(names()).toEqual(['kept.wav', 'spare.wav', 'new.wav']);
   });
 
+  it('counts the memory that is in use without the zone that is replaced', async () => {
+    const user = setup();
+    await chooseFile(user);
+    const bytes = (zone: MultisampleFile) => 24 + 4 * zone.audioBuffer!.length,
+      budget = () => mocked.prepare.mock.calls.at(-1)![7] as { existingDecodedBytes: number };
+    expect(bytes(zones()[2])).toBeGreaterThan(24);
+    expect(budget().existingDecodedBytes).toBe(bytes(zones()[0]) + bytes(zones()[1]));
+  });
+
   it('takes the zone for which the file chooser was opened, whatever is selected later', async () => {
     const user = setup();
     select('old.wav');
