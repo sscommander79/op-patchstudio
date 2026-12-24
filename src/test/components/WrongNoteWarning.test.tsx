@@ -906,6 +906,29 @@ describe('a key that the app proposes', { timeout: 120_000 }, () => {
     ]);
   });
 
+  it('takes its refusal along when it gives way', async () => {
+    range(60, 72);
+    sounds = (sent) => sent - 12;
+    failing = new Set([72]);
+    const { user } = open();
+    addZone(48, 'Old.wav');
+    await user.click(start());
+    await settled(1);
+    failing.clear();
+    await trim(user, 'take-1');
+    await user.click(accept('take-1'));
+    expect(refusals()).toHaveLength(1);
+    await continueWith(user, /^Record missing C4/, 2);
+    expect(moves()).toEqual(['Move 2 takes 1 octave lower']);
+    expect(refusals()).toEqual([]);
+    // The common one is refused for itself, and only once it was asked for.
+    await user.click(moveAll());
+    expect(refusals()).toHaveLength(1);
+    await user.click(button('Remove take take-2'));
+    expect(accept('take-1')).toBeVisible();
+    expect(refusals()).toEqual([]);
+  });
+
   it('is refused at once for a note that was recorded late', async () => {
     // The takes do not differ in the same way, so there is no correction for all of them.
     sounds = (sent) => (sent === 72 ? 72 : sent + 12);

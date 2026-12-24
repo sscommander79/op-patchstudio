@@ -978,6 +978,9 @@ export function RecordingModal({
             : undefined));
   // Looked at again on every change, so the reason does not stay when it, or its proposal, has gone.
   const refusal = (() => {
+    const refused = refusedKeys && 'take' in refusedKeys ? refusedKeys.take : undefined,
+      own = takes.find(({ id }) => id === refused);
+    if (own && !own.noteConfirmed && typeof ownProposal(own) === 'string') return undefined;
     const keys = refusedKeys && correctionKeys(sentTakes, refusedKeys),
       result = keys && moveToKeys(sentTakes, keys, state.multisampleFiles, intoExcluded(takes));
     return result && 'conflict' in result ? keyConflictText(result.conflict, noteLabel) : undefined;
