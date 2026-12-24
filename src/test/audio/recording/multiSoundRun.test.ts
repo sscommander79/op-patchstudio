@@ -284,6 +284,58 @@ describe('recording several sounds', () => {
     ]);
   });
 
+  it('says so when the instrument went on with the sound before', async () => {
+    // Program 2 is loaded too late for its first note, and program 4 is ignored.
+    const level = (program: number, note: number) =>
+        program === 1 || (program === 2 && note === 48) ? 0.5 : 0.3,
+      r = rig(programs(1, 2, 3, 4)),
+      { createCapture, midi } = r.options;
+    let program = 0,
+      note = 0;
+    r.options.midi = {
+      ...midi,
+      send: (message) => {
+        if (message[0] >> 4 === 0xc) program = message[1] + 1;
+        if (message[0] >> 4 === 0x9) note = message[1];
+        midi.send(message);
+      },
+    };
+    r.options.createCapture = (callbacks, request) =>
+      createCapture(
+        {
+          ...callbacks,
+          onTake: (take) => {
+            const frames = 12_000,
+              audioBuffer = new AudioBuffer({
+                numberOfChannels: 1,
+                length: frames,
+                sampleRate: 8_000,
+              });
+            audioBuffer
+              .getChannelData(0)
+              .set(
+                Array.from(
+                  { length: frames },
+                  (_, frame) => level(program, note) * Math.sin((frame * note) / 100),
+                ),
+              );
+            callbacks.onTake({ ...take, audioBuffer, frames });
+          },
+        },
+        request,
+      );
+    const { sounds } = await startMultiSoundRun(r.options).done;
+    expect(sounds.map((sound) => (sound.status === 'saved' ? sound.remark : sound.status))).toEqual(
+      [
+        undefined,
+        expect.stringMatching(/^The first note of “Sound 2” sounds like “Sound 1”/),
+        // Only its last note is alike, which says nothing about loading.
+        undefined,
+        expect.stringMatching(/^“Sound 4” sounds the same as “Sound 3”.*channel 2/),
+      ],
+    );
+  });
+
   it('has the output for itself from the first message to the last', async () => {
     const r = rig(programs(1, 2)),
       owners = new Set<string | undefined>(),

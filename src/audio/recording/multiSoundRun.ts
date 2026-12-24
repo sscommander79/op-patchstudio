@@ -21,6 +21,7 @@ import {
   type AutoSampleSettings,
   type TakeDiagnosticKind,
 } from './autoSampler';
+import { isSameSound, soundLikenessText, soundPrint, type SoundPrint } from './soundLikeness';
 import {
   programMessages,
   soundPlanProblems,
@@ -51,6 +52,8 @@ export type SoundOutcome =
       savedName: string;
       notes: SavedNote[];
       omitted: SoundNote[];
+      /** The instrument seems to have played the sound before instead of this one. */
+      remark?: string;
     }
   /** Recorded to the end, but no note had a usable take. */
   | { status: 'skipped'; name: string; omitted: SoundNote[] }
@@ -148,6 +151,8 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
     sounds = plan.sounds.map(({ name }): SoundOutcome => ({ status: 'not-started', name }));
   /** Takes of the sound that is being recorded. Emptied before the next one. */
   const held: AutoSampleResult[] = [];
+  /** What the notes of the last recorded sound were like. A few numbers for each, no audio. */
+  let before: { name: string; prints: Map<number, SoundPrint | undefined> } | undefined;
   let sampler: AutoSampler | undefined,
     stopReason: SoundStopReason | undefined,
     failure: SoundRunFailure | undefined,
@@ -356,6 +361,23 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
     return omitted;
   };
 
+  /** Compares the sound in `held` with the one before it, and remembers it for the next one. */
+  const likeness = (name: string) => {
+    const last = before,
+      prints = new Map(held.map(({ rootNote, take }) => [rootNote, soundPrint(take)]));
+    before = { name, prints };
+    if (!last) return undefined;
+    const of = [...prints.keys()];
+    return soundLikenessText({
+      name,
+      other: last.name,
+      notes: of.filter((note) => isSameSound(prints.get(note), last.prints.get(note))),
+      of,
+      changeBy: plan.changeBy,
+      channel: settings.channel,
+    });
+  };
+
   const recordSound = async (sound: number) => {
     const { name } = plan.sounds[sound];
     sounds[sound] = {
@@ -385,6 +407,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
       });
       if (saved.status === 'failed') throw fail({ code: 'storage', sound, message: saved.message });
       if (saved.status === 'stopped') throw ENDED;
+      const remark = likeness(name);
       // Also when the run was stopped meanwhile: this is what the storage says happened.
       finish(sound, {
         status: 'saved',
@@ -398,6 +421,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
           messages: warnings,
         })),
         omitted,
+        ...(remark !== undefined && { remark }),
       });
     } finally {
       held.length = 0;
