@@ -14,7 +14,9 @@ jobs:
   quality-and-chromium:
     runs-on: ubuntu-latest
     # Every limit here is at least twice the time on an ordinary runner: some are that much slower.
-    timeout-minutes: 65
+    # Playwright empties its output folder when it starts, so each run has a folder of its own, and all
+    # of them are uploaded together.
+    timeout-minutes: 95
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,22 +29,26 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e:production -- --project=chromium --grep-invert='toolbar-layout-stability\.spec\.ts' --global-timeout=2160000
+      - run: npm run test:e2e:production -- --project=chromium --grep-invert='toolbar-layout-stability\.spec\.ts' --global-timeout=2160000 --output=test-results/chromium
         timeout-minutes: 39
       - name: Toolbar layout stability (production Chromium)
         if: ${{ !cancelled() }}
-        run: npm run test:e2e:production -- tests/e2e/toolbar-layout-stability.spec.ts --project=chromium --global-timeout=480000
+        run: npm run test:e2e:production -- tests/e2e/toolbar-layout-stability.spec.ts --project=chromium --global-timeout=480000 --output=test-results/toolbar
         timeout-minutes: 10
-      - run: npm run test:e2e:storage-integration -- --project=chromium
+      - run: npm run test:e2e:storage-integration -- --project=chromium --global-timeout=180000 --output=test-results/storage-integration
+        timeout-minutes: 4
       - name: Dev-origin stale service worker recovery
-        run: npm run test:e2e:dev-origin
+        run: npm run test:e2e:dev-origin -- --global-timeout=420000 --output=test-results/dev-origin
+        timeout-minutes: 8
       - name: Synthetic recording and guided multisampling
-        run: npm run test:e2e:recording
+        run: npm run test:e2e:recording -- --global-timeout=480000 --output=test-results/recording
+        timeout-minutes: 10
       - name: Synthetic OP-XY stem recording
         env:
           PLAYWRIGHT_FAKE_AUDIO_FILE: /tmp/opstudio-ci-stem-audio.wav
           PLAYWRIGHT_STEM_FAKE_DEVICE: '1'
-        run: npx playwright test --config=playwright.stem-recording.config.ts
+        run: npx playwright test --config=playwright.stem-recording.config.ts --global-timeout=240000 --output=test-results/stem-recording
+        timeout-minutes: 5
       - name: Upload Chromium failure evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -80,7 +86,8 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     # The full suite takes 20 minutes in Chromium on an ordinary runner and up to an hour in WebKit.
-    timeout-minutes: 150
+    # The limits inside leave time for the set-up, the suites after it and the upload.
+    timeout-minutes: 175
     strategy:
       fail-fast: false
       matrix:
@@ -110,17 +117,23 @@ jobs:
           sudo apt-get install -y pulseaudio
           pulseaudio --start --exit-idle-time=-1
           pactl list short sinks
-      - run: npm run test:e2e:production -- --project="${{ matrix.project }}"
-      - run: npm run test:e2e:storage-integration -- --project="${{ matrix.project }}"
+      - run: npm run test:e2e:production -- --project="${{ matrix.project }}" --global-timeout=7200000 --output=test-results/suite
+        timeout-minutes: 124
+      - name: Storage integration
+        if: ${{ !cancelled() }}
+        run: npm run test:e2e:storage-integration -- --project="${{ matrix.project }}" --global-timeout=300000 --output=test-results/storage-integration
+        timeout-minutes: 7
       - name: Synthetic recording and guided multisampling
         if: ${{ !cancelled() && matrix.project == 'chromium' }}
-        run: npm run test:e2e:recording
+        run: npm run test:e2e:recording -- --global-timeout=480000 --output=test-results/recording
+        timeout-minutes: 10
       - name: Synthetic OP-XY stem recording
         if: ${{ !cancelled() && matrix.project == 'chromium' }}
         env:
           PLAYWRIGHT_FAKE_AUDIO_FILE: /tmp/opstudio-ci-stem-audio.wav
           PLAYWRIGHT_STEM_FAKE_DEVICE: '1'
-        run: npx playwright test --config=playwright.stem-recording.config.ts
+        run: npx playwright test --config=playwright.stem-recording.config.ts --global-timeout=240000 --output=test-results/stem-recording
+        timeout-minutes: 5
 
       - name: Upload scheduled matrix failure evidence
         if: always()
@@ -133,7 +146,7 @@ jobs:
   browser-regressions:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 65
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:
