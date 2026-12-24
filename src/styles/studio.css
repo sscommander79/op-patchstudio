@@ -1303,6 +1303,7 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-heard-notes, .studio-heard-note[data-wrong-note] { padding: .75rem; border: 1px solid var(--studio-warning); border-radius: 6px; }
 .studio-heard-notes { margin-bottom: .75rem; }
 .studio-heard-notes p, .studio-heard-note p { margin: 0; }
+.studio-heard-notes > div + div, .studio-heard-notes > div + p { margin-top: .75rem; }
 p.studio-heard-note { margin: 0; font-size: .85rem; }
 .studio-heard-notes button, .studio-heard-note button { min-height: 44px; height: auto; max-width: 100%; margin-top: .6rem; padding: .5rem .75rem; white-space: normal; }
 .studio-heard-notes [role="alert"], .studio-heard-note [role="alert"] { margin-top: .6rem; }

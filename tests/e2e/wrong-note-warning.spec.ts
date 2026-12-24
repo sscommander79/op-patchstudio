@@ -180,6 +180,15 @@ test('the warning fits small screens and large text, and one take is corrected a
   await dialog.getByRole('button', { name: 'Move to C3', exact: true }).click();
   await expect(boxes.getByRole('alert')).toContainText('Nothing was changed.');
   expect(await keys(dialog)).toEqual([60, 72]);
+  // A second run has its own line and button in the same box.
+  await dialog.getByLabel('End note', { exact: true }).fill('96');
+  await dialog.getByLabel('Start note', { exact: true }).fill('84');
+  await dialog.getByRole('button', { name: 'Start automatic recording' }).click();
+  await expect(boxes).toHaveCount(5, { timeout: 60_000 });
+  for (const notes of ['C3 and C4', 'C5 and C6'])
+    await expect(
+      dialog.getByRole('button', { name: `Move 2 takes for ${notes} 1 octave lower` }),
+    ).toBeVisible();
   for (const [width, percent] of [
     [390, 100],
     [320, 100],
@@ -213,7 +222,7 @@ test('the warning fits small screens and large text, and one take is corrected a
     }
   }
   await dialog.getByRole('button', { name: 'Move to C2', exact: true }).click();
-  await expect.poll(() => keys(dialog)).toEqual([48, 72]);
+  await expect.poll(() => keys(dialog)).toEqual([48, 72, 84, 96]);
   // The reason has gone, and so has the message.
   await expect(boxes.getByRole('alert')).toHaveCount(0);
   await expect(dialog.locator('[data-corrected-take]')).toBeFocused();
