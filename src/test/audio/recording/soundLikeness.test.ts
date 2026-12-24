@@ -10,6 +10,8 @@ interface Voice {
   /** Seconds in which it loses 60 dB. */
   decay?: number;
   noise?: number;
+  /** How strong a second copy is. It starts with the first one and drifts away from it. */
+  chorus?: number;
 }
 let seed = 1;
 const random = () => {
@@ -18,8 +20,8 @@ const random = () => {
 };
 /** Recorded with another delay, phase and background noise each time, as a real one would be. */
 function recorded(
-  { harmonics, hz = 220, level = 0.3, decay = Infinity, noise = 0 }: Voice,
-  { delay = 0.02, phase = 0, seconds = 1.2 } = {},
+  { harmonics, hz = 220, level = 0.3, decay = Infinity, noise = 0, chorus = 0 }: Voice,
+  { delay = 0.02, phase = 0, seconds = 1.2, drift = 0.2 } = {},
 ) {
   const audioBuffer = new AudioBuffer({
       numberOfChannels: 2,
@@ -35,6 +37,11 @@ function recorded(
       harmonics.forEach((amount, index) => {
         value +=
           envelope * amount * Math.sin(2 * Math.PI * hz * (index + 1) * time + phase * (index + 1));
+        value +=
+          chorus *
+          envelope *
+          amount *
+          Math.sin(2 * Math.PI * (hz + drift) * (index + 1) * time + phase * (index + 1));
       });
       value += envelope * noise * random();
     }
@@ -50,7 +57,7 @@ const saw = Array.from({ length: 20 }, (_, index) => 1 / (index + 1)),
 const alike = (a: Voice, b: Voice) =>
   isSameSound(
     soundPrint(recorded(a)),
-    soundPrint(recorded(b, { delay: 0.031, phase: 1.3, seconds: 1.4 })),
+    soundPrint(recorded(b, { delay: 0.031, phase: 1.3, seconds: 1.4, drift: 0.5 })),
   );
 
 describe('whether two takes are the same sound', () => {
@@ -61,6 +68,8 @@ describe('whether two takes are the same sound', () => {
     ['a breathy tone', { harmonics: [1, 0.4], noise: 0.2 }],
     ['noise', { harmonics: [], noise: 1 }],
     ['a low note', { harmonics: saw, hz: 41 }],
+    ['a sound with chorus', { harmonics: saw, chorus: 0.1 }],
+    ['a pluck with chorus', { harmonics: triangle, chorus: 0.12, decay: 3 }],
   ])('recognises %s when it was recorded again', (_, voice) => {
     expect(alike(voice, voice)).toBe(true);
   });
@@ -72,6 +81,7 @@ describe('whether two takes are the same sound', () => {
     ['a pad and a pluck', { harmonics: saw }, { harmonics: saw, decay: 2 }],
     ['two levels', { harmonics: saw }, { harmonics: saw, level: 0.2 }],
     ['two octaves', { harmonics: saw }, { harmonics: saw, hz: 440 }],
+    ['two sounds with chorus', { harmonics: saw, chorus: 0.2 }, { harmonics: square, chorus: 0.2 }],
     ['a tone and noise', { harmonics: [1] }, { harmonics: [], noise: 1 }],
   ])('tells %s apart', (_, one, other) => {
     expect(alike(one, other)).toBe(false);
@@ -87,7 +97,7 @@ describe('whether two takes are the same sound', () => {
 });
 
 describe('what is said about it', () => {
-  const text = (notes: number[], changeBy: 'program' | 'hand' = 'program') =>
+  const text = (notes: number[], changeBy: 'program' | 'hand' = 'program', last = false) =>
     soundLikenessText({
       name: 'Lead',
       other: 'Bass',
@@ -95,6 +105,7 @@ describe('what is said about it', () => {
       of: [48, 54, 60],
       changeBy,
       channel: 3,
+      last,
     });
   it('gives the likely reason', () => {
     expect(text([])).toBeUndefined();
@@ -104,6 +115,10 @@ describe('what is said about it', () => {
     expect(text([48, 54, 60], 'hand')).toMatch(/“Lead” sounds the same as “Bass”.*was changed/);
     expect(text([48])).toMatch(/first note of “Lead” sounds like “Bass”.*Loading time/);
     expect(text([48, 54])).toMatch(/first 2 notes of “Lead” sound like “Bass”.*Loading time/);
+    // The same note of the sound after it is compared with a wrong one, and tells nothing.
+    expect(text([48])).toMatch(/record it again\. Listen to the sounds after it as well\.$/);
+    expect(text([48], 'program', true)).toMatch(/record it again\.$/);
+    expect(text([48, 54, 60])).not.toMatch(/after it/);
     // By hand nothing loads on its own, and a later note says nothing about loading.
     expect(text([48], 'hand')).toBeUndefined();
     expect(text([60])).toBeUndefined();

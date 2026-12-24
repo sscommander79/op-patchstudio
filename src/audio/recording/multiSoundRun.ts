@@ -486,8 +486,9 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
   };
 
   /** Compares the sound in `held` with the one before it, and remembers it for the next one. */
-  const likeness = (name: string) => {
-    const last = before,
+  const likeness = (sound: number) => {
+    const { name } = plan.sounds[sound],
+      last = before,
       prints = new Map(
         held.map(({ rootNote, take, diagnostics }) => [
           rootNote,
@@ -505,6 +506,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
       of,
       changeBy: plan.changeBy,
       channel: settings.channel,
+      last: sound === plan.sounds.length - 1,
     });
   };
 
@@ -563,7 +565,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
       });
       if (saved.status === 'failed') throw fail({ code: 'storage', sound, message: saved.message });
       if (saved.status === 'stopped') throw ENDED;
-      const remark = signal.aborted ? undefined : likeness(name);
+      const remark = signal.aborted ? undefined : likeness(sound);
       // Also when the run was stopped meanwhile: this is what the storage says happened.
       const outcome: SoundOutcome = {
         status: 'saved',

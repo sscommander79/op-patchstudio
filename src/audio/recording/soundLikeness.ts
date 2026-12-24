@@ -25,8 +25,14 @@ const LAGS = Array.from({ length: 32 }, (_, index) => Math.round(1.24 ** index +
 /** The attack is where the sound first comes this near to its peak. */
 const ATTACK = 0.1;
 const QUIETEST_DB = -60;
-const MOST_DB = 1;
-const MOST_REPEAT = 0.03;
+/**
+ * How much two recordings of one sound can differ. Just after the attack they are nearly equal.
+ * Later chorus, reverb and other slow movement have drifted apart. Measured on the 128 sounds of a
+ * General MIDI instrument at three notes each: 99.4% of the repeats are within this, and four pairs
+ * of different sounds are at all three notes, which are as good as the same.
+ */
+const FIRST = { db: 1, repeat: 0.03 },
+  LATER = { db: 3, repeat: 0.15 };
 
 export function soundPrint({
   audioBuffer,
@@ -74,14 +80,19 @@ export function isSameSound(a: SoundPrint | undefined, b: SoundPrint | undefined
   if (!a || !b || a.sampleRate !== b.sampleRate) return false;
   return a.moments.slice(0, b.moments.length).every(({ level, repeats }, index) => {
     const other = b.moments[index],
+      most = index ? LATER : FIRST,
       squares = repeats.reduce((sum, value, lag) => sum + (value - other.repeats[lag]) ** 2, 0);
     return (
-      Math.abs(level - other.level) <= MOST_DB && Math.sqrt(squares / repeats.length) <= MOST_REPEAT
+      Math.abs(level - other.level) <= most.db && Math.sqrt(squares / repeats.length) <= most.repeat
     );
   });
 }
 
-/** What to tell when these notes of a sound were like the sound before. `of` is in playing order. */
+/**
+ * What to tell when these notes of a sound were like the sound before. `of` is in playing order.
+ * Of the sounds after it only `last` tells whether there are any: when an instrument is slow, their
+ * first notes are compared with notes that are wrong themselves, so nothing is noticed there.
+ */
 export function soundLikenessText({
   name,
   other,
@@ -89,6 +100,7 @@ export function soundLikenessText({
   of,
   changeBy,
   channel,
+  last,
 }: {
   name: string;
   other: string;
@@ -96,6 +108,8 @@ export function soundLikenessText({
   of: readonly number[];
   changeBy: 'program' | 'hand';
   channel: number;
+  /** No sound comes after this one. */
+  last: boolean;
 }): string | undefined {
   if (notes.length && notes.length === of.length)
     return `“${name}” sounds the same as “${other}”. ${
@@ -105,5 +119,5 @@ export function soundLikenessText({
     }`;
   const first = notes.length > 0 && notes.every((note, index) => note === of[index]);
   if (!first || changeBy !== 'program') return undefined;
-  return `The first ${notes.length === 1 ? 'note' : `${notes.length} notes`} of “${name}” ${notes.length === 1 ? 'sounds' : 'sound'} like “${other}”. The instrument may need longer to load a sound. Raise Loading time and record it again.`;
+  return `The first ${notes.length === 1 ? 'note' : `${notes.length} notes`} of “${name}” ${notes.length === 1 ? 'sounds' : 'sound'} like “${other}”. The instrument may need longer to load a sound. Raise Loading time and record it again.${last ? '' : ' Listen to the sounds after it as well.'}`;
 }

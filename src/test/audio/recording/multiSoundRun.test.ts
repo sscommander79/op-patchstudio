@@ -378,11 +378,18 @@ describe('recording several sounds', () => {
       ),
     ).toEqual([
       undefined,
-      expect.stringMatching(/^The first note of “Sound 2” sounds like “Sound 1”/),
+      expect.stringMatching(/^The first note of “Sound 2” sounds like “Sound 1”.*sounds after it/),
       // Only its last note is alike, which says nothing about loading.
       undefined,
       expect.stringMatching(/^“Sound 4” sounds the same as “Sound 3”.*channel 2/),
     ]);
+  });
+
+  it('names no sounds after the last one', async () => {
+    const late = (program: number, note: number) => (program === 1 || note === 48 ? 0.5 : 0.3),
+      [, remark] = await remarks(programs(1, 2), late);
+    expect(remark).toMatch(/^The first note of “Sound 2” sounds like “Sound 1”/);
+    expect(remark).not.toMatch(/after it/);
   });
 
   it('blames nothing on the instrument when an earlier sound was still ringing', async () => {
