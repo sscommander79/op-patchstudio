@@ -10,6 +10,13 @@ interface Props {
   confirmedNote?: number;
   section?: SampleSection;
   suggestedNote?: number;
+  /**
+   * What another check of the same recording surely heard. It is proposed instead of a second opinion
+   * of this one; while that check is `waiting`, nothing is.
+   */
+  heard?: number | 'waiting';
+  /** Takes the proposed key instead of `onConfirm`, for a caller that checks it first. */
+  onAccept?: (note: number) => void;
   targetNote?: number;
   pickerLabel?: string;
   pickerId?: string;
@@ -23,11 +30,20 @@ export function NoteSuggestion({
   confirmedNote,
   section,
   suggestedNote,
+  heard,
+  onAccept,
   targetNote,
   pickerLabel = 'Assign to key',
   pickerId,
 }: Props) {
-  const [choosing, setChoosing] = useState(false);
+  const [choosing, setChoosing] = useState(false),
+    [seenNote, setSeenNote] = useState(confirmedNote),
+    [assignedHere, setAssignedHere] = useState<number>();
+  if (seenNote !== confirmedNote) {
+    setSeenNote(confirmedNote);
+    // Something else gave the recording its key, so this picker is not waiting for one any more.
+    if (confirmedNote !== undefined) setChoosing(false);
+  }
   const input = useMemo(
     () => (section ? sectionForAnalysis(audioBuffer, section) : audioBuffer),
     [audioBuffer, section],
@@ -37,7 +53,7 @@ export function NoteSuggestion({
     result: NoteEstimate | null;
   } | null>(null);
   useEffect(() => {
-    if (disabled) return;
+    if (disabled || heard !== undefined) return;
     const controller = new AbortController();
     void suggestOriginalNote(input, controller.signal)
       .then((result) => {
@@ -47,14 +63,16 @@ export function NoteSuggestion({
         if (!controller.signal.aborted) setAnalysis({ buffer: input, result: null });
       });
     return () => controller.abort();
-  }, [input, disabled]);
-  const ready = analysis?.buffer === input,
-    result = ready ? analysis.result : null;
+  }, [input, disabled, heard]);
+  const analysed = analysis?.buffer === input,
+    ready = heard === undefined ? analysed : heard !== 'waiting',
+    heardNote =
+      typeof heard === 'number' ? heard : ready && analysed ? analysis.result?.midiNote : undefined;
   const explicitTarget =
     Number.isInteger(targetNote) && targetNote! >= 0 && targetNote! <= 127 ? targetNote : undefined;
   const suggestion =
     explicitTarget ??
-    result?.midiNote ??
+    heardNote ??
     (Number.isInteger(suggestedNote) && suggestedNote! >= 0 && suggestedNote! <= 127
       ? suggestedNote
       : undefined);
@@ -65,6 +83,7 @@ export function NoteSuggestion({
     onChangeRequested?.();
   };
   const assign = (note: number) => {
+    setAssignedHere(note);
     onConfirm(note);
     setChoosing(false);
   };
@@ -72,7 +91,11 @@ export function NoteSuggestion({
     <div className="studio-note-suggestion" style={{ flexBasis: '100%', padding: '12px 0' }}>
       {assigned ? (
         <>
-          <p role="status" style={{ margin: '0 0 8px' }}>
+          {/* A key that came from elsewhere, for many takes at once, is announced there. */}
+          <p
+            role={assignedHere === confirmedNote ? 'status' : undefined}
+            style={{ margin: '0 0 8px' }}
+          >
             Assigned to {noteLabel(confirmedNote)}
           </p>
           <button
@@ -118,7 +141,7 @@ export function NoteSuggestion({
       ) : (
         <>
           <p role="status" style={{ margin: '0 0 12px' }}>
-            {result && explicitTarget === undefined
+            {heardNote !== undefined && explicitTarget === undefined
               ? `This recording sounds like ${noteLabel(suggestion!)}. Assign it to the ${noteLabel(suggestion!)} key?`
               : `Your file or chosen destination suggests ${noteLabel(suggestion!)}. Assign it to the ${noteLabel(suggestion!)} key?`}
           </p>
@@ -127,7 +150,7 @@ export function NoteSuggestion({
               type="button"
               className="studio-button-primary"
               disabled={disabled}
-              onClick={() => assign(suggestion!)}
+              onClick={() => (onAccept ?? onConfirm)(suggestion!)}
             >
               Yes, assign to {noteLabel(suggestion!)}
             </button>

@@ -59,6 +59,8 @@ export interface CompletedTakeFrames {
   reason: CompletionReason;
   /** How many of the frames were recorded before the note was played, if that was marked. */
   framesBeforeNote?: number;
+  /** How many of the frames were recorded before the note was released, if that was marked. */
+  framesBeforeRelease?: number;
   channels: Float32Array[];
 }
 
@@ -161,10 +163,14 @@ export class CaptureCore {
   /** Loudest sample of the note: of the whole take, or from its mark on. */
   private activePeak = 0;
   private framesBeforeNote?: number;
+  private framesBeforeRelease?: number;
   private quietWait?: QuietWait;
   private inputStartFrames = 0;
-  /** True once a wait for quiet has ended, and false when the input was interrupted after that. */
+  /** True once the input was interrupted during the present wait for quiet. */
+  private listeningAgain = false;
+  /** True once a wait for quiet has ended, and false when too much input was missing after that. */
   private quietHolds?: boolean;
+  private missingSinceQuiet = 0;
   private fadeWatch?: FadeWatch;
   private meterOutstanding = false;
 
@@ -212,6 +218,7 @@ export class CaptureCore {
       throw new Error('Waiting for quiet is only possible while monitoring');
     this.quietWait = new QuietWait(request, this.options.sampleRate);
     this.quietHolds = undefined;
+    this.listeningAgain = false;
     this.inputStartFrames =
       (request.inputStartSeconds ?? LISTENING.inputStartSeconds) * this.options.sampleRate;
   }
@@ -223,9 +230,15 @@ export class CaptureCore {
     this.activePeak = 0;
   }
 
-  /** From the next frame on, ends the current take when it fades or its tail runs out. */
+  /** What is recorded from here on comes after the note was released. */
+  markRelease() {
+    if (this.state === 'recording') this.framesBeforeRelease = this.activeLength;
+  }
+
+  /** The note was released. From the next frame on, ends the current take when it fades or its tail runs out. */
   finishWhenFaded(request: FadeRequest) {
     if (this.state !== 'recording') return;
+    this.markRelease();
     this.fadeWatch = new FadeWatch(request, this.options.sampleRate, this.activePeak);
   }
 
@@ -250,14 +263,18 @@ export class CaptureCore {
     this.meterOutstanding = false;
   }
 
-  invalidateMonitoringTimeline() {
+  /** `missingSeconds` is how much of the input never came, for as far as that is known. */
+  invalidateMonitoringTimeline(missingSeconds = Infinity) {
     if (this.state !== 'monitoring')
       throw new Error('Only idle monitoring can discard an input timeline');
     this.expectedFrame = null;
     this.ringWrite = 0;
     this.ringLength = 0;
     this.quietWait?.interrupt();
-    if (this.quietHolds) this.quietHolds = false;
+    this.listeningAgain = true;
+    this.missingSinceQuiet += missingSeconds;
+    if (this.quietHolds && this.missingSinceQuiet > LISTENING.clockGapSeconds)
+      this.quietHolds = false;
   }
 
   process(channels: readonly Float32Array[], firstFrame: number): CaptureProcessResult {
@@ -311,11 +328,14 @@ export class CaptureCore {
         else this.rearmQuietFrames = 0;
         if (!this.pendingTake && this.rearmQuietFrames >= this.options.rearmFrames)
           this.state = 'armed';
-      } else if (this.quietWait && frame - this.inputStart >= this.inputStartFrames) {
-        quiet = this.quietWait.push(peak);
+      } else if (this.quietWait) {
+        if (frame - this.inputStart >= this.inputStartFrames) quiet = this.quietWait.push(peak);
+        // The time before the first listening is known to the caller, and not a disturbance.
+        else if (this.listeningAgain) quiet = this.quietWait.skip();
         if (quiet) {
           this.quietWait = undefined;
           this.quietHolds = true;
+          this.missingSinceQuiet = 0;
         }
       }
     }
@@ -358,7 +378,7 @@ export class CaptureCore {
     this.activeNonzero = false;
     this.announceStart = this.options.mode === 'manual';
     this.activePeak = 0;
-    this.framesBeforeNote = undefined;
+    this.framesBeforeNote = this.framesBeforeRelease = undefined;
     this.quietWait = this.fadeWatch = undefined;
     this.quietFrames = 0;
     let available = includePreRoll
@@ -431,6 +451,9 @@ export class CaptureCore {
       preRollFrames: this.activePreRoll,
       reason,
       ...(this.framesBeforeNote === undefined ? {} : { framesBeforeNote: this.framesBeforeNote }),
+      ...(this.framesBeforeRelease === undefined
+        ? {}
+        : { framesBeforeRelease: this.framesBeforeRelease }),
       // Ownership of these preallocated arrays is handed off whole. The receiver
       // materializes only [0, frames) and returns credit with a fresh buffer set.
       channels: this.active,

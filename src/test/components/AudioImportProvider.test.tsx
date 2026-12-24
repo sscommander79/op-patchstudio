@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { AppContextProvider, useAppContext, useProjectHistory } from '../../context/AppContext';
 import { useAudioImport } from '../../components/common/AudioImportContext';
 import { AudioImportProvider } from '../../components/common/AudioImportProvider';
+import { findOpenDialog } from '../fixtures/openDialog';
 
 const mocked = vi.hoisted(() => ({ prepare: vi.fn() }));
 vi.mock('../../utils/audioImport', async (importOriginal) => {
@@ -487,6 +488,7 @@ describe('AudioImportProvider', () => {
     setup();
     await user.click(screen.getByRole('button', { name: 'Start explicit batch' }));
     const add = await screen.findByRole('button', { name: 'Add selected sounds' });
+    await findOpenDialog('Import audio');
     act(() => {
       fireEvent.click(add);
       fireEvent.click(add);
@@ -896,6 +898,7 @@ it.each(['accept', 'cancel', 'escape'] as const)(
     );
     fireEvent.click(screen.getByRole('button', { name: 'Start import' }));
     await screen.findByRole('button', { name: 'Import resampled' });
+    await findOpenDialog();
     expect(JSON.parse(screen.getByLabelText('drum state').textContent!).loaded).toEqual([]);
     if (decision === 'cancel' || decision === 'escape') {
       if (decision === 'escape') fireEvent.keyDown(document, { key: 'Escape' });

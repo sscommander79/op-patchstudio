@@ -50,6 +50,21 @@ it('shows the key picker only after No and assigns the chosen value', async () =
   expect(confirm).toHaveBeenCalledWith(60);
   expect(screen.getByText(/doesn’t retune/)).toBeInTheDocument();
 });
+it('closes the picker when something else gives the recording its key', async () => {
+  mocks.suggest.mockResolvedValue({ midiNote: 69 });
+  const props = { audioBuffer: buffer, noteLabel: label, onConfirm: vi.fn() };
+  const view = render(<NoteSuggestion {...props} confirmedNote={60} />);
+  const change = () => fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+  change();
+  expect(screen.getByRole('combobox')).toHaveFocus();
+  view.rerender(<NoteSuggestion {...props} />);
+  expect(screen.getByRole('combobox')).toBeInTheDocument();
+  view.rerender(<NoteSuggestion {...props} confirmedNote={60} />);
+  expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  expect(screen.getByText('Assigned to Note 60')).toBeInTheDocument();
+  change();
+  expect(screen.getByRole('combobox')).toHaveFocus();
+});
 it('offers manual assignment when analysis and metadata cannot identify a note', async () => {
   mocks.suggest.mockResolvedValue(null);
   render(<NoteSuggestion audioBuffer={buffer} noteLabel={label} onConfirm={vi.fn()} />);
@@ -123,3 +138,18 @@ it.each([73, undefined])(
     expect(confirm).toHaveBeenCalledWith(expected);
   },
 );
+it('proposes what another check heard, and never a second opinion', async () => {
+  mocks.suggest.mockResolvedValue({ midiNote: 69 });
+  const props = { audioBuffer: buffer, noteLabel: label, onConfirm: vi.fn(), suggestedNote: 60 };
+  const view = render(<NoteSuggestion {...props} heard="waiting" />);
+  await Promise.resolve();
+  expect(screen.queryByRole('button', { name: /Yes, assign/ })).not.toBeInTheDocument();
+  view.rerender(<NoteSuggestion {...props} heard={57} />);
+  expect(
+    screen.getByText('This recording sounds like Note 57. Assign it to the Note 57 key?'),
+  ).toBeInTheDocument();
+  expect(mocks.suggest).not.toHaveBeenCalled();
+  // Without such an answer it listens itself, as before.
+  view.rerender(<NoteSuggestion {...props} />);
+  expect(await screen.findByRole('button', { name: 'Yes, assign to A4' })).toBeInTheDocument();
+});

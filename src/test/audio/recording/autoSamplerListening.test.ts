@@ -948,6 +948,31 @@ describe('automatic sampling that listens', () => {
         expect(results).toEqual([]);
         expect(errors).toHaveLength(1);
       });
+      it.each([
+        ['one block', 0.016],
+        ['as much as the audio clock may lose', 0.048],
+      ])('plays the note when only %s of the input is missing', async (_what, missing) => {
+        const { rig, results, running } = await late(decaying(50));
+        await rig.until(() => rig.seconds() > 1.65);
+        expect(started(rig)).toBe(false);
+        rig.stopInput(missing);
+        expect(await rig.finish(running)).toMatchObject({ status: 'completed' });
+        expect(kinds(results[0])).toEqual([]);
+      });
+      it('plays nothing when several short gaps add up to more than that', async () => {
+        const { rig, running } = await late(() => 0);
+        await rig.until(() => rig.seconds() > 1.65);
+        for (let gap = 0; gap < 4; gap += 1) {
+          rig.stopInput(0.016);
+          for (let block = 0; block < 4; block += 1) await rig.step();
+        }
+        expect(started(rig)).toBe(false);
+        expect(await rig.finish(running)).toMatchObject({
+          status: 'failed',
+          failure: { message: expect.stringMatching(/interrupted just before.*not played/) },
+        });
+        expect(rig.midiLog).toEqual([]);
+      });
       it('records by hand all the same', async () => {
         const rig = await virtualInstrument({ sound: (frame) => db(-15) * tone(frame) }),
           onError = vi.fn(),
@@ -969,6 +994,21 @@ describe('automatic sampling that listens', () => {
         expect(await rig.finish(running)).toMatchObject({ status: 'completed' });
         expect(kinds(results[0])).toEqual([]);
       });
+    });
+
+    it('listens again after an interruption, and does not call silence a previous sound', async () => {
+      const { rig, results, run } = await start(
+          { sound: decaying(200) },
+          { endNote: 61, tailSeconds: 1.5, stopWhenFaded },
+        ),
+        running = run();
+      await rig.until(() => rig.waits.length === 2);
+      const from = rig.seconds();
+      await rig.until(() => rig.seconds() > from + LISTENING.inputStartSeconds + 0.15);
+      expect(rig.notes).toHaveLength(1);
+      rig.stopInput(0.016);
+      expect(await rig.finish(running)).toMatchObject({ status: 'completed' });
+      expect(results.map(kinds)).toEqual([[], []]);
     });
 
     it('trusts the input again after the wall clock was set back before the recording', async () => {
@@ -1201,10 +1241,12 @@ describe('automatic sampling that listens', () => {
         'await-quiet',
         'start',
         'mark-note',
+        'mark-release',
         'stop',
         'await-quiet',
         'start',
         'mark-note',
+        'mark-release',
         'stop',
       ]);
       for (const result of results) {
@@ -1244,6 +1286,31 @@ describe('automatic sampling that listens', () => {
       await rig.finish(run());
       const pause = (rig.notes[1].on - rig.notes[0].off!) / 8_000 - 1.5;
       expect(pause).toBeLessThan(LISTENING.inputStartSeconds + LISTENING.briefWindowSeconds + 0.1);
+    });
+
+    it('listens briefly only when a full window of quiet was recorded after the release', async () => {
+      /** Fades while it is held, so only the release tells how much of the quiet counts. */
+      const plucked: VirtualInstrumentOptions['sound'] = (frame, notes) =>
+          notes.some(({ on }) => frame - on < 1_600) ? db(-15) * tone(frame) : 0,
+        recorded: number[] = [];
+      for (let phase = 0; phase < 16; phase += 1) {
+        const { rig, results, run } = await start(
+          { sound: plucked },
+          {
+            endNote: 61,
+            holdSeconds: 0.5 + phase / 1000,
+            tailSeconds: LISTENING.fadeWindowSeconds,
+            stopWhenFaded: false,
+          },
+        );
+        await rig.finish(run());
+        const quiet = (results[0].take.sourceEndFrame! - rig.notes[0].off!) / 8_000;
+        recorded.push(quiet);
+        if (quiet < LISTENING.fadeWindowSeconds)
+          expect(rig.waits[1].windowSeconds, `${quiet} s`).toBe(LISTENING.fadeWindowSeconds);
+        else expect(rig.waits[1].windowSeconds).toBe(LISTENING.briefWindowSeconds);
+      }
+      expect(Math.min(...recorded)).toBeLessThan(LISTENING.fadeWindowSeconds);
     });
 
     it('still says when a note was cut off or started over the previous one', async () => {

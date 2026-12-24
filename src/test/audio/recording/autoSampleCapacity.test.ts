@@ -357,6 +357,72 @@ describe('capacity of an automatic run', () => {
       ]);
     });
 
+    it('judges short holds and tails together, and never leaves out a second step', () => {
+      const waysOut = (budget: AutoSampleBudget) => {
+        const refusal = autoSampleRefusal(budget)!;
+        return refusal
+          .slice(refusal.search(/\. [A-Z]|\.$/) + 2)
+          .replace(/\.$/, '')
+          .split(', or ')
+          .filter(Boolean);
+      };
+      let refused = 0,
+        together = 0;
+      for (const [holdSeconds, tailSeconds] of [
+        [0.9, 0.9],
+        [0.3, 1.2],
+        [0.05, 2],
+        [2, 0.1],
+        [0.5, 0],
+        [0.4, 0.05],
+      ])
+        for (const notes of [1, 12, 24])
+          for (const sampleRate of [48_000, 96_000])
+            for (let used = 0; used <= 340; used += 4)
+              for (const retained of [none, inReview(1, 160)]) {
+                const budget = range({
+                  sampleRate,
+                  notes,
+                  holdSeconds,
+                  tailSeconds,
+                  retained,
+                  project: project(used),
+                });
+                if (!autoSampleRefusal(budget)) continue;
+                refused += 1;
+                for (const step of waysOut(budget)) {
+                  const next = follow(step, budget);
+                  expect(
+                    autoSampleRefusal(next),
+                    `${step} for ${JSON.stringify(budget)}`,
+                  ).toBeUndefined();
+                  if (/Lower/i.test(step)) {
+                    expect(next.holdSeconds + next.tailSeconds).toBeGreaterThan(0.499);
+                    expect(next.holdSeconds).toBeGreaterThan(0);
+                    if (next.holdSeconds < 0.5 && next.holdSeconds < holdSeconds) together += 1;
+                  }
+                }
+              }
+      // Too much in every way: what is in the way goes first, and the rest is still too much.
+      for (const sampleRate of [48_000, 96_000]) {
+        const budget = range({
+            sampleRate,
+            holdSeconds: 0.5,
+            tailSeconds: 0,
+            checkBytes: sampleRate === 96_000 ? 200 * MiB : 230 * MiB,
+            retained: inReview(1, 60),
+            project: project(330),
+          }),
+          [step, ...others] = waysOut(budget);
+        expect(others).toEqual([]);
+        expect(step).toMatch(/^Remove the takes in review and audio.*, and record at most \d+ at/);
+        expect(autoSampleRefusal(follow(step, budget))).toBeUndefined();
+        expect(waysOut({ ...budget, range: undefined })).toEqual([]);
+      }
+      expect(refused).toBeGreaterThan(100);
+      expect(together).toBeGreaterThan(0);
+    });
+
     it('accepts the lowered settings of a retry too', () => {
       const retained = inReview(14, 18),
         budget = range({

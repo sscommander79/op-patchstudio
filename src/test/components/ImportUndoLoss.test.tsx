@@ -12,6 +12,7 @@ import {
   type AppAction,
 } from '../../context/AppContext';
 import * as projectHistory from '../../utils/projectHistory';
+import { findOpenDialog } from '../fixtures/openDialog';
 import { applyWithoutUndo, undoAgreement, undoWarning } from '../fixtures/undoLossQuestion';
 
 const mocked = vi.hoisted(() => ({ prepare: vi.fn() }));
@@ -451,7 +452,7 @@ describe('cancelling an import', () => {
     mocked.prepare.mockReturnValue(new Promise(() => {}));
     const user = setup('pad', 1);
     begin({ instrument: 'drum' });
-    await screen.findByRole('dialog', { name: 'Import audio' });
+    await findOpenDialog('Import audio');
     if (how === 'button') await user.click(screen.getByRole('button', { name: 'Cancel import' }));
     else await user.keyboard('{Escape}');
     expect(dialog()).not.toBeInTheDocument();

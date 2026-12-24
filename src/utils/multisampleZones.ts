@@ -161,11 +161,16 @@ export function multisampleAuditionRanges(
 export function zoneConflictLabel(conflict: ZoneConflict): string {
   return conflict.reason === 'invalid-root' ? 'Invalid root note' : 'Root-note conflict';
 }
-/** The one way to say that no zone can be added, before it is tried and when it was refused. */
+/**
+ * The one way to say that no zone can be added: while a recording is being replaced, before a new
+ * zone is tried, and when it was refused.
+ */
 export const fullInstrument = (zones: number) => {
-  const wayOut = 'Replace a recording, or remove a zone first.';
+  const wayOut = 'Replace a recording, or remove a zone first.',
+    limit = `This instrument has ${zones} zones and can have no more.`;
   return {
-    notice: `This instrument has ${zones} zones and can have no more. ${wayOut}`,
+    replacing: `${limit} A recording can still be replaced.`,
+    notice: `${limit} ${wayOut}`,
     refusal: `Nothing was added, because the instrument already had ${zones} zones. ${wayOut}`,
   };
 };
@@ -194,6 +199,12 @@ export function selectionAfter(
   if (hasSameAudio(after[index], selected)) return index;
   const same = after.findIndex((zone) => hasSameAudio(zone, selected));
   if (same >= 0) return same;
+  // Processing gives a zone new audio but not a new source, and it can do so to several at once.
+  const fromSource = (zones: readonly ChosenZone[]) =>
+    zones.flatMap((zone, place) => (selected.file && zone.file === selected.file ? [place] : []));
+  const [source, ...others] = fromSource(after);
+  if (source !== undefined && !others.length && fromSource(before.multisampleFiles).length === 1)
+    return source;
   const successor = after.findIndex(
     (zone) =>
       zone.rootNote === selected.rootNote &&

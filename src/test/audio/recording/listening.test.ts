@@ -344,6 +344,36 @@ describe('waiting for quiet before a note', () => {
     expect(rig.play(0.5, () => 0)!.quiet!.settled).toBe(true);
   });
 
+  describe('after an interruption', () => {
+    const brief: QuietRequest = { windowSeconds: 0.75, maxSeconds: 0.75, noise: 0 };
+
+    it('listens for the full time again, or fixed timing could never find quiet', () => {
+      const rig = harness();
+      rig.core.awaitQuiet(brief);
+      rig.play(START + 0.5, () => 0);
+      rig.core.invalidateMonitoringTimeline(0.003);
+      const from = rig.seconds();
+      expect(rig.play(5, () => 0)!.quiet!.settled).toBe(true);
+      expect(rig.seconds() - from).toBeCloseTo(START + 0.75, 1);
+    });
+
+    it.each([
+      ['while it listens', START + 0.4],
+      ['before it can even begin to listen', START - 0.1],
+    ])('gives up at the upper limit when more of them come %s', (_when, every) => {
+      const rig = harness();
+      rig.core.awaitQuiet(brief);
+      let result: ReturnType<typeof rig.play>;
+      while (!result && rig.seconds() < 60) {
+        result = rig.play(every, () => 0);
+        if (!result) rig.core.invalidateMonitoringTimeline(0.003);
+      }
+      expect(result?.quiet).toEqual({ settled: false, level: 0 });
+      expect(rig.seconds()).toBeLessThan(START + 0.75 + LISTENING.listenAgainSeconds + 0.1);
+      expect(rig.seconds()).toBeGreaterThan(LISTENING.listenAgainSeconds);
+    });
+  });
+
   describe('the level it reports', () => {
     const known = { ...quiet, noise: db(-48) };
 

@@ -56,6 +56,8 @@ export interface AutoCapture {
    * whole take judged as the note.
    */
   markNote?: () => Promise<void>;
+  /** Has the recorder mark where the note was released. `finishWhenFaded` marks it as well. */
+  markRelease?: () => void;
   stop: () => Promise<void>;
   dispose: () => Promise<void>;
 }
@@ -531,6 +533,7 @@ export class AutoSampler {
       await this.wait(settings.holdSeconds * 1000, generation);
       const stuck = this.releaseOwnedNote();
       if (stuck) throw new AutoSampleError('midi-output', stuck);
+      capture.markRelease?.();
       if (stopWhenFaded && settings.tailSeconds > 0) {
         capture.finishWhenFaded!({
           windowSeconds: LISTENING.fadeWindowSeconds,
@@ -586,11 +589,16 @@ export class AutoSampler {
         ),
         found = (kind: TakeDiagnosticKind) => diagnostics.some((item) => item.kind === kind);
       if (found('silent') && found('input-paused')) throw unheard();
-      // The fade watch starts at note-off. Otherwise only the tail surely came after it, as timers
-      // can run late but not early: quiet while the note was held says nothing about its echoes.
+      // Quiet while the note was held says nothing about its echoes. How much of the take came
+      // after the release is the recorder's to say: page timers and audio blocks do not line up.
+      const { frames, sampleRate, framesBeforeRelease } = candidate,
+        releasedSeconds =
+          framesBeforeRelease === undefined
+            ? settings.tailSeconds
+            : (frames - framesBeforeRelease) / sampleRate;
       input.endedQuiet =
         candidate.completionReason === 'fade' ||
-        Math.min(quietSeconds, settings.tailSeconds) >= LISTENING.fadeWindowSeconds;
+        Math.min(quietSeconds, releasedSeconds) >= LISTENING.fadeWindowSeconds;
       return {
         take: candidate,
         rootNote: note,
@@ -656,7 +664,12 @@ export class AutoSampler {
         generation,
       );
       // The recorder keeps the time. This limit only covers a clock that froze.
-      const limit = (inputStartSeconds + maxSeconds + LISTENING.takeOverheadSeconds) * 1000,
+      const limit =
+          (inputStartSeconds +
+            maxSeconds +
+            LISTENING.listenAgainSeconds +
+            LISTENING.takeOverheadSeconds) *
+          1000,
         result = await this.withTimeout(quiet, limit, late, generation);
       if (!input.measured) {
         input.measured = true;

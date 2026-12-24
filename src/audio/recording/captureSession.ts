@@ -23,6 +23,8 @@ export interface SessionTake extends CaptureClockGap {
   sourceEndFrame?: number;
   /** How many of the frames were recorded before the note was played, if that was marked. */
   framesBeforeNote?: number;
+  /** How many of the frames were recorded before the note was released, if that was marked. */
+  framesBeforeRelease?: number;
 }
 
 /** The capture ran to its end and the input delivered nothing but digital silence. */
@@ -87,6 +89,7 @@ interface ProcessorTakeMessage {
     sampleRate: number;
     channels: Float32Array[];
     framesBeforeNote?: number;
+    framesBeforeRelease?: number;
   } & CaptureClockGap;
 }
 type ProcessorMessage =
@@ -393,6 +396,11 @@ export class CaptureSession {
       this.node!.port.postMessage({ type: 'mark-note' });
     });
   }
+  /** Has the recorder note that the note was released just now. */
+  markRelease() {
+    if (!this.node) throw new Error('Enable input before marking a release');
+    this.node.port.postMessage({ type: 'mark-release' });
+  }
   /** Leaves the end of the current take to the processor, which sees every frame. */
   finishWhenFaded(request: FadeRequest) {
     if (!this.node) throw new Error('Enable input before finishing a take');
@@ -596,6 +604,7 @@ export class CaptureSession {
           sourceStartFrame: take.startFrame,
           sourceEndFrame: take.endFrame,
           framesBeforeNote: take.framesBeforeNote,
+          framesBeforeRelease: take.framesBeforeRelease,
           clockGapSeconds: take.clockGapSeconds,
           greatestClockGapSeconds: take.greatestClockGapSeconds,
         };

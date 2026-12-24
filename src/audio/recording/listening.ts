@@ -71,6 +71,11 @@ export const LISTENING = {
    * of the sound is missing. Normal jitter was 12 ms at most, also on an overloaded computer.
    */
   clockGapSeconds: 0.05,
+  /**
+   * After an interruption the listening before a note begins again. All of that together may take
+   * this much longer than an undisturbed wait: one more look at the noise and one at the quiet.
+   */
+  listenAgainSeconds: 3.25,
   /** Time a take gets besides hold and tail: that report, and page timers that run late. */
   takeOverheadSeconds: 2,
 } as const;
@@ -141,9 +146,12 @@ export class QuietWait {
   private readonly threshold: number;
   private readonly window: number;
   private readonly limit: number;
+  /** The limit for everything that was delivered, also before interruptions and right after them. */
+  private readonly patience: number;
   private readonly slice: number;
   private readonly measuring: boolean;
   private waited = 0;
+  private delivered = 0;
   private quiet = new Run();
   private negligible = new Run();
   private slices: number[] = [];
@@ -154,6 +162,7 @@ export class QuietWait {
     this.threshold = quietThreshold(request.noise);
     this.window = Math.max(1, Math.round(request.windowSeconds * sampleRate));
     this.limit = Math.max(this.window, Math.round(request.maxSeconds * sampleRate));
+    this.patience = this.limit + Math.round(LISTENING.listenAgainSeconds * sampleRate);
     this.slice = Math.max(
       1,
       Math.floor((LISTENING.noiseWindowSeconds * sampleRate) / NOISE_SLICES),
@@ -161,16 +170,27 @@ export class QuietWait {
     this.measuring = request.noise === undefined;
   }
 
-  /** Missing input breaks the quiet: what was not heard cannot be called silent. */
+  /**
+   * Missing input breaks the quiet: what was not heard cannot be called silent. The listening then
+   * begins again with its full time, or a short one could never find quiet any more.
+   */
   interrupt() {
+    this.waited = 0;
     this.quiet = new Run();
     this.negligible = new Run();
     this.slicePeak = this.sliceLength = 0;
     this.slices = [];
   }
 
+  /** A frame that is not listened to, because the input has only just come back. */
+  skip(): QuietResult | undefined {
+    this.delivered += 1;
+    return this.delivered < this.patience ? undefined : this.verdict();
+  }
+
   push(peak: number): QuietResult | undefined {
     this.waited += 1;
+    this.delivered += 1;
     this.quiet.push(peak, this.threshold);
     this.negligible.push(peak, NEGLIGIBLE_NOISE);
     if (this.measuring) {
@@ -187,7 +207,12 @@ export class QuietWait {
       if (noise !== undefined)
         return { settled: true, noise, level: this.loudest(this.windowSlices) };
     }
-    if (this.waited < this.limit) return undefined;
+    if (this.waited < this.limit && this.delivered < this.patience) return undefined;
+    return this.verdict();
+  }
+
+  /** What there is to say when the time is up. */
+  private verdict(): QuietResult {
     return this.quiet.length >= this.window
       ? { settled: true, level: Math.min(this.quiet.peak, this.loudest(this.windowSlices)) }
       : { settled: false, level: this.loudest(NOISE_SLICES) };

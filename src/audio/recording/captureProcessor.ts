@@ -9,7 +9,17 @@ declare function registerProcessor(name: string, ctor: unknown): void;
 type ProcessorConfig = Omit<CaptureOptions, 'sampleRate' | 'channels'> & { channels?: number };
 
 type CaptureCommand =
-  | { type: 'arm' | 'start' | 'stop' | 'close' | 'ack-take' | 'ack-meter' | 'mark-note' }
+  | {
+      type:
+        | 'arm'
+        | 'start'
+        | 'stop'
+        | 'close'
+        | 'ack-take'
+        | 'ack-meter'
+        | 'mark-note'
+        | 'mark-release';
+    }
   | { type: 'await-quiet'; request: QuietRequest }
   | { type: 'finish-when-faded'; request: FadeRequest };
 
@@ -48,6 +58,8 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
           // A pause that was made up for before the note cost the note nothing.
           this.greatestGap = 0;
           this.port.postMessage({ type: 'note-marked' });
+        } else if (event.data.type === 'mark-release') {
+          this.core?.markRelease();
         } else if (event.data.type === 'finish-when-faded') {
           this.core?.finishWhenFaded(event.data.request);
         } else if (event.data.type === 'ack-take') this.core?.acknowledgeTake();
@@ -75,11 +87,13 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
     if (this.failed) return true;
     const input = inputs[0];
     if (!input?.length || !input[0]?.length) {
-      this.missingFrames += outputs[0]?.[0]?.length ?? 128;
+      const missing = outputs[0]?.[0]?.length ?? 128;
+      this.missingFrames += missing;
       const active =
         this.requested !== 'monitoring' ||
         (!!this.core && this.core.state !== 'monitoring' && this.core.state !== 'stopped');
-      if (!active && this.core?.state === 'monitoring') this.core.invalidateMonitoringTimeline();
+      if (!active && this.core?.state === 'monitoring')
+        this.core.invalidateMonitoringTimeline(missing / sampleRate);
       if (!this.failed && (active || this.missingFrames > Math.round(sampleRate * 0.5))) {
         this.failed = true;
         this.core?.close();

@@ -1111,11 +1111,15 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                     ))}
                   </ul>
                   {isFull &&
-                    review.rows.some(
+                    (review.rows.some(
                       (row) =>
                         row.destination === 'unassigned' ||
                         (row.destination === 'root' && row.include),
-                    ) && <p role="status">{fullInstrument(zoneCount).notice}</p>}
+                    ) ? (
+                      <p role="status">{fullInstrument(zoneCount).notice}</p>
+                    ) : (
+                      <p>{fullInstrument(zoneCount).replacing}</p>
+                    ))}
                   {review.instrument === 'multisample' && nothingToAdd(review.rows) && (
                     <p role="status">{nothingToAdd(review.rows)}</p>
                   )}
