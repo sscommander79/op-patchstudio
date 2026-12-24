@@ -32,7 +32,15 @@ import { planProjectAudioCapacity } from '../../utils/audioSlicing';
 import { chosenZoneText, fullInstrument, locateChosenZone } from '../../utils/multisampleZones';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { midiNoteToString } from '../../utils/audio';
-import { DRUM_PADS, onPadsNow, padConflictText, type PadDestination } from '../../utils/drumPads';
+import {
+  DRUM_PADS,
+  decidePads,
+  decisionsNow,
+  onPadsNow,
+  padConflictText,
+  type PadDecision,
+  type PadDestination,
+} from '../../utils/drumPads';
 import { compareWithSentNote, type NoteComparison } from '../../utils/heardNote';
 import {
   correctionKeys,
@@ -234,6 +242,8 @@ export function RecordingModal({
     [unfinishedCount, setUnfinishedCount] = useState(0);
   /** Drums are recorded automatically only once that is chosen. It selects the remembered input. */
   const [kitOpen, setKitOpen] = useState(false),
+    /** The latest answer for each pad. It outlives the take or run that it was given for. */
+    [padDecisions, setPadDecisions] = useState<readonly PadDecision[]>([]),
     /** Takes could not be added because of their pads. Shown for as long as that is so. */
     [padsRefused, setPadsRefused] = useState(false),
     padRefusalRef = useRef<HTMLParagraphElement>(null);
@@ -317,6 +327,11 @@ export function RecordingModal({
     padsNow =
       instrument === 'drum' ? padProblem(takes, state.drumSamples, openedForPad) : undefined;
   openedForPadRef.current = openedForPad;
+  useEffect(() => {
+    setPadDecisions((current) => decisionsNow(current, state.drumSamples));
+  }, [state.drumSamples]);
+  const decideAboutPads = (indices: number[], choice: PadDecision['choice'] | undefined) =>
+    setPadDecisions((current) => decidePads(current, indices, state.drumSamples, choice));
   useEffect(() => {
     if (!padsNow) setPadsRefused(false);
     else if (padsRefused) padRefusalRef.current?.scrollIntoView?.({ block: 'nearest' });
@@ -430,6 +445,7 @@ export function RecordingModal({
     setLateTakeIds([]);
     setRefusedKeys(undefined);
     setPadsRefused(false);
+    setPadDecisions([]);
     setHeardAnnouncement('');
     announcedHeardRef.current = { audio: new WeakSet(), takes: 0 };
     setGuidedStep('connect');
@@ -1622,6 +1638,8 @@ export function RecordingModal({
                   drums={{
                     pads: state.drumSamples,
                     firstPad: openedFor < DRUM_PADS ? openedFor : 0,
+                    decisions: padDecisions,
+                    onDecide: decideAboutPads,
                   }}
                   noteLabel={noteLabel}
                   audioDeviceId={deviceId}
@@ -1811,11 +1829,12 @@ export function RecordingModal({
                               : other.selected && openedForPad === take.pad!.padIndex),
                         )}
                         disabled={busy || automaticActive}
-                        onDecide={(pad) =>
+                        onDecide={(pad) => {
                           updateTakes((current) =>
                             current.map((item) => (item.id === take.id ? { ...item, pad } : item)),
-                          )
-                        }
+                          );
+                          decideAboutPads([pad.padIndex], pad.replace ? 'replace' : undefined);
+                        }}
                       />
                     )}
                     {instrument === 'multisample' && (

@@ -19,10 +19,11 @@ import { midiRoutes, type RouteLease } from '../../midi/routeLease';
 import type { DrumSample } from '../../context/AppContext';
 import {
   DRUM_PADS,
+  asDecided,
   drumRunNotes,
   drumRunResult,
   planDrumRun,
-  type OccupiedPads,
+  type PadDecision,
   type PadDestination,
 } from '../../utils/drumPads';
 import { isInTopDialog } from '../../hooks/useOwnedDialog';
@@ -87,6 +88,9 @@ interface Props {
     pads: readonly DrumSample[];
     /** The pad to begin with, counted from 0, until the user chooses another. */
     firstPad: number;
+    /** What the user decided last about the sounds on the pads, here or in review. */
+    decisions: readonly PadDecision[];
+    onDecide: (padIndices: number[], choice: PadDecision['choice']) => void;
   };
   /** Zones Apply could still fill. Left out where that does not limit anything. */
   freeZones?: number;
@@ -371,7 +375,6 @@ export function AutoSamplingPanel(props: Props) {
     /** A size that the user chose is kept. The remembered one is cut to what fits. */
     [kitSize, setKitSize] = useState({ pads: initial.pads ?? DEFAULT_PADS, chosen: false }),
     [firstPad, setFirstPad] = useState(drums?.firstPad ?? 0),
-    [occupiedPads, setOccupiedPads] = useState<OccupiedPads | undefined>(),
     [kitRefused, setKitRefused] = useState(false),
     [checkNote, setCheckNote] = useState<number | undefined>(),
     [inputResolutionRequired, setInputResolutionRequired] = useState(false),
@@ -542,7 +545,12 @@ export function AutoSamplingPanel(props: Props) {
     kit =
       drums &&
       planDrumRun(
-        { firstNote: settings.startNote, firstPad, count: kitCount, occupied: occupiedPads },
+        {
+          firstNote: settings.startNote,
+          firstPad,
+          count: kitCount,
+          decisions: drums.decisions,
+        },
         drums.pads,
       ),
     kitProblem = kit && drumRunNotes(kit).problem,
@@ -668,20 +676,26 @@ export function AutoSamplingPanel(props: Props) {
       evidenceGeneration = evidenceGenerationRef.current,
       runRouteKey = routeKey;
     /** What a drum kit records now, each note with its pad. */
-    const kitNotes: RunNote[] | undefined = !kit
-      ? undefined
-      : checkSound
-        ? checkRows
-            .filter(({ note }) => note === onlyNote)
-            .map(({ note, padIndex }) => ({
-              note,
-              run,
-              pad: { padIndex, expected: { audioBuffer: null, file: null }, replace: false },
-            }))
-        : (again ??
-          (retry
-            ? [retry]
-            : drumRunNotes(kit).notes?.map(({ note, pad }) => ({ note, run, pad }))));
+    const asked: RunNote[] | undefined = !kit
+        ? undefined
+        : checkSound
+          ? checkRows
+              .filter(({ note }) => note === onlyNote)
+              .map(({ note, padIndex }) => ({
+                note,
+                run,
+                pad: { padIndex, expected: { audioBuffer: null, file: null }, replace: false },
+              }))
+          : (again ??
+            (retry
+              ? [retry]
+              : drumRunNotes(kit).notes?.map(({ note, pad }) => ({ note, run, pad })))),
+      // Notes of an earlier run too: since then something else may have been decided.
+      kitNotes = asked?.map((note) =>
+        note.pad && drums
+          ? { ...note, pad: asDecided(note.pad, drums.decisions, drums.pads) }
+          : note,
+      );
     // A kit has no last note or step: it plays exactly the notes above.
     const runSettings = kit ? { ...settings, endNote: settings.startNote, step: 1 } : settings;
     const asPlanned = (note: number): RunNote =>
@@ -1616,8 +1630,12 @@ export function AutoSamplingPanel(props: Props) {
           rows={kit.rows}
           problem={kitProblem}
           refused={kitRefused}
-          occupied={occupiedPads}
-          onOccupied={setOccupiedPads}
+          onDecide={(choice) =>
+            drums.onDecide(
+              kit.rows.map(({ padIndex }) => padIndex),
+              choice,
+            )
+          }
           describeNote={describeNote}
           timing={
             settings.stopWhenFaded

@@ -495,6 +495,151 @@ describe('pads that already have a sound', () => {
   });
 });
 
+describe('the latest answer about the sound on a pad', () => {
+  const snare: [number, string, number] = [2, 'snare.wav', 900];
+  const radio = (name: RegExp) => screen.getByRole('radio', { name }) as HTMLInputElement,
+    tick = (note = 37, nth = 0) => row(note, nth).getByRole('checkbox', { name: /^Replace/ }),
+    remove = (user: User, note = 37, nth = 0) =>
+      user.click(row(note, nth).getByRole('button', { name: /^Remove take/ }));
+  /** Pads 1 and 2, where pad 2 has a sound that is to be replaced. */
+  async function replacing() {
+    const { user } = await openKit(2, [snare]);
+    await user.click(radio(/^Replace/));
+    return user;
+  }
+  /** Adding is refused because of pad 2, and its sound is still there. */
+  async function isAskedAgain(user: User) {
+    expect(tick()).not.toBeChecked();
+    if (!(row(37).getByRole('checkbox', { name: /^Select take/ }) as HTMLInputElement).checked)
+      await user.click(row(37).getByRole('checkbox', { name: /^Select take/ }));
+    await user.click(button('Add selected takes'));
+    expect(alerts()).toEqual([expect.stringMatching(/Pad 2 already has a sound/)]);
+    expect(context.state.drumSamples[1]).toMatchObject({ name: 'snare.wav' });
+  }
+
+  it('holds for the retry of a take that was removed since', async () => {
+    clipped = new Set([37]);
+    const user = await replacing();
+    await run(user, 2);
+    await user.click(tick());
+    await remove(user);
+    clipped = new Set();
+    await user.click(button(/^Retry pad 2, /));
+    await finished(2);
+    await isAskedAgain(user);
+  });
+
+  it('holds for the retry of a take that is there', async () => {
+    clipped = new Set([37]);
+    const user = await replacing();
+    await run(user, 2);
+    await user.click(tick());
+    clipped = new Set();
+    await user.click(button(/^Retry pad 2, /));
+    await finished(2);
+    await isAskedAgain(user);
+  });
+
+  it('is still to replace when only the take was removed', async () => {
+    clipped = new Set([37]);
+    const user = await replacing();
+    await run(user, 2);
+    await remove(user);
+    clipped = new Set();
+    await user.click(button(/^Retry pad 2, /));
+    await finished(2);
+    expect(tick()).toBeChecked();
+    await add(user);
+    expect(await exported()).toEqual(kit([1, 36], [2, 37]));
+  });
+
+  it('can be given in review, and holds after that take is gone', async () => {
+    clipped = new Set([37]);
+    const { user } = await openKit(2);
+    await run(user, 2);
+    load(2, 'late.wav', 902);
+    await user.click(tick());
+    await remove(user);
+    clipped = new Set();
+    await user.click(button(/^Retry pad 2, /));
+    await finished(2);
+    expect(tick()).toBeChecked();
+  });
+
+  it('can be to keep the sound, chosen for the next run', async () => {
+    clipped = new Set([37]);
+    const user = await replacing();
+    await run(user, 2);
+    await remove(user);
+    await user.click(radio(/^Keep/));
+    clipped = new Set();
+    await user.click(button(/^Retry pad 2, /));
+    await finished(2);
+    await isAskedAgain(user);
+  });
+
+  it.each([
+    ['silent', 'Record the silent note again'],
+    ['lost', 'Record the missing note'],
+  ])('holds for a %s note that is recorded again', async (kind, again) => {
+    const user = await replacing();
+    await run(user, 2);
+    if (kind === 'silent') silent = new Set([37]);
+    else lost = new Set([37]);
+    await run(user, 3);
+    await user.click(tick());
+    await remove(user);
+    silent = new Set();
+    lost = new Set();
+    await user.click(button(again));
+    await finished(3);
+    await user.click(screen.getAllByRole('checkbox', { name: /^Select take/ })[1]);
+    await isAskedAgain(user);
+  });
+
+  it('holds for a new run, which asks before it starts', async () => {
+    const user = await replacing();
+    await run(user, 2);
+    await user.click(tick());
+    expect([radio(/^Keep/).checked, radio(/^Replace/).checked]).toEqual([false, false]);
+    midi.outputs[0].send.mockClear();
+    await user.click(start());
+    expect(alerts()).toEqual([expect.stringMatching(/pad 2, which already has a sound/)]);
+    expect(notesOn()).toEqual([]);
+  });
+
+  it('is used up when a take was added, also after Undo', async () => {
+    const user = await replacing();
+    await run(user, 2);
+    silent = new Set([37]);
+    await run(user, 3);
+    await add(user);
+    dispatch({ type: 'UNDO' });
+    expect(context.state.drumSamples[1]).toMatchObject({ name: 'snare.wav' });
+    await user.click(start());
+    expect(alerts()).toEqual([expect.stringMatching(/pad 2, which already has a sound/)]);
+    silent = new Set();
+    await user.click(button('Record the silent note again'));
+    await finished(2);
+    await isAskedAgain(user);
+  });
+
+  it('to keep holds for the sounds that were there, not for more pads', async () => {
+    const { user } = await openKit(2, [snare, [4, 'hat.wav', 901]]);
+    await user.click(radio(/^Keep/));
+    set('Number of pads', 4);
+    expect(mapping()[1]).toMatch(/snare\.wav.*kept/);
+    expect(mapping()[3]).toMatch(/hat\.wav.*there now/);
+    expect(radio(/^Keep/).checked).toBe(false);
+    await user.click(start());
+    expect(alerts()).toEqual([expect.stringMatching(/pad 4, which already has a sound/)]);
+    expect(midi.outputs[0].send).not.toHaveBeenCalled();
+    await user.click(radio(/^Keep/));
+    load(2, 'other.wav', 903);
+    expect(radio(/^Keep/).checked).toBe(false);
+  });
+});
+
 describe('silent and unfinished notes', () => {
   it('that stayed silent can be recorded again on their own', async () => {
     silent = new Set([37, 39]);

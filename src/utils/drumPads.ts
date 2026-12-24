@@ -100,11 +100,55 @@ export function padConflictText(
   return reasons.length ? `No takes were added. ${reasons.join(' ')}` : undefined;
 }
 
-/** What was chosen for all pads of a run that already have a sound. */
-export type OccupiedPads =
-  | { choice: 'keep' }
-  /** Holds for these sounds on these pads and nothing else. */
-  | { choice: 'replace'; sounds: Array<ExpectedAssetIdentity & { padIndex: number }> };
+/** The user's latest answer about one sound on one pad. It says nothing about any other sound. */
+export interface PadDecision extends ExpectedAssetIdentity {
+  padIndex: number;
+  choice: 'keep' | 'replace';
+}
+/** What was decided about the sound that is on the pad now, if anything was. */
+const decisionNow = (decisions: readonly PadDecision[], padIndex: number, pads: Pads) => {
+  const sound = padSound(pads, padIndex);
+  return (
+    sound &&
+    decisions.find((decision) => decision.padIndex === padIndex && hasSameAudio(decision, sound))
+      ?.choice
+  );
+};
+/** The same answer for the sounds that are on all these pads now. */
+export function decidePads(
+  decisions: readonly PadDecision[],
+  indices: readonly number[],
+  pads: Pads,
+  choice: PadDecision['choice'] | undefined,
+): PadDecision[] {
+  return [
+    ...decisions.filter(({ padIndex }) => !indices.includes(padIndex)),
+    ...indices.flatMap((padIndex) => {
+      const sound = padSound(pads, padIndex);
+      return sound && choice ? [{ padIndex, choice, ...identity(sound) }] : [];
+    }),
+  ];
+}
+/**
+ * Without the answers about sounds that are gone. A sound that Undo brings back is asked about
+ * again: replacing it is what was undone.
+ */
+export function decisionsNow(decisions: readonly PadDecision[], pads: Pads) {
+  const valid = decisions.filter(({ padIndex }) => decisionNow(decisions, padIndex, pads));
+  return valid.length === decisions.length ? decisions : valid;
+}
+/**
+ * The pad of a note as it is decided now, whatever was decided when the note was planned. Without
+ * an answer about the sound that is there, the take asks for one.
+ */
+export const asDecided = (
+  pad: PadDestination,
+  decisions: readonly PadDecision[],
+  pads: Pads,
+): PadDestination =>
+  decisionNow(decisions, pad.padIndex, pads) === 'replace'
+    ? decidePad(pad.padIndex, pads, true)
+    : { ...pad, replace: false };
 export interface DrumRunRow {
   note: number;
   padIndex: number;
@@ -117,11 +161,11 @@ export interface DrumRunRequest {
   /** Counted from 0, as everywhere in the project. */
   firstPad: number;
   count: number;
-  occupied?: OccupiedPads;
+  decisions?: readonly PadDecision[];
 }
 /** Which note goes to which pad and what happens there, or why this cannot be recorded. */
 export function planDrumRun(
-  { firstNote, firstPad, count, occupied }: DrumRunRequest,
+  { firstNote, firstPad, count, decisions = [] }: DrumRunRequest,
   pads: Pads,
 ): { rows: DrumRunRow[]; problem?: string } {
   const whole = (value: number, least: number, most: number) =>
@@ -149,24 +193,11 @@ export function planDrumRun(
         note: firstNote + index,
         padIndex,
         sound,
-        action: !sound
-          ? 'record'
-          : occupied?.choice === 'keep'
-            ? 'keep'
-            : occupied?.sounds.some(
-                  (agreed) => agreed.padIndex === padIndex && hasSameAudio(agreed, sound),
-                )
-              ? 'replace'
-              : 'undecided',
+        action: sound ? (decisionNow(decisions, padIndex, pads) ?? 'undecided') : 'record',
       };
     }),
   };
 }
-/** The choice to replace the sounds that are on these pads now. */
-export const replaceSounds = (rows: readonly DrumRunRow[]): OccupiedPads => ({
-  choice: 'replace',
-  sounds: rows.flatMap(({ padIndex, sound }) => (sound ? [{ padIndex, ...identity(sound) }] : [])),
-});
 /** The notes to play with the pad of each, or why the run cannot start. */
 export function drumRunNotes({ rows, problem }: ReturnType<typeof planDrumRun>) {
   if (problem) return { problem };

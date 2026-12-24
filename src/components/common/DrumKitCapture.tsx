@@ -1,13 +1,7 @@
 import type { ReactNode } from 'react';
 import { DraftNumberInput } from './DraftNumberInput';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
-import {
-  DRUM_PADS,
-  padList,
-  replaceSounds,
-  type DrumRunRow,
-  type OccupiedPads,
-} from '../../utils/drumPads';
+import { DRUM_PADS, padList, type DrumRunRow, type PadDecision } from '../../utils/drumPads';
 
 /** What was asked of one note and pad, told as "pad 3, D2 (MIDI 38)". */
 interface Told {
@@ -26,8 +20,8 @@ interface Props {
   problem?: string;
   /** Start was pressed all the same. */
   refused: boolean;
-  occupied?: OccupiedPads;
-  onOccupied: (choice: OccupiedPads) => void;
+  /** The same answer for all pads shown that have a sound. */
+  onDecide: (choice: PadDecision['choice']) => void;
   describeNote: (note: number) => string;
   timing: string;
   /** The fields and explanations of the times, which are the same for every instrument. */
@@ -62,8 +56,7 @@ export function DrumKitCapture({
   rows,
   problem,
   refused,
-  occupied,
-  onOccupied,
+  onDecide,
   describeNote,
   running,
   blocked,
@@ -75,7 +68,7 @@ export function DrumKitCapture({
   const taken = rows.filter(({ sound }) => sound),
     kept = rows.filter(({ action }) => action === 'keep'),
     played = rows.length - kept.length,
-    decided = !rows.some(({ action }) => action === 'undecided'),
+    all = (choice: PadDecision['choice']) => taken.every(({ action }) => action === choice),
     pads = (some: readonly DrumRunRow[]) => padList(some.map(({ padIndex }) => padIndex)),
     unavailable = running || blocked;
   return (
@@ -137,8 +130,8 @@ export function DrumKitCapture({
             <input
               type="radio"
               name="kit-occupied"
-              checked={decided && occupied?.choice === 'keep'}
-              onChange={() => onOccupied({ choice: 'keep' })}
+              checked={all('keep')}
+              onChange={() => onDecide('keep')}
             />{' '}
             Keep {taken.length === 1 ? 'it' : 'them'} and skip{' '}
             {taken.length === 1 ? 'its note' : 'their notes'}
@@ -147,8 +140,8 @@ export function DrumKitCapture({
             <input
               type="radio"
               name="kit-occupied"
-              checked={decided && occupied?.choice === 'replace'}
-              onChange={() => onOccupied(replaceSounds(rows))}
+              checked={all('replace')}
+              onChange={() => onDecide('replace')}
             />{' '}
             Replace {taken.length === 1 ? 'it' : 'them'} with the new recording
             {taken.length === 1 ? '' : 's'}
