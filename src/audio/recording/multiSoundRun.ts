@@ -239,14 +239,13 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
   const unlessEnded = async <T>(begin: () => Promise<T>) => {
     checkGoingOn();
     let leave!: () => void;
+    const ended = new Promise<never>((_, reject) => {
+      leave = () => reject(ENDED);
+    });
+    // Before it begins, because that alone can end the run.
+    signal.addEventListener('abort', leave);
     try {
-      return await Promise.race([
-        begin(),
-        new Promise<never>((_, reject) => {
-          leave = () => reject(ENDED);
-          signal.addEventListener('abort', leave);
-        }),
-      ]).finally(checkGoingOn);
+      return await Promise.race([begin(), ended]).finally(checkGoingOn);
     } finally {
       signal.removeEventListener('abort', leave);
     }

@@ -1054,6 +1054,35 @@ describe('ending a run early', () => {
     expect(r.log).toEqual(['open 1', 'close 1']);
   });
 
+  it.each(['stop', 'unplug'])(
+    'is over when opening the input itself causes it: %s',
+    async (how) => {
+      const r = rig(),
+        { createCapture } = r.options;
+      r.options.createCapture = (...args) => ({
+        ...createCapture(...args),
+        // Ends the run before it returns, and is never answered.
+        enableInput: () => {
+          if (how === 'stop') void run.stop();
+          else r.unplug();
+          return new Promise(() => undefined);
+        },
+      });
+      const run = startMultiSoundRun(r.options),
+        ended = await Promise.race([
+          run.done,
+          new Promise<undefined>((resolve) => setTimeout(resolve, 200)),
+        ]);
+      expect(ended).toMatchObject(
+        how === 'stop'
+          ? { status: 'stopped', reason: 'user' }
+          : { status: 'failed', failure: { code: 'midi-output' } },
+      );
+      expect(r.log).toEqual(['close 1']);
+      expect(r.recordings.current()).toBeUndefined();
+    },
+  );
+
   it('releases the output only after the input was really closed', async () => {
     const r = rig(),
       close = r.hold('close 2');
