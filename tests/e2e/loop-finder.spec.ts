@@ -481,6 +481,66 @@ test.describe('on a device that runs at another rate than the sample', () => {
       expect(Math.min(...tries.map(worst))).toBeLessThan(1.1);
     });
 
+  test('a note that is let go while it still fades in only gets quieter', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(120_000);
+    const record = await recordOutput(page);
+    const level = 0.5;
+    // The sides are a quarter period apart, so together they show the gain at every moment.
+    const tone = wav(
+      'low-G2.wav',
+      3,
+      (time, channel) => level * Math.sin(TAU * (100 * time + channel / 4)),
+    );
+    let dialog = await openEditorWith(page, tone, true);
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    const settings = await openAdvanced(page, /Preset and performance settings/);
+    // An attack of three seconds, and a release of a third of a second.
+    for (const [name, percent] of [
+      ['attack', 32],
+      ['release', 10],
+    ] as const) {
+      const knob = settings.getByRole('slider', { name, exact: true });
+      await knob.press('Home');
+      for (let left: number = percent; left > 0; left -= left >= 10 ? 10 : 1)
+        await knob.press(left >= 10 ? 'PageUp' : 'ArrowRight');
+      await expect(knob).toHaveAttribute('aria-valuenow', String(percent));
+    }
+    dialog = await openEditor(page);
+    // Once before, so that the recorder is ready when the note begins.
+    await dialog.getByRole('button', { name: 'Play', exact: true }).click();
+    await record(0, 44_100);
+    await dialog.getByRole('button', { name: 'Stop', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Play', exact: true }).click();
+    const [left, right] = await record(0.1, 44_100, async () => {
+      await dialog.getByRole('button', { name: 'Release', exact: true }).click();
+      await expect(dialog.getByText('Playhead: 0 frames', { exact: true })).toBeVisible({
+        timeout: 60_000,
+      });
+      await page.waitForTimeout(200);
+    });
+    const gain = left.map((value, frame) => Math.hypot(value, right[frame]) / level);
+    const last = gain.findLastIndex((value) => value > 0);
+    const peak = gain.reduce((best, value, frame) => (value > gain[best] ? frame : best), 0);
+    let lowest = gain[peak];
+    let rise = 0;
+    for (const value of gain.slice(peak, last + 1)) {
+      rise = Math.max(rise, value - lowest);
+      lowest = Math.min(lowest, value);
+    }
+    testInfo.annotations.push({
+      type: 'measured',
+      description: `let go at a gain of ${gain[peak].toFixed(3)}; rises by ${rise.toFixed(4)} after that, and is cut at ${gain[last].toFixed(4)}`,
+    });
+    // It really was still fading in.
+    expect(gain[peak]).toBeGreaterThan(0.05);
+    expect(gain[peak]).toBeLessThan(0.95);
+    // WebKit can fall back to the last point of the attack for a moment, which is 0.04 at most.
+    expect(rise).toBeLessThan(0.05);
+    expect(gain[last]).toBeLessThan(0.05);
+  });
+
   test('can tell a bad join in the recording, on both channels', async ({ page }, testInfo) => {
     test.setTimeout(120_000);
     const record = await recordOutput(page);
