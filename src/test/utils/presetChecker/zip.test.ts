@@ -139,7 +139,7 @@ describe('bounded ZIP input', () => {
     expect(slices.mock.calls.every(([start, end]) => Number(end) - Number(start) <= 65536)).toBe(
       true,
     );
-  }, 15000);
+  });
   it('rejects input larger than 256 MiB before slicing', async () => {
     const input = blob(new Uint8Array());
     Object.defineProperty(input, 'size', { value: ACCEPTANCE_BYTE_LIMIT + 1 });
@@ -163,9 +163,9 @@ describe('bounded ZIP input', () => {
 it('accepts exactly 268435456 actual raw-deflate output bytes', async () => {
   const compressed = await compressedZeros(268_435_456);
   expect(await drain(compressed, 8)).toBe(268_435_456);
-}, 15000);
+});
 
 it('rejects 268435457 actual raw-deflate output bytes', async () => {
   const compressed = await compressedZeros(268_435_457);
   await expect(drain(compressed, 8)).rejects.toMatchObject({ code: 'byte-limit' });
-}, 15000);
+});
