@@ -215,6 +215,7 @@ jobs:
           tests/e2e/excluded-zone-replacement.spec.ts
           tests/e2e/wrong-note-warning.spec.ts
           tests/e2e/drum-kit-sampling.spec.ts
+          tests/e2e/several-sounds.spec.ts
           tests/e2e/toolbar-layout-stability.spec.ts
           tests/e2e/drum-keyboard-pin.spec.ts
           --project="${{ matrix.project }}" --reporter=github,list
