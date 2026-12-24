@@ -133,7 +133,8 @@ export type KeyConflict =
   | { reason: 'occupied'; take: string; rootNote: number; by: string; where: 'review' | 'project' };
 
 /**
- * Gives takes their keys, all of them or none. Takes that move together may pass over each other's
+ * Gives takes their keys, all of them or none. `replacing` is the take that goes into a zone that is
+ * excluded from export: while it stays on its key, it holds that as little as the zone does. Takes that move together may pass over each other's
  * old keys. A provisional key makes room. Zones that are excluded from export hold no key, which is
  * also the rule when takes are added to the project.
  */
@@ -141,6 +142,7 @@ export function moveToKeys<T extends SentTake>(
   takes: readonly T[],
   keys: ReadonlyMap<string, number>,
   zones: readonly MultisampleZone[],
+  replacing?: string,
 ): { takes: T[] } | { conflict: KeyConflict } {
   const moved = takes.map((take) => {
     const rootNote = keys.get(take.id);
@@ -150,7 +152,11 @@ export function moveToKeys<T extends SentTake>(
     return { ...take, rootNote, provisional: false, name: plain ? keyName(rootNote) : take.name };
   });
   const used = [
-    ...moved.map(({ rootNote, name, provisional }) => ({ rootNote, name, included: !provisional })),
+    ...moved.map(({ id, rootNote, name, provisional }, index) => ({
+      rootNote,
+      name,
+      included: !provisional && !(id === replacing && rootNote === takes[index].rootNote),
+    })),
     ...zones.map((zone) => ({ ...zone, name: zone.name ?? 'A recording' })),
   ];
   const { conflicts } = validateMultisampleZones(used);

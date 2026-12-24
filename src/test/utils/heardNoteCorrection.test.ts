@@ -257,3 +257,22 @@ describe('the keys that a correction gives', () => {
     expect(correctionKeys([take(60, 12)], { take: 't61' })).toBeUndefined();
   });
 });
+
+describe('a take that replaces a zone which is not exported', () => {
+  const into = { id: 'into', name: 'Into', rootNote: 60, sentNote: 60 },
+    other = { id: 'other', name: 'Other', rootNote: 72, sentNote: 72 },
+    zones = [{ rootNote: 60, included: false }];
+  it('holds its key for nobody, as when takes are added', () => {
+    expect(moveToKeys([into, other], new Map([['other', 60]]), zones, 'into')).toMatchObject({
+      takes: [{ rootNote: 60 }, { rootNote: 60 }],
+    });
+    expect(moveToKeys([into, other], new Map([['other', 60]]), zones)).toMatchObject({
+      conflict: { reason: 'occupied', by: 'Into' },
+    });
+  });
+  it('is like any other take as soon as it leaves that key', () => {
+    expect(moveToKeys([into, other], new Map([['into', 72]]), zones, 'into')).toMatchObject({
+      conflict: { reason: 'occupied', by: 'Other' },
+    });
+  });
+});

@@ -837,10 +837,15 @@ export function RecordingModal({
       (take) => !sharedRuns.some(({ run }) => run === take.run),
     ).length,
     severalRuns = runsOf(sentTakes).length > 1;
+  /** The take that Replace puts into a chosen zone that is not exported, as Add does it. */
+  const intoExcluded = (among: readonly ReviewTake[]) =>
+    resolution === 'replace' && (currentZone ?? chosenZone)?.included === false
+      ? among.find((take) => take.selected)?.id
+      : undefined;
   // Looked at again on every change, so the reason does not stay when it has gone.
   const refusal = (() => {
     const keys = refusedKeys && correctionKeys(sentTakes, refusedKeys),
-      result = keys && moveToKeys(sentTakes, keys, state.multisampleFiles);
+      result = keys && moveToKeys(sentTakes, keys, state.multisampleFiles, intoExcluded(takes));
     return result && 'conflict' in result ? keyConflictText(result.conflict, noteLabel) : undefined;
   })();
   useEffect(() => {
@@ -853,7 +858,8 @@ export function RecordingModal({
       among = current.map(asSent),
       keys = correctionKeys(among, of);
     if (!keys) return;
-    const result = moveToKeys(current, keys, stateRef.current.multisampleFiles);
+    const zones = stateRef.current.multisampleFiles,
+      result = moveToKeys(current, keys, zones, intoExcluded(current));
     if ('conflict' in result) {
       setRefusedKeys(of);
       return;

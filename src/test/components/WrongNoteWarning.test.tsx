@@ -160,6 +160,7 @@ function addZone(rootNote: number, name: string, included = true) {
 }
 function open(target: RecordingTarget = { kind: 'multisample' }) {
   const user = userEvent.setup();
+  let current = target;
   const page = (isOpen: boolean) => (
     <StrictMode>
       <AppContextProvider>
@@ -168,13 +169,19 @@ function open(target: RecordingTarget = { kind: 'multisample' }) {
           isOpen={isOpen}
           onClose={vi.fn()}
           instrument="multisample"
-          target={target}
+          target={current}
         />
       </AppContextProvider>
     </StrictMode>
   );
   const view = render(page(true));
-  return { user, show: (isOpen: boolean) => view.rerender(page(isOpen)) };
+  return {
+    user,
+    show: (isOpen: boolean, next = current) => {
+      current = next;
+      view.rerender(page(isOpen));
+    },
+  };
 }
 const settings = {
   startNote: 48,
@@ -903,6 +910,30 @@ describe('a key that the app proposes', { timeout: 120_000 }, () => {
       [72, 61, 72],
       [84, 73, 127],
     ]);
+  });
+
+  it('may be that of a take which replaces a sound that is not exported, as Add allows it', async () => {
+    range(48, 72, 24);
+    sounds = (sent) => (sent === 72 ? 60 : sent);
+    const { user, show } = open();
+    addZone(60, 'Out.wav', false);
+    show(false);
+    show(true, { kind: 'multisample', rootNote: 60, zone: context.state.multisampleFiles[0] });
+    await user.click(start());
+    await settled(2);
+    choose('take-1', 60);
+    await user.click(move('C3'));
+    expect(refusals()).toHaveLength(1);
+    await user.click(screen.getByRole('radio', { name: 'Replace' }));
+    // Now the first take goes into the zone that holds no key, so the reason has gone.
+    expect(refusals()).toEqual([]);
+    await user.click(move('C3'));
+    expect(keys()).toEqual([60, 60]);
+    await apply(user, 2);
+    expect(await exported()).toEqual([[60, 0, 127]]);
+    expect(
+      context.state.multisampleFiles.map(({ rootNote, included }) => [rootNote, included !== false]),
+    ).toEqual(expect.arrayContaining([[60, false], [60, true]])); // prettier-ignore
   });
 
   it('leaves the rule for a key that is chosen by hand: Add says what is wrong', async () => {
