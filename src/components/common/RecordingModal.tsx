@@ -842,6 +842,11 @@ export function RecordingModal({
     resolution === 'replace' && (currentZone ?? chosenZone)?.included === false
       ? among.find((take) => take.selected)?.id
       : undefined;
+  /** For a take without a key: only how the sound differs, because the key it had is open. */
+  const differenceText = (take: SentTake) => {
+    const heard = heardAndSent(take);
+    return heard?.semitones ? wrongKeyText(heard, heard.sentNote, noteLabel) : undefined;
+  };
   /** A take without an answer gets no proposal of its own while its run has one, or may get one. */
   const proposalFromRun = ({ id, run }: ReviewTake) =>
     takes.some((other) => other.run === run && isUnheard(other))
@@ -1719,6 +1724,7 @@ export function RecordingModal({
                                 : (heardAndSent(sentTakes[index])?.heardNote ??
                                   proposalFromRun(take))
                           }
+                          heardText={differenceText(sentTakes[index])}
                           onAccept={
                             // A key that the app proposes for a sent note is checked at once. One
                             // that the user picks is checked when the takes are added.

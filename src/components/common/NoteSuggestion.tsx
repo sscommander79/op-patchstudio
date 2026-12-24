@@ -16,6 +16,8 @@ interface Props {
    * picker is there, because the caller has another proposal.
    */
   heard?: number | 'waiting' | 'nothing';
+  /** What was heard, in the words of the caller. Said instead of only naming the note. */
+  heardText?: string;
   /** Takes the proposed key instead of `onConfirm`, for a caller that checks it first. */
   onAccept?: (note: number) => void;
   targetNote?: number;
@@ -32,6 +34,7 @@ export function NoteSuggestion({
   section,
   suggestedNote,
   heard,
+  heardText,
   onAccept,
   targetNote,
   pickerLabel = 'Assign to key',
@@ -143,7 +146,7 @@ export function NoteSuggestion({
         <>
           <p role="status" style={{ margin: '0 0 12px' }}>
             {heardNote !== undefined && explicitTarget === undefined
-              ? `This recording sounds like ${noteLabel(suggestion!)}. Assign it to the ${noteLabel(suggestion!)} key?`
+              ? `${heardText ?? `This recording sounds like ${noteLabel(suggestion!)}.`} Assign it to the ${noteLabel(suggestion!)} key?`
               : `Your file or chosen destination suggests ${noteLabel(suggestion!)}. Assign it to the ${noteLabel(suggestion!)} key?`}
           </p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>

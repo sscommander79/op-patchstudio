@@ -912,6 +912,25 @@ describe('a key that the app proposes', { timeout: 120_000 }, () => {
     ]);
   });
 
+  it('tells which note was sent and how far the sound is from it, with one action', async () => {
+    range(60, 60);
+    sounds = (sent) => sent - 12;
+    const { user } = await record(1);
+    await trim(user, 'take-1');
+    const take = row('take-1');
+    expect(take.getByText(/sounds like/)).toHaveTextContent(
+      'C3 was sent, but this take sounds like C2, 1 octave lower. Assign it to the C2 key?',
+    );
+    expect(take.queryByRole('button', { name: /^Move to/ })).toBeNull();
+    await user.click(accept('take-1'));
+    sounds = (sent) => sent;
+    await recordAlso(user, 72, 72, 2);
+    await trim(user, 'take-2');
+    expect(row('take-2').getByText(/sounds like/)).toHaveTextContent(
+      'This recording sounds like C4. Assign it to the C4 key?',
+    );
+  });
+
   it('is only the common one for a take without a clear note, as long as there is one', async () => {
     sounds = (sent) => (sent === 72 ? 'noise' : sent - 12);
     const { user } = await record(3);
