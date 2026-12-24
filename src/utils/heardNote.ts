@@ -58,6 +58,8 @@ const HELD_TIME = 0.6;
 /** For a part: how far from repeating it may be, and how clearly only the note repeats like that. */
 const MOST_DIFFERENCE = 0.4;
 const LEAST_FUNDAMENTAL = 0.06;
+/** Fewer periods do not tell a note from its neighbour. */
+const LEAST_PERIODS = 3;
 /** Parts of a period after which a note 2, 3, 5 or 7 times as high repeats, but the note least. */
 const HARMONIC_LAGS = [1 / 2, 1 / 3, 2 / 5, 3 / 7];
 /**
@@ -302,6 +304,21 @@ function difference(data: Float32Array, start: number, length: number, lag: numb
   return least;
 }
 
+/** The same without the level, which a tremolo changes: 0 has the same shape, 1 is unrelated. */
+function shapeDifference(data: Float32Array, start: number, length: number, lag: number) {
+  let both = 0,
+    here = 0,
+    there = 0;
+  for (let i = start; i < start + length; i++) {
+    const a = data[i] ?? 0,
+      b = data[i + lag] ?? 0;
+    both += a * b;
+    here += a * a;
+    there += b * b;
+  }
+  return here && there ? 1 - both / Math.sqrt(here * there) : 1;
+}
+
 /** The least difference near a lag that lies between two samples. */
 function leastDifference(data: Float32Array, start: number, length: number, lag: number) {
   const at = Math.round(lag),
@@ -346,6 +363,10 @@ async function holdsThroughout(
         same = Math.max(after(1), after(periods));
       return (
         same <= MOST_DIFFERENCE &&
+        // The few periods of a low note in 40 ms fit its neighbours as well.
+        (periods >= LEAST_PERIODS ||
+          shapeDifference(data, b * block, length, Math.round(way * LEAST_PERIODS * period)) <=
+            MOST_DIFFERENCE) &&
         HARMONIC_LAGS.every((lag) => after(periods - lag) >= same + LEAST_FUNDAMENTAL)
       );
     });

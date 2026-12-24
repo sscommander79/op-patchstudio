@@ -210,6 +210,15 @@ describe('comparing a recording with the note that was sent', { timeout: 60000 }
           );
     });
 
+    it('for a low note with a fast tremolo', async () => {
+      const rate = 48000;
+      for (const note of [28, 29]) {
+        const held = tone(note, WAVES.sine, { rate, seconds: 4 }),
+          sound = shaped(held, (t) => 0.6 + 0.4 * Math.sin(40 * t), rate);
+        expect(summary(await compare(sound, note, rate))).toBe(`same ${note}`);
+      }
+    });
+
     it('for a note that loses its odd harmonics, or its pitch, for a moment', async () => {
       // A chorus or phaser can do that. A tenth of a second then sounds much like the octave.
       const dips = (t: number) => t % 1.3 > 1.2;
@@ -407,6 +416,11 @@ describe('comparing a recording with the note that was sent', { timeout: 60000 }
         [69, 0.5],
       ]);
       await none(accents.map((v, i) => (Math.floor(i / 24000) % 2 ? 0.3 * v : v)), rate); // prettier-ignore
+    });
+
+    it('for a low note that takes turns with its neighbour', async () => {
+      for (const [low, high] of [[28, 29], [30.23, 32.23], [24, 25]]) // prettier-ignore
+        await none(sequence(48000, 11.42, [[low, 0.5], [high, 0.5]]), 48000); // prettier-ignore
     });
 
     it('for a second note in between that is short or quiet, down to its limit', async () => {
