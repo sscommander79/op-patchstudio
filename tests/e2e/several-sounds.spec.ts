@@ -140,6 +140,8 @@ async function connect(page: Page) {
     ['Hold duration', 0.9],
     ['Release tail', 0.5],
     ['Between-note settling', 0],
+    // The audio of Firefox can stand still for some seconds on a loaded machine.
+    ['Audio readiness timeout', 10],
   ] as const)
     await dialog.getByLabel(label, { exact: true }).fill(String(value));
   return dialog;
