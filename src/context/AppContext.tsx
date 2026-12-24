@@ -45,6 +45,7 @@ import {
   importPresetFromFile,
   type ImportResult,
 } from '../utils/presetImport';
+import { atPlace, displacedDrumText } from '../utils/drumPlaces';
 import { validateProjectArchiveMetadata } from '../utils/projectArchive';
 import { finalizeStudioSeedOperation, type PreparedStudioSeedOperation } from '../utils/studioDemo';
 
@@ -1074,37 +1075,35 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     }
 
     case 'REORDER_DRUM_SAMPLES': {
-      const reorderedSamples = [...state.drumSamples];
-      const [movedSample] = reorderedSamples.splice(action.payload.fromIndex, 1);
-      reorderedSamples.splice(action.payload.toIndex, 0, movedSample);
-      return { ...state, drumSamples: reorderedSamples };
+      const { fromIndex, toIndex } = action.payload,
+        moved = state.drumSamples[fromIndex];
+      if (fromIndex === toIndex || !moved?.isLoaded || !state.drumSamples[toIndex]) return state;
+      // Only the sounds that wait without a pad are a list. A pad stays where it is.
+      if (toIndex < 24)
+        return appReducer(
+          state,
+          fromIndex < 24
+            ? { type: 'SWAP_DRUM_SAMPLES', payload: { fromIndex, toIndex } }
+            : {
+                type: 'ASSIGN_DRUM_SAMPLE',
+                payload: { sampleIndex: fromIndex, targetKeyIndex: toIndex },
+              },
+        );
+      const drumSamples = [...state.drumSamples];
+      if (fromIndex < 24) drumSamples[fromIndex] = createDrumSample(fromIndex, true);
+      else drumSamples.splice(fromIndex, 1);
+      drumSamples.splice(toIndex, 0, atPlace(moved, toIndex));
+      return { ...state, drumSamples };
     }
 
     case 'SWAP_DRUM_SAMPLES': {
-      const { fromIndex, toIndex } = action.payload;
-      const swappedSamples = [...state.drumSamples];
-
-      // Swap the samples
-      [swappedSamples[fromIndex], swappedSamples[toIndex]] = [
-        swappedSamples[toIndex],
-        swappedSamples[fromIndex],
-      ];
-
-      // Update the assignedKey properties to reflect the new positions
-      if (swappedSamples[fromIndex]?.isAssigned) {
-        swappedSamples[fromIndex] = {
-          ...swappedSamples[fromIndex],
-          assignedKey: fromIndex,
-        };
-      }
-      if (swappedSamples[toIndex]?.isAssigned) {
-        swappedSamples[toIndex] = {
-          ...swappedSamples[toIndex],
-          assignedKey: toIndex,
-        };
-      }
-
-      return { ...state, drumSamples: swappedSamples };
+      const { fromIndex, toIndex } = action.payload,
+        drumSamples = [...state.drumSamples],
+        [from, to] = [drumSamples[fromIndex], drumSamples[toIndex]];
+      if (!from || !to) return state;
+      drumSamples[fromIndex] = atPlace(to, fromIndex);
+      drumSamples[toIndex] = atPlace(from, toIndex);
+      return { ...state, drumSamples };
     }
 
     case 'ADD_UNASSIGNED_DRUM_SAMPLE': {
@@ -1909,6 +1908,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
             currentTab: 'drum',
             drumSettings: restored.drumSettings,
             drumSamples: restored.drumSamples,
+            notifications: restored.notifications,
             importedDrumPreset: restored.importedDrumPreset,
           }
         : {
@@ -1999,6 +1999,17 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
             type: 'warning',
             title: 'Loaded project has root-note conflicts',
             message: `${conflicts.join(' ')} Export is blocked until these are resolved. Your loaded zones and audio have been kept.`,
+          },
+        ];
+      const displaced = displacedDrumText(newState.drumSamples);
+      if (displaced)
+        newState.notifications = [
+          ...newState.notifications,
+          {
+            id: `loaded-displaced-drums-${newState.projectGeneration}`,
+            type: 'warning',
+            title: 'Some drum sounds are exported to other pads than they are shown on',
+            message: displaced,
           },
         ];
       return newState;

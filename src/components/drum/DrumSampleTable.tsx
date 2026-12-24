@@ -218,18 +218,7 @@ export function DrumSampleTable({
 
     // Handle sample assignment and swapping
     if (draggedItem !== null && draggedItem !== targetIndex) {
-      const draggedSample = state.drumSamples[draggedItem];
-
-      // If dropping an unassigned sample on a drum key (0-23), assign it
-      if (targetIndex < 24 && draggedSample && !draggedSample.isAssigned) {
-        dispatch({
-          type: 'ASSIGN_DRUM_SAMPLE',
-          payload: {
-            sampleIndex: draggedItem,
-            targetKeyIndex: targetIndex,
-          },
-        });
-      } else if (draggedItem < 24 && targetIndex < 24) {
+      if (draggedItem < 24 && targetIndex < 24) {
         // Both are drum keys (0-23) - swap the samples while keeping key names fixed
         dispatch({
           type: 'SWAP_DRUM_SAMPLES',
@@ -239,7 +228,7 @@ export function DrumSampleTable({
           },
         });
       } else {
-        // Handle reordering of unassigned samples or mixed scenarios
+        // To, from or among the sounds that wait without a pad
         dispatch({
           type: 'REORDER_DRUM_SAMPLES',
           payload: {

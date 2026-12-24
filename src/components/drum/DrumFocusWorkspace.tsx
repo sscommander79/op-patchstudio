@@ -3,7 +3,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAppContext, useProjectHistory, type DrumSample } from '../../context/AppContext';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 import { useProjectEditGesture } from '../../hooks/useProjectEditGesture';
-import { isMappedDrumSample } from '../../utils/deviceExportPreflight';
 import { AUDIO_FILE_ACCEPT } from '../../utils/audioFormats';
 import { DraftNumberInput } from '../common/DraftNumberInput';
 import { SmallWaveform } from '../common/SmallWaveform';
@@ -95,10 +94,11 @@ export function DrumFocusWorkspace({
   const [zoomOpen, setZoomOpen] = useState(false);
   const [target, setTarget] = useState(0);
   const sample = state.drumSamples[selectedIndex];
-  const mapped = sample ? isMappedDrumSample(sample, selectedIndex) : selectedIndex < 24;
+  // By its place, as everything here shows and plays it.
+  const mapped = selectedIndex < 24;
   const unassigned = state.drumSamples
     .map((item, index) => ({ item, index }))
-    .filter(({ item, index }) => item?.isLoaded && !isMappedDrumSample(item, index));
+    .filter(({ item, index }) => item?.isLoaded && index >= 24);
   const occupant = state.drumSamples[target];
   const [trim, setTrim] = useState({
     inPoint: sample?.inPoint ?? 0,
