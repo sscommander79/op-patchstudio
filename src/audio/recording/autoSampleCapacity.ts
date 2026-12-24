@@ -47,6 +47,8 @@ export interface AutoSampleBudget extends AutoSampleTiming {
   replacedBytes?: number;
   checkBytes: number;
   project?: ProjectAudioUse;
+  /** The takes become a preset of their own, and go neither to review nor to the project. */
+  asPreset?: boolean;
   /** How many more zones the instrument can take. Leave it out while unknown. */
   freeZones?: number;
 }
@@ -203,15 +205,17 @@ function remedies(budget: AutoSampleBudget): string[] {
 export function autoSampleRefusal(budget: AutoSampleBudget): string | undefined {
   const reason = obstacle(budget);
   if (!reason) return undefined;
-  const { purpose, notes, sampleRate, retained } = budget,
+  const { purpose, notes, sampleRate, retained, asPreset } = budget,
     range = notes === 1 ? 'this note' : `${notes} notes`,
     problem = {
-      tray: `The review tray does not have room for ${range}`,
+      tray: asPreset
+        ? `The recorder does not have room for ${range} next to the takes in review`
+        : `The review tray does not have room for ${range}`,
       project: `The project does not have room for the samples of ${range}`,
       space: `${
         purpose === 'check'
           ? 'The 256 MiB recording budget does not have room for a sound check'
-          : `There is not enough space to record and add ${range}`
+          : `There is not enough space to record ${asPreset ? '' : 'and add '}${range}`
       }${sampleRate === undefined ? '' : ` at the ${Number((sampleRate / 1000).toFixed(1))} kHz input rate`}`,
     }[reason];
   if (sampleRate === undefined) {

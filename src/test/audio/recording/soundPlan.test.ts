@@ -154,7 +154,9 @@ describe('the list of sounds', () => {
       soundPlanProblems(byHand('A', 'B'), settings, {
         retained: { count: 31, bytes: 0 },
       }),
-    ).toEqual([{ field: 'space', message: expect.stringMatching(/review tray/) }]);
+    ).toEqual([
+      { field: 'space', message: expect.stringMatching(/does not have room .*takes in review/) },
+    ]);
   });
 
   it('reports all problems at once', () => {

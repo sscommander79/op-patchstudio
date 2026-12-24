@@ -33,6 +33,16 @@ import {
   type RecordingOwner,
 } from './recordingLease';
 import {
+  INPUT_CLOSED,
+  OUTPUT_GONE,
+  noteText,
+  rangeFailureText,
+  recorderText,
+  sendText,
+  stuckNoteText,
+  type RangeFacts,
+} from './soundRunMessages';
+import {
   programMessages,
   soundPlanProblems,
   soundSpaceRefusal,
@@ -84,12 +94,16 @@ export interface SoundRunFailure {
   /** The place of the sound in the list, from 0. */
   sound: number;
   note?: number;
+  /** What went wrong and what to look at. It says nothing about what was saved: `sounds` does. */
   message: string;
 }
 /** `sounds` always has one entry for each sound of the plan, in its order. */
 export type MultiSoundOutcome = {
   sounds: SoundOutcome[];
-  /** A note could not be released and may still be sounding. Says what to do about it. */
+  /**
+   * A note could not be released and may still be sounding. Says what to do about it. No `message`
+   * of a failure says that, so it is to be shown next to one.
+   */
   stuckNote?: string;
 } & (
   | { status: 'completed' }
@@ -161,8 +175,6 @@ const BUSY: Record<RecordingOwner, string> = {
   recorder: 'The recorder is using an audio input. Stop it first, then start again.',
   'several-sounds': 'Several sounds are being recorded already. Wait for them, or stop that first.',
 };
-const OUTPUT_GONE =
-  'The selected MIDI output disconnected. Reconnect it before you record the remaining sounds.';
 /** Thrown to leave the steps of a run that has ended. The reason is kept elsewhere. */
 const ENDED = new DOMException('The run has ended.', 'AbortError');
 const delay = (ms: number) =>
@@ -263,7 +275,11 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
   };
   const createCapture = (callbacks: AutoCaptureCallbacks, request: AutoCaptureRequest) => {
     checkGoingOn();
-    const capture = options.createCapture(callbacks, { ...request, held: heldUsage() }),
+    const own = {
+      ...callbacks,
+      onError: (message: string) => callbacks.onError(recorderText(message)),
+    };
+    const capture = options.createCapture(own, { ...request, held: heldUsage() }),
       { enableInput, start } = capture,
       dispose = capture.dispose.bind(capture);
     let closing: Promise<void> | undefined;
@@ -288,7 +304,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
       sentAnything = true;
       midi.send(message);
     } catch (reason) {
-      throw fail({ code: 'midi-output', sound, message: textOf(reason) });
+      throw fail({ code: 'midi-output', sound, message: sendText(textOf(reason)) });
     }
   };
 
@@ -333,9 +349,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
         throw fail({
           code: refused === undefined ? 'input' : 'capacity',
           sound,
-          message:
-            refused ??
-            'Audio input could not be enabled. Check permission and the selected device, then retry.',
+          message: refused ?? INPUT_CLOSED,
         });
       if (plan.changeBy === 'program') {
         for (const message of programMessages(plan.sounds[sound], settings.channel))
@@ -362,6 +376,8 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
     const omitted: SoundNote[] = [],
       totalNotes = validateAutoSampleSettings(settings).length,
       { name } = plan.sounds[sound];
+    const rates: number[] = [],
+      facts: RangeFacts = { name, rates };
     let playedNotes = 0,
       over = false,
       reported: string | undefined;
@@ -372,19 +388,52 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
         tellProgress();
       };
     const own = new AutoSampler({
-      createCapture,
+      createCapture: (callbacks, request) => {
+        const capture = createCapture(
+            {
+              ...callbacks,
+              onError: (message) => {
+                facts.recorder ??= message;
+                callbacks.onError(message);
+                // The range is complete, but something is wrong with the input. Go no further.
+                if (over) fail({ code: 'capture', sound, message });
+              },
+            },
+            request,
+          ),
+          { enableInput } = capture;
+        capture.enableInput = (deviceId, admit) =>
+          enableInput(deviceId, (sampleRate) => {
+            rates.push(sampleRate);
+            return admit?.(sampleRate) !== false;
+          });
+        return capture;
+      },
       admit: ({ sampleRate, notes }) => refusal(sampleRate, notes),
       midi: {
         isConnected: midi.isConnected,
         noteOn: (note, velocity, channel) => {
           checkGoingOn();
           sentAnything = true;
-          midi.send([0x90 | (channel - 1), note, velocity]);
+          try {
+            midi.send([0x90 | (channel - 1), note, velocity]);
+          } catch (reason) {
+            facts.output = textOf(reason);
+            throw reason;
+          }
         },
         noteOff: (note, channel) => {
-          midi.send([0x80 | (channel - 1), note, 0]);
+          try {
+            midi.send([0x80 | (channel - 1), note, 0]);
+          } catch (reason) {
+            facts.output = textOf(reason);
+            stuckNote = stuckNoteText(note, facts.output);
+            throw reason;
+          }
+          if (midi.isConnected()) return;
           // Browsers take messages for an output that is gone, and drop them.
-          if (!midi.isConnected()) throw new Error('The output is disconnected.');
+          stuckNote = stuckNoteText(note, 'The output is disconnected.');
+          throw new Error(OUTPUT_GONE);
         },
       },
       sleep,
@@ -398,7 +447,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
           omitted.push({
             note: result.rootNote,
             diagnostics: kindsOf(result.diagnostics),
-            messages: result.warnings,
+            messages: result.diagnostics.map(noteText),
           });
         played();
       },
@@ -406,12 +455,8 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
         omitted.push({ note, diagnostics: ['silent'], messages: ['No sound was heard.'] });
         played();
       },
-      onError: (message) => {
-        reported ??= message;
-        if (own.noteMaySound) stuckNote = message;
-        // The range is complete, but something is wrong with the input. Go no further.
-        if (over) fail({ code: 'capture', sound, message });
-      },
+      // Not only from the recorder. Whatever it is, it is no success.
+      onError: (message) => (reported ??= message),
     });
     sampler = own;
     tellProgress();
@@ -420,13 +465,14 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
     const outcome = await own.run(settings, audioDeviceId);
     over = true;
     checkGoingOn();
-    if (outcome.status === 'failed') throw fail({ ...outcome.failure, sound });
+    if (outcome.status === 'failed')
+      throw fail({ ...outcome.failure, sound, message: rangeFailureText(outcome.failure, facts) });
     // Whatever was reported as an error is one, also when all notes seem to be there.
     if (outcome.status !== 'completed' || reported !== undefined)
       throw fail({
         code: 'capture',
         sound,
-        message: reported ?? 'Recording ended before all notes were played.',
+        message: facts.recorder ?? reported ?? 'Recording ended before all notes were played.',
       });
     return omitted;
   };
@@ -517,11 +563,11 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
         name,
         presetId: saved.presetId,
         savedName: saved.name,
-        notes: held.map(({ take, rootNote, diagnostics, warnings }) => ({
+        notes: held.map(({ take, rootNote, diagnostics }) => ({
           note: rootNote,
           takeId: take.id,
           diagnostics: kindsOf(diagnostics),
-          messages: warnings,
+          messages: diagnostics.map(noteText),
         })),
         omitted,
         ...(remark !== undefined && { remark }),
@@ -608,9 +654,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
       sounds[0] = { status: 'not-started', name };
       return { status: 'refused', problems, sounds };
     }
-    // The message of a failure already says it when a note could not be released.
-    const stuck =
-      stuckNote !== undefined && !failure?.message.includes(stuckNote) ? { stuckNote } : {};
+    const stuck = stuckNote === undefined ? {} : { stuckNote };
     if (stopReason)
       return {
         status: 'stopped',

@@ -7,7 +7,8 @@ import {
   type AutoCaptureCallbacks,
   type AutoCaptureRequest,
 } from '../../../audio/recording/autoSampler';
-import type { SessionTake } from '../../../audio/recording/captureSession';
+import { CAPTURE_ENDED, type SessionTake } from '../../../audio/recording/captureSession';
+import { recorderText } from '../../../audio/recording/soundRunMessages';
 import {
   startMultiSoundRun,
   type MultiSoundRunOptions,
@@ -1049,13 +1050,18 @@ describe('ending a run early', () => {
       reason: 'user',
       stuckNote: expect.stringMatching(/note 48 .*may still be sounding.*Port closed/),
     });
-    // Without a stop, the same refusal ends the run by itself and is told once.
+    // Without a stop, the same refusal ends the run by itself.
     const failed = await startMultiSoundRun(r.options).done;
     expect(failed).toMatchObject({
       status: 'failed',
-      failure: { code: 'midi-output', sound: 0, note: 48, message: expect.stringMatching(/48/) },
+      failure: {
+        code: 'midi-output',
+        sound: 0,
+        note: 48,
+        message: expect.stringMatching(/could not send .*Port closed/),
+      },
+      stuckNote: expect.stringMatching(/note 48 .*may still be sounding/),
     });
-    expect(failed).not.toHaveProperty('stuckNote');
   });
 });
 
@@ -1256,7 +1262,11 @@ describe('what goes wrong during a run', () => {
     r.options.midi.send = send;
     expect(await startMultiSoundRun(r.options).done).toMatchObject({
       status: 'failed',
-      failure: { code: 'midi-output', sound: 0, message: 'Port closed.' },
+      failure: {
+        code: 'midi-output',
+        sound: 0,
+        message: expect.stringMatching(/could not send .*Port closed/),
+      },
     });
     expect(send).toHaveBeenCalledOnce();
   });
@@ -1331,6 +1341,166 @@ describe('what goes wrong during a run', () => {
       sounds: [{ status: 'saved' }, { status: 'not-started' }, { status: 'not-started' }],
     });
     expect(r.routes.current('synth')).toBeUndefined();
+  });
+});
+
+describe('what the run says', () => {
+  /** Words for takes in review, which a run does not have. */
+  const wrongHere =
+    /take[s]? (is|are) kept|keep it|retry|record this note again|remaining notes|re-?enable|reviewed|start again/i;
+  /** Changes the captures of the second sound, whose first one only opens the input. */
+  const inSecond = (
+    r: Rig,
+    change: (capture: AutoCapture, callbacks: AutoCaptureCallbacks, note: number) => void,
+  ) => {
+    const { createCapture } = r.options;
+    let captures = 0;
+    r.options.createCapture = (cb, request) => {
+      const capture = createCapture(cb, request),
+        place = (captures += 1) - 4;
+      if (place >= 0) change(capture, cb, place);
+      return capture;
+    };
+  };
+  const takes = (r: Rig, change: (take: SessionTake) => SessionTake) => {
+    const { createCapture } = r.options;
+    r.options.createCapture = (cb, request) =>
+      createCapture(
+        { ...cb, onTake: (take) => cb.onTake(take.id === '2:60' ? change(take) : take) },
+        request,
+      );
+  };
+
+  it.each<[string, (r: Rig) => void, string, RegExp]>([
+    [
+      'the rate of the input changes during a sound',
+      (r) =>
+        inSecond(r, (capture, _, place) => {
+          if (place === 2) capture.enableInput = async (_device, admit) => admit!(48_000);
+        }),
+      'input',
+      /from 8 kHz to 48 kHz while “Sound 2”/,
+    ],
+    [
+      'the input does not open for a note',
+      (r) =>
+        inSecond(r, (capture, _, place) => {
+          if (place === 1) capture.enableInput = async () => false;
+        }),
+      'input',
+      /could not be opened/,
+    ],
+    [
+      'the input does not open for the change of the sound',
+      (r) => inSecond(r, (capture) => (capture.enableInput = async () => false)),
+      'input',
+      /could not be opened/,
+    ],
+    [
+      'no audio arrives',
+      (r) => {
+        r.options.settings = { ...settings, readinessTimeoutSeconds: 0.1 };
+        inSecond(r, (capture) => (capture.start = () => undefined));
+      },
+      'readiness',
+      /not ready for MIDI note 48/,
+    ],
+    [
+      'a take does not come',
+      (r) => inSecond(r, (capture) => (capture.stop = async () => undefined)),
+      'incomplete',
+      /note 48 was not recorded completely/,
+    ],
+    [
+      'the input paused too long',
+      (r) => takes(r, (take) => ({ ...take, clockGapSeconds: 2, greatestClockGapSeconds: 2 })),
+      'incomplete',
+      /note 60 was not recorded completely/,
+    ],
+    [
+      'the clock was set back',
+      (r) => takes(r, (take) => ({ ...take, clockGapSeconds: Infinity })),
+      'incomplete',
+      /note 60 was not recorded completely/,
+    ],
+    [
+      'a take ran into its limit',
+      (r) => takes(r, (take) => ({ ...take, completionReason: 'length' })),
+      'incomplete',
+      /note 60 was not recorded completely/,
+    ],
+    ...Object.entries(CAPTURE_ENDED).flatMap(([reason, said]) =>
+      [0, 1].map((place): [string, (r: Rig) => void, string, RegExp] => [
+        `the recorder ends ${place ? 'during a note' : 'while a sound loads'}: ${reason}`,
+        (r) =>
+          inSecond(r, (capture, cb, at) => {
+            if (at !== place) return;
+            if (place) capture.stop = async () => cb.onError(said);
+            else r.at('193 1', () => cb.onError(said));
+          }),
+        'capture',
+        /before you record the remaining sounds\.$/,
+      ]),
+    ),
+  ])('fits a run when %s', async (_, happen, code, message) => {
+    const r = rig();
+    happen(r);
+    const outcome = await startMultiSoundRun(r.options).done;
+    if (outcome.status !== 'failed') throw new Error(outcome.status);
+    expect(outcome.failure).toMatchObject({ code, sound: 1 });
+    expect(outcome.failure.message).toMatch(message);
+    expect(outcome.failure.message).not.toMatch(wrongHere);
+    expect(statuses(outcome)).toEqual(['saved', 'unfinished', 'not-started']);
+  });
+
+  it('fits a run when something else has used up the room', async () => {
+    const r = rig();
+    // Free at the check before the sound, and gone at that before its first note.
+    r.options.inMemory = () =>
+      r.log.at(-1) === 'open 5' ? { retained: { count: 31, bytes: 0 } } : {};
+    const outcome = await startMultiSoundRun(r.options).done;
+    if (outcome.status !== 'failed') throw new Error(outcome.status);
+    expect(outcome.failure).toMatchObject({ code: 'capacity', sound: 1, note: 48 });
+    expect(outcome.failure.message).toMatch(/no more room .*“Sound 2”.*takes in review/);
+    expect(outcome.failure.message).not.toMatch(wrongHere);
+  });
+
+  it('keeps what the recorder adds to its reason', () => {
+    expect(recorderText(`Opening failed (Error). ${CAPTURE_ENDED.full} At 48 kHz.`)).toBe(
+      'Opening failed (Error). There is no more room for recordings. Remove takes in review before you record the remaining sounds. At 48 kHz.',
+    );
+    expect(recorderText('Microphone permission was denied.')).toBe(
+      'Microphone permission was denied.',
+    );
+  });
+
+  it('does not ask whether to keep a take that is saved already', async () => {
+    const r = rig(programs(1, 2));
+    takes(r, (take) => ({ ...take, greatestClockGapSeconds: 1 }));
+    const { sounds } = await startMultiSoundRun(r.options).done;
+    expect(sounds[1]).toMatchObject({
+      notes: [{}, { diagnostics: ['input-paused'], messages: [expect.stringMatching(/gap/)] }],
+    });
+    expect(JSON.stringify(sounds)).not.toMatch(wrongHere);
+  });
+
+  it('speaks of the takes in review only as something else, when there is no room', async () => {
+    const r = rig();
+    r.options.inMemory = () => ({ retained: { count: 31, bytes: 0 } });
+    const tray = await startMultiSoundRun(r.options).done;
+    r.options.inMemory = () => ({ retained: { count: 1, bytes: 255 * 1024 * 1024 } });
+    const space = await startMultiSoundRun(r.options).done;
+    const said = [tray, space].map((outcome) => {
+      if (outcome.status !== 'refused') throw new Error(outcome.status);
+      expect(outcome.problems).toMatchObject([{ field: 'space' }]);
+      return outcome.problems[0].message;
+    });
+    expect(said).toEqual([
+      expect.stringMatching(
+        /^The recorder does not have room for 2 notes next to the takes in review/,
+      ),
+      expect.stringMatching(/^There is not enough space to record 2 notes.*Remove takes in review/),
+    ]);
   });
 });
 

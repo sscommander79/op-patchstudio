@@ -74,6 +74,7 @@ export function soundSpaceRefusal(
     tailSeconds: settings.tailSeconds,
     retained,
     checkBytes,
+    asPreset: true,
   });
 }
 

@@ -127,6 +127,15 @@ export function captureErrorMessage(reason: unknown) {
     : 'Recording could not start. Check the input and retry.';
 }
 
+/** What the recorder says when it ends for one of these reasons. A run has its own words for them. */
+export const CAPTURE_ENDED = {
+  processor: 'The capture processor stopped. Re-enable the input to continue.',
+  disconnected: 'The selected input disconnected. Reconnect it, then re-enable input.',
+  interrupted: 'Audio capture was interrupted. Re-enable the input to continue.',
+  full: 'Recording capacity is full. Remove or add reviewed takes before enabling input.',
+  fullForMore: 'Recording capacity is full. Remove or add reviewed takes before recording more.',
+} as const;
+
 function stopTracks(stream: MediaStream | undefined) {
   stream?.getTracks().forEach((track) => track.stop());
 }
@@ -158,14 +167,13 @@ export class CaptureSession {
   private terminalError = false;
   private disposed = false;
   private readonly processorError = () => {
-    void this.fail('The capture processor stopped. Re-enable the input to continue.');
+    void this.fail(CAPTURE_ENDED.processor);
   };
   private readonly trackEnded = () => {
-    void this.fail('The selected input disconnected. Reconnect it, then re-enable input.');
+    void this.fail(CAPTURE_ENDED.disconnected);
   };
   private readonly contextState = () => {
-    if (this.context && this.context.state !== 'running')
-      void this.fail('Audio capture was interrupted. Re-enable the input to continue.');
+    if (this.context && this.context.state !== 'running') void this.fail(CAPTURE_ENDED.interrupted);
   };
 
   private readonly deps: CaptureSessionDependencies;
@@ -263,9 +271,7 @@ export class CaptureSession {
         retained.bytes + this.reservationBytes(reportedRate, 2) > RECORDING_LIMITS.ownedBytes)
     ) {
       await this.releaseSetupAttempt(attempt);
-      return this.reject(
-        'Recording capacity is full. Remove or add reviewed takes before enabling input.',
-      );
+      return this.reject(CAPTURE_ENDED.full);
     }
     let context: AudioContext | undefined;
     let stage = 'creating the audio capture context';
@@ -287,9 +293,7 @@ export class CaptureSession {
         retained.bytes + this.reservationBytes(context.sampleRate, 2) >
         RECORDING_LIMITS.ownedBytes
       )
-        throw new Error(
-          'Recording capacity is full. Remove or add reviewed takes before enabling input.',
-        );
+        throw new Error(CAPTURE_ENDED.full);
       if (context.state === 'running') {
         stage = 'suspending the audio capture context for graph setup';
         await context.suspend();
@@ -578,9 +582,7 @@ export class CaptureSession {
         !Number.isSafeInteger(peakOwnedBytes) ||
         peakOwnedBytes > RECORDING_LIMITS.ownedBytes
       ) {
-        await this.fail(
-          'Recording capacity is full. Remove or add reviewed takes before recording more.',
-        );
+        await this.fail(CAPTURE_ENDED.fullForMore);
         return;
       }
       this.pendingMaterializations += 1;
