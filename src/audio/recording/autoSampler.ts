@@ -128,6 +128,12 @@ interface Dependencies {
   midi: AutoSampleMidiOutput;
   sleep?: (ms: number) => Promise<void>;
   onTake?: (result: AutoSampleResult) => void;
+  /**
+   * Given when notes without a sound are expected, as in a drum kit with empty keys. Such a note is
+   * reported here instead of through `onTake`, and the run goes on. That covers digital silence, and
+   * a take that holds nothing but the background noise. Left out, silence ends the run.
+   */
+  onSilent?: (note: number, completed: number, total: number) => void;
   onProgress?: (completed: number, total: number, note: number) => void;
   onError?: (message: string) => void;
 }
@@ -217,6 +223,14 @@ function peakBetween(take: SessionTake, from: number, to: number) {
 const noteStart = (take: SessionTake) => Math.min(take.framesBeforeNote ?? 0, take.frames);
 /** The loudest sample of the note itself. */
 export const notePeak = (take: SessionTake) => peakBetween(take, noteStart(take), take.frames);
+
+/**
+ * The take holds nothing but the background. When an earlier sound was still there, a soft note may
+ * be hidden under it, so that is not known.
+ */
+const heardNothing = ({ diagnostics }: AutoSampleResult) =>
+  diagnostics.some(({ kind }) => kind === 'silent') &&
+  !diagnostics.some(({ kind }) => kind === 'previous-sound');
 
 /** For how long the note had been quiet, without a break, when its take ended. */
 function quietAtEnd(take: SessionTake, noise: number | undefined) {
@@ -331,21 +345,31 @@ export class AutoSampler {
     this.deps = deps;
   }
 
-  /** Resolves with what happened to every note; only invalid settings reject. */
+  /**
+   * Resolves with what happened to every note; only invalid settings reject. `only` names the notes
+   * to play, in that order, instead of the range in the settings.
+   */
   async run(
     settings: AutoSampleSettings,
     deviceId: string,
-    onlyNote?: number,
+    only?: number | readonly number[],
   ): Promise<AutoSampleRunOutcome> {
     if (this.runState) {
       const message = 'Automatic capture is already running.';
       this.deps.onError?.(message);
       return { status: 'failed', notes: [], failure: { code: 'busy', message } };
     }
-    const notes = onlyNote === undefined ? validateAutoSampleSettings(settings) : [onlyNote];
-    if (onlyNote !== undefined) {
-      validateAutoSampleSettings({ ...settings, startNote: onlyNote, endNote: onlyNote });
-    }
+    const notes =
+      only === undefined
+        ? validateAutoSampleSettings(settings)
+        : typeof only === 'number'
+          ? [only]
+          : [...only];
+    if (!notes.length || notes.length > AUTO_SAMPLE_LIMITS.notes)
+      throw new Error(`Automatic capture needs 1 to ${AUTO_SAMPLE_LIMITS.notes} notes.`);
+    if (only !== undefined)
+      for (const note of notes)
+        validateAutoSampleSettings({ ...settings, startNote: note, endNote: note });
     const generation = ++this.generation,
       runState: NonNullable<AutoSampler['runState']> = {
         generation,
@@ -369,20 +393,26 @@ export class AutoSampler {
           runState.input,
         );
         if (generation !== this.generation) throw abortError();
-        if ('silence' in result) {
-          const { frames, sampleRate } = result.silence;
+        if ('silence' in result || (this.deps.onSilent && heardNothing(result))) {
+          const { frames, sampleRate } = 'silence' in result ? result.silence : result.take;
           outcomes.push({ kind: 'silent', note, frames, sampleRate });
-          throw new AutoSampleError('silent', `MIDI note ${note} did not produce a complete take.`);
+          if (!this.deps.onSilent)
+            throw new AutoSampleError(
+              'silent',
+              `MIDI note ${note} did not produce a complete take.`,
+            );
+          this.deps.onSilent(note, index + 1, notes.length);
+        } else {
+          outcomes.push({
+            kind: 'take',
+            note,
+            takeId: result.take.id,
+            selected: result.selected,
+            diagnostics: result.diagnostics.map((item) => item.kind),
+          });
+          this.deps.onTake?.(result);
+          this.deps.onProgress?.(index + 1, notes.length, note);
         }
-        outcomes.push({
-          kind: 'take',
-          note,
-          takeId: result.take.id,
-          selected: result.selected,
-          diagnostics: result.diagnostics.map((item) => item.kind),
-        });
-        this.deps.onTake?.(result);
-        this.deps.onProgress?.(index + 1, notes.length, note);
         if (index < notes.length - 1) await this.wait(settings.settleSeconds * 1000, generation);
       }
       return { status: 'completed', notes: outcomes };
