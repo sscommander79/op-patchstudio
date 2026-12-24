@@ -71,7 +71,12 @@ export function NoteSuggestion({
   const analysed = analysis?.buffer === input,
     ready = heard === undefined ? analysed : heard !== 'waiting',
     heardNote =
-      typeof heard === 'number' ? heard : ready && analysed ? analysis.result?.midiNote : undefined;
+      typeof heard === 'number'
+        ? heard
+        : // Only while nobody else has a proposal, or knows that there is none.
+          heard === undefined && analysed
+          ? analysis.result?.midiNote
+          : undefined;
   const explicitTarget =
     Number.isInteger(targetNote) && targetNote! >= 0 && targetNote! <= 127 ? targetNote : undefined;
   const suggestion =

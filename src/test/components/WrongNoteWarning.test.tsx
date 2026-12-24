@@ -950,6 +950,24 @@ describe('a key that the app proposes', { timeout: 120_000 }, () => {
     ]);
   });
 
+  it('gives way to a common one that comes later, and returns when that has gone', async () => {
+    sounds = (sent) => (sent === 72 ? 'noise' : sent - 12);
+    failing = new Set([60]);
+    const { user } = open();
+    await user.click(start());
+    await settled(1);
+    failing.clear();
+    await continueWith(user, /^Record missing C4/, 2);
+    await trim(user, 'take-2');
+    await waitFor(() => expect(accept('take-2')).toBeVisible());
+    await continueWith(user, /^Record missing C3/, 3);
+    expect(moves()).toEqual(['Move 3 takes 1 octave lower']);
+    expect(row('take-2').queryByText(/sounds like|suggests/)).toBeNull();
+    await user.click(button('Remove take take-3'));
+    expect(moves()).not.toContain('Move 3 takes 1 octave lower');
+    await waitFor(() => expect(accept('take-2')).toBeVisible());
+  });
+
   it('may be that of a take which replaces a sound that is not exported, as Add allows it', async () => {
     range(48, 72, 24);
     sounds = (sent) => (sent === 72 ? 60 : sent);

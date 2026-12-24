@@ -153,3 +153,18 @@ it('proposes what another check heard, and never a second opinion', async () => 
   view.rerender(<NoteSuggestion {...props} />);
   expect(await screen.findByRole('button', { name: 'Yes, assign to A4' })).toBeInTheDocument();
 });
+it('takes its own estimate back while the caller has another proposal', async () => {
+  mocks.suggest.mockResolvedValue({ midiNote: 69 });
+  const props = { audioBuffer: buffer, noteLabel: label, onConfirm: vi.fn() },
+    proposal = () => screen.queryByRole('button', { name: 'Yes, assign to A4' });
+  const view = render(<NoteSuggestion {...props} />);
+  await waitFor(() => expect(proposal()).not.toBeNull());
+  view.rerender(<NoteSuggestion {...props} heard="nothing" />);
+  expect(proposal()).toBeNull();
+  expect(screen.queryByText(/sounds like|suggests/)).toBeNull();
+  expect(screen.getByRole('combobox')).toBeVisible();
+  view.rerender(<NoteSuggestion {...props} heard="waiting" />);
+  expect(proposal()).toBeNull();
+  view.rerender(<NoteSuggestion {...props} />);
+  await waitFor(() => expect(proposal()).not.toBeNull());
+});
