@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { AutoSampleSettings } from '../../audio/recording/autoSampler';
 import { severalSounds, type RunningSounds } from '../../audio/recording/severalSounds';
 import { isBlank, nextRow, planOf, type SoundText } from '../../audio/recording/soundList';
@@ -8,7 +8,7 @@ import {
   type SoundPlanProblem,
   type SoundSpace,
 } from '../../audio/recording/soundPlan';
-import { isInTopDialog } from '../../hooks/useOwnedDialog';
+import { isInTopDialog, useInTopDialog } from '../../hooks/useOwnedDialog';
 import { useSeveralSounds } from '../../hooks/useSeveralSounds';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { noControlHasFocus } from '../../utils/noControlHasFocus';
@@ -127,6 +127,11 @@ export function SeveralSoundsCapture({
     focusRowRef.current = undefined;
     if (sound !== undefined) fieldOf({ sound, field: 'name' })?.focus();
   });
+  // Behind a dialog nobody hears it, so it is told when that has gone.
+  const inTop = useInTopDialog(sectionRef),
+    toTell = running ? announcement(running) : '',
+    [told, setTold] = useState('');
+  if (inTop && told !== toTell) setTold(toTell);
   const isRunning = !!running,
     summaryId = summary?.id,
     before = useRef({ isRunning, summaryId });
@@ -276,7 +281,7 @@ export function SeveralSoundsCapture({
       </fieldset>
       {/* Always there, because only a change in it is told. */}
       <p className="studio-sounds-told" aria-live="polite" data-sounds-announcement>
-        {running && announcement(running)}
+        {told}
       </p>
       {running ? (
         <SoundRun running={running} notes={notes} describeNote={describeNote} />
@@ -377,13 +382,21 @@ function SoundRun({
     asks = progress.step === 'change-by-hand' && !stopping,
     saved = sounds.filter((sound) => sound?.status === 'saved').length;
   const goOnRef = useRef<HTMLButtonElement>(null),
-    stopRef = useRef<HTMLButtonElement>(null);
+    stopRef = useRef<HTMLButtonElement>(null),
+    /** Whether the focus was led to the question that is asked now. */
+    ledRef = useRef(false),
+    inTop = useInTopDialog(stopRef);
   useLayoutEffect(() => {
+    if (!asks) ledRef.current = false;
+    // It can come up behind a dialog. Then this waits until that has gone.
     if (!isInTopDialog(stopRef.current)) return;
-    if (asks) goOnRef.current?.focus();
+    if (asks && !ledRef.current) {
+      ledRef.current = true;
+      goOnRef.current?.focus();
+    }
     // The button that was pressed last has gone.
     else if (noControlHasFocus()) stopRef.current?.focus();
-  }, [asks]);
+  }, [asks, inTop]);
   return (
     <div className="studio-sounds-run" role="group" aria-label="Recording several sounds">
       <h4>
@@ -415,7 +428,11 @@ function SoundRun({
       >
         Stop automatic recording
       </button>
-      <p>Stop keeps the sounds that are already saved. The sound in progress is not kept.</p>
+      <p>
+        Stop keeps the sounds that are already saved. A sound that is still being recorded is not
+        kept. A sound that is being saved may still be finished, and the summary shows whether it
+        was.
+      </p>
     </div>
   );
 }

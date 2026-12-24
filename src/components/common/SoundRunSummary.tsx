@@ -12,7 +12,7 @@ import {
 } from '../../audio/recording/severalSounds';
 import { tooMany } from '../../audio/recording/soundList';
 import { SOUND_PLAN_LIMITS } from '../../audio/recording/soundPlan';
-import { isInTopDialog } from '../../hooks/useOwnedDialog';
+import { isInTopDialog, useInTopDialog } from '../../hooks/useOwnedDialog';
 import { useSeveralSounds } from '../../hooks/useSeveralSounds';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { noControlHasFocus } from '../../utils/noControlHasFocus';
@@ -134,21 +134,29 @@ export function SoundRunSummary({ noteLabel, covered, ...props }: Props) {
   const { summary, running } = useSeveralSounds(),
     shown = running ? undefined : summary,
     headingRef = useRef<HTMLHeadingElement>(null),
-    shownRef = useRef(shown?.id);
+    resultRef = useRef<HTMLParagraphElement>(null),
+    shownRef = useRef(shown?.id),
+    // Behind a dialog nobody hears the result or gets to it, so both wait until that has gone.
+    inTop = useInTopDialog(resultRef),
+    result = shown
+      ? [`${headingText(shown.outcome)}.`, ...reasonsText(shown.outcome)].join(' ')
+      : '',
+    [told, setTold] = useState('');
+  if (inTop && told !== result) setTold(result);
   useEffect(() => {
     if (shown && !covered) severalSounds.stuckNoteSeen();
   }, [covered, shown]);
   useLayoutEffect(() => {
+    if (!isInTopDialog(resultRef.current)) return;
     const isNew = shown && shown.id !== shownRef.current;
     shownRef.current = summary?.id;
     // The button that had the focus went with the run.
-    if (isNew && noControlHasFocus() && isInTopDialog(headingRef.current))
-      headingRef.current?.focus();
-  }, [shown, summary]);
+    if (isNew && noControlHasFocus()) headingRef.current?.focus();
+  }, [inTop, shown, summary]);
   return (
     <>
-      <p className="studio-sounds-told" aria-live="polite" data-sounds-result>
-        {shown && [`${headingText(shown.outcome)}.`, ...reasonsText(shown.outcome)].join(' ')}
+      <p ref={resultRef} className="studio-sounds-told" aria-live="polite" data-sounds-result>
+        {told}
       </p>
       {shown && (
         <ShownSummary headingRef={headingRef} summary={shown} noteLabel={noteLabel} {...props} />

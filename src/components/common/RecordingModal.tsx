@@ -477,12 +477,17 @@ export function RecordingModal({
     openLibrary = () => {
       openLibraryRef.current = true;
       askToClose();
-    };
+    },
+    /** Whatever was to come after closing does not come later either. */
+    resume = useCallback(() => {
+      openLibraryRef.current = false;
+      setConfirmDiscard(false);
+    }, []);
   useOwnedDialog({ active: isOpen, dialogRef, onClose: requestClose });
   useOwnedDialog({
     active: isOpen && confirmDiscard,
     dialogRef: discardRef,
-    onClose: () => setConfirmDiscard(false),
+    onClose: resume,
   });
   useEffect(() => {
     if (!isOpen) {
@@ -1462,17 +1467,12 @@ export function RecordingModal({
             <strong>Discard recording work?</strong>
             <p>
               {soundsRunning
-                ? 'Recording will stop. The sounds that are already saved stay in the Library, and the sound in progress is lost.'
+                ? 'Recording will stop. The sounds that are already saved stay in the Library, and a sound that is still being recorded is lost. A sound that is being saved may still be finished. The summary shows it when you open the recorder again.'
                 : 'Recording will stop and any takes still in review will be lost. Added takes stay in the project.'}
               {soundsRunning && takes.length > 0 && ' Takes still in review will be lost as well.'}
             </p>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button
-                ref={resumeRef}
-                type="button"
-                onClick={() => setConfirmDiscard(false)}
-                style={button}
-              >
+              <button ref={resumeRef} type="button" onClick={resume} style={button}>
                 Resume recording
               </button>
               <button type="button" onClick={close} style={button}>

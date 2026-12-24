@@ -756,6 +756,53 @@ describe('recording several sounds', () => {
     expect(summary()).toBeNull();
   });
 
+  it('leads to the question by hand that came up behind the one about closing', async () => {
+    const user = await openList(['Bass', 'Lead'], { byHand: true }),
+      note = gate(),
+      behind = () => text('[data-sounds-announcement]');
+    holdNote = note.closed;
+    await user.click(start());
+    await waitFor(() => expect(notesOn()).toEqual([48]));
+    await user.click(button('Close'));
+    const resume = button('Resume recording');
+    await waitFor(() => expect(resume).toHaveFocus());
+    note.open();
+    await waitFor(() => expect(severalSounds.get().running?.progress.step).toBe('change-by-hand'));
+    expect(resume).toHaveFocus();
+    // Nobody can hear it yet.
+    expect(behind()).toBe('Recording sound 1 of 2, “Bass”.');
+    await user.click(resume);
+    await waitFor(() => expect(goOn()).toHaveFocus());
+    expect(behind()).toMatch(/^Change the sound on your instrument to “Lead”/);
+    // It leads there once. After that the focus goes back to where it was.
+    await user.click(button('Close'));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(button('Close')).toHaveFocus());
+    await user.click(goOn()!);
+    await finished();
+  });
+
+  it('tells the result that came behind the question about closing', async () => {
+    const user = await openList(['Bass', 'Lead']),
+      note = gate();
+    holdNote = note.closed;
+    await user.click(start());
+    await waitFor(() => expect(notesOn()).toEqual([48]));
+    act(() => button('Stop automatic recording').focus());
+    // The question goes back to the button that had the focus, which has gone by then.
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    const resume = await screen.findByRole('button', { name: 'Resume recording' });
+    note.open();
+    await waitFor(() => expect(severalSounds.get().running).toBeUndefined());
+    expect(resume).toHaveFocus();
+    expect(text('[data-sounds-result]')).toBe('');
+    await user.click(resume);
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: /^Both sounds are saved/ })).toHaveFocus(),
+    );
+    expect(text('[data-sounds-result]')).toBe('Both sounds are saved in the Library.');
+  });
+
   it('tells why it failed, and a note that still sounds, also when the recorder was closed', async () => {
     const user = await openList(['Bass', 'Lead']);
     // Long enough that the note still sounds when the output goes.
@@ -1052,6 +1099,69 @@ describe('an earlier recording after several sounds', () => {
     await user.click(confirm());
     await user.click(retry);
     await waitFor(() => expect(notesOn()).toHaveLength(1));
+  });
+});
+
+describe('the question about closing', () => {
+  it.each(['Resume', 'Escape'])('forgets the Library after %s', async (way) => {
+    const opened = vi.fn();
+    window.addEventListener('opstudio-open-workspace', opened);
+    const user = open('hardware'),
+      checkGuided = async () => {
+        await user.click(button('Play a test note'));
+        await screen.findByText(/^Sound check passed/);
+        await user.click(screen.getByRole('checkbox', { name: /I heard/ }));
+      };
+    await checkGuided();
+    await user.click(button('Continue to record'));
+    await chooseSeveral(user);
+    type('Loading time', 0);
+    ['Bass', 'Lead'].forEach((name, index) => type(`Name of sound ${index + 1}`, name));
+    await user.click(start());
+    await finished();
+    await user.click(button('Back to Connect and check'));
+    await checkGuided();
+    await user.click(button('Continue to record'));
+    await user.click(screen.getByRole('radio', { name: /^One sound/ }));
+    await user.click(button('Record first note only'));
+    await screen.findByRole('heading', { name: 'Review and retry' });
+    await user.click(button('Open the Library'));
+    if (way === 'Resume') await user.click(button('Resume recording'));
+    else await user.keyboard('{Escape}');
+    await user.click(button('Add selected takes'));
+    await screen.findByText('Capture committed');
+    // This closes the recorder without a question.
+    await user.click(button('Continue editing'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(opened).not.toHaveBeenCalled();
+    window.removeEventListener('opstudio-open-workspace', opened);
+  });
+
+  it('says what becomes of the sound that is being saved', async () => {
+    const user = await openList(['Bass', 'Lead']),
+      saving = gate(),
+      add = database.addNamedPreset.bind(database),
+      promise = /A sound that is being saved may still be finished.*summary/;
+    // The browser has stored it, but has not said so yet.
+    vi.spyOn(database, 'addNamedPreset').mockImplementation(async (...request) => {
+      const answer = await add(...request);
+      await saving.closed;
+      return answer;
+    });
+    await user.click(start());
+    await waitFor(() => expect(text('[data-sounds-step]')).toBe('Saving “Bass” in the Library…'));
+    expect(screen.getByRole('group', { name: 'Recording several sounds' })).toHaveTextContent(promise); // prettier-ignore
+    await user.click(button('Close'));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent(promise);
+    await user.click(button('Stop and discard'));
+    saving.open();
+    await waitFor(() => expect(severalSounds.get().running).toBeUndefined());
+    await user.click(button('Open recorder'));
+    expect(results()).toEqual([
+      expect.stringContaining('Saved as “Bass” with 2 notes.'),
+      expect.stringContaining('Not started.'),
+    ]);
   });
 });
 

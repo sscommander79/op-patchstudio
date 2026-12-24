@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 
 const FOCUSABLE =
   'summary, button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -6,12 +6,27 @@ interface OpenDialog {
   dialogRef: RefObject<HTMLElement | null>;
 }
 const dialogStack: OpenDialog[] = [];
+/** Those who want to know when a dialog opened, or closed and gave the focus back. */
+const watching = new Set<() => void>();
+const tellWatching = () => watching.forEach((look) => look());
 
 /** Whether focus may be moved to a control, which must not happen behind a dialog above it. */
 export const isInTopDialog = (control: Element | null | undefined) => {
   const top = dialogStack.at(-1);
   return !top || !!top.dialogRef.current?.contains(control ?? null);
 };
+
+/** The same, and again whenever a dialog above it opens or closes. */
+export function useInTopDialog(ref: RefObject<Element | null>) {
+  const [inTop, setInTop] = useState(true);
+  useEffect(() => {
+    const look = () => setInTop(isInTopDialog(ref.current));
+    look();
+    watching.add(look);
+    return () => void watching.delete(look);
+  }, [ref]);
+  return inTop;
+}
 
 function isVisibleControl(control: HTMLElement, dialog: HTMLElement) {
   if (control.hidden || control.closest('[hidden], [aria-hidden="true"]')) return false;
@@ -56,6 +71,7 @@ export function useOwnedDialog({
         (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     const previousId = previous?.id;
     dialogStack.push(token);
+    tellWatching();
     const dialog = dialogRef.current;
     queueMicrotask(() => {
       if (dialogStack.at(-1) !== token) return;
@@ -107,15 +123,17 @@ export function useOwnedDialog({
       const index = dialogStack.lastIndexOf(token),
         wasTop = index === dialogStack.length - 1;
       if (index >= 0) dialogStack.splice(index, 1);
-      if (wasTop)
-        queueMicrotask(() => {
+      queueMicrotask(() => {
+        if (wasTop) {
           const target = previous?.isConnected
             ? previous
             : previousId
               ? document.getElementById(previousId)
               : null;
           target?.focus();
-        });
+        }
+        tellWatching();
+      });
     };
   }, [active, dialogRef]);
 }
