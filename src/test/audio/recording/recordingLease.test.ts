@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { RecordingLeaseRegistry } from '../../../audio/recording/recordingLease';
+import {
+  RecorderReservation,
+  RecordingLeaseRegistry,
+} from '../../../audio/recording/recordingLease';
 
 describe('the reservation for recording', () => {
   it('goes to one at a time, whatever the input is', () => {
@@ -47,5 +50,31 @@ describe('the reservation for recording', () => {
     registry.acquire('recorder')!.release();
     expect(listener.mock.calls).toEqual([['recorder'], [undefined]]);
     expect(registry.current()).toBeUndefined();
+  });
+});
+
+describe('the reservation of one recorder', () => {
+  it('holds until its last input is closed, and ends each use once', () => {
+    const leases = new RecordingLeaseRegistry(),
+      recorder = new RecorderReservation('recorder', leases),
+      first = recorder.use(),
+      second = recorder.use();
+    first();
+    first();
+    expect(leases.current()).toBe('recorder');
+    second();
+    expect(leases.current()).toBeUndefined();
+    recorder.use();
+    expect(leases.current()).toBe('recorder');
+  });
+
+  it('is refused with the reason, and is not in use after that', () => {
+    const leases = new RecordingLeaseRegistry(),
+      recorder = new RecorderReservation('recorder', leases),
+      run = leases.acquire('several-sounds')!;
+    expect(() => recorder.use()).toThrow('Several sounds are being recorded already.');
+    run.release();
+    recorder.use()();
+    expect(leases.current()).toBeUndefined();
   });
 });

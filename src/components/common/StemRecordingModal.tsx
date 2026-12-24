@@ -23,6 +23,7 @@ import {
 import { audioBufferToWav } from '../../utils/wavExport';
 import { useOwnedDialog } from '../../hooks/useOwnedDialog';
 import { midiRoutes, type RouteLease } from '../../midi/routeLease';
+import { RecorderReservation, type EndUse } from '../../audio/recording/recordingLease';
 
 export interface ReviewedStem extends StemResult {
   name: string;
@@ -91,6 +92,7 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
   const dialogRef = useRef<HTMLElement>(null);
   const engineRef = useRef<StemCaptureEngine | undefined>(undefined);
   const runLockRef = useRef(false);
+  const [reservation] = useState(() => new RecorderReservation('tracks'));
   const stopOperationRef = useRef<Promise<void> | undefined>(undefined);
   const cleanupBarrierRef = useRef<CleanupBarrier | undefined>(undefined);
   const runTokenRef = useRef(0);
@@ -377,6 +379,7 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
     setRunning(true);
     let failed = false;
     let lease: RouteLease | undefined;
+    let endUse: EndUse | undefined;
     let barrier: CleanupBarrier | undefined;
 
     try {
@@ -392,6 +395,7 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
       await stopPreview();
       if (token !== runTokenRef.current) return;
       if (output.state !== 'connected') throw new Error('Choose a connected MIDI output.');
+      endUse = reservation.use();
       lease = midiRoutes.acquire(output.id, 'stem-capture');
       if (!lease) throw new Error('This MIDI output is busy with automatic sampling.');
       barrier = createCleanupBarrier();
@@ -469,6 +473,7 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
     } finally {
       await barrier?.wait();
       lease?.release();
+      endUse?.();
       if (cleanupBarrierRef.current === barrier) cleanupBarrierRef.current = undefined;
       const engine = engineRef.current;
       if (token === runTokenRef.current) {

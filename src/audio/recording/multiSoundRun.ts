@@ -27,11 +27,7 @@ import {
   type TakeDiagnosticKind,
 } from './autoSampler';
 import { isSameSound, soundLikenessText, soundPrint, type SoundPrint } from './soundLikeness';
-import {
-  recordingLeases,
-  type RecordingLeaseRegistry,
-  type RecordingOwner,
-} from './recordingLease';
+import { RECORDING_BUSY, recordingLeases, type RecordingLeaseRegistry } from './recordingLease';
 import {
   INPUT_CLOSED,
   OUTPUT_GONE,
@@ -173,10 +169,6 @@ export interface MultiSoundRun {
   soundChanged: () => void;
 }
 
-const BUSY: Record<RecordingOwner, string> = {
-  recorder: 'The recorder is using an audio input. Stop it first, then start again.',
-  'several-sounds': 'Several sounds are being recorded already. Wait for them, or stop that first.',
-};
 /** Thrown to leave the steps of a run that has ended. The reason is kept elsewhere. */
 const ENDED = new DOMException('The run has ended.', 'AbortError');
 const delay = (ms: number) =>
@@ -632,7 +624,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
       return [{ field: 'output', message: 'Choose a connected MIDI output before starting.' }];
     const busy = recordings.current(),
       recording = recordings.acquire('several-sounds');
-    if (!recording) return [{ field: 'input', message: BUSY[busy ?? 'recorder'] }];
+    if (!recording) return [{ field: 'input', message: RECORDING_BUSY[busy ?? 'recorder'] }];
     taken.push(() => recording.release());
     const output = routes.acquire(outputId, 'autosampling');
     if (!output) return [{ field: 'output', message: 'Something else is using this MIDI output.' }];

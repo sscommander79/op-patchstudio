@@ -6,6 +6,7 @@ import { StemCaptureEngine } from '../../audio/recording/stemCapture';
 import { CaptureSession } from '../../audio/recording/captureSession';
 import type { StemMidiAccess } from '../../audio/recording/stemBrowser';
 import { midiRoutes } from '../../midi/routeLease';
+import { recordingLeases } from '../../audio/recording/recordingLease';
 
 vi.mock('../../audio/recording/captureProcessor.ts?worker&url', () => ({ default: '/capture.js' }));
 type MidiNavigator = {
@@ -209,6 +210,16 @@ describe('StemRecordingModal', () => {
       expect(run).not.toHaveBeenCalled();
       expect(output.send).not.toHaveBeenCalled();
       expect(midiRoutes.current('xy')).toBe('autosampling');
+      expect(recordingLeases.current()).toBeUndefined();
+
+      // The same for the input: only one of all recorders has one open.
+      competingLease.release();
+      const recording = recordingLeases.acquire('several-sounds')!;
+      await userEvent.click(screen.getByRole('button', { name: 'Record test' }));
+      expect(await screen.findByText(/Several sounds are being recorded/)).toBeInTheDocument();
+      expect(run).not.toHaveBeenCalled();
+      expect(midiRoutes.current('xy')).toBeUndefined();
+      recording.release();
     } finally {
       competingLease.release();
     }
