@@ -75,10 +75,11 @@ export function MultisampleSampleTable({
       .map(zoneConflictLabel)
       .join(', ');
   const { playWithADSR, releaseNote, stopAllNotes } = useAudioPlayer();
-  /** Ends every sound that is still waiting for the audio device. */
-  const waiting = useRef<AbortController>(null);
-  /** The sounds that were started since the last stop. */
-  const playing = useRef(new Set<string>());
+  /**
+   * What the play button of each row has started: the sounds, and what ends those of them that still
+   * wait for the audio device.
+   */
+  const previews = useRef(new Map<number, { notes: Set<string>; waiting: AbortController }>());
   const [draggedItem, setDraggedItem] = useState<number | null>(null);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -297,11 +298,15 @@ export function MultisampleSampleTable({
 
       // Use the ADSR-enabled audio player with the same functionality as keyboard play
       const noteId = `multisample-table-${index}-${crypto.randomUUID()}`;
-      playing.current.add(noteId);
-      waiting.current ??= new AbortController();
+      const preview = previews.current.get(index) ?? {
+        notes: new Set<string>(),
+        waiting: new AbortController(),
+      };
+      preview.notes.add(noteId);
+      previews.current.set(index, preview);
 
       await playWithADSR(sample.audioBuffer, noteId, {
-        signal: waiting.current.signal,
+        signal: preview.waiting.signal,
         playbackRate: 1, // No pitch shifting for table play
         gain: state.multisampleSettings.gain || 0,
         pan: 0, // No pan control for multisample
@@ -326,15 +331,19 @@ export function MultisampleSampleTable({
     }
   };
 
-  const stopPlayback = () => {
-    // Sounds that are still waiting for the audio device would start after their key was let go. There
-    // can be several, of two rows or of two keys that are held on one.
-    waiting.current?.abort();
-    waiting.current = null;
-    // A loop that ends with the release goes on into it. Everything else stops at once.
-    for (const noteId of playing.current)
-      releaseNote(noteId, !state.multisampleSettings.loopOnRelease);
-    playing.current.clear();
+  /**
+   * Ends what one play button has started, or all of it. Only its own: the button that loses the focus
+   * hears of it after another one was pressed.
+   */
+  const stopPlayback = (index?: number) => {
+    for (const [row, { notes, waiting }] of previews.current) {
+      if (index !== undefined && row !== index) continue;
+      // It would start after its key was let go. There can be several, of two keys that are held.
+      waiting.abort();
+      // A loop that ends with the release goes on into it. Everything else stops at once.
+      for (const noteId of notes) releaseNote(noteId, !state.multisampleSettings.loopOnRelease);
+      previews.current.delete(row);
+    }
   };
 
   const openFileDialog = (index: number) => {
@@ -592,18 +601,19 @@ export function MultisampleSampleTable({
                               onKeyUp={(event) => {
                                 if (event.key === 'Enter' || event.key === ' ') {
                                   event.preventDefault();
-                                  stopPlayback();
+                                  stopPlayback(index);
                                 }
                               }}
-                              onBlur={stopPlayback}
-                              onMouseUp={stopPlayback}
-                              onMouseLeave={stopPlayback}
+                              onBlur={() => stopPlayback(index)}
+                              onMouseUp={() => stopPlayback(index)}
+                              onMouseLeave={() => stopPlayback(index)}
                               onTouchStart={() =>
                                 playSample(index).catch((error) => {
                                   console.error('Error playing sample:', error);
                                 })
                               }
-                              onTouchEnd={stopPlayback}
+                              onTouchEnd={() => stopPlayback(index)}
+                              onTouchCancel={() => stopPlayback(index)}
                               style={actionButtonStyle}
                               title="play"
                             >
@@ -1207,18 +1217,19 @@ export function MultisampleSampleTable({
                           onKeyUp={(event) => {
                             if (event.key === 'Enter' || event.key === ' ') {
                               event.preventDefault();
-                              stopPlayback();
+                              stopPlayback(index);
                             }
                           }}
-                          onBlur={stopPlayback}
-                          onMouseUp={stopPlayback}
-                          onMouseLeave={stopPlayback}
+                          onBlur={() => stopPlayback(index)}
+                          onMouseUp={() => stopPlayback(index)}
+                          onMouseLeave={() => stopPlayback(index)}
                           onTouchStart={() =>
                             playSample(index).catch((error) => {
                               console.error('Error playing sample:', error);
                             })
                           }
-                          onTouchEnd={stopPlayback}
+                          onTouchEnd={() => stopPlayback(index)}
+                          onTouchCancel={() => stopPlayback(index)}
                           style={actionButtonStyle}
                           title="play"
                         >
