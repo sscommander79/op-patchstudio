@@ -921,6 +921,30 @@ describe('RecordingModal review workflow', () => {
     await screen.findByLabelText('Name for take take-2');
   });
 
+  it('records after three seconds when the preview does not close', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(screen.getByRole('button', { name: 'Start recording' }));
+    class PreviewContext {
+      destination = {};
+      resume = async () => undefined;
+      close = () => new Promise<void>(() => undefined);
+      createBufferSource = () => ({
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+        start: vi.fn(),
+        stop: vi.fn(),
+      });
+    }
+    Object.defineProperty(globalThis, 'AudioContext', {
+      value: PreviewContext,
+      configurable: true,
+    });
+    await user.click(await screen.findByRole('button', { name: 'Listen to take take-1' }));
+    await user.click(screen.getByRole('button', { name: 'Start recording' }));
+    await screen.findByLabelText('Name for take take-2', undefined, { timeout: 4_000 });
+  });
+
   it('does not apply after Close wins a pending capture stop', async () => {
     let release!: () => void;
     const user = userEvent.setup();

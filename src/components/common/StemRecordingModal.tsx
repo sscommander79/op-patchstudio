@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import JSZip from 'jszip';
 import captureWorkletUrl from '../../audio/recording/captureProcessor.ts?worker&url';
 import { CaptureSession } from '../../audio/recording/captureSession';
+import { closeContext } from '../../audio/recording/closeContext';
 import {
   STEM_LIMITS,
   StemCaptureEngine,
@@ -176,7 +177,7 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
       /* already ended */
     }
     owned.source.disconnect();
-    await owned.context.close().catch(() => undefined);
+    await closeContext(owned.context);
   }, []);
 
   const stop = useCallback(async () => {
@@ -512,7 +513,7 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
       };
       source.start();
     } catch (reason) {
-      await context.close().catch(() => undefined);
+      await closeContext(context);
       if (ownedToken === previewTokenRef.current) {
         setError(reason instanceof Error ? reason.message : 'Playback could not start.');
       }

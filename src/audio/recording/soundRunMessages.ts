@@ -17,6 +17,7 @@ const RECORDER: Record<keyof typeof CAPTURE_ENDED, string> = {
   processor: `The recorder stopped working. Check the audio input ${BEFORE_THE_REST}.`,
   disconnected: `The selected input disconnected. Reconnect it ${BEFORE_THE_REST}.`,
   interrupted: `Audio capture was interrupted. Check the audio input ${BEFORE_THE_REST}.`,
+  notOpened: `The audio input did not open within 20 seconds. Reconnect it or choose another input, and close other audio apps, ${BEFORE_THE_REST}.`,
   full: `There is no more room for recordings. Remove takes in review ${BEFORE_THE_REST}.`,
   fullForMore: `There is no more room for recordings. Remove takes in review ${BEFORE_THE_REST}.`,
 };

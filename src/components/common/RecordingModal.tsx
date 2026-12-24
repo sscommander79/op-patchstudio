@@ -14,6 +14,7 @@ import {
   type CaptureStatus,
   type SessionTake,
 } from '../../audio/recording/captureSession';
+import { closeContext } from '../../audio/recording/closeContext';
 import {
   prepareRecordingApplication,
   placesForTakes,
@@ -419,8 +420,8 @@ export function RecordingModal({
       }
       owned.source.disconnect();
     }
-    const closing = pending.map((context) => context.close().catch(() => undefined));
-    if (owned) closing.push(owned.context.close().catch(() => undefined));
+    const closing = pending.map((context) => closeContext(context));
+    if (owned) closing.push(closeContext(owned.context));
     await Promise.all(closing);
   }, []);
   const stopPreview = useCallback(async () => {
@@ -981,7 +982,7 @@ export function RecordingModal({
         generation !== generationRef.current ||
         previewGeneration !== previewGenerationRef.current
       ) {
-        await context.close().catch(() => undefined);
+        await closeContext(context);
         return;
       }
       const source = context.createBufferSource();
@@ -1003,7 +1004,7 @@ export function RecordingModal({
       } else source.start();
     } catch (reason) {
       pendingPreviewContextsRef.current.delete(context);
-      await context.close().catch(() => undefined);
+      await closeContext(context);
       if (
         generation === generationRef.current &&
         previewGeneration === previewGenerationRef.current
