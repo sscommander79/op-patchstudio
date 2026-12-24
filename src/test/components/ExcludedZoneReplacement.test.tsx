@@ -914,6 +914,19 @@ describe('recording onto an excluded zone', () => {
       await waitFor(() => expect(zones()[2].name).toMatch(/^Take 2/));
       expect(zones()[2]).toMatchObject({ rootNote: 60, included: false });
     });
+    it('ends the search for another key, because the take gets that of the zone', async () => {
+      const user = setup();
+      const dialog = await record(user);
+      expect(dialog.getByText('Assigned to C3')).toBeVisible();
+      await user.click(dialog.getByRole('button', { name: 'Change' }));
+      expect(dialog.getByLabelText('Assign key for take take-1')).toBeVisible();
+      expect(add(RECORD)).toBeDisabled();
+      await user.click(replacement(dialog));
+      expect(dialog.queryByLabelText('Assign key for take take-1')).toBeNull();
+      expect(dialog.getByText('Assigned to C3')).toBeVisible();
+      await user.click(add(RECORD));
+      await waitFor(() => expect(zones()[2].name).toMatch(/^Take 1/));
+    });
     it('is dropped when that take is removed or given another key', async () => {
       const user = setup();
       const dialog = await twoTakes(user);

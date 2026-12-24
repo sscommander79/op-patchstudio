@@ -27,7 +27,13 @@ export function NoteSuggestion({
   pickerLabel = 'Assign to key',
   pickerId,
 }: Props) {
-  const [choosing, setChoosing] = useState(false);
+  const [choosing, setChoosing] = useState(false),
+    [seenNote, setSeenNote] = useState(confirmedNote);
+  if (seenNote !== confirmedNote) {
+    setSeenNote(confirmedNote);
+    // Something else gave the recording its key, so this picker is not waiting for one any more.
+    if (confirmedNote !== undefined) setChoosing(false);
+  }
   const input = useMemo(
     () => (section ? sectionForAnalysis(audioBuffer, section) : audioBuffer),
     [audioBuffer, section],
