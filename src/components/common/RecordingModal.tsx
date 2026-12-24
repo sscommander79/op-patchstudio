@@ -800,7 +800,11 @@ export function RecordingModal({
   const active = ['requesting-permission', 'armed', 'recording', 'waiting-for-quiet'].includes(
       status.state,
     ),
-    unheard = isOpen && !automaticActive && !active && !busy ? takes.find(isUnheard) : undefined,
+    unheard =
+      isOpen && !automaticActive && !active && !busy
+        ? // Add waits for these.
+          (takes.find((take) => take.selected && isUnheard(take)) ?? takes.find(isUnheard))
+        : undefined,
     unheardId = unheard?.id,
     unheardAudio = unheard?.audioBuffer,
     unheardSection = unheard?.section,

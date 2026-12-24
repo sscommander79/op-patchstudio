@@ -1238,6 +1238,17 @@ describe('adding takes', { timeout: 120_000 }, () => {
     expect(reason()).toBeUndefined();
   });
 
+  it('listens to the selected takes first', async () => {
+    const { user, release } = await heldBack(48, 72);
+    await user.click(screen.getByRole('checkbox', { name: 'Select take take-1' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select take take-2' }));
+    expect(listening.calls.at(-1)!.note).toBe(72);
+    const before = listening.calls.length;
+    await release();
+    await settled(3);
+    expect(listening.calls.slice(before).map(({ note }) => note)).toEqual([48, 60]);
+  });
+
   it('goes on after a trim, and after a manual recording that came in between', async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const { user, release } = await heldBack(48, 60);
