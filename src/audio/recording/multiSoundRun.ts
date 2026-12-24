@@ -305,7 +305,8 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
         // For the whole run, so also from one sound to the next.
         isAnotherInput = !isSameInput(input);
         if (isAnotherInput) tellWhy(ANOTHER_INPUT);
-        return !isAnotherInput && admit?.(sampleRate, input) !== false;
+        // It is not told on, or `AutoSampler` would judge it once more with what it knows itself.
+        return !isAnotherInput && admit?.(sampleRate) !== false;
       });
     };
     capture.start = () => {
@@ -443,9 +444,9 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
           ),
           { enableInput } = capture;
         capture.enableInput = (deviceId, admit) =>
-          enableInput(deviceId, (sampleRate, input) => {
+          enableInput(deviceId, (sampleRate) => {
             rates.push(sampleRate);
-            return admit?.(sampleRate, input) !== false;
+            return admit?.(sampleRate) !== false;
           });
         return capture;
       },

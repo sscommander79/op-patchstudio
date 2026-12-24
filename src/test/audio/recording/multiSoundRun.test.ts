@@ -1677,6 +1677,19 @@ describe('the input of a run', () => {
     expect(r.log.filter((line) => line.startsWith('open'))).toHaveLength(ways.length);
   });
 
+  it('is judged once for the whole run, and not again by each sound', async () => {
+    const r = rig(programs(1, 2)),
+      // Seen from the second one alone, the third would be another one.
+      ways: OpenedInput[] = [
+        { groupId: 'a', label: 'Interface' },
+        { deviceId: 'id-1' },
+        { deviceId: 'id-2', label: 'Interface' },
+      ];
+    r.options.audioDeviceId = '';
+    r.tells((opening) => ways[opening - 1] ?? {});
+    expect(await startMultiSoundRun(r.options).done).toMatchObject({ status: 'completed' });
+  });
+
   it('may be another one in the next run', async () => {
     for (const input of [mine, other]) {
       const r = rig(programs(1, 2));
