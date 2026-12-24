@@ -21,7 +21,8 @@ import {
   validateArchiveReferences,
 } from './exportPlanning';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
-import { normalizeSecondRanges } from './loopEditing';
+import { normalizeSecondRanges, type NormalizedSampleAndLoop } from './loopEditing';
+import { exportedRanges } from './loopRounding';
 
 interface IndexedDrumSample extends DrumSample {
   originalIndex: number;
@@ -107,6 +108,9 @@ interface ExportedAudio<T> {
   plan: T;
   buffer: AudioBuffer;
   blob: Blob;
+}
+interface ExportedMultisampleAudio extends ExportedAudio<PlannedMultisampleSample> {
+  ranges: NormalizedSampleAndLoop;
 }
 
 function importedEngine(preset: unknown): Record<string, unknown> | undefined {
@@ -340,7 +344,7 @@ async function exportMultisampleAudio(
   targetChannels: string | undefined,
   audioFormat: AudioFormat,
   signal: AbortSignal | undefined,
-): Promise<ExportedAudio<PlannedMultisampleSample>> {
+): Promise<ExportedMultisampleAudio> {
   const { sample, sampleNote } = plan;
   const sourceBuffer = sample.audioBuffer!;
   const sourceRanges = normalizeSecondRanges(
@@ -378,9 +382,9 @@ async function exportMultisampleAudio(
         })
       : sourceBuffer;
     requireUsableBuffer(sample.name, buffer);
-    const outputRanges = normalizeSecondRanges(
-      buffer.length,
-      buffer.sampleRate,
+    const ranges = exportedRanges(
+      sourceBuffer,
+      buffer,
       { start: sample.inPoint, end: sample.outPoint },
       { start: sample.loopStart, end: sample.loopEnd },
     );
@@ -390,10 +394,10 @@ async function exportMultisampleAudio(
       isFloat: audioFormat === 'aiff' && targetBitDepth === 32,
       signal,
       rootNote: sampleNote,
-      loopStart: state.multisampleSettings.loopEnabled ? outputRanges.loop.start : undefined,
-      loopEnd: state.multisampleSettings.loopEnabled ? outputRanges.loop.end : undefined,
+      loopStart: state.multisampleSettings.loopEnabled ? ranges.loop.start : undefined,
+      loopEnd: state.multisampleSettings.loopEnabled ? ranges.loop.end : undefined,
     });
-    return { plan, buffer, blob };
+    return { plan, buffer, blob, ranges };
   } catch (error) {
     signal?.throwIfAborted();
     throw new Error(
@@ -532,13 +536,7 @@ export async function generateMultisamplePatch(
       shared,
     ),
   );
-  patchJson.regions = exported.map(({ plan, buffer }) => {
-    const ranges = normalizeSecondRanges(
-      buffer.length,
-      buffer.sampleRate,
-      { start: plan.sample.inPoint, end: plan.sample.outPoint },
-      { start: plan.sample.loopStart, end: plan.sample.loopEnd },
-    );
+  patchJson.regions = exported.map(({ plan, buffer, ranges }) => {
     const crossfade = Math.max(
       0,
       Math.round((plan.sample.loopCrossfade?.fraction ?? 0) * buffer.length),

@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { initialState, type AppState, type MultisampleFile } from '../../context/AppContext';
+import { LOOP_JOIN_THRESHOLD, measureLoopJoin } from '../../utils/loopFinder';
 import { generateDrumPatch, generateMultisamplePatch } from '../../utils/patchGeneration';
 
 const audioMocks = vi.hoisted(() => ({ converted: null as AudioBuffer | null }));
@@ -66,16 +67,32 @@ async function archive(blob: Blob) {
   return { patch, audio: await zip.file(audioName)!.async('uint8array') };
 }
 
-function wavLoopCount(bytes: Uint8Array): number {
+function wavLoop(bytes: Uint8Array): { count: number; start: number; end: number } {
   const text = new TextDecoder();
   for (let offset = 12; offset + 8 <= bytes.length; ) {
     const id = text.decode(bytes.subarray(offset, offset + 4));
     const size = new DataView(bytes.buffer, bytes.byteOffset + offset + 4, 4).getUint32(0, true);
-    if (id === 'smpl')
-      return new DataView(bytes.buffer, bytes.byteOffset + offset + 8, size).getUint32(28, true);
+    if (id === 'smpl') {
+      const smpl = new DataView(bytes.buffer, bytes.byteOffset + offset + 8, size);
+      const count = smpl.getUint32(28, true);
+      // The file stores the last frame of the loop, not the one after it.
+      return count === 0
+        ? { count, start: 0, end: 0 }
+        : { count, start: smpl.getUint32(44, true), end: smpl.getUint32(48, true) + 1 };
+    }
     offset += 8 + size + (size % 2);
   }
   throw new Error('Missing smpl');
+}
+
+const wavLoopCount = (bytes: Uint8Array): number => wavLoop(bytes).count;
+
+function makeTone(rate: number, frequency: number): AudioBuffer {
+  const audio = makeAudio(rate * 2, rate);
+  const data = audio.getChannelData(0);
+  for (let frame = 0; frame < data.length; frame += 1)
+    data[frame] = 0.4 * Math.sin((2 * Math.PI * frequency * frame) / rate);
+  return audio;
 }
 
 describe('patch loop frame contract', () => {
@@ -98,6 +115,32 @@ describe('patch loop frame contract', () => {
       'loop.enabled': true,
     });
     expect(wavLoopCount(audio)).toBe(1);
+  });
+
+  it('keeps a high note joined when the export changes the sample rate', async () => {
+    const state = multiState();
+    // 700 periods of C6, as the loop finder places them. At 22.05 kHz the points lie between frames,
+    // and rounding both would make the loop nearly a frame too long: the join would be 1.0, a click.
+    Object.assign(state.multisampleFiles[0], {
+      audioBuffer: makeTone(48000, 1046.5),
+      originalSampleRate: 48000,
+      inPoint: 0,
+      outPoint: 2,
+      loopStart: 17688 / 48000,
+      loopEnd: 49795 / 48000,
+      duration: 2,
+    });
+    const converted = makeTone(22050, 1046.5);
+    audioMocks.converted = converted;
+    const { patch, audio } = await archive(
+      await generateMultisamplePatch(state, 'high', 22050, 16, 'mono', 0, 'wav'),
+    );
+    const loop = { start: patch.regions[0]['loop.start'], end: patch.regions[0]['loop.end'] };
+    expect(measureLoopJoin([converted.getChannelData(0)], 22050, loop)).toBeLessThan(
+      LOOP_JOIN_THRESHOLD,
+    );
+    expect(loop).toEqual({ start: 8126, end: 22875 });
+    expect(wavLoop(audio)).toEqual({ count: 1, ...loop });
   });
 
   it('clamps all output markers and crossfade to the final cut buffer', async () => {
