@@ -235,6 +235,7 @@ function joinAutoCaptureCleanup(capture: AutoCapture, barrier: CleanupBarrier): 
     awaitQuiet: capture.awaitQuiet && ((request) => capture.awaitQuiet!(request)),
     finishWhenFaded: capture.finishWhenFaded && ((request) => capture.finishWhenFaded!(request)),
     markNote: capture.markNote && (() => capture.markNote!()),
+    markRelease: capture.markRelease && (() => capture.markRelease!()),
     stop: () => (stopping ??= barrier.track(capture.stop())),
     dispose: () => (disposing ??= barrier.track(capture.dispose())),
   };

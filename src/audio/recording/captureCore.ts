@@ -59,6 +59,8 @@ export interface CompletedTakeFrames {
   reason: CompletionReason;
   /** How many of the frames were recorded before the note was played, if that was marked. */
   framesBeforeNote?: number;
+  /** How many of the frames were recorded before the note was released, if that was marked. */
+  framesBeforeRelease?: number;
   channels: Float32Array[];
 }
 
@@ -161,6 +163,7 @@ export class CaptureCore {
   /** Loudest sample of the note: of the whole take, or from its mark on. */
   private activePeak = 0;
   private framesBeforeNote?: number;
+  private framesBeforeRelease?: number;
   private quietWait?: QuietWait;
   private inputStartFrames = 0;
   /** True once the input was interrupted during the present wait for quiet. */
@@ -227,9 +230,15 @@ export class CaptureCore {
     this.activePeak = 0;
   }
 
-  /** From the next frame on, ends the current take when it fades or its tail runs out. */
+  /** What is recorded from here on comes after the note was released. */
+  markRelease() {
+    if (this.state === 'recording') this.framesBeforeRelease = this.activeLength;
+  }
+
+  /** The note was released. From the next frame on, ends the current take when it fades or its tail runs out. */
   finishWhenFaded(request: FadeRequest) {
     if (this.state !== 'recording') return;
+    this.markRelease();
     this.fadeWatch = new FadeWatch(request, this.options.sampleRate, this.activePeak);
   }
 
@@ -369,7 +378,7 @@ export class CaptureCore {
     this.activeNonzero = false;
     this.announceStart = this.options.mode === 'manual';
     this.activePeak = 0;
-    this.framesBeforeNote = undefined;
+    this.framesBeforeNote = this.framesBeforeRelease = undefined;
     this.quietWait = this.fadeWatch = undefined;
     this.quietFrames = 0;
     let available = includePreRoll
@@ -442,6 +451,9 @@ export class CaptureCore {
       preRollFrames: this.activePreRoll,
       reason,
       ...(this.framesBeforeNote === undefined ? {} : { framesBeforeNote: this.framesBeforeNote }),
+      ...(this.framesBeforeRelease === undefined
+        ? {}
+        : { framesBeforeRelease: this.framesBeforeRelease }),
       // Ownership of these preallocated arrays is handed off whole. The receiver
       // materializes only [0, frames) and returns credit with a fresh buffer set.
       channels: this.active,

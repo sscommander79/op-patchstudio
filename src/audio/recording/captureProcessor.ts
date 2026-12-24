@@ -9,7 +9,17 @@ declare function registerProcessor(name: string, ctor: unknown): void;
 type ProcessorConfig = Omit<CaptureOptions, 'sampleRate' | 'channels'> & { channels?: number };
 
 type CaptureCommand =
-  | { type: 'arm' | 'start' | 'stop' | 'close' | 'ack-take' | 'ack-meter' | 'mark-note' }
+  | {
+      type:
+        | 'arm'
+        | 'start'
+        | 'stop'
+        | 'close'
+        | 'ack-take'
+        | 'ack-meter'
+        | 'mark-note'
+        | 'mark-release';
+    }
   | { type: 'await-quiet'; request: QuietRequest }
   | { type: 'finish-when-faded'; request: FadeRequest };
 
@@ -48,6 +58,8 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
           // A pause that was made up for before the note cost the note nothing.
           this.greatestGap = 0;
           this.port.postMessage({ type: 'note-marked' });
+        } else if (event.data.type === 'mark-release') {
+          this.core?.markRelease();
         } else if (event.data.type === 'finish-when-faded') {
           this.core?.finishWhenFaded(event.data.request);
         } else if (event.data.type === 'ack-take') this.core?.acknowledgeTake();

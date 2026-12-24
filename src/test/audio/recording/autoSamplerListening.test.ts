@@ -1241,10 +1241,12 @@ describe('automatic sampling that listens', () => {
         'await-quiet',
         'start',
         'mark-note',
+        'mark-release',
         'stop',
         'await-quiet',
         'start',
         'mark-note',
+        'mark-release',
         'stop',
       ]);
       for (const result of results) {
@@ -1284,6 +1286,31 @@ describe('automatic sampling that listens', () => {
       await rig.finish(run());
       const pause = (rig.notes[1].on - rig.notes[0].off!) / 8_000 - 1.5;
       expect(pause).toBeLessThan(LISTENING.inputStartSeconds + LISTENING.briefWindowSeconds + 0.1);
+    });
+
+    it('listens briefly only when a full window of quiet was recorded after the release', async () => {
+      /** Fades while it is held, so only the release tells how much of the quiet counts. */
+      const plucked: VirtualInstrumentOptions['sound'] = (frame, notes) =>
+          notes.some(({ on }) => frame - on < 1_600) ? db(-15) * tone(frame) : 0,
+        recorded: number[] = [];
+      for (let phase = 0; phase < 16; phase += 1) {
+        const { rig, results, run } = await start(
+          { sound: plucked },
+          {
+            endNote: 61,
+            holdSeconds: 0.5 + phase / 1000,
+            tailSeconds: LISTENING.fadeWindowSeconds,
+            stopWhenFaded: false,
+          },
+        );
+        await rig.finish(run());
+        const quiet = (results[0].take.sourceEndFrame! - rig.notes[0].off!) / 8_000;
+        recorded.push(quiet);
+        if (quiet < LISTENING.fadeWindowSeconds)
+          expect(rig.waits[1].windowSeconds, `${quiet} s`).toBe(LISTENING.fadeWindowSeconds);
+        else expect(rig.waits[1].windowSeconds).toBe(LISTENING.briefWindowSeconds);
+      }
+      expect(Math.min(...recorded)).toBeLessThan(LISTENING.fadeWindowSeconds);
     });
 
     it('still says when a note was cut off or started over the previous one', async () => {
