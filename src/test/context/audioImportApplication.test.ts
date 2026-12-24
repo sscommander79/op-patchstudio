@@ -329,6 +329,40 @@ describe('reviewed audio import application', () => {
     ).toThrow(/occupied/i);
   });
 
+  it('replaces an unassigned sound of an old project that still has the key of a pad', () => {
+    const target = { ...occupied(0), isAssigned: true, assignedKey: 5 },
+      asset = imported('replacement', 'replacement.wav'),
+      before = state({ drumSamples: [...initialState.drumSamples, target] });
+    const { drumSamples, importCommitResult } = appReducer(before, {
+      type: 'COMMIT_PREPARED_IMPORTS',
+      payload: {
+        operationId: 'old-tray-replace',
+        prepared: {
+          instrument: 'drum',
+          expectedProjectGeneration: before.projectGeneration ?? 0,
+          assets: [asset],
+          selections: [
+            {
+              id: asset.id,
+              destination: {
+                kind: 'drum-asset',
+                decision: 'replace',
+                expected: { file: target.file, audioBuffer: target.audioBuffer },
+              },
+            },
+          ],
+        },
+      },
+    });
+    expect(importCommitResult).toMatchObject({ status: 'committed' });
+    // It goes where it is shown, as a sound of such a project does when it is moved.
+    expect(drumSamples[24]).toMatchObject({
+      name: 'replacement.wav',
+      isAssigned: false,
+      assignedKey: undefined,
+    });
+  });
+
   it('replaces the identity-bound unassigned asset after tray movement with fresh provenance as one undo', async () => {
     const source = {
       ...occupied(0),

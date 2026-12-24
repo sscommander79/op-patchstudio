@@ -359,7 +359,8 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
             sample?.audioBuffer === destination.expected.audioBuffer,
         );
         identity(trial[index], destination.expected, 'The unassigned replacement target');
-        if (index < 24 || trial[index].isAssigned)
+        // By its place: a sound of an old project can wait here and still have the key of a pad.
+        if (index < 24)
           throw new Error('The unassigned replacement target is no longer in the review tray.');
         trial[index] = drumSample(asset, false);
       } else {
