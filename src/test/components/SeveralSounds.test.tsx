@@ -12,6 +12,7 @@ import { AppContextProvider, useAppContext, useProjectHistory } from '../../cont
 import { midiRoutes } from '../../midi/routeLease';
 import { audioContextManager } from '../../utils/audioContext';
 import type { NoteComparison } from '../../utils/heardNote';
+import { collectGarbage } from '../fixtures/garbage';
 import { indexedDB as database } from '../../utils/indexedDB';
 import type { LibraryPresetData } from '../../utils/libraryUtils';
 
@@ -1590,6 +1591,30 @@ describe('correcting a saved sound', () => {
   });
 });
 
+describe('the audio of an input', () => {
+  it.each(['Enable input', 'Record first note only'])(
+    'is let go when the recorder is closed: %s',
+    async (name) => {
+      const user = open();
+      await user.click(button(name));
+      await waitFor(() => expect(sessions).toHaveLength(1));
+      if (name !== 'Enable input') {
+        await screen.findByRole('group', { name: /^Take / });
+        await waitFor(() => expect(recordingLeases.current()).toBeUndefined());
+      }
+      const session = new WeakRef(sessions[0]);
+      sessions.length = 0;
+      await user.click(screen.getAllByRole('button', { name: 'Close' })[0]);
+      if (name !== 'Enable input') await user.click(button('Stop and discard'));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(async () => {
+        await collectGarbage();
+        expect(session.deref()).toBeUndefined();
+      });
+    },
+  );
+});
+
 describe('the reservation of recording', () => {
   it('is held by the recorder while its input is open, and by a run from start to end', async () => {
     const user = open();
@@ -1636,6 +1661,38 @@ describe('the reservation of recording', () => {
       await user.click(button('Enable input'));
       await waitFor(() => expect(sessions.at(-1)!.status.state).toBe('monitoring'));
       expect(sessions).toHaveLength(opened + 1);
+    },
+  );
+
+  it.each(['Start recording', 'Wait for sound'])(
+    'is not taken by “%s” when Stop came before any input was open',
+    async (name) => {
+      const user = open(),
+        closing = gate(),
+        createContext = audioContextManager.createContext.bind(audioContextManager);
+      await user.click(button('Record first note only'));
+      await screen.findByRole('group', { name: /^Take / });
+      if (name === 'Wait for sound')
+        await user.selectOptions(screen.getByLabelText('Recording starts'), 'sound');
+      const opened = sessions.length;
+      vi.spyOn(audioContextManager, 'createContext').mockImplementation((options) =>
+        Object.assign(createContext(options), {
+          close: () => closing.closed,
+          createBufferSource: () => ({ connect: vi.fn(), disconnect: vi.fn(), start: vi.fn(), stop: vi.fn() }), // prettier-ignore
+        }),
+      );
+      await user.click(button(/^Listen to take/));
+      expect(button('Stop recording')).toBeDisabled();
+      await user.click(button(name));
+      expect(button('Stop recording')).toBeEnabled();
+      await user.click(button('Stop recording'));
+      expect(button('Stop recording')).toBeDisabled();
+      closing.open();
+      await act(() => new Promise<void>((resolve) => void setTimeout(resolve, 30)));
+      expect(sessions).toHaveLength(opened);
+      expect(recordingLeases.current()).toBeUndefined();
+      expect(alerts()).toEqual([]);
+      expect(button('Stop recording')).toBeDisabled();
     },
   );
 
