@@ -601,6 +601,48 @@ describe('recording several sounds', () => {
     expect(told).toHaveLength(3);
   });
 
+  it('tells each sound once, and nothing in between, in any live region', async () => {
+    const user = await openList(['Bass', 'Lead']),
+      dialog = screen.getByRole('dialog'),
+      selector = '[aria-live]:not([aria-live="off"]), [role="status"], [role="alert"]',
+      live = () => [...dialog.querySelectorAll(selector)],
+      known = new Map(live().map((region) => [region, region.textContent])),
+      told: string[] = [];
+    const observer = new MutationObserver((changes) => {
+      const turnedOn = changes.flatMap(({ type, target }) =>
+        type === 'attributes' ? [target as Element] : [],
+      );
+      for (const region of live()) {
+        const { textContent } = region;
+        if (textContent && textContent !== known.get(region) && !turnedOn.includes(region))
+          told.push(textContent);
+        known.set(region, textContent);
+      }
+    });
+    observer.observe(dialog, {
+      attributeFilter: ['aria-live', 'role'],
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+    await user.click(start());
+    await finished();
+    observer.disconnect();
+    expect(notesOn()).toEqual([48, 60, 48, 60]);
+    expect(
+      told.filter(
+        (text) => text !== 'A sound check is required before several sounds are recorded.',
+      ),
+    ).toEqual([
+      // prettier-ignore
+      'Recording sound 1 of 2, “Bass”.',
+      'Recording sound 2 of 2, “Lead”.',
+      'Both sounds are saved in the Library.',
+    ]);
+    // That is only told when all is over.
+    expect(told.slice(0, 2).join()).not.toContain('sound check');
+  });
+
   it('waits until the user has changed the sound by hand', async () => {
     const user = await openList(['Bass', 'Lead'], { byHand: true });
     await user.click(start());
@@ -646,6 +688,40 @@ describe('recording several sounds', () => {
     await user.click(goOn()!);
     await finished();
     expect(await library()).toEqual({ Bass: [60, 48], Lead: [60, 48], Pad: [60, 48] });
+  });
+
+  it('gives nothing back into a list that is too full, and loses nothing at a reload', async () => {
+    const user = await openList(['Bass', 'Lead', 'Pad'], { byHand: true });
+    await user.click(start());
+    await waitFor(() => expect(goOn()).not.toBeNull());
+    await user.click(button('Stop automatic recording'));
+    await finished();
+    const mine = Array.from({ length: 16 }, (_, index) => `Mine ${index + 1}`),
+      { soundRow, loadSoundList } = await import('../../audio/recording/soundList'),
+      reloaded = () => loadSoundList().rows.map(({ name }) => name);
+    act(() =>
+      severalSounds.changeList((list) => ({
+        ...list,
+        rows: mine.map((name) => soundRow({ name })),
+      })),
+    );
+    const putBack = button('Put 2 sounds that were not saved back into the list'),
+      refused = () => alerts().join();
+    await user.click(putBack);
+    expect(refused()).toMatch(/at most 16 sounds.*it would have 18.*Remove 2 sounds/);
+    expect(putBack).toHaveFocus();
+    expect(names()).toEqual(mine);
+    expect(reloaded()).toEqual(mine);
+    expect(summary()).not.toBeNull();
+    await user.click(button('Remove sound 1, Mine 1'));
+    expect(refused()).toMatch(/Remove 1 sound /);
+    await user.click(putBack);
+    expect(names()).toEqual(mine.slice(1));
+    await user.click(button('Remove sound 1, Mine 2'));
+    expect(refused()).toBe('');
+    await user.click(putBack);
+    expect(names()).toEqual(['Lead', 'Pad', ...mine.slice(2)]);
+    expect(reloaded()).toEqual(names());
   });
 
   it('is closed only after a question, and then ends properly and tells what came of it', async () => {

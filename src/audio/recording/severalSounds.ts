@@ -18,6 +18,7 @@ import {
   loadSoundList,
   planOf,
   storeSoundList,
+  tooMany,
   withUnsaved,
   type SoundList,
   type SoundRow,
@@ -73,6 +74,12 @@ function changeList(next: (list: SoundList) => SoundList) {
   change({ list });
   storeSoundList(list);
 }
+
+/** The list with the sounds that were not saved, whether or not it is too long then. */
+export const listWithUnsaved = ({ list, summary }: SeveralSounds) =>
+  summary
+    ? withUnsaved(list, summary.rows, (index) => summary.outcome.sounds[index]?.status === 'saved')
+    : list;
 
 /**
  * Records the sounds of the list. `prepare` gets the recorder ready, and the run counts as running
@@ -156,13 +163,13 @@ export const severalSounds = {
   },
   soundChanged: () => run?.soundChanged(),
   closeSummary: () => change({ summary: undefined }),
-  /** Gives the sounds that were not saved back to the list, and shows it. */
+  /** Gives the sounds that were not saved back to the list, and shows it. False without room. */
   listUnsaved: () => {
-    const { summary } = store.get();
-    if (!summary) return;
-    const { sounds } = summary.outcome;
-    changeList((list) => withUnsaved(list, summary.rows, (at) => sounds[at]?.status === 'saved'));
+    const list = listWithUnsaved(store.get());
+    if (tooMany(list)) return false;
+    changeList(() => list);
     change({ chosen: true });
+    return true;
   },
   /** The result of something that was done to a saved sound of that summary, if it is still there. */
   changeSaved: (id: number, index: number, next: (sound: SoundOutcome) => SoundOutcome) =>

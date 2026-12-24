@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import type {
   MultiSoundOutcome,
@@ -6,9 +6,11 @@ import type {
   SoundOutcome,
 } from '../../audio/recording/multiSoundRun';
 import {
+  listWithUnsaved,
   severalSounds,
   type SoundRunSummary as Summary,
 } from '../../audio/recording/severalSounds';
+import { tooMany } from '../../audio/recording/soundList';
 import { SOUND_PLAN_LIMITS } from '../../audio/recording/soundPlan';
 import { isInTopDialog } from '../../hooks/useOwnedDialog';
 import { useSeveralSounds } from '../../hooks/useSeveralSounds';
@@ -167,6 +169,12 @@ function ShownSummary({
 }) {
   const { sounds, stuckNote } = outcome,
     missing = sounds.filter((sound) => !isSaved(sound)).length;
+  const now = useSeveralSounds(),
+    [refused, setRefused] = useState(false),
+    // Looked at again on every change, so it goes when there is room.
+    over = refused ? tooMany(listWithUnsaved(now)) : 0,
+    { mostSounds } = SOUND_PLAN_LIMITS;
+  if (refused && !over) setRefused(false);
   return (
     <section className="studio-sounds-summary" aria-label="Result of the last recording">
       <h3 ref={headingRef} tabIndex={-1}>
@@ -204,6 +212,14 @@ function ShownSummary({
             : 'Put right what went wrong first. Then you can record these sounds again.'}
         </p>
       )}
+      {hasList && over > 0 && (
+        <p role="alert">
+          The list can hold at most {mostSounds} sounds, and with the {count(missing, 'sound')} of
+          this recording it would have {mostSounds + over}. Nothing was changed. Remove{' '}
+          {count(over, 'sound')} that you have added or changed since then, and try again.
+          {!now.chosen && ' The list is there when you choose “Several sounds”.'}
+        </p>
+      )}
       <div className="studio-action-row">
         {hasList && missing > 0 && (
           <button
@@ -211,8 +227,9 @@ function ShownSummary({
             disabled={disabled}
             onKeyDown={ignoreHeldEnter}
             onClick={({ currentTarget }) => {
-              flushSync(severalSounds.listUnsaved);
-              focusIn(currentTarget, '[data-sound-field="0:name"] input');
+              const done = flushSync(severalSounds.listUnsaved);
+              setRefused(!done);
+              if (done) focusIn(currentTarget, '[data-sound-field="0:name"] input');
             }}
           >
             Put {count(missing, 'sound')} that {missing === 1 ? 'was' : 'were'} not saved back into

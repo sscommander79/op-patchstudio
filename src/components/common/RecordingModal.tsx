@@ -1567,7 +1567,8 @@ export function RecordingModal({
                 >
                   <div>
                     <strong>Input</strong>
-                    <div aria-live="polite">
+                    {/* Several sounds open and close the input for every note, and tell it themselves. */}
+                    <div aria-live={soundsRunning ? 'off' : 'polite'}>
                       {inputName}: {stateText[status.state]}
                     </div>
                   </div>

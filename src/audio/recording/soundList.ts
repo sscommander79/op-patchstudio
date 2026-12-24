@@ -85,8 +85,8 @@ export const isBlank = ({ rows }: SoundList, { sound, field }: SoundPlanProblem)
 const isUsed = ({ name }: SoundRow) => !!name.trim();
 /**
  * Brings back the sounds of a run that were not saved. Those that were saved go, unless they were
- * changed since then. Whatever else is in the list by now stays, also when it becomes too long:
- * what to leave out is not for this to say.
+ * changed since then. Whatever else is in the list by now stays, so it can become longer than a list
+ * may be. `tooMany` counts what is over, and such a list must not be used.
  */
 export function withUnsaved(
   list: SoundList,
@@ -108,6 +108,8 @@ export function withUnsaved(
     ]),
   };
 }
+
+export const tooMany = ({ rows }: SoundList) => Math.max(0, rows.length - mostSounds);
 
 const STORAGE_KEY = 'op-patchstudio:sound-list:v1';
 const isText = (value: unknown): value is string => typeof value === 'string' && value.length < 500;

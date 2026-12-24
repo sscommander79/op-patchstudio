@@ -1639,7 +1639,7 @@ export function AutoSamplingPanel(props: Props) {
               I heard the intended instrument in the test recording.
             </label>
           )}
-          {(guided || several || profile !== 'custom') && (
+          {(guided || several || profile !== 'custom') && !soundsRunning && (
             <p role="status">
               {checkReady
                 ? 'Sound check confirmed for the current settings.'
