@@ -243,10 +243,53 @@ async function record(takes: number, target?: RecordingTarget) {
   await settled(takes);
   return view;
 }
-async function apply(user: ReturnType<typeof userEvent.setup>, zones: number) {
+async function apply(user: User, zones: number) {
   await user.click(button('Add selected takes'));
   await waitFor(() => expect(context.state.multisampleFiles).toHaveLength(zones));
 }
+type User = ReturnType<typeof userEvent.setup>;
+/** Records another range with the same settings, and waits until every take was listened to. */
+async function recordAlso(
+  user: User,
+  startNote: number,
+  endNote: number,
+  takes: number,
+  begin = start,
+) {
+  for (const [label, note] of [
+    ['End note', endNote],
+    ['Start note', startNote],
+  ] as const)
+    fireEvent.change(screen.getByLabelText(label), { target: { value: String(note) } });
+  await user.click(begin());
+  await settled(takes);
+}
+/** Records what a run could not, or the note of a take again. */
+async function continueWith(user: User, name: RegExp, takes: number) {
+  await user.click(button(name));
+  await settled(takes);
+}
+async function trim(user: User, take: string) {
+  await user.click(button(`Choose a section of take ${take}`));
+  fireEvent.change(screen.getByLabelText('Playback start seconds'), { target: { value: '.1' } });
+  await user.click(button('Use this section'));
+  await waitFor(() => expect(screen.queryByText(/^Listening for/)).toBeNull(), { timeout: 20_000 });
+}
+const row = (take: string) =>
+    within(rows().find((group) => group.getAttribute('aria-label')!.endsWith(` ${take}`))!),
+  accept = (take: string) => row(take).getByRole('button', { name: /^Yes, assign to / }),
+  choose = (take: string, key: number) =>
+    fireEvent.change(screen.getByLabelText(`Root note for take ${take}`), {
+      target: { value: String(key) },
+    }),
+  differences = () =>
+    [...document.querySelectorAll('.studio-heard-notes strong')].map((line) =>
+      line.textContent!.trim(),
+    ),
+  moves = () => screen.queryAllByRole('button', { name: allButton }).map((el) => el.textContent),
+  withoutKey = () => document.querySelector('[data-takes-without-key]')?.textContent ?? '',
+  retryOffers = () => screen.queryAllByRole('button', { name: /^Retry / }).map((el) => el.textContent), // prettier-ignore
+  undo = () => dispatch({ type: 'UNDO' });
 /** Key, lowest and highest key of every region in the exported patch. */
 async function exported() {
   const state = {
@@ -539,6 +582,7 @@ describe('the identity of a take', { timeout: 30_000 }, () => {
     expect(warnings()).toEqual([]);
     await user.click(within(rows()[1]).getByRole('button', { name: 'Yes, assign to C4' }));
     expect(keys()).toEqual([60, 72]);
+    expect(screen.queryByText(/has no key yet/)).toBeNull();
     await apply(user, 2);
     expect(await exported()).toEqual([
       [60, 0, 60],
@@ -600,6 +644,8 @@ describe('what was heard and what the user decides', { timeout: 30_000 }, () => 
     expect(keys()).toEqual([55]);
     expect(warnings()).toEqual([]);
     expect(announced()).toBe('');
+    await apply(user, 1);
+    expect(await exported()).toEqual([[55, 0, 127]]);
   });
 
   it('belongs to the section that was heard, and is one proposal, not two', async () => {
@@ -688,5 +734,440 @@ describe('what was heard and what the user decides', { timeout: 30_000 }, () => 
     expect(keys()).toEqual([55]);
     expect(warnings()).toEqual([]);
     expect(screen.getByRole('radio', { name: 'Replace' })).toBeChecked();
+  });
+});
+
+describe('takes of different runs', { timeout: 40_000 }, () => {
+  it.each([
+    ['cannot be named', () => 'noise' as const],
+    ['is right', (sent: number) => sent],
+  ])('moves only the run that differs, when a later take %s', async (_case, later) => {
+    range(48, 60);
+    sounds = (sent) => sent - 12;
+    const { user } = await record(2);
+    // The instrument is set right, and then plays one more note.
+    sounds = later;
+    await recordAlso(user, 84, 84, 3);
+    expect(warnings()).toHaveLength(2);
+    expect(differences()).toEqual([
+      'The takes for C2 and C3 sound 1 octave lower than the notes that were sent.',
+    ]);
+    expect(moves()).toEqual(['Move 2 takes for C2 and C3 1 octave lower']);
+    await user.click(moveAll());
+    expect(keys()).toEqual([36, 48, 84]);
+    expect(document.querySelector('.studio-heard-notes')).toBeNull();
+    await apply(user, 3);
+    expect(await exported()).toEqual([
+      [36, 0, 36],
+      [48, 37, 48],
+      [84, 49, 127],
+    ]);
+  });
+
+  it('gives two runs that differ their own line and button, and one announcement', async () => {
+    range(48, 60);
+    sounds = (sent) => sent - 12;
+    const { user } = open();
+    addZone(96, 'Bell.wav');
+    await user.click(start());
+    await settled(2);
+    expect(announced()).toMatch(/^2 takes do not sound like the keys they are on\./);
+    sounds = (sent) => sent + 12;
+    await recordAlso(user, 72, 84, 4);
+    expect(differences()).toEqual([
+      'The takes for C2 and C3 sound 1 octave lower than the notes that were sent.',
+      'The takes for C4 and C5 sound 1 octave higher than the notes that were sent.',
+    ]);
+    expect(announced()).toMatch(/^4 takes do not sound like the keys they are on\./);
+    const second = button('Move 2 takes for C4 and C5 1 octave higher');
+    await user.click(second);
+    // The reason is at the run that it is about.
+    expect(refusals()).toHaveLength(1);
+    expect(within(second.parentElement!).getByRole('alert')).toHaveTextContent(
+      '“MIDI 84” would go to C6, and “Bell.wav” in your instrument already uses that key.',
+    );
+    expect(keys()).toEqual([48, 60, 72, 84]);
+    await user.click(button('Move 2 takes for C2 and C3 1 octave lower'));
+    expect(keys()).toEqual([36, 48, 72, 84]);
+    expect(moves()).toEqual(['Move 2 takes for C4 and C5 1 octave higher']);
+    dispatch({ type: 'UPDATE_MULTISAMPLE_FILE', payload: { index: 0, updates: { included: false } } }); // prettier-ignore
+    await user.click(moveAll());
+    expect(keys()).toEqual([36, 48, 84, 96]);
+    expect(announced()).toBe('');
+    await apply(user, 5);
+    expect(await exported()).toEqual([
+      [36, 0, 36],
+      [48, 37, 48],
+      [84, 49, 84],
+      [96, 85, 127],
+    ]);
+  });
+
+  it('starts a new run each time, and continues one with its missing notes and retries', async () => {
+    range(48, 60);
+    sounds = (sent) => sent - 12;
+    failing = new Set([60]);
+    levels = [1.2];
+    const { user } = open();
+    await user.click(start());
+    await settled(1);
+    failing.clear();
+    // One note with the same settings, but a run of its own: neither says anything about the other.
+    await recordAlso(user, 84, 84, 2, () => button('Record first note only'));
+    expect(warnings()).toHaveLength(2);
+    expect(moves()).toEqual([]);
+    await continueWith(user, /^Record missing C3/, 3);
+    expect(moves()).toEqual(['Move 2 takes for C2 and C3 1 octave lower']);
+    await continueWith(user, /^Retry C2/, 3);
+    expect(moves()).toEqual(['Move 2 takes for C2 and C3 1 octave lower']);
+    await user.click(moveAll());
+    expect(new Set(keys())).toEqual(new Set([36, 48, 84]));
+    expect(warnings()).toHaveLength(1);
+  });
+});
+
+describe('a key that the app proposes', { timeout: 40_000 }, () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  });
+
+  it('is refused at once after a trim when a sound in the instrument has it', async () => {
+    range(60, 60);
+    sounds = (sent) => sent - 12;
+    const { user } = open();
+    addZone(48, 'Old.wav');
+    await user.click(start());
+    await settled(1);
+    await trim(user, 'take-1');
+    await user.click(accept('take-1'));
+    expect(refusals()).toEqual([
+      'Nothing was changed. “MIDI 60” would go to C2, and “Old.wav” in your instrument already uses that key.',
+    ]);
+    expect(keys()).toEqual([60]);
+    // Still without a key, so it cannot be added, and the question is still there.
+    expect(accept('take-1')).toHaveFocus();
+    expect(button('Add selected takes')).toBeDisabled();
+    dispatch({ type: 'UPDATE_MULTISAMPLE_FILE', payload: { index: 0, updates: { included: false } } }); // prettier-ignore
+    expect(refusals()).toEqual([]);
+    await user.click(accept('take-1'));
+    expect(keys()).toEqual([48]);
+    expect(row('take-1').getByText('Assigned to C2')).toBeVisible();
+    expect(document.activeElement).not.toBe(document.body);
+    await apply(user, 2);
+    expect(await exported()).toEqual([[48, 0, 127]]);
+  });
+
+  it('is refused at once when another take has it, until that one leaves', async () => {
+    range(48, 60);
+    sounds = (sent) => sent - 12;
+    const { user } = await record(2);
+    await trim(user, 'take-2');
+    await user.click(accept('take-2'));
+    expect(refusals()).toEqual([
+      'Nothing was changed. “MIDI 60” would go to C2, and “MIDI 48” in review already uses that key.',
+    ]);
+    expect(keys()).toEqual([48, 60]);
+    await user.click(move('C1'));
+    expect(refusals()).toEqual([]);
+    await user.click(accept('take-2'));
+    expect(keys()).toEqual([36, 48]);
+  });
+
+  it('is refused at once for a note that was recorded late', async () => {
+    sounds = (sent) => sent + 12;
+    failing = new Set([60]);
+    const { user } = open();
+    await user.click(start());
+    await settled(1);
+    failing.clear();
+    await user.click(move('C3'));
+    await continueWith(user, /^Record missing C4/, 2);
+    await continueWith(user, /^Record missing C3/, 3);
+    const late = 'take-3';
+    await user.click(accept(late));
+    expect(refusals()).toEqual([
+      'Nothing was changed. “MIDI 60” would go to C4, and “MIDI 72” in review already uses that key.',
+    ]);
+    expect(withoutKey()).toMatch(/^The new take for C3 has no key yet/);
+    await user.click(move('C5'));
+    await user.click(accept(late));
+    expect(keys()).toEqual([60, 84, 72]);
+    expect(withoutKey()).toBe('');
+    await apply(user, 3);
+    expect(await exported()).toEqual([
+      [60, 0, 60],
+      [72, 61, 72],
+      [84, 73, 127],
+    ]);
+  });
+
+  it('leaves the rule for a key that is chosen by hand: Add says what is wrong', async () => {
+    range(60, 60);
+    const { user } = open();
+    addZone(48, 'Old.wav');
+    await user.click(start());
+    await settled(1);
+    choose('take-1', 48);
+    expect(keys()).toEqual([48]);
+    expect(refusals()).toEqual([]);
+    await user.click(button('Add selected takes'));
+    await pause();
+    expect(context.state.multisampleFiles).toHaveLength(1);
+    expect(keys()).toEqual([48]);
+  });
+});
+
+describe('a run that is finished after a correction', { timeout: 40_000 }, () => {
+  /** 48, 60 and 72 sound an octave high, and only 48 could be recorded. */
+  async function interrupted() {
+    sounds = (sent) => sent + 12;
+    failing = new Set([60]);
+    const view = open();
+    await view.user.click(start());
+    await settled(1);
+    failing.clear();
+    return view;
+  }
+  const finish = async (user: User) => {
+    await continueWith(user, /^Record missing C3/, 2);
+    await continueWith(user, /^Record missing C4/, 3);
+  };
+  const raised = [
+    [60, 0, 60],
+    [72, 61, 72],
+    [84, 73, 127],
+  ];
+
+  it('still has its common correction, also for a take without a key', async () => {
+    const { user } = await interrupted();
+    await user.click(move('C3'));
+    await finish(user);
+    expect(keys()[0]).toBe(60);
+    expect(withoutKey()).toMatch(/^The new take for C3 has no key yet/);
+    expect(moves()).toEqual(['Move 2 takes 1 octave higher']);
+    await user.click(moveAll());
+    expect(keys()).toEqual([60, 72, 84]);
+    expect(withoutKey()).toBe('');
+    expect(warnings()).toEqual([]);
+    expect(rows().map((take) => within(take).getByLabelText(/^Name for take/))).toMatchObject(
+      [60, 72, 84].map((key) => ({ value: `MIDI ${key}` })),
+    );
+    await apply(user, 3);
+    expect(await exported()).toEqual(raised);
+  });
+
+  it('is corrected together when nothing was corrected before', async () => {
+    const { user } = await interrupted();
+    await finish(user);
+    expect(keys()).toEqual([48, 60, 72]);
+    await user.click(moveAll());
+    expect(keys()).toEqual([60, 72, 84]);
+    await apply(user, 3);
+    expect(await exported()).toEqual(raised);
+  });
+
+  it('checks the whole move, and leaves a take without a key as it was', async () => {
+    const { user } = await interrupted();
+    addZone(84, 'Bell.wav');
+    await user.click(move('C3'));
+    await finish(user);
+    const before = keys();
+    await user.click(moveAll());
+    expect(refusals()).toEqual([
+      'Nothing was changed. “MIDI 72” would go to C5, and “Bell.wav” in your instrument already uses that key.',
+    ]);
+    expect(keys()).toEqual(before);
+    expect(withoutKey()).toMatch(/^The new take for C3 has no key yet/);
+  });
+
+  it('says that a take has no key only as long as that is so', async () => {
+    const { user } = await interrupted();
+    await user.click(move('C3'));
+    await continueWith(user, /^Record missing C3/, 2);
+    expect(withoutKey()).toMatch(/because another recording uses that key\. Choose one/);
+    choose('take-2', 65);
+    expect(withoutKey()).toBe('');
+    await user.click(button('Remove take take-2'));
+    await continueWith(user, /^Record missing C4/, 2);
+    expect(withoutKey()).toBe('');
+  });
+
+  it('forgets that message with the take', async () => {
+    const { user } = await interrupted();
+    await user.click(move('C3'));
+    await continueWith(user, /^Record missing C3/, 2);
+    expect(withoutKey()).not.toBe('');
+    await user.click(button('Remove take take-2'));
+    expect(withoutKey()).toBe('');
+    expect(screen.queryByText(/has no key yet/)).toBeNull();
+  });
+});
+
+describe('the offer to retry a note', { timeout: 40_000 }, () => {
+  it('is settled by a good take of the note that was added, also after Undo', async () => {
+    range(54, 54);
+    levels = [1.2];
+    const { user } = await record(1);
+    expect(retryOffers()).toHaveLength(1);
+    await user.click(button('Remove take take-1'));
+    expect(retryOffers()).toHaveLength(1);
+    await user.click(start());
+    await settled(1);
+    expect(retryOffers()).toEqual([]);
+    await apply(user, 1);
+    expect(retryOffers()).toEqual([]);
+    undo();
+    expect(context.state.multisampleFiles).toHaveLength(0);
+    expect(retryOffers()).toEqual([]);
+  });
+
+  it('comes back when the good take was removed instead', async () => {
+    range(54, 54);
+    levels = [1.2];
+    const { user } = await record(1);
+    await user.click(button('Remove take take-1'));
+    await user.click(start());
+    await settled(1);
+    await user.click(button('Remove take take-2'));
+    expect(retryOffers()).toHaveLength(1);
+  });
+
+  it('is not settled by a take that was added before', async () => {
+    range(54, 54);
+    const { user } = await record(1);
+    choose('take-1', 40);
+    await apply(user, 1);
+    levels = [1.2];
+    await user.click(start());
+    await settled(1);
+    await user.click(button('Remove take take-2'));
+    expect(retryOffers()).toHaveLength(1);
+  });
+});
+
+/** The four states in which something else can happen to a run of two that sounds an octave low. */
+const corrections: [string, (user: User) => Promise<void>, number[]][] = [
+  ['no correction', async () => {}, [48, 60]],
+  ['a single correction', async (user) => user.click(move('C1')), [36, 60]],
+  ['a common correction', async (user) => user.click(moveAll()), [36, 48]],
+];
+describe.each(corrections)('after %s', { timeout: 40_000 }, (_name, correct, now) => {
+  async function corrected() {
+    range(48, 60);
+    sounds = (sent) => sent - 12;
+    const { user } = await record(2);
+    await correct(user);
+    expect(keys()).toEqual(now);
+    return user;
+  }
+  const left = now[1] === 60 ? ['C3 was sent, but this take sounds like C2, 1 octave lower.'] : [];
+  const regions = (low: number, high: number) => [
+    [low, 0, low],
+    [high, low + 1, 127],
+  ];
+
+  it('a removed take leaves the other as it is, through the export', async () => {
+    const user = await corrected();
+    await user.click(button('Remove take take-1'));
+    expect(keys()).toEqual([now[1]]);
+    expect(warnings()).toEqual(left);
+    expect(moves()).toEqual([]);
+    expect(retryOffers()).toEqual([]);
+    await apply(user, 1);
+    expect(await exported()).toEqual([[now[1], 0, 127]]);
+  });
+
+  it('a trimmed take asks for its key again, and gets the one it sounds like', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const user = await corrected();
+    await trim(user, 'take-1');
+    expect(keys()).toEqual(now);
+    expect(warnings()).toEqual(left);
+    expect(button('Add selected takes')).toBeDisabled();
+    expect(accept('take-1')).toHaveTextContent('Yes, assign to C1');
+    await user.click(accept('take-1'));
+    expect(keys()).toEqual([36, now[1]]);
+    await apply(user, 2);
+    expect(await exported()).toEqual(regions(36, now[1]));
+    const trimmed = context.state.multisampleFiles.find(({ rootNote }) => rootNote === 36);
+    expect(trimmed!.inPoint).toBeCloseTo(0.1);
+  });
+
+  it('a key that was chosen by hand stays, without a warning, through the export', async () => {
+    const user = await corrected();
+    choose('take-2', 65);
+    expect(keys()).toEqual([now[0], 65]);
+    expect(warnings()).toHaveLength(now[0] === 48 ? 1 : 0);
+    expect(moves()).toEqual([]);
+    await apply(user, 2);
+    expect(await exported()).toEqual(regions(now[0], 65));
+  });
+
+  it('a second run changes nothing about the first', async () => {
+    const user = await corrected(),
+      before = [warnings(), moves().length];
+    sounds = (sent) => sent;
+    await recordAlso(user, 96, 96, 3);
+    expect(keys()).toEqual([...now, 96]);
+    expect([warnings(), moves().length]).toEqual(before);
+    await apply(user, 3);
+    expect(await exported()).toEqual([
+      [now[0], 0, now[0]],
+      [now[1], now[0] + 1, now[1]],
+      [96, now[1] + 1, 127],
+    ]);
+  });
+
+  it('Undo after Add takes the sounds back, and leaves nothing behind in the recorder', async () => {
+    const user = await corrected();
+    await apply(user, 2);
+    expect(await exported()).toEqual(regions(now[0], now[1]));
+    undo();
+    expect(context.state.multisampleFiles).toHaveLength(0);
+    expect([keys(), warnings(), moves(), retryOffers(), refusals()]).toEqual([[], [], [], [], []]);
+    expect([withoutKey(), announced()]).toEqual(['', '']);
+    // The keys are free again, and the next run is judged by itself.
+    sounds = (sent) => sent;
+    await recordAlso(user, 48, 60, 2);
+    expect(warnings()).toEqual([]);
+    await apply(user, 2);
+    expect(await exported()).toEqual(regions(48, 60));
+  });
+});
+
+describe('a retry', { timeout: 40_000 }, () => {
+  it('before any correction is part of the common one', async () => {
+    range(48, 60);
+    sounds = (sent) => sent - 12;
+    levels = [1.2];
+    const { user } = await record(2);
+    await continueWith(user, /^Retry C2/, 2);
+    expect(retryOffers()).toEqual([]);
+    expect(moves()).toEqual(['Move 2 takes 1 octave lower']);
+    await user.click(moveAll());
+    await apply(user, 2);
+    expect(await exported()).toEqual([
+      [36, 0, 36],
+      [48, 37, 127],
+    ]);
+  });
+
+  it('keeps a key that was chosen by hand, but says when its audio differs from it', async () => {
+    range(48, 72);
+    sounds = (sent) => sent - 12;
+    levels = [1.2];
+    const { user } = await record(3);
+    choose('take-1', 40);
+    expect(warnings()).toHaveLength(2);
+    await continueWith(user, /^Retry C2/, 3);
+    expect(keys()).toEqual([40, 60, 72]);
+    expect(warnings()[0]).toBe(
+      'C2 was sent, but this take sounds like C1, 1 octave lower. The take is on E1.',
+    );
+    // The common correction does not touch it. Its own one does.
+    await user.click(moveAll());
+    expect(keys()).toEqual([40, 48, 60]);
+    await user.click(move('C1'));
+    expect(keys()).toEqual([36, 48, 60]);
   });
 });
