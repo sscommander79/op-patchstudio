@@ -625,8 +625,14 @@ export class AutoSampler {
       input.endedQuiet =
         candidate.completionReason === 'fade' ||
         Math.min(quietSeconds, releasedSeconds) >= LISTENING.fadeWindowSeconds;
-      // What is left of an earlier sound is no background: under that a soft note may be hidden.
-      if (this.deps.onSilent && isOnlyBackground(notePeak(candidate), input.background ?? 0))
+      // An earlier sound that went on is no background: a soft note may be hidden in it, so unless
+      // there is nothing at all, that take is for the user to judge.
+      const peak = notePeak(candidate);
+      if (
+        this.deps.onSilent &&
+        isOnlyBackground(peak, input.background ?? 0) &&
+        (peak === 0 || !found('previous-sound'))
+      )
         return { silence: { frames, sampleRate } };
       return {
         take: candidate,
