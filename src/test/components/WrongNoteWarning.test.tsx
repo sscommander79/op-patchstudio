@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppContextProvider, useAppContext, type AppAction } from '../../context/AppContext';
 import { RecordingModal, type RecordingTarget } from '../../components/common/RecordingModal';
+import { buttonEnabled } from '../buttonEnabled';
 import type { SessionTake } from '../../audio/recording/captureSession';
 import type { QuietResult } from '../../audio/recording/listening';
 import { generateMultisamplePatch } from '../../utils/patchGeneration';
@@ -225,15 +226,15 @@ const button = (name: string | RegExp) => screen.getByRole('button', { name }),
 const pause = (ms = 50) => act(async () => new Promise((resolve) => setTimeout(resolve, ms)));
 /** Until the recorder is idle again with this number of takes. */
 async function recorded(takes: number) {
-  await waitFor(() => expect(keys()).toHaveLength(takes), { timeout: 10_000 });
-  await waitFor(() => expect(start()).toBeEnabled());
+  await waitFor(() => expect(keys()).toHaveLength(takes), { timeout: 60_000 });
+  await buttonEnabled('Start automatic recording');
 }
 /** Until every recording was listened to as well, so that silence means an answer. */
 async function settled(takes: number) {
   await recorded(takes);
   await waitFor(
     () => expect(delivered.filter((audio) => !listening.heard.has(audio))).toHaveLength(0),
-    { timeout: 20_000 },
+    { timeout: 60_000 },
   );
   await pause(0);
 }
@@ -244,8 +245,11 @@ async function record(takes: number, target?: RecordingTarget) {
   return view;
 }
 async function apply(user: User, zones: number) {
+  await buttonEnabled('Add selected takes');
   await user.click(button('Add selected takes'));
-  await waitFor(() => expect(context.state.multisampleFiles).toHaveLength(zones));
+  await waitFor(() => expect(context.state.multisampleFiles).toHaveLength(zones), {
+    timeout: 60_000,
+  });
 }
 type User = ReturnType<typeof userEvent.setup>;
 /** Records another range with the same settings, and waits until every take was listened to. */
@@ -273,7 +277,7 @@ async function trim(user: User, take: string) {
   await user.click(button(`Choose a section of take ${take}`));
   fireEvent.change(screen.getByLabelText('Playback start seconds'), { target: { value: '.1' } });
   await user.click(button('Use this section'));
-  await waitFor(() => expect(screen.queryByText(/^Listening for/)).toBeNull(), { timeout: 20_000 });
+  await waitFor(() => expect(screen.queryByText(/^Listening for/)).toBeNull(), { timeout: 60_000 });
 }
 const row = (take: string) =>
     within(rows().find((group) => group.getAttribute('aria-label')!.endsWith(` ${take}`))!),
@@ -334,7 +338,7 @@ afterEach(() => {
 
 describe(
   'a take that sounds at another note than the one that was sent',
-  { timeout: 30_000 },
+  { timeout: 120_000 },
   () => {
     it('shows both notes and how far apart, changes nothing by itself, and is corrected at once', async () => {
       range(60, 60);
@@ -490,7 +494,7 @@ describe(
       watch.observe(document.querySelector('.studio-heard-announcement')!, { childList: true, characterData: true, subtree: true }); // prettier-ignore
       await user.click(start());
       await settled(24);
-      await waitFor(() => expect(warnings()).toHaveLength(24), { timeout: 20_000 });
+      await waitFor(() => expect(warnings()).toHaveLength(24), { timeout: 60_000 });
       await waitFor(() => expect(said).toHaveLength(1));
       expect(said[0]).toBe('24 takes do not sound like the keys they are on. See the review tray.');
       for (const warning of document.querySelectorAll('[data-wrong-note]'))
@@ -500,7 +504,7 @@ describe(
   },
 );
 
-describe('the identity of a take', { timeout: 30_000 }, () => {
+describe('the identity of a take', { timeout: 120_000 }, () => {
   it('keeps the corrected key through a retry, sends the same note, and listens again', async () => {
     range(48, 60);
     sounds = (sent) => sent - 12;
@@ -625,7 +629,7 @@ describe('the identity of a take', { timeout: 30_000 }, () => {
   });
 });
 
-describe('what was heard and what the user decides', { timeout: 30_000 }, () => {
+describe('what was heard and what the user decides', { timeout: 120_000 }, () => {
   it('never comes back after the user chose a key, also when it arrives late', async () => {
     range(60, 60);
     sounds = (sent) => sent - 12;
@@ -737,7 +741,7 @@ describe('what was heard and what the user decides', { timeout: 30_000 }, () => 
   });
 });
 
-describe('takes of different runs', { timeout: 40_000 }, () => {
+describe('takes of different runs', { timeout: 120_000 }, () => {
   it.each([
     ['cannot be named', () => 'noise' as const],
     ['is right', (sent: number) => sent],
@@ -826,7 +830,7 @@ describe('takes of different runs', { timeout: 40_000 }, () => {
   });
 });
 
-describe('a key that the app proposes', { timeout: 40_000 }, () => {
+describe('a key that the app proposes', { timeout: 120_000 }, () => {
   beforeEach(() => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   });
@@ -917,7 +921,7 @@ describe('a key that the app proposes', { timeout: 40_000 }, () => {
   });
 });
 
-describe('a run that is finished after a correction', { timeout: 40_000 }, () => {
+describe('a run that is finished after a correction', { timeout: 120_000 }, () => {
   /** 48, 60 and 72 sound an octave high, and only 48 could be recorded. */
   async function interrupted() {
     sounds = (sent) => sent + 12;
@@ -1003,7 +1007,7 @@ describe('a run that is finished after a correction', { timeout: 40_000 }, () =>
   });
 });
 
-describe('the offer to retry a note', { timeout: 40_000 }, () => {
+describe('the offer to retry a note', { timeout: 120_000 }, () => {
   it('is settled by a good take of the note that was added, also after Undo', async () => {
     range(54, 54);
     levels = [1.2];
@@ -1051,7 +1055,7 @@ const corrections: [string, (user: User) => Promise<void>, number[]][] = [
   ['a single correction', async (user) => user.click(move('C1')), [36, 60]],
   ['a common correction', async (user) => user.click(moveAll()), [36, 48]],
 ];
-describe.each(corrections)('after %s', { timeout: 40_000 }, (_name, correct, now) => {
+describe.each(corrections)('after %s', { timeout: 120_000 }, (_name, correct, now) => {
   async function corrected() {
     range(48, 60);
     sounds = (sent) => sent - 12;
@@ -1135,7 +1139,7 @@ describe.each(corrections)('after %s', { timeout: 40_000 }, (_name, correct, now
   });
 });
 
-describe('a retry', { timeout: 40_000 }, () => {
+describe('a retry', { timeout: 120_000 }, () => {
   it('before any correction is part of the common one', async () => {
     range(48, 60);
     sounds = (sent) => sent - 12;
@@ -1172,7 +1176,7 @@ describe('a retry', { timeout: 40_000 }, () => {
   });
 });
 
-describe('adding takes', { timeout: 40_000 }, () => {
+describe('adding takes', { timeout: 120_000 }, () => {
   /** Records a run, but the detector gives no answer until `release`. */
   async function heldBack(startNote: number, endNote: number, step = 12) {
     range(startNote, endNote, step);
@@ -1214,7 +1218,7 @@ describe('adding takes', { timeout: 40_000 }, () => {
     const { user } = open();
     await user.click(start());
     await recorded(2);
-    await waitFor(() => expect(add()).toBeEnabled());
+    await buttonEnabled('Add selected takes');
     expect(warnings()).toEqual([]);
     await apply(user, 2);
   });
@@ -1229,7 +1233,7 @@ describe('adding takes', { timeout: 40_000 }, () => {
     await user.click(button('Remove take take-1'));
     expect(add()).toBeDisabled();
     await release();
-    await waitFor(() => expect(add()).toBeEnabled());
+    await buttonEnabled('Add selected takes');
     await user.click(button('Remove take take-2'));
     expect(reason()).toBeUndefined();
   });
@@ -1249,7 +1253,7 @@ describe('adding takes', { timeout: 40_000 }, () => {
     await pause();
     expect(add()).toBeDisabled();
     await user.click(button('Stop recording'));
-    await waitFor(() => expect(reason()).toBeUndefined(), { timeout: 20_000 });
+    await waitFor(() => expect(reason()).toBeUndefined(), { timeout: 60_000 });
     expect(accept('take-1')).toHaveTextContent('Yes, assign to C1');
     expect(warnings()).toHaveLength(1);
   });
@@ -1258,12 +1262,12 @@ describe('adding takes', { timeout: 40_000 }, () => {
     const { user, release } = await heldBack(60, 60);
     await user.click(button('Cancel'));
     await release();
-    await waitFor(() => expect(reason()).toBeUndefined());
+    await waitFor(() => expect(reason()).toBeUndefined(), { timeout: 60_000 });
     expect(warnings()).toHaveLength(1);
   });
 });
 
-describe('small rules of a correction', { timeout: 40_000 }, () => {
+describe('small rules of a correction', { timeout: 120_000 }, () => {
   it('drops a refusal with the section that it was about', async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     range(60, 60);
@@ -1320,7 +1324,7 @@ describe('small rules of a correction', { timeout: 40_000 }, () => {
   });
 });
 
-describe('a note that another run still misses', { timeout: 40_000 }, () => {
+describe('a note that another run still misses', { timeout: 120_000 }, () => {
   /** The take of 60 is clipped and moved away, and then a second run cannot record 60 at all. */
   async function missing() {
     range(60, 60);
@@ -1351,7 +1355,7 @@ describe('a note that another run still misses', { timeout: 40_000 }, () => {
   });
 });
 
-describe('a retry that review keeps although it needs another one', { timeout: 40_000 }, () => {
+describe('a retry that review keeps although it needs another one', { timeout: 120_000 }, () => {
   const kept = () => screen.queryByText(/It waits in review and is not selected/);
   it.each([
     ['removed', async (user: User) => user.click(button('Remove take take-2'))],

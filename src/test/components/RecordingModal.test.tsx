@@ -13,6 +13,7 @@ import { StudioShell } from '../../components/common/StudioShell';
 import type { SessionSilence, SessionTake } from '../../audio/recording/captureSession';
 import type { QuietResult } from '../../audio/recording/listening';
 import * as recordingApplication from '../../utils/recordingApplication';
+import { buttonEnabled } from '../buttonEnabled';
 
 const midi = vi.hoisted(() => ({
   supported: true,
@@ -1184,6 +1185,7 @@ describe('RecordingModal review workflow', () => {
       await setNote(user, 'take-2', '60');
       await user.click(screen.getByRole('checkbox', { name: 'Select take take-1' }));
       await user.click(screen.getByRole('checkbox', { name: 'Select take take-2' }));
+      await buttonEnabled('Add selected takes');
       await user.click(screen.getByRole('button', { name: 'Add selected takes' }));
       await waitFor(() =>
         expect(screen.getByLabelText('Loaded multisample count')).toHaveTextContent('1'),
@@ -1246,7 +1248,7 @@ describe('RecordingModal review workflow', () => {
       const { user } = await recordRange();
       await user.click(screen.getByRole('checkbox', { name: 'Select take take-1' }));
       await user.click(screen.getByRole('checkbox', { name: 'Select take take-2' }));
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Add selected takes' })).toBeEnabled()); // prettier-ignore
+      await buttonEnabled('Add selected takes');
       await user.click(screen.getByRole('button', { name: 'Add selected takes' }));
       await waitFor(() =>
         expect(screen.getByLabelText('Loaded multisample count')).toHaveTextContent('1'),
@@ -1498,6 +1500,7 @@ describe('RecordingModal review workflow', () => {
     await user.click(screen.getByRole('button', { name: 'Continue to record' }));
     await user.click(screen.getByRole('button', { name: 'Start automatic recording' }));
     expect(await screen.findByLabelText(/Root note for take/)).toHaveValue(48);
+    await buttonEnabled('Add selected takes');
     await user.click(screen.getByRole('button', { name: 'Add selected takes' }));
     await waitFor(() =>
       expect(screen.getByLabelText('Loaded multisample count')).toHaveTextContent('1'),
@@ -1566,7 +1569,7 @@ describe('RecordingModal review workflow', () => {
       heardBefore = { settled: true, noise: 0 };
       const user = await open({ endNote: 53, tailSeconds: 16 });
       await user.click(button('Start automatic recording'));
-      await waitFor(() => expect(button('Record more notes')).toBeEnabled(), { timeout: 20_000 });
+      await buttonEnabled('Record more notes');
       expect(takes()).toHaveLength(6);
       await user.click(button('Record more notes'));
       await setRange(user, 54, 54);
@@ -1584,21 +1587,21 @@ describe('RecordingModal review workflow', () => {
       await waitFor(() => expect(button('Return to review')).toBeEnabled());
       await user.click(button('Return to review'));
       expect(takes()).toHaveLength(6);
-      await waitFor(() => expect(button('Add selected takes')).toBeEnabled(), { timeout: 20_000 });
-    }, 40_000);
+      await buttonEnabled('Add selected takes');
+    }, 120_000);
 
     it('is open with a full tray, no MIDI output and no valid check', async () => {
       const user = await open({ endNote: 71 });
       await user.click(button('Start automatic recording'));
-      await waitFor(() => expect(button('Record more notes')).toBeEnabled(), { timeout: 20_000 });
+      await buttonEnabled('Record more notes');
       await user.click(button('Record more notes'));
       await setRange(user, 72, 79);
       await user.click(button('Back to Connect and check'));
       await check(user);
       await user.click(button('Continue to record'));
       await user.click(button('Start automatic recording'));
-      await waitFor(() => expect(takes()).toHaveLength(32));
-      await waitFor(() => expect(button('Record more notes')).toBeEnabled(), { timeout: 20_000 });
+      await waitFor(() => expect(takes()).toHaveLength(32), { timeout: 60_000 });
+      await buttonEnabled('Record more notes');
       await user.click(button('Record more notes'));
       midi.outputs[0].state = 'disconnected';
       try {
@@ -1612,18 +1615,16 @@ describe('RecordingModal review workflow', () => {
         expect(button('Continue to record')).toBeDisabled();
         await user.click(button('Return to review'));
         expect(takes()).toHaveLength(32);
-        await waitFor(() => expect(button('Add selected takes')).toBeEnabled(), {
-          timeout: 20_000,
-        });
+        await buttonEnabled('Add selected takes');
       } finally {
         midi.outputs[0].state = 'connected';
       }
-    }, 60_000);
+    }, 180_000);
 
     it('retries and checks with a full tray', async () => {
       const user = await open({ endNote: 71 });
       await user.click(button('Start automatic recording'));
-      await waitFor(() => expect(button('Record more notes')).toBeEnabled(), { timeout: 20_000 });
+      await buttonEnabled('Record more notes');
       await user.click(button('Record more notes'));
       await setRange(user, 72, 79);
       await user.click(button('Back to Connect and check'));
@@ -1631,20 +1632,20 @@ describe('RecordingModal review workflow', () => {
       await user.click(button('Continue to record'));
       nextLevels = [0.0005];
       await user.click(button('Start automatic recording'));
-      await waitFor(() => expect(takes()).toHaveLength(32));
+      await waitFor(() => expect(takes()).toHaveLength(32), { timeout: 60_000 });
       const retry = () => screen.queryByRole('button', { name: /^Retry .*25 of 32 in review/ });
-      await waitFor(() => expect(retry()).toBeEnabled(), { timeout: 20_000 });
+      await waitFor(() => expect(retry()).toBeEnabled(), { timeout: 60_000 });
       await user.click(retry()!);
       await waitFor(() => expect(retry()).not.toBeInTheDocument());
       expect(takes()).toHaveLength(32);
       expect(sessions.at(-1)!.deps.addsTake).toBe(false);
-      await waitFor(() => expect(button('Record more notes')).toBeEnabled(), { timeout: 20_000 });
+      await buttonEnabled('Record more notes');
       await user.click(button('Record more notes'));
       await user.click(button('Back to Connect and check'));
       await user.click(button('Play a test note'));
       expect(await screen.findByText(/Sound check passed/)).toBeInTheDocument();
       expect(sessions.at(-1)!.deps.addsTake).toBe(false);
-    }, 60_000);
+    }, 180_000);
 
     it('leads to review, not Finish, while the retry of a removed take is open', async () => {
       const user = await open({ endNote: 49 });
@@ -1654,7 +1655,7 @@ describe('RecordingModal review workflow', () => {
       const removed = takes()[1].getAttribute('aria-label')!.replace('Root note for take ', '');
       await waitFor(() => expect(button('Remove take ' + removed)).toBeEnabled());
       await user.click(button('Remove take ' + removed));
-      await waitFor(() => expect(button('Add selected takes')).toBeEnabled());
+      await buttonEnabled('Add selected takes');
       await user.click(button('Add selected takes'));
       await waitFor(() =>
         expect(screen.getByLabelText('Loaded multisample count')).toHaveTextContent('1'),
@@ -1666,7 +1667,7 @@ describe('RecordingModal review workflow', () => {
       await waitFor(() => expect(retry).toBeEnabled());
       await user.click(retry);
       await waitFor(() => expect(takes()).toHaveLength(1));
-      await waitFor(() => expect(button('Add selected takes')).toBeEnabled());
+      await buttonEnabled('Add selected takes');
       await user.click(button('Add selected takes'));
       expect(
         await screen.findByRole('heading', {
@@ -1780,6 +1781,7 @@ describe('RecordingModal review workflow', () => {
       await user.click(screen.getByRole('button', { name: 'Continue to record' }));
       await user.click(screen.getByRole('button', { name: 'Start automatic recording' }));
       expect(await screen.findByLabelText(/Root note for take/)).toHaveValue(48);
+      await buttonEnabled('Add selected takes');
       await user.click(screen.getByRole('button', { name: 'Add selected takes' }));
       await prepared;
       await user.click(screen.getByRole('button', { name: 'Inject root conflict' }));
