@@ -188,3 +188,10 @@ export function drumRunNotes({ rows, problem }: ReturnType<typeof planDrumRun>) 
     })),
   };
 }
+
+/** What became of a run, once all its notes were played. Stays true whatever happens to the takes. */
+export function drumRunResult(played: number, silent: number, retries: number) {
+  const recorded = played - silent,
+    notes = (count: number) => `${count} ${count === 1 ? 'note' : 'notes'}`;
+  return `Finished. ${notes(recorded)} of ${played} recorded${silent ? `, ${silent} stayed silent` : ''}.${retries ? ` ${notes(retries)} came back with a problem and can be retried.` : ''}`;
+}

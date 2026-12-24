@@ -2,6 +2,7 @@ import { audioContextManager } from '../../utils/audioContext';
 import { SampleSectionPicker } from './SampleSectionPicker';
 import { normalizeSection, type SampleSection } from '../../utils/sampleSection';
 import { NoteSuggestion } from './NoteSuggestion';
+import { PadTake } from './PadTake';
 import { DraftNumberInput } from './DraftNumberInput';
 import { UndoLossWarning } from './UndoLossWarning';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -18,7 +19,7 @@ import {
   proposeUnusedRootNotes,
   type RecordingTarget,
 } from '../../utils/recordingApplication';
-import { useAppContext, type MultisampleFile } from '../../context/AppContext';
+import { useAppContext, type DrumSample, type MultisampleFile } from '../../context/AppContext';
 import { isInTopDialog, useOwnedDialog } from '../../hooks/useOwnedDialog';
 import { AutoSamplingPanel, type GuidedSamplingStep } from './AutoSamplingPanel';
 import type {
@@ -31,6 +32,7 @@ import { planProjectAudioCapacity } from '../../utils/audioSlicing';
 import { chosenZoneText, fullInstrument, locateChosenZone } from '../../utils/multisampleZones';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { midiNoteToString } from '../../utils/audio';
+import { onPadsNow, padConflictText, type PadDestination } from '../../utils/drumPads';
 import { compareWithSentNote, type NoteComparison } from '../../utils/heardNote';
 import {
   correctionKeys,
@@ -78,6 +80,10 @@ interface ReviewTake extends SessionTake {
   keyChosen?: SentTake['keyChosen'];
   /** The app put the take on this free key, because its own was taken. */
   provisional?: boolean;
+  /** The drum pad that an automatic take is meant for, as it is decided now. */
+  pad?: PadDestination;
+  /** The note that was played for that pad. It says nothing about a key, unlike `sentNote`. */
+  playedNote?: number;
 }
 type Resolution = '' | 'replace' | 'choose-empty' | 'choose-free' | 'cancel';
 const box: React.CSSProperties = {
@@ -153,6 +159,23 @@ const isKeyTaken = (
 ) =>
   takes.some((take) => !take.provisional && take.rootNote === note) ||
   zones.some((zone) => zone.included !== false && zone.rootNote === note);
+/**
+ * Why the selected takes cannot all go on their pads now. `openedFor` is the pad that the first take
+ * without one of its own goes to.
+ */
+function padProblem(
+  takes: readonly ReviewTake[],
+  pads: readonly DrumSample[],
+  openedFor: number | undefined,
+) {
+  const selected = takes.filter((take) => take.selected),
+    byHand = openedFor !== undefined && selected.some((take) => !take.pad);
+  return padConflictText(
+    selected.flatMap(({ pad }) => (pad ? onPadsNow(pad, pads) : [])),
+    pads,
+    byHand ? [openedFor] : [],
+  );
+}
 const isUnheard = (take: ReviewTake) => take.sentNote !== undefined && !heardIn(take);
 const guidedPhases = [
   ['connect', 'Connect'],
@@ -209,6 +232,11 @@ export function RecordingModal({
     [guidedAudioVersion, setGuidedAudioVersion] = useState(0),
     [connectionReady, setConnectionReady] = useState(false),
     [unfinishedCount, setUnfinishedCount] = useState(0);
+  /** Drums are recorded automatically only once that is chosen. It selects the remembered input. */
+  const [kitOpen, setKitOpen] = useState(false),
+    /** Takes could not be added because of their pads. Shown for as long as that is so. */
+    [padsRefused, setPadsRefused] = useState(false),
+    padRefusalRef = useRef<HTMLParagraphElement>(null);
   const checkBytesRef = useRef(0),
     [, setCheckBytesState] = useState(0),
     setCheckBytes = useCallback((bytes: number) => {
@@ -283,6 +311,18 @@ export function RecordingModal({
             : false,
     [chosenZone, state.drumSamples, state.multisampleFiles, target],
   );
+  const openedForPad =
+      target.kind === 'drum' && resolution !== 'choose-empty' ? target.padIndex : undefined,
+    openedForPadRef = useRef(openedForPad),
+    padsNow =
+      instrument === 'drum' ? padProblem(takes, state.drumSamples, openedForPad) : undefined;
+  openedForPadRef.current = openedForPad;
+  useEffect(() => {
+    if (!padsNow) setPadsRefused(false);
+    else if (padsRefused) padRefusalRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [padsNow, padsRefused]);
+  /** The target only matters for takes that have no pad of their own. */
+  const asksTarget = !!occupied && (!kitOpen || takes.some((take) => take.selected && !take.pad));
   const supported =
     !!navigator.mediaDevices?.getUserMedia &&
     typeof AudioContext !== 'undefined' &&
@@ -380,6 +420,8 @@ export function RecordingModal({
     setReplaceDropped(false);
     setLateTakeIds([]);
     setRefusedKeys(undefined);
+    setKitOpen(false);
+    setPadsRefused(false);
     setHeardAnnouncement('');
     announcedHeardRef.current = { audio: new WeakSet(), takes: 0 };
     setGuidedStep('connect');
@@ -436,7 +478,12 @@ export function RecordingModal({
     setQuestion(false);
     if (receipt.status === 'rejected') {
       const reason = receipt.error || 'The project changed. No takes were added.';
-      setError(reason);
+      if (
+        reason ===
+        padProblem(takesRef.current, stateRef.current.drumSamples, openedForPadRef.current)
+      )
+        setPadsRefused(true);
+      else setError(reason);
       setAnnouncedElsewhere(receipt.untold ? '' : reason);
       return;
     }
@@ -629,8 +676,39 @@ export function RecordingModal({
     [state.midiNoteMapping],
   );
   const retainAutomaticTake = useCallback(
-    (result: AutoSampleResult & { run: number }, replaces?: string) => {
+    (result: AutoSampleResult & { run: number; pad?: PadDestination }, replaces?: string) => {
       if (generationRef.current < 1) return;
+      if (result.pad) {
+        const others = takesRef.current.filter((take) => take.id !== replaces),
+          replaced = takesRef.current.find((take) => take.id === replaces),
+          // A retry goes where it is decided by now that the first take goes.
+          pad = replaced?.pad ?? result.pad,
+          { padIndex } = pad;
+        const review: ReviewTake = {
+          ...result.take,
+          name: replaced?.name ?? keyName(result.rootNote),
+          rootNote: 60,
+          noteConfirmed: true,
+          playedNote: result.rootNote,
+          pad,
+          run: result.run,
+          diagnostics: result.diagnostics,
+          // Which one of several takes goes on a pad is for the user to choose.
+          selected:
+            result.selected &&
+            !others.some(
+              (take) =>
+                take.selected &&
+                (take.pad ? take.pad.padIndex : openedForPadRef.current) === padIndex,
+            ),
+        };
+        updateTakes((current) =>
+          replaced
+            ? current.map((take) => (take.id === replaces ? review : take))
+            : [...current, review],
+        );
+        return;
+      }
       const sentNote = result.rootNote,
         others = takesRef.current,
         zones = stateRef.current.multisampleFiles,
@@ -971,11 +1049,17 @@ export function RecordingModal({
       setError('Confirm or choose the original note for each selected take.');
       return;
     }
-    if (occupied && !resolution) {
+    if (asksTarget && !resolution) {
       setError('Choose how to resolve the occupied recording target.');
       return;
     }
-    if (resolution === 'cancel') return;
+    if (asksTarget && resolution === 'cancel') return;
+    if (padsNow) {
+      setError('');
+      setFeedback('');
+      setPadsRefused(true);
+      return;
+    }
     // What the dialog says at this moment is what gets agreed to. A later change is refused.
     const zone = resolution === 'replace' ? (currentZone ?? chosenZone) : undefined;
     const generation = generationRef.current,
@@ -996,7 +1080,7 @@ export function RecordingModal({
       return;
     const effective: RecordingTarget =
       target.kind === 'drum'
-        ? resolution === 'choose-empty'
+        ? resolution === 'choose-empty' || selected.every((take) => take.pad)
           ? { kind: 'drum', decision: 'choose-empty' }
           : { ...target, decision: resolution === 'replace' ? 'replace' : target.decision }
         : {
@@ -1019,6 +1103,7 @@ export function RecordingModal({
           name: take.name,
           audioBuffer: take.audioBuffer,
           section: take.section,
+          ...(take.pad && { pad: onPadsNow(take.pad, stateRef.current.drumSamples) }),
           rootNote:
             effective.kind === 'multisample' &&
             effective.decision === 'replace' &&
@@ -1047,6 +1132,16 @@ export function RecordingModal({
     }
   };
   if (!isOpen) return null;
+  const tellStuckNote = (message: string) =>
+    dispatch({
+      type: 'ADD_NOTIFICATION',
+      payload: {
+        id: crypto.randomUUID(),
+        type: 'error',
+        title: 'A note may still be sounding',
+        message,
+      },
+    });
   // From the takes as they are now, so it goes as soon as they have a key or are removed.
   const withoutKey = takes
     .filter((take) => take.sentNote !== undefined && take.provisional)
@@ -1501,17 +1596,7 @@ export function RecordingModal({
                 createCapture={makeAutomaticCapture}
                 onTake={retainAutomaticTake}
                 covered={confirmDiscard}
-                onStuckNote={(message) =>
-                  dispatch({
-                    type: 'ADD_NOTIFICATION',
-                    payload: {
-                      id: crypto.randomUUID(),
-                      type: 'error',
-                      title: 'A note may still be sounding',
-                      message,
-                    },
-                  })
-                }
+                onStuckNote={tellStuckNote}
                 onRunningChange={changeAutomatic}
                 guidedStep={guided ? guidedStep : undefined}
                 onGuidedStepChange={setGuidedStep}
@@ -1522,6 +1607,52 @@ export function RecordingModal({
                 previewActive={previewActive}
               />
             )}
+            {instrument === 'drum' &&
+              (kitOpen ? (
+                <AutoSamplingPanel
+                  drums={{
+                    pads: state.drumSamples,
+                    firstPad: (target.kind === 'drum' && target.padIndex) || 0,
+                  }}
+                  noteLabel={noteLabel}
+                  audioDeviceId={deviceId}
+                  audioDevices={devices}
+                  audioSelectionVersion={audioSelectionVersion}
+                  onAudioDeviceChange={setDeviceId}
+                  disabled={!supported || active || configured || busy}
+                  retainedCount={used.count}
+                  retainedBytes={used.bytes}
+                  existingRoots={[]}
+                  projectAudio={projectAudio}
+                  reviewTakes={takes.map((take, index) => ({
+                    id: take.id,
+                    rootNote: take.rootNote,
+                    sentNote: take.playedNote,
+                    padIndex: take.pad?.padIndex,
+                    bytes: takeBytes(take),
+                    position: reviewPosition(index),
+                  }))}
+                  appliedTakeIds={appliedTakeIds}
+                  createCapture={makeAutomaticCapture}
+                  onTake={retainAutomaticTake}
+                  covered={confirmDiscard}
+                  onStuckNote={tellStuckNote}
+                  onRunningChange={changeAutomatic}
+                  onAuditionCheck={(buffer) => void auditionBuffer(buffer, 'kit-check')}
+                  onStopAudition={stopPreview}
+                  onCheckBytesChange={setCheckBytes}
+                  previewActive={previewActive}
+                />
+              ) : (
+                <div className="studio-kit-open">
+                  <button type="button" onClick={() => setKitOpen(true)} style={button}>
+                    Record notes automatically
+                  </button>
+                  <p>
+                    Plays the notes of a drum kit over MIDI and records each one for its own pad.
+                  </p>
+                </div>
+              ))}
             {error && <p role={error === announcedElsewhere ? undefined : 'alert'}>{error}</p>}
             {feedback && (
               <p role="status" aria-live={feedback === announcedElsewhere ? 'off' : undefined}>
@@ -1657,6 +1788,26 @@ export function RecordingModal({
                         style={button}
                       />
                     </label>
+                    {take.pad && (
+                      <PadTake
+                        destination={take.pad}
+                        pads={state.drumSamples}
+                        playedNote={`${noteLabel(take.playedNote!)} (MIDI ${take.playedNote})`}
+                        shared={takes.some(
+                          (other) =>
+                            other.id !== take.id &&
+                            (other.pad
+                              ? other.pad.padIndex === take.pad!.padIndex
+                              : other.selected && openedForPad === take.pad!.padIndex),
+                        )}
+                        disabled={busy || automaticActive}
+                        onDecide={(pad) =>
+                          updateTakes((current) =>
+                            current.map((item) => (item.id === take.id ? { ...item, pad } : item)),
+                          )
+                        }
+                      />
+                    )}
                     {instrument === 'multisample' && (
                       <>
                         <SampleSectionPicker
@@ -1768,7 +1919,12 @@ export function RecordingModal({
                   </div>
                 ))
               )}
-              {occupied && (
+              {padsRefused && padsNow && (
+                <p ref={padRefusalRef} role="alert" className="studio-pad-refusal">
+                  {padsNow}
+                </p>
+              )}
+              {asksTarget && (
                 <fieldset disabled={automaticActive || busy}>
                   <legend>
                     {target.kind === 'drum'
@@ -2002,7 +2158,7 @@ export function RecordingModal({
                   divideTakes(resolution === 'replace').adding.some(
                     (take) => !take.noteConfirmed,
                   )) ||
-                resolution === 'cancel'
+                (asksTarget && resolution === 'cancel')
               }
               style={button}
             >

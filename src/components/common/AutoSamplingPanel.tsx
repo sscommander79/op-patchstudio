@@ -16,6 +16,17 @@ import {
 import { autoSampleRefusal, type ProjectAudioUse } from '../../audio/recording/autoSampleCapacity';
 import { LISTENING } from '../../audio/recording/listening';
 import { midiRoutes, type RouteLease } from '../../midi/routeLease';
+import type { DrumSample } from '../../context/AppContext';
+import {
+  DRUM_PADS,
+  drumRunNotes,
+  drumRunResult,
+  planDrumRun,
+  type OccupiedPads,
+  type PadDestination,
+} from '../../utils/drumPads';
+import { isInTopDialog } from '../../hooks/useOwnedDialog';
+import { DrumKitCapture } from './DrumKitCapture';
 
 interface AudioDevice {
   deviceId: string;
@@ -26,7 +37,12 @@ export type GuidedSamplingStep = 'connect' | 'capture' | 'review' | 'finish';
 interface RunNote {
   note: number;
   run: number;
+  /** The drum pad it is for. A multisample has none. */
+  pad?: PadDestination;
 }
+/** Two runs of a drum kit can play one note for different pads, or different notes for one pad. */
+const sameNote = (a: RunNote, b: RunNote) =>
+  a.note === b.note && a.pad?.padIndex === b.pad?.padIndex;
 /** Runs keep their number as long as the page is open, also when this panel is opened again. */
 let lastRun = 0;
 /** A take in review, as far as a retry needs to know it. */
@@ -36,6 +52,8 @@ interface ReviewedTake {
   rootNote: number;
   /** The note that was sent for it. A retry sends that again. */
   sentNote?: number;
+  /** The drum pad it is for. */
+  padIndex?: number;
   /** Tray space it uses, which a successful retry gives back. */
   bytes: number;
   /** Its place as review shows it, such as "2 of 5". Several takes can have the same note. */
@@ -60,6 +78,12 @@ interface Props {
   existingRoots: number[];
   /** Audio already in the project, which limits what Apply can add. */
   projectAudio?: ProjectAudioUse;
+  /** Records a drum kit: each note is for a pad of its own, and `existingRoots` do not matter. */
+  drums?: {
+    pads: readonly DrumSample[];
+    /** The pad to begin with, counted from 0, until the user chooses another. */
+    firstPad: number;
+  };
   /** Zones Apply could still fill. Left out where that does not limit anything. */
   freeZones?: number;
   /**
@@ -75,7 +99,10 @@ interface Props {
    * for all takes of a range, also for its retries and for notes that are recorded later because it
    * was interrupted.
    */
-  onTake: (result: AutoSampleResult & { run: number }, replaces?: string) => void;
+  onTake: (
+    result: AutoSampleResult & { run: number; pad?: PadDestination },
+    replaces?: string,
+  ) => void;
   onRunningChange: (running: boolean) => void;
   guidedStep?: GuidedSamplingStep;
   onGuidedStepChange?: (step: GuidedSamplingStep) => void;
@@ -101,6 +128,8 @@ interface RouteConfig {
   audioDeviceId: string;
   outputId: string;
   settings: AutoSampleSettings;
+  /** How many pads the user wants to record. Only for drums. */
+  pads?: number;
 }
 interface Preferences {
   profile: Profile;
@@ -126,12 +155,19 @@ const defaults: AutoSampleSettings = {
   readinessTimeoutSeconds: 2,
   stopWhenFaded: true,
 };
-const blankRoute = (): RouteConfig => ({
-  audioDeviceId: '',
-  outputId: '',
-  settings: { ...defaults },
-});
+/** Drum sounds do not depend on how long the note is held. The tail leaves room for a cymbal. */
+const drumDefaults: AutoSampleSettings = {
+  ...defaults,
+  startNote: 36,
+  endNote: 36,
+  step: 1,
+  holdSeconds: 0.5,
+  tailSeconds: 5,
+};
+const DEFAULT_PADS = 16;
 const storageKey = 'op-patchstudio:auto-sampling:v1';
+/** Kept apart, so that recording drums never changes the settings for multisamples. */
+const drumStorageKey = 'op-patchstudio:auto-sampling-drums:v1';
 const profiles = ['custom', 'nina-digitakt', 'ableton'] as const;
 const button: React.CSSProperties = {
   minHeight: 44,
@@ -143,14 +179,20 @@ const button: React.CSSProperties = {
 };
 const noop = () => {};
 
-function loadPreferences(): Preferences {
+function loadPreferences(forDrums: boolean): Preferences {
+  const usual = forDrums ? drumDefaults : defaults,
+    blankRoute = (): RouteConfig => ({
+      audioDeviceId: '',
+      outputId: '',
+      settings: { ...usual },
+    });
   const fallback: Preferences = {
     profile: 'custom',
     routes: { custom: blankRoute(), 'nina-digitakt': blankRoute(), ableton: blankRoute() },
   };
   try {
     const value = JSON.parse(
-      localStorage.getItem(storageKey) || 'null',
+      localStorage.getItem(forDrums ? drumStorageKey : storageKey) || 'null',
     ) as Partial<Preferences> | null;
     if (!value?.routes) return fallback;
     for (const profile of profiles) {
@@ -160,10 +202,14 @@ function loadPreferences(): Preferences {
           audioDeviceId: typeof route.audioDeviceId === 'string' ? route.audioDeviceId : '',
           outputId: typeof route.outputId === 'string' ? route.outputId : '',
           settings: {
-            ...defaults,
+            ...usual,
             ...route.settings,
             stopWhenFaded: route.settings?.stopWhenFaded !== false,
           },
+          ...(forDrums &&
+            Number.isInteger(route.pads) &&
+            route.pads! >= 1 &&
+            route.pads! <= DRUM_PADS && { pads: route.pads }),
         };
     }
     if (typeof value.profile === 'string' && profiles.includes(value.profile as Profile))
@@ -215,7 +261,7 @@ const setupSteps: Record<Profile, string[]> = {
 /** A note that is missing already keeps the run that it is missing in. */
 const joined = (missing: RunNote[], more: RunNote[]) => [
   ...missing,
-  ...more.filter(({ note }) => !missing.some((other) => other.note === note)),
+  ...more.filter((note) => !missing.some((other) => sameNote(other, note))),
 ];
 const summary: React.CSSProperties = { minHeight: 44, lineHeight: '44px', cursor: 'pointer' };
 // Reading the property never asks for permission; only Enable MIDI does.
@@ -271,6 +317,7 @@ export function AutoSamplingPanel(props: Props) {
     retainedBytes,
     existingRoots,
     projectAudio,
+    drums,
     freeZones,
     reviewTakes,
     appliedTakeIds,
@@ -292,9 +339,10 @@ export function AutoSamplingPanel(props: Props) {
     covered = false,
     onStuckNote,
   } = props;
-  const guided = guidedStep !== undefined;
+  const guided = guidedStep !== undefined,
+    forDrums = !!drums;
   const parentAccountsForCheck = props.onCheckBytesChange !== undefined;
-  const saved = useMemo(loadPreferences, []),
+  const [saved] = useState(() => loadPreferences(!!drums)),
     initial = saved.routes[saved.profile],
     [profile, setProfile] = useState<Profile>(saved.profile),
     [outputId, setOutputId] = useState(initial.outputId),
@@ -306,11 +354,20 @@ export function AutoSamplingPanel(props: Props) {
     [error, setError] = useState(''),
     [warnedTakes, setWarnedTakes] = useState<Array<RunNote & { takeId: string }>>([]),
     /** Every take that was recorded, the latest last. */
-    [recorded, setRecorded] = useState<Array<{ takeId: string; note: number }>>([]),
+    [recorded, setRecorded] = useState<Array<RunNote & { takeId: string }>>([]),
     [failedRetry, setFailedRetry] = useState<
-      { takeId: string; note: number; messages: string[] } | undefined
+      (RunNote & { takeId: string; messages: string[] }) | undefined
     >(),
     [unfinishedNotes, setUnfinishedNotes] = useState<RunNote[]>([]),
+    /** Notes that were recorded to the end and did not sound. Only a drum kit goes on after them. */
+    [silentNotes, setSilentNotes] = useState<RunNote[]>([]),
+    [nothingHeard, setNothingHeard] = useState(false),
+    /** A size that the user chose is kept. The remembered one is cut to what fits. */
+    [kitSize, setKitSize] = useState({ pads: initial.pads ?? DEFAULT_PADS, chosen: false }),
+    [firstPad, setFirstPad] = useState(drums?.firstPad ?? 0),
+    [occupiedPads, setOccupiedPads] = useState<OccupiedPads | undefined>(),
+    [kitRefused, setKitRefused] = useState(false),
+    [checkNote, setCheckNote] = useState<number | undefined>(),
     [inputResolutionRequired, setInputResolutionRequired] = useState(false),
     [checkEvidence, setCheckEvidence] = useState<CheckEvidence | undefined>(),
     [heardConfirmed, setHeardConfirmed] = useState(false);
@@ -325,7 +382,15 @@ export function AutoSamplingPanel(props: Props) {
     evidenceGenerationRef = useRef(0),
     runTakeCountRef = useRef(0),
     checkBytesRef = useRef(0),
-    desiredAudioRef = useRef<string | null>(initial.audioDeviceId || null),
+    desiredAudioRef = useRef<string | null>(
+      // For drums this panel is opened later, when an input may have been chosen or be in use.
+      drums && (audioDeviceId || audioSelectionVersion || disabled)
+        ? null
+        : initial.audioDeviceId || null,
+    ),
+    panelRef = useRef<HTMLFieldSetElement>(null),
+    /** The button that began what is running, for the time after it. */
+    pressedRef = useRef<Element | null>(null),
     audioSelectionVersionRef = useRef(audioSelectionVersion),
     routeKeyRef = useRef(''),
     unseenStuckNoteRef = useRef<string | undefined>(undefined),
@@ -394,16 +459,19 @@ export function AutoSamplingPanel(props: Props) {
   }, [audioDeviceId, audioDevices, onAudioDeviceChange]);
   useEffect(() => {
     if (desiredAudioRef.current && audioDeviceId !== desiredAudioRef.current) return;
-    routesRef.current = { ...routesRef.current, [profile]: { audioDeviceId, outputId, settings } };
+    routesRef.current = {
+      ...routesRef.current,
+      [profile]: { audioDeviceId, outputId, settings, ...(forDrums && { pads: kitSize.pads }) },
+    };
     try {
       localStorage.setItem(
-        storageKey,
+        forDrums ? drumStorageKey : storageKey,
         JSON.stringify({ profile, routes: routesRef.current } satisfies Preferences),
       );
     } catch {
       /* capture remains available */
     }
-  }, [audioDeviceId, outputId, profile, settings]);
+  }, [audioDeviceId, forDrums, kitSize.pads, outputId, profile, settings]);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -462,6 +530,22 @@ export function AutoSamplingPanel(props: Props) {
         );
     }
   };
+  const kitCount = kitSize.chosen
+      ? kitSize.pads
+      : Math.max(1, Math.min(kitSize.pads, DRUM_PADS - firstPad, 128 - settings.startNote)),
+    kit =
+      drums &&
+      planDrumRun(
+        { firstNote: settings.startNote, firstPad, count: kitCount, occupied: occupiedPads },
+        drums.pads,
+      ),
+    kitProblem = kit && drumRunNotes(kit).problem,
+    /** Pads that the run records, or would once it is decided what happens to their sounds. */
+    checkRows = kit?.rows.filter(({ action }) => action !== 'keep') ?? [],
+    checkRow = checkRows.find(({ note }) => note === checkNote) ?? checkRows[0];
+  useEffect(() => {
+    if (!kitProblem) setKitRefused(false);
+  }, [kitProblem]);
   // End note and spacing choose the later range; every setting affecting the checked sound invalidates evidence.
   const routeKey = [
     profile,
@@ -469,7 +553,8 @@ export function AutoSamplingPanel(props: Props) {
     outputId,
     settings.channel,
     settings.velocity,
-    settings.startNote,
+    // Any pad of a kit can be checked, whichever note comes first.
+    drums ? 'kit' : settings.startNote,
     settings.holdSeconds,
     settings.tailSeconds,
     settings.settleSeconds,
@@ -481,7 +566,10 @@ export function AutoSamplingPanel(props: Props) {
     invalidateCheck();
     setProgress('');
   }, [invalidateCheck, routeKey]);
-  const checkReady = checkEvidence?.routeKey === routeKey && (!guided || heardConfirmed);
+  const checkReady =
+    checkEvidence?.routeKey === routeKey &&
+    (!guided || heardConfirmed) &&
+    (!drums || checkRows.some(({ note }) => note === checkEvidence.rootNote));
   const routeChosen = midiEnabled && !!outputId;
   useEffect(() => {
     onConnectionReadyChange?.(routeChosen);
@@ -496,28 +584,34 @@ export function AutoSamplingPanel(props: Props) {
     const name = noteLabel?.(note);
     return name ? `${name} (MIDI ${note})` : `MIDI note ${note}`;
   };
+  const describe = ({ note, pad }: Pick<RunNote, 'note' | 'pad'>) =>
+    `${pad ? `pad ${pad.padIndex + 1}, ` : ''}${describeNote(note)}`;
   // A retry belongs to one take and sends its note again, whatever key the take is on by now. While
   // that take is in review, only that take is replaced. Once it was removed, the note is recorded as
   // a new take, unless another take of it is there already. Adding that one, or a take of the same
   // note that was recorded later, settles the matter.
-  const retries = warnedTakes.reduce<Retry[]>((all, { takeId, note, run }) => {
+  const retries = warnedTakes.reduce<Retry[]>((all, warned) => {
+    const { takeId } = warned;
     const take = reviewTakes?.find(({ id }) => id === takeId),
       since = recorded.slice(recorded.findIndex((other) => other.takeId === takeId));
     if (appliedTakeIds?.includes(takeId)) return all;
-    if (take) all.push({ takeId, note, run, replacedBytes: take.bytes, position: take.position });
-    else if (!reviewTakes) all.push({ takeId, note, run, replacedBytes: 0 });
-    else if (since.some((other) => other.note === note && appliedTakeIds?.includes(other.takeId)))
+    if (take) all.push({ ...warned, replacedBytes: take.bytes, position: take.position });
+    else if (!reviewTakes) all.push({ ...warned, replacedBytes: 0 });
+    else if (
+      since.some((other) => sameNote(other, warned) && appliedTakeIds?.includes(other.takeId))
+    )
       return all;
     else if (
-      ![...reviewTakes.map((other) => other.sentNote), ...all.map((retry) => retry.note)].includes(
-        note,
-      )
+      !reviewTakes.some(
+        (other) => other.sentNote === warned.note && other.padIndex === warned.pad?.padIndex,
+      ) &&
+      !all.some((retry) => sameNote(retry, warned))
     )
-      all.push({ takeId, note, run });
+      all.push(warned);
     return all;
   }, []);
-  const describeRetry = ({ note, position }: Retry) =>
-    `${describeNote(note)}${position ? ` (take ${position} in review)` : ''}`;
+  const describeRetry = (retry: Retry) =>
+    `${describe(retry)}${retry.position ? ` (take ${retry.position} in review)` : ''}`;
   const openRetries = retries.map(({ takeId }) => takeId).join('|');
   useEffect(() => {
     onOpenRetriesChange?.(openRetries ? openRetries.split('|') : []);
@@ -527,10 +621,24 @@ export function AutoSamplingPanel(props: Props) {
     {
       retry,
       missing,
+      again,
       checkSound = false,
-    }: { retry?: Retry; missing?: RunNote; checkSound?: boolean } = {},
+    }: {
+      retry?: Retry;
+      missing?: RunNote;
+      /** Notes of an earlier run of a drum kit, with the pads that they were for. */
+      again?: RunNote[];
+      checkSound?: boolean;
+    } = {},
   ) => {
     if (samplerRef.current || stopOperationRef.current) return;
+    if (kitProblem && !again && !retry && !checkSound) {
+      setError('');
+      setKitRefused(true);
+      return;
+    }
+    setKitRefused(false);
+    pressedRef.current = document.activeElement;
     setError('');
     if (checkSound) {
       invalidateCheck();
@@ -543,11 +651,33 @@ export function AutoSamplingPanel(props: Props) {
       barrier: CleanupBarrier | undefined;
     const replacing = retry?.replacedBytes !== undefined,
       // Only what belongs to an earlier run continues it. The instrument may have changed since then.
-      run = (retry ?? missing)?.run ?? ++lastRun,
+      run = (retry ?? missing ?? again?.[0])?.run ?? ++lastRun,
       runId = ++runIdRef.current,
       evidenceGeneration = evidenceGenerationRef.current,
       runRouteKey = routeKey;
+    /** What a drum kit records now, each note with its pad. */
+    const kitNotes: RunNote[] | undefined = !kit
+      ? undefined
+      : checkSound
+        ? checkRows
+            .filter(({ note }) => note === onlyNote)
+            .map(({ note, padIndex }) => ({
+              note,
+              run,
+              pad: { padIndex, expected: { audioBuffer: null, file: null }, replace: false },
+            }))
+        : (again ??
+          (retry
+            ? [retry]
+            : drumRunNotes(kit).notes?.map(({ note, pad }) => ({ note, run, pad }))));
+    // A kit has no last note or step: it plays exactly the notes above.
+    const runSettings = kit ? { ...settings, endNote: settings.startNote, step: 1 } : settings;
+    const asPlanned = (note: number): RunNote =>
+      kitNotes?.find((planned) => planned.note === note) ?? { note, run };
+    const describePlanned = (note: number) => describe(asPlanned(note));
     runTakeCountRef.current = 0;
+    let silentCount = 0,
+      warnedCount = 0;
     let refusedAtStart = false,
       failedAgain = false,
       passing = '';
@@ -561,7 +691,12 @@ export function AutoSamplingPanel(props: Props) {
         purpose: checkSound ? 'check' : 'range',
         notes: noteCount,
         // What is left of a range that has begun is recorded note by note.
-        range: onlyNote === undefined && noteCount === notes.length ? settings : undefined,
+        range:
+          onlyNote === undefined && !again && noteCount === notes.length
+            ? kit
+              ? 'pads'
+              : settings
+            : undefined,
         sampleRate,
         holdSeconds: settings.holdSeconds,
         tailSeconds: settings.tailSeconds,
@@ -572,7 +707,8 @@ export function AutoSamplingPanel(props: Props) {
         freeZones,
       });
     try {
-      notes = onlyNote === undefined ? validateAutoSampleSettings(settings) : [onlyNote];
+      notes = kit || onlyNote === undefined ? validateAutoSampleSettings(runSettings) : [onlyNote];
+      if (kitNotes) notes = kitNotes.map(({ note }) => note);
       // The real rate is only known once the input is open; `admit` below decides then.
       const refused = refusal(undefined, notes.length);
       if (refused && checkSound) throw new Error(refused);
@@ -580,7 +716,7 @@ export function AutoSamplingPanel(props: Props) {
         // A retry keeps the key of its take, and a note that is missing gets a key in review when its
         // own is taken. A new range or note has to fit from the start.
         const conflict =
-          retry || missing ? undefined : notes.find((note) => existingRoots.includes(note));
+          retry || missing || kit ? undefined : notes.find((note) => existingRoots.includes(note));
         if (conflict !== undefined)
           throw new Error(
             `MIDI root ${conflict} is already occupied. Resolve the destination before capture.`,
@@ -604,16 +740,24 @@ export function AutoSamplingPanel(props: Props) {
         throw new Error('Choose a connected MIDI output before starting.');
       lease = midiRoutes.acquire(outputId, 'autosampling');
       if (!lease) throw new Error('This MIDI output is busy with track capture.');
-      pendingNotesRef.current = checkSound || retry ? [] : notes.map((note) => ({ note, run }));
-      const earlierUnfinished = unfinishedNotes;
-      if (onlyNote === undefined) setUnfinishedNotes([]);
+      pendingNotesRef.current = checkSound || retry ? [] : notes.map(asPlanned);
+      const earlierUnfinished = unfinishedNotes,
+        earlierSilent = silentNotes;
+      if (onlyNote === undefined && !again) setUnfinishedNotes([]);
+      if (kit && !checkSound && !retry) {
+        // From here on they are either heard, silent once more, or unfinished.
+        setSilentNotes((current) =>
+          again ? current.filter((note) => !again.some((other) => sameNote(other, note))) : [],
+        );
+        setNothingHeard(false);
+      }
       if (!checkSound) setFailedRetry(undefined);
       barrier = createCleanupBarrier();
       leaseRef.current = lease;
       cleanupBarrierRef.current = barrier;
       setRunning(true);
       onRunningChange(true);
-      setPassing(`Preparing ${describeNote(notes[0])}...`);
+      setPassing(`Preparing ${describePlanned(notes[0])}...`);
       sampler = new AutoSampler({
         createCapture: (callbacks, request) =>
           joinAutoCaptureCleanup(
@@ -632,8 +776,8 @@ export function AutoSamplingPanel(props: Props) {
           if (runId === runIdRef.current)
             setPassing(
               waiting
-                ? `Waiting for the input to become quiet before ${describeNote(note)}...`
-                : `Recording ${describeNote(note)}...`,
+                ? `Waiting for the input to become quiet before ${describePlanned(note)}...`
+                : `Recording ${describePlanned(note)}...`,
             );
         },
         midi: {
@@ -673,34 +817,77 @@ export function AutoSamplingPanel(props: Props) {
             }
             return;
           }
-          const others = ({ note }: RunNote) => note !== result.rootNote;
+          const planned = asPlanned(result.rootNote),
+            { pad } = planned;
+          const others = (note: RunNote) => !sameNote(note, planned);
           pendingNotesRef.current = pendingNotesRef.current.filter(others);
           setUnfinishedNotes((current) => current.filter(others));
           runTakeCountRef.current += 1;
           failedAgain = !!retry && !result.selected;
           if (replacing && failedAgain) {
             setFailedRetry({
+              ...planned,
               takeId: retry.takeId,
-              note: result.rootNote,
               messages: result.warnings,
             });
             return;
           }
-          onTake({ ...result, run }, replacing ? retry.takeId : undefined);
-          setRecorded((current) => [...current, { takeId: result.take.id, note: result.rootNote }]);
+          if (!result.selected) warnedCount += 1;
+          onTake({ ...result, run, ...(pad && { pad }) }, replacing ? retry.takeId : undefined);
+          setRecorded((current) => [...current, { ...planned, takeId: result.take.id }]);
           setWarnedTakes((current) => [
             ...current.filter(({ takeId }) => takeId !== retry?.takeId),
-            ...(result.selected ? [] : [{ takeId: result.take.id, note: result.rootNote, run }]),
+            ...(result.selected ? [] : [{ ...planned, run, takeId: result.take.id }]),
           ]);
         },
+        ...(kit && {
+          onSilent: (note: number, completed: number, total: number) => {
+            if (runId !== runIdRef.current) return;
+            const planned = asPlanned(note),
+              told = describe(planned);
+            if (checkSound) {
+              setProgress(
+                `${told[0].toUpperCase()}${told.slice(1)} stayed silent. This is fine when your instrument has no sound on this note.${checkRows.length > 1 ? ' Try the next pad.' : ''}`,
+              );
+              return;
+            }
+            if (retry) {
+              if (replacing)
+                setFailedRetry({
+                  ...planned,
+                  takeId: retry.takeId,
+                  messages: ['The new recording was silent.'],
+                });
+              else setProgress(`This time ${told} stayed silent, so nothing was added.`);
+              return;
+            }
+            const others = (other: RunNote) => !sameNote(other, planned);
+            silentCount += 1;
+            pendingNotesRef.current = pendingNotesRef.current.filter(others);
+            setUnfinishedNotes((current) => current.filter(others));
+            setSilentNotes((current) => [...current.filter(others), planned]);
+            if (!again) setNothingHeard(silentCount === total);
+            setProgress(
+              completed === total
+                ? drumRunResult(total, silentCount, warnedCount)
+                : `Played ${completed} of ${total}: ${told} stayed silent.`,
+            );
+          },
+        }),
         onProgress: (completed, total, note) => {
           if (runId !== runIdRef.current || checkSound) return;
-          if (!failedAgain)
-            setProgress(`Recorded ${completed} of ${total}: ${describeNote(note)}.`);
+          if (kit && !retry)
+            setProgress(
+              completed === total
+                ? drumRunResult(total, silentCount, warnedCount)
+                : `Played ${completed} of ${total}: ${describePlanned(note)} was recorded.`,
+            );
+          else if (!failedAgain)
+            setProgress(`Recorded ${completed} of ${total}: ${describePlanned(note)}.`);
           // Without the first take, this one is all there is of the note, so review keeps it.
           else if (!replacing)
             setProgress(
-              `The new attempt for ${describeNote(note)} needs another retry. It waits in review and is not selected.`,
+              `The new attempt for ${describePlanned(note)} needs another retry. It waits in review and is not selected.`,
             );
         },
         onError: (message) => {
@@ -712,6 +899,7 @@ export function AutoSamplingPanel(props: Props) {
               // Nothing was played, so there is nothing new to finish.
               pendingNotesRef.current = [];
               setUnfinishedNotes(earlierUnfinished);
+              setSilentNotes(earlierSilent);
             } else setUnfinishedNotes((current) => joined(current, pendingNotesRef.current));
             setError(message);
           } else if (!mountedRef.current) {
@@ -722,7 +910,7 @@ export function AutoSamplingPanel(props: Props) {
         },
       });
       samplerRef.current = sampler;
-      await sampler.run(settings, audioDeviceId, onlyNote);
+      await sampler.run(runSettings, audioDeviceId, kitNotes ? notes : onlyNote);
       if (
         checkSound &&
         pendingCheck &&
@@ -737,7 +925,7 @@ export function AutoSamplingPanel(props: Props) {
         setCheckEvidence(pendingCheck);
         setHeardConfirmed(false);
         setProgress(
-          `Sound check passed on ${describeNote(pendingCheck.rootNote)}: ${pendingCheck.level}. ${pendingCheck.notices.map((notice) => `${notice} `).join('')}Listen to the test recording and confirm what you heard.`,
+          `Sound check passed on ${describePlanned(pendingCheck.rootNote)}: ${pendingCheck.level}. ${pendingCheck.notices.map((notice) => `${notice} `).join('')}Listen to the test recording and confirm what you heard.`,
         );
       } else if (checkSound && evidenceGenerationRef.current === evidenceGeneration)
         invalidateCheck();
@@ -838,12 +1026,18 @@ export function AutoSamplingPanel(props: Props) {
   const applyProfile = (next: Profile) => {
     routesRef.current = {
       ...routesRef.current,
-      [profile]: { audioDeviceId: desiredAudioRef.current ?? audioDeviceId, outputId, settings },
+      [profile]: {
+        audioDeviceId: desiredAudioRef.current ?? audioDeviceId,
+        outputId,
+        settings,
+        ...(forDrums && { pads: kitSize.pads }),
+      },
     };
     const route = routesRef.current[next];
     setProfile(next);
     setOutputId(route.outputId);
     setSettings(route.settings);
+    setKitSize({ pads: route.pads ?? DEFAULT_PADS, chosen: false });
     desiredAudioRef.current =
       route.audioDeviceId && route.audioDeviceId !== audioDeviceId ? route.audioDeviceId : null;
     setInputResolutionRequired(false);
@@ -869,10 +1063,36 @@ export function AutoSamplingPanel(props: Props) {
   const captureSeconds =
     notes.length * (settings.holdSeconds + settings.tailSeconds + settings.settleSeconds);
   const showConnect = !guided || guidedStep === 'connect',
-    showCapture = !guided || guidedStep === 'capture',
+    showCapture = !drums && (!guided || guidedStep === 'capture'),
     showReview = guided && guidedStep === 'review';
   const hasEvidence = checkEvidence?.routeKey === routeKey,
     lastNote = notes[notes.length - 1];
+  const toldNotes = (some: RunNote[]) =>
+    some.map((note) => ({ key: `${note.note}:${note.pad?.padIndex}`, text: describe(note) }));
+  const tryNextPad = () => {
+    const next = checkRows[(checkRows.indexOf(checkRow) + 1) % checkRows.length];
+    setCheckNote(next.note);
+    void begin(next.note, { checkSound: true });
+  };
+  // Opening the panel took its button away. Starting and ending a run turn buttons off and on.
+  useEffect(() => {
+    if (forDrums && isInTopDialog(panelRef.current)) panelRef.current?.focus();
+  }, [forDrums]);
+  useEffect(() => {
+    const panel = panelRef.current,
+      focused = document.activeElement,
+      pressed = pressedRef.current;
+    if (!forDrums || !panel || !pressed || !isInTopDialog(panel)) return;
+    if (focused && focused !== document.body && !focused.matches(':disabled')) return;
+    const usable = (control: Element | null) =>
+      control?.isConnected && panel.contains(control) && !control.matches(':disabled')
+        ? (control as HTMLElement)
+        : undefined;
+    (running
+      ? usable(panel.querySelector('[data-kit-stop]'))
+      : (usable(pressed) ?? usable(panel.querySelector('[data-kit-start]')) ?? panel)
+    )?.focus();
+  }, [forDrums, running]);
   /** Going back to review only shows what is there, so it needs no valid sound check. */
   const returnToReview = () => {
     onStopAudition();
@@ -933,6 +1153,7 @@ export function AutoSamplingPanel(props: Props) {
     primary ? { className: 'studio-button-primary' } : { style: button };
   return (
     <fieldset
+      ref={panelRef}
       data-studio-automatic-panel
       data-initial-focus={props.initialFocus ? 'true' : undefined}
       tabIndex={-1}
@@ -1078,7 +1299,7 @@ export function AutoSamplingPanel(props: Props) {
           <h4>2. Check</h4>
           <p>
             <strong>Play a test note</strong> sends one note to your instrument and records what
-            comes back{guided ? '' : '; it uses the start note'}.{' '}
+            comes back{guided || drums ? '' : '; it uses the start note'}.{' '}
             <strong>Listen to test recording</strong> plays that recording on this computer and does
             not play your instrument again.
           </p>
@@ -1097,15 +1318,45 @@ export function AutoSamplingPanel(props: Props) {
               />
             </div>
           )}
+          {checkRow && (
+            <label className="studio-kit-check">
+              Pad for the test note
+              <select
+                aria-label="Pad for the test note"
+                value={checkRow.note}
+                disabled={running}
+                onChange={(event) => setCheckNote(Number(event.target.value))}
+                style={{ ...button, width: '100%' }}
+              >
+                {checkRows.map(({ note, padIndex }) => (
+                  <option key={note} value={note}>
+                    Pad {padIndex + 1}, {describeNote(note)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <div className="studio-action-row">
             <button
               type="button"
-              onClick={() => void begin(settings.startNote, { checkSound: true })}
-              disabled={running || disabled || previewActive}
+              onClick={() =>
+                void begin(drums ? checkRow?.note : settings.startNote, { checkSound: true })
+              }
+              disabled={running || disabled || previewActive || (!!drums && !checkRow)}
               {...emphasis(guided && midiEnabled && !hasEvidence)}
             >
               Play a test note
             </button>
+            {checkRows.length > 1 && (
+              <button
+                type="button"
+                onClick={tryNextPad}
+                disabled={running || disabled || previewActive}
+                style={button}
+              >
+                Try the next pad
+              </button>
+            )}
             {guidedStep === 'connect' && (
               <button type="button" onClick={() => void stop()} disabled={!running} style={button}>
                 Stop sound check
@@ -1342,6 +1593,47 @@ export function AutoSamplingPanel(props: Props) {
           )}
         </section>
       )}
+      {drums && kit && (
+        <DrumKitCapture
+          firstNote={settings.startNote}
+          firstPad={firstPad}
+          count={kitCount}
+          onFirstNote={(note) => setNumber('startNote', note)}
+          onFirstPad={setFirstPad}
+          onCount={(pads) => setKitSize({ pads, chosen: true })}
+          rows={kit.rows}
+          problem={kitProblem}
+          refused={kitRefused}
+          occupied={occupiedPads}
+          onOccupied={setOccupiedPads}
+          describeNote={describeNote}
+          timing={
+            settings.stopWhenFaded
+              ? `Each take ends when the sound has faded, or after ${settings.tailSeconds} seconds of release tail.`
+              : `Each take lasts ${Number((settings.holdSeconds + settings.tailSeconds).toFixed(2))} seconds.`
+          }
+          holdField={holdField}
+          timingFields={timingFields}
+          stopWhenFaded={settings.stopWhenFaded === true}
+          onStopWhenFaded={(stopWhenFaded) =>
+            setSettings((current) => ({ ...current, stopWhenFaded }))
+          }
+          running={running}
+          blocked={disabled || previewActive}
+          onStart={() => void begin()}
+          onStop={() => void stop()}
+          retries={retries.map((retry) => ({
+            key: retry.takeId,
+            text: describeRetry(retry),
+            onRetry: () => void begin(retry.note, { retry }),
+          }))}
+          silent={toldNotes(silentNotes)}
+          allSilent={nothingHeard}
+          onSilentAgain={() => void begin(undefined, { again: silentNotes })}
+          missing={toldNotes(missingNotes)}
+          onMissing={() => void begin(undefined, { again: missingNotes })}
+        />
+      )}
       {showReview && (
         <section aria-labelledby="guided-retry-heading">
           <h3 id="guided-retry-heading">Review and retry</h3>
@@ -1426,8 +1718,8 @@ export function AutoSamplingPanel(props: Props) {
       {progress && <p role="status">{progress}</p>}
       {failedRetry && (!reviewTakes || reviewTakes.some(({ id }) => id === failedRetry.takeId)) && (
         <p role="alert">
-          The new attempt for {describeNote(failedRetry.note)} was not used, and the first take
-          stays in review. {failedRetry.messages.join(' ')}
+          The new attempt for {describe(failedRetry)} was not used, and the first take stays in
+          review. {failedRetry.messages.join(' ')}
         </p>
       )}
       {error && <p role="alert">{error}</p>}
