@@ -6,6 +6,7 @@ import {
   type SentTake,
   type SharedDifference,
 } from '../../utils/heardNoteCorrection';
+import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 
 /** Takes that all sound the same distance from what was sent, and the button that corrects them. */
 export function SharedNotes({
@@ -35,7 +36,13 @@ export function SharedNotes({
         {shared.staying > 0 &&
           `${shared.staying} take${shared.staying === 1 ? ' stays on the key' : 's stay on the keys'} you chose. `}
       </p>
-      <button type="button" className="studio-button-primary" disabled={disabled} onClick={onMove}>
+      <button
+        type="button"
+        className="studio-button-primary"
+        disabled={disabled}
+        onKeyDown={ignoreHeldEnter}
+        onClick={onMove}
+      >
         Move {shared.moving.length} take{shared.moving.length === 1 ? '' : 's'}
         {of && ` for ${of}`} {distanceText(shared.semitones)}
       </button>
@@ -76,6 +83,7 @@ export function HeardNote({
           type="button"
           className="studio-button-secondary"
           disabled={disabled}
+          onKeyDown={ignoreHeldEnter}
           onClick={onUse}
         >
           Move to {noteLabel(wrong.heardNote)}

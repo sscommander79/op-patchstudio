@@ -345,6 +345,46 @@ describe('stopping what the panel itself records while several sounds are chosen
     expect(button(/^Record missing .*48/)).toBeEnabled();
   });
 
+  it('is not pressed by the Enter that began it and is still held', async () => {
+    const user = open();
+    await chooseSeveral(user);
+    const input = gate();
+    holdInput = input.closed;
+    await user.click(button('Play a test note'));
+    expect(button('Stop automatic recording')).toHaveFocus();
+    // False: the browser does not press the button for it.
+    expect(fireEvent.keyDown(document.activeElement!, { key: 'Enter', repeat: true })).toBe(false);
+    input.open();
+    await screen.findByText(/^Sound check passed/);
+  });
+
+  it('leaves the other buttons that get the focus alone for a held Enter too', async () => {
+    const user = await openList(['Bass', 'Lead']),
+      held = (name: string | RegExp) =>
+        fireEvent.keyDown(button(name), { key: 'Enter', repeat: true });
+    await user.click(start());
+    await finished();
+    expect(held('Open the Library')).toBe(false);
+    await user.click(screen.getByRole('radio', { name: /^One sound/ }));
+    await user.click(screen.getByRole('checkbox', { name: /^The right sound is selected/ }));
+    clipped = true;
+    await user.click(button('Record first note only'));
+    await screen.findByRole('button', { name: /^Retry/ });
+    expect(held(/^Retry/)).toBe(false);
+    type('Start note', 60);
+    type('End note', 72);
+    type('Hold duration', 1);
+    send.mockClear();
+    await waitFor(() => expect(start()).toBeEnabled());
+    await user.click(start());
+    await waitFor(() => expect(notesOn()).toEqual([60]));
+    await user.click(button('Stop automatic recording'));
+    const missing = await screen.findAllByRole('button', { name: /^Record missing/ });
+    expect(fireEvent.keyDown(missing[0], { key: 'Enter', repeat: true })).toBe(false);
+    await user.click(button('Close'));
+    expect(held('Resume recording')).toBe(false);
+  });
+
   it('has one Stop in the guided sound check too', async () => {
     const user = open('hardware');
     severalSounds.choose(true);

@@ -251,7 +251,12 @@ function ShownSummary({
             the list
           </button>
         )}
-        <button type="button" disabled={disabled} onClick={onOpenLibrary}>
+        <button
+          type="button"
+          disabled={disabled}
+          onKeyDown={ignoreHeldEnter}
+          onClick={onOpenLibrary}
+        >
           Open the Library
         </button>
         <button

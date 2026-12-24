@@ -1400,6 +1400,7 @@ export function AutoSamplingPanel(props: Props) {
     <button
       type="button"
       data-own-stop
+      onKeyDown={ignoreHeldEnter}
       onClick={() => void stop()}
       disabled={!ownRunning}
       {...emphasis(ownRunning)}
@@ -1864,6 +1865,7 @@ export function AutoSamplingPanel(props: Props) {
                 <button
                   key={retry.takeId}
                   type="button"
+                  onKeyDown={ignoreHeldEnter}
                   onClick={() => void begin(retry.note, { retry })}
                   disabled={running || disabled || previewActive}
                   style={button}
@@ -1966,6 +1968,7 @@ export function AutoSamplingPanel(props: Props) {
                   <button
                     key={retry.takeId}
                     type="button"
+                    onKeyDown={ignoreHeldEnter}
                     onClick={() => void begin(retry.note, { retry })}
                     disabled={running || disabled || previewActive || !checkReady}
                     style={button}
@@ -2025,6 +2028,7 @@ export function AutoSamplingPanel(props: Props) {
               <button
                 key={`${missing.run}:${missing.note}`}
                 type="button"
+                onKeyDown={ignoreHeldEnter}
                 onClick={() => void begin(missing.note, { missing })}
                 disabled={running || disabled || previewActive || (guided && !checkReady)}
                 style={button}

@@ -1489,7 +1489,13 @@ export function RecordingModal({
               {soundsRunning && takes.length > 0 && ' Takes still in review will be lost as well.'}
             </p>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button ref={resumeRef} type="button" onClick={resume} style={button}>
+              <button
+                ref={resumeRef}
+                type="button"
+                onKeyDown={ignoreHeldEnter}
+                onClick={resume}
+                style={button}
+              >
                 Resume recording
               </button>
               <button type="button" onClick={close} style={button}>
