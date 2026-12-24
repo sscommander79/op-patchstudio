@@ -5,7 +5,7 @@ import { sessionStorageIndexedDB } from './sessionStorageIndexedDB';
 import { decodeStoredAudio, restoreSourceFile } from './storedAudio';
 import { keepCrossfades } from './importedCrossfade';
 import { createProjectSnapshot, restoreProjectSettings } from './projectSerialization';
-import type { RestoredProject } from './projectSerialization';
+import type { ProjectSnapshot, RestoredProject } from './projectSerialization';
 import { framesToSeconds, normalizeSecondRanges } from './loopEditing';
 import { serializeAudioBounds, serializeLibraryAudioAsset } from './audioAssetSerialization';
 
@@ -164,6 +164,55 @@ export interface LibraryPreset {
   sampleCount?: number; // Number of samples in the preset
 }
 
+/** A preset of the selected instrument as the library stores it. Nothing is stored here. */
+export async function createLibraryPreset(
+  state: ProjectSnapshot,
+  presetName: string,
+  type: 'drum' | 'multisample',
+): Promise<LibraryPreset> {
+  state = createProjectSnapshot(state);
+  // Serialize only the selected instrument. Legacy combined payloads remain readable.
+  const drumSamples = type === 'drum' ? await prepareDrumSamplesForStorage(state.drumSamples) : [];
+  const multisampleFiles =
+    type === 'multisample'
+      ? await prepareMultisampleFilesForStorage(
+          state.multisampleFiles,
+          state.importedMultisamplePreset,
+        )
+      : [];
+  const presetData: LibraryPresetData =
+    type === 'drum'
+      ? {
+          drumSettings: state.drumSettings,
+          drumSamples,
+          multisampleFiles: [],
+          importedDrumPreset: state.importedDrumPreset,
+          midiNoteMapping: state.midiNoteMapping,
+        }
+      : {
+          multisampleSettings: state.multisampleSettings,
+          multisampleFiles,
+          drumSamples: [],
+          importedMultisamplePreset: state.importedMultisamplePreset,
+          midiNoteMapping: state.midiNoteMapping,
+          selectedMultisample: state.selectedMultisample,
+        };
+
+  return {
+    id: crypto.randomUUID(),
+    name: presetName,
+    type,
+    data: presetData,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    isFavorite: false,
+    sampleCount:
+      type === 'drum'
+        ? drumSamples.length // Now this counts actual loaded samples
+        : multisampleFiles.filter((f) => f && f.isLoaded).length,
+  };
+}
+
 export async function savePresetToLibrary(
   state: AppState,
   presetName: string,
@@ -177,49 +226,7 @@ export async function savePresetToLibrary(
       };
     }
 
-    state = { ...state, ...createProjectSnapshot(state) };
-    // Serialize only the selected instrument. Legacy combined payloads remain readable.
-    const drumSamples =
-      type === 'drum' ? await prepareDrumSamplesForStorage(state.drumSamples) : [];
-    const multisampleFiles =
-      type === 'multisample'
-        ? await prepareMultisampleFilesForStorage(
-            state.multisampleFiles,
-            state.importedMultisamplePreset,
-          )
-        : [];
-    const presetData: LibraryPresetData =
-      type === 'drum'
-        ? {
-            drumSettings: state.drumSettings,
-            drumSamples,
-            multisampleFiles: [],
-            importedDrumPreset: state.importedDrumPreset,
-            midiNoteMapping: state.midiNoteMapping,
-          }
-        : {
-            multisampleSettings: state.multisampleSettings,
-            multisampleFiles,
-            drumSamples: [],
-            importedMultisamplePreset: state.importedMultisamplePreset,
-            midiNoteMapping: state.midiNoteMapping,
-            selectedMultisample: state.selectedMultisample,
-          };
-
-    const preset: LibraryPreset = {
-      id: crypto.randomUUID(),
-      name: presetName,
-      type,
-      data: presetData,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      isFavorite: false,
-      sampleCount:
-        type === 'drum'
-          ? drumSamples.length // Now this counts actual loaded samples
-          : multisampleFiles.filter((f) => f && f.isLoaded).length,
-    };
-
+    const preset = await createLibraryPreset(state, presetName, type);
     await indexedDB.savePreset(preset);
 
     // The preset transaction is already committed. This optional marker must not

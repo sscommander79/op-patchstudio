@@ -33,6 +33,8 @@ vi.mock('../../utils/noteSuggestion', async (importOriginal) => ({
 /** The real detector, which a test can hold back. */
 const listening = vi.hoisted(() => ({
   gate: undefined as Promise<void> | undefined,
+  /** The same for the takes of one sent note. */
+  gates: new Map<number, Promise<void>>(),
   calls: [] as { note: number; signal?: AbortSignal; notesSent: number }[],
   /** Audio that was listened to until the end, for an answer that is still wanted. */
   heard: new Set<unknown>(),
@@ -49,6 +51,7 @@ vi.mock('../../utils/heardNote', async (importOriginal) => {
       });
       const result = await actual.compareWithSentNote(args[0], args[1], { section: args[2]?.section }); // prettier-ignore
       await listening.gate;
+      await listening.gates.get(args[1]);
       if (!args[2]?.signal?.aborted) listening.heard.add(args[0]);
       return result;
     }),
@@ -333,6 +336,7 @@ beforeEach(() => {
   heardBefore = hold = listening.gate = undefined;
   listening.calls.length = 0;
   listening.heard.clear();
+  listening.gates.clear();
   delivered = [];
   sequence = 0;
   midi.outputs[0].send.mockClear();
@@ -1418,6 +1422,104 @@ describe('adding takes', { timeout: 120_000 }, () => {
     expect(announced()).toBe('');
     await user.click(button('Resume recording'));
     expect(announced()).toMatch(/^1 take does not sound like the key it is on\./);
+  });
+});
+
+describe('a selected take beside one that is not selected', { timeout: 120_000 }, () => {
+  /** Holds back what is heard of this note, until the function that is returned is called. */
+  function holdBack(note: number) {
+    let release!: () => void;
+    listening.gates.set(note, new Promise((resolve) => (release = resolve)));
+    return () => act(async () => release());
+  }
+  /** Only the first take is selected, and the last one is still being listened to. */
+  async function listeningToTheOther(heard: typeof sounds, lastNote = 60) {
+    range(48, lastNote);
+    sounds = heard;
+    const release = holdBack(lastNote),
+      { user } = open();
+    await user.click(start());
+    await recorded((lastNote - 36) / 12);
+    for (const box of screen.getAllByRole('checkbox', { name: /^Select take/ }).slice(1))
+      await user.click(box);
+    return { user, release };
+  }
+  const unclear = (sent: number) => (sent === 48 ? ('noise' as const) : sent),
+    unclearLower = (sent: number) => (sent === 48 ? ('noise' as const) : sent - 12),
+    picker = () => row('take-1').queryByRole('combobox', { name: /key|note/i }),
+    estimate = () => row('take-1').queryByText(/sounds like|suggests/);
+  async function trimFirst(user: User) {
+    await user.click(button('Choose a section of take take-1'));
+    fireEvent.change(screen.getByLabelText('Playback start seconds'), { target: { value: '.1' } });
+    await user.click(button('Use this section'));
+  }
+
+  it('without a clear note gets its picker at once, and can be added', async () => {
+    const { user } = await listeningToTheOther(unclear);
+    await trimFirst(user);
+    await waitFor(() => expect(picker()).not.toBeNull());
+    expect(row('take-1').getByText(/^We couldn’t identify a clear note/)).toBeVisible();
+    expect(estimate()).toBeNull();
+    fireEvent.change(picker()!, { target: { value: '50' } });
+    await apply(user, 1);
+    expect((await exported())[0][0]).toBe(50);
+  });
+
+  it('gets no estimate before it is clear that there is no common correction', async () => {
+    const { user, release } = await listeningToTheOther(unclear);
+    await trimFirst(user);
+    await waitFor(() => expect(picker()).not.toBeNull());
+    await pause();
+    expect(estimate()).toBeNull();
+    await release();
+    await waitFor(() => expect(accept('take-1')).toBeVisible());
+  });
+
+  it('keeps only the picker when there is a common correction after all', async () => {
+    const { user, release } = await listeningToTheOther(unclearLower, 72);
+    await trimFirst(user);
+    await waitFor(() => expect(picker()).not.toBeNull());
+    await release();
+    await waitFor(() => expect(moves()).toEqual(['Move 3 takes 1 octave lower']));
+    expect(estimate()).toBeNull();
+    expect(picker()).not.toBeNull();
+  });
+
+  it('keeps the picker that the user is in when the estimate comes', async () => {
+    const { user, release } = await listeningToTheOther(unclear);
+    await trimFirst(user);
+    await waitFor(() => expect(picker()).not.toBeNull());
+    const before = picker()!;
+    act(() => before.focus());
+    await release();
+    await pause();
+    expect(picker()).toBe(before);
+    expect(before).toHaveFocus();
+  });
+
+  it('has its warning announced when it was heard, and the other one after that', async () => {
+    range(48, 60);
+    sounds = (sent) => sent - 12;
+    const releaseFirst = holdBack(48),
+      releaseSecond = holdBack(60),
+      { user } = open();
+    await user.click(start());
+    await recorded(2);
+    await user.click(screen.getByRole('checkbox', { name: 'Select take take-2' }));
+    await user.click(button('Cancel'));
+    await releaseFirst();
+    await waitFor(() => expect(warnings()).toHaveLength(1), { timeout: 60_000 });
+    expect(announced()).toBe('');
+    await user.click(button('Resume recording'));
+    expect(announced()).toMatch(/^1 take does not sound like the key it is on\./);
+    const told: string[] = [],
+      watching = new MutationObserver(() => told.push(announced()!));
+    watching.observe(document.querySelector('.studio-heard-announcement')!, { childList: true, characterData: true, subtree: true }); // prettier-ignore
+    await releaseSecond();
+    await waitFor(() => expect(warnings()).toHaveLength(2), { timeout: 60_000 });
+    await pause();
+    watching.disconnect();
+    expect(told.filter(Boolean)).toEqual([expect.stringMatching(/^2 takes do not sound like/)]);
   });
 });
 

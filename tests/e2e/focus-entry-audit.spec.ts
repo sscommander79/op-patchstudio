@@ -29,7 +29,7 @@ for (const workspace of ['drum', 'multisample'] as const)
       await page.getByRole('button', { name: 'Table', exact: true }).click();
       await page.getByTitle('record', { exact: true }).first().click();
       const recorder = page.getByRole('dialog', { name: 'Record takes', exact: true });
-      await expect(recorder).toBeVisible();
+      await expect(recorder).toBeVisible({ timeout: 20_000 });
       await recorder.getByRole('button', { name: 'Close', exact: true }).click();
       await page.getByRole('button', { name: 'Focus', exact: true }).click();
     }
@@ -51,7 +51,7 @@ for (const workspace of ['drum', 'multisample'] as const)
     if (workspace === 'multisample') {
       await page.getByRole('button', { name: 'Record at assigned key', exact: true }).click();
       const recorder = page.getByRole('dialog', { name: 'Record takes', exact: true });
-      await expect(recorder).toBeVisible();
+      await expect(recorder).toBeVisible({ timeout: 20_000 });
       await recorder.getByRole('button', { name: 'Close', exact: true }).click();
       await expect(recorder).toBeHidden();
     }

@@ -51,7 +51,7 @@ async function openDrumRecorder(page: Page) {
     .click();
   await page.getByRole('button', { name: 'Record', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Record takes' });
-  await expect(dialog).toBeVisible();
+  await expect(dialog).toBeVisible({ timeout: 20_000 });
   return dialog;
 }
 

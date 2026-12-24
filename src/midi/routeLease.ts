@@ -42,7 +42,13 @@ export class RouteLeaseRegistry {
   }
 
   private publish(outputId: string, owner: RouteOwner | undefined): void {
-    this.listeners.forEach((listener) => listener(outputId, owner));
+    this.listeners.forEach((listener) => {
+      try {
+        listener(outputId, owner);
+      } catch {
+        // One listener cannot keep the owner from getting the lease or giving it back.
+      }
+    });
   }
 }
 

@@ -13,6 +13,25 @@ type BinaryRecord = {
 function isBinaryRecord(value: unknown): value is BinaryRecord {
   return value !== null && typeof value === 'object' && '__opPatchBinary' in value;
 }
+/** The same file under another name, in the form in which `changePresetAtRevision` gives it. */
+export function renamedStoredFile<T>(file: T, name: string): T {
+  return isBinaryRecord(file) ? { ...file, name } : file;
+}
+const binaryRecord = (value: Blob, bytes: ArrayBuffer): BinaryRecord => ({
+  __opPatchBinary: 1,
+  bytes,
+  mime: value.type,
+  ...(value instanceof File && { name: value.name, lastModified: value.lastModified }),
+});
+/**
+ * Audio and a file that has the same content, in the form of this database. They share their bytes,
+ * so there is one copy of them in memory, and one in the row, instead of one for each.
+ */
+export async function storedTogether<A extends Blob, F extends File>(audio: A, file: F) {
+  const bytes = await audio.arrayBuffer();
+  // Reading them gives a `Blob` and a `File` again, so for a preset they are the same.
+  return [binaryRecord(audio, bytes), binaryRecord(file, bytes)] as unknown as [A, F];
+}
 async function prepareDatabaseValue(value: unknown): Promise<unknown> {
   if (value instanceof Blob) {
     let bytes = binaryBytes.get(value);
@@ -20,12 +39,7 @@ async function prepareDatabaseValue(value: unknown): Promise<unknown> {
       bytes = value.arrayBuffer();
       binaryBytes.set(value, bytes);
     }
-    const record: BinaryRecord = { __opPatchBinary: 1, bytes: await bytes, mime: value.type };
-    if (value instanceof File) {
-      record.name = value.name;
-      record.lastModified = value.lastModified;
-    }
-    return record;
+    return binaryRecord(value, await bytes);
   }
   if (Array.isArray(value)) return Promise.all(value.map(prepareDatabaseValue));
   if (value && Object.prototype.toString.call(value) === '[object Object]') {
@@ -179,6 +193,13 @@ export interface PresetSummary {
   description?: string;
   sampleCount: number;
   hasPreview: boolean;
+  /**
+   * Another one for every time that the preset was written. It is here and not in the preset, because
+   * everything that writes a preset makes its summary anew, also an earlier version of the app in
+   * another tab, which leaves it out. Only `changePresetAtRevision` needs it: presets without one
+   * are like any other.
+   */
+  revisionToken?: string;
 }
 
 function summarizePreset(preset: PresetData): PresetSummary {
@@ -208,6 +229,25 @@ function summarizePreset(preset: PresetData): PresetSummary {
     hasPreview,
   };
 }
+
+/** What became of a preset that was to be added. `saved` only after the transaction completed. */
+export type PresetAddOutcome =
+  | { status: 'saved'; summary: PresetSummary }
+  | { status: 'stopped' }
+  | { status: 'failed'; error: unknown };
+
+/** What became of a change that was meant for one revision of a preset. */
+export type PresetChangeOutcome =
+  | { status: 'saved'; revision: string }
+  /** Something else has written or deleted the preset since. */
+  | { status: 'changed' | 'deleted' }
+  | { status: 'failed'; error: unknown };
+
+/** The summary of a preset that is being written now. */
+const newSummary = (preset: PresetData): PresetSummary => ({
+  ...summarizePreset(preset),
+  revisionToken: crypto.randomUUID(),
+});
 
 export interface LibraryCollection {
   key: string;
@@ -612,7 +652,7 @@ class IndexedDBManager {
 
   private async writePreset(presetData: PresetData, mode: 'add' | 'put'): Promise<void> {
     const prepared = (await prepareDatabaseValue(presetData)) as PresetData;
-    const summary = summarizePreset(presetData);
+    const summary = newSummary(presetData);
     await this.ensureInit();
     return new Promise((resolve, reject) => {
       const tx = this.db!.transaction([STORES.PRESETS, STORES.PRESET_SUMMARIES], 'readwrite');
@@ -622,6 +662,123 @@ class IndexedDBManager {
       tx.onabort = tx.onerror = () =>
         reject(tx.error ?? request.error ?? new Error('Preset transaction aborted'));
     });
+  }
+
+  /**
+   * Adds a preset under a name that is free. The names are read, and the preset and its summary
+   * written, in one transaction, so nothing that another tab saves can come in between.
+   *
+   * `signal` takes everything back for as long as that is possible. A transaction that is being
+   * committed can still go either way then, so the outcome is always what really happened.
+   */
+  async addNamedPreset(
+    preset: PresetData,
+    nameIt: (preset: PresetData, takenNames: readonly string[]) => PresetData,
+    signal?: AbortSignal,
+  ): Promise<PresetAddOutcome> {
+    try {
+      const prepared = (await prepareDatabaseValue(preset)) as PresetData;
+      if (signal?.aborted) return { status: 'stopped' };
+      await this.ensureInit();
+      if (signal?.aborted) return { status: 'stopped' };
+      return await new Promise<PresetAddOutcome>((resolve) => {
+        const tx = this.db!.transaction([STORES.PRESETS, STORES.PRESET_SUMMARIES], 'readwrite'),
+          presets = tx.objectStore(STORES.PRESETS),
+          summaries = tx.objectStore(STORES.PRESET_SUMMARIES);
+        let summary: PresetSummary, failure: unknown;
+        const stop = () => {
+          try {
+            tx.abort();
+          } catch {
+            // It is being committed, or over. Its own events tell how that ended.
+          }
+        };
+        const settle = (outcome: PresetAddOutcome) => {
+          signal?.removeEventListener('abort', stop);
+          resolve(outcome);
+        };
+        signal?.addEventListener('abort', stop);
+        tx.oncomplete = () => settle({ status: 'saved', summary });
+        tx.onabort = () => {
+          const error = failure ?? tx.error;
+          settle(
+            // Aborted by `stop`, a transaction has no error.
+            signal?.aborted && !error
+              ? { status: 'stopped' }
+              : { status: 'failed', error: error ?? new Error('Preset transaction aborted') },
+          );
+        };
+        const known = summaries.getAll();
+        known.onsuccess = () => {
+          try {
+            const taken = (known.result as PresetSummary[])
+                .map(({ name }) => name)
+                .filter((name) => typeof name === 'string'),
+              named = nameIt(prepared, taken);
+            summary = newSummary(named);
+            presets.add(named);
+            summaries.add(summary);
+          } catch (error) {
+            failure = error;
+            stop();
+          }
+        };
+      });
+    } catch (error) {
+      return { status: 'failed', error };
+    }
+  }
+
+  /**
+   * Changes a preset if it still is as the caller knows it. This is looked at, and everything
+   * written, in one transaction. `change` gets the row as it is stored, with audio and files in the
+   * form of this database, and must leave what it does not know as it is.
+   */
+  async changePresetAtRevision(
+    id: string,
+    revision: string,
+    change: (stored: PresetData) => PresetData,
+  ): Promise<PresetChangeOutcome> {
+    try {
+      await this.ensureInit();
+      return await new Promise<PresetChangeOutcome>((resolve) => {
+        const tx = this.db!.transaction([STORES.PRESETS, STORES.PRESET_SUMMARIES], 'readwrite'),
+          presets = tx.objectStore(STORES.PRESETS),
+          summaries = tx.objectStore(STORES.PRESET_SUMMARIES),
+          known = summaries.get(id),
+          row = presets.get(id);
+        let outcome: PresetChangeOutcome | undefined;
+        const giveUp = (reason: PresetChangeOutcome) => {
+          outcome = reason;
+          tx.abort();
+        };
+        tx.oncomplete = () => resolve(outcome!);
+        tx.onabort = () =>
+          resolve(
+            outcome && outcome.status !== 'saved'
+              ? outcome
+              : { status: 'failed', error: tx.error ?? new Error('Preset transaction aborted') },
+          );
+        // The requests are answered in their order, so the summary is there as well.
+        row.onsuccess = () => {
+          try {
+            const stored = row.result as PresetData | undefined,
+              current = known.result as PresetSummary | undefined;
+            if (!stored || !current) return giveUp({ status: 'deleted' });
+            if (current.revisionToken !== revision) return giveUp({ status: 'changed' });
+            const changed = { ...change(stored), updatedAt: Date.now() },
+              summary = newSummary(changed);
+            presets.put(changed);
+            summaries.put(summary);
+            outcome = { status: 'saved', revision: summary.revisionToken! };
+          } catch (error) {
+            giveUp({ status: 'failed', error });
+          }
+        };
+      });
+    } catch (error) {
+      return { status: 'failed', error };
+    }
   }
 
   async getPreset(id: string): Promise<PresetData | null> {
@@ -807,7 +964,7 @@ class IndexedDBManager {
           ...(patch.description !== undefined ? { description: patch.description } : {}),
         };
         store.put(updated);
-        summary = summarizePreset(updated);
+        summary = newSummary(updated);
         transaction.objectStore(STORES.PRESET_SUMMARIES).put(summary);
       };
     });

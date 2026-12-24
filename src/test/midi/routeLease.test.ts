@@ -43,4 +43,18 @@ describe('RouteLeaseRegistry', () => {
       { outputId: 'nina-usb', owner: undefined },
     ]);
   });
+
+  it('gives and takes back a route whatever one subscriber does', () => {
+    const routes = new RouteLeaseRegistry();
+    const owners: Array<string | undefined> = [];
+    routes.subscribe(() => {
+      throw new Error('Rendering failed.');
+    });
+    routes.subscribe((_, owner) => owners.push(owner));
+
+    routes.acquire('nina-usb', 'autosampling')!.release();
+
+    expect(owners).toEqual(['autosampling', undefined]);
+    expect(routes.current('nina-usb')).toBeUndefined();
+  });
 });

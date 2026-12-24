@@ -56,6 +56,9 @@ export function encodeStoredAudio(audio: AudioBuffer): Blob {
   return blob;
 }
 
+/** Lets go of the encoded copy of audio that will not be stored again. */
+export const forgetStoredAudio = (audio: AudioBuffer) => void encodedAudio.delete(audio);
+
 /** New payloads never pass through device-rate decoding. Legacy JSON/audio remain readable. */
 export async function decodeStoredAudio(
   blob: Blob,
