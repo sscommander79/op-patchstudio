@@ -15,6 +15,7 @@ import {
 } from '../../audio/recording/autoSampler';
 import { autoSampleRefusal, type ProjectAudioUse } from '../../audio/recording/autoSampleCapacity';
 import { LISTENING } from '../../audio/recording/listening';
+import type { EndUse } from '../../audio/recording/recordingLease';
 import { midiRoutes, type RouteLease } from '../../midi/routeLease';
 import type { DrumSample } from '../../context/AppContext';
 import {
@@ -25,9 +26,12 @@ import {
   type PadDecision,
   type PadDestination,
 } from '../../utils/drumPads';
+import { severalSounds, type SoundRunRequest } from '../../audio/recording/severalSounds';
 import { isInTopDialog } from '../../hooks/useOwnedDialog';
+import { useSeveralSounds } from '../../hooks/useSeveralSounds';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { DrumKitCapture } from './DrumKitCapture';
+import { SeveralSoundsCapture, SoundCountChoice } from './SeveralSoundsCapture';
 import { StrictNumberField, type FieldProblem } from './StrictNumberField';
 
 interface AudioDevice {
@@ -103,6 +107,15 @@ interface Props {
   /** Takes that were added to the project. Nothing is left to retry for them. */
   appliedTakeIds?: readonly string[];
   createCapture: (callbacks: AutoCaptureCallbacks, request: AutoCaptureRequest) => AutoCapture;
+  /** Asked before an input is opened. Throws when something else records. */
+  reserveInput?: () => EndUse;
+  /**
+   * For recording several sounds, each as a preset of its own. Without it only one is offered.
+   * `prepare` closes whatever the recorder has open.
+   */
+  severalSoundsWith?: Pick<SoundRunRequest, 'createCapture' | 'midiNoteMapping'> & {
+    prepare: () => Promise<void>;
+  };
   /**
    * `replaces` names the one take in review that this result takes the place of. `run` is the same
    * for all takes of a range, also for its retries and for notes that are recorded later because it
@@ -189,6 +202,8 @@ const button: React.CSSProperties = {
   color: 'inherit',
 };
 const noop = () => {};
+const CHECK_FIRST =
+  'Check sound first: play a test note, listen to the test recording, and confirm the intended instrument before recording with the current settings.';
 
 function loadPreferences(forDrums: boolean): Preferences {
   const usual = forDrums ? drumDefaults : defaults,
@@ -335,6 +350,8 @@ export function AutoSamplingPanel(props: Props) {
     reviewTakes,
     appliedTakeIds,
     createCapture,
+    reserveInput = () => noop,
+    severalSoundsWith,
     onTake,
     onRunningChange,
     guidedStep,
@@ -362,7 +379,7 @@ export function AutoSamplingPanel(props: Props) {
     [settings, setSettings] = useState(initial.settings);
   const [outputs, setOutputs] = useState<Array<{ id: string; name: string }>>([]),
     [midiEnabled, setMidiEnabled] = useState(WebMidi.enabled),
-    [running, setRunning] = useState(false),
+    [ownRunning, setRunning] = useState(false),
     [progress, setProgress] = useState(''),
     [error, setError] = useState(''),
     [warnedTakes, setWarnedTakes] = useState<Array<RunNote & { takeId: string }>>([]),
@@ -380,13 +397,18 @@ export function AutoSamplingPanel(props: Props) {
     /** A size that the user chose is kept. The remembered one is cut to what fits. */
     [kitSize, setKitSize] = useState({ pads: initial.pads ?? DEFAULT_PADS, chosen: false }),
     [firstPad, setFirstPad] = useState(drums?.firstPad ?? 0),
-    [kitRefused, setKitRefused] = useState(false),
+    [startRefused, setStartRefused] = useState(false),
     /** Numbers of a kit that cannot be used, by the label of their field. The settings lack them. */
     [fieldProblems, setFieldProblems] = useState<Readonly<Record<string, string>>>({}),
     [checkNote, setCheckNote] = useState<number | undefined>(),
     [inputResolutionRequired, setInputResolutionRequired] = useState(false),
     [checkEvidence, setCheckEvidence] = useState<CheckEvidence | undefined>(),
     [heardConfirmed, setHeardConfirmed] = useState(false);
+  const { chosen, running: soundsRunning } = useSeveralSounds(),
+    // Music software is played in a window of its own, which can hide this one and end the run.
+    offersSeveral = !!severalSoundsWith && source !== 'software',
+    several = offersSeveral && chosen,
+    running = ownRunning || !!soundsRunning;
   const pendingNotesRef = useRef<RunNote[]>([]);
   const routesRef = useRef(saved.routes),
     samplerRef = useRef<AutoSampler | undefined>(undefined),
@@ -523,6 +545,10 @@ export function AutoSamplingPanel(props: Props) {
   useEffect(() => {
     if (!covered) unseenStuckNoteRef.current = undefined;
   }, [covered]);
+  // Nobody can see or stop the run once this panel has gone.
+  useEffect(() => (forDrums ? undefined : severalSounds.stop), [forDrums]);
+  // Another choice or step shows other fields, each with the number that is used.
+  useEffect(() => setFieldProblems({}), [guidedStep, several]);
   const setNumber = (key: Exclude<keyof AutoSampleSettings, 'stopWhenFaded'>, value: number) =>
     setSettings((current) => ({ ...current, [key]: value }));
   const enableMidi = async () => {
@@ -572,7 +598,7 @@ export function AutoSamplingPanel(props: Props) {
     checkRows = kit?.rows.filter(({ action }) => action !== 'keep') ?? [],
     checkRow = checkRows.find(({ note }) => note === checkNote) ?? checkRows[0];
   useEffect(() => {
-    if (!kitProblem) setKitRefused(false);
+    if (!kitProblem) setStartRefused(false);
   }, [kitProblem]);
   // End note and spacing choose the later range; every setting affecting the checked sound invalidates evidence.
   const routeKey = [
@@ -670,6 +696,74 @@ export function AutoSamplingPanel(props: Props) {
   useEffect(() => {
     onOpenRetriesChange?.(openRetries ? openRetries.split('|') : []);
   }, [onOpenRetriesChange, openRetries]);
+  /** What every recording needs. Throws what is missing. */
+  const connectedOutput = () => {
+    if (inputResolutionRequired || desiredAudioRef.current)
+      throw new Error('Choose an audio input after the saved device could not be found.');
+    if (!midiEnabled)
+      throw new Error('Enable MIDI from this panel before starting automatic capture.');
+    const output = WebMidi.getOutputById(outputId);
+    if (!output || output.state !== 'connected')
+      throw new Error('Choose a connected MIDI output before starting.');
+    return output;
+  };
+  const beginSounds = async () => {
+    if (samplerRef.current || stopOperationRef.current || soundsRunning || !severalSoundsWith)
+      return;
+    setError('');
+    try {
+      const output = connectedOutput(),
+        { prepare, ...recorder } = severalSoundsWith,
+        isConnected = () => WebMidi.getOutputById(outputId)?.state === 'connected';
+      // Nobody reviews these sounds before they are saved.
+      if (!checkReady) throw new Error(CHECK_FIRST);
+      onStopAudition();
+      setProgress('');
+      const reasons = await severalSounds.start(
+        {
+          ...recorder,
+          settings,
+          audioDeviceId,
+          outputId,
+          midi: {
+            isConnected,
+            send: (message) => output.send(message),
+            onDisconnect: (listener) => {
+              const changed = () => {
+                if (!isConnected()) listener();
+              };
+              WebMidi.addListener('portschanged', changed);
+              return () => WebMidi.removeListener('portschanged', changed);
+            },
+          },
+          inMemory: () => ({
+            retained: spaceRef.current.retained,
+            checkBytes: checkBytesRef.current,
+          }),
+        },
+        prepare,
+      );
+      if (reasons && mountedRef.current) setError(reasons.join(' '));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  };
+  /** Takes the input and the output, which are given back together when both are done with. */
+  const reserve = (): RouteLease => {
+    const endUse = reserveInput(),
+      output = midiRoutes.acquire(outputId, 'autosampling');
+    if (!output) {
+      endUse();
+      throw new Error('This MIDI output is busy with track capture.');
+    }
+    return {
+      ...output,
+      release: () => {
+        output.release();
+        endUse();
+      },
+    };
+  };
   const begin = async (
     onlyNote?: number,
     {
@@ -685,14 +779,14 @@ export function AutoSamplingPanel(props: Props) {
       checkSound?: boolean;
     } = {},
   ) => {
-    if (samplerRef.current || stopOperationRef.current) return;
+    if (samplerRef.current || stopOperationRef.current || soundsRunning) return;
     // What a field shows is what is used, so with a wrong number nothing at all is played.
     if (fieldProblem || (kitProblem && !again && !retry && !checkSound)) {
       setError('');
-      setKitRefused(true);
+      setStartRefused(true);
       return;
     }
-    setKitRefused(false);
+    setStartRefused(false);
     pressedRef.current = document.activeElement;
     setError('');
     if (checkSound) {
@@ -785,18 +879,11 @@ export function AutoSamplingPanel(props: Props) {
           throw new Error(
             forDrums
               ? 'Check sound first: play a test note and listen to the test recording before recording with the current settings.'
-              : 'Check sound first: play a test note, listen to the test recording, and confirm the intended instrument before recording with the current settings.',
+              : CHECK_FIRST,
           );
       }
-      if (inputResolutionRequired || desiredAudioRef.current)
-        throw new Error('Choose an audio input after the saved device could not be found.');
-      if (!midiEnabled)
-        throw new Error('Enable MIDI from this panel before starting automatic capture.');
-      const output = WebMidi.getOutputById(outputId);
-      if (!output || output.state !== 'connected')
-        throw new Error('Choose a connected MIDI output before starting.');
-      lease = midiRoutes.acquire(outputId, 'autosampling');
-      if (!lease) throw new Error('This MIDI output is busy with track capture.');
+      const output = connectedOutput();
+      lease = reserve();
       pendingNotesRef.current = checkSound || retry ? [] : notes.map(asPlanned);
       const earlierUnfinished = unfinishedNotes,
         earlierSilent = silentNotes;
@@ -1054,7 +1141,8 @@ export function AutoSamplingPanel(props: Props) {
       invalidateCheck();
       setProgress('');
       refreshOutputs();
-      if (outputId && WebMidi.getOutputById(outputId)?.state !== 'connected') {
+      // A run of several sounds notices it itself, and tells it in its summary.
+      if (outputId && !soundsRunning && WebMidi.getOutputById(outputId)?.state !== 'connected') {
         // The output is gone, so its note-off is refused as well. This message covers both.
         void stop();
         setError(
@@ -1066,7 +1154,7 @@ export function AutoSamplingPanel(props: Props) {
     return () => {
       if (WebMidi.enabled) WebMidi.removeListener('portschanged', changed);
     };
-  }, [invalidateCheck, midiEnabled, outputId, refreshOutputs, stop]);
+  }, [invalidateCheck, midiEnabled, outputId, refreshOutputs, soundsRunning, stop]);
   useEffect(() => {
     const visibility = () => {
       if (document.hidden && samplerRef.current) {
@@ -1156,7 +1244,7 @@ export function AutoSamplingPanel(props: Props) {
     onGuidedStepChange?.('review');
   };
   const continueWithRetries = retries.length > 0 || missingNotes.length > 0;
-  /** A multisample keeps its fields, which correct a number when they are left. */
+  /** One sound for a multisample keeps its fields, which correct a number when they are left. */
   const strictField = (label: string): FieldProblem => ({
     problem: fieldProblems[label],
     onProblem: (reason) =>
@@ -1164,7 +1252,8 @@ export function AutoSamplingPanel(props: Props) {
         reason ? { ...others, [label]: reason } : others,
       ),
   });
-  const strict = (label: string) => (forDrums ? { strict: strictField(label) } : {});
+  const strict = (label: string) =>
+    forDrums || (several && showCapture) ? { strict: strictField(label) } : {};
   const holdField = (
     <NumberField
       label="Hold duration"
@@ -1473,13 +1562,15 @@ export function AutoSamplingPanel(props: Props) {
               I heard the intended instrument in the test recording.
             </label>
           )}
-          {(guided || profile !== 'custom') && (
+          {(guided || several || profile !== 'custom') && (
             <p role="status">
               {checkReady
                 ? 'Sound check confirmed for the current settings.'
                 : guided
                   ? 'Before recording: play a test note, listen to the test recording, and confirm you heard the intended instrument. Changing the connection or these settings asks for a new check.'
-                  : 'A sound check is required before recording a range with a saved routing example.'}
+                  : several
+                    ? 'A sound check is required before several sounds are recorded.'
+                    : 'A sound check is required before recording a range with a saved routing example.'}
             </p>
           )}
           {guided && (
@@ -1522,6 +1613,7 @@ export function AutoSamplingPanel(props: Props) {
       {showCapture && (
         <section aria-labelledby={guided ? 'guided-capture-heading' : undefined}>
           {guided ? <h3 id="guided-capture-heading">Record</h3> : <h4>3. Record</h4>}
+          {offersSeveral && <SoundCountChoice disabled={running} />}
           <p>
             Choose the lowest and highest note and how far apart the recorded notes are. Each note
             is played on your instrument and recorded in turn.
@@ -1529,6 +1621,7 @@ export function AutoSamplingPanel(props: Props) {
           <div className="studio-guided-fields">
             <NumberField
               label="Start note"
+              {...strict('Start note')}
               hint={noteLabel?.(settings.startNote)}
               value={settings.startNote}
               min={0}
@@ -1539,6 +1632,7 @@ export function AutoSamplingPanel(props: Props) {
             />
             <NumberField
               label="End note"
+              {...strict('End note')}
               hint={noteLabel?.(settings.endNote)}
               value={settings.endNote}
               min={0}
@@ -1549,6 +1643,7 @@ export function AutoSamplingPanel(props: Props) {
             />
             <NumberField
               label="Note step"
+              {...strict('Note step')}
               hint="semitones between notes"
               value={settings.step}
               min={1}
@@ -1559,22 +1654,25 @@ export function AutoSamplingPanel(props: Props) {
             />
             {holdField}
           </div>
-          <p data-studio-range-summary>
-            {lastNote === undefined ? (
-              'This note range is not valid yet. The start note must not be higher than the end note.'
-            ) : (
-              <>
-                Records {notes.length} note{notes.length === 1 ? '' : 's'} from{' '}
-                {describeNote(notes[0])} to {describeNote(lastNote)}, every {settings.step} semitone
-                {settings.step === 1 ? '' : 's'}.{' '}
-                {settings.stopWhenFaded
-                  ? `Each take ends when the sound has faded, or after ${settings.tailSeconds} seconds of release tail. At most about ${captureSeconds.toFixed(0)} seconds, plus the wait for quiet before each note.`
-                  : `About ${captureSeconds.toFixed(1)} seconds, plus a short wait for the audio input before each note.`}
-              </>
-            )}
-            {notes.length > AUTO_SAMPLE_LIMITS.notes &&
-              ` Automatic recording is limited to ${AUTO_SAMPLE_LIMITS.notes} notes; narrow the range or use a larger note step.`}
-          </p>
+          {!several && (
+            <p data-studio-range-summary>
+              {lastNote === undefined ? (
+                'This note range is not valid yet. The start note must not be higher than the end note.'
+              ) : (
+                <>
+                  Records {notes.length} note{notes.length === 1 ? '' : 's'} from{' '}
+                  {describeNote(notes[0])} to {describeNote(lastNote)}, every {settings.step}{' '}
+                  semitone
+                  {settings.step === 1 ? '' : 's'}.{' '}
+                  {settings.stopWhenFaded
+                    ? `Each take ends when the sound has faded, or after ${settings.tailSeconds} seconds of release tail. At most about ${captureSeconds.toFixed(0)} seconds, plus the wait for quiet before each note.`
+                    : `About ${captureSeconds.toFixed(1)} seconds, plus a short wait for the audio input before each note.`}
+                </>
+              )}
+              {notes.length > AUTO_SAMPLE_LIMITS.notes &&
+                ` Automatic recording is limited to ${AUTO_SAMPLE_LIMITS.notes} notes; narrow the range or use a larger note step.`}
+            </p>
+          )}
           <details>
             <summary style={summary}>Optional timing details</summary>
             <label className="studio-guided-confirm" style={{ minHeight: 44 }}>
@@ -1623,31 +1721,36 @@ export function AutoSamplingPanel(props: Props) {
                 Return to review
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => void begin()}
-              disabled={running || disabled || previewActive || (guided && !checkReady)}
-              {...emphasis(midiEnabled && !running)}
-            >
-              Start automatic recording
-            </button>
-            <button
-              type="button"
-              onClick={() => void stop()}
-              disabled={!running}
-              {...emphasis(running)}
-            >
-              Stop automatic recording
-            </button>
-            <button
-              type="button"
-              onClick={() => void begin(settings.startNote)}
-              disabled={running || disabled || previewActive || (guided && !checkReady)}
-              style={button}
-            >
-              Record first note only
-            </button>
+            {!several && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void begin()}
+                  disabled={running || disabled || previewActive || (guided && !checkReady)}
+                  {...emphasis(midiEnabled && !running)}
+                >
+                  Start automatic recording
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void stop()}
+                  disabled={!running}
+                  {...emphasis(running)}
+                >
+                  Stop automatic recording
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void begin(settings.startNote)}
+                  disabled={running || disabled || previewActive || (guided && !checkReady)}
+                  style={button}
+                >
+                  Record first note only
+                </button>
+              </>
+            )}
             {!guided &&
+              !several &&
               retries.map((retry) => (
                 <button
                   key={retry.takeId}
@@ -1660,15 +1763,33 @@ export function AutoSamplingPanel(props: Props) {
                 </button>
               ))}
           </div>
-          <p>
-            Stop ends the note being played and keeps the takes that already finished. The note in
-            progress is not kept.
-          </p>
-          {!guided && retries.length > 0 && (
+          {!several && (
+            <p>
+              Stop ends the note being played and keeps the takes that already finished. The note in
+              progress is not kept.
+            </p>
+          )}
+          {!guided && !several && retries.length > 0 && (
             <p>
               A take that came back silent or clipped can be retried on its own. The first take
               stays in review until a retry comes back clean.
             </p>
+          )}
+          {several && (
+            <SeveralSoundsCapture
+              settings={settings}
+              notes={notes}
+              describeNote={describeNote}
+              space={{
+                retained: spaceRef.current.retained,
+                checkBytes: checkBytesRef.current,
+              }}
+              settingsProblem={fieldProblem}
+              blocked={disabled || previewActive || (guided && !checkReady)}
+              refused={startRefused}
+              onRefused={setStartRefused}
+              onStart={() => void beginSounds()}
+            />
           )}
         </section>
       )}
@@ -1683,7 +1804,7 @@ export function AutoSamplingPanel(props: Props) {
           field={strictField}
           rows={kit.rows}
           problem={kitProblem}
-          refused={kitRefused}
+          refused={startRefused}
           onDecide={(choice) =>
             drums.onDecide(
               kit.rows.map(({ padIndex }) => padIndex),

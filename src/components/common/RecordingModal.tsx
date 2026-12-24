@@ -21,6 +21,10 @@ import {
 } from '../../utils/recordingApplication';
 import { useAppContext, type DrumSample, type MultisampleFile } from '../../context/AppContext';
 import { isInTopDialog, useOwnedDialog } from '../../hooks/useOwnedDialog';
+import { RecorderReservation, type EndUse } from '../../audio/recording/recordingLease';
+import { severalSounds } from '../../audio/recording/severalSounds';
+import { useSeveralSounds } from '../../hooks/useSeveralSounds';
+import { SoundRunSummary } from './SoundRunSummary';
 import { AutoSamplingPanel, type GuidedSamplingStep } from './AutoSamplingPanel';
 import type {
   AutoCaptureCallbacks,
@@ -224,8 +228,13 @@ export function RecordingModal({
   const [resolution, setResolution] = useState<Resolution>(''),
     [applying, setApplying] = useState(false),
     [previewActive, setPreviewActive] = useState(false),
-    [automaticActive, setAutomaticActive] = useState(false),
+    [rangeActive, setAutomaticActive] = useState(false),
     [confirmDiscard, setConfirmDiscard] = useState(false);
+  const { running: soundsRunning, summary: soundsSummary } = useSeveralSounds(),
+    // A run can still be ending when the recorder is opened again.
+    automaticActive = rangeActive || !!soundsRunning,
+    /** Where to go once the recorder is closed. */
+    openLibraryRef = useRef(false);
   /** A correction that was asked for and refused. */
   const [refusedKeys, setRefusedKeys] = useState<Correction | undefined>(),
     [heardAnnouncement, setHeardAnnouncement] = useState('');
@@ -262,6 +271,10 @@ export function RecordingModal({
     }, []),
     guidedIntentRef = useRef(guidedIntent);
   guidedIntentRef.current = guidedIntent;
+  const [reservation] = useState(() => new RecorderReservation()),
+    reserveInput = useCallback(() => reservation.use(), [reservation]),
+    /** For the input of the session. */
+    endUseRef = useRef<EndUse | undefined>(undefined);
   const sessionRef = useRef<CaptureSession | undefined>(undefined),
     previewRef = useRef<
       { context: AudioContext; source: AudioBufferSourceNode; id: string } | undefined
@@ -390,9 +403,15 @@ export function RecordingModal({
     await releasePreview(true);
   }, [releasePreview]);
   const dispose = useCallback(async () => {
-    const owned = sessionRef.current;
+    const owned = sessionRef.current,
+      endUse = endUseRef.current;
     sessionRef.current = undefined;
-    await owned?.dispose();
+    endUseRef.current = undefined;
+    try {
+      await owned?.dispose();
+    } finally {
+      endUse?.();
+    }
   }, []);
   const close = useCallback(() => {
     generationRef.current += 1;
@@ -407,8 +426,13 @@ export function RecordingModal({
     void stopPreview();
     void dispose();
     onClose();
+    if (!openLibraryRef.current) return;
+    openLibraryRef.current = false;
+    requestAnimationFrame(() =>
+      window.dispatchEvent(new CustomEvent('opstudio-open-workspace', { detail: 'library' })),
+    );
   }, [dispose, onClose, stopPreview]);
-  const requestClose = useCallback(() => {
+  const askToClose = useCallback(() => {
     if (
       takesRef.current.length ||
       automaticActive ||
@@ -419,6 +443,15 @@ export function RecordingModal({
     }
     close();
   }, [automaticActive, close, status.state]);
+  const requestClose = useCallback(() => {
+      openLibraryRef.current = false;
+      askToClose();
+    }, [askToClose]),
+    /** Takes in review are asked about first, as always. */
+    openLibrary = () => {
+      openLibraryRef.current = true;
+      askToClose();
+    };
   useOwnedDialog({ active: isOpen, dialogRef, onClose: requestClose });
   useOwnedDialog({
     active: isOpen && confirmDiscard,
@@ -681,7 +714,10 @@ export function RecordingModal({
       },
     });
   const makeAutomaticCapture = useCallback(
-    (callbacks: AutoCaptureCallbacks, { maxSeconds, addsTake }: AutoCaptureRequest) => {
+    (
+      callbacks: AutoCaptureCallbacks,
+      { maxSeconds, addsTake, held }: AutoCaptureRequest & { held?: ReturnType<typeof usage> },
+    ) => {
       const generation = generationRef.current;
       return new CaptureSession({
         mediaDevices: navigator.mediaDevices,
@@ -691,7 +727,10 @@ export function RecordingModal({
         createWorkletNode: (context, options) =>
           new AudioWorkletNode(context, 'op-patchstudio-capture', options),
         capture: { mode: 'manual', preRollSeconds: 0, maxSeconds },
-        getRetainedUsage: usage,
+        getRetainedUsage: () => {
+          const { count, bytes } = usage();
+          return { count: count + (held?.count ?? 0), bytes: bytes + (held?.bytes ?? 0) };
+        },
         addsTake,
         onStatus: (value) => {
           callbacks.onStatus(value);
@@ -801,6 +840,30 @@ export function RecordingModal({
     },
     [dispose],
   );
+  /** For a run of several sounds, like `changeAutomatic` for a range. */
+  const prepareSounds = useCallback(async () => {
+    setError('');
+    await dispose();
+  }, [dispose]);
+  const tellStuckNote = useCallback(
+    (message: string) =>
+      dispatch({
+        type: 'ADD_NOTIFICATION',
+        payload: {
+          id: crypto.randomUUID(),
+          type: 'error',
+          title: 'A note may still be sounding',
+          message,
+        },
+      }),
+    [dispatch],
+  );
+  // The recorder was closed before its summary could say this.
+  useEffect(() => {
+    if (isOpen || instrument !== 'multisample' || !soundsSummary) return;
+    const stuckNote = severalSounds.takeStuckNote();
+    if (stuckNote) tellStuckNote(stuckNote);
+  }, [instrument, isOpen, soundsSummary, tellStuckNote]);
   const enable = async () => {
     if (busy) return;
     if (!supported) {
@@ -816,11 +879,20 @@ export function RecordingModal({
     await dispose();
     if (generation !== generationRef.current || applyGeneration !== applyGenerationRef.current)
       return;
+    let endUse: EndUse;
+    try {
+      endUse = reserveInput();
+    } catch (reason) {
+      setError((reason as Error).message);
+      return;
+    }
     const session = makeSession(generation);
     sessionRef.current = session;
+    endUseRef.current = endUse;
     const enabled = await session.enableInput(deviceId);
     if (generation !== generationRef.current) {
       await session.dispose();
+      endUse();
       if (sessionRef.current === session) sessionRef.current = undefined;
       return;
     }
@@ -852,10 +924,14 @@ export function RecordingModal({
     }
   };
   const stop = async () => {
-    const owned = sessionRef.current;
+    const owned = sessionRef.current,
+      endUse = endUseRef.current;
     if (!owned) return;
     await owned.stop();
-    if (sessionRef.current === owned) sessionRef.current = undefined;
+    // Otherwise it is being disposed of, which ends the use as well.
+    if (sessionRef.current !== owned) return;
+    sessionRef.current = undefined;
+    endUse?.();
   };
   const auditionBuffer = async (audioBuffer: AudioBuffer, id: string, section?: SampleSection) => {
     const generation = generationRef.current,
@@ -1199,16 +1275,6 @@ export function RecordingModal({
   };
   if (!isOpen) return null;
   const openedFor = (target.kind === 'drum' && target.padIndex) || 0;
-  const tellStuckNote = (message: string) =>
-    dispatch({
-      type: 'ADD_NOTIFICATION',
-      payload: {
-        id: crypto.randomUUID(),
-        type: 'error',
-        title: 'A note may still be sounding',
-        message,
-      },
-    });
   // From the takes as they are now, so it goes as soon as they have a key or are removed.
   const withoutKey = takes
     .filter((take) => take.sentNote !== undefined && take.provisional)
@@ -1351,8 +1417,10 @@ export function RecordingModal({
           >
             <strong>Discard recording work?</strong>
             <p>
-              Recording will stop and any takes still in review will be lost. Added takes stay in
-              the project.
+              {soundsRunning
+                ? 'Recording will stop. The sounds that are already saved stay in the Library, and the sound in progress is lost.'
+                : 'Recording will stop and any takes still in review will be lost. Added takes stay in the project.'}
+              {soundsRunning && takes.length > 0 && ' Takes still in review will be lost as well.'}
             </p>
             <div style={{ display: 'flex', gap: 8 }}>
               <button
@@ -1662,6 +1730,12 @@ export function RecordingModal({
                 }))}
                 appliedTakeIds={appliedTakeIds}
                 createCapture={makeAutomaticCapture}
+                reserveInput={reserveInput}
+                severalSoundsWith={{
+                  createCapture: makeAutomaticCapture,
+                  midiNoteMapping: state.midiNoteMapping,
+                  prepare: prepareSounds,
+                }}
                 onTake={retainAutomaticTake}
                 covered={confirmDiscard}
                 onStuckNote={tellStuckNote}
@@ -1673,6 +1747,17 @@ export function RecordingModal({
                 onStopAudition={stopPreview}
                 onCheckBytesChange={setCheckBytes}
                 previewActive={previewActive}
+              />
+            )}
+            {instrument === 'multisample' && (
+              <SoundRunSummary
+                noteLabel={noteLabel}
+                covered={confirmDiscard}
+                hasList={
+                  !guided || (guidedIntent?.source !== 'software' && guidedStep === 'capture')
+                }
+                disabled={automaticActive || active || busy}
+                onOpenLibrary={openLibrary}
               />
             )}
             {instrument === 'drum' &&
@@ -1705,6 +1790,7 @@ export function RecordingModal({
                   }))}
                   appliedTakeIds={appliedTakeIds}
                   createCapture={makeAutomaticCapture}
+                  reserveInput={reserveInput}
                   onTake={retainAutomaticTake}
                   covered={confirmDiscard}
                   onStuckNote={tellStuckNote}
