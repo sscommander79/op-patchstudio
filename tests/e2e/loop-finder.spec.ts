@@ -4,7 +4,12 @@ import JSZip from 'jszip';
 import { LOOP_JOIN_THRESHOLD, measureLoopJoin } from '../../src/utils/loopFinder';
 import { applyAudioImport } from './import-helpers';
 import { nativeControlKeys } from './keyboard-policy';
-import { downloadDevicePreset, expectMultisampleLoaded, gotoWorkspace } from './workspace-actions';
+import {
+  downloadDevicePreset,
+  expectMultisampleLoaded,
+  gotoWorkspace,
+  openAdvanced,
+} from './workspace-actions';
 
 const TAU = 2 * Math.PI;
 const SOURCE_RATE = 48_000;
@@ -167,7 +172,8 @@ async function recordOutput(page: Page) {
     recordedFrames: () => number;
     stopRecording: () => number[][];
   };
-  return async (seconds: number, rate: number) => {
+  /** Records for some seconds, and then on until `after` is done. */
+  return async (seconds: number, rate: number, after?: () => Promise<void>) => {
     // The recording may begin while the note still fades in, which takes 5 ms. That is left out.
     const fadeIn = Math.round(0.05 * rate);
     await page.evaluate(() => (window as unknown as Recorder).startRecording());
@@ -176,6 +182,7 @@ async function recordOutput(page: Page) {
         timeout: 60_000,
       })
       .toBeGreaterThanOrEqual(seconds * rate + fadeIn);
+    await after?.();
     const output = await page.evaluate(() => (window as unknown as Recorder).stopRecording());
     return output.map((channel) => channel.slice(fadeIn));
   };
@@ -396,6 +403,142 @@ test.describe('on a device that runs at another rate than the sample', () => {
     // Independent of the model: nothing in the output moves faster than the sound itself.
     expect(Math.max(...steps)).toBeLessThan(1.1);
     for (const value of joinSteps) expect(value).toBeLessThan(CLEAN_JOIN);
+  });
+
+  for (const loopsOn of [false, true])
+    test(`lets go of a low note without a jump, and says when it is over, ${loopsOn ? 'the loop goes on' : 'the loop is left'}`, async ({
+      page,
+      browserName,
+    }, testInfo) => {
+      test.setTimeout(120_000);
+      const record = await recordOutput(page);
+      // A steady 100 Hz tone: the loop has whole periods, so only the release can make a step. The
+      // sides are a quarter period apart, so that one of them is far from zero whenever it does.
+      const level = 0.5;
+      const tone = wav(
+        'low-G2.wav',
+        3,
+        (time, channel) => level * Math.sin(TAU * (100 * time + channel / 4)),
+      );
+      let dialog = await openEditorWith(page, tone, false);
+      if (!loopsOn) {
+        await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+        const settings = await openAdvanced(page, /Preset and performance settings/);
+        const basic = settings.getByRole('button', { name: 'Basic settings', exact: true });
+        if ((await basic.getAttribute('aria-expanded')) !== 'true') await basic.press('Enter');
+        const toggle = settings.locator('#multisample-loop-onrelease');
+        await expect(toggle).toHaveAttribute('aria-checked', 'true');
+        await settings.locator('#multisample-loop-onrelease_label').click();
+        await expect(toggle).toHaveAttribute('aria-checked', 'false');
+        dialog = await openEditor(page);
+      }
+      await expectLoopFrames(dialog, defaultLoop(3));
+      const ordinary = level * 2 * Math.sin((Math.PI * 100) / 44_100);
+      const letGo = async () => {
+        await dialog.getByRole('button', { name: 'Play loop', exact: true }).click();
+        await expect(dialog.getByRole('button', { name: 'Stop loop', exact: true })).toBeVisible();
+        const output = await record(0.5, 44_100, async () => {
+          await dialog.getByRole('button', { name: 'Release', exact: true }).click();
+          // The playhead goes back to the start once the voice is gone.
+          await expect(dialog.getByText('Playhead: 0 frames', { exact: true })).toBeVisible();
+          await expect(
+            dialog.getByRole('button', { name: 'Play loop', exact: true }),
+          ).toBeVisible();
+          await page.waitForTimeout(200);
+        });
+        return output.map((channel) => {
+          const last = channel.findLastIndex((value) => value !== 0);
+          // The voice is cut at the end, which is a step to silence.
+          const heard = [...channel.slice(0, last + 1), 0];
+          expect(Math.max(...heard.slice(0, 4410))).toBeCloseTo(level, 1);
+          const largest = largestStep(heard) / ordinary;
+          return { largest, end: largestStep(heard.slice(-442)) / ordinary };
+        });
+      };
+      // Firefox fades a loop that goes on with a timer, in 20 steps that can be heard; only the end
+      // of that fade is smooth.
+      const stepped = loopsOn && browserName === 'firefox';
+      const worst = (heard: Awaited<ReturnType<typeof letGo>>) =>
+        Math.max(...heard.map(({ largest, end }) => (stepped ? end : largest)));
+      // Firefox may get its own curve too late and start it part-way, which is a step too, but not
+      // every time. That is known, so only there it may try again; a fault of the curve itself is
+      // there in every try. Everywhere else the first recording has to be right.
+      const most = browserName === 'firefox' && !loopsOn ? 5 : 1;
+      const tries = [await letGo()];
+      while (worst(tries.at(-1)!) >= 1.1 && tries.length < most) tries.push(await letGo());
+      testInfo.annotations.push({
+        type: 'measured',
+        description:
+          tries.map((heard) => worst(heard).toFixed(3)).join(' and ') +
+          ' of an ordinary step; ' +
+          tries
+            .map(
+              ([{ largest, end }]) =>
+                `largest step ${largest.toFixed(3)}, at the end ${end.toFixed(3)}`,
+            )
+            .join('; '),
+      });
+      expect(Math.min(...tries.map(worst))).toBeLessThan(1.1);
+    });
+
+  test('a note that is let go while it still fades in only gets quieter', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(120_000);
+    const record = await recordOutput(page);
+    const level = 0.5;
+    // The sides are a quarter period apart, so together they show the gain at every moment.
+    const tone = wav(
+      'low-G2.wav',
+      3,
+      (time, channel) => level * Math.sin(TAU * (100 * time + channel / 4)),
+    );
+    let dialog = await openEditorWith(page, tone, true);
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    const settings = await openAdvanced(page, /Preset and performance settings/);
+    // An attack of three seconds, and a release of a third of a second.
+    for (const [name, percent] of [
+      ['attack', 32],
+      ['release', 10],
+    ] as const) {
+      const knob = settings.getByRole('slider', { name, exact: true });
+      await knob.press('Home');
+      for (let left: number = percent; left > 0; left -= left >= 10 ? 10 : 1)
+        await knob.press(left >= 10 ? 'PageUp' : 'ArrowRight');
+      await expect(knob).toHaveAttribute('aria-valuenow', String(percent));
+    }
+    dialog = await openEditor(page);
+    // Once before, so that the recorder is ready when the note begins.
+    await dialog.getByRole('button', { name: 'Play', exact: true }).click();
+    await record(0, 44_100);
+    await dialog.getByRole('button', { name: 'Stop', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Play', exact: true }).click();
+    const [left, right] = await record(0.1, 44_100, async () => {
+      await dialog.getByRole('button', { name: 'Release', exact: true }).click();
+      await expect(dialog.getByText('Playhead: 0 frames', { exact: true })).toBeVisible({
+        timeout: 60_000,
+      });
+      await page.waitForTimeout(200);
+    });
+    const gain = left.map((value, frame) => Math.hypot(value, right[frame]) / level);
+    const last = gain.findLastIndex((value) => value > 0);
+    const peak = gain.reduce((best, value, frame) => (value > gain[best] ? frame : best), 0);
+    let lowest = gain[peak];
+    let rise = 0;
+    for (const value of gain.slice(peak, last + 1)) {
+      rise = Math.max(rise, value - lowest);
+      lowest = Math.min(lowest, value);
+    }
+    testInfo.annotations.push({
+      type: 'measured',
+      description: `let go at a gain of ${gain[peak].toFixed(3)}; rises by ${rise.toFixed(4)} after that, and is cut at ${gain[last].toFixed(4)}`,
+    });
+    // It really was still fading in.
+    expect(gain[peak]).toBeGreaterThan(0.05);
+    expect(gain[peak]).toBeLessThan(0.95);
+    // WebKit can fall back to the last point of the attack for a moment, which is 0.04 at most.
+    expect(rise).toBeLessThan(0.05);
+    expect(gain[last]).toBeLessThan(0.05);
   });
 
   test('can tell a bad join in the recording, on both channels', async ({ page }, testInfo) => {

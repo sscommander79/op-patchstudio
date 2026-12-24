@@ -1,16 +1,18 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ComponentProps } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WaveformZoomModal } from '../../components/common/WaveformZoomModal';
 
 /** The real player on an audio device that takes as long to wake up as the test wants. */
 const device = vi.hoisted(() => ({
+  now: 0,
   waiting: [] as Array<() => void>,
   sources: [] as Array<{
     start: ReturnType<typeof vi.fn>;
     stop: ReturnType<typeof vi.fn>;
     loop?: boolean;
     loopStart?: number;
+    onended?: (() => void) | null;
   }>,
 }));
 
@@ -53,7 +55,7 @@ vi.mock('../../utils/audioContext', () => {
   };
   return {
     audioContextManager: {
-      getCurrentTime: () => 0,
+      getCurrentTime: () => device.now,
       getSampleRate: () => 44_100,
       getAudioContext: () => new Promise((resolve) => device.waiting.push(() => resolve(context))),
     },
@@ -82,7 +84,7 @@ const tone = () => {
   return buffer;
 };
 type Props = ComponentProps<typeof WaveformZoomModal>;
-const openEditor = () => {
+const openEditor = (more: Partial<Props> = {}) => {
   const props: Props = {
     isOpen: true,
     onClose: vi.fn(),
@@ -93,6 +95,7 @@ const openEditor = () => {
     initialLoopEnd: 2.5,
     onSave: vi.fn(),
     onSaveForAll: vi.fn(),
+    ...more,
   };
   const view = render(<WaveformZoomModal {...props} />);
   return {
@@ -106,6 +109,7 @@ const wakeUp = () => act(async () => device.waiting.splice(0).forEach((start) =>
 
 describe('a preview that is still starting', () => {
   beforeEach(() => {
+    device.now = 0;
     device.waiting.length = 0;
     device.sources.length = 0;
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
@@ -385,5 +389,152 @@ describe('a preview that is still starting', () => {
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  describe('a released loop', () => {
+    let frames: Map<number, FrameRequestCallback>;
+    beforeEach(() => {
+      let last = 0;
+      frames = new Map();
+      vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+        frames.set(++last, callback);
+        return last;
+      });
+      vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+    /** The audio clock, the timers and the screen all move on by this much. */
+    const pass = (seconds: number) =>
+      act(() => {
+        device.now += seconds;
+        vi.advanceTimersByTime(seconds * 1000);
+        const due = [...frames.values()];
+        frames.clear();
+        due.forEach((callback) => callback(0));
+      });
+    const playhead = () => screen.getByText(/^Playhead/).textContent;
+    const START = 'Playhead: 0 frames';
+
+    // The release of a loop that is tried out takes a tenth of a second.
+    it.each([true, false])('ends the playhead with the sound, loopOnRelease=%s', async (keeps) => {
+      openEditor({ loopOnRelease: keeps });
+      press('Play loop');
+      await wakeUp();
+      pass(0.05);
+      const playing = playhead();
+      press('Release');
+      pass(0.05);
+      expect(playhead()).not.toBe(playing);
+      expect(playhead()).not.toBe(START);
+      expect(frames.size).toBe(1);
+      pass(0.1);
+      expect(frames.size).toBe(0);
+      expect(playhead()).toBe(START);
+      expect(screen.getByRole('button', { name: 'Play loop' })).toBeInTheDocument();
+      pass(5);
+      expect(playhead()).toBe(START);
+    });
+
+    it('also ends when the release takes no time at all', async () => {
+      const ampEnvelope = { attack: 0, decay: 0, sustain: 32767, release: 0 };
+      openEditor({ loopEnabled: true, loopOnRelease: true, ampEnvelope });
+      press('Play');
+      await wakeUp();
+      pass(0.05);
+      press('Release');
+      pass(0.05);
+      expect(frames.size).toBe(0);
+      expect(playhead()).toBe(START);
+    });
+
+    it.each(['Play', 'Play loop'])('is not heard of again after %s', async (next) => {
+      openEditor({ loopOnRelease: true });
+      press('Play loop');
+      await wakeUp();
+      const oldEnd = device.sources[0].onended;
+      pass(0.05);
+      press('Release');
+      pass(0.05);
+      press(next);
+      await wakeUp();
+      // The first loop would have ended during this, and its source says so too.
+      pass(0.1);
+      act(() => oldEnd?.());
+      pass(0.1);
+      expect(device.sources).toHaveLength(2);
+      expect(device.sources[1].stop).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled();
+      expect(frames.size).toBe(1);
+      expect(playhead()).not.toBe(START);
+    });
+  });
+
+  describe('a held P key that is let go somewhere else', () => {
+    const LEAVING: Array<[string, () => void]> = [
+      ['the window loses focus', () => fireEvent.blur(window)],
+      [
+        'the page is hidden',
+        () => {
+          const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+          fireEvent(document, new Event('visibilitychange'));
+          hidden.mockRestore();
+        },
+      ],
+    ];
+    const hold = () => fireEvent.keyDown(document, { key: 'p' });
+    const letGo = () => fireEvent.keyUp(document, { key: 'p' });
+
+    it.each(LEAVING)('never sounds when %s while it starts', async (_name, leave) => {
+      openEditor({ loopEnabled: true });
+      hold();
+      leave();
+      await wakeUp();
+      expect(device.sources).toHaveLength(0);
+    });
+    it.each(LEAVING)('stops when %s, and works again', async (_name, leave) => {
+      openEditor({ loopEnabled: true });
+      hold();
+      await wakeUp();
+      expect(device.sources[0].stop).not.toHaveBeenCalled();
+      leave();
+      expect(device.sources[0].stop).toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Pause' })).toBeDisabled();
+      hold();
+      await wakeUp();
+      expect(device.sources).toHaveLength(2);
+      letGo();
+      expect(device.sources[1].stop).toHaveBeenCalled();
+    });
+    it.each(LEAVING)('leaves a newer loop alone when %s', async (_name, leave) => {
+      openEditor();
+      hold();
+      await wakeUp();
+      press('Play loop');
+      leave();
+      await wakeUp();
+      leave();
+      letGo();
+      expect(device.sources).toHaveLength(2);
+      expect(device.sources[1]).toMatchObject({ loop: true });
+      expect(device.sources[1].stop).not.toHaveBeenCalled();
+    });
+    it.each(LEAVING)('leaves a loop alone that no key started, when %s', async (_name, leave) => {
+      openEditor();
+      press('Play loop');
+      await wakeUp();
+      leave();
+      expect(device.sources[0].stop).not.toHaveBeenCalled();
+    });
+    it('goes on when the page only becomes visible', async () => {
+      openEditor();
+      hold();
+      await wakeUp();
+      fireEvent(document, new Event('visibilitychange'));
+      expect(device.sources[0].stop).not.toHaveBeenCalled();
+    });
   });
 });

@@ -734,7 +734,6 @@ export function WaveformZoomModal({
   const release = useCallback(() => {
     const noteId = currentNoteIdRef.current;
     if (!noteId) return;
-    releaseNote(noteId, false);
     const voiceClock = previewClockRef.current;
     if (voiceClock) {
       previewClockRef.current = {
@@ -745,6 +744,8 @@ export function WaveformZoomModal({
       };
     }
     setTransport('released');
+    // Last, because a release that takes no time ends the voice, and says so, before this returns.
+    releaseNote(noteId, false);
   }, [playheadFrame, releaseNote]);
 
   useEffect(() => {
@@ -769,20 +770,32 @@ export function WaveformZoomModal({
         heldRequestRef.current = playRequestRef.current === before ? null : playRequestRef.current;
       }
     };
+    const letGo = () => {
+      if (!previewHeldRef.current) return;
+      previewHeldRef.current = false;
+      // Anything that has started, paused or stopped since then is no longer this key's sound.
+      if (heldRequestRef.current === playRequestRef.current) stopRef.current();
+      heldRequestRef.current = null;
+    };
     const keyUp = (event: KeyboardEvent) => {
       if ((event.key === 'p' || event.key === 'P') && previewHeldRef.current) {
         event.preventDefault();
-        previewHeldRef.current = false;
-        // Anything that has started, paused or stopped since then is no longer this key's sound.
-        if (heldRequestRef.current === playRequestRef.current) stopRef.current();
-        heldRequestRef.current = null;
+        letGo();
       }
+    };
+    // Key-up may never arrive after leaving the window.
+    const onVisibility = () => {
+      if (document.hidden) letGo();
     };
     document.addEventListener('keydown', keyDown);
     document.addEventListener('keyup', keyUp);
+    window.addEventListener('blur', letGo);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       document.removeEventListener('keydown', keyDown);
       document.removeEventListener('keyup', keyUp);
+      window.removeEventListener('blur', letGo);
+      document.removeEventListener('visibilitychange', onVisibility);
       previewHeldRef.current = false;
       heldRequestRef.current = null;
     };
