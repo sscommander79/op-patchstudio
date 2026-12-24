@@ -28,6 +28,22 @@ vi.mock('../../utils/heardNote', async (importOriginal) => ({
   compareWithSentNote,
 }));
 
+/** What happens between the preparation of the takes and their way into the project. */
+let onPrepared: (() => void) | undefined;
+vi.mock('../../utils/recordingApplication', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../utils/recordingApplication')>();
+  return {
+    ...real,
+    prepareRecordingApplication: async (
+      ...request: Parameters<typeof real.prepareRecordingApplication>
+    ) => {
+      const prepared = await real.prepareRecordingApplication(...request);
+      onPrepared?.();
+      return prepared;
+    },
+  };
+});
+
 // Long enough for a busy machine; a run of this instrument itself takes milliseconds.
 vi.setConfig({ testTimeout: 60_000 });
 const RATE = 8_000;
@@ -241,6 +257,7 @@ beforeEach(() => {
   lost = new Set();
   clipped = new Set();
   hold = undefined;
+  onPrepared = undefined;
   sequence = 0;
   devicesUsed.length = 0;
   compareWithSentNote.mockClear();
@@ -691,6 +708,35 @@ describe('the latest answer about the sound on a pad', () => {
     await user.click(radio(/^Keep/));
     load(2, 'other.wav', 903);
     expect(radio(/^Keep/).checked).toBe(false);
+  });
+});
+
+describe('what happened to the takes', () => {
+  /** How often a screen reader hears it: here in the recorder, and in the app's notifications. */
+  const announced = (text: RegExp) => [
+    [...document.querySelectorAll('[role="alert"], [role="status"], [aria-live="polite"]')].filter(
+      (region) => text.test(region.textContent!) && region.getAttribute('aria-live') !== 'off',
+    ).length,
+    context.state.notifications.filter(({ message }) => text.test(message)).length,
+  ];
+
+  it('is announced once when they were added', async () => {
+    const { user } = await openKit(2);
+    await run(user, 2);
+    await add(user);
+    expect(screen.getByText(/2 takes added/)).toBeVisible();
+    expect(announced(/2 takes added|2 assigned/)).toEqual([0, 1]);
+  });
+
+  it('is announced once when they were refused, here or by the project', async () => {
+    const { user } = await openKit(2);
+    await run(user, 2);
+    onPrepared = () => load(2, 'late.wav', 902);
+    fireEvent.click(button('Add selected takes'));
+    expect(await screen.findByText(/No takes were added.*Pad 2 has changed/)).toBeVisible();
+    expect(announced(/Pad 2 has changed/)).toEqual([0, 1]);
+    await user.click(button('Add selected takes'));
+    expect(announced(/Pad 2 has changed/)).toEqual([1, 1]);
   });
 });
 
