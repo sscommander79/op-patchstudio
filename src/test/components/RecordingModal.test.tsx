@@ -1071,7 +1071,7 @@ describe('RecordingModal review workflow', () => {
         sampleRate: 8_000,
       }),
     );
-    expect(await screen.findByRole('alert', undefined, { timeout: 3_000 })).toHaveTextContent(
+    expect(await screen.findByRole('alert')).toHaveTextContent(
       'MIDI note 48 did not produce a complete take.',
     );
     expect(screen.getByRole('button', { name: /^Record missing .*48/ })).toBeEnabled();
