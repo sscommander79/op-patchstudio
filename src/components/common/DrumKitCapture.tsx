@@ -119,7 +119,7 @@ export function DrumKitCapture({
         <ul className="studio-kit-map" aria-label="Notes and pads">
           {rows.map(({ note, padIndex, sound, action }) => (
             <li key={padIndex} data-kit-action={action}>
-              <strong>Pad {padIndex + 1}</strong> {describeNote(note)}:{' '}
+              <strong>Pad {padIndex + 1}</strong>, {describeNote(note)}:{' '}
               {actionText[action](sound?.name ?? '')}
             </li>
           ))}
@@ -266,8 +266,9 @@ export function DrumKitCapture({
         <section aria-label="Unfinished notes">
           <h4>Finish the missing notes</h4>
           <p>
-            The recording ended before {missing.map(({ text }) => text).join('; ')}. Fix what went
-            wrong, then record {missing.length === 1 ? 'it' : 'them'} with the current times.
+            The recording ended before {missing.map(({ text }) => text).join('; ')}. If something
+            went wrong, fix that first. Then record {missing.length === 1 ? 'it' : 'them'} with the
+            current times.
           </p>
           <div className="studio-action-row">
             <button

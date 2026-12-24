@@ -32,7 +32,7 @@ import { planProjectAudioCapacity } from '../../utils/audioSlicing';
 import { chosenZoneText, fullInstrument, locateChosenZone } from '../../utils/multisampleZones';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { midiNoteToString } from '../../utils/audio';
-import { onPadsNow, padConflictText, type PadDestination } from '../../utils/drumPads';
+import { DRUM_PADS, onPadsNow, padConflictText, type PadDestination } from '../../utils/drumPads';
 import { compareWithSentNote, type NoteComparison } from '../../utils/heardNote';
 import {
   correctionKeys,
@@ -321,6 +321,14 @@ export function RecordingModal({
     if (!padsNow) setPadsRefused(false);
     else if (padsRefused) padRefusalRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [padsNow, padsRefused]);
+  /** A reason that lies in the pads goes when it no longer holds. Any other stays to be read. */
+  const showRefusal = useCallback((reason: string) => {
+    if (
+      reason === padProblem(takesRef.current, stateRef.current.drumSamples, openedForPadRef.current)
+    )
+      setPadsRefused(true);
+    else setError(reason);
+  }, []);
   /** The target only matters for takes that have no pad of their own. */
   const asksTarget = !!occupied && (!kitOpen || takes.some((take) => take.selected && !take.pad));
   const supported =
@@ -396,6 +404,7 @@ export function RecordingModal({
       checkBytesRef.current = 0;
       setApplying(false);
       setAutomaticActive(false);
+      setKitOpen(false);
       void dispose();
       void stopPreview();
       return;
@@ -420,7 +429,6 @@ export function RecordingModal({
     setReplaceDropped(false);
     setLateTakeIds([]);
     setRefusedKeys(undefined);
-    setKitOpen(false);
     setPadsRefused(false);
     setHeardAnnouncement('');
     announcedHeardRef.current = { audio: new WeakSet(), takes: 0 };
@@ -478,12 +486,7 @@ export function RecordingModal({
     setQuestion(false);
     if (receipt.status === 'rejected') {
       const reason = receipt.error || 'The project changed. No takes were added.';
-      if (
-        reason ===
-        padProblem(takesRef.current, stateRef.current.drumSamples, openedForPadRef.current)
-      )
-        setPadsRefused(true);
-      else setError(reason);
+      showRefusal(reason);
       setAnnouncedElsewhere(receipt.untold ? '' : reason);
       return;
     }
@@ -506,7 +509,7 @@ export function RecordingModal({
       const open = [...takesRef.current.map(({ id }) => id), ...openRetriesRef.current];
       setGuidedStep(open.some((id) => !appliedIds.has(id)) ? 'review' : 'finish');
     }
-  }, [instrument, state.recordingCommitResult, updateTakes]);
+  }, [instrument, showRefusal, state.recordingCommitResult, updateTakes]);
   useLayoutEffect(() => {
     if (question) wasAsked.current = true;
     if (busy) {
@@ -1057,6 +1060,7 @@ export function RecordingModal({
     if (padsNow) {
       setError('');
       setFeedback('');
+      setAnnouncedElsewhere('');
       setPadsRefused(true);
       return;
     }
@@ -1127,11 +1131,12 @@ export function RecordingModal({
       if (generation === generationRef.current && applyGeneration === applyGenerationRef.current) {
         applyAbortRef.current = undefined;
         setApplying(false);
-        setError(reason instanceof Error ? reason.message : 'Takes could not be prepared.');
+        showRefusal(reason instanceof Error ? reason.message : 'Takes could not be prepared.');
       }
     }
   };
   if (!isOpen) return null;
+  const openedFor = (target.kind === 'drum' && target.padIndex) || 0;
   const tellStuckNote = (message: string) =>
     dispatch({
       type: 'ADD_NOTIFICATION',
@@ -1612,7 +1617,7 @@ export function RecordingModal({
                 <AutoSamplingPanel
                   drums={{
                     pads: state.drumSamples,
-                    firstPad: (target.kind === 'drum' && target.padIndex) || 0,
+                    firstPad: openedFor < DRUM_PADS ? openedFor : 0,
                   }}
                   noteLabel={noteLabel}
                   audioDeviceId={deviceId}
@@ -1920,7 +1925,11 @@ export function RecordingModal({
                 ))
               )}
               {padsRefused && padsNow && (
-                <p ref={padRefusalRef} role="alert" className="studio-pad-refusal">
+                <p
+                  ref={padRefusalRef}
+                  role={padsNow === announcedElsewhere ? undefined : 'alert'}
+                  className="studio-pad-refusal"
+                >
                   {padsNow}
                 </p>
               )}

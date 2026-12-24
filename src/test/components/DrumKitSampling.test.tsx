@@ -455,6 +455,19 @@ describe('pads that already have a sound', () => {
     expect(await exported()).toEqual(kit([1, 36], [2, 37], [3, 38]));
   });
 
+  it('that change while the takes are being prepared refuse all of them, until it is decided', async () => {
+    const { user } = await openKit(2);
+    await run(user, 2);
+    fireEvent.click(button('Add selected takes'));
+    load(2, 'late.wav', 902);
+    expect(await screen.findByText(/No takes were added.*Pad 2 has changed/)).toBeVisible();
+    expect(await exported()).toEqual([[2, 902]]);
+    await user.click(row(37).getByRole('checkbox', { name: /^Replace/ }));
+    expect(screen.queryByText(/No takes were added/)).toBeNull();
+    await add(user);
+    expect(await exported()).toEqual(kit([1, 36], [2, 37]));
+  });
+
   it('are looked at again when Undo and Redo change them while the takes wait', async () => {
     const { user } = await openKit(2, [snare]);
     await user.click(replace());

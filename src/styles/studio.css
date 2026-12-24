@@ -1309,3 +1309,26 @@ p.studio-heard-note { margin: 0; font-size: .85rem; }
 .studio-heard-notes [role="alert"], .studio-heard-note [role="alert"] { margin-top: .6rem; }
 .studio-heard-announcement { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* End S2. */
+
+/* F2: recording a drum kit automatically, each note for its own pad. Safari ignores min-height on a styled select, but not height. */
+.studio-kit-open { margin-top: .75rem; }
+.studio-kit-open p { margin: .4rem 0 0; }
+.studio-kit-capture, .studio-kit-check, .studio-pad-take, .studio-pad-refusal { min-width: 0; box-sizing: border-box; overflow-wrap: anywhere; }
+.studio-kit-capture button:not(.studio-button-primary) { padding: .5rem .75rem; border: 1px solid var(--studio-border); border-radius: 4px; background: var(--studio-panel); color: inherit; }
+.studio-kit-capture button { min-height: 44px; height: auto; max-width: 100%; white-space: normal; }
+.studio-kit-capture button:disabled { opacity: .5; }
+.studio-kit-capture input[type="number"] { width: 100%; min-height: 44px; box-sizing: border-box; padding: .5rem .75rem; border: 1px solid var(--studio-border); border-radius: 4px; background: var(--studio-panel); color: inherit; }
+.studio-kit-capture .studio-guided-fields > label > input { margin-top: 0; }
+.studio-kit-capture summary { min-height: 44px; line-height: 44px; cursor: pointer; }
+.studio-kit-map { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); gap: .25rem .75rem; margin: .75rem 0; padding: 0; list-style: none; font-size: .85rem; }
+.studio-kit-map li { min-width: 0; padding: .3rem .5rem; border-left: 3px solid var(--studio-border); }
+.studio-kit-map li:is([data-kit-action="replace"], [data-kit-action="undecided"]) { border-left-color: var(--studio-warning); }
+.studio-kit-occupied { min-width: 0; margin: .75rem 0; padding: .75rem; border: 1px solid var(--studio-warning); border-radius: 6px; }
+.studio-kit-occupied p { margin: .25rem 0; }
+.studio-kit-occupied label, .studio-pad-take label { display: flex; align-items: center; gap: .55rem; min-height: 44px; }
+.studio-kit-occupied input, .studio-pad-take input { flex-shrink: 0; width: 20px; height: 20px; min-height: 0; margin: 0; }
+.studio-kit-check { display: block; margin: .75rem 0; }
+.studio-kit-check select { height: max(44px, 2.2em); box-sizing: border-box; }
+.studio-pad-take { flex: 1 1 100%; }
+.studio-pad-take p { margin: 0; font-size: .85rem; }
+/* End F2. */
