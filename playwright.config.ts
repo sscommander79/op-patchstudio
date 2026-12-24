@@ -4,7 +4,7 @@ const production=process.env.PLAYWRIGHT_PRODUCTION==='1'
 
 export default defineConfig({
   testDir: './tests/e2e',
-  testIgnore: ['**/recording-fake-device.spec.ts','**/recovery-integrity.spec.ts','**/sound-presets.spec.ts'],
+  testIgnore: ['**/recording-fake-device.spec.ts','**/recovery-integrity.spec.ts','**/sound-presets.spec.ts','**/saved-sound-correction.spec.ts'],
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,

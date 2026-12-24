@@ -14,8 +14,8 @@ test('successive sounds become presets that open and export with their own audio
     return { outcomes, opened: await opened(), exported: await exported() };
   });
   expect(result.outcomes).toEqual([
-    { status: 'saved', name: 'Bass', presetId: expect.any(String) },
-    { status: 'saved', name: 'Lead', presetId: expect.any(String) },
+    { status: 'saved', name: 'Bass', presetId: expect.any(String), revision: expect.any(String) },
+    { status: 'saved', name: 'Lead', presetId: expect.any(String), revision: expect.any(String) },
   ]);
   const zones = (...list: Array<[number, number]>) =>
     list.map(([root, level]) => [root, level, -level]);

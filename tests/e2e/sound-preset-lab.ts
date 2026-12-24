@@ -88,7 +88,13 @@ export interface Lab {
     takes: LabTake[],
     signal?: AbortSignal,
     otherNames?: string[],
-  ) => Promise<{ status: string; name?: string; presetId?: string; message?: string }>;
+  ) => Promise<{
+    status: string;
+    name?: string;
+    presetId?: string;
+    revision?: string;
+    message?: string;
+  }>;
   /** For each preset its zones as they open: root, left and right level. */
   opened: () => Promise<Record<string, number[][]>>;
   names: () => Promise<{ presets: string[]; summaries: string[] }>;
