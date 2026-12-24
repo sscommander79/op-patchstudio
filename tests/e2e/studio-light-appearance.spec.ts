@@ -452,7 +452,7 @@ test.describe('OP-XY light appearance', () => {
         await workflow.getByRole('button', { name: '✓ Add sounds', exact: true }).click();
         await page.getByRole('button', { name: 'Record', exact: true }).click();
         const recorder = page.getByRole('dialog', { name: 'Record takes' });
-        await expect(recorder).toBeVisible();
+        await expect(recorder).toBeVisible({ timeout: 20_000 });
         await check(page, `dialog-drum-record-${width}`, recorder);
         await recorder.getByRole('button', { name: 'Close', exact: true }).click();
 
@@ -516,7 +516,7 @@ test.describe('OP-XY light appearance', () => {
 
         await page.getByRole('button', { name: 'Record takes', exact: true }).first().click();
         const recorder = page.getByRole('dialog', { name: 'Record takes' });
-        await expect(recorder).toBeVisible();
+        await expect(recorder).toBeVisible({ timeout: 20_000 });
         await check(page, `dialog-multisample-record-${width}`, recorder);
         await noHorizontalOverflow(page, 'recorder');
       });

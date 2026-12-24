@@ -131,6 +131,8 @@ export function NoteSuggestion({
               aria-label={pickerLabel}
               disabled={disabled}
               value=""
+              // A proposal that comes now does not take the picker away from someone who uses it.
+              onFocus={() => setChoosing(true)}
               onChange={(event) => assign(Number(event.target.value))}
               style={{ minHeight: 44, maxWidth: '100%' }}
             >

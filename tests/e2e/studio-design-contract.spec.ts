@@ -231,7 +231,7 @@ test.describe('unified launch surface', () => {
     await page.getByRole('button', { name: /A software instrument/ }).click();
     await page.getByRole('button', { name: 'Connect and check sound' }).click();
     const recorder = page.getByRole('dialog', { name: 'Record takes' });
-    await expect(recorder).toBeVisible();
+    await expect(recorder).toBeVisible({ timeout: 20_000 });
     await expect(recorder.getByText('Guided automatic recording')).toBeVisible();
     await recorder.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(page).toHaveURL(/#\/studio\/multisample$/);
@@ -241,7 +241,7 @@ test.describe('unified launch surface', () => {
       .getByRole('button', { name: 'Overview' })
       .click();
     await launch.getByRole('button', { name: 'Record a sound', exact: true }).click();
-    await expect(recorder).toBeVisible();
+    await expect(recorder).toBeVisible({ timeout: 20_000 });
     await expect(recorder.getByLabel('Recording starts')).toBeFocused();
     await expect(recorder.getByText('Guided automatic recording')).toHaveCount(0);
     await recorder.getByRole('button', { name: 'Close', exact: true }).click();

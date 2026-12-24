@@ -892,6 +892,8 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 /* Guided capture fields share one label row so a wrapped label does not offset its control. */
 .studio-guided-fields > label { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
 .studio-guided-fields > label > :is(select, input) { margin-top: auto; }
+/* Safari ignores min-height on a styled select, which then stands lower than the number fields. */
+.studio-guided-fields > label > select { height: max(44px, calc(1.3em + 1rem + 2px)); box-sizing: border-box; }
 
 /* The zone picker in the focused multisample heading had no styles and rendered with the browser's
  * default (bluish-gray in Firefox/WebKit) text. */
@@ -1318,6 +1320,8 @@ p.studio-heard-note { margin: 0; font-size: .85rem; }
 .studio-kit-capture button { min-height: 44px; height: auto; max-width: 100%; white-space: normal; }
 .studio-kit-capture button:disabled { opacity: .5; }
 .studio-kit-capture input[type="number"] { width: 100%; min-height: 44px; box-sizing: border-box; padding: .5rem .75rem; border: 1px solid var(--studio-border); border-radius: 4px; background: var(--studio-panel); color: inherit; }
+/* Name, number and hint share the rows of the grid, so that a name or a hint of two lines moves no number. */
+.studio-kit-capture .studio-guided-fields > label { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: .25rem; }
 .studio-kit-capture .studio-guided-fields > label > input { margin-top: 0; }
 .studio-kit-capture summary { min-height: 44px; line-height: 44px; cursor: pointer; }
 .studio-kit-map { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); gap: .25rem .75rem; margin: .75rem 0; padding: 0; list-style: none; font-size: .85rem; }

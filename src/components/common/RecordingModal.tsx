@@ -364,6 +364,26 @@ export function RecordingModal({
           : take,
       ),
     );
+    // The takes without a pad of their own ask again, when the sound they were to replace is kept.
+    if (
+      choice !== 'replace' &&
+      target.kind === 'drum' &&
+      target.padIndex !== undefined &&
+      indices.includes(target.padIndex)
+    )
+      setResolution((current) => (current === 'replace' ? '' : current));
+  };
+  /**
+   * The answer for the takes without a pad of their own. Replace is the same answer about the sound
+   * for the kit, and it is taken back there when these takes go elsewhere after all.
+   */
+  const resolveTarget = (next: Resolution) => {
+    if (target.kind === 'drum' && target.padIndex !== undefined) {
+      if (next === 'replace') decideAboutPads([target.padIndex], 'replace');
+      else if (resolution === 'replace') decideAboutPads([target.padIndex], undefined);
+    }
+    setReplaceDropped(false);
+    setResolution(next);
   };
   useEffect(() => {
     if (!padsNow) setPadsRefused(false);
@@ -1046,7 +1066,7 @@ export function RecordingModal({
   };
   /**
    * The key to propose for a take that has none. The one correction for its whole run goes before
-   * it, and a take without an answer waits for the others, because there may be one.
+   * it, so a take without an answer gets no estimate before the others were heard, only the picker.
    */
   const ownProposal = (take: ReviewTake) =>
     isUnheard(take)
@@ -1055,7 +1075,7 @@ export function RecordingModal({
         ? 'nothing'
         : (heardAndSent(asSent(take))?.heardNote ??
           (takes.some((other) => other.run === take.run && isUnheard(other))
-            ? 'waiting'
+            ? 'nothing'
             : undefined));
   // Looked at again on every change, so the reason does not stay when it, or its proposal, has gone.
   const refusal = (() => {
@@ -1115,26 +1135,29 @@ export function RecordingModal({
         row.querySelector<HTMLElement>('.studio-note-suggestion button:enabled'));
     (next || trayRef.current)?.focus();
   }, [takes]);
-  // Told once for all takes together, when the last one was listened to.
-  const stillListening = takes.some(isUnheard);
+  // Told once for all takes together: the selected ones when the last of them was listened to,
+  // because they can be added then, and the others at the end.
+  const listeningToSelected = takes.some((take) => take.selected && isUnheard(take)),
+    stillListening = takes.some(isUnheard);
   useEffect(() => {
-    if (stillListening || !wrongTakes.length) {
+    const due = stillListening ? wrongTakes.filter(({ selected }) => selected) : wrongTakes;
+    if (listeningToSelected || !due.length) {
       setHeardAnnouncement('');
       return;
     }
     // Behind the question nobody hears it. It is told when the recorder is back.
     if (confirmDiscard) return;
     const known = announcedHeardRef.current,
-      fresh = wrongTakes.filter(({ audioBuffer }) => !known.audio.has(audioBuffer));
+      fresh = due.filter(({ audioBuffer }) => !known.audio.has(audioBuffer));
     if (!fresh.length) {
       // Corrected or removed since then: what was told is no longer true.
-      if (wrongTakes.length !== known.takes) setHeardAnnouncement('');
+      if (due.length !== known.takes) setHeardAnnouncement('');
       return;
     }
     fresh.forEach(({ audioBuffer }) => known.audio.add(audioBuffer));
-    known.takes = wrongTakes.length;
-    setHeardAnnouncement(`${wrongKeysText(wrongTakes.length)} See the review tray.`);
-  }, [confirmDiscard, stillListening, wrongTakes]);
+    known.takes = due.length;
+    setHeardAnnouncement(`${wrongKeysText(due.length)} See the review tray.`);
+  }, [confirmDiscard, listeningToSelected, stillListening, wrongTakes]);
   const confirmTakeNote = (id: string, rootNote: number) => {
     if (!Number.isInteger(rootNote) || rootNote < 0 || rootNote > 127) return;
     updateTakes((current) =>
@@ -2101,8 +2124,7 @@ export function RecordingModal({
                           (take) => take.selected,
                         )?.id;
                         replacingRootRef.current = targetRoot;
-                        setReplaceDropped(false);
-                        setResolution('replace');
+                        resolveTarget('replace');
                         if (target.kind === 'multisample' && targetRoot !== undefined)
                           updateTakes((current) => {
                             const first = current.find((item) => item.selected);
@@ -2124,8 +2146,7 @@ export function RecordingModal({
                       name="resolution"
                       checked={resolution === 'choose-empty' || resolution === 'choose-free'}
                       onChange={() => {
-                        setReplaceDropped(false);
-                        setResolution(target.kind === 'drum' ? 'choose-empty' : 'choose-free');
+                        resolveTarget(target.kind === 'drum' ? 'choose-empty' : 'choose-free');
                         if (target.kind === 'multisample') {
                           updateTakes((current) => {
                             const first = current.find((item) => item.selected);
@@ -2176,10 +2197,7 @@ export function RecordingModal({
                       type="radio"
                       name="resolution"
                       checked={resolution === 'cancel'}
-                      onChange={() => {
-                        setReplaceDropped(false);
-                        setResolution('cancel');
-                      }}
+                      onChange={() => resolveTarget('cancel')}
                     />{' '}
                     Cancel
                   </label>

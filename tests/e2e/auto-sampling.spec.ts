@@ -90,7 +90,7 @@ test('production Chromium captures an exact synthetic MIDI range through only ex
   expect(audioInputs.every((device) => device.label.startsWith('Fake '))).toBe(true);
   await page.getByRole('button', { name: 'Record takes', exact: true }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Record takes' });
-  await expect(dialog).toBeVisible();
+  await expect(dialog).toBeVisible({ timeout: 20_000 });
   await dialog.getByLabel('Input device').selectOption({
     label:
       audioInputs.find((device) => device.label === 'Fake Audio Input 1')?.label ??
@@ -111,7 +111,7 @@ test('production Chromium captures an exact synthetic MIDI range through only ex
   await expect(dialog.getByRole('status')).toContainText('stopped');
   await dialog.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('button', { name: 'Record takes', exact: true }).first().click();
-  await expect(dialog).toBeVisible();
+  await expect(dialog).toBeVisible({ timeout: 20_000 });
   await dialog.getByLabel('Input device').selectOption({
     label:
       audioInputs.find((device) => device.label === 'Fake Audio Input 1')?.label ??
@@ -200,7 +200,7 @@ test('production Chromium captures an exact synthetic MIDI range through only ex
   await openWorkspace(page, 'multisample');
   await expectMultisampleLoaded(page, 2);
   await page.getByRole('button', { name: 'Record takes', exact: true }).first().click();
-  await expect(dialog).toBeVisible();
+  await expect(dialog).toBeVisible({ timeout: 20_000 });
   await dialog.getByLabel('Input device').selectOption({
     label:
       audioInputs.find((device) => device.label === 'Fake Audio Input 1')?.label ??
@@ -237,7 +237,7 @@ test('ends each note when its sound fades, long before the release tail is used 
   const openRecorder = async () => {
     await page.getByRole('button', { name: 'Record takes', exact: true }).first().click();
     const recorder = page.getByRole('dialog', { name: 'Record takes' });
-    await expect(recorder).toBeVisible();
+    await expect(recorder).toBeVisible({ timeout: 20_000 });
     await openDetails(recorder, 'Optional timing details');
     return recorder;
   };

@@ -1,5 +1,7 @@
 import { expect, type Download, type Page } from '@playwright/test';
 
+/** On a loaded machine the page can stand still for some seconds after the click, and opens then. */
+const OPENING = { timeout: 20_000 };
 export type StudioWorkspace = 'drum' | 'multisample' | 'library';
 
 export async function openWorkspace(page: Page, workspace: StudioWorkspace) {
@@ -24,10 +26,13 @@ export async function openWorkspace(page: Page, workspace: StudioWorkspace) {
     }
   }
   if (workspace === 'drum')
-    await expect(page.getByRole('region', { name: /Drum pad instrument/ })).toBeVisible();
+    await expect(page.getByRole('region', { name: /Drum pad instrument/ })).toBeVisible(OPENING);
   else if (workspace === 'multisample')
-    await expect(page.getByRole('region', { name: /Multisample instrument/ })).toBeVisible();
-  else await expect(page.getByRole('complementary', { name: 'Library collections' })).toBeVisible();
+    await expect(page.getByRole('region', { name: /Multisample instrument/ })).toBeVisible(OPENING);
+  else
+    await expect(page.getByRole('complementary', { name: 'Library collections' })).toBeVisible(
+      OPENING,
+    );
 }
 
 export async function gotoWorkspace(page: Page, workspace: StudioWorkspace) {
