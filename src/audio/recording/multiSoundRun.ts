@@ -186,12 +186,13 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
   const checkGoingOn = () => {
     if (signal.aborted) throw ENDED;
   };
-  const unlessEnded = async <T>(work: Promise<T>) => {
+  /** Begins something only while the run goes on, and does not wait for it any longer than that. */
+  const unlessEnded = async <T>(begin: () => Promise<T>) => {
     checkGoingOn();
     let leave!: () => void;
     try {
       return await Promise.race([
-        work,
+        begin(),
         new Promise<never>((_, reject) => {
           leave = () => reject(ENDED);
           signal.addEventListener('abort', leave);
@@ -224,21 +225,33 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
     });
   };
   const createCapture = (callbacks: AutoCaptureCallbacks, request: AutoCaptureRequest) => {
+    checkGoingOn();
     const capture = options.createCapture(callbacks, { ...request, held: heldUsage() }),
+      { enableInput, start } = capture,
       dispose = capture.dispose.bind(capture);
     let closing: Promise<void> | undefined;
+    // Any callback can end the run, also one between two steps of `AutoSampler`.
+    capture.enableInput = async (...args) => {
+      checkGoingOn();
+      return enableInput.apply(capture, args);
+    };
+    capture.start = () => {
+      checkGoingOn();
+      start.call(capture);
+    };
     // Whoever asks waits for the real end, so the input is free when the run is over.
     capture.dispose = () => (closing ??= dispose());
     return capture;
   };
   const send = (sound: number, message: number[]) => {
-    checkGoingOn();
     if (!midi.isConnected())
       throw fail({
         code: 'midi-output',
         sound,
         message: 'The selected MIDI output disconnected. Reconnect it, then retry.',
       });
+    // Asked last, so that nothing can come between the answer and the message.
+    checkGoingOn();
     try {
       sentAnything = true;
       midi.send(message);
@@ -267,7 +280,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
       { maxSeconds: autoSampleTakeSeconds(settings), addsTake: false },
     );
     try {
-      opened = await unlessEnded(
+      opened = await unlessEnded(() =>
         input.enableInput(audioDeviceId, (sampleRate) => {
           refused = refusal(sampleRate);
           return refused === undefined;
@@ -290,13 +303,13 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
         for (const message of programMessages(plan.sounds[sound], settings.channel))
           send(sound, message);
         progress({ step: 'loading', sound });
-        if (plan.loadingSeconds > 0) await unlessEnded(sleep(plan.loadingSeconds * 1000));
+        if (plan.loadingSeconds > 0) await unlessEnded(() => sleep(plan.loadingSeconds * 1000));
       } else if (sound > 0) {
         const changed = new Promise<void>((resolve) => {
           resume = resolve;
         });
         progress({ step: 'change-by-hand', sound });
-        await unlessEnded(changed);
+        await unlessEnded(() => changed);
       }
     } finally {
       resume = undefined;
@@ -326,6 +339,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
       midi: {
         isConnected: midi.isConnected,
         noteOn: (note, velocity, channel) => {
+          checkGoingOn();
           sentAnything = true;
           midi.send([0x90 | (channel - 1), note, velocity]);
         },
@@ -359,6 +373,8 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
     });
     sampler = own;
     tellProgress();
+    // A sampler that was cancelled before it runs would run all the same.
+    checkGoingOn();
     const outcome = await own.run(settings, audioDeviceId);
     over = true;
     checkGoingOn();
@@ -424,6 +440,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
         return;
       }
       progress({ step: 'saving', sound });
+      checkGoingOn();
       const saved = await saveSound({
         name,
         otherNames: plan.sounds.filter((_, other) => other !== sound).map((other) => other.name),

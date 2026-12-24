@@ -660,6 +660,114 @@ describe('ending a run early', () => {
     },
   );
 
+  describe('from inside a callback of the run', () => {
+    /** Also listens before each note, slowly enough for the run to tell that it waits. */
+    const listening = (r: Rig) => {
+      const { createCapture } = r.options;
+      r.options.createCapture = (cb, request) => {
+        const capture = createCapture(cb, request),
+          { start } = capture;
+        capture.start = () => {
+          r.log.push('start');
+          start();
+        };
+        capture.awaitQuiet = async () => {
+          cb.onStatus({ state: 'armed', peaks: [0] });
+          await new Promise((resolve) => setTimeout(resolve, 5_000));
+          return { settled: true, level: 0, noise: 0 };
+        };
+        capture.finishWhenFaded = () => undefined;
+        return capture;
+      };
+    };
+    /** Runs to the end, or until callback number `at` stops it. Tells every callback. */
+    const stopAt = async (plan: SoundPlan, at: number) => {
+      const r = rig(plan),
+        calls: string[] = [];
+      listening(r);
+      let logged = Infinity;
+      const called = (name: string) => {
+        if (calls.push(name) === at) {
+          void run.stop();
+          logged = r.log.length;
+        }
+        if (name === 'change-by-hand') queueMicrotask(() => run.soundChanged());
+      };
+      r.options.onProgress = ({ step }) => called(step);
+      r.options.onSound = (_, { status }) => called(status);
+      const run = startMultiSoundRun(r.options);
+      await vi.runAllTimersAsync();
+      return { calls, outcome: await run.done, after: r.log.slice(logged), r };
+    };
+
+    it.each([
+      ['program', programs(1, 2)],
+      ['hand', byHand],
+    ])('opens, starts and sends nothing more, whichever it is: %s', async (_, plan) => {
+      vi.useFakeTimers();
+      try {
+        const { calls, outcome } = await stopAt(plan, 0);
+        expect(outcome.status).toBe('completed');
+        expect(new Set(calls)).toEqual(
+          new Set([
+            'opening-input',
+            'recording',
+            'waiting-for-quiet',
+            'saving',
+            'saved',
+            'checking-notes',
+            plan.changeBy === 'program' ? 'loading' : 'change-by-hand',
+          ]),
+        );
+        for (let at = 1; at <= calls.length; at += 1) {
+          const { outcome: ended, after, r } = await stopAt(plan, at),
+            where = `${calls[at - 1]}, callback ${at}`;
+          expect(ended, where).toMatchObject({ status: 'stopped', reason: 'user' });
+          expect(ended, where).not.toHaveProperty('failure');
+          // Everything that is still open is closed, and that is all. A pause that was begun is
+          // not waited for, and nothing comes after it.
+          expect(
+            after.filter((line) => !/^(close|wait)/.test(line)),
+            where,
+          ).toEqual([]);
+          expect(r.routes.current('synth'), where).toBeUndefined();
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it.each(['createCapture', 'inMemory', 'isConnected'] as const)(
+      'lets nothing pass after a stop during %s',
+      async (place) => {
+        for (let at = 1; at <= 6; at += 1) {
+          const r = rig(programs(1, 2)),
+            owner = (place === 'isConnected' ? r.options.midi : r.options) as unknown as Record<
+              string,
+              (...args: unknown[]) => unknown
+            >,
+            usual = owner[place] ?? (() => ({}));
+          let calls = 0,
+            logged = Infinity;
+          owner[place] = (...args) => {
+            // The first of these come before the caller has the run.
+            if (run && (calls += 1) === at) {
+              void run.stop();
+              logged = r.log.length;
+            }
+            return usual(...args);
+          };
+          let run: ReturnType<typeof startMultiSoundRun> | undefined = undefined;
+          run = startMultiSoundRun(r.options);
+          const { status } = await run.done;
+          expect(calls).toBeGreaterThanOrEqual(at);
+          expect(status).toBe('stopped');
+          expect(r.log.slice(logged).filter((line) => !line.startsWith('close'))).toEqual([]);
+        }
+      },
+    );
+  });
+
   it('ends a wait for the loading time or for the user at once', async () => {
     for (const plan of [programs(1, 2), byHand]) {
       const r = rig(plan);
