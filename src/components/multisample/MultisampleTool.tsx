@@ -598,7 +598,7 @@ export function MultisampleTool({
             {/* Header */}
             <div className="studio-section-heading">
               <div className="studio-section-heading-title">
-                <h3 ref={headingRef} tabIndex={-1}>
+                <h3 ref={headingRef} tabIndex={-1} data-editor-heading>
                   Edit your recordings
                 </h3>
               </div>

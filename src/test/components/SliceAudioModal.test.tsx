@@ -1,10 +1,11 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState, type ComponentProps } from 'react';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SliceAudioModal } from '../../components/drum/SliceAudioModal';
 import { SLICE_DRAG_TYPE } from '../../components/drum/SliceKeyboardMapping';
 import type { DrumSample } from '../../context/AppContext';
-import { prepareSliceApplication } from '../../utils/audioSlicing';
+import { analyzeSlices, prepareSliceApplication } from '../../utils/audioSlicing';
 
 const audioFormatMocks = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock('../../utils/audioFormats', () => ({
@@ -108,7 +109,9 @@ function props(emptyPads = 23) {
     sourceSample = sample(sourceBuffer);
   const existingSamples = Array.from({ length: 24 }, (_, index) =>
     index === 0 || index > emptyPads
-      ? sourceSample
+      ? index
+        ? { ...sourceSample, assignedKey: index }
+        : sourceSample
       : {
           ...sample(sourceBuffer),
           file: null,
@@ -154,9 +157,7 @@ async function ready() {
   await screen.findByText('Sound 1 of 2');
 }
 async function advanced() {
-  await userEvent.click(screen.getByText('Detection settings', { exact: true }));
-  const timing = screen.queryByText('Detailed timing', { exact: true });
-  if (timing) await userEvent.click(timing);
+  await userEvent.click(screen.getByText('Advanced', { exact: true }));
 }
 
 describe('SliceAudioModal beginner workflow', () => {
@@ -272,7 +273,6 @@ describe('SliceAudioModal beginner workflow', () => {
       expect.objectContaining({ inFrame: 100, outFrame: 400 }),
     );
     await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Auto-fill empty keys' }));
     await userEvent.click(screen.getByRole('button', { name: 'Add sounds to kit' }));
     await waitFor(() => expect(input.onApply).toHaveBeenCalledTimes(1));
     expect(input.onApply.mock.calls[0][1].ranges).toEqual([
@@ -313,7 +313,6 @@ describe('SliceAudioModal beginner workflow', () => {
     const start = screen.getByLabelText('Sound 1 Start');
     await userEvent.click(start);
     await userEvent.tab();
-    await userEvent.click(screen.getByRole('button', { name: 'Auto-fill empty keys' }));
     await userEvent.click(screen.getByRole('button', { name: 'Add sounds to kit' }));
     await waitFor(() => expect(prepareApplication).toHaveBeenCalled());
     expect(prepareApplication.mock.calls[0][0].ranges).toEqual([{ start: 4805, end: 9000 }]);
@@ -386,19 +385,69 @@ describe('SliceAudioModal beginner workflow', () => {
     expect(screen.getByLabelText('Sound 2 Start frame')).toHaveValue(700);
   });
 
-  it('starts manually unmapped and auto-fills only empty keys', async () => {
+  it('stands on free pads at the start, so Add is ready and closing asks nothing', async () => {
+    const input = props(),
+      analyzeAudio = vi.fn(analyzeSlices);
+    render(<SliceAudioModal {...input} analyzeAudio={analyzeAudio} />);
+    await ready();
+    expect(screen.getByRole('button', { name: /Pad 2, KD2, Sound 1/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Pad 3, SD1, Sound 2/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add sounds to kit' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Fill free pads' })).toBeNull();
+    expect(screen.queryByText(/remains? without a pad/)).toBeNull();
+    // The other check that counts changes starts there too: detecting again asks nothing.
+    await advanced();
+    await userEvent.click(screen.getByRole('button', { name: 'Detect sounds again' }));
+    await waitFor(() => expect(analyzeAudio).toHaveBeenCalledTimes(2));
+    await ready();
+    expect(screen.queryByRole('button', { name: 'Replace edits' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(input.onClose).toHaveBeenCalledOnce();
+  });
+
+  it('asks before it closes or detects again when one slice was moved', async () => {
+    const input = props();
+    render(<SliceAudioModal {...input} />);
+    await ready();
+    await userEvent.selectOptions(screen.getByLabelText('Destination pad'), '8');
+    await userEvent.click(screen.getByRole('button', { name: 'Assign selected sound' }));
+    await advanced();
+    await userEvent.click(screen.getByRole('button', { name: 'Detect sounds again' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Keep edits' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(/You changed 1 pad assignment\./);
+    expect(input.onClose).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    // Back where it was, there is nothing to lose any more.
+    await userEvent.selectOptions(screen.getByLabelText('Destination pad'), '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Assign selected sound' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(input.onClose).toHaveBeenCalledOnce();
+  });
+
+  it('gives no slice a pad that only an exported sound uses, and says why', async () => {
+    const input = props();
+    // Shown on pad 6, exported to pad 2.
+    input.existingSamples[5] = { ...input.existingSamples[0], name: 'hidden.wav', assignedKey: 1 };
+    render(<SliceAudioModal {...input} />);
+    await ready();
+    expect(screen.getByRole('button', { name: /Pad 3, SD1, Sound 1/i })).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText('Destination pad'), '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Assign selected sound' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /^Pad 2, kick alt, is used by “hidden.wav”, which is shown on pad 6, hand clap\./,
+    );
+    expect(screen.getByRole('button', { name: /Pad 3, SD1, Sound 1/i })).toBeInTheDocument();
+  });
+
+  it('gives slices only free pads, and the rest has to be confirmed', async () => {
     render(<SliceAudioModal {...props(1)} />);
     await ready();
-    expect(
-      screen.getByText(/0 sounds are assigned\. 2 remain in Unassigned sounds/i),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/1 sound is assigned\. 1 remains without a pad/i)).toBeInTheDocument();
     const apply = screen.getByRole('button', { name: 'Add sounds to kit' });
     expect(apply).toBeDisabled();
-    await userEvent.click(screen.getByRole('button', { name: 'Auto-fill empty keys' }));
-    expect(
-      screen.getByText(/1 sound is assigned\. 1 remains in Unassigned sounds/i),
-    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Pad 2, KD2, Sound 1/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Fill free pads' })).toBeNull();
     await userEvent.click(screen.getByRole('checkbox'));
     expect(apply).toBeEnabled();
   });
@@ -439,15 +488,13 @@ describe('SliceAudioModal beginner workflow', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Assign selected sound' }));
     await userEvent.click(screen.getByRole('button', { name: 'Select sound 2' }));
     await userEvent.click(screen.getByRole('button', { name: 'Assign selected sound' }));
-    expect(screen.getByRole('alert')).toHaveTextContent(/Sound 1.*Unassigned/i);
+    expect(screen.getByRole('alert')).toHaveTextContent(/Sound 1.*without a pad/i);
     await userEvent.click(screen.getByRole('button', { name: 'Keep' }));
     expect(screen.getByRole('button', { name: /Pad 2, KD2, Sound 1/i })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Assign selected sound' }));
     await userEvent.click(screen.getByRole('button', { name: 'Replace' }));
     expect(screen.getByRole('button', { name: /Pad 2, KD2, Sound 2/i })).toBeInTheDocument();
-    expect(
-      screen.getByText(/1 sound is assigned\. 1 remains in Unassigned sounds/i),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/1 sound is assigned\. 1 remains without a pad/i)).toBeInTheDocument();
   });
 
   it('accepts only an internal current range id on drop and moves a staged sound', async () => {
@@ -497,7 +544,9 @@ describe('SliceAudioModal beginner workflow', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Reset to full source' }));
     expect(screen.getByRole('alert')).toHaveTextContent(/boundary edits and assignments/i);
     await userEvent.click(screen.getByRole('button', { name: 'Replace edits' }));
-    expect(screen.getByText(/0 sounds are assigned/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Pad 10, CL, Empty/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Pad 2, KD2, Sound 1/i })).toBeInTheDocument();
+    expect(screen.getByText(/1 sound is assigned/i)).toBeInTheDocument();
   });
 
   it('failed preview startup stays stopped, reports failure and permits retry', async () => {
@@ -629,7 +678,6 @@ describe('SliceAudioModal beginner workflow', () => {
     expect(input.onClose).toHaveBeenCalledTimes(1);
     view.rerender(<SliceAudioModal {...input} />);
     await ready();
-    await userEvent.click(screen.getByRole('button', { name: 'Auto-fill empty keys' }));
     await userEvent.click(screen.getByRole('button', { name: 'Add sounds to kit' }));
     await waitFor(() => expect(input.onApply).toHaveBeenCalled());
     const [operationId] = input.onApply.mock.calls[0];
@@ -661,6 +709,41 @@ describe('SliceAudioModal beginner workflow', () => {
     late.resolve('late-owned-note');
     await waitFor(() => expect(releaseNote).toHaveBeenCalledWith('late-owned-note', true));
   });
+});
+
+it.each([
+  ['the heading of the kit once the sounds were added', 'Add sounds to kit', 'your drum kit'],
+  ['what opened it after Cancel', 'Cancel', 'Slice'],
+])('gives the focus to %s', async (_, button, focused) => {
+  const input = props();
+  /** Closes as the kit does, and says at once that the sounds were added. */
+  function Kit() {
+    const [open, setOpen] = useState(false),
+      [commitResult, setCommitResult] =
+        useState<ComponentProps<typeof SliceAudioModal>['commitResult']>();
+    return (
+      <>
+        <h1 tabIndex={-1} data-editor-heading>
+          your drum kit
+        </h1>
+        <button onClick={() => setOpen(true)}>Slice</button>
+        <SliceAudioModal
+          {...input}
+          isOpen={open}
+          request={open ? input.request : null}
+          commitResult={commitResult}
+          onClose={() => setOpen(false)}
+          onApply={(operationId) => setCommitResult({ operationId, status: 'committed' })}
+        />
+      </>
+    );
+  }
+  render(<Kit />);
+  await userEvent.click(screen.getByRole('button', { name: 'Slice' }));
+  await ready();
+  await userEvent.click(screen.getByRole('button', { name: button }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await waitFor(() => expect(screen.getByText(focused)).toHaveFocus());
 });
 
 it('selected waveform pointer changes only the draft and Cancel leaves its source intact', async () => {
@@ -703,6 +786,139 @@ it('selected waveform pointer changes only the draft and Cancel leaves its sourc
 });
 
 describe('slicer organization and decision safety', () => {
+  it('counts a yes only for the sound that the question named', async () => {
+    const input = props(1),
+      other = { ...sample(audio()), name: 'other.wav', assignedKey: 2 },
+      withOther = () =>
+        input.existingSamples.map((existing, index) => (index === 2 ? other : existing));
+    const { rerender } = render(<SliceAudioModal {...input} />);
+    await ready();
+    await userEvent.click(screen.getByRole('button', { name: 'Pad 3, SD1, break.wav' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Assign selected sound' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Pad 3 contains break.wav.');
+    // Another sound comes onto the pad while the question is open.
+    rerender(<SliceAudioModal {...input} existingSamples={withOther()} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Pad 3 contains break.wav.');
+    await userEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Pad 3 contains other.wav.');
+    expect(screen.queryByRole('button', { name: /^Pad 3, SD1, Sound/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(screen.getByRole('button', { name: 'Pad 3, SD1, Sound 1' })).toBeInTheDocument();
+  });
+
+  it('takes no held Enter for a yes to another sound than the one that was asked about', async () => {
+    const input = props(1),
+      other = { ...sample(audio()), name: 'other.wav', assignedKey: 2 },
+      { rerender } = render(<SliceAudioModal {...input} />);
+    await ready();
+    await userEvent.click(screen.getByRole('button', { name: 'Pad 3, SD1, break.wav' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Assign selected sound' }));
+    rerender(
+      <SliceAudioModal
+        {...input}
+        existingSamples={input.existingSamples.map((existing, index) =>
+          index === 2 ? other : existing,
+        )}
+      />,
+    );
+    act(() => screen.getByRole('button', { name: 'Replace' }).focus());
+    // One press that is held: it goes down again and again, and presses what has the focus.
+    await userEvent.keyboard('{Enter>4/}');
+    expect(screen.getByRole('alert')).toHaveTextContent('Pad 3 contains other.wav.');
+    expect(screen.getByRole('button', { name: 'Keep' })).toHaveFocus();
+    expect(screen.queryByRole('button', { name: /^Pad 3, SD1, Sound/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(screen.getByRole('button', { name: 'Pad 3, SD1, Sound 1' })).toBeInTheDocument();
+  });
+
+  it('counts the yes to a sound without a pad for no other one that Keep takes off its pad', async () => {
+    const input = props(1),
+      late = { ...sample(audio()), name: 'late.wav', assignedKey: 1 },
+      { rerender } = render(<SliceAudioModal {...input} />);
+    await ready();
+    const yes = () => screen.getByRole('checkbox', { name: /will be added without a pad/ }),
+      add = screen.getByRole('button', { name: 'Add sounds to kit' });
+    await userEvent.click(yes());
+    expect(yes()).toBeChecked();
+    rerender(
+      <SliceAudioModal
+        {...input}
+        existingSamples={input.existingSamples.map((existing, index) =>
+          index === 1 ? late : existing,
+        )}
+      />,
+    );
+    await userEvent.click(add);
+    await userEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    expect(screen.getByText(/2 remain without a pad/)).toBeInTheDocument();
+    expect(yes()).not.toBeChecked();
+    expect(add).toBeDisabled();
+    expect(input.onApply).not.toHaveBeenCalled();
+  });
+
+  it('refuses by name to replace a sound on a pad that another one is exported to', async () => {
+    const input = props();
+    // Shown on pad 1 and exported to 2, and the other way round.
+    input.existingSamples[0] = { ...input.existingSamples[0], assignedKey: 1 };
+    input.existingSamples[1] = { ...sample(audio()), name: 'crossed.wav', assignedKey: 0 };
+    render(<SliceAudioModal {...input} />);
+    await ready();
+    await userEvent.selectOptions(screen.getByLabelText('Destination pad'), '0');
+    await userEvent.click(screen.getByRole('button', { name: 'Assign selected sound' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /^Pad 1, kick, is used by “crossed.wav”, which is shown on pad 2, kick alt\./,
+    );
+    expect(screen.queryByRole('button', { name: 'Replace' })).toBeNull();
+    // Without the other one there is nothing in the way.
+    await userEvent.selectOptions(screen.getByLabelText('Destination pad'), '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Unassign pad sound' }));
+    await userEvent.selectOptions(screen.getByLabelText('Destination pad'), '0');
+    await userEvent.click(screen.getByRole('button', { name: 'Assign selected sound' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(screen.getByRole('button', { name: 'Pad 1, KD1, Sound 1' })).toBeInTheDocument();
+  });
+
+  it('asks at Add about a sound that came onto a pad after the pad was chosen', async () => {
+    const input = props(),
+      late = { ...sample(audio()), name: 'late.wav', assignedKey: 1 },
+      { rerender } = render(<SliceAudioModal {...input} />);
+    await ready();
+    const existingSamples = input.existingSamples.map((existing, index) =>
+      index === 1 ? late : existing,
+    );
+    rerender(<SliceAudioModal {...input} existingSamples={existingSamples} />);
+    const add = () => userEvent.click(screen.getByRole('button', { name: 'Add sounds to kit' }));
+    await add();
+    expect(screen.getByRole('alert')).toHaveTextContent('Pad 2 contains late.wav.');
+    // The answer that changes nothing has the focus, not the one that replaces a sound.
+    expect(screen.getByRole('button', { name: 'Keep' })).toHaveFocus();
+    // Keep keeps the sound that is there, so the slice has no pad any more.
+    await userEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    expect(screen.getByRole('button', { name: 'Pad 2, KD2, late.wav' })).toBeInTheDocument();
+    expect(screen.getByText(/1 remains without a pad/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Fill free pads' }));
+    await add();
+    await waitFor(() => expect(input.onApply).toHaveBeenCalledOnce());
+    expect(input.onApply.mock.calls[0][1].mapping).toEqual([3, 2]);
+  });
+
+  it('never calls a pad empty that a slice has, or that only an exported sound uses', async () => {
+    const input = props();
+    // Shown on pad 6, exported to pad 5.
+    input.existingSamples[5] = { ...input.existingSamples[0], name: 'hidden.wav', assignedKey: 4 };
+    render(<SliceAudioModal {...input} />);
+    await ready();
+    const option = (index: number) =>
+      within(screen.getByLabelText('Destination pad')).getAllByRole('option')[index];
+    expect(option(0)).toHaveTextContent('KD1 (Pad 1) - break.wav');
+    expect(option(1)).toHaveTextContent('KD2 (Pad 2) - Sound 1');
+    expect(option(3)).toHaveTextContent('SD2 (Pad 4) - Empty');
+    expect(option(4)).toHaveTextContent('RIM (Pad 5) - used by hidden.wav');
+    expect(
+      screen.getByRole('button', { name: 'Pad 5, RIM, used by hidden.wav' }),
+    ).toHaveTextContent('In use');
+  });
+
   it('unassigns a staged replacement first and restores the original before a second unassignment', async () => {
     const input = props(1),
       prepareApplication = vi.fn(prepareSliceApplication);
@@ -756,13 +972,13 @@ describe('slicer organization and decision safety', () => {
     ]);
   });
 
-  it('auto-fills an explicitly freed source pad with the exact approval and keeps manual Add available with no slices', async () => {
+  it('fills an explicitly freed source pad with the exact approval and keeps manual Add available with no slices', async () => {
     const input = props(0),
       prepareApplication = vi.fn(prepareSliceApplication);
     render(<SliceAudioModal {...input} prepareApplication={prepareApplication} />);
     await ready();
     await userEvent.click(screen.getByRole('button', { name: 'Unassign pad sound' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Auto-fill empty keys' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Fill free pads' }));
     await userEvent.click(screen.getByRole('checkbox'));
     await userEvent.click(screen.getByRole('button', { name: 'Add sounds to kit' }));
     await waitFor(() => expect(input.onApply).toHaveBeenCalledOnce());
@@ -836,23 +1052,33 @@ describe('slicer organization and decision safety', () => {
     expect(input.existingSamples[0].audioBuffer).toBe(input.request.source.audioBuffer);
   });
 
-  it('keeps slice editing discoverable without expanding detection settings', async () => {
+  it('keeps slice editing in view and detection, whole source and exact times behind Advanced', async () => {
     render(<SliceAudioModal {...props()} />);
     await ready();
     const make = screen.getByRole('region', { name: 'Make slices' });
     const edit = screen.getByRole('region', { name: 'Edit and listen' });
-    const assign = screen.getByRole('region', { name: 'Assign to keys' });
-    expect(within(make).getByRole('button', { name: 'Reset to full source' })).toBeVisible();
+    const assign = screen.getByRole('region', { name: 'Assign to pads' });
+    expect(within(make).getByRole('button', { name: 'Play source' })).toBeVisible();
     expect(within(edit).getByRole('button', { name: 'Split sound' })).toBeVisible();
     expect(within(edit).getByRole('button', { name: 'Delete sound' })).toBeVisible();
     expect(within(assign).getByLabelText('Destination pad')).toBeVisible();
-    expect(screen.getByLabelText('Detection sensitivity')).not.toBeVisible();
-    await userEvent.click(screen.getByText('Detection settings', { exact: true }));
-    expect(screen.getByLabelText('Detection sensitivity')).toBeVisible();
-    expect(screen.getByLabelText('Sound 1 Start frame')).not.toBeVisible();
-    await userEvent.click(screen.getByText('Detailed timing', { exact: true }));
-    expect(screen.getByLabelText('Sound 1 Start frame')).toBeVisible();
+    const behind = [
+      screen.getByLabelText('Detection sensitivity'),
+      screen.getByLabelText('Minimum spacing milliseconds'),
+      screen.getByLabelText('Sound 1 Start'),
+      screen.getByLabelText('Sound 1 End frame'),
+      screen.getByText('Detect sounds again'),
+      screen.getByText('Reset to full source'),
+    ];
+    behind.forEach((control) => expect(control).not.toBeVisible());
+    expect(screen.getByText('standard settings')).toBeVisible();
+    await advanced();
+    behind.forEach((control) => expect(control).toBeVisible());
     expect(screen.getByLabelText('Sound 1 Start')).toHaveValue(0.01);
+    fireEvent.change(screen.getByLabelText('Minimum spacing milliseconds'), {
+      target: { value: '45' },
+    });
+    expect(screen.getByText('1 changed')).toBeVisible();
   });
 
   it.each(['Reset to full source', 'Detect sounds again'])(
@@ -864,7 +1090,6 @@ describe('slicer organization and decision safety', () => {
       await advanced();
       fireEvent.change(screen.getByLabelText('Sound 1 End'), { target: { value: '.04' } });
       fireEvent.blur(screen.getByLabelText('Sound 1 End'));
-      await userEvent.click(screen.getByRole('button', { name: 'Auto-fill empty keys' }));
       const tile = screen.getByRole('button', { name: 'Select sound 1' }),
         values = new Map<string, string>();
       const dataTransfer = {
@@ -874,6 +1099,10 @@ describe('slicer organization and decision safety', () => {
         getData: (type: string) => values.get(type) ?? '',
       };
       fireEvent.dragStart(tile, { dataTransfer });
+      // One slice without a pad, so that the free pads can be filled.
+      await userEvent.selectOptions(screen.getByLabelText('Destination pad'), '2');
+      await userEvent.click(screen.getByRole('button', { name: 'Unassign pad sound' }));
+      expect(screen.getByRole('button', { name: 'Fill free pads' })).toBeEnabled();
       await userEvent.click(screen.getByRole('button', { name: action }));
       expect(screen.getByRole('alert')).toHaveTextContent(
         /replace your boundary edits and assignments/i,
@@ -884,7 +1113,7 @@ describe('slicer organization and decision safety', () => {
         'Delete sound',
         'Assign selected sound',
         'Unassign pad sound',
-        'Auto-fill empty keys',
+        'Fill free pads',
         'Add sounds to kit',
         'Reset to full source',
         'Detect sounds again',
@@ -905,6 +1134,7 @@ describe('slicer organization and decision safety', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Keep edits' }));
       expect(screen.getByText('Sound 1 of 2')).toBeInTheDocument();
       expect(screen.getByLabelText('Sound 1 End frame')).toHaveValue(400);
+      await userEvent.click(screen.getByRole('button', { name: 'Fill free pads' }));
       await userEvent.click(screen.getByRole('button', { name: 'Add sounds to kit' }));
       await waitFor(() => expect(input.onApply).toHaveBeenCalledOnce());
       expect(input.onApply.mock.calls[0][1].ranges).toEqual([
@@ -926,7 +1156,7 @@ describe('slicer organization and decision safety', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Replace edits' }));
     expect(screen.getByText('Sound 1 of 1')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Split sound' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Auto-fill empty keys' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Fill free pads' }));
     await userEvent.click(screen.getByRole('button', { name: 'Add sounds to kit' }));
     await waitFor(() => expect(input.onApply).toHaveBeenCalledOnce());
     expect(input.onApply.mock.calls[0][1].ranges).toEqual([
@@ -943,7 +1173,6 @@ describe('slicer organization and decision safety', () => {
     await advanced();
     fireEvent.change(screen.getByLabelText('Sound 1 End'), { target: { value: '.04' } });
     fireEvent.blur(screen.getByLabelText('Sound 1 End'));
-    await userEvent.click(screen.getByRole('button', { name: 'Auto-fill empty keys' }));
     await userEvent.click(screen.getByRole('button', { name: 'Reset to full source' }));
     view.rerender(<SliceAudioModal {...input} midiNoteMapping="C4" />);
     expect(await screen.findByLabelText('Sound 1 End')).toHaveValue(0.04);
@@ -953,7 +1182,7 @@ describe('slicer organization and decision safety', () => {
     view.rerender(<SliceAudioModal {...input} />);
     await ready();
     expect(screen.getByLabelText('Sound 1 End')).toHaveValue(0.05);
-    expect(screen.getByRole('button', { name: 'Pad 2, KD2, Empty' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pad 2, KD2, Sound 1' })).toBeInTheDocument();
   });
 });
 
@@ -962,7 +1191,7 @@ it('drags the selected sound beside its destinations without losing exact range 
   render(<SliceAudioModal {...input} />);
   await ready();
   await userEvent.click(screen.getByRole('button', { name: 'Next sound' }));
-  const assign = screen.getByRole('region', { name: 'Assign to keys' });
+  const assign = screen.getByRole('region', { name: 'Assign to pads' });
   const drag = screen.getByRole('button', { name: 'Select sound 2' });
   const values = new Map<string, string>(),
     dataTransfer = {
@@ -976,14 +1205,13 @@ it('drags the selected sound beside its destinations without losing exact range 
     dataTransfer,
   });
   expect(screen.getByRole('button', { name: 'Pad 9, CH, Sound 2' })).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('checkbox'));
   await userEvent.click(screen.getByRole('button', { name: 'Add sounds to kit' }));
   await waitFor(() => expect(input.onApply).toHaveBeenCalledOnce());
   expect(input.onApply.mock.calls[0][1].ranges).toEqual([
     { start: 100, end: 500 },
     { start: 500, end: 501 },
   ]);
-  expect(input.onApply.mock.calls[0][1].mapping).toEqual([null, 8]);
+  expect(input.onApply.mock.calls[0][1].mapping).toEqual([1, 8]);
 });
 
 it('ignores the M split shortcut while a reset decision is pending', async () => {

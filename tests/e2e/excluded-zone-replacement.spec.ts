@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './control-audit-test';
-import { applyAudioImport, assignImportKey } from './import-helpers';
+import { ADD_SOUNDS, applyAudioImport, assignImportKey } from './import-helpers';
 import { readCurrentSession } from './indexeddb-helpers';
 import { gotoWorkspace, multisampleAssignmentPicker, openWorkspace } from './workspace-actions';
 
@@ -28,6 +28,7 @@ const zoneList = async (page: Page) =>
   (await zonePicker(page).getByRole('option').allTextContents()).map((text) =>
     text.replace(/\s+/g, ' ').trim(),
   );
+const editorHeading = (page: Page) => page.getByRole('heading', { name: 'Edit your recordings' });
 async function selectZone(page: Page, name: string) {
   const index = (await zoneList(page)).findIndex((text) => text.includes(name));
   await zonePicker(page).selectOption(String(index));
@@ -71,9 +72,9 @@ test('a file replaces the excluded zone that was chosen, on a key it shares, on 
   expect(area.x).toBeGreaterThanOrEqual(0);
   expect(area.x + area.width).toBeLessThanOrEqual(390);
   await dialog.screenshot({ path: testInfo.outputPath('replace-excluded-zone.png') });
-  await dialog.getByRole('button', { name: 'Add selected sounds' }).click();
+  await dialog.getByRole('button', { name: ADD_SOUNDS }).click();
   await expect(dialog).toBeHidden();
-  await expect(replace).toBeFocused();
+  await expect(editorHeading(page)).toBeFocused();
   const after = before.map((text) => text.replace('old.wav', 'new.wav'));
   await expect.poll(() => zoneList(page)).toEqual(after);
   expect(after.find((text) => text.includes('new.wav'))).toMatch(/^Excluded · /);
@@ -99,14 +100,17 @@ test('a file replaces the excluded zone that was chosen, on a key it shares, on 
   await replace.click();
   await (await again).setFiles(tone('newer.wav', 37));
   await expect(dialog.getByText(/^This replaces “new\.wav” at C3/)).toBeVisible();
-  await dialog.getByRole('button', { name: 'Add selected sounds' }).click();
+  await dialog.getByRole('button', { name: ADD_SOUNDS }).click();
   await expect
     .poll(() => zoneList(page))
     .toEqual(after.map((text) => text.replace('new.wav', 'newer.wav')));
 });
 
-for (const end of ['Add selected sounds', 'Cancel import'])
-  test(`keyboard focus moves to the page heading after “${end}” in the guided setup`, async ({
+for (const [end, heading] of [
+  [ADD_SOUNDS, 'editor'],
+  ['Cancel import', 'page'],
+] as const)
+  test(`keyboard focus moves to the ${heading} heading after “${end}” in the guided setup`, async ({
     page,
   }) => {
     await page.goto('/', { waitUntil: 'domcontentloaded' });
@@ -122,10 +126,12 @@ for (const end of ['Add selected sounds', 'Cancel import'])
     await assignImportKey(page, 'first.wav', 60);
     await dialog.getByRole('button', { name: end }).press('Enter');
     await expect(dialog).toBeHidden();
-    await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+    await expect(
+      heading === 'editor' ? editorHeading(page) : page.getByRole('heading', { level: 1 }),
+    ).toBeFocused();
   });
 
-test('keyboard focus moves to the page heading after a replacement in the guided setup', async ({
+test('keyboard focus moves to the editor heading after a replacement in the guided setup', async ({
   page,
 }) => {
   await gotoWorkspace(page, 'multisample');
@@ -148,8 +154,8 @@ test('keyboard focus moves to the page heading after a replacement in the guided
   const dialog = page.getByRole('dialog', { name: 'Import audio' });
   await assignImportKey(page, 'new.wav', 60);
   await dialog.getByRole('combobox', { name: 'Assignment for new.wav' }).selectOption('replace');
-  await dialog.getByRole('button', { name: 'Add selected sounds' }).press('Enter');
+  await dialog.getByRole('button', { name: ADD_SOUNDS }).press('Enter');
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+  await expect(editorHeading(page)).toBeFocused();
   await expect.poll(() => zoneList(page)).toEqual(['new.wav · assigned to C3']);
 });

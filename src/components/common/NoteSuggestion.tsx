@@ -1,5 +1,5 @@
 import { sectionForAnalysis, type SampleSection } from '../../utils/sampleSection';
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useRef, useState, useMemo } from 'react';
 import { suggestOriginalNote, type NoteEstimate } from '../../utils/noteSuggestion';
 interface Props {
   audioBuffer: AudioBuffer;
@@ -20,6 +20,11 @@ interface Props {
   heardText?: string;
   /** Takes the proposed key instead of `onConfirm`, for a caller that checks it first. */
   onAccept?: (note: number) => void;
+  /**
+   * For a list of files that gives every clear note its key by itself: told what this heard, or null
+   * for no clear note. The row is then short, because the list says once what a key does.
+   */
+  onHeard?: (note: number | null) => void;
   targetNote?: number;
   pickerLabel?: string;
   pickerId?: string;
@@ -36,6 +41,7 @@ export function NoteSuggestion({
   heard,
   heardText,
   onAccept,
+  onHeard,
   targetNote,
   pickerLabel = 'Assign to key',
   pickerId,
@@ -56,15 +62,18 @@ export function NoteSuggestion({
     buffer: typeof input;
     result: NoteEstimate | null;
   } | null>(null);
+  const tell = useRef(onHeard);
+  tell.current = onHeard;
+  const short = onHeard !== undefined;
   useEffect(() => {
     if (disabled || heard !== undefined) return;
     const controller = new AbortController();
     void suggestOriginalNote(input, controller.signal)
+      .catch(() => null)
       .then((result) => {
-        if (!controller.signal.aborted) setAnalysis({ buffer: input, result });
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setAnalysis({ buffer: input, result: null });
+        if (controller.signal.aborted) return;
+        setAnalysis({ buffer: input, result });
+        tell.current?.(result?.midiNote ?? null);
       });
     return () => controller.abort();
   }, [input, disabled, heard]);
@@ -97,7 +106,10 @@ export function NoteSuggestion({
     setChoosing(false);
   };
   return (
-    <div className="studio-note-suggestion" style={{ flexBasis: '100%', padding: '12px 0' }}>
+    <div
+      className="studio-note-suggestion"
+      style={{ flexBasis: '100%', padding: short ? '4px 0' : '12px 0' }}
+    >
       {assigned ? (
         <>
           {/* A key that came from elsewhere, for many takes at once, is announced there. */}
@@ -148,7 +160,19 @@ export function NoteSuggestion({
           </label>
         </>
       ) : !ready ? (
-        <p role="status">Listening for the note played…</p>
+        <>
+          <p role={short ? undefined : 'status'}>Listening for the note played…</p>
+          {short && (
+            <button
+              type="button"
+              className="studio-button-secondary"
+              disabled={disabled}
+              onClick={choose}
+            >
+              Choose a key
+            </button>
+          )}
+        </>
       ) : (
         <>
           <p role="status" style={{ margin: '0 0 12px' }}>
@@ -176,12 +200,14 @@ export function NoteSuggestion({
           </div>
         </>
       )}
-      <p style={{ margin: '12px 0 0', fontSize: '.85rem' }}>
-        The recording plays at its original pitch on{' '}
-        {assigned ? `the ${noteLabel(confirmedNote)} key` : 'the key you assign'}. Other keys play
-        it higher or lower. Assigning a key doesn’t retune the recording.
-      </p>
-      {manual && (
+      {!short && (
+        <p style={{ margin: '12px 0 0', fontSize: '.85rem' }}>
+          The recording plays at its original pitch on{' '}
+          {assigned ? `the ${noteLabel(confirmedNote)} key` : 'the key you assign'}. Other keys play
+          it higher or lower. Assigning a key doesn’t retune the recording.
+        </p>
+      )}
+      {manual && !short && (
         <p style={{ margin: '8px 0 0', fontSize: '.85rem' }}>
           For an instrument that plays in tune, choose the note you hear in the recording.
         </p>

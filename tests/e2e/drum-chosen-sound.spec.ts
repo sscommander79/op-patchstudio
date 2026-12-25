@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from './control-audit-test';
-import { applyAudioImport } from './import-helpers';
+import { ADD_SOUNDS, applyAudioImport } from './import-helpers';
 import {
   drumAdvanced,
   drumSound,
@@ -116,13 +116,17 @@ async function moveTo(page: Page, number: number) {
     .selectOption(String(number - 1));
   await drumSound(page).getByRole('button', { name: 'Move or swap', exact: true }).click();
 }
+const lookAtFiles = (page: Page) =>
+  page.getByRole('checkbox', { name: 'Look at files before they are added', exact: true });
 /** Two sounds that wait without a pad, through the review of an import. */
 async function addWaiting(page: Page, names: string[]) {
+  await lookAtFiles(page).check();
   await page.getByLabel('choose drum audio files').setInputFiles(names.map(tone));
   const review = page.getByRole('dialog', { name: 'Import audio', exact: true });
   for (const name of names)
     await review.getByLabel(`Destination for ${name}`, { exact: true }).selectOption('unassigned');
   await applyAudioImport(page);
+  await lookAtFiles(page).uncheck();
   await expect(waiting(page).getByRole('listitem')).toHaveCount(names.length);
 }
 
@@ -215,15 +219,13 @@ test.describe('the pad for the next file', () => {
     ],
   ];
   for (const [name, end] of endings)
-    test(`is asked for again after ${name}`, async ({ page }) => {
+    test(`is the first free one again after ${name}`, async ({ page }) => {
       await openDemoKit(page);
       await end(page);
       await next(page);
-      const review = page.getByRole('dialog', { name: 'Import audio', exact: true });
-      await expect(review.getByLabel('Destination for next.wav', { exact: true })).toBeVisible();
-      await expect(review.getByLabel('Destination for next.wav', { exact: true })).not.toHaveValue(
-        'pad:23',
-      );
+      await expect(heading(page)).toHaveText('next.wav');
+      await expect(editor(page).getByText(/^Pad (1, kick|2, kick alt)$/)).toBeVisible();
+      await expect(page.getByRole('dialog', { name: 'Import audio', exact: true })).toHaveCount(0);
     });
 });
 
@@ -398,10 +400,9 @@ test.describe('a file that replaces the sound of an open window', () => {
     await options.getByRole('combobox').selectOption('gate');
     await options.getByRole('button', { name: 'Zoom waveform', exact: true }).click();
     await startFrames(page).fill('2205');
-    // By key: the note about the file that is being read lies over this button.
-    await zoomDialog(page)
-      .getByRole('button', { name: 'Save markers', exact: true })
-      .press('Enter');
+    // The note about the file that is being read waits while a window is open.
+    await expect(page.getByText('Adding sample to selected pad…')).toBeHidden();
+    await zoomDialog(page).getByRole('button', { name: 'Save markers', exact: true }).click();
     // And one that is moved in Trim, but not saved to the options yet.
     await options.getByRole('button', { name: 'Zoom waveform', exact: true }).click();
     await startFrames(page).fill('4410');
@@ -643,12 +644,13 @@ test('a sound that was added is chosen when its check closes, although others we
   page,
 }) => {
   await openDemoKit(page);
+  await lookAtFiles(page).check();
   await press(page, 24);
   await page
     .getByLabel('choose drum audio files')
     .setInputFiles(['a.wav', 'b.wav', 'c.wav'].map(tone));
   const review = page.getByRole('dialog', { name: 'Import audio', exact: true }),
-    add = review.getByRole('button', { name: 'Add selected sounds', exact: true }),
+    add = review.getByRole('button', { name: ADD_SOUNDS }),
     include = (name: string) =>
       review.getByRole('checkbox', { name: `Include ${name}`, exact: true }),
     destination = (name: string) => review.getByLabel(`Destination for ${name}`, { exact: true });
@@ -773,6 +775,7 @@ test.describe('on a phone', () => {
     await expect(pad(page, 13)).toHaveAttribute('aria-current', 'true');
     await lower.click();
     await expect(pad(page, 1)).toBeVisible();
+    await lookAtFiles(page).check();
     await page.getByLabel('choose drum audio files').setInputFiles([tone('a.wav'), tone('b.wav')]);
     const review = page.getByRole('dialog', { name: 'Import audio', exact: true });
     await review.getByLabel('Destination for a.wav', { exact: true }).selectOption('pad:22');
@@ -780,6 +783,15 @@ test.describe('on a phone', () => {
     await applyAudioImport(page);
     await expect(pad(page, 23)).toHaveAttribute('aria-current', 'true');
     await expect(upper).toHaveAttribute('aria-pressed', 'true');
+
+    // Without the check of files: the first new pad is chosen, and its bank is in view.
+    await lookAtFiles(page).uncheck();
+    await page
+      .getByLabel('choose drum audio files')
+      .setInputFiles([tone('Clave.wav'), tone('Triangle.wav')]);
+    await expect(heading(page)).toHaveText('Clave.wav');
+    await expect(pad(page, 10)).toHaveAttribute('aria-current', 'true');
+    await expect(lower).toHaveAttribute('aria-pressed', 'true');
 
     // The pad is chosen already, and its bank was turned away.
     await press(page, 2);

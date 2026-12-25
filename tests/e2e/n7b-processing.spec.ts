@@ -1,7 +1,7 @@
 import { test, expect, type Page } from './control-audit-test';
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
-import { applyAudioImport } from './import-helpers';
+import { applyAudioImport, lookAtFiles } from './import-helpers';
 import {
   downloadAdvanced,
   drumAdvanced,
@@ -204,6 +204,7 @@ test('F2: an over-budget multisample fit matches the real downloaded audio byte 
 test('F2: a drum download with unassigned audio included matches the displayed measurement', async ({
   page,
 }) => {
+  await lookAtFiles(page);
   await gotoWorkspace(page, 'drum');
   await drumAdvanced(page).click();
   const first = { ...sourceWav(), name: 'mapped.wav' },

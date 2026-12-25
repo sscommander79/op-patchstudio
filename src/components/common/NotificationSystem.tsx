@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import { isDialogOpen, watchDialogs } from '../../hooks/useOwnedDialog';
 
 export type NotificationType = 'success' | 'error' | 'info' | 'warning';
 
@@ -38,27 +39,43 @@ export function NotificationSystem({ notifications, onDismiss }: NotificationSys
   // One timer for each notification object: a replacement starts its own expiry, and
   // nothing else (another notification, a render, a new callback) restarts one.
   const timers = useRef(new Map<Notification, number>());
+  const region = useRef<HTMLDivElement>(null);
 
   // Auto-dismiss notifications after their duration. An error without an explicit duration
   // gets no timer, so it cannot disappear before it has been read; nor does a pinned card,
   // which stays for as long as what it says is true.
+  // While a window is open the cards wait: they are not seen, so no time runs. They are
+  // announced all the same, and have their full time once the window is closed.
   useEffect(() => {
     const running = timers.current;
-    const shown = new Set(notifications);
-    running.forEach((timer, notification) => {
-      if (shown.has(notification)) return;
+    const stop = (timer: number, notification: Notification) => {
       window.clearTimeout(timer);
       running.delete(notification);
+    };
+    const shown = new Set(notifications);
+    running.forEach((timer, notification) => {
+      if (!shown.has(notification)) stop(timer, notification);
     });
-    notifications.forEach((notification) => {
-      const lasting = notification.type === 'error' || notification.pinned;
-      const duration = notification.duration || (lasting ? 0 : 5000);
-      if (!duration || running.has(notification)) return;
-      running.set(
-        notification,
-        window.setTimeout(() => dismiss.current(notification.id), duration),
-      );
-    });
+    if (!notifications.length) return;
+    const keepTime = () => {
+      const wait = isDialogOpen();
+      region.current?.setAttribute('data-notices-wait', String(wait));
+      if (wait) {
+        running.forEach(stop);
+        return;
+      }
+      notifications.forEach((notification) => {
+        const lasting = notification.type === 'error' || notification.pinned;
+        const duration = notification.duration || (lasting ? 0 : 5000);
+        if (!duration || running.has(notification)) return;
+        running.set(
+          notification,
+          window.setTimeout(() => dismiss.current(notification.id), duration),
+        );
+      });
+    };
+    keepTime();
+    return watchDialogs(keepTime);
   }, [notifications]);
 
   useEffect(() => {
@@ -194,6 +211,7 @@ export function NotificationSystem({ notifications, onDismiss }: NotificationSys
   return (
     <div
       role="region"
+      ref={region}
       aria-label="Notifications"
       aria-live="polite"
       aria-relevant="additions text"
@@ -231,6 +249,14 @@ export function NotificationSystem({ notifications, onDismiss }: NotificationSys
       </div>
 
       <style>{`
+        /* Hidden for the eye only: hidden content is not announced, and it has to be at once. */
+        [data-notices-wait='true'] {
+          opacity: 0;
+          pointer-events: none;
+        }
+        [data-notices-wait='true'] button {
+          visibility: hidden;
+        }
         @keyframes slideInRight {
           from {
             transform: translateX(100%);

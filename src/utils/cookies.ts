@@ -43,5 +43,6 @@ export const COOKIE_KEYS = {
   MIDI_NOTE_MAPPING: 'opxy_midi_note_mapping',
   DRUM_DEFAULT_SETTINGS: 'opxy_drum_default_settings',
   MULTISAMPLE_DEFAULT_SETTINGS: 'opxy_multisample_default_settings',
+  LOOK_AT_FILES: 'opxy_look_at_files',
   // Add other cookie keys here as needed
 } as const;

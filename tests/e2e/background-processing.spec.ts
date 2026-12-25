@@ -2,7 +2,8 @@ import { test, expect, type BrowserContext, type Locator, type Page } from './co
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import JSZip from 'jszip';
-import { applyAudioImport } from './import-helpers';
+import { ADD_SOUNDS, applyAudioImport, assignImportKey } from './import-helpers';
+import { addButton, recorder, recordings } from './recorder-actions';
 import {
   downloadAdvanced,
   expectMultisampleLoaded,
@@ -317,9 +318,9 @@ test('replacing a zone too large for Undo asks first, on a phone-sized screen', 
 
   await input.setInputFiles(stereoWav('small-C4.wav', 23));
   const dialog = page.getByRole('dialog', { name: 'Import audio' });
-  await dialog.getByRole('button', { name: /^Yes, assign to / }).click();
+  await assignImportKey(page, 'small-C4.wav', 72);
   await dialog.getByLabel('Assignment for small-C4.wav').selectOption('replace');
-  const add = dialog.getByRole('button', { name: 'Add selected sounds' });
+  const add = dialog.getByRole('button', { name: ADD_SOUNDS });
   const back = dialog.getByRole('button', { name: 'Back to import', exact: true });
   const confirm = question(dialog);
   const box = agreement(dialog);
@@ -501,9 +502,9 @@ test('the question about Undo puts no answer where the button that opened it was
     .getByLabel('choose multisample audio files')
     .setInputFiles(stereoWav('second-C4.wav', 23));
   const adding = page.getByRole('dialog', { name: 'Import audio' });
-  await adding.getByRole('button', { name: /^Yes, assign to / }).click();
+  await assignImportKey(page, 'second-C4.wav', 72);
   await adding.getByLabel('Assignment for second-C4.wav').selectOption('replace');
-  const add = adding.getByRole('button', { name: 'Add selected sounds' });
+  const add = adding.getByRole('button', { name: ADD_SOUNDS });
   const inImport = await answersUnderThePress(page, adding, add, 'Back to import');
   await adding.getByRole('button', { name: 'Cancel import' }).click();
 
@@ -544,13 +545,14 @@ test('nor does it in the recorder', async ({ page }) => {
   await importFile(page, stereoWav('first-C4.wav', 19));
   await expectMultisampleLoaded(page, 1);
   await page.getByRole('button', { name: 'Record at assigned key', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Record one sound' });
+  const dialog = recorder(page, 'one sound');
+  await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
   await dialog.getByRole('button', { name: 'Start recording' }).click();
   await expect(dialog.locator('[data-capture-state="recording"]')).toBeVisible();
   await page.waitForTimeout(600);
   await dialog.getByRole('button', { name: 'Stop recording' }).click();
-  await expect(dialog.getByRole('group', { name: 'Recording C4, 1 of 1' })).toBeVisible();
+  await expect(recordings(dialog)).toHaveCount(1);
   await dialog.getByRole('radio', { name: 'Replace', exact: true }).check();
-  const add = dialog.getByRole('button', { name: 'Add 1 sound', exact: true });
+  const add = addButton(dialog);
   expect(await answersUnderThePress(page, dialog, add, 'Back to the recordings')).toEqual({});
 });
