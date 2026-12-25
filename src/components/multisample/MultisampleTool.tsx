@@ -1,5 +1,6 @@
 import { ProcessingButton } from '../common/ProcessingDialog';
 import {
+  locateChosenZone,
   validateMultisampleZones,
   multisampleAuditionRanges,
   zoneConflictMessages,
@@ -29,9 +30,15 @@ import { AUDIO_CONSTANTS } from '../../utils/constants';
 import { multisampleInstrumentResetActions } from '../../utils/instrumentReset';
 import { useAudioImport } from '../common/AudioImportContext';
 import { AUDIO_FILE_ACCEPT } from '../../utils/audioFormats';
-import { MultisampleGuide } from './MultisampleGuide';
-import type { SampleHelpTopic } from './multisampleHelp';
+import { AdvancedSection } from '../common/AdvancedSection';
 import { MultisampleFocusWorkspace } from './MultisampleFocusWorkspace';
+import { MultisampleRecordingSettings } from './MultisampleRecordingSettings';
+import { useInTopDialog } from '../../hooks/useOwnedDialog';
+import { useRecordingPreview } from '../../hooks/useRecordingPreview';
+import {
+  changedInstrumentAudioSettings,
+  changedPresetSettings,
+} from '../../utils/changedInstrumentSettings';
 import type { RecorderRequest } from '../common/MainTabs';
 
 export function MultisampleTool({
@@ -62,7 +69,6 @@ export function MultisampleTool({
   const browseInputRef = useRef<HTMLInputElement>(null);
   const directoryInputRef = useRef<HTMLInputElement>(null);
   const browseFilesRef = useRef<(() => void) | null>(null);
-  const [helpTopic, setHelpTopic] = useState<SampleHelpTopic | null>(null);
   const [workspaceView, setWorkspaceView] = useState<'focus' | 'table'>('focus');
   const [selectedIndex, setSelectedIndex] = useState(state.selectedMultisample ?? 0);
   const selectedAssetRef = useRef<(typeof state.multisampleFiles)[number] | undefined>(
@@ -73,6 +79,22 @@ export function MultisampleTool({
     message: string;
     onConfirm: () => void | Promise<void>;
   }>({ isOpen: false, message: '', onConfirm: async () => {} });
+  // Files can arrive while a question is open. Its answer counts for the sounds that are there by then,
+  // and a question about another project is dropped.
+  const latestFiles = useRef(state.multisampleFiles);
+  latestFiles.current = state.multisampleFiles;
+  useEffect(
+    () => setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} }),
+    [state.projectGeneration],
+  );
+  // The button that removed a sound can be gone or can do no more, so the focus goes to the heading.
+  const headingInTop = useInTopDialog(headingRef);
+  const focusHeading = useRef(false);
+  useEffect(() => {
+    if (!focusHeading.current || !headingInTop) return;
+    focusHeading.current = false;
+    headingRef.current?.focus();
+  }, [headingInTop, confirmDialog.isOpen]);
   const [recordingModal, setRecordingModal] = useState<{
     isOpen: boolean;
     target: RecordingTarget;
@@ -203,8 +225,6 @@ export function MultisampleTool({
             },
             { type: 'SET_MULTISAMPLE_CUT_AT_LOOP_END', payload: false },
             { type: 'SET_MULTISAMPLE_GAIN', payload: 0 },
-            { type: 'SET_MULTISAMPLE_LOOP_ENABLED', payload: true },
-            { type: 'SET_MULTISAMPLE_LOOP_ON_RELEASE', payload: true },
           ],
         });
         setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} });
@@ -224,13 +244,12 @@ export function MultisampleTool({
     chosen = state.multisampleFiles[index],
   ) => {
     try {
-      const excluded = chosen?.included === false;
-      const root = (excluded ? chosen : state.multisampleFiles[index])?.rootNote;
+      const root = chosen?.rootNote;
       if (audioImport)
         audioImport.beginFiles([file], {
           instrument: 'multisample',
           multisampleRoot: root,
-          multisampleZone: excluded ? chosen : undefined,
+          multisampleZone: chosen?.included === false ? chosen : undefined,
         });
       else await handleMultisampleUpload(file, root);
     } catch (error) {
@@ -239,11 +258,14 @@ export function MultisampleTool({
   };
 
   const handleClearSample = (index: number) => {
+    const chosen = state.multisampleFiles[index];
     setConfirmDialog({
       isOpen: true,
       message: 'are you sure you want to clear this sample?',
       onConfirm: async () => {
-        clearMultisampleFile(index);
+        const now = locateChosenZone(latestFiles.current, chosen);
+        if ('index' in now) clearMultisampleFile(now.index);
+        focusHeading.current = true;
         setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} });
       },
     });
@@ -252,6 +274,7 @@ export function MultisampleTool({
   // The instrument change is already committed when this runs, so the dialog always closes;
   // a failed library-flag write is reported as a warning about the flag, never as a failed change.
   const finishCommittedChange = async (title: string) => {
+    focusHeading.current = true;
     try {
       // Reset saved to library flag since we're starting fresh
       await sessionStorageIndexedDB.resetSavedToLibraryFlag();
@@ -279,9 +302,9 @@ export function MultisampleTool({
       onConfirm: async () => {
         dispatch({
           type: 'BATCH_EDIT',
-          payload: state.multisampleFiles.map((_, index) => ({
+          payload: latestFiles.current.map((_, index, { length }) => ({
             type: 'CLEAR_MULTISAMPLE_FILE' as const,
-            payload: state.multisampleFiles.length - index - 1,
+            payload: length - index - 1,
           })),
         });
         await finishCommittedChange('all sounds removed');
@@ -297,7 +320,7 @@ export function MultisampleTool({
       onConfirm: async () => {
         dispatch({
           type: 'BATCH_EDIT',
-          payload: multisampleInstrumentResetActions(state.multisampleFiles.length),
+          payload: multisampleInstrumentResetActions(latestFiles.current.length),
         });
         await finishCommittedChange('instrument reset');
       },
@@ -493,11 +516,19 @@ export function MultisampleTool({
   );
 
   const hasLoadedSamples = state.multisampleFiles.length > 0;
+  const chosenIndex = Math.min(selectedIndex, Math.max(0, state.multisampleFiles.length - 1));
+  const chosen = workspaceView === 'focus' ? state.multisampleFiles[chosenIndex] : undefined;
+  const preview = useRecordingPreview(chosen);
+  const settings = state.multisampleSettings;
+  // Without a chosen recording in view, its loop switch stands among the preset settings.
+  const loopInPreset = !chosen;
+  const changed =
+    (chosen?.included === false ? 1 : 0) +
+    changedPresetSettings(settings, loopInPreset) +
+    changedInstrumentAudioSettings(settings);
   return (
     <div className="studio-editor-root">
       {resampleConsentDialog}
-      {/* Header Section */}
-
       {/* Separate input for audio files from MIDI key clicks */}
       <input
         ref={audioFileInputRef}
@@ -602,60 +633,16 @@ export function MultisampleTool({
                   Edit your recordings
                 </h3>
               </div>
-              <div className="studio-section-heading-actions">
-                <div className="studio-view-switch" aria-label="Multisample workspace view">
-                  <button
-                    type="button"
-                    aria-pressed={workspaceView === 'focus'}
-                    onClick={() => setWorkspaceView('focus')}
-                  >
-                    Focus
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={workspaceView === 'table'}
-                    onClick={() => setWorkspaceView('table')}
-                  >
-                    Table
-                  </button>
-                </div>
-                <ToggleSwitch
-                  leftLabel="c3=60"
-                  rightLabel="c4=60"
-                  isRight={state.midiNoteMapping === 'C4'}
-                  onToggle={() => {
-                    dispatch({
-                      type: 'SET_MIDI_NOTE_MAPPING',
-                      payload: state.midiNoteMapping === 'C3' ? 'C4' : 'C3',
-                    });
-                  }}
-                />
-              </div>
             </div>
 
             {/* Content */}
             <div className="studio-management-body">
               {workspaceView === 'focus' ? (
                 <MultisampleFocusWorkspace
-                  onApplyLoopAndEnableLooping={(index, loop) =>
-                    dispatch({
-                      type: 'BATCH_EDIT',
-                      payload: [
-                        { type: 'UPDATE_MULTISAMPLE_FILE', payload: { index, updates: loop } },
-                        { type: 'SET_MULTISAMPLE_LOOP_ENABLED', payload: true },
-                      ],
-                    })
-                  }
-                  onHelpTopic={setHelpTopic}
-                  selectedIndex={Math.min(
-                    selectedIndex,
-                    Math.max(0, state.multisampleFiles.length - 1),
-                  )}
+                  selectedIndex={chosenIndex}
+                  preview={preview}
                   onSelect={selectZone}
-                  onBrowse={() => browseInputRef.current?.click()}
                   onReplace={handleFileUpload}
-                  onClear={handleClearSample}
-                  onRecord={(index) => handleOpenRecording(index, 'one')}
                 />
               ) : (
                 <MultisampleSampleTable
@@ -666,109 +653,112 @@ export function MultisampleTool({
                   onBrowseFilesRef={browseFilesRef}
                 />
               )}
-              <div className="studio-utility-actions" aria-label="Multisample instrument actions">
-                <button
-                  type="button"
-                  className="studio-utility-action studio-utility-action--danger"
-                  onClick={handleResetAll}
-                >
-                  Reset whole instrument
-                </button>
-                <button
-                  type="button"
-                  className="studio-utility-action studio-utility-action--danger"
-                  onClick={handleClearAll}
-                  disabled={!hasLoadedSamples}
-                >
-                  <i className="fas fa-trash" aria-hidden="true" style={{ fontSize: '1rem' }}></i>
-                  Clear all sounds
-                </button>
-                <button
-                  type="button"
-                  className="studio-utility-action"
-                  onClick={() => directoryInputRef.current?.click()}
-                >
-                  Add a folder
-                </button>
-              </div>
             </div>
           </div>
         </div>
-        <MultisampleGuide
-          midiNoteMapping={state.midiNoteMapping}
-          topic={helpTopic}
-          sample={
-            state.multisampleFiles[
-              Math.min(selectedIndex, Math.max(0, state.multisampleFiles.length - 1))
-            ]
-          }
-          loopEnabled={state.multisampleSettings.loopEnabled}
-          multiple={state.multisampleFiles.length > 1}
-        />
       </div>
 
-      <details className="studio-advanced-disclosure studio-multisample-settings-row">
-        <summary>
-          Preset and performance settings{' '}
-          <span>
-            {state.multisampleSettings.playmode} · transpose {state.multisampleSettings.transpose} ·
-            volume {state.multisampleSettings.volume}%
-          </span>
-        </summary>
-        <div>
-          <MultisamplePresetSettings
-            showLoopSwitch={workspaceView === 'table' || state.multisampleFiles.length === 0}
-          />
+      <AdvancedSection changed={changed}>
+        <div className="studio-instrument-advanced studio-advanced-disclosure">
+          {chosen && (
+            <section aria-labelledby="multisample-this-recording">
+              <h2 id="multisample-this-recording">This recording</h2>
+              <MultisampleRecordingSettings
+                selectedIndex={chosenIndex}
+                sample={chosen}
+                preview={preview}
+                onRecord={(index) => handleOpenRecording(index, 'one')}
+                onClear={handleClearSample}
+              />
+            </section>
+          )}
+          <section aria-labelledby="multisample-all-recordings">
+            <h2 id="multisample-all-recordings">All recordings</h2>
+            <div className="studio-instrument-view">
+              <div
+                className="studio-view-switch"
+                role="group"
+                aria-label="Multisample workspace view"
+              >
+                {(['focus', 'table'] as const).map((view) => (
+                  <button
+                    key={view}
+                    type="button"
+                    aria-pressed={workspaceView === view}
+                    onClick={() => setWorkspaceView(view)}
+                  >
+                    {view === 'focus' ? 'Focus' : 'Table'}
+                  </button>
+                ))}
+              </div>
+              <ToggleSwitch
+                leftLabel="c3=60"
+                rightLabel="c4=60"
+                isRight={state.midiNoteMapping === 'C4'}
+                onToggle={() =>
+                  dispatch({
+                    type: 'SET_MIDI_NOTE_MAPPING',
+                    payload: state.midiNoteMapping === 'C3' ? 'C4' : 'C3',
+                  })
+                }
+              />
+              <small>
+                C3 and C4 can both mean note 60. Choose the name that your keyboard uses.
+              </small>
+            </div>
+            <div className="studio-utility-actions" aria-label="Multisample instrument actions">
+              <button
+                type="button"
+                className="studio-utility-action"
+                onClick={() => directoryInputRef.current?.click()}
+              >
+                Add a folder
+              </button>
+              <button
+                type="button"
+                className="studio-utility-action studio-utility-action--danger"
+                onClick={handleClearAll}
+                disabled={!hasLoadedSamples}
+              >
+                <i className="fas fa-trash" aria-hidden="true" style={{ fontSize: '1rem' }}></i>
+                Clear all sounds
+              </button>
+              <button
+                type="button"
+                className="studio-utility-action studio-utility-action--danger"
+                onClick={handleResetAll}
+              >
+                Reset whole instrument
+              </button>
+            </div>
+            <MultisamplePresetSettings showLoopSwitch={loopInPreset} />
+            <ProcessingButton instrument="multisample" focusedIndex={selectedIndex} />
+            <AudioProcessingSection
+              type="multisample"
+              sampleRate={settings.sampleRate}
+              bitDepth={settings.bitDepth}
+              channels={settings.channels}
+              onSampleRateChange={handleSampleRateChange}
+              onBitDepthChange={handleBitDepthChange}
+              onChannelsChange={handleChannelsChange}
+              samples={state.multisampleFiles}
+              normalize={settings.normalize}
+              normalizeLevel={settings.normalizeLevel}
+              onNormalizeChange={handleNormalizeChange}
+              onNormalizeLevelChange={handleNormalizeLevelChange}
+              autoZeroCrossing={settings.autoZeroCrossing}
+              onAutoZeroCrossingChange={() => {
+                dispatch({ type: 'APPLY_ZERO_CROSSING_TO_ALL_MULTISAMPLE_FILES' });
+              }}
+              gain={settings.gain}
+              onGainChange={handleGainChange}
+              cutAtLoopEnd={settings.cutAtLoopEnd}
+              onCutAtLoopEndChange={handleCutAtLoopEndChange}
+              onResetAudioSettingsConfirm={handleResetAudioSettingsConfirm}
+            />
+          </section>
         </div>
-      </details>
-
-      <details className="studio-advanced-disclosure studio-multisample-settings-row">
-        <summary>
-          Audio output and processing{' '}
-          <span>
-            {state.multisampleSettings.audioFormat.toUpperCase()} ·{' '}
-            {state.multisampleSettings.sampleRate
-              ? `${state.multisampleSettings.sampleRate / 1000} kHz`
-              : 'original sample rate'}{' '}
-            ·{' '}
-            {state.multisampleSettings.bitDepth
-              ? `${state.multisampleSettings.bitDepth}-bit`
-              : 'original bit depth'}{' '}
-            ·{' '}
-            {state.multisampleSettings.channels === 1
-              ? 'mono'
-              : state.multisampleSettings.channels === 2
-                ? 'stereo'
-                : 'original channels'}
-          </span>
-        </summary>
-        <div>
-          <ProcessingButton instrument="multisample" focusedIndex={selectedIndex} />
-          <AudioProcessingSection
-            type="multisample"
-            sampleRate={state.multisampleSettings.sampleRate}
-            bitDepth={state.multisampleSettings.bitDepth}
-            channels={state.multisampleSettings.channels}
-            onSampleRateChange={handleSampleRateChange}
-            onBitDepthChange={handleBitDepthChange}
-            onChannelsChange={handleChannelsChange}
-            samples={state.multisampleFiles}
-            normalize={state.multisampleSettings.normalize}
-            normalizeLevel={state.multisampleSettings.normalizeLevel}
-            onNormalizeChange={handleNormalizeChange}
-            onNormalizeLevelChange={handleNormalizeLevelChange}
-            autoZeroCrossing={state.multisampleSettings.autoZeroCrossing}
-            onAutoZeroCrossingChange={() => {
-              dispatch({ type: 'APPLY_ZERO_CROSSING_TO_ALL_MULTISAMPLE_FILES' });
-            }}
-            gain={state.multisampleSettings.gain}
-            onGainChange={handleGainChange}
-            cutAtLoopEnd={state.multisampleSettings.cutAtLoopEnd}
-            onCutAtLoopEndChange={handleCutAtLoopEndChange}
-            onResetAudioSettingsConfirm={handleResetAudioSettingsConfirm}
-          />
-        </div>
-      </details>
+      </AdvancedSection>
 
       {/* Confirmation Modal */}
       <ConfirmationModal

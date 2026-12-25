@@ -5,7 +5,7 @@ import type { AppAction, AppState } from '../../context/AppContext';
 import { Select, SelectItem, Toggle, Slider } from '@carbon/react';
 import { ADSREnvelope } from '../common/ADSREnvelope';
 import { useProjectEditGesture } from '../../hooks/useProjectEditGesture';
-import { filesDecideLoop } from '../../utils/fileLoops';
+import { changedPresetSettings } from '../../utils/changedInstrumentSettings';
 
 // ADSR Presets for different instrument types (copied from ADSREnvelope component)
 const ADSR_PRESETS = {
@@ -226,32 +226,7 @@ export function MultisamplePresetSettings({
     setExpandedSections((prev) => ({ ...prev, [section]: !prev[section] }));
   };
 
-  // Get true default settings for comparison
-  const trueDefaults = createTrueDefaultSettings();
-
-  // Check if any settings have changed from their true default values
-  const hasPresetChanges =
-    // Check non-envelope settings against true defaults
-    settings.playmode !== trueDefaults.playmode ||
-    (!filesDecideLoop(settings) && settings.loopEnabled !== trueDefaults.loopEnabled) ||
-    settings.loopOnRelease !== trueDefaults.loopOnRelease ||
-    settings.transpose !== trueDefaults.transpose ||
-    settings.velocitySensitivity !== trueDefaults.velocitySensitivity ||
-    settings.volume !== trueDefaults.volume ||
-    settings.width !== trueDefaults.width ||
-    settings.highpass !== trueDefaults.highpass ||
-    settings.portamentoType !== trueDefaults.portamentoType ||
-    settings.portamentoAmount !== trueDefaults.portamentoAmount ||
-    settings.tuningRoot !== trueDefaults.tuningRoot ||
-    // Check envelope settings against true defaults
-    settings.ampEnvelope.attack !== trueDefaults.ampEnvelope.attack ||
-    settings.ampEnvelope.decay !== trueDefaults.ampEnvelope.decay ||
-    settings.ampEnvelope.sustain !== trueDefaults.ampEnvelope.sustain ||
-    settings.ampEnvelope.release !== trueDefaults.ampEnvelope.release ||
-    settings.filterEnvelope.attack !== trueDefaults.filterEnvelope.attack ||
-    settings.filterEnvelope.decay !== trueDefaults.filterEnvelope.decay ||
-    settings.filterEnvelope.sustain !== trueDefaults.filterEnvelope.sustain ||
-    settings.filterEnvelope.release !== trueDefaults.filterEnvelope.release;
+  const hasPresetChanges = changedPresetSettings(settings) > 0;
 
   return (
     <div
@@ -1087,7 +1062,7 @@ export function MultisamplePresetSettings({
             <i className="fas fa-upload" style={{ fontSize: '1rem' }}></i>
             import patch.json
           </button>
-            <PresetCheckerAction />
+          <PresetCheckerAction />
         </div>
 
         <input

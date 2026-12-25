@@ -16,7 +16,7 @@ export function MultisampleZoneMap({
   zones: readonly MultisampleFile[];
   mapping: 'C3' | 'C4';
 }) {
-  const { rows, messages, label } = useMemo(() => {
+  const { rows, messages, note } = useMemo(() => {
     const ranges = multisampleExportRanges(zones);
     const conflicts = validateMultisampleZones(zones).conflicts;
     const validRoot = (root: number) => Number.isInteger(root) && root >= 0 && root <= 127;
@@ -35,7 +35,7 @@ export function MultisampleZoneMap({
           return (left === right ? 0 : left < right ? -1 : 1) || a.index - b.index;
         });
     return {
-      label,
+      note,
       messages: zoneConflictMessages(zones, note),
       rows: ordered.map(({ zone, index }) => ({
         zone,
@@ -51,10 +51,10 @@ export function MultisampleZoneMap({
 
   return (
     <section
-      aria-label="Export key ranges"
+      aria-label="Key ranges"
       style={{ color: 'var(--color-text-primary)', padding: '0.5rem 0' }}
     >
-      <h3 style={{ fontSize: '0.85rem', margin: '0 0 0.5rem' }}>Export key ranges</h3>
+      <h3 style={{ fontSize: '0.85rem', margin: '0 0 0.5rem' }}>Key ranges</h3>
       {messages.map((message, index) => (
         <p key={`${index}-${message}`} style={{ color: 'var(--color-text-primary)' }}>
           {message}
@@ -62,7 +62,9 @@ export function MultisampleZoneMap({
       ))}
       {rows.length === 0 ? (
         <p style={{ color: 'var(--color-text-secondary)', margin: 0 }}>
-          No exportable sounds. Add or include a sound with audio to see its key range.
+          {zones.length
+            ? 'No recording is in the preset. Include one under Advanced.'
+            : 'Here you will see which keys play which recording.'}
         </p>
       ) : (
         <ul style={{ listStyle: 'none', padding: 0, margin: 0, fontSize: '0.75rem' }}>
@@ -72,7 +74,7 @@ export function MultisampleZoneMap({
               {range ? (
                 <>
                   <span>
-                    {label(range.lokey)} – {label(range.hikey)}
+                    {note(range.lokey)} – {note(range.hikey)}
                   </span>
                   <div style={{ background: 'var(--color-bg-secondary)', height: '0.35rem' }}>
                     <div

@@ -128,7 +128,7 @@ function setup(files = sharedKey()) {
 }
 type User = ReturnType<typeof userEvent.setup>;
 const select = (name: string) =>
-  fireEvent.change(screen.getByRole('combobox', { name: 'Selected multisample zone' }), {
+  fireEvent.change(screen.getByRole('combobox', { name: 'Selected recording' }), {
     target: { value: String(names().indexOf(name)) },
   });
 const newFile = () => new File(['audio'], 'new.wav');
@@ -150,7 +150,7 @@ const IMPORT = 'Add selected sounds',
 
 async function chooseFile(user: User, name = 'old.wav') {
   select(name);
-  await user.click(screen.getByRole('button', { name: 'Replace sample' }));
+  await user.click(screen.getByRole('button', { name: 'Replace' }));
   fireEvent.change(screen.getByLabelText('Choose replacement multisample'), {
     target: { files: [newFile()] },
   });
@@ -159,7 +159,7 @@ async function chooseFile(user: User, name = 'old.wav') {
 }
 async function record(user: User, name = 'old.wav', takes = 1) {
   select(name);
-  await user.click(screen.getByRole('button', { name: 'Record at assigned key' }));
+  await user.click(screen.getByRole('button', { name: 'Record at this key' }));
   const dialog = within(await recorder());
   await user.click(connectInput());
   for (let take = 0; take < takes; take++) {
@@ -225,7 +225,7 @@ describe('choosing a replacement file for an excluded zone', () => {
     expect(zones().slice(0, 2)).toEqual(before.slice(0, 2));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Replace sample' })).toHaveFocus(),
+      expect(screen.getByRole('button', { name: 'Replace' })).toHaveFocus(),
     );
     act(() => context.dispatch({ type: 'UNDO' }));
     expect(names()).toEqual(['kept.wav', 'spare.wav', 'old.wav']);
@@ -245,7 +245,7 @@ describe('choosing a replacement file for an excluded zone', () => {
   it('takes the zone for which the file chooser was opened, whatever is selected later', async () => {
     const user = setup();
     select('old.wav');
-    await user.click(screen.getByRole('button', { name: 'Replace sample' }));
+    await user.click(screen.getByRole('button', { name: 'Replace' }));
     select('spare.wav');
     fireEvent.change(screen.getByLabelText('Choose replacement multisample'), {
       target: { files: [newFile()] },
@@ -481,7 +481,7 @@ describe('choosing a replacement file for an excluded zone', () => {
   it('still replaces by key, as before, when the zone is included', async () => {
     const user = setup();
     select('kept.wav');
-    await user.click(screen.getByRole('button', { name: 'Replace sample' }));
+    await user.click(screen.getByRole('button', { name: 'Replace' }));
     fireEvent.change(screen.getByLabelText('Choose replacement multisample'), {
       target: { files: [newFile()] },
     });
@@ -867,7 +867,7 @@ describe('recording onto an excluded zone', () => {
     const shown = () =>
       names()[
         Number(
-          screen.getByRole<HTMLSelectElement>('combobox', { name: 'Selected multisample zone' })
+          screen.getByRole<HTMLSelectElement>('combobox', { name: 'Selected recording' })
             .value,
         )
       ];
@@ -1250,7 +1250,7 @@ describe('Help above the recorder', () => {
             new CustomEvent('opstudio-open-workspace', { detail: 'multisample' }),
           ),
       );
-      await screen.findByRole('combobox', { name: 'Selected multisample zone' });
+      await screen.findByRole('combobox', { name: 'Selected recording' });
       const dialog = await record(user);
       await user.click(dialog.getByRole('radio', { name: 'Replace' }));
       const actual = recordingApplication.prepareRecordingApplication;
