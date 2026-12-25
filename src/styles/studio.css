@@ -77,14 +77,8 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-dialog-heading h2 { margin: 0; }
 .studio-eyebrow { margin: 0 0 .35rem; color: var(--studio-muted); font-size: .72rem; font-weight: 700; letter-spacing: .12em; }
 .studio-icon-button { width: 44px; padding: 0; font-size: 1.5rem; }
-.studio-preflight-summary { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: .5rem; }
-.studio-preflight-summary div { padding: .75rem; background: var(--studio-recess); border-radius: 5px; }
-.studio-preflight-summary dt { color: var(--studio-muted); font-size: .75rem; }
-.studio-preflight-summary dd { margin: .2rem 0 0; font-weight: 600; }
 .studio-check-row { display: flex; align-items: center; gap: .75rem; min-height: 44px; }
 .studio-check-row input { width: 20px; height: 20px; min-height: auto; }
-.studio-export-settings { margin: .75rem 0; border-top: 1px solid var(--studio-border); border-bottom: 1px solid var(--studio-border); }
-.studio-export-settings summary { display: flex; align-items: center; cursor: pointer; }
 .studio-export-settings-grid { display: grid; gap: .75rem; padding: 0 0 .75rem; }
 .studio-export-settings-grid label { display: grid; gap: .25rem; }
 .studio-export-settings-grid select { color: var(--studio-text); background: var(--studio-recess); border: 1px solid var(--studio-border); padding: 0 .5rem; }
@@ -93,8 +87,14 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-message-warning { border-color: var(--studio-warning); }
 .studio-message-success { border-color: var(--studio-success); }
 .studio-dialog-actions { display: flex; justify-content: end; gap: .5rem; margin-top: 1rem; }
+.studio-export > * + * { margin-top: .75rem; }
+.studio-export h2 { font-size: 1.6rem; line-height: 1.3; }
+.studio-export h3 { font-size: 1.15rem; line-height: 1.4; }
+.studio-export strong { font-weight: 600; }
+.studio-export section > p { margin: .35rem 0; }
 .studio-copy-steps { overflow-wrap: anywhere; line-height: 1.5; }
-.studio-copy-steps ol { margin: .5rem 0; padding-left: 1.4rem; }
+.studio-copy-steps ol { margin: .5rem 0; padding-left: 1.4rem; list-style: decimal; }
+.studio-copy-steps a { color: inherit; text-decoration: underline; }
 .studio-copy-steps li + li { margin-top: .5rem; }
 
 /* Library: a quiet index around the existing playable preset rows. */
@@ -467,7 +467,6 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
   .studio-content { padding: .5rem; }
   .studio-theme-picker { width: 100%; }
   .studio-theme-picker select { width: 100%; }
-  .studio-preflight-summary { grid-template-columns: 1fr; }
   .studio-assignment { grid-template-columns: 1fr; }
   .studio-sample-controls { grid-template-columns: 1fr; }
   .studio-action-row > button { flex: 1 1 130px; }
@@ -1061,16 +1060,16 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-shell .studio-shell-header-meta:has(.studio-appearance-switch) .studio-theme-picker select { min-width: 8em; }
 .studio-shell .studio-toolbar { container: studio-toolbar / inline-size; }
 /* The default actions row covers widths below either rem/px floor. At 16px,
- * compact budgets are 942.71px (macOS) / 953.96px (Linux), below the 956px floor.
+ * compact budgets are below the 956px floor, because its buttons are closer together.
  * Conservative Linux full-row budget: 1.1*(110 + 9.6 + 260) name + 176
- * status + 22.4 gaps + 418 actions = 1033.96px. 65rem/1040px leaves 6.04px
+ * status + 22.4 gaps + 460 actions = 1075.96px. 67.5rem/1080px leaves 4.04px
  * at 16px; the px floor protects smaller roots and the rem floor larger roots. */
-@container studio-toolbar (min-width: 65rem) and (min-width: 1040px) {
+@container studio-toolbar (min-width: 67.5rem) and (min-width: 1080px) {
   .studio-toolbar-main { grid-template-columns: minmax(260px, 1fr) minmax(0, 11rem) auto; }
   .studio-toolbar-actions { grid-column: auto; justify-self: auto; }
 }
-/* Compact through max(65rem, 1040px), inclusive; this later rule owns equality. */
-@container studio-toolbar (min-width: 59.75rem) and (min-width: 956px) and ((max-width: 65rem) or (max-width: 1040px)) {
+/* Compact through max(67.5rem, 1080px), inclusive; this later rule owns equality. */
+@container studio-toolbar (min-width: 59.75rem) and (min-width: 956px) and ((max-width: 67.5rem) or (max-width: 1080px)) {
   .studio-toolbar-main { grid-template-columns: minmax(260px, 1fr) minmax(0, 6rem) auto; }
   .studio-toolbar-actions { grid-column: auto; justify-self: auto; }
   .studio-toolbar:not(.studio-toolbar--file-actions) .studio-save-state-full {
@@ -1079,6 +1078,7 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
   }
   .studio-toolbar:not(.studio-toolbar--file-actions) .studio-save-state-short { display: block; }
   .studio-save-state-short::before { content: attr(data-label); }
+  .studio-toolbar-actions > button, .studio-shell .studio-project-menu summary { padding: 0 .55rem; }
 }
 /* File actions need a dedicated row across the bounded studio content width. */
 .studio-toolbar--file-actions .studio-toolbar-main { grid-template-columns: minmax(260px, 1fr) minmax(0, 11rem); }
@@ -1246,6 +1246,11 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
   .studio-toolbar-actions { width: 100%; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
   .studio-toolbar-actions > * { width: 100%; box-sizing: border-box; }
   .studio-project-menu-popover { left: 0; right: auto; }
+}
+/* Undo, Redo and Project, and below them Save and the download. */
+@container studio-toolbar (min-width: 20rem) and (max-width: 640px) {
+  .studio-toolbar:not(.studio-toolbar--file-actions) .studio-toolbar-actions { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .studio-toolbar:not(.studio-toolbar--file-actions) .studio-toolbar-actions > .studio-button-primary { grid-column: span 2; }
 }
 
 /* X2: library downloads waiting behind a running export. */

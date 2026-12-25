@@ -109,7 +109,7 @@ export function displacedDrumNotice(samples: Places) {
   const displaced = displacedDrums(samples),
     more = displaced.length - 3;
   if (more <= 0) return displacedDrumText(samples);
-  return `${displaced.slice(0, 3).join('; ')}; and ${more} more. “Download OP-XY preset” shows the whole list before it downloads anything. ${DISPLACED_ADVICE}`;
+  return `${displaced.slice(0, 3).join('; ')}; and ${more} more. “Download for OP-XY” shows the whole list before it downloads anything. ${DISPLACED_ADVICE}`;
 }
 
 /**

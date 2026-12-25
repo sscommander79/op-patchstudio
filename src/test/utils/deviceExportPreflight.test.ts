@@ -92,7 +92,7 @@ describe('device export preflight', () => {
     expect(plan.mappedCount).toBe(1);
     expect(plan.warnings.join(' ')).not.toMatch(/20 seconds/);
     expect(plan.estimatedBytes).toBeGreaterThan(44100 * 20 * 2);
-    expect(plan.sizeBasis).toMatch(/complete exported audio file.*selected trim range/i);
+    expect(plan.sizeBasis).toMatch(/each sound file as a whole, also what the trim leaves out/);
   });
 
   it('blocks blank names, unassigned-only drum projects and invalid source dimensions', () => {
@@ -102,8 +102,8 @@ describe('device export preflight', () => {
 
     const plan = buildDeviceExportPreflight(state, 'drum', false);
 
-    expect(plan.errors).toContain('Enter an instrument name before exporting.');
-    expect(plan.errors).toContain('Assign at least one sample to a playable pad before exporting.');
+    expect(plan.errors).toContain('Give the preset a name.');
+    expect(plan.errors).toContain('Put at least one sound on a pad.');
     expect(plan.errors.join(' ')).toMatch(/broken.*audio data/i);
   });
 
@@ -132,7 +132,7 @@ describe('device export preflight', () => {
     expect(plan.formatSummary).toBe(
       'WAV · 48 kHz · source depth where known; 16-bit fallback · stereo',
     );
-    expect(plan.warnings.join(' ')).toMatch(/unknown source bit depth.*16-bit export fallback/i);
+    expect(plan.warnings.join(' ')).toMatch(/bit depth of 1 sound is not known, so 16-bit is used/);
     expect(plan.estimatedBytes).toBe(88 + 4800 * 2 * 2);
 
     const preserve = buildDeviceExportPreflight(

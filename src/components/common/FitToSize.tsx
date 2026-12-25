@@ -10,6 +10,7 @@ import {
   type Instrument,
 } from '../../utils/fitToSize';
 import { AUDIO_CONSTANTS } from '../../utils/constants';
+import { friendlySize } from '../../utils/deviceExportPreflight';
 import { processingButtonStyle } from './processingButtonStyle';
 
 const NOT_APPLIED = 'Samples or settings changed. The fit plan was not applied.';
@@ -118,9 +119,9 @@ export function FitToSize({
     <section aria-labelledby="fit-size-title">
       <h3 id="fit-size-title">Fit to size</h3>
       <p>
-        Find one export plan for all included samples. Budget:{' '}
-        {AUDIO_CONSTANTS.PATCH_SIZE_LIMIT.toLocaleString('en-US')} bytes of complete audio files,
-        including metadata.
+        Looks for the sample rate, channels and bit depth with which all sounds fit into{' '}
+        {friendlySize(AUDIO_CONSTANTS.PATCH_SIZE_LIMIT)}, the smallest change first. Nothing changes
+        until you apply it.
       </p>
       <Button
         style={processingButtonStyle}

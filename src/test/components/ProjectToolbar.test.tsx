@@ -17,10 +17,14 @@ vi.mock('../../hooks/usePatchGeneration', () => ({
   usePatchGeneration: () => ({ generateDrumPatchFile, generateMultisamplePatchFile }),
 }));
 
-function Harness() {
+function Harness({ seconds = 0.1 }: { seconds?: number }) {
   const { state, dispatch } = useAppContext();
-  const seed = () => {
-    const audioBuffer = new AudioBuffer({ numberOfChannels: 1, length: 4410, sampleRate: 44100 });
+  const seed = (withRetained: boolean) => {
+    const audioBuffer = new AudioBuffer({
+      numberOfChannels: 1,
+      length: Math.round(44100 * seconds),
+      sampleRate: 44100,
+    });
     const sample = {
       ...state.drumSamples[0],
       file: new File(['x'], 'kick.wav'),
@@ -30,6 +34,8 @@ function Harness() {
       isAssigned: true,
       assignedKey: 0,
       outPoint: 0.1,
+      originalBitDepth: 16,
+      originalSampleRate: 44100,
     };
     const retained = {
       ...sample,
@@ -42,7 +48,14 @@ function Harness() {
       type: 'BATCH_EDIT',
       payload: [
         { type: 'STORE_DRUM_SAMPLE_ASSET', payload: { sample, targetKeyIndex: 0 } },
-        { type: 'STORE_DRUM_SAMPLE_ASSET', payload: { sample: retained, targetKeyIndex: null } },
+        ...(withRetained
+          ? [
+              {
+                type: 'STORE_DRUM_SAMPLE_ASSET' as const,
+                payload: { sample: retained, targetKeyIndex: null },
+              },
+            ]
+          : []),
       ],
     });
   };
@@ -54,7 +67,8 @@ function Harness() {
       <button onClick={() => dispatch({ type: 'SET_DRUM_PRESET_NAME', payload: 'Keep me' })}>
         edit
       </button>
-      <button onClick={seed}>seed samples</button>
+      <button onClick={() => seed(true)}>seed samples</button>
+      <button onClick={() => seed(false)}>seed a kit</button>
     </>
   );
 }
@@ -94,49 +108,112 @@ describe('ProjectToolbar', () => {
       target: { value: 'Keep me' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'seed samples' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Download OP-XY preset' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download for OP-XY' }));
 
-    const dialog = screen.getByRole('dialog', { name: 'Export OP-XY preset' });
-    expect(dialog).toHaveTextContent('1 mapped sample');
-    expect(dialog).toHaveTextContent('1 retained unassigned sample');
-    expect(
-      screen.getByRole('checkbox', { name: /include 1 unassigned sample/i }),
-    ).not.toBeChecked();
-    expect(
-      within(dialog).getByRole('region', { name: 'Final instrument checks' }),
-    ).toHaveTextContent(/file audio is estimated/i);
+    const dialog = screen.getByRole('dialog', { name: 'Download for OP-XY' });
+    expect(dialog).toHaveTextContent('1 sound, about 0.1 MB');
+    expect(dialog).toHaveTextContent('1 sound has no pad and is left out. Your project keeps it.');
+    fireEvent.click(within(dialog).getByText('Advanced'));
+    expect(within(dialog).getByText('standard settings')).toBeVisible();
+    const include = screen.getByRole('checkbox', { name: 'Include 1 sound without a pad' });
+    expect(include).not.toBeChecked();
     fireEvent.click(
-      screen.getByRole('checkbox', { name: /I auditioned the mapped notes or pads/i }),
+      screen.getByRole('checkbox', { name: 'Rename the sound files after the preset' }),
     );
-    fireEvent.click(screen.getByRole('checkbox', { name: /I checked available device storage/i }));
-    expect(within(dialog).getByRole('status', { name: 'Final check status' })).toHaveTextContent(
-      /checks marked complete/i,
-    );
-    fireEvent.click(screen.getByText('File naming and format'));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Rename files with instrument name' }));
-    fireEvent.change(screen.getByLabelText('Filename separator'), { target: { value: '-' } });
+    fireEvent.change(screen.getByLabelText('Between the words of a file name'), {
+      target: { value: '-' },
+    });
     fireEvent.change(screen.getByLabelText('Audio format'), { target: { value: 'aiff' } });
-    expect(within(dialog).getByRole('status', { name: 'Final check status' })).toHaveTextContent(
-      /checks are still open/i,
-    );
-    fireEvent.click(
-      within(screen.getByRole('dialog', { name: 'Export OP-XY preset' })).getByRole('button', {
-        name: 'Download OP-XY preset',
-      }),
-    );
+    expect(within(dialog).getByText('3 changed')).toBeVisible();
+    fireEvent.click(include);
+    expect(within(dialog).getByText('4 changed')).toBeVisible();
+    expect(dialog).toHaveTextContent('2 sounds, about 0.1 MB');
+    fireEvent.click(include);
+    const download = within(dialog).getByRole('button', { name: 'Download for OP-XY' });
+    fireEvent.click(download);
     await waitFor(() =>
       expect(generateDrumPatchFile).toHaveBeenCalledWith('Keep me', { includeUnassigned: false }),
     );
-    expect(dialog).toHaveTextContent(/browser created.*not.*device transfer/i);
-    expect(within(dialog).getByRole('region', { name: 'How to copy to OP-XY' })).toHaveTextContent(
-      /COM.*M4/i,
-    );
-    expect(within(dialog).getByRole('region', { name: 'How to copy to OP-XY' })).toHaveTextContent(
-      /extract the downloaded ZIP.*patch.json/i,
-    );
     expect(
-      within(dialog).getByRole('link', { name: /current OP-XY transfer guide/i }),
-    ).toHaveAttribute('href', 'https://teenage.engineering/guides/op-xy/how-to');
+      await within(dialog).findByRole('status', { name: 'Preset download status' }),
+    ).toHaveTextContent(/asked to save Kit\.preset\.zip.*Nothing is on the OP-XY yet/);
+    const steps = within(dialog).getByRole('region', { name: 'Copy to OP-XY' });
+    expect(steps).toHaveTextContent('It becomes a folder named Kit.preset.');
+    // What was downloaded is no longer this project after a change.
+    fireEvent.change(screen.getByLabelText('Audio format'), { target: { value: 'wav' } });
+    expect(steps).not.toBeInTheDocument();
+  });
+
+  it('shows one field and few words for a kit without warnings, and gives the focus back', async () => {
+    render(
+      <AppContextProvider>
+        <Harness />
+      </AppContextProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'seed a kit' }));
+    const opener = screen.getByRole('button', { name: 'Download for OP-XY' });
+    fireEvent.click(opener);
+    const dialog = screen.getByRole('dialog', { name: 'Download for OP-XY' }),
+      hidden = (element: Element) =>
+        !!element.closest('details:not([open])') && !element.closest('summary');
+    // The Library cannot be read here, which must not leave the name open.
+    expect(within(dialog).getByLabelText('Name')).toHaveValue('Drum kit');
+    const fields = [...dialog.querySelectorAll('input, select, textarea')];
+    expect(fields.filter((field) => !hidden(field))).toHaveLength(1);
+    const words: string[] = [],
+      texts = document.createTreeWalker(dialog, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode())
+      if (!hidden(texts.currentNode.parentElement!))
+        words.push(...(texts.currentNode.textContent!.match(/[\p{L}\p{N}]\S*/gu) ?? []));
+    expect(words.length).toBeGreaterThan(20);
+    expect(words.length).toBeLessThanOrEqual(70);
+    // Each way out is there once.
+    expect(
+      within(dialog).getAllByRole('button', { name: /close|cancel|return|overview/i }),
+    ).toEqual([within(dialog).getByRole('button', { name: 'Close' })]);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
+  it('saves to the Library beside the download, and nowhere else', () => {
+    render(
+      <AppContextProvider>
+        <Harness />
+      </AppContextProvider>,
+    );
+    expect(screen.getAllByRole('button', { name: /save/i })).toEqual([
+      screen.getByRole('button', { name: 'Save' }),
+    ]);
+    expect(screen.getByRole('button', { name: 'Save' }).parentElement).toBe(
+      screen.getByRole('button', { name: 'Download for OP-XY' }).parentElement,
+    );
+    fireEvent.click(screen.getByText('Project'));
+    expect(screen.queryByRole('button', { name: /library/i })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Use these settings for new instruments' }),
+    ).toBeVisible();
+  });
+
+  it.each([
+    ['a kit within the limit', 1, false],
+    ['a kit over the limit', 97, true],
+  ])('puts Fit to size where it belongs for %s', (_kit, seconds, inView) => {
+    render(
+      <AppContextProvider>
+        <Harness seconds={seconds} />
+      </AppContextProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'seed a kit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download for OP-XY' }));
+    const dialog = screen.getByRole('dialog', { name: 'Download for OP-XY' });
+    const fit = within(dialog).getByText('Fit to size');
+    expect(!fit.closest('details')).toBe(inView);
+    expect(/Too large for the OP-XY\. A preset can have 8 MB\./.test(dialog.textContent!)).toBe(
+      inView,
+    );
+    if (inView) expect(dialog).toHaveTextContent('1 sound, about 8.2 MB');
+    // It is a hint: the download stays possible.
+    expect(within(dialog).getByRole('button', { name: 'Download for OP-XY' })).toBeEnabled();
   });
 
   it('keeps preflight open with the real generation error', async () => {
@@ -150,15 +227,15 @@ describe('ProjectToolbar', () => {
       target: { value: 'Keep me' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'seed samples' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Download OP-XY preset' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download for OP-XY' }));
     fireEvent.click(
-      within(screen.getByRole('dialog', { name: 'Export OP-XY preset' })).getByRole('button', {
-        name: 'Download OP-XY preset',
+      within(screen.getByRole('dialog', { name: 'Download for OP-XY' })).getByRole('button', {
+        name: 'Download for OP-XY',
       }),
     );
 
     expect(await screen.findByRole('alert')).toHaveTextContent('conversion exploded');
-    expect(screen.getByRole('dialog', { name: 'Export OP-XY preset' })).toBeVisible();
+    expect(screen.getByRole('dialog', { name: 'Download for OP-XY' })).toBeVisible();
   });
 
   it('downloads the click-time snapshot with a deterministic extension', async () => {

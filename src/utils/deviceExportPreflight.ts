@@ -22,6 +22,10 @@ export interface DeviceExportPreflight {
   warnings: string[];
 }
 
+/** A round number. It is rounded up, so that it never looks smaller than a limit that it is over. */
+export const friendlySize = (bytes: number) =>
+  `${(Math.ceil((bytes / (1024 * 1024)) * 10) / 10).toLocaleString('en-US')} MB`;
+
 const rateLabel = (rate: number) =>
   rate > 0 ? `${Number((rate / 1000).toFixed(3))} kHz` : 'decoded rate per sample';
 const channelLabel = (channels: number) =>
@@ -92,9 +96,11 @@ export function buildDeviceExportPreflight(
   state: AppState,
   instrument: 'drum' | 'multisample',
   includeUnassigned = false,
+  /** The name that the preset would get, which the project may not have yet. */
+  wantedName?: string,
 ): DeviceExportPreflight {
   const settings = instrument === 'drum' ? state.drumSettings : state.multisampleSettings;
-  const name = settings.presetName.trim(),
+  const name = (wantedName ?? settings.presetName).trim(),
     errors: string[] = [],
     warnings: string[] = [];
   const indexed =
@@ -122,12 +128,10 @@ export function buildDeviceExportPreflight(
   const unassigned =
     instrument === 'drum' ? loaded.filter((sample) => !mapped.includes(sample)) : [];
   const included = instrument === 'drum' && includeUnassigned ? [...mapped, ...unassigned] : mapped;
-  if (!name) errors.push('Enter an instrument name before exporting.');
+  if (!name) errors.push('Give the preset a name.');
   if (mapped.length === 0)
     errors.push(
-      instrument === 'drum'
-        ? 'Assign at least one sample to a playable pad before exporting.'
-        : 'Add at least one mapped sample zone before exporting.',
+      instrument === 'drum' ? 'Put at least one sound on a pad.' : 'Add at least one sound.',
     );
   for (const sample of loaded)
     if (!validSample(sample))
@@ -173,14 +177,14 @@ export function buildDeviceExportPreflight(
       (ranges.sample.end - ranges.sample.start) / sample.audioBuffer.sampleRate;
     if (playableSeconds > 20)
       warnings.push(
-        `${sample.name || sample.file.name} has ${playableSeconds.toFixed(1)} playable seconds. OP-XY documentation lists a limit of 20 seconds; trim or slice it before transfer.`,
+        `${sample.name || sample.file.name} plays for ${playableSeconds.toFixed(1)} seconds. The OP-XY plays at most 20 seconds of a sound, so trim or slice it first.`,
       );
   }
   const displaced = instrument === 'drum' ? displacedDrumText(state.drumSamples) : undefined;
   if (displaced) warnings.push(displaced);
   if (unassigned.length && !includeUnassigned)
     warnings.push(
-      `${unassigned.length} retained unassigned ${unassigned.length === 1 ? 'sample is' : 'samples are'} omitted from this device preset. Project backups still retain all audio.`,
+      `${unassigned.length} ${unassigned.length === 1 ? 'sound has no pad and is' : 'sounds have no pad and are'} left out. Your project keeps ${unassigned.length === 1 ? 'it' : 'them'}.`,
     );
   const targetRate = settings.sampleRate || 0,
     targetDepth = settings.bitDepth || 0,
@@ -191,7 +195,7 @@ export function buildDeviceExportPreflight(
   ).length;
   if (!targetDepth && unknownDepth)
     warnings.push(
-      `${unknownDepth} included ${unknownDepth === 1 ? 'sample has' : 'samples have'} unknown source bit depth and will use the 16-bit export fallback.`,
+      `The bit depth of ${unknownDepth} ${unknownDepth === 1 ? 'sound' : 'sounds'} is not known, so 16-bit is used.`,
     );
   const fallbackRate = included.filter(
     (sample) =>
@@ -202,7 +206,7 @@ export function buildDeviceExportPreflight(
   ).length;
   if (fallbackRate)
     warnings.push(
-      `${fallbackRate} included ${fallbackRate === 1 ? 'sample has' : 'samples have'} unknown source sample rate and will use the decoded-rate export fallback.`,
+      `The original sample rate of ${fallbackRate} ${fallbackRate === 1 ? 'sound' : 'sounds'} is not known, so the rate that the browser reads is used.`,
     );
   const formats = included
     .filter(validSample)
@@ -225,8 +229,8 @@ export function buildDeviceExportPreflight(
   }, 0);
   const sizeBasis =
     instrument === 'multisample' && state.multisampleSettings.cutAtLoopEnd
-      ? 'Estimated from audio cut at each loop end. Playable duration uses the selected trim range.'
-      : 'Estimated from each complete exported audio file. Playable duration uses the selected trim range.';
+      ? 'The size counts each sound up to the end of its loop.'
+      : 'The size counts each sound file as a whole, also what the trim leaves out.';
   return {
     name,
     mappedCount: mapped.length,
