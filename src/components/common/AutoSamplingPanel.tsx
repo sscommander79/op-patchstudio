@@ -517,10 +517,11 @@ export function AutoSamplingPanel(props: Props) {
   // It stays open when the recorder is closed, so this begins with what was answered in an earlier
   // visit, and not with what is there.
   const [soundsBefore] = useState(answeredChanges),
-    [soundBackAt, setSoundBackAt] = useState<number | undefined>(),
+    /** After which change its sound was said to be back, and whether only one could be meant then. */
+    [soundBack, setSoundBack] = useState<{ at: number; isClear: boolean } | undefined>(),
     [soundRefused, setSoundRefused] = useState(false),
     soundChanged = soundChanges !== soundsBefore,
-    soundIsBack = soundBackAt === soundChanges,
+    soundIsBack = soundBack?.at === soundChanges,
     /** Whether a note was recorded, or was to be, before the last change of the sound. */
     isFromBefore = ({ run }: RunNote) => changesAtRun.get(run) !== soundChanges;
   if (chosenByHand !== audioSelectionVersion) {
@@ -1107,14 +1108,9 @@ export function AutoSamplingPanel(props: Props) {
       if (onlyNote === undefined) {
         // From here on what is played is either heard, silent once more, or unfinished. What is
         // still open for other pads or notes stays so.
-        // The note of another sound is not that note. When several earlier sounds wait, nobody knows
-        // which of them is back.
-        const earlierSounds = new Set(
-            [...unfinishedNotes, ...silentNotes]
-              .filter(isFromBefore)
-              .map(({ run }) => changesAtRun.get(run)),
-          ),
-          isBack = soundIsBack && earlierSounds.size < 2;
+        // The note of another sound is not that note. When several earlier sounds waited as one was
+        // said to be back, nobody knows which, also when all but one are done since.
+        const isBack = soundIsBack && soundBack.isClear;
         const isOther = (note: RunNote) =>
           !planned.some((other) => (again ? sameRequest : samePlace)(other, note)) ||
           (!again && isFromBefore(note) && !isBack);
@@ -1894,7 +1890,12 @@ export function AutoSamplingPanel(props: Props) {
               refused={soundRefused}
               disabled={running}
               onConfirm={(confirmed) => {
-                setSoundBackAt(confirmed ? soundChanges : undefined);
+                const waiting = [...unfinishedNotes, ...silentNotes, ...retries]
+                  .filter(isFromBefore)
+                  .map(({ run }) => changesAtRun.get(run));
+                setSoundBack(
+                  confirmed ? { at: soundChanges, isClear: new Set(waiting).size < 2 } : undefined,
+                );
                 severalSounds.answerFor(confirmed ? soundChanges : soundsBefore);
                 setSoundRefused(false);
               }}

@@ -28,7 +28,7 @@ export function DrumSampleSettingsModal({
   onClose,
   sampleIndex,
 }: DrumSampleSettingsModalProps) {
-  const { state, dispatch } = useAppContext();
+  const { state } = useAppContext();
   const { play, stopCurrentPlayback } = useAudioPlayer();
   const dialogRef = useRef<HTMLDivElement>(null);
 
@@ -54,7 +54,7 @@ export function DrumSampleSettingsModal({
     setShowZoomModal(false);
     onClose();
   };
-  const { sound: sample, save } = useOpenedSound(isOpen, sampleIndex, handleCancel);
+  const { sound: sample, save, saveForAll } = useOpenedSound(isOpen, sampleIndex, handleCancel);
 
   // Settings and markers are read from the sound once for each opening. What is set after that stays
   // until it is saved, also when the sound is moved meanwhile.
@@ -147,10 +147,7 @@ export function DrumSampleSettingsModal({
   ).length;
 
   const handleSaveForAll = (payload: Partial<DrumSample>) => {
-    dispatch({
-      type: 'UPDATE_ALL_DRUM_SAMPLES',
-      payload,
-    });
+    saveForAll(payload);
     // This sound has them now too, and what else is set here is not saved yet.
     setLocalInPoint(payload.inPoint ?? localInPoint);
     setLocalOutPoint(payload.outPoint ?? localOutPoint);
@@ -194,6 +191,11 @@ export function DrumSampleSettingsModal({
       stopCurrentPlayback();
     }
   };
+
+  // Nobody hears the key or the button go up once the window has closed.
+  useEffect(() => {
+    if (isOpen) return stopCurrentPlayback;
+  }, [isOpen, stopCurrentPlayback]);
 
   // Add keyboard handler for 'p' key
   useDrumSampleSettingsKeyboard(isOpen, handlePlaySample, handleStopSample, settings.playmode);
@@ -787,7 +789,10 @@ export function useDrumSampleSettingsKeyboard(
 ) {
   const isPHeld = React.useRef(false);
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      isPHeld.current = false;
+      return;
+    }
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() === 'p' && !e.ctrlKey && !e.metaKey && !e.altKey) {

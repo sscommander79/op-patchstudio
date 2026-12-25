@@ -1255,6 +1255,62 @@ describe('an earlier recording after several sounds', () => {
     await waitFor(() => expect(missing()).toHaveLength(3));
   });
 
+  it('is not settled by a new range either when the other earlier sound waits with a retry', async () => {
+    const user = open();
+    await stopRange(user);
+    await chooseSeveral(user);
+    await recordSeveral(user);
+    await finished();
+    await chooseOne(user);
+    await check(user);
+    clipped = true;
+    await user.click(first());
+    await screen.findByRole('button', { name: AGAIN });
+    clipped = false;
+    await chooseSeveral(user);
+    await recordSeveral(user);
+    await finished();
+    await chooseOne(user);
+    type('Lowest note', 60);
+    await check(user);
+    await user.click(confirm());
+    await user.click(start());
+    await waitFor(() => expect(notesOn()).toEqual([60]));
+    await waitFor(() => expect(start()).toBeEnabled());
+    expect(missing()).toHaveLength(2);
+    expect(button(AGAIN)).toBeEnabled();
+  });
+
+  it('is not settled by a new range after the other sound, which was the one that is back, is done', async () => {
+    const user = open();
+    await stopRange(user);
+    await chooseSeveral(user);
+    await recordSeveral(user);
+    await finished();
+    await chooseOne(user);
+    await check(user);
+    clipped = true;
+    await user.click(first());
+    await screen.findByRole('button', { name: AGAIN });
+    clipped = false;
+    await chooseSeveral(user);
+    await recordSeveral(user);
+    await finished();
+    await chooseOne(user);
+    type('Lowest note', 60);
+    await check(user);
+    await user.click(confirm());
+    await user.click(button(AGAIN));
+    await waitFor(() => expect(screen.queryByRole('button', { name: AGAIN })).toBeNull());
+    await waitFor(() => expect(start()).toBeEnabled());
+    // Only one sound waits now, but it is not the one that was meant.
+    expect(confirm()).toBeChecked();
+    await user.click(start());
+    await waitFor(() => expect(notesOn()).toEqual([48, 60]));
+    await waitFor(() => expect(start()).toBeEnabled());
+    expect(missing()).toHaveLength(2);
+  });
+
   it('is not played either when the confirmation is there without a test note', async () => {
     const user = open();
     await stopRange(user);

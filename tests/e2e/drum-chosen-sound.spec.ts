@@ -546,6 +546,99 @@ test.describe('another project that is opened closes', () => {
     });
 });
 
+test('another project that is opened ends the sound of a key that is held', async ({ page }) => {
+  await page.addInitScript(() => {
+    const { start, stop } = AudioBufferSourceNode.prototype;
+    Reflect.set(window, '__sounds', []);
+    AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
+      Reflect.get(window, '__sounds').push('started');
+      return start.apply(this, args);
+    };
+    AudioBufferSourceNode.prototype.stop = function (...args: Parameters<typeof stop>) {
+      Reflect.get(window, '__sounds').push('stopped');
+      return stop.apply(this, args);
+    };
+  });
+  const sounds = () => page.evaluate(() => Reflect.get(window, '__sounds') as string[]);
+  await holdFile(page, 'other.zip');
+  await openDemoKit(page);
+  // It lasts as long as the backup takes to open.
+  const long = tone('long.wav'),
+    seconds = 60;
+  long.buffer = Buffer.concat([long.buffer, Buffer.alloc(96_000 * seconds)]);
+  long.buffer.writeUInt32LE(long.buffer.length - 8, 4);
+  long.buffer.writeUInt32LE(long.buffer.length - 44, 40);
+  const file = await backup(page);
+  await press(page, 2);
+  await page.getByLabel('choose drum audio files').setInputFiles(long);
+  await expect(heading(page)).toHaveText('long.wav');
+  await openBackup(page, file);
+  await isHeld(page);
+  await kitAction(page, 'Table');
+  await page.locator('.drum-sample-table button[title="settings"]:enabled').nth(1).click();
+  await optionsDialog(page).getByRole('combobox').selectOption('gate');
+  await page.keyboard.down('p');
+  await expect.poll(async () => (await sounds()).at(-1)).toBe('started');
+  await letGo(page);
+  await expect(optionsDialog(page)).toHaveCount(0);
+  await expect.poll(async () => (await sounds()).at(-1)).toBe('stopped');
+  await page.keyboard.up('p');
+  await openOptions(page);
+  await optionsDialog(page).getByRole('combobox').selectOption('gate');
+  const before = (await sounds()).filter((it) => it === 'started').length;
+  await page.keyboard.down('p');
+  await expect
+    .poll(async () => (await sounds()).filter((it) => it === 'started').length)
+    .toBe(before + 1);
+  await page.keyboard.up('p');
+});
+
+test('a phone that is turned keeps the window of the table, what is set in it and its sound', async ({
+  page,
+}) => {
+  await openDemoKit(page);
+  await press(page, 1);
+  const name = (await heading(page).textContent())!,
+    turn = (width: number, height: number) => page.setViewportSize({ width, height });
+  await turn(844, 390);
+  await kitAction(page, 'Table');
+  const table = page.locator('.drum-sample-table'),
+    settings = table.getByRole('button', { name: 'settings', exact: true }).first(),
+    zoom = table.getByRole('button', { name: 'Zoom and edit waveform', exact: true }).first();
+  await settings.press('Enter');
+  const mode = optionsDialog(page).getByRole('combobox');
+  await mode.selectOption('gate');
+  await turn(390, 844);
+  // Only the upright layout asks for a tap.
+  const upright = page.getByRole('button', { name: 'tap to browse for audio file' }).first();
+  await expect(upright).toBeAttached();
+  await expect(mode).toHaveValue('gate');
+  await turn(844, 390);
+  await expect(upright).toHaveCount(0);
+  await expect(mode).toHaveValue('gate');
+  await optionsDialog(page).getByRole('button', { name: 'Save', exact: true }).click();
+  // The button that opened it went with the other layout, and this one is in its place.
+  await expect(settings).toBeFocused();
+  await zoom.press('Enter');
+  await startFrames(page).fill('2205');
+  await turn(390, 844);
+  await expect(upright).toBeAttached();
+  await expect(startFrames(page)).toHaveValue('2205');
+  await zoomDialog(page).getByRole('button', { name: 'Save markers', exact: true }).click();
+  await expect(zoom).toBeFocused();
+  await settings.press('Enter');
+  await turn(844, 390);
+  await expect(upright).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(settings).toBeFocused();
+  await kitAction(page, 'Focus');
+  await expect(heading(page)).toHaveText(name);
+  await expect(range(page)).toHaveText(/^0\.050–/);
+  await expect(
+    drumSound(page).getByRole('combobox', { name: 'Play mode', exact: true }),
+  ).toHaveValue('gate');
+});
+
 test('a sound that was added is chosen when its check closes, although others were refused', async ({
   page,
 }) => {
