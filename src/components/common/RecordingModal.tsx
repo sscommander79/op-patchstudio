@@ -96,8 +96,6 @@ interface Props {
   instrument: 'drum' | 'multisample';
   target: RecordingTarget;
   start: RecordingStart;
-  /** Where an instrument is recorded from, as far as the user has told it. */
-  source?: 'hardware' | 'software';
   /** What gets the focus once the recordings were added and the window has closed. */
   returnRef?: RefObject<HTMLElement | null>;
 }
@@ -249,7 +247,6 @@ export function RecordingModal({
   instrument,
   target,
   start: startWith,
-  source,
   returnRef,
 }: Props) {
   const { state, dispatch } = useAppContext();
@@ -2343,7 +2340,7 @@ export function RecordingModal({
               <SoundRunSummary
                 noteLabel={noteLabel}
                 covered={confirmDiscard}
-                hasList={way === 'auto' && source !== 'software'}
+                hasList={way === 'auto'}
                 disabled={automaticActive || active || busy}
                 onOpenLibrary={openLibrary}
               />
@@ -2382,7 +2379,6 @@ export function RecordingModal({
                       }
                     : undefined
                 }
-                source={source}
                 noteLabel={noteLabel}
                 audioDeviceId={deviceId}
                 audioDevices={devices}

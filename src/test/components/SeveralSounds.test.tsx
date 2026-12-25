@@ -138,9 +138,8 @@ function Probe() {
 }
 interface Opening {
   start?: RecordingStart;
-  source?: 'hardware' | 'software';
 }
-function App({ start = 'instrument', source }: Opening) {
+function App({ start = 'instrument' }: Opening) {
   const [open, setOpen] = useState(true);
   return (
     <>
@@ -152,7 +151,6 @@ function App({ start = 'instrument', source }: Opening) {
         instrument="multisample"
         target={{ kind: 'multisample' }}
         start={start}
-        source={source}
       />
     </>
   );
@@ -296,13 +294,9 @@ describe('choosing several sounds', () => {
     expect(field('Program of sound 2').value).toBe('2');
   });
 
-  it('is offered for hardware, and not for music software', async () => {
+  it('is offered whatever is recorded, and stays chosen', async () => {
     severalSounds.choose(true);
-    open({ source: 'software' });
-    expect(screen.queryByRole('radio', { name: /^Several/ })).toBeNull();
-    expect(first()).toBeVisible();
-    cleanup();
-    open({ source: 'hardware' });
+    open();
     expect(screen.getByRole('radio', { name: /^Several/ })).toBeChecked();
   });
 });
@@ -529,7 +523,7 @@ describe('the numbers that all sounds share', () => {
   });
 
   it('are corrected as always for one sound', async () => {
-    open({ source: 'hardware' });
+    open();
     type('MIDI channel', 17);
     fireEvent.blur(field('MIDI channel'));
     expect(field('MIDI channel').value).toBe('16');
@@ -1306,33 +1300,30 @@ describe('an earlier recording after several sounds', () => {
     expect(sent()).toEqual([]);
   });
 
-  it.each([undefined, 'hardware'] as const)(
-    'asks before a recording from before is made again (%s)',
-    async (source) => {
-      const user = open({ source });
-      await check(user);
-      clipped = true;
-      await user.click(first());
-      await screen.findByRole('button', { name: AGAIN });
-      clipped = false;
-      await chooseSeveral(user);
-      await recordSeveral(user);
-      await finished();
-      // It can be recorded again from its row, whatever is chosen.
-      expect(asks()).not.toBeNull();
-      expect(button(AGAIN)).toBeDisabled();
-      await chooseOne(user);
-      await check(user);
-      await user.click(button(AGAIN));
-      expect(alerts()).toContainEqual(expect.stringMatching(refusal));
-      expect(sent()).toEqual([]);
-      await user.click(confirm());
-      await user.click(button(AGAIN));
-      await waitFor(() => expect(screen.queryByRole('button', { name: AGAIN })).toBeNull());
-      expect(notesOn()).toEqual([48]);
-      await row();
-    },
-  );
+  it('asks before a recording from before is made again', async () => {
+    const user = open();
+    await check(user);
+    clipped = true;
+    await user.click(first());
+    await screen.findByRole('button', { name: AGAIN });
+    clipped = false;
+    await chooseSeveral(user);
+    await recordSeveral(user);
+    await finished();
+    // It can be recorded again from its row, whatever is chosen.
+    expect(asks()).not.toBeNull();
+    expect(button(AGAIN)).toBeDisabled();
+    await chooseOne(user);
+    await check(user);
+    await user.click(button(AGAIN));
+    expect(alerts()).toContainEqual(expect.stringMatching(refusal));
+    expect(sent()).toEqual([]);
+    await user.click(confirm());
+    await user.click(button(AGAIN));
+    await waitFor(() => expect(screen.queryByRole('button', { name: AGAIN })).toBeNull());
+    expect(notesOn()).toEqual([48]);
+    await row();
+  });
 
   it('does not ask before a recording is made again that came after a new sound check', async () => {
     const user = open();

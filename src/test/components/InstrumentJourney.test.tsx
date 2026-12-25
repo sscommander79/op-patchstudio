@@ -1,48 +1,61 @@
-import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { InstrumentJourney } from '../../components/common/InstrumentJourney';
 import { AudioImportContext } from '../../components/common/AudioImportContext';
 
+const beginFiles = vi.fn(),
+  onRecord = vi.fn(),
+  onOpenEditor = vi.fn();
+function open(filled = false) {
+  vi.clearAllMocks();
+  render(
+    <AudioImportContext.Provider value={{ beginFiles, beginDrop: vi.fn() }}>
+      <InstrumentJourney filled={filled} onRecord={onRecord} onOpenEditor={onOpenEditor} />
+    </AudioImportContext.Provider>,
+  );
+}
+const source = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}`) });
+
 describe('Instrument source journeys', () => {
-  it('adds files to the multisample import review without opening recording or assigning an invented note', () => {
-    const beginFiles = vi.fn(),
-      onRecord = vi.fn(),
-      onOpenEditor = vi.fn();
-    render(
-      <AudioImportContext.Provider value={{ beginFiles, beginDrop: vi.fn() }}>
-        <InstrumentJourney onRecord={onRecord} onOpenEditor={onOpenEditor} />
-      </AudioImportContext.Provider>,
-    );
-    const input = screen.getByLabelText('Instrument audio files');
-    expect(input).not.toHaveAttribute('multiple');
-    const file = new File(['audio'], 'tone.wav', { type: 'audio/wav' });
-    fireEvent.change(input, { target: { files: [file] } });
-    expect(beginFiles).toHaveBeenCalledWith([file], { instrument: 'multisample' });
+  it('names three sources and one way without any of them', () => {
+    open();
+    expect(
+      screen.getAllByRole('button').map((button) => button.querySelector('strong')?.textContent),
+    ).toEqual(['Audio files', 'Record an instrument', 'Record one sound', undefined]);
+    fireEvent.click(screen.getByRole('button', { name: 'Open the empty instrument →' }));
     expect(onOpenEditor).toHaveBeenCalledOnce();
     expect(onRecord).not.toHaveBeenCalled();
   });
-  it('supports a set and keeps its distinct explanation without requiring connections', () => {
-    render(<InstrumentJourney onRecord={vi.fn()} onOpenEditor={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: /A set of recorded notes/ }));
-    expect(screen.getByLabelText('Instrument audio files')).toHaveAttribute('multiple');
-    expect(screen.getByRole('button', { name: 'Add recorded notes' })).toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: 'Connect and check sound' }),
-    ).not.toBeInTheDocument();
+
+  it('asks for the files at once, and hands them to the import without an invented note', () => {
+    open();
+    const input = screen.getByLabelText<HTMLInputElement>('Instrument audio files'),
+      asked = vi.spyOn(input, 'click').mockImplementation(() => undefined);
+    expect(input).toHaveAttribute('multiple');
+    fireEvent.click(source('Audio files'));
+    expect(asked).toHaveBeenCalledOnce();
+    expect(onOpenEditor).not.toHaveBeenCalled();
+
+    const files = ['low.wav', 'high.wav'].map((name) => new File(['audio'], name));
+    fireEvent.change(input, { target: { files } });
+    expect(beginFiles).toHaveBeenCalledWith(files, { instrument: 'multisample' });
+    expect(onOpenEditor).toHaveBeenCalledOnce();
+    expect(onRecord).not.toHaveBeenCalled();
   });
-  it.each(['software', 'hardware'] as const)(
-    'passes %s source into the recording journey only on deliberate start',
-    (source) => {
-      const onRecord = vi.fn();
-      render(<InstrumentJourney onRecord={onRecord} onOpenEditor={vi.fn()} />);
-      fireEvent.click(
-        screen.getByRole('button', {
-          name: source === 'software' ? /A software instrument/ : /A hardware instrument/,
-        }),
-      );
-      expect(onRecord).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole('button', { name: 'Connect and check sound' }));
-      expect(onRecord).toHaveBeenCalledWith(source);
-    },
-  );
+
+  it.each([
+    ['Record an instrument', 'instrument'],
+    ['Record one sound', 'one'],
+  ])('goes straight on with %s', (name, start) => {
+    open();
+    fireEvent.click(source(name));
+    expect(onRecord).toHaveBeenCalledExactlyOnceWith(start);
+    expect(onOpenEditor).not.toHaveBeenCalled();
+  });
+
+  it('does not call an instrument empty that has recordings', () => {
+    open(true);
+    expect(screen.queryByRole('button', { name: /empty instrument/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Back to the instrument →' })).toBeInTheDocument();
+  });
 });

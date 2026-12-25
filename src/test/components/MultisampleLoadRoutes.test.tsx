@@ -100,7 +100,7 @@ it('library Load goes through the real API and shows the conflict notice', async
 it('Open project backup imports the real archive and shows the conflict notice', async () => {
   render(
     <AppContextProvider>
-      <ProjectToolbar showFileActions />
+      <ProjectToolbar filesOnly />
       <Status />
     </AppContextProvider>,
   );

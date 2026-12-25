@@ -6,7 +6,7 @@ const studio = vi.hoisted(() => ({
   state: {
     currentTab: 'drum',
     drumSamples: [] as Array<{ isLoaded: boolean } | null>,
-    multisampleFiles: [],
+    multisampleFiles: [] as Array<{ isLoaded: boolean }>,
     midiNoteMapping: {},
   },
   dispatch: vi.fn((action: { type: string; payload?: unknown }) => {
@@ -20,12 +20,20 @@ vi.mock('../../components/common/MainTabs', () => ({
     <div data-testid="main-tabs" data-recorder-request={JSON.stringify(recorderRequest ?? null)} />
   ),
 }));
-vi.mock('../../components/common/ProjectToolbar', () => ({ ProjectToolbar: () => null }));
+vi.mock('../../components/common/ProjectToolbar', () => ({
+  ProjectToolbar: ({ filesOnly }: { filesOnly?: boolean }) => (
+    <div data-testid="project-toolbar" data-files-only={!!filesOnly} />
+  ),
+}));
+
+const recorderRequest = () =>
+  JSON.parse(screen.getByTestId('main-tabs').getAttribute('data-recorder-request') ?? 'null');
 
 describe('StudioShell presentation landmarks', () => {
   beforeEach(() => {
     studio.state.currentTab = 'drum';
     studio.state.drumSamples = [];
+    studio.state.multisampleFiles = [];
     window.history.replaceState(null, '', '#/studio/overview');
     vi.stubGlobal('scrollTo', vi.fn());
   });
@@ -47,7 +55,7 @@ describe('StudioShell presentation landmarks', () => {
     expect(document.querySelectorAll('[data-start-diagram]').length).toBe(0);
 
     expect(screen.queryByRole('button', { name: 'Create' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Guide: make a playable instrument' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a source' }));
 
     expect(window.location.hash).toBe('#/studio/source');
     expect(
@@ -56,27 +64,39 @@ describe('StudioShell presentation landmarks', () => {
     expect(document.querySelectorAll('[data-launch-diagram]').length).toBe(0);
   });
 
-  it('renders one launch surface with four diagrammed modules and secondary shortcuts', () => {
+  it('has seven buttons besides the footer: four in the header, one for each tile', () => {
+    render(<StudioShell />);
+    expect(
+      screen
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label') ?? button.textContent),
+    ).toEqual([
+      'Overview',
+      'Library',
+      'Copy to OP-XY',
+      'Help',
+      'Open kit →',
+      'Choose a source →',
+      'Record OP-XY tracks',
+    ]);
+  });
+
+  it('renders one launch surface with three diagrammed modules', () => {
     render(<StudioShell />);
 
     const launch = screen.getByRole('region', { name: 'What are you working on?' });
     const modules = within(launch).getAllByRole('article');
     expect(
       modules.map((module) => within(module).getByRole('heading', { level: 2 }).textContent),
-    ).toEqual([
-      'Make a playable instrument',
-      'Record a drum sound',
-      'Build a drum kit',
-      'Record OP-XY tracks',
-    ]);
+    ).toEqual(['Drum kit', 'Playable instrument', 'OP-XY tracks']);
     expect(
       modules.map((module) =>
         module.querySelector('[data-launch-diagram]')?.getAttribute('data-launch-diagram'),
       ),
-    ).toEqual(['note-range', 'capture', 'pad-map', 'tracks']);
+    ).toEqual(['pad-map', 'note-range', 'tracks']);
     expect(
       within(launch).getByRole('img', {
-        name: 'Note range diagram: 24 zones across the keyboard, 0 loaded',
+        name: 'Note range diagram: room for 24 recordings across the keyboard, 0 loaded',
       }),
     ).toBeInTheDocument();
     expect(
@@ -97,69 +117,64 @@ describe('StudioShell presentation landmarks', () => {
     ).toBe(5);
     expect(launch.querySelector('[data-launch-diagram="pad-map"] text')).toBeNull();
     expect(launch.querySelectorAll('[data-zone]')).toHaveLength(24);
-    expect(
-      modules.map((module) =>
-        within(module)
-          .getAllByRole('button')
-          .map((button) => button.getAttribute('aria-label') ?? button.textContent),
-      ),
-    ).toEqual([
-      ['Guide: make a playable instrument', 'Choose a source →'],
-      ['Setup guide: record a drum sound', 'Record a sound →'],
-      ['Setup guide: build a drum kit', 'Open kit →'],
-      ['Record OP-XY tracks'],
-    ]);
-    expect(
-      within(launch).queryByRole('button', { name: 'External gear Open devices' }),
-    ).not.toBeInTheDocument();
-    expect(
-      within(launch).getByRole('button', { name: 'Open library Browse saved instruments' }),
-    ).toBeInTheDocument();
-    expect(
-      within(launch).getByRole('button', {
-        name: 'Back up or transfer Keep an editable project copy',
-      }),
-    ).toBeInTheDocument();
   });
 
-  it.each(['#/studio/devices', '#/studio/devices/', '#/studio/devices?setup=old'])(
-    'falls back to Overview when reloading saved route %s',
-    (route) => {
-      const historyState = { restoredSetup: 'legacy' };
-      window.history.replaceState(historyState, '', route);
-      const historyLength = window.history.length;
-      render(<StudioShell />);
+  it.each([
+    '#/studio/devices',
+    '#/studio/devices/',
+    '#/studio/devices?setup=old',
+    '#/studio/create',
+    '#/studio/setup',
+    '#/studio/setup?task=drum',
+    '#/studio/setup/',
+  ])('opens the launch page for the old address %s', (route) => {
+    const historyState = { restoredSetup: 'legacy' };
+    window.history.replaceState(historyState, '', route);
+    const historyLength = window.history.length;
+    render(<StudioShell />);
 
-      expect(
-        screen.getByRole('heading', { level: 1, name: 'What are you working on?' }),
-      ).toBeInTheDocument();
-      expect(window.location.hash).toBe('#/studio/overview');
-      expect(window.history.state).toEqual(historyState);
-      expect(window.history.length).toBe(historyLength);
-      expect(studio.state.currentTab).toBe('drum');
-    },
-  );
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'What are you working on?' }),
+    ).toBeInTheDocument();
+    expect(window.location.hash).toBe('#/studio/overview');
+    expect(window.history.state).toEqual(historyState);
+    expect(window.history.length).toBe(historyLength);
+    expect(studio.state.currentTab).toBe('drum');
+  });
 
-  it.each(['popstate', 'hashchange'])(
-    'falls back from a stale Devices history entry on %s',
-    (event) => {
-      render(<StudioShell />);
-      fireEvent.click(screen.getByRole('button', { name: 'Transfer' }));
-      window.history.pushState(null, '', '#/studio/devices');
-      const historyLength = window.history.length;
-      fireEvent(window, new Event(event));
+  it.each([
+    ['popstate', 'devices'],
+    ['hashchange', 'devices'],
+    ['popstate', 'create'],
+    ['hashchange', 'setup'],
+  ])('opens the launch page on %s to the old address %s', (event, page) => {
+    render(<StudioShell />);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy to OP-XY' }));
+    window.history.pushState(null, '', `#/studio/${page}`);
+    const historyLength = window.history.length;
+    fireEvent(window, new Event(event));
 
-      expect(
-        screen.getByRole('heading', { level: 1, name: 'What are you working on?' }),
-      ).toBeInTheDocument();
-      expect(window.location.hash).toBe('#/studio/overview');
-      expect(window.history.length).toBe(historyLength);
-      expect(screen.getByRole('button', { name: 'Overview' })).toHaveAttribute(
-        'aria-current',
-        'page',
-      );
-    },
-  );
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'What are you working on?' }),
+    ).toBeInTheDocument();
+    expect(window.location.hash).toBe('#/studio/overview');
+    expect(window.history.length).toBe(historyLength);
+    expect(screen.getByRole('button', { name: 'Overview' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+
+  it.each([
+    ['#/studio/transfer', '#/studio/transfer', 'Copy to OP-XY'],
+    ['#/studio/transfer/', '#/studio/transfer', 'Copy to OP-XY'],
+    ['#/studio/source?from=setup', '#/studio/source', 'Where will your sound come from?'],
+  ])('keeps the address %s', (kept, address, heading) => {
+    window.history.replaceState(null, '', kept);
+    render(<StudioShell />);
+    expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
+    expect(window.location.hash).toBe(address);
+  });
 
   it('opens the drum editor directly from Open kit, without a setup step', async () => {
     const { rerender } = render(<StudioShell />);
@@ -168,55 +183,38 @@ describe('StudioShell presentation landmarks', () => {
 
     expect(window.location.hash).toBe('#/studio/drum');
     expect(screen.getByRole('heading', { level: 1, name: 'Drum kit editor' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Build your kit' })).not.toBeInTheDocument();
-    expect(
-      JSON.parse(screen.getByTestId('main-tabs').getAttribute('data-recorder-request') ?? 'null'),
-    ).toBeNull();
+    expect(recorderRequest()).toBeNull();
   });
 
-  it('routes recording a drum sound to the drum recorder', () => {
-    render(<StudioShell />);
-    fireEvent.click(screen.getByRole('button', { name: 'Record a sound' }));
-    expect(window.location.hash).toBe('#/studio/drum');
-    expect(
-      JSON.parse(screen.getByTestId('main-tabs').getAttribute('data-recorder-request') ?? 'null'),
-    ).toMatchObject({ tab: 'drum', start: 'one' });
-  });
-  it('passes the chosen source into the recorder', () => {
+  it.each([
+    ['Record an instrument', 'instrument'],
+    ['Record one sound', 'one'],
+  ])('goes from the tile to the recorder with one click on %s', (name, start) => {
     render(<StudioShell />);
     fireEvent.click(screen.getByRole('button', { name: 'Choose a source' }));
-    fireEvent.click(screen.getByRole('button', { name: /A software instrument/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Connect and check sound' }));
-    expect(
-      JSON.parse(screen.getByTestId('main-tabs').getAttribute('data-recorder-request') ?? 'null'),
-    ).toMatchObject({ tab: 'multisample', start: 'instrument', source: 'software' });
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name}`) }));
+    expect(window.location.hash).toBe('#/studio/multisample');
+    expect(recorderRequest()).toMatchObject({ tab: 'multisample', start });
   });
 
-  it('keeps the optional setup guidance one step away from each launch module', () => {
+  it('opens an instrument that has recordings, as a kit that has sounds', () => {
+    studio.state.multisampleFiles = [{ isLoaded: true }, { isLoaded: true }];
     render(<StudioShell />);
-    fireEvent.click(screen.getByRole('button', { name: 'Setup guide: build a drum kit' }));
-
-    expect(window.location.hash).toBe('#/studio/setup');
-    expect(screen.getByRole('heading', { level: 1, name: 'Build your kit' })).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Open the editor and record' }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Open editor to import audio' })).toBeInTheDocument();
+    expect(screen.getByText('2 / 24 recordings')).toHaveAttribute('data-state', 'loaded');
+    expect(screen.queryByRole('button', { name: 'Choose a source' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open instrument' }));
+    expect(window.location.hash).toBe('#/studio/multisample');
+    expect(recorderRequest()).toBeNull();
   });
 
-  it('routes the secondary shortcuts to Library and Transfer', () => {
+  it('shows the four copy steps one click away, with the project files below them', () => {
     render(<StudioShell />);
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Back up or transfer Keep an editable project copy' }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'Copy to OP-XY' }));
     expect(window.location.hash).toBe('#/studio/transfer');
-    expect(
-      screen.getByRole('heading', { level: 1, name: 'Back up and transfer' }),
-    ).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Overview' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Open library Browse saved instruments' }));
-    expect(window.location.hash).toBe('#/studio/library');
+    expect(screen.getByRole('heading', { level: 1, name: 'Copy to OP-XY' })).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')).toHaveLength(4);
+    expect(screen.getByTestId('project-toolbar')).toHaveAttribute('data-files-only', 'true');
+    expect(screen.queryByRole('combobox')).toBeNull();
   });
 
   it.each([
@@ -261,19 +259,41 @@ describe('StudioShell presentation landmarks', () => {
     expect(screen.getByText('1 / 24 pads loaded')).toBeInTheDocument();
   });
 
-  it('names the editor that Transfer actions actually open', () => {
-    studio.state.currentTab = 'library';
-    window.history.replaceState(null, '', '#/studio/transfer');
-    const { unmount } = render(<StudioShell />);
+  describe('Help', () => {
+    const article = () => screen.getByRole('article');
+    const openHelp = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Help' }));
+      return within(screen.getByRole('dialog', { name: 'Help' }));
+    };
 
-    expect(screen.getByRole('button', { name: 'Return to drum kit editor' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'How to copy to OP-XY' })).toBeInTheDocument();
-    unmount();
+    it('shows the same copy steps as the page, and finds them by their words', () => {
+      window.history.replaceState(null, '', '#/studio/transfer');
+      render(<StudioShell />);
+      const steps = () => screen.getAllByRole('listitem').map((item) => item.textContent);
+      const onPage = steps();
+      const help = openHelp();
+      expect(steps().slice(4)).toEqual(onPage);
+      expect(article()).toHaveTextContent('Back up project');
+      fireEvent.change(help.getByRole('searchbox', { name: 'Search help' }), {
+        target: { value: 'usb cable' },
+      });
+      expect(
+        help.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent),
+      ).toContain('Copy to OP-XY');
+    });
 
-    studio.state.currentTab = 'multisample';
-    render(<StudioShell />);
-    expect(
-      screen.getByRole('button', { name: 'Return to multisample editor' }),
-    ).toBeInTheDocument();
+    it.each([
+      ['#/studio/source', 'drum'],
+      ['#/studio/multisample', 'multisample'],
+    ])('opens on Playable instruments from %s', (address, tab) => {
+      studio.state.currentTab = tab;
+      window.history.replaceState(null, '', address);
+      render(<StudioShell />);
+      const help = openHelp();
+      expect(
+        help.getByRole('heading', { level: 3, name: 'Playable instruments' }),
+      ).toBeInTheDocument();
+      expect(help.getByRole('navigation').children).toHaveLength(9);
+    });
   });
 });

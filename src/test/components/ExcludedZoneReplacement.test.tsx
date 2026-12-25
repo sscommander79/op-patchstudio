@@ -1151,7 +1151,7 @@ describe('recording onto an excluded zone', () => {
 });
 
 describe('the focus after the first step', () => {
-  const open = async (source?: RegExp) => {
+  const open = async () => {
     window.history.replaceState(null, '', '#/studio/source');
     render(
       <AppContextProvider>
@@ -1161,7 +1161,6 @@ describe('the focus after the first step', () => {
         </AudioImportProvider>
       </AppContextProvider>,
     );
-    if (source) fireEvent.click(await screen.findByRole('button', { name: source }));
     return userEvent.setup();
   };
   it('goes to the heading after an import that replaces a recording', async () => {
@@ -1176,7 +1175,7 @@ describe('the focus after the first step', () => {
         },
       }),
     );
-    const start = await screen.findByRole('button', { name: 'Add audio file' });
+    const start = await screen.findByRole('button', { name: /^Audio files/ });
     start.focus();
     fireEvent.change(screen.getByLabelText('Instrument audio files'), {
       target: { files: [newFile()] },
@@ -1199,7 +1198,7 @@ describe('the focus after the first step', () => {
   };
   it.each(['Cancel import', IMPORT])('goes to the heading after “%s”', async (button) => {
     const user = await open();
-    const start = await screen.findByRole('button', { name: 'Add audio file' });
+    const start = await screen.findByRole('button', { name: /^Audio files/ });
     start.focus();
     fireEvent.change(screen.getByLabelText('Instrument audio files'), {
       target: { files: [newFile()] },
@@ -1210,8 +1209,8 @@ describe('the focus after the first step', () => {
     await expectHeading(start);
   });
   it('goes to the heading after the recorder closes', async () => {
-    const user = await open(/^A synth|hardware|Synth/);
-    const start = await screen.findByRole('button', { name: 'Connect and check sound' });
+    const user = await open();
+    const start = await screen.findByRole('button', { name: /^Record an instrument/ });
     await user.click(start);
     const dialog = within(await screen.findByRole('dialog'));
     await user.click(dialog.getByRole('button', { name: 'Close' }));

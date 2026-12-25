@@ -77,7 +77,6 @@ export function MultisampleTool({
     isOpen: boolean;
     target: RecordingTarget;
     start: RecordingStart;
-    source?: RecorderRequest['source'];
   }>({ isOpen: false, target: { kind: 'multisample' }, start: 'instrument' });
 
   const [targetMidiNote, setTargetMidiNote] = useState<number | null>(null);
@@ -305,7 +304,7 @@ export function MultisampleTool({
   };
 
   const handleOpenRecording = useCallback(
-    (targetIndex: number | null, start: RecordingStart, source?: RecorderRequest['source']) => {
+    (targetIndex: number | null, start: RecordingStart) => {
       stopAllNotes();
       const current = targetIndex === null ? undefined : state.multisampleFiles[targetIndex];
       setRecordingModal({
@@ -326,7 +325,6 @@ export function MultisampleTool({
               : {}),
         },
         start,
-        source,
       });
     },
     [state.multisampleFiles, stopAllNotes],
@@ -344,7 +342,7 @@ export function MultisampleTool({
   useEffect(() => {
     if (!recorderRequest || consumedRecorderRequest.current === recorderRequest.id) return;
     consumedRecorderRequest.current = recorderRequest.id;
-    handleOpenRecording(null, recorderRequest.start, recorderRequest.source);
+    handleOpenRecording(null, recorderRequest.start);
     onRecorderRequestConsumed?.();
   }, [handleOpenRecording, onRecorderRequestConsumed, recorderRequest]);
 
@@ -785,7 +783,6 @@ export function MultisampleTool({
         instrument="multisample"
         target={recordingModal.target}
         start={recordingModal.start}
-        source={recordingModal.source}
         returnRef={headingRef}
       />
     </div>

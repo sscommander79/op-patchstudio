@@ -20,15 +20,11 @@ import { getCompactSaveStatus, type SaveStatusLabel } from './toolbarSaveStatus'
 
 interface ProjectToolbarProps {
   onRetrySave?: () => void | Promise<void>;
-  showFileActions?: boolean;
-  selectedInstrument?: 'drum' | 'multisample';
+  /** Only the backup file of the project, for the page about copying. */
+  filesOnly?: boolean;
 }
 
-export function ProjectToolbar({
-  onRetrySave,
-  showFileActions = false,
-  selectedInstrument,
-}: ProjectToolbarProps) {
+export function ProjectToolbar({ onRetrySave, filesOnly = false }: ProjectToolbarProps) {
   const { state, dispatch } = useAppContext();
   const { canUndo, canRedo, historyLimited } = useProjectHistory();
   const backupInput = useRef<HTMLInputElement>(null);
@@ -40,8 +36,7 @@ export function ProjectToolbar({
   const [busy, setBusy] = useState<'download' | 'open' | 'library' | null>(null);
   const [message, setMessage] = useState<{ kind: 'status' | 'error'; text: string } | null>(null);
   const [showPreflight, setShowPreflight] = useState(false);
-  const instrument =
-    selectedInstrument ?? (state.currentTab === 'multisample' ? 'multisample' : 'drum');
+  const instrument = state.currentTab === 'multisample' ? 'multisample' : 'drum';
   const settings = instrument === 'drum' ? state.drumSettings : state.multisampleSettings;
   currentState.current = state;
 
@@ -164,21 +159,58 @@ export function ProjectToolbar({
   const revisionConflict =
     state.sessionSaveStatus === 'error' && state.sessionSaveError?.includes('another tab');
 
+  const fileButton = filesOnly ? 'studio-button-secondary' : undefined;
+  const fileActions = (
+    <>
+      <button
+        type="button"
+        className={fileButton}
+        disabled={busy !== null}
+        onClick={() => void downloadProject()}
+      >
+        Back up project
+      </button>
+      <button
+        type="button"
+        className={fileButton}
+        disabled={busy !== null}
+        onClick={() => backupInput.current?.click()}
+      >
+        Open project
+      </button>
+    </>
+  );
+  const fileInput = (
+    <input
+      ref={backupInput}
+      aria-label="Project backup file"
+      hidden
+      type="file"
+      accept=".opstudio,application/vnd.op-patchstudio.project+zip,application/zip"
+      onChange={(event) => void openProject(event.target.files?.[0])}
+    />
+  );
+  const feedback = message && (
+    <div role={message.kind === 'error' ? 'alert' : 'status'} aria-live="polite">
+      {message.text}
+    </div>
+  );
+
+  if (filesOnly)
+    return (
+      <div data-project-busy={busy !== null ? 'true' : undefined}>
+        <div className="studio-action-row">{fileActions}</div>
+        {fileInput}
+        {feedback}
+      </div>
+    );
+
   return (
     <section
       data-project-busy={busy !== null ? 'true' : undefined}
       aria-label="Instrument project controls"
-      className={`studio-toolbar${showFileActions ? ' studio-toolbar--file-actions' : ''}`}
+      className="studio-toolbar"
     >
-      {showFileActions && (
-        <p className="studio-toolbar-instrument">
-          Selected for saving and download:{' '}
-          <strong>
-            {instrument === 'drum' ? 'Drum kit' : 'Playable instrument'} —{' '}
-            {settings.presetName || 'Untitled'}
-          </strong>
-        </p>
-      )}
       <div className="studio-toolbar-main">
         <label className="studio-name-field" htmlFor="instrument-name">
           <span>Instrument name</span>
@@ -210,26 +242,6 @@ export function ProjectToolbar({
           />
         </div>
         <div className="studio-toolbar-actions">
-          {showFileActions && (
-            <>
-              <button
-                type="button"
-                className="studio-button-secondary"
-                disabled={busy !== null}
-                onClick={() => void downloadProject()}
-              >
-                Back up project
-              </button>
-              <button
-                type="button"
-                className="studio-button-secondary"
-                disabled={busy !== null}
-                onClick={() => backupInput.current?.click()}
-              >
-                Open project
-              </button>
-            </>
-          )}
           <button
             type="button"
             className="studio-button-secondary"
@@ -261,29 +273,13 @@ export function ProjectToolbar({
                 A project backup keeps editable audio and settings. An OP-XY preset is a separate
                 file for your device.
               </p>
-              <button type="button" disabled={busy !== null} onClick={() => void downloadProject()}>
-                Back up project
-              </button>
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() => backupInput.current?.click()}
-              >
-                Open project
-              </button>
+              {fileActions}
               <button type="button" onClick={saveDefault}>
                 Use these settings for new instruments
               </button>
             </div>
           </details>
-          <input
-            ref={backupInput}
-            aria-label="Project backup file"
-            hidden
-            type="file"
-            accept=".opstudio,application/vnd.op-patchstudio.project+zip,application/zip"
-            onChange={(event) => void openProject(event.target.files?.[0])}
-          />
+          {fileInput}
           <button
             type="button"
             className="studio-button-secondary"
@@ -324,11 +320,7 @@ export function ProjectToolbar({
       {historyLimited && (
         <div role="status">Earlier undo steps were discarded to keep memory use bounded.</div>
       )}
-      {message && (
-        <div role={message.kind === 'error' ? 'alert' : 'status'} aria-live="polite">
-          {message.text}
-        </div>
-      )}
+      {feedback}
       {showPreflight && (
         <ExportPreflight
           instrument={instrument}

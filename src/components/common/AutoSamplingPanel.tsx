@@ -199,7 +199,6 @@ interface Props {
   onStopAudition?: () => void;
   onCheckBytesChange?: (bytes: number) => void;
   previewActive?: boolean;
-  source?: 'hardware' | 'software';
   noteLabel?: (note: number) => string;
   onOpenNotesChange?: (open: OpenNotes) => void;
   /** Something covers this panel, so what it says now is not seen until that is gone. */
@@ -446,7 +445,6 @@ export function AutoSamplingPanel(props: Props) {
     onStopAudition = noop,
     onCheckBytesChange = noop,
     previewActive = false,
-    source,
     noteLabel,
     onOpenNotesChange,
     covered = false,
@@ -509,8 +507,7 @@ export function AutoSamplingPanel(props: Props) {
     [heard, setHeard] = useState<number | undefined>(),
     [listeningTo, setListeningTo] = useState<number | undefined>();
   const { chosen, running: soundsRunning, soundChanges, answeredChanges } = useSeveralSounds(),
-    // Music software is played in a window of its own, which can hide this one and end the run.
-    offersSeveral = !!severalSoundsWith && source !== 'software',
+    offersSeveral = !!severalSoundsWith,
     several = offersSeveral && chosen,
     running = ownRunning || !!soundsRunning;
   // Whatever was recorded or checked before a change belongs to a sound that may not be there now.
@@ -1749,9 +1746,8 @@ export function AutoSamplingPanel(props: Props) {
         <section aria-labelledby="recorder-check">
           <h3 id="recorder-check">2. Check</h3>
           <p>
-            {source === 'software'
-              ? 'Open the instrument in your music software, then play a test note.'
-              : 'Choose the sound on your instrument, then play a test note.'}
+            Choose the sound on your instrument, or open it in your music software. Then play a test
+            note.
           </p>
           <div className="studio-action-row">
             {checking ? (

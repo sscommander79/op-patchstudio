@@ -1,76 +1,21 @@
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
+import { AUDIO_FILE_ACCEPT } from '../../utils/audioFormats';
 import { useAudioImport } from './AudioImportContext';
+import type { RecordingStart } from './RecordingModal';
 
-export type InstrumentSource = 'single' | 'set' | 'software' | 'hardware';
-const sources = [
-  {
-    id: 'single',
-    title: 'One audio file',
-    description: 'Play one recording at different pitches.',
-    needs: 'An audio recording and the note it was played on.',
-    steps: [
-      'Add your recording.',
-      'Confirm its original note, then play the keyboard.',
-      'For a held sound, try an optional loop and listen.',
-    ],
-    detail:
-      'The same recording is played faster or slower across the keys. This does not record new notes from the original instrument. Notes farther from the original may sound less natural.',
-  },
-  {
-    id: 'set',
-    title: 'A set of recorded notes',
-    description: 'Build an instrument from recordings of different notes.',
-    needs: 'Audio files from your own recordings or a compatible sample pack.',
-    steps: [
-      'Add the audio files from your set.',
-      'Check the note suggested for each file; resolve any missing notes or conflicts.',
-      'Play across the keyboard and listen where recordings meet.',
-    ],
-    detail:
-      'Each recording keeps the character of that original note. Add the audio files, not a preset made for another sampler. File names can suggest notes, but you can correct them before adding the set.',
-  },
-  {
-    id: 'software',
-    title: 'A software instrument',
-    description: 'Record a sound from your music software.',
-    needs:
-      'Your instrument open in music software, a MIDI connection and an audio input the browser can hear.',
-    steps: [
-      'Open the instrument in your music software and select the sound you want.',
-      'Send notes from this app to that instrument; send its audio back to a browser input.',
-      'Check one note and listen before recording the full range.',
-    ],
-    detail:
-      'Your music software runs the instrument. This app sends MIDI note instructions and records the returning sound. A MIDI connection alone does not carry audio. You may need a virtual audio connection or an audio interface.',
-  },
-  {
-    id: 'hardware',
-    title: 'A hardware instrument',
-    description: 'Record a sound from your synth.',
-    needs: 'Your synth, a MIDI output to it and an audio input from it.',
-    steps: [
-      'Select the sound you want on your instrument.',
-      'Connect MIDI to send notes, and audio to bring sound back to the computer.',
-      'Check one note and listen before recording the full range.',
-    ],
-    detail:
-      'MIDI tells your instrument which notes to play. The audio connection records how those notes actually sound. Some instruments send audio over USB; others need an audio interface. A USB MIDI connection alone is not audio.',
-  },
-] as const;
-
-export function JourneyDiagram({ source }: { source: InstrumentSource }) {
-  const recording = source === 'software' || source === 'hardware';
+export function JourneyDiagram({ source }: { source: 'one' | 'set' | 'instrument' | 'software' }) {
+  const recording = source === 'software' || source === 'instrument';
   return (
     <svg
       className="studio-journey-diagram"
       viewBox="0 0 360 120"
       role="img"
       aria-label={
-        source === 'single'
+        source === 'one'
           ? 'One recording mapped across a long keyboard'
           : source === 'set'
             ? 'Different recordings mapped to their original notes'
-            : `${source === 'software' ? 'Music software' : 'Synth'} receives MIDI notes and returns audio to this app`
+            : `${source === 'software' ? 'Music software' : 'Your instrument'} receives MIDI notes and returns audio to this app`
       }
     >
       {recording ? (
@@ -80,7 +25,7 @@ export function JourneyDiagram({ source }: { source: InstrumentSource }) {
             This app
           </text>
           <rect x="233" y="20" width="118" height="80" rx="3" />
-          {source === 'hardware' ? (
+          {source === 'instrument' ? (
             <>
               <circle cx="252" cy="39" r="6" />
               <circle cx="275" cy="39" r="6" />
@@ -105,7 +50,7 @@ export function JourneyDiagram({ source }: { source: InstrumentSource }) {
         </>
       ) : (
         <>
-          {(source === 'single' ? [160] : [38, 160, 282]).map((x) => (
+          {(source === 'one' ? [160] : [38, 160, 282]).map((x) => (
             <g key={x}>
               <rect x={x} y="5" width="40" height="35" rx="2" />
               <path d={`M${x + 7} 23h4l3-9 4 18 4-12 3 3h8M${x + 20} 43v18m-4-4 4 4 4-4`} />
@@ -125,7 +70,7 @@ export function JourneyDiagram({ source }: { source: InstrumentSource }) {
               height="26"
             />
           ))}
-          {(source === 'single' ? [10] : [3, 10, 17]).map((i) => (
+          {(source === 'one' ? [10] : [3, 10, 17]).map((i) => (
             <circle className="studio-journey-note" key={i} cx={16 + i * 16.4} cy="103" r="3" />
           ))}
         </>
@@ -134,97 +79,53 @@ export function JourneyDiagram({ source }: { source: InstrumentSource }) {
   );
 }
 
+/** Where the sounds of an instrument come from. Each source goes straight on. */
 export function InstrumentJourney({
+  filled,
   onRecord,
   onOpenEditor,
-  initialSource = 'single',
-  onSourceChange,
 }: {
-  initialSource?: InstrumentSource;
-  onSourceChange?: (source: InstrumentSource) => void;
-  onRecord: (source: 'software' | 'hardware') => void;
+  /** The instrument has recordings already. */
+  filled: boolean;
+  onRecord: (start: Exclude<RecordingStart, 'kit'>) => void;
   onOpenEditor: () => void;
 }) {
-  const [selected, setSelected] = useState<InstrumentSource>(initialSource);
   const input = useRef<HTMLInputElement>(null);
   const importer = useAudioImport();
-  const source = sources.find((item) => item.id === selected)!;
-  const fileSource = selected === 'single' || selected === 'set';
+  const sources = [
+    ['Audio files', 'set', 'One recording, or one for each note', () => input.current?.click()],
+    [
+      'Record an instrument',
+      'instrument',
+      'From a synth or music software, note by note',
+      () => onRecord('instrument'),
+    ],
+    ['Record one sound', 'one', 'From a microphone or another input', () => onRecord('one')],
+  ] as const;
   return (
     <section className="studio-instrument-journey" aria-labelledby="instrument-source-title">
-      <p className="studio-eyebrow">Make a playable instrument</p>
+      <p className="studio-eyebrow">Playable instrument</p>
       <h1 id="instrument-source-title">Where will your sound come from?</h1>
-      <p className="studio-shell-lead">
-        Choose a starting point. Each path ends with an instrument you can play on your OP-XY.
-      </p>
+      <p className="studio-shell-lead">Choose one. You can add more later.</p>
       <div className="studio-source-grid">
-        {sources.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className="studio-start-card studio-source-card"
-            aria-pressed={selected === item.id}
-            onClick={() => {
-              setSelected(item.id);
-              onSourceChange?.(item.id);
-            }}
-          >
-            <strong>{item.title}</strong>
-            <JourneyDiagram source={item.id} />
-            <span>{item.description}</span>
+        {sources.map(([name, diagram, hint, open]) => (
+          <button key={name} type="button" className="studio-source-card" onClick={open}>
+            <strong>{name}</strong>
+            <JourneyDiagram source={diagram} />
+            <span>{hint} →</span>
           </button>
         ))}
       </div>
-      <section className="studio-journey-steps" aria-label={`${source.title} steps`}>
-        <div>
-          <h2>{source.title}</h2>
-          <p>{source.detail}</p>
-          <p>
-            <strong>What you need</strong>
-            <br />
-            {source.needs}
-          </p>
-        </div>
-        <ol>
-          {source.steps.map((step, i) => (
-            <li key={step}>
-              <span aria-hidden="true">{i + 1}</span>
-              {step}
-            </li>
-          ))}
-        </ol>
-      </section>
-      <div className="studio-action-row">
-        <button
-          type="button"
-          className="studio-button-primary"
-          onClick={() =>
-            fileSource ? input.current?.click() : onRecord(selected as 'software' | 'hardware')
-          }
-        >
-          {fileSource
-            ? selected === 'single'
-              ? 'Add audio file'
-              : 'Add recorded notes'
-            : 'Connect and check sound'}
-        </button>
-        <button type="button" className="studio-button-secondary" onClick={onOpenEditor}>
-          Open instrument editor
-        </button>
-      </div>
-      {fileSource && (
-        <p className="studio-journey-hint">
-          Add audio files such as WAV or AIFF. Import checks the files and lets you choose where
-          each recording belongs.
-        </p>
-      )}
+      <button type="button" className="studio-back-link" onClick={onOpenEditor}>
+        {filled ? 'Back to the instrument' : 'Open the empty instrument'} →
+      </button>
       <input
         ref={input}
         hidden
         aria-label="Instrument audio files"
         type="file"
-        accept="audio/*,.wav,.aif,.aiff,.flac"
-        multiple={selected === 'set'}
+        accept={AUDIO_FILE_ACCEPT}
+        multiple
         onChange={(event) => {
           if (event.target.files?.length && importer) {
             importer.beginFiles(event.target.files, { instrument: 'multisample' });

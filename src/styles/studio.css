@@ -423,21 +423,10 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-shell-content h1 { margin: .1rem 0 .7rem; font-size: clamp(2rem,4vw,3.3rem); line-height: 1.12; letter-spacing: -.05em; font-weight: 650; }
 .studio-shell-content h1[tabindex="-1"]:focus { outline: none; box-shadow: none; }
 .studio-shell-lead { max-width: 690px; margin: 0 0 1.8rem; color: var(--studio-muted); line-height: 1.55; }
-.studio-start-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .8rem; }
-.studio-start-card { min-width: 0; min-height: 205px; display: flex; flex-direction: column; align-items: start; gap: .65rem; padding: 1.3rem; border: 1px solid var(--studio-border); border-radius: 13px; background: var(--studio-panel); color: var(--studio-text); text-align: left; cursor: pointer; }
-.studio-start-card strong { font-size: 1.2rem; line-height: 1.25; }
-.studio-start-card small { color: var(--studio-muted); line-height: 1.5; }
-.studio-start-card > span:last-child { margin-top: auto; color: var(--studio-success); font-weight: 700; }
-.studio-source-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .8rem; }
-.studio-source-grid .studio-start-card { min-height: 150px; }
 .studio-back-link { min-height: 44px; margin-bottom: 1rem; padding: .3rem 0; border: 0; background: transparent; color: var(--studio-text); cursor: pointer; }
-.studio-setup-panel, .studio-manage-grid article { padding: 1.3rem; border: 1px solid var(--studio-border); border-radius: 12px; background: var(--studio-recess); }
-.studio-setup-panel h2, .studio-manage-grid h2 { margin: 0 0 .5rem; font-size: 1.15rem; }
+.studio-setup-panel { padding: 1.3rem; border: 1px solid var(--studio-border); border-radius: 12px; background: var(--studio-recess); }
+.studio-setup-panel h2 { margin: 0 0 .5rem; font-size: 1.15rem; }
 .studio-setup-panel ol { padding-left: 1.5rem; line-height: 1.8; }
-.studio-manage-grid { display: grid; gap: .8rem; grid-template-columns: repeat(3,minmax(0,1fr)); }
-.studio-manage-grid article { display: flex; flex-direction: column; gap: .75rem; }
-.studio-manage-grid p { color: var(--studio-muted); line-height: 1.5; font-size: .85rem; }
-.studio-manage-grid button { margin-top: auto; }
 .studio-help-backdrop { position: fixed; inset: 0; z-index: 10001; display: flex; justify-content: flex-end; background: rgba(0,0,0,.54); }
 .studio-help-panel { width: min(470px,100%); height: 100dvh; box-sizing: border-box; overflow: auto; padding: 1.4rem; border-left: 1px solid var(--studio-border); background: var(--studio-panel); color: var(--studio-text); box-shadow: -8px 0 30px var(--studio-shadow); }
 .studio-help-heading { display: flex; justify-content: space-between; align-items: start; gap: .5rem; }
@@ -450,16 +439,15 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-help-results article { margin-top: 1.1rem; padding: 1rem; border: 1px solid var(--studio-border); border-radius: 9px; }
 .studio-help-results h3 { margin: 0 0 .5rem; }
 .studio-help-results p { margin: 0; line-height: 1.5; }
+.studio-help-results h4 { margin: .8rem 0 .2rem; }
+.studio-help-results .studio-copy-steps { margin-bottom: .8rem; }
 .studio-guided-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap: .65rem; }
 .studio-guided-confirm { display: flex; align-items: center; gap: .55rem; margin: .75rem 0; padding: .7rem; background: var(--studio-recess); }
 .studio-guided-confirm input { width: 20px; height: 20px; min-height: 0; }
 [data-recording-modal="true"] [hidden] { display: none; }
 @media (max-width: 850px) {
-  .studio-start-grid, .studio-manage-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
 @media (max-width: 560px) {
-  .studio-start-grid, .studio-source-grid, .studio-manage-grid { grid-template-columns: minmax(0,1fr); }
-  .studio-start-card { min-height: 150px; }
   .studio-shell-content { padding: 1rem .7rem; }
 }
 
@@ -572,10 +560,6 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-shell-content[data-view="workspace"] > .studio-message { margin: .75rem 1rem; }
 .studio-shell-header-meta .studio-theme-picker { display: flex; align-items: center; gap: .45rem; }
 .studio-shell-content h1 { max-width: 850px; font-weight: 500; }
-.studio-start-grid { gap: 1px; border: 1px solid var(--studio-system-rule); background: var(--studio-system-rule); }
-.studio-start-card { min-height: 0; padding: 1.15rem; border: 0; border-radius: 0; background: var(--studio-system-panel); }
-.studio-start-card:hover, .studio-start-card[aria-pressed="true"] { padding: 1.15rem; border: 0; background: var(--studio-system-recess); box-shadow: inset 0 4px 0 var(--studio-system-orange); }
-.studio-start-card > span:last-child { color: var(--studio-system-graphite); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .72rem; letter-spacing: .07em; text-transform: uppercase; }
 
 /* Unified launch surface: one row of task modules, then secondary shortcuts. */
 .studio-launch { --studio-launch-mono: ui-monospace, SFMono-Regular, Menlo, monospace; display: grid; gap: 1rem; }
@@ -583,7 +567,7 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-launch-heading h1 { margin: 0 0 .35rem; font-size: clamp(1.75rem, 3vw, 2.4rem); letter-spacing: -.045em; }
 .studio-launch-heading .studio-shell-lead { margin: 0; }
 .studio-launch-local { margin: 0; color: var(--studio-system-graphite); font-family: var(--studio-launch-mono); font-size: .7rem; font-weight: 700; letter-spacing: .1em; line-height: 1.6; text-align: right; text-transform: uppercase; }
-.studio-launch-modules { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem; }
+.studio-launch-modules { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
 .studio-launch-module { display: grid; grid-template-rows: auto minmax(112px, 1fr) auto; gap: .7rem; min-width: 0; padding: 1rem 1.1rem .8rem; border: 1px solid var(--studio-system-rule); background: var(--studio-system-panel); }
 .studio-launch-module:hover { background: color-mix(in srgb, var(--studio-system-panel) 70%, var(--studio-system-recess)); }
 .studio-launch-module-heading { min-height: 3.5rem; padding-left: .65rem; border-left: 3px solid var(--studio-system-graphite); }
@@ -596,8 +580,6 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-launch-diagram-rows line { stroke: color-mix(in srgb, var(--studio-system-rule) 30%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .studio-launch-key-white { fill: var(--studio-system-panel); stroke: var(--studio-system-graphite); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .studio-launch-key-black { fill: var(--studio-system-graphite); }
-.studio-launch-diagram-baseline { stroke: var(--studio-system-rule); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.studio-launch-diagram-wave rect { fill: var(--studio-system-orange); }
 .studio-launch-track-lane { fill: var(--studio-system-recess); }
 .studio-launch-track-wave { fill: none; stroke: var(--studio-system-orange); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .studio-launch-diagram-marker { stroke: var(--studio-system-graphite); stroke-width: 1.5; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
@@ -613,28 +595,15 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 [data-art-color="black"] .studio-launch-pad { stroke: var(--studio-system-rule); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .studio-launch-module-footer { display: grid; grid-template-rows: auto 44px; align-content: end; gap: .55rem; min-width: 0; padding-top: .55rem; border-top: 1px solid var(--studio-system-rule); }
 .studio-launch-meta { display: inline-flex; flex: 1 0 auto; align-items: center; gap: .4rem; white-space: nowrap; color: var(--studio-system-graphite); font-family: var(--studio-launch-mono); font-size: .7rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-.studio-launch-meta[data-state="loaded"]::before, .studio-launch-meta[data-state="capture"]::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--studio-system-cyan); }
-.studio-launch-meta[data-state="capture"]::before { background: var(--studio-system-orange); }
+.studio-launch-meta[data-state="loaded"]::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--studio-system-cyan); }
 .studio-launch-actions { display: inline-flex; flex: 0 0 auto; align-items: center; gap: .15rem; margin-left: auto; }
-.studio-launch-cta, .studio-launch-link { min-height: 44px; padding: 0 .55rem; border: 1px solid transparent; border-radius: 0; background: transparent; color: var(--studio-system-graphite); font-family: var(--studio-launch-mono); font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
+.studio-launch-cta { min-height: 44px; padding: 0 .55rem; border: 1px solid transparent; border-radius: 0; background: transparent; color: var(--studio-system-graphite); font-family: var(--studio-launch-mono); font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
 .studio-launch-cta { border-color: var(--studio-system-graphite); }
 .studio-launch-cta:hover { background: var(--studio-system-graphite); color: var(--studio-system-panel); }
-.studio-launch-link { color: var(--studio-system-muted); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
-.studio-launch-link:hover { color: var(--studio-system-graphite); }
-.studio-launch-secondary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; padding-top: 1rem; border-top: 1px solid var(--studio-system-rule); }
-.studio-launch-secondary button { display: grid; gap: .3rem; min-height: 64px; padding: .8rem 1.1rem; border: 1px solid var(--studio-system-rule); border-radius: 0; background: var(--studio-system-panel); color: var(--studio-system-graphite); text-align: left; cursor: pointer; }
-.studio-launch-secondary button:hover { background: var(--studio-system-recess); }
-.studio-launch-secondary strong { font-size: .95rem; font-weight: 500; text-transform: uppercase; }
-.studio-launch-secondary small { color: var(--studio-system-muted); font-family: var(--studio-launch-mono); font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; }
-.studio-launch-footer { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin: 0; padding-top: .8rem; border-top: 1px solid var(--studio-system-rule); color: var(--studio-system-graphite); font-family: var(--studio-launch-mono); font-size: .68rem; letter-spacing: .1em; text-transform: uppercase; }
-@media (max-width: 1050px) {
-  .studio-launch-modules { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  
-}
 @media (max-width: 640px) {
   .studio-launch-heading { align-items: flex-start; flex-direction: column; gap: .5rem; }
   .studio-launch-local { text-align: left; }
-  .studio-launch-modules, .studio-launch-secondary { grid-template-columns: minmax(0, 1fr); }
+  .studio-launch-modules { grid-template-columns: minmax(0, 1fr); }
   .studio-launch-module { grid-template-rows: auto minmax(96px, auto) auto; }
   .studio-launch-diagram { min-height: 96px; }
   .studio-shell-location { flex: 1 1 100%; min-height: 32px; padding: 0 1rem; border-top: 1px solid var(--studio-system-rule); }
@@ -713,7 +682,7 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-mobile-pad-grid .studio-pad-row--lower .studio-drum-pad-status { letter-spacing: 0; }
 .studio-mobile-pad-grid .studio-drum-pad[data-pad-state="loaded"] small { color: #087995; }
 .studio-mobile-pad-grid .studio-drum-pad[data-pad-selected="true"] small { color: var(--studio-system-on-signal); }
-.studio-setup-panel, .studio-manage-grid article { border-radius: 0; background: var(--studio-system-panel); }
+.studio-setup-panel { border-radius: 0; background: var(--studio-system-panel); }
 
 /* Actual instrument workspaces: a performance surface beside an editing bench. */
 
@@ -951,21 +920,14 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 
 /* A shared visual language for the source journeys and working surfaces. */
 .studio-instrument-journey { max-width: 1280px; margin-inline: auto; }
-.studio-source-card { text-align: left; border: 1px solid var(--studio-border); background: var(--studio-panel); padding: 1.25rem; gap: .65rem; }
-.studio-source-card[aria-pressed="true"] { outline: 2px solid var(--studio-text); outline-offset: -2px; }
-.studio-source-card strong { font-size: 1.25rem; font-weight: 550; }
-.studio-source-card span { line-height: 1.5; }
+.studio-source-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.studio-source-card { display: flex; flex-direction: column; align-items: start; gap: .65rem; min-width: 0; padding: 1.25rem; border: 1px solid var(--studio-border); background: var(--studio-panel); color: var(--studio-text); text-align: left; cursor: pointer; }
+.studio-source-card:hover { background: var(--studio-system-recess); box-shadow: inset 0 4px 0 var(--studio-system-orange); }
+.studio-source-card strong { font-size: 1.25rem; font-weight: 550; line-height: 1.25; }
 .studio-journey-diagram { display: block; width: 100%; height: auto; max-height: 145px; margin: .65rem 0; fill: none; stroke: var(--studio-text); stroke-width: 1; }
 .studio-journey-diagram text { fill: var(--studio-text); stroke: none; font-size: 11px; font-family: inherit; }
 .studio-journey-black-key { fill: var(--studio-text); }
 .studio-journey-note { fill: var(--studio-accent, var(--studio-text)); }
-.studio-journey-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; margin: 1.5rem 0; padding-block: 1.5rem; border-block: 1px solid var(--studio-border); }
-.studio-journey-steps h2 { margin: 0 0 .75rem; }
-.studio-journey-steps p { line-height: 1.6; max-width: 58ch; }
-.studio-journey-steps ol { list-style: none; padding: 0; margin: 0; }
-.studio-journey-steps li { display: flex; gap: 1rem; align-items: baseline; padding: .85rem 0; line-height: 1.5; }
-.studio-journey-steps li > span, .studio-step-number { font-family: monospace; opacity: .7; }
-.studio-journey-hint { margin-block: 1rem; max-width: 70ch; line-height: 1.5; }
 .studio-technical-details { padding: .65rem 0; margin-block: .25rem .65rem; }
 .studio-technical-details summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: .5rem; }
 .studio-technical-details summary::before { content: '+'; font-family: monospace; }
@@ -979,7 +941,7 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-shell details > summary { cursor: pointer; }
 .studio-shell .studio-action-row { flex-wrap: wrap; }
 @media (max-width: 700px) {
-  .studio-journey-steps { grid-template-columns: minmax(0,1fr); gap: .5rem; }
+  .studio-source-grid { grid-template-columns: minmax(0, 1fr); }
   .studio-source-card { padding: 1rem; }
   .studio-journey-diagram { max-height: 120px; }
   .studio-toolbar-actions { flex-wrap: wrap; }
@@ -987,8 +949,7 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 @media (prefers-reduced-motion: reduce) {
   .studio-app *, .studio-app *::before, .studio-app *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
-.studio-source-card > span { font-family: inherit; font-size: .95rem; letter-spacing: normal; text-transform: none; font-weight: 400; }
-.studio-instrument-journey .studio-source-grid { gap: 1rem; }
+.studio-source-card > span { margin-top: auto; font-size: .95rem; line-height: 1.5; }
 
 /* Keep the long keyboard above the work; contextual help sits beside it. */
 .studio-editor-stage.studio-editor-stage--multisample { grid-template-columns: minmax(0, 1fr) minmax(280px, 350px); align-items: start; }
@@ -1001,10 +962,6 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-multisample-guide p { max-width: 65ch; }
 @media(max-width:1000px) { .studio-editor-stage.studio-editor-stage--multisample { grid-template-columns: minmax(0,1fr); } .studio-editor-stage--multisample > .studio-multisample-guide { border-top: 1px solid var(--studio-border); } }
 
-.studio-toolbar-instrument { flex-basis:100%; margin:0; padding:.6rem 1rem; }
-.studio-toolbar-instrument strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.studio-transfer-choice { display:flex; align-items:center; gap:.8rem; flex-wrap:wrap; margin:1rem 0; }
-.studio-transfer-choice select { min-height:44px; padding:.5rem; background:var(--studio-panel); color:var(--studio-text); border:1px solid var(--studio-border); }
 .studio-focus-heading { flex-wrap:wrap; }
 .studio-focus-heading > div { flex:1 1 320px; min-width:0; }
 .studio-focus-heading > label { flex:1 1 320px; }
@@ -1037,10 +994,9 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-launch-module-footer { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(44px, auto); }
 .studio-launch-meta { flex-wrap: wrap; white-space: normal; }
 .studio-launch-meta, .studio-launch-actions { min-width: 0; max-width: 100%; }
-.studio-launch-cta, .studio-launch-link { max-width: 100%; }
-/* rem thresholds sit below every width these grids reach at default text size. */
-@container studio-launch (max-width: 52rem) { .studio-launch-modules { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@container studio-launch (max-width: 35rem) { .studio-launch-modules, .studio-launch-secondary { grid-template-columns: minmax(0, 1fr); } }
+.studio-launch-cta { max-width: 100%; }
+/* Three columns, or one: a rem threshold also gives large text the whole width. */
+@container studio-launch (max-width: 44rem) { .studio-launch-modules { grid-template-columns: minmax(0, 1fr); } }
 .studio-dialog-actions { flex-wrap: wrap; }
 .studio-dialog-actions > button { max-width: 100%; }
 @media (max-width: 1100px) {
@@ -1072,20 +1028,18 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 @container studio-toolbar (min-width: 59.75rem) and (min-width: 956px) and ((max-width: 67.5rem) or (max-width: 1080px)) {
   .studio-toolbar-main { grid-template-columns: minmax(260px, 1fr) minmax(0, 6rem) auto; }
   .studio-toolbar-actions { grid-column: auto; justify-self: auto; }
-  .studio-toolbar:not(.studio-toolbar--file-actions) .studio-save-state-full {
+  .studio-save-state-full {
     position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
     overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
   }
-  .studio-toolbar:not(.studio-toolbar--file-actions) .studio-save-state-short { display: block; }
+  .studio-save-state-short { display: block; }
   .studio-save-state-short::before { content: attr(data-label); }
   .studio-toolbar-actions > button, .studio-shell .studio-project-menu summary { padding: 0 .55rem; }
 }
 /* File actions need a dedicated row across the bounded studio content width. */
-.studio-toolbar--file-actions .studio-toolbar-main { grid-template-columns: minmax(260px, 1fr) minmax(0, 11rem); }
-.studio-toolbar--file-actions .studio-toolbar-actions { grid-column: 1 / -1; justify-self: start; }
 /* Stack name and status before either can squeeze the editable input. */
 @container studio-toolbar (max-width: 32rem) {
-  .studio-toolbar-main, .studio-toolbar--file-actions .studio-toolbar-main { grid-template-columns: minmax(0, 1fr); }
+  .studio-toolbar-main { grid-template-columns: minmax(0, 1fr); }
   /* Reserve two lines without moving actions as full save sentences change. The limit has a little
      room, because two lines can be a fraction of a pixel taller than 3.4em after rounding. */
   .studio-shell .studio-save-state { min-height: max(38px, 3.4em); line-height: 1.7; }
@@ -1238,7 +1192,7 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 
 @media (max-width: 640px) {
   .studio-toolbar { position: static; padding: .5rem; }
-  .studio-toolbar-main, .studio-toolbar--file-actions .studio-toolbar-main { grid-template-columns: minmax(0, 1fr); }
+  .studio-toolbar-main { grid-template-columns: minmax(0, 1fr); }
   /* Reserve two lines without moving actions as full save sentences change. The limit has a little
      room, because two lines can be a fraction of a pixel taller than 3.4em after rounding. */
   .studio-shell .studio-save-state { min-height: max(38px, 3.4em); line-height: 1.7; }
@@ -1249,8 +1203,8 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 }
 /* Undo, Redo and Project, and below them Save and the download. */
 @container studio-toolbar (min-width: 20rem) and (max-width: 640px) {
-  .studio-toolbar:not(.studio-toolbar--file-actions) .studio-toolbar-actions { grid-template-columns: repeat(3,minmax(0,1fr)); }
-  .studio-toolbar:not(.studio-toolbar--file-actions) .studio-toolbar-actions > .studio-button-primary { grid-column: span 2; }
+  .studio-toolbar .studio-toolbar-actions { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .studio-toolbar .studio-toolbar-actions > .studio-button-primary { grid-column: span 2; }
 }
 
 /* X2: library downloads waiting behind a running export. */

@@ -1,13 +1,13 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { useOwnedDialog } from '../../hooks/useOwnedDialog';
-import { InstrumentJourney, JourneyDiagram, type InstrumentSource } from './InstrumentJourney';
+import { CopyToOpxy } from './CopyToOpxy';
+import { InstrumentJourney, JourneyDiagram } from './InstrumentJourney';
 import { MainTabs, type RecorderRequest } from './MainTabs';
 import { ProjectToolbar } from './ProjectToolbar';
 import { PercussionIllustration } from './PercussionIllustration';
 import { useStudioAppearance } from '../../context/StudioTheme';
 import {
-  OpxyCaptureArt,
   OpxyHeaderDisplay,
   OpxyNoteRangeArt,
   OpxyPadMapArt,
@@ -22,55 +22,77 @@ const SliceAudioModal = lazy(() =>
   import('../drum/SliceAudioModal').then((module) => ({ default: module.SliceAudioModal })),
 );
 
-type View = 'start' | 'create' | 'source' | 'setup' | 'manage' | 'workspace';
-type Task = 'multisample' | 'sample' | 'drum';
-type Source = 'hardware' | 'software';
+type View = 'start' | 'source' | 'copy' | 'workspace';
 type Topic =
   | 'overview'
+  | 'instruments'
   | 'files'
   | 'loops'
   | 'hardware'
   | 'software'
   | 'capture'
   | 'library'
-  | 'backup';
+  | 'copy';
 type Tab = 'drum' | 'multisample' | 'library';
 
 const readStudioRoute = (): { view: View; tab?: Tab } => {
-  const route = window.location.hash.replace(/^#\/studio\/?/, '');
-  if (route === 'create') return { view: 'create' };
+  const route = window.location.hash.replace(/^#\/studio\/?/, '').replace(/\/?(\?.*)?$/, '');
   if (route === 'source') return { view: 'source' };
-  if (route === 'setup') return { view: 'setup' };
-  if (route === 'transfer') return { view: 'manage' };
+  if (route === 'transfer') return { view: 'copy' };
   if (route === 'drum' || route === 'multisample' || route === 'library')
     return { view: 'workspace', tab: route };
   return { view: 'start' };
 };
 
-const normalizeLegacyDevicesRoute = (): boolean => {
-  if (!/^#\/studio\/devices\/?(?:\?.*)?$/.test(window.location.hash)) return false;
-  window.history.replaceState(window.history.state, '', '#/studio/overview');
-  return true;
-};
-
 const routeHash = (view: View, tab?: Tab): string => {
   if (view === 'workspace') return `#/studio/${tab ?? 'drum'}`;
-  if (view === 'manage') return '#/studio/transfer';
+  if (view === 'copy') return '#/studio/transfer';
   if (view === 'source') return '#/studio/source';
-  if (view === 'setup') return '#/studio/setup';
-  if (view === 'create') return '#/studio/create';
   return '#/studio/overview';
 };
 
-const topics: { id: Topic; title: string; body: string }[] = [
+/** Pages that are gone (devices, create, setup) open the launch page, which has taken their place. */
+const normalizeStudioRoute = () => {
+  if (!window.location.hash.startsWith('#/studio/')) return;
+  const { view, tab } = readStudioRoute(),
+    hash = routeHash(view, tab);
+  if (window.location.hash !== hash) window.history.replaceState(window.history.state, '', hash);
+};
+
+interface HelpTopic {
+  id: Topic;
+  title: string;
+  body: string;
+  diagram?: 'set' | 'instrument' | 'software';
+  parts?: readonly { title: string; body: string }[];
+  /** Words of what else the topic shows, for the search. */
+  words?: string;
+}
+const topics: HelpTopic[] = [
   {
     id: 'overview',
     title: 'Choose a task',
-    body: 'Make a playable instrument from one audio file, a set of recorded notes, a software instrument or hardware. Or build a drum kit with individual sounds. Choose a source to get the right steps; open an editor directly when you are ready to work.',
+    body: 'Overview has three ways to start. Drum kit: up to 24 sounds on pads. Playable instrument: one or more recordings that you play across the keys. OP-XY tracks: record the tracks of your OP-XY as separate audio files. A new kit or instrument first asks where its sounds come from.',
+  },
+  {
+    id: 'instruments',
+    title: 'Playable instruments',
+    body: 'Add or record one clear note, then play the keys. One recording is enough for the whole keyboard.',
+    parts: [
+      {
+        title: 'The key of a recording',
+        body: 'A recording has its own pitch on its key. Lower keys play it lower, higher keys play it higher. C3 and C4 can both mean note 60, because makers count octaves differently.',
+      },
+      {
+        title: 'More recordings',
+        body: 'Keys far away from a recording can sound less natural. Add recordings of other notes, and each one covers the keys that are nearest to it.',
+      },
+    ],
   },
   {
     id: 'files',
     title: 'Audio files and recorded notes',
+    diagram: 'set',
     body: 'One recording can play at different pitches across the keyboard. A set of recordings keeps more of the original instrument’s character. Confirm the original note for each file before adding it. If a note already has a recording, choose whether to keep or replace it. Add supported audio files from sample packs, not presets made for another sampler.',
   },
   {
@@ -81,12 +103,14 @@ const topics: { id: Topic; title: string; body: string }[] = [
   {
     id: 'hardware',
     title: 'Hardware synth connections',
-    body: 'Connect synth audio to an input the browser can use. For automatic multisampling, also connect a MIDI output to the synth. Select the matching input, enable MIDI, check one note, then record a range. Manual and sound-triggered recording are also available.',
+    diagram: 'instrument',
+    body: 'The app plays notes on your synth over MIDI and records the sound that comes back. So connect two things: a MIDI output of this computer to the synth, and the audio output of the synth to an input of this computer. Some synths send audio over USB, others need an audio interface. A USB MIDI connection alone carries no sound. Manual and sound-triggered recording are also available.',
   },
   {
     id: 'software',
     title: 'Software synth connections',
-    body: 'Open the instrument in your music software and choose the sound you want. Route its audio to a browser input through a virtual audio route or an audio interface. For automatic multisampling, also route browser MIDI to your music software through a virtual MIDI port. The browser does not host the plugin. Check one note before recording a range.',
+    diagram: 'software',
+    body: 'Open the instrument in your music software and choose the sound you want. The app sends the notes there through a virtual MIDI port. The sound comes back through a virtual audio device or an audio interface that the browser can use as an input. The browser does not host the plugin. Check one note before recording a range.',
   },
   {
     id: 'capture',
@@ -99,13 +123,14 @@ const topics: { id: Topic; title: string; body: string }[] = [
     body: 'Choose Save in an editor, then browse or search saved instruments in Library. The library is stored in this browser. Once the browser has stored the studio files, the studio also opens without a connection; hosted pages such as the feedback form still need one.',
   },
   {
-    id: 'backup',
-    title: 'Back up or transfer',
-    body: 'Project → Back up project saves one editable project archive. Project → Open project restores it. Download for OP-XY creates a separate device preset ZIP. Extract that ZIP without changing its contents, copy the intact .preset folder to the OP-XY presets folder in MTP mode, eject, then load and listen on the device. The download window shows the steps. Full-library backup and restore is not available yet.',
+    id: 'copy',
+    title: 'Copy to OP-XY',
+    body: 'Download for OP-XY makes a file for the device. To keep your work itself, use Back up project: it saves one file with the audio and all settings, and Open project restores it. Full-library backup and restore is not available yet.',
+    words: 'unzip ZIP USB cable COM M4 MTP Field Kit presets folder eject transfer',
   },
 ];
 
-// Note range shows project data; capture and drum diagrams illustrate their workflows.
+// Note range shows project data; the other diagrams illustrate their workflows.
 function NoteRangeDiagram({ loaded }: { loaded: number }) {
   const rows = Array.from({ length: 14 }, (_, index) => index);
   const blackRows = [1, 3, 6, 8, 10, 13];
@@ -117,7 +142,7 @@ function NoteRangeDiagram({ loaded }: { loaded: number }) {
       viewBox="0 0 280 112"
       preserveAspectRatio="none"
       role="img"
-      aria-label={`Note range diagram: 24 zones across the keyboard, ${loaded} loaded`}
+      aria-label={`Note range diagram: room for 24 recordings across the keyboard, ${loaded} loaded`}
     >
       <rect className="studio-launch-diagram-frame" x={1} y={1} width={278} height={110} />
       <g className="studio-launch-diagram-keys">
@@ -152,31 +177,6 @@ function NoteRangeDiagram({ loaded }: { loaded: number }) {
           <line key={row} x1={22} x2={279} y1={1 + row * (110 / 14)} y2={1 + row * (110 / 14)} />
         ))}
       </g>
-    </svg>
-  );
-}
-
-function CaptureDiagram() {
-  const bars = [8, 16, 30, 52, 74, 88, 70, 46, 60, 38, 24, 14, 8, 5, 3];
-  return (
-    <svg
-      className="studio-launch-diagram"
-      data-launch-diagram="capture"
-      viewBox="0 0 280 112"
-      preserveAspectRatio="none"
-      role="img"
-      aria-label="Capture diagram: record a take, review the waveform, then add it"
-    >
-      <line className="studio-launch-diagram-baseline" x1={0} y1={104} x2={280} y2={104} />
-      <g className="studio-launch-diagram-wave">
-        {bars.map((height, index) => (
-          <rect key={index} x={18 + index * 14} y={56 - height / 2} width={5} height={height} />
-        ))}
-      </g>
-      <line className="studio-launch-diagram-marker" x1={188} y1={8} x2={188} y2={100} />
-      <text x={198} y={20}>
-        REVIEW
-      </text>
     </svg>
   );
 }
@@ -282,7 +282,10 @@ function Help({
   }, [topic]);
   const matches = topics.filter((item) =>
     query.trim()
-      ? `${item.title} ${item.body}`.toLowerCase().includes(query.trim().toLowerCase())
+      ? [item.title, item.body, item.words, ...(item.parts ?? []).flatMap(Object.values)]
+          .join(' ')
+          .toLowerCase()
+          .includes(query.trim().toLowerCase())
       : item.id === topic,
   );
   return (
@@ -335,10 +338,15 @@ function Help({
             matches.map((item) => (
               <article key={item.id}>
                 <h3>{item.title}</h3>
-                {(item.id === 'hardware' || item.id === 'software' || item.id === 'files') && (
-                  <JourneyDiagram source={item.id === 'files' ? 'set' : item.id} />
-                )}
+                {item.diagram && <JourneyDiagram source={item.diagram} />}
+                {item.id === 'copy' && <CopyToOpxy />}
                 <p>{item.body}</p>
+                {item.parts?.map((part) => (
+                  <section key={part.title}>
+                    <h4>{part.title}</h4>
+                    <p>{part.body}</p>
+                  </section>
+                ))}
                 <button type="button" className="studio-button-secondary" onClick={close}>
                   Return to my task
                 </button>
@@ -373,16 +381,6 @@ export function StudioShell({
   const opxy = useStudioAppearance() === 'opxy';
   const [view, setView] = useState<View>(() => readStudioRoute().view);
   const routeRef = useRef(window.location.hash);
-  const [task, setTask] = useState<Task>('multisample');
-  const [transferInstrument, setTransferInstrument] = useState<'drum' | 'multisample'>(
-    state.currentTab === 'multisample' ? 'multisample' : 'drum',
-  );
-  useEffect(() => {
-    if (state.currentTab === 'drum' || state.currentTab === 'multisample')
-      setTransferInstrument(state.currentTab);
-  }, [state.currentTab]);
-  const [source, setSource] = useState<Source>('hardware');
-  const [journeySource, setJourneySource] = useState<InstrumentSource>('single');
   const [topic, setTopic] = useState<Topic | null>(null);
   const [notice, setNotice] = useState('');
   const [stemOpen, setStemOpen] = useState(false);
@@ -429,11 +427,12 @@ export function StudioShell({
     [dispatch],
   );
   useEffect(() => {
-    if (normalizeLegacyDevicesRoute()) routeRef.current = window.location.hash;
+    normalizeStudioRoute();
+    routeRef.current = window.location.hash;
     const initial = readStudioRoute();
     if (initial.tab) dispatch({ type: 'SET_TAB', payload: initial.tab });
     const syncFromHistory = () => {
-      normalizeLegacyDevicesRoute();
+      normalizeStudioRoute();
       const hash = window.location.hash;
       if (hash === routeRef.current) return;
       if (document.querySelector('[data-recording-modal="true"], [data-workspace-modal]')) {
@@ -498,7 +497,7 @@ export function StudioShell({
       return () => cancelAnimationFrame(frame);
     }
     // The dialog that is open, or about to be, keeps the focus. When it closes, what opened it may
-    // have gone with the previous view (the guided setup's Add audio file), so nothing else would
+    // have gone with the previous view (the list of sources), so nothing else would
     // take the focus. The heading does then.
     const observer = new MutationObserver(() => {
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) {
@@ -517,46 +516,28 @@ export function StudioShell({
       cancelAnimationFrame(frame);
     };
   }, [view, state.currentTab]);
-  const workspace = (tab: Tab, start?: RecorderRequest['start'], recordingSource?: Source) =>
+  const workspace = (tab: Tab, start?: RecorderRequest['start']) =>
     guard(() => {
       setRecorderRequest(
-        start && tab !== 'library'
-          ? { id: ++nextRecorderRequestId.current, tab, start, source: recordingSource }
-          : null,
+        start && tab !== 'library' ? { id: ++nextRecorderRequestId.current, tab, start } : null,
       );
       navigate('workspace', tab);
-    });
-  const chooseTask = (chosen: Task) =>
-    guard(() => {
-      setTask(chosen);
-      navigate(chosen === 'drum' ? 'setup' : 'source');
-    });
-  // Launch modules open their tool directly; the guided setup stays one optional step away.
-  const openSetupGuide = (chosen: Task) =>
-    guard(() => {
-      setTask(chosen);
-      navigate(chosen === 'drum' ? 'setup' : 'source');
     });
   const multisampleCount = state.multisampleFiles.filter((sample) => sample.isLoaded).length;
   // Indices 24+ hold the unassigned review tray, which is not a pad.
   const drumCount = state.drumSamples.slice(0, 24).filter((sample) => sample?.isLoaded).length;
-  // Transfer actions open an editor rather than a dialog, so their labels name that editor.
-  const transferTab = transferInstrument;
-  const transferEditor = transferTab === 'multisample' ? 'multisample editor' : 'drum kit editor';
   const context: Topic =
-    view === 'manage'
-      ? 'backup'
+    view === 'copy'
+      ? 'copy'
       : view === 'source'
-        ? 'overview'
-        : view === 'setup'
-          ? task === 'drum'
-            ? 'capture'
-            : source
-          : view === 'workspace'
-            ? state.currentTab === 'library'
-              ? 'library'
-              : 'capture'
-            : 'overview';
+        ? 'instruments'
+        : view === 'start'
+          ? 'overview'
+          : state.currentTab === 'library'
+            ? 'library'
+            : state.currentTab === 'multisample'
+              ? 'instruments'
+              : 'capture';
   const title =
     view === 'workspace'
       ? state.currentTab === 'multisample'
@@ -568,15 +549,11 @@ export function StudioShell({
             : state.currentTab === 'feedback'
               ? 'Feedback'
               : 'Support'
-      : view === 'create'
-        ? 'Create'
-        : view === 'source'
-          ? 'Choose source'
-          : view === 'setup'
-            ? 'Set up'
-            : view === 'manage'
-              ? 'Back up or transfer'
-              : 'Overview';
+      : view === 'source'
+        ? 'Choose source'
+        : view === 'copy'
+          ? 'Copy to OP-XY'
+          : 'Overview';
   return (
     <div className="studio-shell">
       <header className="studio-shell-header" aria-label="Studio navigation">
@@ -606,10 +583,10 @@ export function StudioShell({
             </button>
             <button
               type="button"
-              aria-current={view === 'manage' ? 'page' : undefined}
-              onClick={() => guard(() => navigate('manage'))}
+              aria-current={view === 'copy' ? 'page' : undefined}
+              onClick={() => guard(() => navigate('copy'))}
             >
-              Transfer
+              Copy to OP-XY
             </button>
           </nav>
           <div className="studio-shell-header-meta">
@@ -644,9 +621,7 @@ export function StudioShell({
               <div className="studio-launch-heading">
                 <div>
                   <h1 id="studio-launch-title">What are you working on?</h1>
-                  <p className="studio-shell-lead">
-                    Choose a starting point. Everything stays local.
-                  </p>
+                  <p className="studio-shell-lead">Choose a starting point.</p>
                 </div>
                 <p className="studio-launch-local">
                   No cloud · no account
@@ -657,85 +632,12 @@ export function StudioShell({
               <div className="studio-launch-modules">
                 <article
                   className="studio-launch-module"
-                  data-launch-module="multisample"
-                  aria-labelledby="launch-multisample-title"
-                >
-                  <div className="studio-launch-module-heading">
-                    <h2 id="launch-multisample-title">Make a playable instrument</h2>
-                    <p>Choose a source / play across the keys</p>
-                  </div>
-                  {opxy ? (
-                    <OpxyNoteRangeArt loaded={Math.min(multisampleCount, 24)} />
-                  ) : (
-                    <NoteRangeDiagram loaded={Math.min(multisampleCount, 24)} />
-                  )}
-                  <div className="studio-launch-module-footer">
-                    <span
-                      className="studio-launch-meta"
-                      data-state={multisampleCount ? 'loaded' : 'empty'}
-                    >
-                      {multisampleCount ? `${multisampleCount} / 24 zones loaded` : 'Note range'}
-                    </span>
-                    <span className="studio-launch-actions">
-                      <button
-                        type="button"
-                        className="studio-launch-link"
-                        aria-label="Guide: make a playable instrument"
-                        onClick={() => openSetupGuide('multisample')}
-                      >
-                        Setup guide
-                      </button>
-                      <button
-                        type="button"
-                        className="studio-launch-cta"
-                        onClick={() => openSetupGuide('multisample')}
-                      >
-                        Choose a source <span aria-hidden="true">→</span>
-                      </button>
-                    </span>
-                  </div>
-                </article>
-                <article
-                  className="studio-launch-module"
-                  data-launch-module="sample"
-                  aria-labelledby="launch-sample-title"
-                >
-                  <div className="studio-launch-module-heading">
-                    <h2 id="launch-sample-title">Record a drum sound</h2>
-                    <p>Choose a pad / record / listen</p>
-                  </div>
-                  {opxy ? <OpxyCaptureArt /> : <CaptureDiagram />}
-                  <div className="studio-launch-module-footer">
-                    <span className="studio-launch-meta" data-state="capture">
-                      Record into a drum pad
-                    </span>
-                    <span className="studio-launch-actions">
-                      <button
-                        type="button"
-                        className="studio-launch-link"
-                        aria-label="Setup guide: record a drum sound"
-                        onClick={() => openSetupGuide('drum')}
-                      >
-                        Setup guide
-                      </button>
-                      <button
-                        type="button"
-                        className="studio-launch-cta"
-                        onClick={() => workspace('drum', 'one')}
-                      >
-                        Record a sound <span aria-hidden="true">→</span>
-                      </button>
-                    </span>
-                  </div>
-                </article>
-                <article
-                  className="studio-launch-module"
                   data-launch-module="drum"
                   aria-labelledby="launch-drum-title"
                 >
                   <div className="studio-launch-module-heading">
-                    <h2 id="launch-drum-title">Build a drum kit</h2>
-                    <p>Pad map / shape / export</p>
+                    <h2 id="launch-drum-title">Drum kit</h2>
+                    <p>Files, recordings or slices / 24 pads</p>
                   </div>
                   {opxy ? <OpxyPadMapArt /> : <PadMapDiagram />}
                   <div className="studio-launch-module-footer">
@@ -743,17 +645,9 @@ export function StudioShell({
                       className="studio-launch-meta"
                       data-state={drumCount ? 'loaded' : 'empty'}
                     >
-                      {drumCount ? `${drumCount} / 24 pads loaded` : '24 sample slots'}
+                      {drumCount ? `${drumCount} / 24 pads loaded` : 'No sounds yet'}
                     </span>
                     <span className="studio-launch-actions">
-                      <button
-                        type="button"
-                        className="studio-launch-link"
-                        aria-label="Setup guide: build a drum kit"
-                        onClick={() => openSetupGuide('drum')}
-                      >
-                        Setup guide
-                      </button>
                       <button
                         type="button"
                         className="studio-launch-cta"
@@ -766,11 +660,48 @@ export function StudioShell({
                 </article>
                 <article
                   className="studio-launch-module"
+                  data-launch-module="multisample"
+                  aria-labelledby="launch-multisample-title"
+                >
+                  <div className="studio-launch-module-heading">
+                    <h2 id="launch-multisample-title">Playable instrument</h2>
+                    <p>Files or recordings / play across the keys</p>
+                  </div>
+                  {opxy ? (
+                    <OpxyNoteRangeArt loaded={Math.min(multisampleCount, 24)} />
+                  ) : (
+                    <NoteRangeDiagram loaded={Math.min(multisampleCount, 24)} />
+                  )}
+                  <div className="studio-launch-module-footer">
+                    <span
+                      className="studio-launch-meta"
+                      data-state={multisampleCount ? 'loaded' : 'empty'}
+                    >
+                      {multisampleCount ? `${multisampleCount} / 24 recordings` : 'No sounds yet'}
+                    </span>
+                    <span className="studio-launch-actions">
+                      <button
+                        type="button"
+                        className="studio-launch-cta"
+                        onClick={() =>
+                          multisampleCount
+                            ? workspace('multisample')
+                            : guard(() => navigate('source'))
+                        }
+                      >
+                        {multisampleCount ? 'Open instrument' : 'Choose a source'}{' '}
+                        <span aria-hidden="true">→</span>
+                      </button>
+                    </span>
+                  </div>
+                </article>
+                <article
+                  className="studio-launch-module"
                   data-launch-module="tracks"
                   aria-labelledby="launch-tracks-title"
                 >
                   <div className="studio-launch-module-heading">
-                    <h2 id="launch-tracks-title">Record OP-XY tracks</h2>
+                    <h2 id="launch-tracks-title">OP-XY tracks</h2>
                     <p>Record / review / download</p>
                   </div>
                   {opxy ? <OpxyTracksArt /> : <TrackRecordingDiagram />}
@@ -789,203 +720,30 @@ export function StudioShell({
                   </div>
                 </article>
               </div>
-              <div className="studio-launch-secondary">
-                <button type="button" onClick={() => workspace('library')}>
-                  <strong>Open library</strong>
-                  <small>
-                    Browse saved instruments<span aria-hidden="true"> →</span>
-                  </small>
-                </button>
-                <button type="button" onClick={() => guard(() => navigate('manage'))}>
-                  <strong>Back up or transfer</strong>
-                  <small>
-                    Keep an editable project copy<span aria-hidden="true"> →</span>
-                  </small>
-                </button>
-              </div>
-              <p className="studio-launch-footer">
-                <span>Projects save locally</span>
-                <span>Transfer from the project controls</span>
-              </p>
             </section>
           )}
-          {view === 'create' && (
-            <>
-              <p className="studio-eyebrow">Guided setup</p>
-              <h1>What would you like to make?</h1>
-              <p className="studio-shell-lead">
-                A step-by-step path: choose a task, match your setup, then open the editor. Overview
-                opens each tool directly.
-              </p>
-              <div className="studio-start-grid">
-                <button
-                  type="button"
-                  className="studio-start-card"
-                  onClick={() => chooseTask('multisample')}
-                >
-                  <strong>Make a playable instrument</strong>
-                  <small>Use audio files or record notes</small>
-                  <span>Choose source →</span>
-                </button>
-                <button
-                  type="button"
-                  className="studio-start-card"
-                  onClick={() => workspace('drum', 'one')}
-                >
-                  <strong>Record a drum sound</strong>
-                  <small>Choose a pad / record / listen</small>
-                  <span>Record a sound →</span>
-                </button>
-                <button
-                  type="button"
-                  className="studio-start-card"
-                  onClick={() => chooseTask('drum')}
-                >
-                  <strong>Build a drum kit</strong>
-                  <small>Pad map / shape / export</small>
-                  <span>Setup steps →</span>
-                </button>
-              </div>
-            </>
-          )}
           {view === 'source' && (
-            <>
-              <button
-                type="button"
-                className="studio-back-link"
-                onClick={() => guard(() => navigate('start'))}
-              >
-                ← Back to Overview
-              </button>
-              <InstrumentJourney
-                initialSource={journeySource}
-                onSourceChange={setJourneySource}
-                onRecord={(chosen) => {
-                  setSource(chosen);
-                  workspace('multisample', 'instrument', chosen);
-                }}
-                onOpenEditor={() => workspace('multisample')}
-              />
-            </>
+            <InstrumentJourney
+              filled={multisampleCount > 0}
+              onRecord={(start) => workspace('multisample', start)}
+              onOpenEditor={() => workspace('multisample')}
+            />
           )}
-          {view === 'setup' && (
+          {view === 'copy' && (
             <>
-              <button
-                type="button"
-                className="studio-back-link"
-                onClick={() => guard(() => navigate('create'))}
-              >
-                ← Back
-              </button>
-              <p className="studio-eyebrow">Build a drum kit</p>
-              <h1>Build your kit</h1>
+              <h1>Copy to OP-XY</h1>
               <p className="studio-shell-lead">
-                Add audio or record sounds into pads. Then listen, trim and arrange your kit.
+                First open your kit or instrument and choose Download for OP-XY. Then:
               </p>
-              <div className="studio-setup-panel">
-                <h2>Before recording</h2>
-                <ol>
-                  <li>Choose a pad, then move to the next pad as you build the kit.</li>
-                  <li>Choose where the sound comes from in the recorder.</li>
-                  <li>Listen to your recording before you add it to the kit.</li>
-                </ol>
-                <div className="studio-action-row">
-                  <button
-                    type="button"
-                    className="studio-button-primary"
-                    onClick={() => workspace('drum', 'one')}
-                  >
-                    Open the editor and record
-                  </button>
-                  <button
-                    type="button"
-                    className="studio-button-secondary"
-                    onClick={() => workspace('drum')}
-                  >
-                    Open editor to import audio
-                  </button>
-                  <button
-                    type="button"
-                    className="studio-button-secondary"
-                    onClick={() => openHelp(context)}
-                  >
-                    Setup help
-                  </button>
-                </div>
-              </div>
-            </>
-          )}
-          {view === 'manage' && (
-            <>
-              <p className="studio-eyebrow">Keep your work</p>
-              <h1>Back up and transfer</h1>
-              <p className="studio-shell-lead">
-                Save editable work for later, or prepare a preset for your OP-XY. These are
-                different files.
-              </p>
-              <label className="studio-transfer-choice">
-                Instrument to save or download{' '}
-                <select
-                  value={transferInstrument}
-                  onChange={(event) =>
-                    setTransferInstrument(event.target.value as 'drum' | 'multisample')
-                  }
-                >
-                  <option value="drum">Drum kit</option>
-                  <option value="multisample">Playable instrument</option>
-                </select>
-              </label>
-              <ProjectToolbar
-                onRetrySave={onRetrySave}
-                showFileActions
-                selectedInstrument={transferInstrument}
-              />
-              <div className="studio-manage-grid">
-                <article>
-                  <span className="studio-step-number">01</span>
-                  <h2>Back up your project</h2>
-                  <p>
-                    Back up project downloads an editable copy with your audio and settings. Use
-                    Open project to restore that file later.
-                  </p>
-                  <p>
-                    Saved in this browser is a separate local copy. Keep a backup somewhere you can
-                    find it.
-                  </p>
-                </article>
-                <article>
-                  <span className="studio-step-number">02</span>
-                  <h2>Save to your library</h2>
-                  <p>
-                    Save keeps this instrument in this browser's collection. It does not copy it to
-                    your OP-XY. Full-library backup and restore is not available yet.
-                  </p>
-                  <button
-                    type="button"
-                    className="studio-button-secondary"
-                    onClick={() => workspace('library')}
-                  >
-                    Browse saved instruments
-                  </button>
-                </article>
-                <article>
-                  <span className="studio-step-number">03</span>
-                  <h2>How to copy to OP-XY</h2>
-                  <p>
-                    Download for OP-XY checks and packages the instrument. The download window
-                    explains how to unpack it, copy the intact preset folder to your device, safely
-                    disconnect, then listen.
-                  </p>
-                  <p>The app cannot confirm that you copied or played it on your OP-XY.</p>
-                </article>
-              </div>
-              <button
-                type="button"
-                className="studio-back-link"
-                onClick={() => workspace(transferTab)}
-              >
-                Return to {transferEditor}
-              </button>
+              <CopyToOpxy />
+              <section className="studio-setup-panel" aria-labelledby="project-files-title">
+                <h2 id="project-files-title">Keep your project</h2>
+                <p>
+                  A backup is one file with your audio and all settings, to go on with later. It is
+                  not for the OP-XY, and it does not hold the Library.
+                </p>
+                <ProjectToolbar filesOnly />
+              </section>
             </>
           )}
           {view === 'workspace' && (
