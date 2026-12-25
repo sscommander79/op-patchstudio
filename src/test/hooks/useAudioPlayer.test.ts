@@ -1124,8 +1124,9 @@ describe('useAudioPlayer', () => {
       );
     });
 
+    const steps = (values: number[]) => values.slice(1).map((value, i) => value - values[i]);
+
     describe('envelope curves', () => {
-      const steps = (values: number[]) => values.slice(1).map((value, i) => value - values[i]);
       const ramps = () =>
         mockGainParam.linearRampToValueAtTime.mock.calls.map(([value]) => value as number);
 
@@ -1206,6 +1207,111 @@ describe('useAudioPlayer', () => {
           Object.defineProperty(navigator, 'userAgent', { configurable: true, value: agent });
         }
       });
+    });
+
+    describe('a release that reaches the audio thread late', () => {
+      const BLOCK = 128 / 44100;
+      const SECOND = 5982;
+      type Event = { time: number; value: number; ramp?: true; curve?: number[]; length?: number };
+      type Command = (events: Event[]) => Event[];
+
+      /** The page and the audio thread have one clock, but each command arrives `delay` later. */
+      const lateGain = (now: () => number, delay: number) => {
+        const sent: Array<{ at: number; command: Command }> = [];
+        const send = (command: Command) => sent.push({ at: now() + delay, command });
+        const add = (event: Event) => send((events) => [...events, event]);
+        const levelAt = (time: number, isLate: boolean) => {
+          const events = sent
+              .filter(({ at }) => !isLate || at <= time)
+              .reduce<Event[]>((list, { command }) => command(list), []),
+            due = events.filter((event) => event.time <= time),
+            last = due.at(-1),
+            next = events[due.length];
+          if (!last) return 0;
+          if (last.curve) {
+            const place = Math.min(1, (time - last.time) / last.length!) * (last.curve.length - 1),
+              index = Math.min(Math.floor(place), last.curve.length - 2),
+              from = last.curve[index];
+            return from + (last.curve[index + 1] - from) * (place - index);
+          }
+          if (!next?.ramp) return last.value;
+          const part = (time - last.time) / (next.time - last.time);
+          return last.value + (next.value - last.value) * part;
+        };
+        return {
+          heard: () => levelAt(now(), true),
+          param: {
+            get value() {
+              return levelAt(now(), false);
+            },
+            setValueAtTime: (value: number, time: number) => add({ time, value }),
+            linearRampToValueAtTime: (value: number, time: number) =>
+              add({ time, value, ramp: true }),
+            setValueCurveAtTime: (curve: number[], time: number, length: number) =>
+              add({ time, value: curve[0], curve, length }),
+            cancelScheduledValues: (from: number) =>
+              send((events) => events.filter(({ time }) => time < from)),
+          },
+        };
+      };
+
+      it.each(
+        [true, false].flatMap((loopOnRelease) =>
+          [
+            { when: 'in the attack', attack: SECOND, decay: SECOND, wait: 400 },
+            { when: 'in a short attack', attack: SECOND / 4, decay: SECOND, wait: 30 },
+            { when: 'at the peak', attack: SECOND / 4, decay: SECOND, wait: 60 },
+            { when: 'in the decay', attack: 0, decay: SECOND, wait: 300 },
+            { when: 'while it is held', attack: 0, decay: 0, wait: 300 },
+          ].flatMap((envelope) =>
+            [0, 1, 3].map((blocks) => ({ ...envelope, loopOnRelease, blocks })),
+          ),
+        ),
+      )(
+        'has no jump and is not cut: $when, $blocks blocks late, loopOnRelease=$loopOnRelease',
+        async ({ attack, decay, wait, loopOnRelease, blocks }) => {
+          let now = 0;
+          const { heard, param } = lateGain(() => now, blocks * BLOCK);
+          const context = {
+            get currentTime() {
+              return now;
+            },
+          };
+          mockAudioContext.createGain.mockReturnValue({ ...mockGainNode, gain: param, context });
+          const { result } = renderHook(() => useAudioPlayer());
+          await act(async () => {
+            await result.current.playWithADSR(mockBuffer, 'pad', {
+              adsr: { attack, decay, sustain: 16384, release: SECOND / 2 },
+              loopEnabled: true,
+              loopOnRelease,
+            });
+          });
+          let atCleanup: number | undefined;
+          mockSource.disconnect.mockImplementation(() => (atCleanup ??= heard()));
+          const levels: number[] = [];
+          const pass = (ms: number) => {
+            for (let step = 0; step < ms; step += 1) {
+              now += 0.001;
+              vi.advanceTimersByTime(1);
+              levels.push(heard());
+            }
+          };
+          pass(wait);
+          const letGo = levels.length - 1;
+          act(() => result.current.releaseNote('pad'));
+          pass(350);
+          const changes = steps(levels.slice(letGo));
+          // The steepest part of either curve: the attack at its begin, the release likewise.
+          const attackStep = attack ? 1.94 / ((attack / SECOND) ** 2 * 1000) : 0;
+          const releaseStep = (2.32 * Math.max(...levels.slice(letGo))) / 250;
+          expect(Math.min(...changes)).toBeGreaterThan(-1.1 * releaseStep);
+          expect(Math.max(...changes)).toBeLessThanOrEqual(1.1 * attackStep);
+          // The start of the fade is not to be heard as a delay, and from there it only falls.
+          expect(changes.slice(12).every((change) => change <= 0)).toBe(true);
+          expect(changes[12]).toBeLessThan(0);
+          expect(atCleanup).toBe(0);
+        },
+      );
     });
 
     describe('a release in Firefox while the envelope is still moving', () => {

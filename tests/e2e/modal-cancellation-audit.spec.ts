@@ -88,6 +88,8 @@ test('recording connection checklist and official track links are reachable with
 test('instrument and library help tooltips reveal explanations and dismiss on pointer exit', async ({
   page,
 }) => {
+  // WebKit on GitHub can stand still for 25 seconds, and answers nothing in that time.
+  test.setTimeout(90_000);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await gotoWorkspace(page, 'drum');
   for (const workspace of ['drum', 'multisample', 'library'] as const) {
@@ -101,9 +103,11 @@ test('instrument and library help tooltips reveal explanations and dismiss on po
       await expect(
         page.locator('.enhanced-tooltip-wrapper[style*="opacity: 1"] .enhanced-tooltip-content'),
       ).toBeVisible();
-      await expect(
-        page.locator('.enhanced-tooltip-wrapper[style*="opacity: 1"] .enhanced-tooltip-content'),
-      ).not.toHaveText('');
+      // One look with no limit of its own, so that a standstill does not count as an empty text.
+      const text = await page
+        .locator('.enhanced-tooltip-wrapper[style*="opacity: 1"] .enhanced-tooltip-content')
+        .textContent();
+      expect(text?.trim()).toBeTruthy();
       await page.getByRole('navigation', { name: 'Workspace' }).hover();
       await expect(
         page.locator('.enhanced-tooltip-wrapper[style*="opacity: 1"] .enhanced-tooltip-content'),

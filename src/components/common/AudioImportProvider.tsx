@@ -815,6 +815,14 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                     </ul>
                   </div>
                 )}
+                {/* Far from the button that asks, so its second press meets no answer. */}
+                {question && (
+                  <UndoLossWarning
+                    backLabel="Back to import"
+                    onBack={backToReview}
+                    onConfirm={confirmWithoutUndo}
+                  />
+                )}
                 <fieldset
                   disabled={phase === 'applying' || question}
                   style={{ border: 0, padding: 0, margin: 0 }}
@@ -1140,14 +1148,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                   >
                     {phase === 'applying' ? 'Adding sounds…' : 'Add selected sounds'}
                   </button>
-                </fieldset>{' '}
-                {question && (
-                  <UndoLossWarning
-                    backLabel="Back to import"
-                    onBack={backToReview}
-                    onConfirm={confirmWithoutUndo}
-                  />
-                )}
+                </fieldset>
               </>
             )}
             <button

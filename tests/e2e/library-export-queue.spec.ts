@@ -151,6 +151,10 @@ async function reopenLibrary(page: Page) {
 const download = (page: Page, name: string) =>
   page.getByRole('button', { name: `Download ${name}`, exact: true }).click();
 
+/** The export before has ended on the screen, so the list no longer moves under the next click. */
+const lastExportShown = (page: Page) =>
+  expect(page.getByRole('group', { name: 'Last export' })).toBeVisible();
+
 async function presetName(file: Download) {
   expect(await file.failure()).toBeNull();
   const zip = await JSZip.loadAsync(await readFile((await file.path())!));
@@ -357,6 +361,7 @@ test('a page kept for the back button downloads nothing from before it was left'
   await expect.poll(() => files.length).toBe(1);
   // Starting a download must not look like leaving.
   expect(await pagehides()).toBe(0);
+  await lastExportShown(page);
 
   await hold(page);
   await download(page, 'Queue A');
@@ -389,10 +394,13 @@ test('the queue message stays fully visible above finished and failed downloads'
   for (const [index, name] of broken.entries()) {
     await download(page, name);
     await expect(region.locator('[data-notification-type="error"]')).toHaveCount(index + 1);
+    // As `lastExportShown`, for an export that failed.
+    await expect(page.getByRole('button', { name: 'Cancel export', exact: true })).toHaveCount(0);
   }
   const file = page.waitForEvent('download');
   await download(page, running);
   await file;
+  await lastExportShown(page);
 
   await hold(page);
   await download(page, running);
@@ -530,6 +538,8 @@ test('long names wrap inside the screen while exporting, in warnings and in fail
   await inside(page.getByRole('status', { name: 'Library export status' }));
   await release(page);
   await inside(page.getByLabel('Library export preflight').getByRole('listitem'));
+  // The end of this export moves the list, and a click at that moment can miss its button.
+  await lastExportShown(page);
   await download(page, broken);
   await inside(page.getByRole('alert').filter({ hasText: broken }));
 });

@@ -28,25 +28,27 @@ function tone(name: string, seconds: number) {
 interface Probe extends Window {
   __context?: BaseAudioContext;
   __sounding: Map<AudioBufferSourceNode, number>;
-  __started: number;
+  __started: number[];
   __wake?: Promise<void>;
   __wakeUp?: () => void;
 }
+/** The whole seconds of each sound since the last sleep, in the order in which they started. */
+const started = (page: Page) => page.evaluate(() => (window as unknown as Probe).__started);
 /** The whole seconds of the sounds that were started and have not ended. */
 const sounding = (page: Page) =>
   page.evaluate(() => [...(window as unknown as Probe).__sounding.values()].sort());
-const started = (page: Page) => page.evaluate(() => (window as unknown as Probe).__started);
 
 async function twoZones(page: Page, width: number) {
   await page.addInitScript(() => {
     const probe = window as unknown as Probe;
     probe.__sounding = new Map();
-    probe.__started = 0;
+    probe.__started = [];
     const { start, stop } = AudioBufferSourceNode.prototype;
     AudioBufferSourceNode.prototype.start = function (...args) {
       probe.__context = this.context;
-      probe.__started += 1;
-      probe.__sounding.set(this, Math.round(this.buffer!.duration));
+      const seconds = Math.round(this.buffer!.duration);
+      probe.__started.push(seconds);
+      probe.__sounding.set(this, seconds);
       this.addEventListener('ended', () => probe.__sounding.delete(this));
       return start.apply(this, args);
     };
@@ -79,7 +81,7 @@ async function twoZones(page: Page, width: number) {
   await buttons.nth(1).scrollIntoViewIfNeeded();
   // The first press wakes the real device, and leaves the focus on the button of the first zone.
   await buttons.first().click();
-  await expect.poll(() => started(page)).toBeGreaterThan(0);
+  await expect.poll(async () => (await started(page)).length).toBeGreaterThan(0);
   await expect.poll(() => sounding(page)).toEqual([]);
   return [buttons.first(), buttons.nth(1)] as const;
 }
@@ -88,6 +90,7 @@ async function sleepDevice(page: Page) {
     const probe = window as unknown as Probe;
     probe.__wake = new Promise((resolve) => (probe.__wakeUp = resolve));
     await (probe.__context as AudioContext).suspend();
+    probe.__started = [];
   });
 }
 const wakeDevice = (page: Page) =>
@@ -111,8 +114,15 @@ for (const width of [1440, 390])
     };
     const wake = async (page: Page) => {
       await settle(page);
-      if (device === 'waking') await wakeDevice(page);
+      if (device === 'waking') {
+        await wakeDevice(page);
+        // The real device takes its own time as well: up to 1.8 s in Firefox on GitHub, whose
+        // audio goes through PulseAudio. Until it runs, the application starts nothing.
+        await expect.poll(async () => (await started(page)).length, { timeout: 10_000 }).toBe(1);
+      }
       await settle(page);
+      // And the first zone, which was let go before the device was awake, never started at all.
+      if (device === 'waking') expect(await started(page)).toEqual([9]);
     };
 
     test(`zones at ${width}px, ${device}: the mouse on one and then on another`, async ({

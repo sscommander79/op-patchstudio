@@ -15,6 +15,14 @@ const FIREFOX_FALLBACK_CONSTANTS = {
   CLEANUP_DELAY: 100, // Small delay after fade completes
 } as const;
 
+/**
+ * How far ahead a release is scheduled, in seconds. The audio thread gets it at least one block of
+ * 128 frames (3 ms) later. A curve that has begun by then is joined part-way, which is a jump.
+ */
+const RELEASE_LEAD = 0.01;
+/** When a release is over, in milliseconds. The clock that it began by may be some blocks old. */
+const releaseEndsAfter = (releaseTime: number) => (releaseTime + 2 * RELEASE_LEAD) * 1000;
+
 // Timer tracking for memory leak prevention
 // Type declaration for global active notes
 declare global {
@@ -92,6 +100,20 @@ export interface ADSRPlaybackOptions extends AudioPlaybackOptions {
   signal?: AbortSignal;
 }
 
+/** A point of the attack or decay as it was scheduled. Two at one time are a step. */
+interface EnvelopePoint {
+  time: number;
+  level: number;
+}
+const levelAt = (points: EnvelopePoint[], time: number): number => {
+  const next = points.findIndex((point) => point.time > time);
+  if (next === -1) return points.at(-1)?.level ?? 0;
+  if (next === 0) return points[0].level;
+  const from = points[next - 1],
+    to = points[next];
+  return from.level + ((to.level - from.level) * (time - from.time)) / (to.time - from.time);
+};
+
 // Note envelope state tracking
 interface NoteEnvelopeState {
   owner: symbol;
@@ -103,6 +125,7 @@ interface NoteEnvelopeState {
   startTime: number;
   releaseTime?: number;
   currentGain: number;
+  envelope: EnvelopePoint[];
   adsr: ADSRValues;
   velocity: number;
   // Loop settings
@@ -482,22 +505,29 @@ export function useAudioPlayer() {
   // clock advances between calls, adjacent attack/decay curves can overlap
   // and throw before the source starts. Point ramps tolerate that clock advance.
   const scheduleEnvelopeSegment = useCallback(
-    (param: AudioParam, values: number[], startTime: number, duration: number) => {
+    (param: AudioParam, values: number[], startTime: number, duration: number): EnvelopePoint[] => {
       const points = Float32Array.from(values);
       param.setValueAtTime(points[0], startTime);
+      const scheduled = [{ time: startTime, level: points[0] }];
       for (let index = 1; index < points.length; index += 1) {
-        param.linearRampToValueAtTime(
-          points[index],
-          startTime + duration * (index / (points.length - 1)),
-        );
+        const time = startTime + duration * (index / (points.length - 1));
+        param.linearRampToValueAtTime(points[index], time);
+        scheduled.push({ time, level: points[index] });
       }
+      return scheduled;
     },
     [],
   );
 
-  // Apply ADSR envelope to a gain node using exponential curves
+  // Apply ADSR envelope to a gain node using exponential curves, and return what was scheduled
   const applyADSREnvelope = useCallback(
-    (gainNode: GainNode, adsr: ADSRValues, startTime: number, velocityScale: number = 1) => {
+    (
+      gainNode: GainNode,
+      adsr: ADSRValues,
+      startTime: number,
+      velocityScale: number = 1,
+    ): EnvelopePoint[] => {
+      const envelope: EnvelopePoint[] = [];
       const { attackTime, decayTime, sustainLevel } = convertADSRValues(adsr);
 
       // Scale the envelope by velocity
@@ -513,10 +543,13 @@ export function useAudioPlayer() {
       if (attackTime > 0) {
         // Attack: exponential curve (factor 1.5 like the visual envelope)
         const attackCurve = generateExponentialCurve(0, scaledAttackPeak, 1.5);
-        scheduleEnvelopeSegment(gainNode.gain, attackCurve, startTime, attackTime);
+        envelope.push(
+          ...scheduleEnvelopeSegment(gainNode.gain, attackCurve, startTime, attackTime),
+        );
       } else {
         // Instant attack
         gainNode.gain.setValueAtTime(scaledAttackPeak, startTime);
+        envelope.push({ time: startTime, level: scaledAttackPeak });
       }
 
       const attackEndTime = startTime + attackTime;
@@ -524,7 +557,9 @@ export function useAudioPlayer() {
       if (decayTime > 0) {
         // Decay: exponential curve to sustain level
         const decayCurve = generateExponentialCurve(scaledAttackPeak, scaledSustainLevel, 2.0);
-        scheduleEnvelopeSegment(gainNode.gain, decayCurve, attackEndTime, decayTime);
+        envelope.push(
+          ...scheduleEnvelopeSegment(gainNode.gain, decayCurve, attackEndTime, decayTime),
+        );
       } else {
         // Instant decay to sustain
         gainNode.gain.setValueAtTime(scaledSustainLevel, attackEndTime);
@@ -533,11 +568,34 @@ export function useAudioPlayer() {
       // Sustain level is maintained until note release
       const decayEndTime = attackEndTime + decayTime;
       gainNode.gain.setValueAtTime(scaledSustainLevel, decayEndTime);
+      envelope.push({ time: decayEndTime, level: scaledSustainLevel });
 
-      // Return the sustain end time for release calculation
-      return decayEndTime;
+      return envelope;
     },
     [convertADSRValues, generateExponentialCurve, scheduleEnvelopeSegment],
+  );
+
+  /** Fades to zero. Until the fade begins, the gain stays on the way that it was scheduled. */
+  const scheduleReleaseCurve = useCallback(
+    (gainNode: GainNode, envelope: EnvelopePoint[], releaseTime: number) => {
+      const { gain, context } = gainNode;
+      const now = context.currentTime;
+      const start = now + RELEASE_LEAD;
+      const heard = gain.value;
+      let level = levelAt(envelope, start);
+      if (Math.abs(levelAt(envelope, now) - heard) < 0.01) {
+        gain.cancelScheduledValues(start);
+      } else {
+        // The gain is not where the envelope says. Then what is heard counts, and is held.
+        level = heard;
+        gain.cancelScheduledValues(now);
+        gain.setValueAtTime(level, now);
+      }
+      // The same line again, up to the start: cancelling took away the ramp that led past it.
+      gain.linearRampToValueAtTime(level, start);
+      gain.setValueCurveAtTime(generateExponentialCurve(level, 0, 2.0), start, releaseTime);
+    },
+    [generateExponentialCurve],
   );
 
   // Release a note with ADSR envelope
@@ -561,15 +619,12 @@ export function useAudioPlayer() {
       // Before cancelling, which puts a ramp back to where it began.
       const currentGain = gainNode.gain.value;
       try {
-        // Cancel any pending scheduled operations to prevent overlaps
-        gainNode.gain.cancelScheduledValues(safeReleaseTime);
-
         if (adsrReleaseTime > 0) {
           // Release: exponential curve to 0
-          const releaseCurve = generateExponentialCurve(currentGain, 0, 2.0);
-          gainNode.gain.setValueCurveAtTime(releaseCurve, safeReleaseTime, adsrReleaseTime);
+          scheduleReleaseCurve(gainNode, noteState?.envelope ?? [], adsrReleaseTime);
         } else {
-          // Instant release
+          // Instant release, without what is still scheduled
+          gainNode.gain.cancelScheduledValues(safeReleaseTime);
           gainNode.gain.setValueAtTime(0, safeReleaseTime);
         }
       } catch (error) {
@@ -607,11 +662,12 @@ export function useAudioPlayer() {
           }
         } else {
           // For other browsers, fall back to direct value assignment
+          gainNode.gain.cancelScheduledValues(currentTime);
           gainNode.gain.value = 0;
         }
       }
     },
-    [finishNote, convertADSRValues, generateExponentialCurve, handleAudioError, isFirefoxBrowser],
+    [finishNote, convertADSRValues, scheduleReleaseCurve, handleAudioError, isFirefoxBrowser],
   );
 
   // Trigger release phase for a note
@@ -657,23 +713,13 @@ export function useAudioPlayer() {
           } else {
             // Chrome/other browsers: use the original Web Audio API approach
             try {
-              const currentGain = noteState.gainNode.gain.value;
-
-              // Cancel any existing scheduled values to prevent overlap
-              noteState.gainNode.gain.cancelScheduledValues(currentTime);
-
-              const releaseCurve = generateExponentialCurve(currentGain, 0, 2.0);
-              noteState.gainNode.gain.setValueCurveAtTime(
-                releaseCurve,
-                currentTime,
-                adsrReleaseTime,
-              );
+              scheduleReleaseCurve(noteState.gainNode, noteState.envelope, adsrReleaseTime);
 
               // Schedule cleanup after the release phase completes
               const timerId = setTimeout(() => {
                 finishNote(noteId, noteState);
                 removeTimer(timerId);
-              }, adsrReleaseTime * 1000);
+              }, releaseEndsAfter(adsrReleaseTime));
 
               addTimer(timerId);
             } catch (error) {
@@ -752,7 +798,7 @@ export function useAudioPlayer() {
           }
           finishNote(noteId, noteState);
           removeTimer(timerId);
-        }, adsrReleaseTime * 1000);
+        }, releaseEndsAfter(adsrReleaseTime));
         addTimer(timerId);
       }
     },
@@ -760,11 +806,11 @@ export function useAudioPlayer() {
       addTimer,
       finishNote,
       convertADSRValues,
-      generateExponentialCurve,
       handleAudioError,
       isFirefoxBrowser,
       releaseNoteWithADSR,
       removeTimer,
+      scheduleReleaseCurve,
     ],
   );
 
@@ -936,7 +982,7 @@ export function useAudioPlayer() {
         // Apply ADSR envelope
         const startTime = audioContext.currentTime;
         const velocityScale = (velocity / 127) * Math.pow(10, (options.gain ?? 0) / 20);
-        applyADSREnvelope(gainNode, adsr, startTime, velocityScale);
+        const envelope = applyADSREnvelope(gainNode, adsr, startTime, velocityScale);
 
         // Calculate timing
         const bufferStartTime = Math.max(
@@ -966,6 +1012,7 @@ export function useAudioPlayer() {
           envelopePhase: 'attack',
           startTime,
           currentGain: velocityScale,
+          envelope,
           adsr,
           velocity,
           loopEnabled,
