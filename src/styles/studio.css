@@ -1283,6 +1283,12 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 
 /* X1: replace an excluded zone or add a new one. Safari ignores min-height on a styled select, but not height. */
 .studio-import-zone-choice { height: max(44px, 2.2em); max-width: 100%; box-sizing: border-box; padding: 0 .5rem; border: 1px solid var(--studio-border); background: var(--studio-panel); color: var(--studio-text); }
+/* One file in the check: its name, the reason, the place, and the rest behind the disclosure. */
+.studio-import-row { padding: .75rem; border-bottom: 1px solid var(--color-border-subtle); overflow-wrap: anywhere; }
+.studio-import-row > label:first-child { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
+.studio-import-row p { margin-block: 0 .5rem; }
+.studio-import-row select { max-width: 100%; }
+.studio-import-row .studio-technical-details { padding: 0; margin: 0; }
 /* A recorder button that waits while takes are being added. It keeps the focus, so it is not disabled. */
 [data-recording-modal] button[data-paused] { opacity: .5; cursor: default; }
 /* End X1. */

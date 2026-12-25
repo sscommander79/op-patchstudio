@@ -920,17 +920,11 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                 )}
                 <fieldset
                   disabled={phase === 'applying' || question}
-                  style={{ border: 0, padding: 0, margin: 0 }}
+                  style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
                 >
                   <ul style={{ padding: 0, listStyle: 'none' }}>
                     {review.rows.map((row) => (
-                      <li
-                        key={row.asset.id}
-                        style={{
-                          padding: '12px 0',
-                          borderBottom: '1px solid var(--color-border-subtle)',
-                        }}
-                      >
+                      <li key={row.asset.id} className="studio-import-row">
                         <label>
                           <input
                             aria-label={`Include ${row.asset.file.name}`}
@@ -1030,46 +1024,6 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                             />
                           )}
 
-                        <details className="studio-technical-details">
-                          <summary>
-                            {review.instrument === 'drum'
-                              ? 'Audio file details'
-                              : `Section and file details${row.asset.section ? ' (a section is chosen)' : ''}`}
-                          </summary>
-                          {review.instrument === 'multisample' && (
-                            <SampleSectionPicker
-                              audioBuffer={row.asset.audioBuffer}
-                              section={row.asset.section}
-                              label={row.asset.file.name}
-                              disabled={phase === 'applying'}
-                              onChange={(section) =>
-                                update(row.asset.id, {
-                                  asset: { ...row.asset, section },
-                                  // A key that was chosen stays. Otherwise the section can have another note.
-                                  ...(row.destination === 'replace-zone' || row.byHand
-                                    ? {}
-                                    : { ...WITHOUT_KEY, listening: true }),
-                                })
-                              }
-                            />
-                          )}
-                          <div>
-                            {row.asset.metadata.format.toUpperCase()} source · source bit depth{' '}
-                            {row.asset.metadata.bitDepth === undefined
-                              ? 'unknown'
-                              : `${row.asset.metadata.bitDepth}-bit`}{' '}
-                            · source rate{' '}
-                            {row.asset.metadata.sourceSampleRate === undefined
-                              ? 'unknown'
-                              : `${row.asset.metadata.sourceSampleRate} Hz`}{' '}
-                            · source channels{' '}
-                            {row.asset.metadata.sourceChannels === undefined
-                              ? 'unknown'
-                              : row.asset.metadata.sourceChannels}{' '}
-                            · decoded {row.asset.audioBuffer.sampleRate} Hz /{' '}
-                            {row.asset.audioBuffer.numberOfChannels} ch
-                          </div>
-                        </details>
                         {review.instrument === 'drum' ? (
                           <select
                             aria-label={`Destination for ${row.asset.file.name}`}
@@ -1188,6 +1142,46 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                               )}
                           </>
                         )}
+                        <details className="studio-technical-details">
+                          <summary>
+                            {review.instrument === 'drum'
+                              ? 'Audio file details'
+                              : `Section and file details${row.asset.section ? ' (a section is chosen)' : ''}`}
+                          </summary>
+                          {review.instrument === 'multisample' && (
+                            <SampleSectionPicker
+                              audioBuffer={row.asset.audioBuffer}
+                              section={row.asset.section}
+                              label={row.asset.file.name}
+                              disabled={phase === 'applying'}
+                              onChange={(section) =>
+                                update(row.asset.id, {
+                                  asset: { ...row.asset, section },
+                                  // A key that was chosen stays. Otherwise the section can have another note.
+                                  ...(row.destination === 'replace-zone' || row.byHand
+                                    ? {}
+                                    : { ...WITHOUT_KEY, listening: true }),
+                                })
+                              }
+                            />
+                          )}
+                          <div>
+                            {row.asset.metadata.format.toUpperCase()} source · source bit depth{' '}
+                            {row.asset.metadata.bitDepth === undefined
+                              ? 'unknown'
+                              : `${row.asset.metadata.bitDepth}-bit`}{' '}
+                            · source rate{' '}
+                            {row.asset.metadata.sourceSampleRate === undefined
+                              ? 'unknown'
+                              : `${row.asset.metadata.sourceSampleRate} Hz`}{' '}
+                            · source channels{' '}
+                            {row.asset.metadata.sourceChannels === undefined
+                              ? 'unknown'
+                              : row.asset.metadata.sourceChannels}{' '}
+                            · decoded {row.asset.audioBuffer.sampleRate} Hz /{' '}
+                            {row.asset.audioBuffer.numberOfChannels} ch
+                          </div>
+                        </details>
                       </li>
                     ))}
                   </ul>
