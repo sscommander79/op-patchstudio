@@ -155,20 +155,61 @@ describe('a movement of a slider is one step of Undo', () => {
     expect(fader.value).toBe(start);
   });
 
-  it('and a finger that the browser took goes on moving until it is lifted', async () => {
-    const { fader, start, move } = open();
-    fireEvent.pointerDown(fader, { pointerId: 5, pointerType: 'touch' });
+  it.each(['touchEnd', 'touchCancel'] as const)(
+    'and a finger that the browser took goes on moving until it is lifted, whatever another one does (%s)',
+    async (lifted) => {
+      const { fader, start, move } = open(),
+        finger = { identifier: 7, target: fader },
+        other = { identifier: 8, target: document.body };
+      fireEvent.pointerDown(fader, { pointerId: 5, pointerType: 'touch' });
+      fireEvent.touchStart(fader, { changedTouches: [finger], touches: [finger] });
+      fireEvent.touchStart(document.body, { changedTouches: [other], touches: [finger, other] });
+      move(20);
+      fireEvent.pointerCancel(fader, { pointerId: 5, pointerType: 'touch' });
+      await afterwards();
+      move(25);
+      fireEvent.touchEnd(document.body, { changedTouches: [other], touches: [finger] });
+      fireEvent.touchStart(document.body, { changedTouches: [other], touches: [finger, other] });
+      await afterwards();
+      move(30);
+      fireEvent[lifted](fader, { changedTouches: [finger], touches: [other] });
+      await afterwards();
+      move(40);
+      undo();
+      expect(fader.value).toBe('30');
+      undo();
+      expect(fader.value).toBe(start);
+    },
+  );
+
+  it.each(['ArrowUp', 'PageUp', 'PageDown', 'Home', 'End'])(
+    'and is one while %s is held, whatever other key goes up',
+    (key) => {
+      const { fader, start, move } = open();
+      fireEvent.keyDown(fader, { key: 'Shift' });
+      fireEvent.keyDown(fader, { key });
+      move(20);
+      fireEvent.keyUp(fader, { key: 'Shift' });
+      fireEvent.keyDown(fader, { key, repeat: true });
+      move(30);
+      fireEvent.keyUp(fader, { key });
+      move(40);
+      undo();
+      expect(fader.value).toBe('30');
+      undo();
+      expect(fader.value).toBe(start);
+    },
+  );
+
+  it('and ends with Command, since a Mac does not tell that the key held with it went up', () => {
+    const { fader, move } = open();
+    fireEvent.keyDown(fader, { key: 'Meta' });
+    fireEvent.keyDown(fader, { key: 'ArrowRight', metaKey: true });
     move(20);
-    fireEvent.pointerCancel(fader, { pointerId: 5, pointerType: 'touch' });
-    await afterwards();
+    fireEvent.keyUp(fader, { key: 'Meta' });
     move(30);
-    fireEvent.touchEnd(fader, { touches: [] });
-    await afterwards();
-    move(40);
     undo();
-    expect(fader.value).toBe('30');
-    undo();
-    expect(fader.value).toBe(start);
+    expect(fader.value).toBe('20');
   });
 
   it('and another pointer changes nothing of it', async () => {

@@ -6,19 +6,25 @@ import { useProjectHistory } from '../context/AppContext';
 interface Held {
   pointerId: number;
   control: Element;
+  /** The finger of this pointer, which goes on after the browser took the pointer away. */
+  finger?: number;
   /** It was let go or taken away, so another pointer can press the control now. */
   leaving: boolean;
   forget: () => void;
 }
 
-/** What can end the holding of a control, wherever it happens. */
-const LET_GO = ['pointerup', 'pointercancel', 'touchend', 'touchcancel', 'blur'];
+/** What tells of the holding of a control, wherever it happens. */
+const HEARD = ['pointerup', 'pointercancel', 'touchstart', 'touchend', 'touchcancel', 'blur'];
+/** The keys that move a slider. */
+const MOVING = /^(Arrow(Up|Down|Left|Right)|Page(Up|Down)|Home|End)$/;
 
 /** Makes one step of Undo out of everything that a control changes while it is held. */
 export function useProjectEditGesture(token: string) {
   const { beginEdit, endEdit } = useProjectHistory();
   const activeRef = useRef(false);
   const heldRef = useRef<Held | null>(null);
+  /** The last key that went down, which is the one that still moves the slider. */
+  const keyRef = useRef('');
 
   const finish = useCallback(() => {
     heldRef.current?.forget();
@@ -45,10 +51,16 @@ export function useProjectEditGesture(token: string) {
   /**
    * For a key that goes up and for the focus. While a pointer holds the control only that pointer
    * ends the step: a window that opens takes the focus, but the control goes on moving.
+   * A Mac does not tell that a key went up while Command is held, so Command ends the step as well.
    */
-  const end = useCallback(() => {
-    if (!heldRef.current) finish();
-  }, [finish]);
+  const end = useCallback(
+    (event?: object) => {
+      const { type, key } = (event ?? {}) as Partial<KeyboardEvent>;
+      if (type === 'keyup' && key !== keyRef.current && key !== 'Meta') return;
+      if (!heldRef.current) finish();
+    },
+    [finish],
+  );
 
   const beginForPointer = useCallback(
     ({ pointerId, pointerType, target }: ReactPointerEvent<HTMLElement>) => {
@@ -60,8 +72,15 @@ export function useProjectEditGesture(token: string) {
         if (event.type === 'blur') {
           // Of the window itself. A control that loses the focus is still held.
           if (!(event.target instanceof Node)) leave();
-        } else if ('touches' in event) {
-          if (held.leaving && !(event as TouchEvent).touches.length) leave();
+        } else if ('changedTouches' in event) {
+          const changed = [...(event as TouchEvent).changedTouches];
+          if (event.type === 'touchstart')
+            held.finger ??= changed.find(({ target }) => target === held.control)?.identifier;
+          else if (
+            held.leaving &&
+            changed.some(({ identifier }) => identifier === (held.finger ?? identifier))
+          )
+            leave();
         } else if ((event as PointerEvent).pointerId === pointerId) {
           held.leaving = true;
           // The browser scrolls with this finger, and a slider goes on following it until it is lifted.
@@ -73,7 +92,7 @@ export function useProjectEditGesture(token: string) {
         control: target as Element,
         leaving: false,
         forget: () => {
-          LET_GO.forEach((type) => window.removeEventListener(type, hear, true));
+          HEARD.forEach((type) => window.removeEventListener(type, hear, true));
           window.clearTimeout(last);
         },
       };
@@ -83,7 +102,7 @@ export function useProjectEditGesture(token: string) {
         window.clearTimeout(last);
         last = window.setTimeout(finish);
       };
-      LET_GO.forEach((type) => window.addEventListener(type, hear, true));
+      HEARD.forEach((type) => window.addEventListener(type, hear, true));
       heldRef.current = held;
       begin();
     },
@@ -92,13 +111,9 @@ export function useProjectEditGesture(token: string) {
 
   const beginForSliderKey = useCallback(
     (event: KeyboardEvent<HTMLElement>) => {
-      if (
-        event.key === 'ArrowDown' ||
-        event.key === 'ArrowLeft' ||
-        event.key === 'ArrowRight' ||
-        event.key === 'ArrowUp'
-      )
-        begin();
+      if (!MOVING.test(event.key)) return;
+      keyRef.current = event.key;
+      begin();
     },
     [begin],
   );
