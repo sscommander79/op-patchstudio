@@ -46,7 +46,8 @@ import {
   type ImportResult,
 } from '../utils/presetImport';
 import { leftDuringOP1Import } from '../utils/op1ImportNotice';
-import { atPlace, displacedDrumNotice, freePads } from '../utils/drumPlaces';
+import { windowClosedNotice } from '../utils/windowClosedNotice';
+import { atPlace, displacedDrumNotice, freePads, placeOf } from '../utils/drumPlaces';
 import { validateProjectArchiveMetadata } from '../utils/projectArchive';
 import { finalizeStudioSeedOperation, type PreparedStudioSeedOperation } from '../utils/studioDemo';
 
@@ -351,7 +352,13 @@ export type AppAction =
       payload: { index: number; file: File; audioBuffer: AudioBuffer; metadata: AudioMetadata };
     }
   | { type: 'CLEAR_DRUM_SAMPLE'; payload: number }
-  | { type: 'UPDATE_DRUM_SAMPLE'; payload: { index: number; updates: Partial<DrumSample> } }
+  | {
+      type: 'UPDATE_DRUM_SAMPLE';
+      /** With `expected` it goes to that sound, wherever it is now, or nowhere. */
+      payload: { index: number; updates: Partial<DrumSample>; expected?: DrumSample };
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
+    }
   | { type: 'REORDER_DRUM_SAMPLES'; payload: { fromIndex: number; toIndex: number } }
   | { type: 'SWAP_DRUM_SAMPLES'; payload: { fromIndex: number; toIndex: number } }
   | {
@@ -464,7 +471,12 @@ export type AppAction =
   | { type: 'SET_SESSION_RECOVERY_RESOLVED'; payload: boolean }
   | { type: 'SET_MIDI_NOTE_MAPPING'; payload: 'C3' | 'C4' }
   | { type: 'UPDATE_ALL_MULTI_SAMPLES'; payload: Partial<MultisampleFile> }
-  | { type: 'UPDATE_ALL_DRUM_SAMPLES'; payload: Partial<DrumSample> }
+  | {
+      type: 'UPDATE_ALL_DRUM_SAMPLES';
+      payload: Partial<DrumSample>;
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
+    }
   | { type: 'CLEAR_ALL_DRUM_SAMPLES' };
 
 // Initial state for drum samples
@@ -570,6 +582,17 @@ const initialState: AppState = {
   sessionLastSavedAt: null,
   sessionRecoveryResolved: false,
   midiNoteMapping: getInitialMidiMapping(),
+};
+
+/** Something can be saved in the moment in which another project is opened, and is reduced after it. */
+const isForOtherProject = (state: AppState, action: { projectGeneration?: number }) =>
+  action.projectGeneration !== undefined &&
+  action.projectGeneration !== (state.projectGeneration ?? 0);
+const tellOtherProject = (state: AppState): AppState => {
+  const notice = windowClosedNotice(state.projectGeneration);
+  return state.notifications.some(({ id }) => id === notice.id)
+    ? state
+    : { ...state, notifications: [...state.notifications, notice] };
 };
 
 // Enhanced reducer function
@@ -1065,11 +1088,24 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     }
 
     case 'UPDATE_DRUM_SAMPLE': {
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
+      const { index: was, updates, expected } = action.payload,
+        index = expected ? placeOf(state.drumSamples, expected, was) : was;
+      if (index < 0)
+        return {
+          ...state,
+          notifications: [
+            ...state.notifications,
+            {
+              id: crypto.randomUUID(),
+              type: 'error',
+              title: 'changes not saved',
+              message: `“${expected?.name}” is no longer in the kit. Nothing was changed.`,
+            },
+          ],
+        };
       const updatedDrumSamples = [...state.drumSamples];
-      updatedDrumSamples[action.payload.index] = {
-        ...updatedDrumSamples[action.payload.index],
-        ...action.payload.updates,
-      };
+      updatedDrumSamples[index] = { ...updatedDrumSamples[index], ...updates };
       return { ...state, drumSamples: updatedDrumSamples };
     }
 
@@ -2106,6 +2142,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     }
 
     case 'UPDATE_ALL_DRUM_SAMPLES': {
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
       return {
         ...state,
         drumSamples: state.drumSamples.map((sample) => {
