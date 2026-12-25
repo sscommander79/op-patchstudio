@@ -28,9 +28,10 @@ test('pinned drum keyboard stays visible and plays through the last Advanced set
     AudioBufferSourceNode.prototype.start = function (
       ...args: Parameters<AudioBufferSourceNode['start']>
     ) {
+      // First the start itself: one that throws was not played.
+      start.apply(this, args);
       const data = document.documentElement.dataset;
       data.n6Played = String(Number(data.n6Played ?? 0) + 1);
-      return start.apply(this, args);
     };
   });
   const instrument = await loadKeyboard(page);
