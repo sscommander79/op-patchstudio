@@ -6,7 +6,7 @@ export function LookAtFiles() {
   const [look, setLook] = useContext(LookAtFilesContext);
   return (
     <label className="studio-look-at-files">
-      <input type="checkbox" checked={look} onChange={(event) => setLook(event.target.checked)} />{' '}
+      <input type="checkbox" checked={look} onChange={(event) => setLook(event.target.checked)} />
       Look at files before they are added
     </label>
   );

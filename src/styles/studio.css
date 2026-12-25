@@ -34,6 +34,8 @@ button, summary, input, select { min-height: 44px; }
   --cds-text-primary: var(--studio-text); --cds-text-secondary: var(--studio-muted); --cds-text-helper: var(--studio-muted); --cds-border-subtle: var(--studio-border); --cds-border-subtle-01: var(--studio-border); --cds-focus: var(--studio-text); --cds-interactive: var(--studio-accent);
 }
 .studio-content { padding: 2rem; max-width: 1120px; margin: 0 auto; width: 100%; box-sizing: border-box; background: var(--studio-page); color: var(--studio-text); }
+.studio-look-at-files { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
+.studio-look-at-files input { flex: none; margin: 0; }
 .studio-pwa-notice { position: fixed; right: 1rem; bottom: 1rem; z-index: 9000; max-width: 24rem; padding: 1rem; border: 1px solid var(--studio-border); border-radius: 8px; background: var(--studio-panel); color: var(--studio-text); box-shadow: 0 8px 24px var(--color-shadow-primary); }
 /* Nonurgent update notices wait until modal work is closed. */
 body:has([role="dialog"][aria-modal="true"]) :is(.studio-pwa-notice, .studio-reading-note) { visibility: hidden; }
