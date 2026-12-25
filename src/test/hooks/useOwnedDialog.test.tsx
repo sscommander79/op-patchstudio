@@ -74,3 +74,53 @@ describe('focus in a dialog with a disabled area', () => {
     expect(button('First')).toHaveFocus();
   });
 });
+
+/** An import starts on the page, a window is opened meanwhile, and the import asks above it. */
+function Over({ asks, left = true }: { asks: boolean; left?: boolean }) {
+  const page = useRef<HTMLHeadingElement>(null),
+    opener = useRef<HTMLButtonElement>(null),
+    open = useRef<HTMLDivElement>(null),
+    above = useRef<HTMLDivElement>(null),
+    focusAfter = useRef<HTMLElement | null>(null);
+  useOwnedDialog({ active: true, dialogRef: open, onClose: () => {} });
+  useOwnedDialog({
+    active: asks,
+    dialogRef: above,
+    onClose: () => {},
+    returnFocus: opener.current,
+    focusAfter,
+  });
+  return (
+    <>
+      <h1 ref={page} tabIndex={-1}>
+        Kit
+      </h1>
+      <button ref={opener}>Import</button>
+      <div ref={open} role="dialog" aria-label="Trim" tabIndex={-1}>
+        <button>Play</button>
+        {left && <input aria-label="Start" />}
+      </div>
+      {asks && (
+        <div ref={above} role="dialog" aria-label="Import audio" tabIndex={-1}>
+          <button onClick={() => (focusAfter.current = page.current)}>Add</button>
+        </div>
+      )}
+    </>
+  );
+}
+describe('focus after a dialog above another one', () => {
+  it.each([
+    ['where it was in that one', true, () => screen.getByLabelText('Start')],
+    ['at its beginning when that is gone', false, () => button('Play')],
+  ])('goes into the one that is still open, %s', async (_, left, place) => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Over asks={false} />);
+    await waitFor(() => expect(button('Play')).toHaveFocus());
+    await user.click(screen.getByLabelText('Start'));
+    rerender(<Over asks />);
+    await waitFor(() => expect(button('Add')).toHaveFocus());
+    await user.click(button('Add'));
+    rerender(<Over asks={false} left={left} />);
+    await waitFor(() => expect(place()).toHaveFocus());
+  });
+});

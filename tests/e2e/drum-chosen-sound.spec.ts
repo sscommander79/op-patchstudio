@@ -408,6 +408,7 @@ test.describe('a file that replaces the sound of an open window', () => {
     await startFrames(page).fill('4410');
     await replacePad2(page);
     await expect(startFrames(page)).toHaveValue('4410');
+    await expect(startFrames(page)).toBeFocused();
     await zoomDialog(page).getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(options.getByRole('combobox')).toHaveValue('gate');
     await options.getByRole('button', { name: 'Save', exact: true }).click();
@@ -426,6 +427,8 @@ test.describe('a file that replaces the sound of an open window', () => {
     await startFrames(page).fill('2205');
     await replacePad2(page);
     await expect(startFrames(page)).toHaveValue('2205');
+    // Trim is still open, so the focus is where it was there, not behind it.
+    await expect(startFrames(page)).toBeFocused();
     await zoomDialog(page).getByRole('button', { name: 'Save markers', exact: true }).click();
     await showMoved(page, name);
     await expect(range(page)).toHaveText(/^0\.050–/);

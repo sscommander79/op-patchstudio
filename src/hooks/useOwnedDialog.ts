@@ -74,9 +74,8 @@ export function useOwnedDialog({
   useEffect(() => {
     if (!active) return;
     const token: OpenDialog = { dialogRef },
-      previous =
-        returnRef.current ??
-        (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+      focused = document.activeElement instanceof HTMLElement ? document.activeElement : null,
+      previous = returnRef.current ?? focused;
     const previousId = previous?.id;
     if (focusAfter) focusAfter.current = null;
     dialogStack.push(token);
@@ -135,9 +134,14 @@ export function useOwnedDialog({
       if (index >= 0) dialogStack.splice(index, 1);
       queueMicrotask(() => {
         if (wasTop) {
+          // A dialog that is still open keeps the focus: where it was, or at its beginning.
+          const below = dialogStack.at(-1)?.dialogRef.current,
+            same = previousId ? document.getElementById(previousId) : null;
           const target =
-            [after, previous].find((control) => control?.isConnected) ??
-            (previousId ? document.getElementById(previousId) : null);
+            [after, previous, same, focused].find(
+              (control) => control?.isConnected && isInTopDialog(control),
+            ) ??
+            (below && (controls(below)[0] ?? below));
           target?.focus();
         }
         tellWatching();
