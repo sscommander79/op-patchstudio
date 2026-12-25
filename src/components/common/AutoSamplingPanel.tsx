@@ -69,6 +69,9 @@ const sameNote = (a: RunNote, b: RunNote) =>
   a.note === b.note && a.pad?.padIndex === b.pad?.padIndex;
 /** The same note for the same pad in the same run, which is recorded only once. */
 const sameRequest = (a: RunNote, b: RunNote) => a.run === b.run && sameNote(a, b);
+/** The notes of a kit by pad, whatever interrupted them. Notes without a pad stay as they are. */
+const byPad = (notes: RunNote[]) =>
+  [...notes].sort((a, b) => (a.pad && b.pad ? a.pad.padIndex - b.pad.padIndex : 0));
 /** Runs keep their number as long as the page is open, also when this panel is opened again. */
 let lastRun = 0;
 /** What `soundChanges` was when a run began. */
@@ -183,6 +186,8 @@ interface CheckEvidence {
   routeKey: string;
   audioBuffer: AudioBuffer;
   rootNote: number;
+  /** The drum pad that was checked. */
+  padIndex?: number;
   level: string;
   /** Things worth knowing that do not fail the check. */
   notices: string[];
@@ -576,12 +581,14 @@ export function AutoSamplingPanel(props: Props) {
     }
   }, [audioDeviceId, audioDevices, onAudioDeviceChange]);
   useEffect(() => {
-    if (desiredAudioRef.current && audioDeviceId !== desiredAudioRef.current) return;
+    // The saved input may be missing now. It is kept until it is back or another one is chosen, and
+    // so is the saved output, which is often on the same interface.
+    const missingInput = desiredAudioRef.current;
     routesRef.current = {
       ...routesRef.current,
       [profile]: {
-        audioDeviceId,
-        outputId,
+        audioDeviceId: missingInput ?? audioDeviceId,
+        outputId: outputId || (missingInput ? routesRef.current[profile].outputId : ''),
         settings,
         ...(forDrums && { pads: kitSize.saved, layout }),
       },
@@ -726,11 +733,12 @@ export function AutoSamplingPanel(props: Props) {
     setProgress('');
     setSoundRefused(false);
   }, [invalidateCheck, soundChanged, soundChanges]);
-  // With a wrong number in a field there are no rows, and nobody knows yet which notes are left.
+  const isCheckedRow = ({ note, padIndex }: { note: number; padIndex: number }) =>
+    note === checkEvidence?.rootNote && (!matched || padIndex === checkEvidence.padIndex);
+  // With a wrong number for notes in order there are no rows, and nobody knows yet which notes are
+  // left. On the layout it is always known, also when all pads are left out.
   const checkedNoteLeft =
-    !!checkEvidence &&
-    !!kit?.rows.length &&
-    !checkRows.some(({ note }) => note === checkEvidence.rootNote);
+    !!checkEvidence && !!kit && (matched || kit.rows.length > 0) && !checkRows.some(isCheckedRow);
   useEffect(() => {
     if (!checkedNoteLeft) return;
     setProgress((current) => (current === checkEvidence?.told ? '' : current));
@@ -739,7 +747,7 @@ export function AutoSamplingPanel(props: Props) {
   const checkReady =
     checkEvidence?.routeKey === routeKey &&
     (!guided || heardConfirmed) &&
-    (!drums || checkRows.some(({ note }) => note === checkEvidence.rootNote));
+    (!drums || checkRows.some(isCheckedRow));
   useEffect(() => {
     if (checkReady) severalSounds.answerFor();
   }, [checkReady]);
@@ -753,8 +761,8 @@ export function AutoSamplingPanel(props: Props) {
       pad && drums ? padAction(pad.padIndex, drums.pads, drums.decisions) : 'record',
     // Nothing is played for a pad that is kept. Its notes come back when that is decided otherwise.
     isWanted = (note: RunNote) => actionNow(note) !== 'keep',
-    missingNotes = unfinishedNotes.filter(isWanted),
-    silentAgain = silentNotes.filter(isWanted),
+    missingNotes = byPad(unfinishedNotes.filter(isWanted)),
+    silentAgain = byPad(silentNotes.filter(isWanted)),
     openPads = askedPads.filter(
       (padIndex) => drums && padAction(padIndex, drums.pads, drums.decisions) === 'undecided',
     );
@@ -1093,6 +1101,7 @@ export function AutoSamplingPanel(props: Props) {
                 routeKey: runRouteKey,
                 audioBuffer: result.take.audioBuffer,
                 rootNote: result.rootNote,
+                padIndex: asPlanned(result.rootNote).pad?.padIndex,
                 level,
                 notices: result.warnings,
               };

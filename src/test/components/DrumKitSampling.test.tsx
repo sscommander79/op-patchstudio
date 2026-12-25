@@ -1148,6 +1148,42 @@ describe('silent and unfinished notes', () => {
     );
   });
 
+  it.each([
+    ['in order', { inOrder: true }, [36, 37, 38]],
+    ['on the layout', { leftOut: Array.from({ length: 21 }, (_, i) => i + 3) }, [36, 35, 38]],
+  ])('go by pad after two interruptions, %s', async (_, layout, [first, second, third]) => {
+    remember({ layout, pads: 3 });
+    silent = new Set([first]);
+    lost = new Set([second]);
+    const { user } = open();
+    await choose(user);
+    await run(user, 0);
+    lost = new Set([first]);
+    await user.click(button('Record the silent note again'));
+    await finished(0);
+    expect(screen.getByRole('region', { name: 'Unfinished notes' }).textContent).toMatch(
+      /pad 1, .*pad 2, .*pad 3, /,
+    );
+    silent = new Set();
+    lost = new Set();
+    midi.outputs[0].send.mockClear();
+    await user.click(button('Record the 3 missing notes'));
+    await finished(3);
+    expect(notesOn()).toEqual([first, second, third]);
+  });
+
+  it('that stay silent go by pad, also when one of them was kept for a while', async () => {
+    silent = new Set([36, 37, 38]);
+    const { user } = await openKit(3);
+    await run(user, 0);
+    load(2, 'new.wav', 300);
+    await user.click(screen.getByRole('radio', { name: /^Keep/ }));
+    await user.click(button('Record the 2 silent notes again'));
+    await finished(0);
+    await user.click(screen.getByRole('radio', { name: /^Replace/ }));
+    expect(silentPads()).toMatch(/pad 1, .*pad 2, .*pad 3, /);
+  });
+
   it('go to the pads of their own run after the settings were changed', async () => {
     silent = new Set([37]);
     const { user } = await openKit(2);
@@ -1601,6 +1637,61 @@ describe('beside recording by hand', () => {
     expect(devicesUsed).toEqual(['mic']);
   });
 
+  it('remembers what is changed while the saved input is missing, and the input as well', async () => {
+    const inputs = vi.mocked(navigator.mediaDevices.enumerateDevices),
+      mic = { kind: 'audioinput', deviceId: 'mic', label: 'Microphone' } as MediaDeviceInfo,
+      line = { ...mic, deviceId: 'line', label: 'Line in' } as MediaDeviceInfo;
+    inputs.mockResolvedValue([mic]);
+    remember({ audioDeviceId: 'line', layout: undefined });
+    const { user, show } = open(),
+      note = () => screen.getByRole('spinbutton', { name: /^Note for pad 9, / }),
+      snare = () => screen.getByRole('checkbox', { name: /^Record pad 3, / });
+    await choose(user);
+    await screen.findByText(/saved audio input is unavailable/);
+    fireEvent.change(note(), { target: { value: '44' } });
+    await user.click(snare());
+    set('Velocity', 90);
+    expect(saved()).toMatchObject({
+      audioDeviceId: 'line',
+      outputId: 'virtual',
+      settings: { velocity: 90 },
+      layout: { notes: { 8: 44 }, leftOut: [2] },
+    });
+    const reopen = async () => {
+      show(false);
+      stored[KEY] = vi.mocked(localStorage.setItem).mock.calls.filter(([key]) => key === KEY).at(-1)![1]; // prettier-ignore
+      show(true);
+      await choose(user);
+      expect(note()).toHaveValue(44);
+      expect(snare()).not.toBeChecked();
+      expect(field('Velocity').value).toBe('90');
+    };
+    await reopen();
+    await screen.findByText(/saved audio input is unavailable/);
+    expect(saved().audioDeviceId).toBe('line');
+    inputs.mockResolvedValue([mic, line]);
+    await reopen();
+    await waitFor(() => expect(field('Input device').value).toBe('line'));
+    expect(saved().audioDeviceId).toBe('line');
+  });
+
+  it('remembers the output of an interface that is unplugged, with its input', async () => {
+    vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue([]);
+    remember({ audioDeviceId: 'line', outputId: 'unplugged' });
+    const { user } = open();
+    await choose(user);
+    await screen.findByText(/saved MIDI output is unavailable/);
+    set('Velocity', 90);
+    expect(saved()).toMatchObject({
+      audioDeviceId: 'line',
+      outputId: 'unplugged',
+      settings: { velocity: 90 },
+    });
+    // What is chosen now takes the place of the one that is missing.
+    await user.selectOptions(field('MIDI output'), 'virtual');
+    expect(saved()).toMatchObject({ audioDeviceId: 'line', outputId: 'virtual' });
+  });
+
   it('does not ask about the pad it was opened for when only kit takes are added', async () => {
     const { user } = open([[1, 'kick.wav', 900]], {
       kind: 'drum',
@@ -1985,6 +2076,39 @@ describe('a kit recorded onto the layout of the OP-XY', () => {
     await user.click(button('Try the next pad'));
     await screen.findByText(/Sound check passed on pad 10, clave, .*MIDI 75/);
     expect(notesOn()).toEqual([42, 44, 75]);
+  });
+
+  it('ends the sound check of a pad that is left out, and only that', async () => {
+    const { user } = await openLayout();
+    const listen = () => screen.queryByRole('button', { name: 'Listen to test recording' }),
+      check = async () => {
+        await user.click(button('Play a test note'));
+        await screen.findByText(/Sound check passed on pad 1, kick, /);
+        await waitFor(() => expect(listen()).toBeVisible());
+      };
+    await check();
+    // Neither another pad nor a number that is being typed has to do with it.
+    fireEvent.click(pad(2));
+    setNote(1, '');
+    setNote(9, 200);
+    expect(listen()).toBeVisible();
+    setNote(1, 36);
+    setNote(9, 42);
+    expect(listen()).toBeVisible();
+    fireEvent.click(pad(2));
+    only(1);
+    expect(listen()).toBeVisible();
+    // It was the last pad, so nothing at all is planned for a moment.
+    await user.click(pad(1));
+    expect(screen.queryByText(/Sound check passed/)).toBeNull();
+    await user.click(pad(1));
+    expect(listen()).toBeNull();
+    // Also when another pad has got its note.
+    await check();
+    await user.click(pad(9));
+    setNote(9, 36);
+    await user.click(pad(1));
+    expect(listen()).toBeNull();
   });
 
   it('advises to look at the notes when nothing was heard, and to leave pads out for space', async () => {
