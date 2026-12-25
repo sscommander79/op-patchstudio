@@ -1,104 +1,110 @@
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { expect, test, type Locator, type Page } from './control-audit-test';
+import { heardNotes, tapInputs } from './sound-gaps';
 import { downloadDevicePreset, expectMultisampleLoaded, gotoWorkspace } from './workspace-actions';
 
 /** An instrument inside the page: it answers MIDI on its own input, an octave below each key. */
 async function installLowInstrument(page: Page) {
-  await page.addInitScript(() => {
-    let play: ((note: number) => void) | undefined, release: (() => void) | undefined;
-    const sent: number[] = [];
-    Object.defineProperty(window, 'instrumentNotes', { value: sent });
-    const getUserMedia = async () => {
-      const context = new AudioContext({ sampleRate: 48_000 });
-      await context.resume();
-      const destination = context.createMediaStreamDestination(),
-        // An input is never quite silent, and always delivers audio.
-        hum = new OscillatorNode(context, { frequency: 50 }),
-        humLevel = new GainNode(context, { gain: 0.0003 });
-      hum.connect(humLevel).connect(destination);
-      hum.start();
-      play = (note) => {
-        const now = context.currentTime,
-          level = new GainNode(context, { gain: 0 }),
-          wave = context.createPeriodicWave(
-            new Float32Array(5),
-            Float32Array.from([0, 1, 0.5, 0.3, 0.2]),
-          ),
-          voice = new OscillatorNode(context, {
-            frequency: 440 * 2 ** ((note - 12 - 69) / 12),
-          });
-        voice.setPeriodicWave(wave);
-        level.gain.setValueAtTime(0, now);
-        level.gain.linearRampToValueAtTime(0.4, now + 0.01);
-        voice.connect(level).connect(destination);
-        voice.start();
-        release = () => {
-          level.gain.setTargetAtTime(0, context.currentTime, 0.03);
-          voice.stop(context.currentTime + 0.4);
+  // WebKit loses pieces of a stream that goes to a device at another rate, as in `several-sounds`.
+  const webkit = page.context().browser()?.browserType().name() === 'webkit';
+  await page.addInitScript(
+    (rate) => {
+      let play: ((note: number) => void) | undefined, release: (() => void) | undefined;
+      const sent: number[] = [];
+      Object.defineProperty(window, 'instrumentNotes', { value: sent });
+      const getUserMedia = async () => {
+        const context = new AudioContext(rate ? { sampleRate: rate } : undefined);
+        await context.resume();
+        const destination = context.createMediaStreamDestination(),
+          // An input is never quite silent, and always delivers audio.
+          hum = new OscillatorNode(context, { frequency: 50 }),
+          humLevel = new GainNode(context, { gain: 0.0003 });
+        hum.connect(humLevel).connect(destination);
+        hum.start();
+        play = (note) => {
+          const now = context.currentTime,
+            level = new GainNode(context, { gain: 0 }),
+            wave = context.createPeriodicWave(
+              new Float32Array(5),
+              Float32Array.from([0, 1, 0.5, 0.3, 0.2]),
+            ),
+            voice = new OscillatorNode(context, {
+              frequency: 440 * 2 ** ((note - 12 - 69) / 12),
+            });
+          voice.setPeriodicWave(wave);
+          level.gain.setValueAtTime(0, now);
+          level.gain.linearRampToValueAtTime(0.4, now + 0.01);
+          voice.connect(level).connect(destination);
+          voice.start();
+          release = () => {
+            level.gain.setTargetAtTime(0, context.currentTime, 0.03);
+            voice.stop(context.currentTime + 0.4);
+          };
         };
+        const track = destination.stream.getAudioTracks()[0],
+          stop = track.stop.bind(track);
+        track.stop = () => {
+          stop();
+          void context.close();
+        };
+        return destination.stream;
       };
-      const track = destination.stream.getAudioTracks()[0],
-        stop = track.stop.bind(track);
-      track.stop = () => {
-        stop();
-        void context.close();
-      };
-      return destination.stream;
-    };
-    const events = new EventTarget();
-    Object.defineProperty(navigator, 'mediaDevices', {
-      configurable: true,
-      value: {
-        getUserMedia,
-        enumerateDevices: async () => [
-          {
-            deviceId: 'low-instrument',
-            groupId: 'low',
-            kind: 'audioinput',
-            label: 'Low instrument',
-          },
-        ],
-        getSupportedConstraints: () => ({}),
-        addEventListener: events.addEventListener.bind(events),
-        removeEventListener: events.removeEventListener.bind(events),
-      },
-    });
-    class Output extends EventTarget {
-      id = 'low-instrument-midi';
-      name = 'Low instrument';
-      manufacturer = 'Test';
-      type = 'output';
-      state = 'connected';
-      connection = 'open';
-      onstatechange = null;
-      send(data: Uint8Array | number[]) {
-        const [status, note, velocity] = Array.from(data);
-        if ((status & 0xf0) === 0x90 && velocity > 0) {
-          sent.push(note);
-          play?.(note);
-        } else if ((status & 0xf0) === 0x80) release?.();
-      }
-      clear() {}
-      async open() {
-        return this;
-      }
-      async close() {
-        return this;
-      }
-    }
-    const output = new Output(),
-      access = Object.assign(new EventTarget(), {
-        inputs: new Map(),
-        outputs: new Map([[output.id, output]]),
-        sysexEnabled: false,
-        onstatechange: null,
+      const events = new EventTarget();
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: {
+          getUserMedia,
+          enumerateDevices: async () => [
+            {
+              deviceId: 'low-instrument',
+              groupId: 'low',
+              kind: 'audioinput',
+              label: 'Low instrument',
+            },
+          ],
+          getSupportedConstraints: () => ({}),
+          addEventListener: events.addEventListener.bind(events),
+          removeEventListener: events.removeEventListener.bind(events),
+        },
       });
-    Object.defineProperty(navigator, 'requestMIDIAccess', {
-      configurable: true,
-      value: async () => access,
-    });
-  });
+      class Output extends EventTarget {
+        id = 'low-instrument-midi';
+        name = 'Low instrument';
+        manufacturer = 'Test';
+        type = 'output';
+        state = 'connected';
+        connection = 'open';
+        onstatechange = null;
+        send(data: Uint8Array | number[]) {
+          const [status, note, velocity] = Array.from(data);
+          if ((status & 0xf0) === 0x90 && velocity > 0) {
+            sent.push(note);
+            play?.(note);
+          } else if ((status & 0xf0) === 0x80) release?.();
+        }
+        clear() {}
+        async open() {
+          return this;
+        }
+        async close() {
+          return this;
+        }
+      }
+      const output = new Output(),
+        access = Object.assign(new EventTarget(), {
+          inputs: new Map(),
+          outputs: new Map([[output.id, output]]),
+          sysexEnabled: false,
+          onstatechange: null,
+        });
+      Object.defineProperty(navigator, 'requestMIDIAccess', {
+        configurable: true,
+        value: async () => access,
+      });
+    },
+    webkit ? undefined : 48_000,
+  );
 }
 async function recordRange(page: Page, start: number, end: number, hold = 0.9) {
   await gotoWorkspace(page, 'multisample');
@@ -128,13 +134,36 @@ const keys = (dialog: Locator) =>
     .locator('input[aria-label^="Root note for take"]')
     .evaluateAll((nodes) => nodes.map((node) => Number((node as HTMLInputElement).value)));
 
+/** What this instrument plays for a key. */
+const frequencyOf = (key: number) => 440 * 2 ** ((key - 12 - 69) / 12);
+
+/**
+ * Records C2 to C4, and again if the browser damaged the sound on its way in, three times at most.
+ * Whether it did is measured before the application is asked for anything. WebKit loses pieces of a
+ * stream now and then, and a take with several gaps has no clear note.
+ */
+async function recordWholeSound(page: Page) {
+  const taps = await tapInputs(page),
+    held = 0.9;
+  for (let times = 1; ; times += 1) {
+    const dialog = await recordRange(page, 48, 72, held),
+      notes = heardNotes(await taps(), [48, 60, 72].map(frequencyOf), held),
+      isWhole = notes.length === 3 && notes.every(({ gaps }) => !gaps);
+    test.info().annotations.push({
+      type: 'measured',
+      description: `recording ${times}: ${notes.map(({ worst, gaps }) => `${gaps} gaps (${worst.toFixed(3)})`).join(', ')}`,
+    });
+    if (isWhole || times === 3) return dialog;
+  }
+}
+
 test.setTimeout(120_000);
 
 test('a run that sounds an octave low is told, corrected together, and exported on the right keys', async ({
   page,
 }) => {
   await installLowInstrument(page);
-  const dialog = await recordRange(page, 48, 72),
+  const dialog = await recordWholeSound(page),
     warnings = dialog.locator('[data-wrong-note]'),
     all = dialog.getByRole('group', { name: 'Notes that differ' });
   await expect(warnings).toHaveCount(3, { timeout: 30_000 });

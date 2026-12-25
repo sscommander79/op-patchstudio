@@ -4,6 +4,7 @@ import JSZip from 'jszip';
 import { LOOP_JOIN_THRESHOLD, measureLoopJoin } from '../../src/utils/loopFinder';
 import { applyAudioImport } from './import-helpers';
 import { nativeControlKeys } from './keyboard-policy';
+import { standstills } from './sound-gaps';
 import {
   downloadDevicePreset,
   expectMultisampleLoaded,
@@ -459,6 +460,7 @@ test.describe('on a device that runs at another rate than the sample', () => {
       await expectLoopFrames(dialog, defaultLoop(3));
       const ordinary = level * 2 * Math.sin((Math.PI * 100) / 44_100);
       let told: (number | 'cut')[] = [];
+      let gaps: ReturnType<typeof standstills> = [];
       const letGo = async () => {
         await dialog.getByRole('button', { name: 'Play loop', exact: true }).click();
         await expect(dialog.getByRole('button', { name: 'Stop loop', exact: true })).toBeVisible();
@@ -473,6 +475,8 @@ test.describe('on a device that runs at another rate than the sample', () => {
           await page.waitForTimeout(200);
           told = await gainsTold();
         });
+        // Measured apart from the size of any step, which is what the application is judged by.
+        gaps = standstills(output, 100, 44_100);
         return output.map((channel) => {
           const last = channel.findLastIndex((value) => value !== 0);
           // The voice is cut at the end, which is a step to silence.
@@ -482,14 +486,26 @@ test.describe('on a device that runs at another rate than the sample', () => {
           return { largest, end: largestStep(heard.slice(-442)) / ordinary };
         });
       };
+      /** Again while the browser let the source stand still for a block, three times at most. */
+      const letGoOfWholeSound = async () => {
+        for (let times = 1; ; times += 1) {
+          const heard = await letGo();
+          if (!gaps.length || times === 3) return heard;
+          testInfo.annotations.push({
+            type: 'gap',
+            description: `the source stood still: ${JSON.stringify(gaps)}`,
+          });
+        }
+      };
       const worst = (heard: Awaited<ReturnType<typeof letGo>>) =>
         Math.max(...heard.map(({ largest }) => largest));
       // Firefox may get its own curve too late and start it part-way, which is a step too, but not
       // every time. That is known, so only there it may try again; a fault of the curve itself is
       // there in every try. Everywhere else the first recording has to be right.
       const most = browserName === 'firefox' && !loopsOn ? 5 : 1;
-      const tries = [await letGo()];
-      while (worst(tries.at(-1)!) >= 1.1 && tries.length < most) tries.push(await letGo());
+      const tries = [await letGoOfWholeSound()];
+      while (worst(tries.at(-1)!) >= 1.1 && tries.length < most)
+        tries.push(await letGoOfWholeSound());
       testInfo.annotations.push({
         type: 'measured',
         description:
