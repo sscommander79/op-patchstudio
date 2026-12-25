@@ -3,6 +3,8 @@ import path from 'node:path';
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import {
+  drumAdvanced,
+  openDrumAdvanced,
   expectDrumLoaded,
   expectMultisampleLoaded,
   gotoWorkspace,
@@ -72,9 +74,9 @@ test('actual codec files stay truthful through chooser review, one Apply, and Un
   await dialog.getByRole('button', { name: 'Add selected sounds' }).click();
   await expect(dialog).not.toBeVisible();
   await expectDrumLoaded(page, 0);
-  await page.getByRole('button', { name: 'Organize →', exact: true }).click();
+  await openDrumAdvanced(page);
   await expect(
-    page.getByRole('region', { name: 'Unassigned sounds' }).getByRole('listitem'),
+    page.getByRole('region', { name: 'Sounds without a pad' }).getByRole('listitem'),
   ).toHaveCount(expectedPrepared);
 
   const backupEvent = page.waitForEvent('download');
@@ -98,7 +100,7 @@ test('actual codec files stay truthful through chooser review, one Apply, and Un
     .click();
   await expectDrumLoaded(page, 0);
   await expect(
-    page.getByRole('region', { name: 'Unassigned sounds' }).getByRole('listitem'),
+    page.getByRole('region', { name: 'Sounds without a pad' }).getByRole('listitem'),
   ).toHaveCount(0);
   const chooser = page.waitForEvent('filechooser');
   await projectAction(page, 'Open project');
@@ -110,8 +112,9 @@ test('actual codec files stay truthful through chooser review, one Apply, and Un
     buffer: backupBytes,
   });
   await expectDrumLoaded(page, 0);
+  await openDrumAdvanced(page);
   await expect(
-    page.getByRole('region', { name: 'Unassigned sounds' }).getByRole('listitem'),
+    page.getByRole('region', { name: 'Sounds without a pad' }).getByRole('listitem'),
   ).toHaveCount(expectedPrepared);
   const restoredEvent = page.waitForEvent('download');
   await projectAction(page, 'Back up project');
@@ -130,7 +133,7 @@ test('desktop row multi-chooser is one reviewed batch with collision-free explic
 }, testInfo) => {
   test.skip(testInfo.project.name.startsWith('Mobile'), 'desktop row chooser acceptance');
   await gotoWorkspace(page, 'drum');
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await drumAdvanced(page).click();
   await page.getByRole('button', { name: 'Table', exact: true }).click();
   await page.getByLabel('choose drum row 1 audio files').setInputFiles([
     { name: 'texture.wav', mimeType: 'audio/wav', buffer: await readFile(fixture('original.wav')) },
@@ -167,7 +170,7 @@ test('one sound added after selecting SD2 loads into SD2 rather than the first m
   await expect(
     page
       .getByRole('region', { name: 'Focused sample editor', exact: true })
-      .getByText('SD2 · key 04', { exact: true }),
+      .getByText('Pad 4, snare alt', { exact: true }),
   ).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Import audio' })).not.toBeVisible();
   await page.getByRole('button', { name: /^(SD1 drum key|Pad 3, SD1,)/ }).click();
@@ -179,7 +182,7 @@ test('one sound added after selecting SD2 loads into SD2 rather than the first m
   await expect(
     page
       .getByRole('region', { name: 'Focused sample editor', exact: true })
-      .getByText('SD1 · key 03', { exact: true }),
+      .getByText('Pad 3, snare', { exact: true }),
   ).toBeVisible();
 });
 
@@ -199,9 +202,8 @@ test('Replace on a loaded pad proposes that pad and applies the replacement', as
   await expect(
     page
       .getByRole('region', { name: 'Focused sample editor', exact: true })
-      .getByText('SD1 · key 03', { exact: true }),
+      .getByText('Pad 3, snare', { exact: true }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Organize →', exact: true }).click();
   await page.getByRole('button', { name: 'Replace', exact: true }).click();
   await page.getByLabel('Choose audio for pad 3').setInputFiles({
     name: 'new-snare.wav',
@@ -220,7 +222,7 @@ test('Replace on a loaded pad proposes that pad and applies the replacement', as
   await expect(
     page
       .getByRole('region', { name: 'Focused sample editor', exact: true })
-      .getByText('SD1 · key 03', { exact: true }),
+      .getByText('Pad 3, snare', { exact: true }),
   ).toBeVisible();
 });
 

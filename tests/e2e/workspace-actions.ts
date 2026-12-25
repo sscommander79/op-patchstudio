@@ -25,14 +25,22 @@ export async function openWorkspace(page: Page, workspace: StudioWorkspace) {
         await page.getByRole('button', { name: 'Open instrument editor', exact: true }).click();
     }
   }
-  if (workspace === 'drum')
-    await expect(page.getByRole('region', { name: /Drum pad instrument/ })).toBeVisible(OPENING);
+  if (workspace === 'drum') await showDrumPads(page);
   else if (workspace === 'multisample')
     await expect(page.getByRole('region', { name: /Multisample instrument/ })).toBeVisible(OPENING);
   else
     await expect(page.getByRole('complementary', { name: 'Library collections' })).toBeVisible(
       OPENING,
     );
+}
+
+/** An empty kit opens on the list of its sources; its pads are one click further. */
+export async function showDrumPads(page: Page) {
+  const pads = page.getByRole('region', { name: /Drum pad instrument/ }),
+    openKit = page.getByRole('button', { name: 'Open the empty kit →', exact: true });
+  await expect(pads.or(openKit)).toBeVisible(OPENING);
+  if (await openKit.isVisible()) await openKit.click();
+  await expect(pads).toBeVisible();
 }
 
 export async function gotoWorkspace(page: Page, workspace: StudioWorkspace) {
@@ -62,14 +70,7 @@ export async function downloadDevicePreset(page: Page): Promise<Download> {
     'browser created',
   );
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  const backToKeys = page.getByRole('button', { name: 'Back to keys', exact: true });
   await expect(dialog).toBeHidden();
-  const drum = page.locator('.drum-design');
-  if (await drum.count()) {
-    await expect(drum).toHaveAttribute('data-phase', 'export');
-    await backToKeys.click();
-    await expect(drum).toHaveAttribute('data-phase', 'prepare');
-  }
   return download;
 }
 
@@ -110,7 +111,7 @@ export async function chooseDrumPadFile(page: Page, padName: string) {
     .getByRole('region', { name: 'Focused sample editor', exact: true })
     .getByRole('button', { name: 'Add sounds', exact: true })
     .click();
-  await page.getByRole('button', { name: 'Choose files', exact: true }).click();
+  await drumSource(page, 'Audio files').click();
   return chooser;
 }
 
@@ -125,10 +126,39 @@ export async function openAdvanced(page: Page, name: RegExp) {
 }
 
 export async function expectDrumLoaded(page: Page, count: number) {
-  await expect(
-    page.getByRole('region', { name: `Drum pad instrument, ${count} of 24 loaded` }),
-  ).toBeVisible();
+  // An empty kit can stand on the list of its sources, with its pads out of view.
+  const pads = page.getByRole('region', {
+    name: `Drum pad instrument, ${count} of 24 loaded`,
+    includeHidden: count === 0,
+  });
+  if (count === 0) await expect(pads).toHaveCount(1);
+  else await expect(pads).toBeVisible();
 }
+
+/** One of the four ways to add sounds, on the list that "Add sounds" and an empty kit show. */
+export const drumSource = (
+  page: Page,
+  name: 'Audio files' | 'Record a whole kit' | 'Record one sound' | 'Slice a recording',
+) =>
+  page
+    .getByRole('region', { name: 'add to your kit', exact: true })
+    .getByRole('button', { name: new RegExp(`^${name}`) });
+
+/** Shows the list of the sources, which an empty kit may show already. */
+export async function openDrumSources(page: Page) {
+  const list = page.getByRole('region', { name: 'add to your kit', exact: true });
+  if (!(await list.isVisible()))
+    await page.getByRole('button', { name: 'Add sounds', exact: true }).click();
+  await expect(list).toBeVisible();
+}
+
+/** The settings of the chosen sound, behind the closed line. */
+export const drumSound = (page: Page) =>
+  page.getByRole('region', { name: 'This sound', exact: true });
+
+/** The one closed line of the drum kit. The recorder has its own, inside its window. */
+export const drumAdvanced = (page: Page) =>
+  page.locator('.drum-design > details[data-advanced] > summary');
 
 export async function expectMultisampleLoaded(page: Page, count: number) {
   await expect(
@@ -144,7 +174,7 @@ export async function multisampleAssignmentPicker(page: Page) {
 
 /** Open the drum disclosure from its settled native open state, never transient visibility. */
 export async function openDrumAdvanced(page: Page) {
-  const summary = page.getByText('Advanced settings +', { exact: true });
+  const summary = drumAdvanced(page);
   await expect(summary).toBeVisible();
   if (!(await summary.evaluate((element) => element.closest('details')!.open)))
     await summary.click();

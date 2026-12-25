@@ -1,5 +1,5 @@
 import { test, expect } from './control-audit-test';
-import { gotoWorkspace } from './workspace-actions';
+import { drumAdvanced, gotoWorkspace } from './workspace-actions';
 for (const width of [1440, 390])
   test(`drum ${width}px row Play Record Slice and settings preview retain the instrument`, async ({
     page,
@@ -16,7 +16,7 @@ for (const width of [1440, 390])
       };
     });
     await gotoWorkspace(page, 'drum');
-    await page.getByText('Advanced settings +', { exact: true }).click();
+    await drumAdvanced(page).click();
     await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
     await page.getByRole('button', { name: 'Table', exact: true }).click();
     const plays = () =>

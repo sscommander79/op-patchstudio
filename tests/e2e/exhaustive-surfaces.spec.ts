@@ -2,6 +2,8 @@ import { evidenceFile as galleryEvidenceFile } from './evidence-helpers';
 import { test as base, expect, type Locator, type Page } from './control-audit-test';
 import { applyAudioImport } from './import-helpers';
 import {
+  drumSource,
+  openDrumSources,
   expectDrumLoaded,
   expectMultisampleLoaded,
   gotoWorkspace,
@@ -494,19 +496,14 @@ async function drumJourney(page: Page, s: Surface) {
   await bulk.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(bulk).toBeHidden();
 
-  await page
-    .getByRole('navigation', { name: 'Drum workflow', exact: true })
-    .getByRole('button', { name: /Add sounds$/ })
-    .click();
-  await page.getByRole('button', { name: 'Record a whole kit record →', exact: true }).click();
+  await openDrumSources(page);
+  await s.capture('drum-sources');
+  await drumSource(page, 'Record a whole kit').click();
   const recorder = page.getByRole('dialog', { name: 'Record a whole kit', exact: true });
   await s.captureDialog('drum-record-kit-no-device', recorder, ['Close']);
   await recorder.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(recorder).toBeHidden();
-  await page
-    .getByRole('navigation', { name: 'Drum workflow', exact: true })
-    .getByRole('button', { name: /Prepare$/ })
-    .click();
+  await page.getByRole('button', { name: 'Back to the kit →', exact: true }).click();
 
   await page
     .getByRole('region', { name: 'Instrument project controls' })
@@ -1015,8 +1012,7 @@ test.describe('keyboard', () => {
       title = editor.getByRole('heading', { level: 2 });
     await expect(editor.getByRole('button', { name: 'Listen', exact: true })).toBeVisible();
     const sound = await title.textContent();
-    await editor.getByRole('button', { name: 'Organize →', exact: true }).click();
-    const clear = editor.getByRole('button', { name: 'Remove', exact: true });
+    const clear = editor.getByRole('button', { name: 'Remove →', exact: true });
     await clear.focus();
     await page.keyboard.press('Enter');
     const cancel = page.getByRole('button', { name: 'cancel', exact: true });

@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import path from 'node:path';
+import { drumAdvanced } from '../e2e/workspace-actions';
 
 // Reproduces the preview mismatch: an old OP-PatchStudio production worker installed at /sw.js on a loopback
 // origin keeps serving its cached shell after the dev server takes over the same origin. The legacy shell and
@@ -130,7 +131,7 @@ test('the dev server retires a legacy OP-PatchStudio worker without reloading ta
   // 0. Real project data: save the Studio Seed kit to the library through the current app.
   await startDevServer({});
   await page.goto(`${origin}/#/studio/drum`, { waitUntil: 'domcontentloaded' });
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await drumAdvanced(page).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click(preparation);
   await expect(
     page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded' }),

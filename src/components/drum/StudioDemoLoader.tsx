@@ -141,7 +141,7 @@ export function StudioDemoLoader({ onSelected }: { onSelected: (index: number) =
           </div>
           <p>
             Add keeps your current instrument settings and places voices into preferred empty pads,
-            then other empty pads, then the unassigned tray.
+            then other empty pads. The rest stays without a pad.
           </p>
           <p>
             Replace clears the drum instrument, applies Studio Seed’s WAV 44.1 kHz 16-bit mono

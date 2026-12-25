@@ -1,11 +1,11 @@
 import { test, expect } from './control-audit-test';
-import { gotoWorkspace, projectAction, openWorkspace } from './workspace-actions';
+import { drumAdvanced, gotoWorkspace, projectAction, openWorkspace } from './workspace-actions';
 
 test('Escape discards demo and library dialog drafts without changing saved content', async ({
   page,
 }) => {
   await gotoWorkspace(page, 'drum');
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await drumAdvanced(page).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
   const count = page.getByRole('region', {
     name: 'Drum pad instrument, 10 of 24 loaded',

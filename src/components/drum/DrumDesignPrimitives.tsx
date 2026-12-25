@@ -3,16 +3,9 @@ import type { ButtonHTMLAttributes } from 'react';
 const icons = {
   add: 'da667',
   trim: '8bc44',
-  undo: '22006',
-  clear: 'dafeb',
-  settings: 'ece3c',
   play: '6cf00',
-  back: 'c20d4',
   record: 'f6b8e',
   file: '63b23',
-  save: '6308e',
-  keys: '6cf00',
-  check: 'b4779',
 } as const;
 
 export function DrumIcon({ name }: { name: keyof typeof icons }) {

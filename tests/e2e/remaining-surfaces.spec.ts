@@ -2,6 +2,7 @@ import { evidenceFile as galleryEvidenceFile } from './evidence-helpers';
 import { test as base, expect, type Locator, type Page } from './control-audit-test';
 import { applyAudioImport, importKeyPicker } from './import-helpers';
 import {
+  drumAdvanced,
   expectDrumLoaded,
   expectMultisampleLoaded,
   gotoWorkspace,
@@ -438,7 +439,7 @@ async function libraryJourney(page: Page, s: Surface) {
   await expect(page.getByText('No saved presets yet', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Build a drum kit', exact: true }).click();
   await expectDrumLoaded(page, 0);
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await drumAdvanced(page).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
   await expectDrumLoaded(page, 10);
   await instrumentName(page).fill('Remaining kit');

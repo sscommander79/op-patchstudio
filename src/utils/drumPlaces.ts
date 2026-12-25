@@ -90,7 +90,7 @@ export function drumPadClashes(samples: Places): string[] {
   samples.forEach((sample, index) => {
     const exported = sample?.isLoaded ? exportedPad(sample, index) : undefined;
     if (!sample || exported === undefined) return;
-    const shown = index < DRUM_PADS ? `on pad ${index + 1}` : 'with the unassigned sounds';
+    const shown = index < DRUM_PADS ? `on pad ${index + 1}` : 'with the sounds without a pad';
     pads[exported].push(`“${sample.name}” (shown ${shown})`);
   });
   return pads.flatMap((names, pad) =>

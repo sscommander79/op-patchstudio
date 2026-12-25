@@ -2,7 +2,12 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test, expect, type Locator } from './control-audit-test';
 import { applyAudioImport } from './import-helpers';
-import { expectDrumLoaded, expectMultisampleLoaded, openAdvanced } from './workspace-actions';
+import {
+  drumAdvanced,
+  expectDrumLoaded,
+  expectMultisampleLoaded,
+  openAdvanced,
+} from './workspace-actions';
 
 // Adapted from the device-check sweep: measure text as well as controls against every
 // clipping ancestor. Vertical document scrolling is allowed; horizontal scrolling is not.
@@ -169,7 +174,7 @@ for (const instrument of ['drum', 'multisample'] as const)
           );
           await page.goto(`/#/studio/${instrument}`);
           if (instrument === 'drum') {
-            await page.getByText('Advanced settings +', { exact: true }).click();
+            await drumAdvanced(page).click();
             await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
             await expectDrumLoaded(page, 10);
             await expect(page.getByText('Studio Seed loaded', { exact: true })).toBeHidden({
