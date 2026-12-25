@@ -1,4 +1,5 @@
 import type { DrumSample } from '../../context/AppContext';
+import { capital, namedPad } from '../../utils/drumLayout';
 import { onPadsNow, padConflict, padSound, type PadDestination } from '../../utils/drumPads';
 
 /** Where a take of a drum kit goes, and what is decided about the sound that is there now. */
@@ -25,7 +26,7 @@ export function PadTake({
   return (
     <div className="studio-pad-take" data-pad-take={padIndex + 1}>
       <p>
-        <strong>Pad {padIndex + 1}</strong>, recorded from {playedNote}.{' '}
+        <strong>{capital(namedPad(padIndex))}</strong>, recorded from {playedNote}.{' '}
         {!sound && 'The pad is empty.'}
       </p>
       {sound && (
@@ -37,7 +38,7 @@ export function PadTake({
               checked={!conflict}
               onChange={(event) => onDecide(event.target.checked)}
             />{' '}
-            Replace “{sound.name}” on pad {padIndex + 1}
+            Replace “{sound.name}” on {namedPad(padIndex)}
           </label>
           <p>
             {conflict === 'changed'

@@ -482,6 +482,11 @@ describe('capacity of an automatic run', () => {
       expect(refusal).toMatch(/record at most 1 at a time by lowering Number of pads/);
       expect(refusal).not.toMatch(/Note step|End note/);
     });
+    it('names the pads that can be left out for a drum kit, where they are chosen', () => {
+      const refusal = autoSampleRefusal({ ...tooLong(0, 126, 64), range: 'chosen-pads' });
+      expect(refusal).toMatch(/record at most 1 at a time by leaving pads out/);
+      expect(refusal).not.toMatch(/Note step|End note|Number of pads/);
+    });
     it('names Note step when a larger one is enough', () => {
       expect(autoSampleRefusal(tooLong(0, 126, 64))).toMatch(
         /record at most 1 at a time by raising Note step/,

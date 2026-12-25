@@ -19,11 +19,25 @@ import type { EndUse } from '../../audio/recording/recordingLease';
 import { midiRoutes, type RouteLease } from '../../midi/routeLease';
 import type { DrumSample } from '../../context/AppContext';
 import {
+  capital,
+  changePadNote,
+  DRUM_LAYOUT,
+  leavePadOut,
+  namedPad,
+  padNoteField,
+  readPadLayout,
+  STANDARD_LAYOUT,
+  standardNotes,
+  type PadLayout,
+} from '../../utils/drumLayout';
+import {
   DRUM_PADS,
   drumRunNotes,
   drumRunResult,
   padAction,
+  padSound,
   planDrumRun,
+  planLayoutRun,
   undecidedText,
   type PadDecision,
   type PadDestination,
@@ -55,6 +69,9 @@ const sameNote = (a: RunNote, b: RunNote) =>
   a.note === b.note && a.pad?.padIndex === b.pad?.padIndex;
 /** The same note for the same pad in the same run, which is recorded only once. */
 const sameRequest = (a: RunNote, b: RunNote) => a.run === b.run && sameNote(a, b);
+/** The notes of a kit by pad, whatever interrupted them. Notes without a pad stay as they are. */
+const byPad = (notes: RunNote[]) =>
+  [...notes].sort((a, b) => (a.pad && b.pad ? a.pad.padIndex - b.pad.padIndex : 0));
 /** Runs keep their number as long as the page is open, also when this panel is opened again. */
 let lastRun = 0;
 /** What `soundChanges` was when a run began. */
@@ -156,8 +173,10 @@ interface RouteConfig {
   audioDeviceId: string;
   outputId: string;
   settings: AutoSampleSettings;
-  /** How many pads the user wants to record. Only for drums. */
+  /** How many pads the user wants to record in order. Only for drums. */
   pads?: number;
+  /** Which note is for which pad. Only for drums. */
+  layout?: PadLayout;
 }
 interface Preferences {
   profile: Profile;
@@ -167,6 +186,8 @@ interface CheckEvidence {
   routeKey: string;
   audioBuffer: AudioBuffer;
   rootNote: number;
+  /** The drum pad that was checked. */
+  padIndex?: number;
   level: string;
   /** Things worth knowing that do not fail the check. */
   notices: string[];
@@ -236,6 +257,9 @@ const NUMBERS = {
 } as const satisfies Record<string, { setting: keyof AutoSampleSettings; range: NumberRange }>;
 /** These are only in the step that records. The sound check does not use them. */
 const RANGE_ONLY = ['End note', 'Note step'];
+/** The numbers that plan a kit: these for notes in order, and those when each pad has its own. */
+const ORDER_FIELDS = ['First note', 'Number of pads', 'First pad'],
+  PAD_NOTE_FIELDS = DRUM_LAYOUT.map((_, padIndex) => padNoteField(padIndex));
 type FieldProblems = Readonly<Record<string, { reason: string; typed?: string }>>;
 /** What is wrong with the numbers themselves, whoever set them. A kit has no last note or step. */
 const problemsIn = (settings: AutoSampleSettings, forDrums: boolean): FieldProblems =>
@@ -279,6 +303,7 @@ function loadPreferences(forDrums: boolean): Preferences {
             Number.isInteger(route.pads) &&
             route.pads! >= 1 &&
             route.pads! <= DRUM_PADS && { pads: route.pads }),
+          ...(forDrums && { layout: readPadLayout(route.layout) }),
         };
     }
     if (typeof value.profile === 'string' && profiles.includes(value.profile as Profile))
@@ -438,6 +463,9 @@ export function AutoSamplingPanel(props: Props) {
     [silentNotes, setSilentNotes] = useState<RunNote[]>([]),
     [firstPad, setFirstPad] = useState(drums?.firstPad ?? 0),
     [kitSize, setKitSize] = useState(() => fittingSize(initial, firstPad)),
+    [layout, setLayout] = useState(initial.layout ?? STANDARD_LAYOUT),
+    /** Each pad gets the note of its own sound. */
+    matched = forDrums && !layout.inOrder,
     [startRefused, setStartRefused] = useState(false),
     /** Pads of earlier notes that could not be recorded again without an answer about them. */
     [askedPads, setAskedPads] = useState<number[]>([]),
@@ -446,7 +474,7 @@ export function AutoSamplingPanel(props: Props) {
      * their field. The settings lack them.
      */
     [typedProblems, setTypedProblems] = useState<FieldProblems>({}),
-    [checkNote, setCheckNote] = useState<number | undefined>(),
+    [checked, setChecked] = useState<{ note: number; padIndex: number } | undefined>(),
     [inputResolutionRequired, setInputResolutionRequired] = useState(false),
     [checkEvidence, setCheckEvidence] = useState<CheckEvidence | undefined>(),
     [heardConfirmed, setHeardConfirmed] = useState(false);
@@ -553,10 +581,17 @@ export function AutoSamplingPanel(props: Props) {
     }
   }, [audioDeviceId, audioDevices, onAudioDeviceChange]);
   useEffect(() => {
-    if (desiredAudioRef.current && audioDeviceId !== desiredAudioRef.current) return;
+    // The saved input may be missing now. It is kept until it is back or another one is chosen, and
+    // so is the saved output, which is often on the same interface.
+    const missingInput = desiredAudioRef.current;
     routesRef.current = {
       ...routesRef.current,
-      [profile]: { audioDeviceId, outputId, settings, ...(forDrums && { pads: kitSize.saved }) },
+      [profile]: {
+        audioDeviceId: missingInput ?? audioDeviceId,
+        outputId: outputId || (missingInput ? routesRef.current[profile].outputId : ''),
+        settings,
+        ...(forDrums && { pads: kitSize.saved, layout }),
+      },
     };
     try {
       localStorage.setItem(
@@ -566,7 +601,7 @@ export function AutoSamplingPanel(props: Props) {
     } catch {
       /* capture remains available */
     }
-  }, [audioDeviceId, forDrums, kitSize.saved, outputId, profile, settings]);
+  }, [audioDeviceId, forDrums, kitSize.saved, layout, outputId, profile, settings]);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -631,31 +666,44 @@ export function AutoSamplingPanel(props: Props) {
   };
   /** One sound for a multisample keeps its fields, which correct a number when they are left. */
   const isStrict = forDrums || several,
+    // The numbers of the other choice are not used. They are kept as they were typed.
+    unused = matched ? ORDER_FIELDS : PAD_NOTE_FIELDS,
     fieldProblems: FieldProblems = isStrict
-      ? { ...problemsIn(settings, forDrums), ...typedProblems }
+      ? Object.fromEntries(
+          Object.entries({ ...problemsIn(settings, forDrums), ...typedProblems }).filter(
+            ([label]) => !unused.includes(label),
+          ),
+        )
       : {};
   // Which note goes to which pad is not known while one of these numbers is wrong.
-  const planProblem = ['First note', 'Number of pads', 'First pad']
+  const planProblem = (matched ? PAD_NOTE_FIELDS : ORDER_FIELDS)
       .map((label) => fieldProblems[label]?.reason)
       .find(Boolean),
-    kit =
-      drums &&
-      (planProblem
-        ? { rows: [], problem: planProblem }
-        : planDrumRun(
-            {
-              firstNote: settings.startNote,
-              firstPad,
-              count: kitSize.pads,
-              decisions: drums.decisions,
-            },
-            drums.pads,
-          )),
+    layoutPlan =
+      drums && matched && planLayoutRun({ layout, decisions: drums.decisions }, drums.pads),
+    kit = layoutPlan
+      ? { ...layoutPlan, problem: planProblem ?? layoutPlan.problem }
+      : drums &&
+        (planProblem
+          ? { rows: [], problem: planProblem }
+          : planDrumRun(
+              {
+                firstNote: settings.startNote,
+                firstPad,
+                count: kitSize.pads,
+                decisions: drums.decisions,
+              },
+              drums.pads,
+            )),
     fieldProblem = Object.values(fieldProblems).at(0)?.reason,
     kitProblem = kit && (fieldProblem ?? drumRunNotes(kit).problem),
     /** Pads that the run records, or would once it is decided what happens to their sounds. */
     checkRows = kit?.rows.filter(({ action }) => action !== 'keep') ?? [],
-    checkRow = checkRows.find(({ note }) => note === checkNote) ?? checkRows[0];
+    /** What a pad is known by in the choice of one to check. Its own note can be changed there. */
+    checkValue = ({ note, padIndex }: { note: number; padIndex: number }) =>
+      matched ? padIndex : note,
+    checkRow =
+      checkRows.find((row) => checked && checkValue(row) === checkValue(checked)) ?? checkRows[0];
   useEffect(() => {
     if (forDrums ? !kitProblem : !fieldProblem) setStartRefused(false);
   }, [fieldProblem, forDrums, kitProblem]);
@@ -685,11 +733,12 @@ export function AutoSamplingPanel(props: Props) {
     setProgress('');
     setSoundRefused(false);
   }, [invalidateCheck, soundChanged, soundChanges]);
-  // With a wrong number in a field there are no rows, and nobody knows yet which notes are left.
+  const isCheckedRow = ({ note, padIndex }: { note: number; padIndex: number }) =>
+    note === checkEvidence?.rootNote && (!matched || padIndex === checkEvidence.padIndex);
+  // With a wrong number for notes in order there are no rows, and nobody knows yet which notes are
+  // left. On the layout it is always known, also when all pads are left out.
   const checkedNoteLeft =
-    !!checkEvidence &&
-    !!kit?.rows.length &&
-    !checkRows.some(({ note }) => note === checkEvidence.rootNote);
+    !!checkEvidence && !!kit && (matched || kit.rows.length > 0) && !checkRows.some(isCheckedRow);
   useEffect(() => {
     if (!checkedNoteLeft) return;
     setProgress((current) => (current === checkEvidence?.told ? '' : current));
@@ -698,7 +747,7 @@ export function AutoSamplingPanel(props: Props) {
   const checkReady =
     checkEvidence?.routeKey === routeKey &&
     (!guided || heardConfirmed) &&
-    (!drums || checkRows.some(({ note }) => note === checkEvidence.rootNote));
+    (!drums || checkRows.some(isCheckedRow));
   useEffect(() => {
     if (checkReady) severalSounds.answerFor();
   }, [checkReady]);
@@ -712,8 +761,8 @@ export function AutoSamplingPanel(props: Props) {
       pad && drums ? padAction(pad.padIndex, drums.pads, drums.decisions) : 'record',
     // Nothing is played for a pad that is kept. Its notes come back when that is decided otherwise.
     isWanted = (note: RunNote) => actionNow(note) !== 'keep',
-    missingNotes = unfinishedNotes.filter(isWanted),
-    silentAgain = silentNotes.filter(isWanted),
+    missingNotes = byPad(unfinishedNotes.filter(isWanted)),
+    silentAgain = byPad(silentNotes.filter(isWanted)),
     openPads = askedPads.filter(
       (padIndex) => drums && padAction(padIndex, drums.pads, drums.decisions) === 'undecided',
     );
@@ -728,7 +777,7 @@ export function AutoSamplingPanel(props: Props) {
     return name ? `${name} (MIDI ${note})` : `MIDI note ${note}`;
   };
   const describe = ({ note, pad }: Pick<RunNote, 'note' | 'pad'>) =>
-    `${pad ? `pad ${pad.padIndex + 1}, ` : ''}${describeNote(note)}`;
+    `${pad ? `${namedPad(pad.padIndex)}, ` : ''}${describeNote(note)}`;
   // A retry belongs to one take and sends its note again, whatever key the take is on by now. While
   // that take is in review, only that take is replaced. Once it was removed, the note is recorded as
   // a new take, unless another take of it is there already. Adding that one, or a take of the same
@@ -917,8 +966,12 @@ export function AutoSamplingPanel(props: Props) {
           (retry
             ? [retry]
             : drumRunNotes(kit).notes?.map(({ note, pad }) => ({ note, run, pad }))));
-    // A kit has no last note or step: it plays exactly the notes above.
-    const runSettings = kit ? { ...settings, endNote: settings.startNote, step: 1 } : settings;
+    // A kit has no last note or step, and one that matches the layout no first note either: it
+    // plays exactly the notes above.
+    const firstNote = (matched ? kitNotes?.[0]?.note : undefined) ?? settings.startNote,
+      runSettings = kit
+        ? { ...settings, startNote: firstNote, endNote: firstNote, step: 1 }
+        : settings;
     const asPlanned = (note: number): RunNote =>
       kitNotes?.find((planned) => planned.note === note) ?? { note, run };
     const describePlanned = (note: number) => describe(asPlanned(note));
@@ -940,9 +993,11 @@ export function AutoSamplingPanel(props: Props) {
         // What is left of a range that has begun is recorded note by note.
         range:
           onlyNote === undefined && !again && noteCount === notes.length
-            ? kit
-              ? 'pads'
-              : settings
+            ? matched
+              ? 'chosen-pads'
+              : kit
+                ? 'pads'
+                : settings
             : undefined,
         sampleRate,
         holdSeconds: settings.holdSeconds,
@@ -1046,6 +1101,7 @@ export function AutoSamplingPanel(props: Props) {
                 routeKey: runRouteKey,
                 audioBuffer: result.take.audioBuffer,
                 rootNote: result.rootNote,
+                padIndex: asPlanned(result.rootNote).pad?.padIndex,
                 level,
                 notices: result.warnings,
               };
@@ -1093,7 +1149,7 @@ export function AutoSamplingPanel(props: Props) {
               told = describe(planned);
             if (checkSound) {
               setProgress(
-                `${told[0].toUpperCase()}${told.slice(1)} stayed silent. This is fine when your instrument has no sound on this note.${checkRows.length > 1 ? ' Try the next pad.' : ''}`,
+                `${capital(told)} stayed silent. This is fine when your instrument has no sound on this note.${checkRows.length > 1 ? ' Try the next pad.' : ''}`,
               );
               return;
             }
@@ -1270,7 +1326,7 @@ export function AutoSamplingPanel(props: Props) {
         audioDeviceId: desiredAudioRef.current ?? audioDeviceId,
         outputId,
         settings,
-        ...(forDrums && { pads: kitSize.saved }),
+        ...(forDrums && { pads: kitSize.saved, layout }),
       },
     };
     const route = routesRef.current[next];
@@ -1278,6 +1334,7 @@ export function AutoSamplingPanel(props: Props) {
     setOutputId(route.outputId);
     setSettings(route.settings);
     setKitSize(fittingSize(route, firstPad));
+    setLayout(route.layout ?? STANDARD_LAYOUT);
     setTypedProblems({});
     desiredAudioRef.current =
       route.audioDeviceId && route.audioDeviceId !== audioDeviceId ? route.audioDeviceId : null;
@@ -1312,7 +1369,7 @@ export function AutoSamplingPanel(props: Props) {
     some.map((note) => ({ key: `${note.note}:${note.pad?.padIndex}`, text: describe(note) }));
   const tryNextPad = () => {
     const next = checkRows[(checkRows.indexOf(checkRow) + 1) % checkRows.length];
-    setCheckNote(next.note);
+    setChecked(next);
     void begin(next.note, { checkSound: true });
   };
   // Opening the panel took its button away. Starting and ending a run turn buttons off and on, or
@@ -1360,6 +1417,11 @@ export function AutoSamplingPanel(props: Props) {
         reason ? { ...others, [label]: { reason, typed } } : others,
       ),
   });
+  /** These notes are shown as they are used again, whatever was typed. */
+  const forgetTyped = (labels: readonly string[]) =>
+    setTypedProblems((current) =>
+      Object.fromEntries(Object.entries(current).filter(([label]) => !labels.includes(label))),
+    );
   const strict = (label: string) => (isStrict ? { strict: strictField(label) } : {});
   const holdField = (
     <NumberField
@@ -1596,14 +1658,18 @@ export function AutoSamplingPanel(props: Props) {
               Pad for the test note
               <select
                 aria-label="Pad for the test note"
-                value={checkRow.note}
+                value={checkValue(checkRow)}
                 disabled={running}
-                onChange={(event) => setCheckNote(Number(event.target.value))}
+                onChange={(event) =>
+                  setChecked(
+                    checkRows.find((row) => checkValue(row) === Number(event.target.value)),
+                  )
+                }
                 style={{ ...button, width: '100%' }}
               >
-                {checkRows.map(({ note, padIndex }) => (
-                  <option key={note} value={note}>
-                    Pad {padIndex + 1}, {describeNote(note)}
+                {checkRows.map((row) => (
+                  <option key={row.padIndex} value={checkValue(row)}>
+                    {capital(namedPad(row.padIndex))}, {describeNote(row.note)}
                   </option>
                 ))}
               </select>
@@ -1921,6 +1987,21 @@ export function AutoSamplingPanel(props: Props) {
       )}
       {drums && kit && (
         <DrumKitCapture
+          layout={layout}
+          onInOrder={(inOrder) => setLayout((current) => ({ ...current, inOrder }))}
+          onPadNote={(padIndex, note) =>
+            setLayout((current) => changePadNote(current, padIndex, note))
+          }
+          onLeaveOut={(padIndex, out) => {
+            setLayout((current) => leavePadOut(current, padIndex, out));
+            forgetTyped([padNoteField(padIndex)]);
+          }}
+          onStandardNotes={() => {
+            setLayout(standardNotes);
+            forgetTyped(PAD_NOTE_FIELDS);
+          }}
+          soundOn={(padIndex) => padSound(drums.pads, padIndex)?.name}
+          noteName={noteLabel}
           firstNote={settings.startNote}
           firstPad={firstPad}
           count={kitSize.pads}
@@ -2070,7 +2151,9 @@ export function AutoSamplingPanel(props: Props) {
         <p role="alert">
           {undecidedText(openPads)}
           {openPads.some((open) => !kit?.rows.some(({ padIndex }) => padIndex === open)) &&
-            ' Set First pad and Number of pads so that the question is about it.'}
+            (matched
+              ? ' Tick the box of each of these pads, so that the question is about it.'
+              : ' Set First pad and Number of pads so that the question is about it.')}
         </p>
       )}
     </fieldset>
