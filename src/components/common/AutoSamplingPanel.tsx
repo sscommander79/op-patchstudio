@@ -6,6 +6,7 @@ import {
   AutoSampler,
   notePeak,
   noteSequence,
+  timesProblem,
   validateAutoSampleSettings,
   type AutoCapture,
   type AutoCaptureCallbacks,
@@ -58,7 +59,7 @@ import { AdvancedSection } from './AdvancedSection';
 import { KitSettings, LeftNotes, TakenPads } from './DrumKitCapture';
 import { SeveralSoundsRun, SoundCountChoice, SoundList } from './SeveralSoundsCapture';
 import { SoundBackConfirm } from './SoundBackConfirm';
-import { StrictNumberField, type FieldProblem } from './StrictNumberField';
+import { StrictNumberField, type FieldHint, type FieldProblem } from './StrictNumberField';
 
 interface AudioDevice {
   deviceId: string;
@@ -695,7 +696,9 @@ export function AutoSamplingPanel(props: Props) {
               },
               drums.pads,
             )),
-    fieldProblem = Object.values(fieldProblems).at(0)?.reason,
+    // Numbers that are wrong by themselves say nothing about the times together.
+    tooLong = Object.keys(fieldProblems).length ? undefined : timesProblem(settings),
+    fieldProblem = Object.values(fieldProblems).at(0)?.reason ?? tooLong?.message,
     kitProblem = kit && (fieldProblem ?? drumRunNotes(kit).problem),
     /** Pads that the run records, or would once it is decided what happens to their sounds. */
     checkRows = kit?.rows.filter(({ action }) => isPlayed(action)) ?? [],
@@ -1437,7 +1440,7 @@ export function AutoSamplingPanel(props: Props) {
     setTypedProblems((current) =>
       Object.fromEntries(Object.entries(current).filter(([label]) => !labels.includes(label))),
     );
-  const numberField = (label: keyof typeof NUMBERS, hint?: string) => {
+  const numberField = (label: keyof typeof NUMBERS, hint?: FieldHint) => {
     const { setting, range } = NUMBERS[label];
     return (
       <NumberField
@@ -1488,6 +1491,7 @@ export function AutoSamplingPanel(props: Props) {
     problem = forDrums ? kitProblem : fieldProblem,
     wrongField =
       Object.keys(fieldProblems).at(0) ??
+      Object.entries(NUMBERS).find(([, { setting }]) => setting === tooLong?.setting)?.[0] ??
       (!kit?.problem || matched
         ? ''
         : settings.startNote + kitSize.pads > 128
@@ -1749,8 +1753,8 @@ export function AutoSamplingPanel(props: Props) {
           <h3 id="recorder-record">3. Record</h3>
           {!drums && (
             <div className="studio-guided-fields">
-              {numberField('Lowest note', noteLabel?.(settings.startNote))}
-              {numberField('Highest note', noteLabel?.(settings.endNote))}
+              {numberField('Lowest note', noteLabel)}
+              {numberField('Highest note', noteLabel)}
             </div>
           )}
           {drums && kit && (
@@ -1769,7 +1773,7 @@ export function AutoSamplingPanel(props: Props) {
           {problem && !running && (
             <p role={startRefused ? 'alert' : undefined} data-start-problem>
               {problem}{' '}
-              {!isUndecided && (
+              {(fieldProblem || !isUndecided) && (
                 <button
                   type="button"
                   style={button}
@@ -2127,7 +2131,7 @@ function NumberField({
 }: {
   label: string;
   inputLabel?: string;
-  hint?: string;
+  hint?: FieldHint;
   value: number;
   min: number;
   max: number;
@@ -2137,7 +2141,8 @@ function NumberField({
   /** Refuses a number that cannot be used, instead of correcting it. */
   strict?: FieldProblem;
 }) {
-  const style = { ...button, width: '100%' };
+  const style = { ...button, width: '100%' },
+    told = typeof hint === 'function' ? hint(value) : hint;
   if (strict)
     return (
       <StrictNumberField
@@ -2158,7 +2163,7 @@ function NumberField({
         onValueChange={set}
         style={style}
       />
-      {hint && <small style={{ display: 'block' }}>{hint}</small>}
+      {told && <small style={{ display: 'block' }}>{told}</small>}
     </label>
   );
 }

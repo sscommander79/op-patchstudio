@@ -54,7 +54,7 @@ export function KitSettings({
               label="First note"
               {...props.field('First note')}
               step={1}
-              hint={describeNote(props.firstNote)}
+              hint={describeNote}
               value={props.firstNote}
               min={0}
               max={127}

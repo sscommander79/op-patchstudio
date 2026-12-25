@@ -441,6 +441,7 @@ describe('recording a drum kit', () => {
     expect(field(label)).toHaveFocus();
     expect(field(label).closest('details')).toHaveAttribute('open');
     set(label, fits);
+    await user.tab();
     expect(startProblem()).toBe('');
     expect(mapping()).toHaveLength(16);
     expect(saved().pads).toBe(16);
@@ -583,6 +584,30 @@ describe('recording a drum kit', () => {
     expect(field(label).value).toBe('3');
     await profile('custom');
     expect(field(label).value).toBe('0');
+  });
+
+  it('says beside Start when the times are too long together, and opens one of them', async () => {
+    remember({}, { holdSeconds: 9, tailSeconds: 9, readinessTimeoutSeconds: 2 });
+    const { user } = open();
+    await choose(user);
+    expect(startProblem()).toBe('');
+    await hear(user);
+    set('Audio readiness timeout', 4);
+    expect(field('Audio readiness timeout')).toBeValid();
+    expect(startProblem()).toMatch(
+      /^Hold duration, Release tail and Audio readiness timeout are 22 seconds together\. They must fit within the 20 seconds /,
+    );
+    fireEvent.click(button('Play a test note'));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(midi.outputs[0].send).not.toHaveBeenCalled();
+    advanced().open = false;
+    await user.click(button('Open it'));
+    expect(field('Hold duration')).toHaveFocus();
+    expect(advanced()).toHaveAttribute('open');
+    await user.clear(field('Hold duration'));
+    await user.type(field('Hold duration'), '0');
+    await user.tab();
+    expect(startProblem()).toBe('');
   });
 
   it('says before the run that the takes would not fit', async () => {
@@ -2228,18 +2253,39 @@ describe('beside recording by hand', () => {
     await choose(user);
     expect(note()).toHaveValue(43);
     await user.clear(note());
-    await user.type(note(), '128');
+    for (const key of '128') {
+      await user.type(note(), key);
+      // Not 1 or 12, which are only on the way.
+      expect(kept()).toBe(43);
+    }
     expect(note()).toHaveAttribute('aria-invalid', 'true');
-    // Not 12, which was only on the way.
-    expect(kept()).toBe(43);
     await user.click(box());
     await user.click(box());
     expect(note()).toHaveValue(43);
     expect(note()).toHaveAttribute('aria-invalid', 'false');
     await user.clear(note());
     await user.type(note(), '12');
+    expect(kept()).toBe(43);
     await user.tab();
     expect(kept()).toBe(12);
+    await user.clear(note());
+    await user.type(note(), '44{Enter}');
+    expect(kept()).toBe(44);
+  });
+
+  it('records with the number that was just typed when Start is pressed from its field', async () => {
+    const { user } = await openKit(4),
+      kept = () => saved().pads;
+    await user.clear(field('Number of pads'));
+    await user.type(field('Number of pads'), '12');
+    expect(kept()).toBe(4);
+    await user.clear(field('Number of pads'));
+    await user.type(field('Number of pads'), '2');
+    expect(kept()).toBe(4);
+    await user.click(start());
+    await finished(2);
+    expect(kept()).toBe(2);
+    expect(notesOn()).toEqual([36, 37]);
   });
 
   it('remembers what is changed while the saved input is missing, and the input as well', async () => {
