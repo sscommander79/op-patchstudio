@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { flushSync } from 'react-dom';
 import { ConfirmationModal } from '../common/ConfirmationModal';
 import { AccessibleDialog } from '../common/AccessibleDialog';
 import type { Notification } from '../common/NotificationSystem';
@@ -417,7 +416,7 @@ export function LibraryPage() {
 
   /** A notice may come up over the button that is being pressed. */
   const notify = (payload: Notification) =>
-    queue.whenFree(() => flushSync(() => dispatch({ type: 'ADD_NOTIFICATION', payload })));
+    queue.whenFree(() => dispatch({ type: 'ADD_NOTIFICATION', payload }));
 
   const downloadPreset = async (run: ExportRun, summary: Identity) => {
     let read = false;
