@@ -533,3 +533,35 @@ test('long names wrap inside the screen while exporting, in warnings and in fail
   await download(page, broken);
   await inside(page.getByRole('alert').filter({ hasText: broken }));
 });
+
+for (const [width, height] of [
+  [320, 720],
+  [1440, 900],
+])
+  test(`a press counts although an export ends under it, at ${width}px`, async ({ page }) => {
+    const warned = 'W'.repeat(80);
+    const broken = 'M'.repeat(80);
+    await installGate(page);
+    await savePresets(page, ['Queue A']);
+    await copyPreset(page, [warned, broken], [broken], [warned]);
+    await page.setViewportSize({ width, height });
+    await reopenLibrary(page);
+    await hold(page);
+    await download(page, warned);
+    const status = page.getByRole('status', { name: 'Library export status' });
+    await expect(status).toHaveText(`Preparing “${warned}”…`);
+    const button = page.getByRole('button', { name: `Download ${broken}`, exact: true });
+    await button.scrollIntoViewIfNeeded();
+    const before = (await button.boundingBox())!;
+    await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+    await page.mouse.down();
+    const finished = page.waitForEvent('download');
+    await release(page);
+    await finished;
+    // The warning, the result and its notice are all due now. None of them moves the button.
+    await page.waitForTimeout(300);
+    expect(await button.boundingBox()).toEqual(before);
+    await page.mouse.up();
+    await expect(page.getByRole('alert').filter({ hasText: broken })).toBeVisible();
+    await expect(page.getByLabel('Library export status')).toHaveCount(0);
+  });

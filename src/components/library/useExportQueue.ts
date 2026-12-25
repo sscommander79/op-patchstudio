@@ -21,10 +21,65 @@ const CARD_ID = 'library-download-queue';
 const CANCELED = 'Export canceled. No ZIP was downloaded.';
 /** How long a message about something that already happened stays up. */
 const FACT_MS = 5000;
+/** How long after letting go a click may still come. A touch that scrolls or is held gives none. */
+const CLICK_MS = 300;
 
 let notices = 0;
 /** Unique even for notifications made within one clock tick. */
 export const noticeId = () => `library-${Date.now().toString(36)}-${++notices}`;
+
+/**
+ * Holds changes to the screen back while a button is being pressed. An export that ends moves the
+ * list below it, and a press that ends on another element than it began on is no click.
+ */
+function pressGuard() {
+  let press: 'none' | 'held' | 'released' = 'none';
+  let timer: number | undefined;
+  const waiting = new Set<() => void>();
+  const end = () => {
+    window.clearTimeout(timer);
+    press = 'none';
+    const changes = [...waiting];
+    waiting.clear();
+    changes.forEach((change) => change());
+  };
+  return {
+    /** At once, or when the present press is over. The same change waits only once. */
+    whenFree: (change: () => void) => {
+      if (press === 'none') change();
+      else waiting.add(change);
+    },
+    watch: () => {
+      const heard = new AbortController();
+      const on = (type: keyof WindowEventMap, listener: (event: Event) => void, capture = true) =>
+        window.addEventListener(type, listener, { capture, signal: heard.signal });
+      on('pointerdown', (event) => {
+        const { button, target } = event as PointerEvent;
+        // Not the list of a select, which may open without ever telling that it was let go.
+        const control = target instanceof Element && target.closest('button, a, label, input');
+        if (button || !control) return;
+        window.clearTimeout(timer);
+        press = 'held';
+      });
+      on('pointerup', () => {
+        if (press !== 'held') return;
+        press = 'released';
+        timer = window.setTimeout(end, CLICK_MS);
+      });
+      // After the page has dealt with it. The page itself clicks a link to download a file, which
+      // does not end a press that is still held.
+      on('click', () => press === 'released' && end(), false);
+      on('pointercancel', end);
+      on('contextmenu', end);
+      on('blur', (event) => !(event.target instanceof Element) && end());
+      on('pagehide', end);
+      return () => {
+        heard.abort();
+        end();
+      };
+    },
+  };
+}
 
 /** What an export function may do while it runs. Late calls change nothing. */
 export interface ExportRun {
@@ -65,6 +120,7 @@ export function useExportQueue(options: Options) {
   // State, not a memo: its identity bounds the leave cleanup, so it must never be rebuilt.
   // `dispatch` is the reducer's, and stable.
   const [queue] = useState(() => {
+    const guard = pressGuard();
     // Every preset met since the reports were last cleared, under each name it had. Names are told
     // apart against these, so a detail stays when the other preset is deleted or renamed.
     const met = new Map<string, Identity>();
@@ -110,6 +166,11 @@ export function useExportQueue(options: Options) {
       dispatch({ type: 'ADD_NOTIFICATION', payload });
     };
 
+    const show = () => {
+      setSnapshot(current.current);
+      showCard(current.current);
+    };
+
     const send = (event: QueueEvent) => {
       const previous = current.current;
       // A request on an idle page clears the reports, and with them the need to remember.
@@ -120,8 +181,7 @@ export function useExportQueue(options: Options) {
       if (next === previous) return;
       latest.current.beforeChange(previous, next);
       current.current = next;
-      setSnapshot(next);
-      showCard(next);
+      guard.whenFree(show);
       if (next.active && next.active.id !== previous.active?.id) void start(next.active);
     };
 
@@ -173,6 +233,7 @@ export function useExportQueue(options: Options) {
     };
 
     return {
+      ...guard,
       quoted,
       label,
       identities,
@@ -229,10 +290,12 @@ export function useExportQueue(options: Options) {
 
   // A page kept for the back button must not finish and download when it is shown again.
   useEffect(() => {
+    const unwatch = queue.watch();
     window.addEventListener('pagehide', queue.leave);
     return () => {
       window.removeEventListener('pagehide', queue.leave);
       queue.leave();
+      unwatch();
     };
   }, [queue]);
 
