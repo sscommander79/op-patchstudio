@@ -2275,6 +2275,63 @@ describe('the input and output that are wanted, and those that are there', () =>
       expect(button('Play a test note')).toBeEnabled();
     });
 
+    it('it is waited for once, however many changes follow, and the last answer still counts', async () => {
+      const { user } = open(),
+        sleep = (ms: number) => act(() => new Promise<void>((resolve) => void setTimeout(resolve, ms))); // prettier-ignore
+      await choose(user);
+      await hear(user);
+      const held = hold();
+      changes();
+      await sleep(2_500);
+      changes();
+      expect(reason()).toMatch(waiting);
+      // 4 seconds after the first change, and not after the second.
+      await waitFor(() => expect(reason()).not.toMatch(waiting), { timeout: 3_400 });
+      expect(start()).toBeDisabled();
+      expect(screen.queryByRole('button', { name: 'Listen to it' })).toBeNull();
+      await hear(user);
+      expect(start()).toBeEnabled();
+      // It is the same wait, which is over. What was heard before another change says nothing.
+      changes();
+      expect(reason()).toMatch(/^Play the test note/);
+      await held[1].tell(mic);
+      expect(within(field('Sound comes from')).getAllByRole('option')).toHaveLength(3);
+      await held[2].tell(mic);
+      expect(within(field('Sound comes from')).getAllByRole('option')).toHaveLength(2);
+      // After an answer the next change is waited for again.
+      changes();
+      expect(reason()).toMatch(waiting);
+      await held[3].tell(mic);
+      expect(reason()).not.toMatch(waiting);
+    });
+
+    it.each([
+      ['an empty list', async () => []],
+      ['no list', undefined],
+    ])('%s tells nothing, so the check of the default input falls', async (_, answer) => {
+      Object.assign(navigator.mediaDevices, { enumerateDevices: answer });
+      const { user } = open();
+      await choose(user);
+      await hear(user);
+      expect(start()).toBeEnabled();
+      changes();
+      await waitFor(() => expect(reason()).not.toMatch(waiting));
+      expect(start()).toBeDisabled();
+      expect(input()).toBe('');
+      expect(field('Sound comes from')).toHaveDisplayValue('Default input');
+    });
+
+    it('the first question of a visit takes nothing away when it fails after a newer answer', async () => {
+      const held = hold(),
+        { user } = open();
+      await choose(user);
+      const first = held.length;
+      changes();
+      await held[first].tell(mic, line);
+      for (const early of held.slice(0, first)) await early.fail();
+      expect(within(field('Sound comes from')).getAllByRole('option')).toHaveLength(3);
+    });
+
     it('an answer from before the last change takes the place of no newer one', async () => {
       const { user } = open(),
         other = { deviceId: 'other', label: 'Other' },

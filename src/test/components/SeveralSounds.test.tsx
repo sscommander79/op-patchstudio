@@ -1139,7 +1139,7 @@ describe('an earlier recording after several sounds', () => {
     refusal = /^Nothing was recorded, because the instrument may be on another sound/,
     anotherSound = /^Play the test note again .* may be on another sound now/;
   /** Records a range of one sound that is stopped at its first note. */
-  async function stopRange(user: User) {
+  async function stopRange(user: User, open = 2) {
     await check(user);
     const note = gate();
     holdNote = note.closed;
@@ -1148,8 +1148,8 @@ describe('an earlier recording after several sounds', () => {
     await user.click(button('Stop recording'));
     note.open();
     holdNote = undefined;
-    await waitFor(() => expect(missing()).toHaveLength(2));
-    await waitFor(() => expect(missing()[0]).toBeEnabled());
+    await waitFor(() => expect(missing()).toHaveLength(open));
+    await waitFor(() => expect(start()).toBeEnabled());
   }
   async function recordSeveral(
     user: User,
@@ -1233,6 +1233,26 @@ describe('an earlier recording after several sounds', () => {
     await user.click(start());
     await waitFor(() => expect(missing()).toHaveLength(0));
     await waitFor(() => expect(start()).toBeEnabled());
+  });
+
+  it('is not settled by a new range when two earlier sounds wait, of which only one can be back', async () => {
+    const user = open();
+    await stopRange(user);
+    for (const open of [4, 0]) {
+      await chooseSeveral(user);
+      await recordSeveral(user);
+      await finished();
+      await chooseOne(user);
+      if (open) await stopRange(user, open);
+    }
+    await check(user);
+    await user.click(confirm());
+    await user.click(start());
+    await waitFor(() => expect(notesOn()).toEqual([48, 60]));
+    await waitFor(() => expect(start()).toBeEnabled());
+    expect(missing()).toHaveLength(4);
+    await user.click(missing()[0]);
+    await waitFor(() => expect(missing()).toHaveLength(3));
   });
 
   it('is not played either when the confirmation is there without a test note', async () => {

@@ -351,6 +351,8 @@ export function RecordingModal({
     generationRef = useRef(0),
     /** Counts how often the browser was asked for the inputs, because only the last answer counts. */
     listRequestRef = useRef(0),
+    /** Since the first change of the inputs that is not answered. `over`: it is waited for no more. */
+    changeRef = useRef<{ timer: number; over: boolean } | undefined>(undefined),
     applyGenerationRef = useRef(0),
     applyAbortRef = useRef<AbortController | undefined>(undefined),
     previewGenerationRef = useRef(0),
@@ -568,34 +570,49 @@ export function RecordingModal({
     dialogRef: discardRef,
     onClose: resume,
   });
+  const endChange = useCallback(() => {
+    window.clearTimeout(changeRef.current?.timer);
+    changeRef.current = undefined;
+    setInputsChanging(false);
+  }, []);
   /**
    * Asks the browser which inputs there are, and tells whether it has answered in time. An answer
    * that comes later still counts, unless it was asked again since.
    */
-  const readInputs = useCallback(async (ask: () => Promise<AudioDevice[] | undefined>) => {
-    const generation = generationRef.current,
-      request = ++listRequestRef.current,
-      isLast = () => generation === generationRef.current && request === listRequestRef.current;
-    let timer: number | undefined;
-    const answered = await Promise.race([
-      ask().then(
-        (found) => {
-          if (found && isLast()) setDevices(found);
-          return true;
-        },
-        () => false,
-      ),
-      new Promise<boolean>((resolve) => {
-        timer = window.setTimeout(() => resolve(false), LIST_WAIT_MS);
-      }),
-    ]);
-    window.clearTimeout(timer);
-    if (isLast()) {
-      setInputsChanging(false);
-      if (!answered) setInputsUntold((times) => times + 1);
-    }
-    return answered;
-  }, []);
+  const readInputs = useCallback(
+    async (ask: () => Promise<AudioDevice[] | undefined>) => {
+      const generation = generationRef.current,
+        request = ++listRequestRef.current,
+        isLast = () => generation === generationRef.current && request === listRequestRef.current;
+      /** An empty list says nothing about a change, and neither does none. */
+      const settle = (found?: AudioDevice[]) => {
+        if (!isLast()) return;
+        if (found) setDevices(found);
+        if (changeRef.current && !changeRef.current.over && !found?.length)
+          setInputsUntold((times) => times + 1);
+        endChange();
+      };
+      let timer: number | undefined;
+      const answered = await Promise.race([
+        ask().then(
+          (found) => {
+            settle(found);
+            return true;
+          },
+          () => {
+            settle();
+            return false;
+          },
+        ),
+        new Promise<boolean>((resolve) => {
+          timer = window.setTimeout(() => resolve(false), LIST_WAIT_MS);
+        }),
+      ]);
+      window.clearTimeout(timer);
+      return answered;
+    },
+    [endChange],
+  );
   useEffect(() => {
     if (!isOpen) {
       applyGenerationRef.current += 1;
@@ -612,7 +629,7 @@ export function RecordingModal({
       void stopPreview();
       return;
     }
-    const generation = ++generationRef.current;
+    generationRef.current += 1;
     applyGenerationRef.current += 1;
     applyAbortRef.current?.abort();
     applyAbortRef.current = undefined;
@@ -640,14 +657,26 @@ export function RecordingModal({
     setAdded(false);
     setOpenNotes(NO_OPEN_NOTES);
     setConnecting(false);
-    setInputsChanging(false);
-    const changed = () => {
-      setInputsChanging(true);
-      void readInputs(inputsOfBrowser);
-    };
-    void readInputs(inputsOfBrowser).then((answered) => {
+    const untold = () => setInputsUntold((times) => times + 1),
+      changed = () => {
+        if (changeRef.current?.over) untold();
+        else if (!changeRef.current) {
+          const change = { timer: 0, over: false };
+          change.timer = window.setTimeout(() => {
+            change.over = true;
+            setInputsChanging(false);
+            untold();
+          }, LIST_WAIT_MS);
+          changeRef.current = change;
+          setInputsChanging(true);
+        }
+        void readInputs(inputsOfBrowser);
+      };
+    const answer = readInputs(inputsOfBrowser),
+      request = listRequestRef.current;
+    void answer.then((answered) => {
       // Those of an earlier visit may not be there any more.
-      if (!answered && generation === generationRef.current) setDevices([]);
+      if (!answered && request === listRequestRef.current) setDevices([]);
     });
     navigator.mediaDevices?.addEventListener?.('devicechange', changed);
     return () => {
@@ -657,6 +686,7 @@ export function RecordingModal({
       applyAbortRef.current = undefined;
       operationRef.current = undefined;
       navigator.mediaDevices?.removeEventListener?.('devicechange', changed);
+      endChange();
       // However the recorder goes, nobody is left to answer its question.
       if (openQuestionRef.current)
         dispatch({
@@ -667,7 +697,7 @@ export function RecordingModal({
       void dispose();
       void stopPreview();
     };
-  }, [dispatch, dispose, isOpen, readInputs, setOpenNotes, stopPreview]);
+  }, [dispatch, dispose, endChange, isOpen, readInputs, setOpenNotes, stopPreview]);
   useEffect(() => {
     const receipt = state.recordingCommitResult;
     if (!operationRef.current || receipt?.operationId !== operationRef.current) return;

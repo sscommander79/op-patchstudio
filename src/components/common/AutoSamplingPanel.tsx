@@ -1107,10 +1107,17 @@ export function AutoSamplingPanel(props: Props) {
       if (onlyNote === undefined) {
         // From here on what is played is either heard, silent once more, or unfinished. What is
         // still open for other pads or notes stays so.
-        // The note of another sound is not that note.
+        // The note of another sound is not that note. When several earlier sounds wait, nobody knows
+        // which of them is back.
+        const earlierSounds = new Set(
+            [...unfinishedNotes, ...silentNotes]
+              .filter(isFromBefore)
+              .map(({ run }) => changesAtRun.get(run)),
+          ),
+          isBack = soundIsBack && earlierSounds.size < 2;
         const isOther = (note: RunNote) =>
           !planned.some((other) => (again ? sameRequest : samePlace)(other, note)) ||
-          (!again && isFromBefore(note) && !soundIsBack);
+          (!again && isFromBefore(note) && !isBack);
         if (!again) setUnfinishedNotes((open) => open.filter(isOther));
         setSilentNotes((open) => open.filter(isOther));
       }
