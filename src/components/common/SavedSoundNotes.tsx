@@ -106,7 +106,12 @@ export function SavedSoundNotes({
         </p>
       )}
       {shown.map((take) => (
-        <div key={take.id} role="group" aria-label={`Take ${take.name}`} data-saved-take={take.id}>
+        <div
+          key={take.id}
+          role="group"
+          aria-label={`Recording ${take.name}`}
+          data-saved-take={take.id}
+        >
           <HeardNote
             take={take}
             confirmed

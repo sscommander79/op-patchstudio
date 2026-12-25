@@ -541,7 +541,7 @@ it.each([
   {
     rootNote: 60,
     message:
-      'Root-note conflict at C3 (MIDI 60): source.wav, other.wav. Change a root, exclude a zone, or remove it before exporting.',
+      'Root-note conflict at C3 (MIDI 60): source.wav, other.wav. Change a key, leave a recording out, or remove it before the download.',
   },
   {
     rootNote: 128,

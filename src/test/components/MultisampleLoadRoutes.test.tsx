@@ -51,7 +51,7 @@ function Status() {
 async function expectLoaded() {
   await waitFor(() => expect(screen.getByLabelText('Derived conflicts')).toHaveTextContent('1'));
   expect(screen.getByText('Loaded project has root-note conflicts')).toBeVisible();
-  expect(screen.getByText(/C3.*MIDI 60.*Export is blocked until.*resolved/)).toBeVisible();
+  expect(screen.getByText(/C3.*MIDI 60.*Download for OP-XY waits until.*resolved/)).toBeVisible();
   expect(screen.getByLabelText('Preserved zones')).toHaveTextContent('legacy-a.wav, legacy-b.wav');
   expect(screen.getByLabelText('Export errors')).toHaveTextContent('Root-note conflict');
   fireEvent.click(screen.getByText('Resolve duplicate'));
@@ -71,7 +71,7 @@ it('session hook restore uses the real IndexedDB loader and shows a non-destruct
   });
   expect(result.current.state.multisampleFiles.map((zone) => zone.rootNote)).toEqual([60, 60]);
   expect(result.current.state.notifications.at(-1)?.message).toMatch(
-    /C3.*MIDI 60.*Export is blocked until.*resolved/,
+    /C3.*MIDI 60.*Download for OP-XY waits until.*resolved/,
   );
   expect(buildDeviceExportPreflight(result.current.state, 'multisample').errors.join(' ')).toMatch(
     /Root-note conflict/,

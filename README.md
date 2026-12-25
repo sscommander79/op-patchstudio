@@ -33,7 +33,7 @@ The local library and recovery session use IndexedDB in the current browser prof
 
 The current archive reader accepts `.opstudio` format version 1. It validates the complete manifest and referenced audio before replacing the open project. Future archive versions may require a newer build.
 
-## Transfer to OP-XY
+## Copy to OP-XY
 
 1. Generate and download the device preset ZIP.
 2. Extract it without changing the contents. Keep `patch.json` and its audio files together in the extracted `<name>.preset` folder.

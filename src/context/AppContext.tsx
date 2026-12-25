@@ -1659,7 +1659,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         return {
           ...state,
           error: validateMultisampleZones([newMultisampleFile]).valid
-            ? 'No free MIDI key is available. Replace a zone or cancel.'
+            ? 'No free MIDI key is available. Replace a recording or cancel.'
             : 'Invalid root note. Edit the root to a whole MIDI value from 0 to 127.',
         };
       if (
@@ -1670,8 +1670,8 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
           ...state,
           error:
             action.payload.rootNoteOverride === undefined
-              ? 'The 24-zone limit is reached. Remove a zone before adding this file.'
-              : 'The 24-zone limit is reached. Choose replace at an occupied key or cancel; this file was not added.',
+              ? 'There are 24 recordings already, and no more fit. Remove one before adding this file.'
+              : 'There are 24 recordings already, and no more fit. Choose replace at an occupied key or cancel; this file was not added.',
         };
       const last = assigned.length - 1;
       assigned[last] = {
@@ -1736,7 +1736,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         return {
           ...state,
           error: validateMultisampleZones([updated]).valid
-            ? 'No free MIDI key is available. Replace a zone or cancel.'
+            ? 'No free MIDI key is available. Replace a recording or cancel.'
             : 'Invalid root note. Edit the root to a whole MIDI value from 0 to 127.',
         };
       let selectedMultisample = state.selectedMultisample;
@@ -2020,7 +2020,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
             id: `loaded-root-conflicts-${newState.projectGeneration}`,
             type: 'warning',
             title: 'Loaded project has root-note conflicts',
-            message: `${conflicts.join(' ')} Export is blocked until these are resolved. Your loaded zones and audio have been kept.`,
+            message: `${conflicts.join(' ')} Download for OP-XY waits until these are resolved. Your recordings have been kept.`,
           },
         ];
       const displaced = displacedDrumNotice(newState.drumSamples);

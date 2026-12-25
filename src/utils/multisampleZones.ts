@@ -31,7 +31,7 @@ export function validateMultisampleZones(zones: readonly MultisampleZone[]) {
         reason: 'invalid-root',
         rootNote: zone.rootNote,
         indices: [index],
-        names: [zone.name ?? `Zone ${index + 1}`],
+        names: [zone.name ?? `Recording ${index + 1}`],
       });
       return;
     }
@@ -43,7 +43,7 @@ export function validateMultisampleZones(zones: readonly MultisampleZone[]) {
         reason: 'duplicate-root',
         rootNote,
         indices,
-        names: indices.map((index) => zones[index].name ?? `Zone ${index + 1}`),
+        names: indices.map((index) => zones[index].name ?? `Recording ${index + 1}`),
       });
   const ranges: ZoneRange[] = [];
   if (!conflicts.length) {
@@ -76,7 +76,7 @@ export function zoneConflictMessages(
   return validateMultisampleZones(zones).conflicts.map((conflict) =>
     conflict.reason === 'invalid-root'
       ? `Invalid root note for ${conflict.names.join(', ')}: ${String(conflict.rootNote)}. Edit the root to a whole MIDI value from 0 to 127 before exporting.`
-      : `Root-note conflict at ${noteLabel(conflict.rootNote)} (MIDI ${conflict.rootNote}): ${conflict.names.join(', ')}. Change a root, exclude a zone, or remove it before exporting.`,
+      : `Root-note conflict at ${noteLabel(conflict.rootNote)} (MIDI ${conflict.rootNote}): ${conflict.names.join(', ')}. Change a key, leave a recording out, or remove it before the download.`,
   );
 }
 export type RootResolution = 'replace' | 'nearest' | 'cancel';
