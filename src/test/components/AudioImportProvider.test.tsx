@@ -9,7 +9,11 @@ import { AudioImportProvider } from '../../components/common/AudioImportProvider
 import { cookieUtils, COOKIE_KEYS } from '../../utils/cookies';
 import { findOpenDialog } from '../fixtures/openDialog';
 
-const mocked = vi.hoisted(() => ({ prepare: vi.fn() }));
+const mocked = vi.hoisted(() => ({ prepare: vi.fn(), hear: vi.fn() }));
+vi.mock('../../utils/noteSuggestion', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../utils/noteSuggestion')>()),
+  suggestOriginalNote: mocked.hear,
+}));
 vi.mock('../../utils/audioImport', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../utils/audioImport')>();
   return { ...actual, prepareAudioImportFiles: mocked.prepare };
@@ -221,6 +225,8 @@ const PositionalAudioBuffer = globalThis.AudioBuffer as unknown as new (
 beforeEach(() => {
   cookieUtils.removeCookie(COOKIE_KEYS.LOOK_AT_FILES);
   mocked.prepare.mockReset();
+  // No clear note, unless a test says what is heard.
+  mocked.hear.mockReset().mockResolvedValue(null);
   vi.stubGlobal('Blob', NodeBlob);
   vi.stubGlobal('File', NodeFile);
   vi.stubGlobal(
@@ -730,31 +736,6 @@ describe('AudioImportProvider', () => {
   });
 });
 
-it('suggests an unlabelled sample note without assigning it until confirmed', async () => {
-  const audioBuffer = new AudioContext().createBuffer(1, 44100, 44100);
-  const data = audioBuffer.getChannelData(0);
-  for (let i = 0; i < data.length; i++) data[i] = 0.3 * Math.sin((2 * Math.PI * 440 * i) / 44100);
-  mocked.prepare.mockImplementation(
-    async (records: Array<{ id: string; path: string; file: File }>) => ({
-      assets: [
-        { ...records[0], sourceIdentity: 'tone', audioBuffer, metadata: metadata(audioBuffer) },
-      ],
-      rejected: [],
-      excess: [],
-    }),
-  );
-  const user = userEvent.setup();
-  setupMulti();
-  await user.click(screen.getByRole('button', { name: 'Start multi import' }));
-  const confirm = await screen.findByRole('button', { name: /Yes, assign to A/ });
-  expect(screen.getByRole('button', { name: ADD })).toBeDisabled();
-  await user.click(confirm);
-  expect(screen.getByText(/Assigned to A/)).toBeInTheDocument();
-  expect(screen.queryByRole('combobox', { name: 'Assign key for a.wav' })).not.toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: ADD }));
-  await waitFor(() => expect(screen.getByLabelText('multi count')).toHaveTextContent('1'));
-});
-
 it('requires a fresh note confirmation after selecting part of an import', async () => {
   const audioBuffer = buffer();
   mocked.prepare.mockImplementation(
@@ -996,6 +977,27 @@ function kit() {
           { instrument: 'drum', ...intent },
         ),
       ),
+    loadZone: (rootNote: number, name: string) =>
+      act(() => {
+        const audioBuffer = buffer(0.7);
+        context.dispatch({
+          type: 'LOAD_MULTISAMPLE_FILE',
+          payload: {
+            file: new File(['old'], `${name}.wav`),
+            audioBuffer,
+            metadata: { ...metadata(audioBuffer), midiNote: rootNote },
+            rootNoteOverride: rootNote,
+          },
+        });
+      }),
+    /** The recordings of the instrument, by their key. */
+    keys: () =>
+      Object.fromEntries(
+        context.state.multisampleFiles.map((zone) => [
+          zone.rootNote,
+          zone.name.replace('.wav', ''),
+        ]),
+      ),
     load: (index: number, name: string) =>
       act(() => {
         const audioBuffer = buffer(0.7);
@@ -1026,6 +1028,32 @@ function kit() {
 const check = () => screen.queryByRole('dialog', { name: 'Import audio' });
 const place = (name: string) =>
   screen.getByRole('combobox', { name: `Destination for ${name}.wav` }) as HTMLSelectElement;
+/** What is heard in each file, by its name. A promise can be answered later. */
+function hear(notes: Record<string, number | null | Promise<{ midiNote: number } | null>>) {
+  const names = new Map<AudioBuffer, string>();
+  mocked.prepare.mockImplementation(
+    async (records: Array<{ id: string; path: string; file: File }>, instrument) => ({
+      instrument,
+      expectedProjectGeneration: 0,
+      assets: records.map((record) => {
+        const audioBuffer = buffer();
+        names.set(audioBuffer, record.path.replace('.wav', ''));
+        return {
+          ...record,
+          sourceIdentity: `source-${record.id}`,
+          audioBuffer,
+          metadata: metadata(audioBuffer),
+        };
+      }),
+      rejected: [],
+      excess: [],
+    }),
+  );
+  mocked.hear.mockImplementation(async (audioBuffer: AudioBuffer) => {
+    const note = notes[names.get(audioBuffer) ?? ''];
+    return typeof note === 'number' ? { midiNote: note, cents: 0 } : note;
+  });
+}
 const LOWER = [0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23];
 
 describe('files for a kit', () => {
@@ -1203,5 +1231,89 @@ describe('files for a kit', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add 1 sound' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/occupied/);
     expect(project.pads()).toEqual({ 1: 'late' });
+  });
+});
+
+describe('files for an instrument', () => {
+  const multi = { instrument: 'multisample' as const };
+  const row = (name: string) =>
+    within(screen.getByLabelText(`Include ${name}.wav`).closest('li') as HTMLElement);
+
+  it('gives four files with a clear pitch their keys, so one click adds them', async () => {
+    const project = kit();
+    hear({ low: 48, mid: 60, high: 72, top: 84 });
+    project.add(['low', 'mid', 'high', 'top'], multi);
+    const add = await screen.findByRole('button', { name: 'Add 4 sounds' });
+    expect(screen.queryByRole('button', { name: /Yes, assign/ })).toBeNull();
+    expect(screen.getAllByText(/C3 and C4 can both mean note 60/)).toHaveLength(1);
+    expect(project.keys()).toEqual({});
+    fireEvent.click(add);
+    await waitFor(() =>
+      expect(project.keys()).toEqual({ 48: 'low', 60: 'mid', 72: 'high', 84: 'top' }),
+    );
+    await waitFor(() => expect(check()).toBeNull());
+  });
+
+  it('asks only for the file without a clear pitch, and one file can be left out', async () => {
+    const project = kit();
+    hear({ low: 48, noise: null, high: 72 });
+    project.add(['low', 'noise', 'high'], multi);
+    await screen.findByRole('button', { name: 'Add 2 sounds' });
+    expect(row('noise').getByText(/couldn’t identify a clear note/)).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Include high.wav'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 sound' }));
+    await waitFor(() => expect(project.keys()).toEqual({ 48: 'low' }));
+  });
+
+  it('asks about two files on one key, also when both are heard at the same moment', async () => {
+    const project = kit();
+    hear({ one: 60, two: 60 });
+    project.add(['one', 'two'], multi);
+    await screen.findByRole('button', { name: 'Add 1 sound' });
+    expect(row('two').getByText(/Another file in this import/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Include one.wav')).toBeChecked();
+    expect(screen.getByLabelText('Include two.wav')).not.toBeChecked();
+    fireEvent.change(row('two').getByRole('combobox', { name: 'Assignment for two.wav' }), {
+      target: { value: 'nearest' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add 2 sounds' }));
+    await waitFor(() => expect(Object.values(project.keys()).sort()).toEqual(['one', 'two']));
+  });
+
+  it('asks about a key that is taken, and changes nothing by itself', async () => {
+    const project = kit();
+    project.loadZone(60, 'old');
+    hear({ new: 60 });
+    project.add(['new'], multi);
+    const assignment = await screen.findByRole('combobox', { name: 'Assignment for new.wav' });
+    expect(assignment).toHaveValue('unassigned');
+    expect(screen.getByRole('button', { name: 'Add sounds' })).toBeDisabled();
+    expect(project.keys()).toEqual({ 60: 'old' });
+  });
+
+  it('keeps the key that a file was dropped on before any pitch that is heard', async () => {
+    const project = kit();
+    hear({ first: 72, second: 74 });
+    project.add(['first', 'second'], { ...multi, multisampleRoot: 40 });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add 2 sounds' }));
+    await waitFor(() => expect(project.keys()).toEqual({ 40: 'first', 74: 'second' }));
+  });
+
+  it('never changes a choice by hand when the pitch is heard late', async () => {
+    const project = kit();
+    let answer!: (note: { midiNote: number }) => void;
+    hear({ slow: new Promise((resolve) => (answer = resolve)), quick: 72 });
+    project.add(['slow', 'quick'], multi);
+    expect(await screen.findByText('Listening for the note of 1 file…')).toBeInTheDocument();
+    // Nothing can be added while a key can still come by itself.
+    expect(screen.getByRole('button', { name: 'Add 1 sound' })).toBeDisabled();
+    fireEvent.click(row('slow').getByRole('button', { name: 'Choose a key' }));
+    await act(async () => answer({ midiNote: 60 }));
+    expect(screen.getByLabelText('Include slow.wav')).not.toBeChecked();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Assign key for slow.wav' }), {
+      target: { value: '41' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add 2 sounds' }));
+    await waitFor(() => expect(project.keys()).toEqual({ 41: 'slow', 72: 'quick' }));
   });
 });

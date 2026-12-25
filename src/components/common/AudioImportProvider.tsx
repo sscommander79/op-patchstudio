@@ -58,6 +58,10 @@ type ReviewRow = {
   /** The next free pad, because neither the person nor the file name chose one. */
   byOrder?: boolean;
   noteConfirmed?: boolean;
+  /** Its note is still being looked for. Only such a file gets a key by itself. */
+  listening?: boolean;
+  /** The person chose this key, also by dropping the file on it, so nothing that is heard changes it. */
+  byHand?: boolean;
   suggestedNote?: number;
   targetNote?: number;
   expected?: ExpectedAssetIdentity;
@@ -73,6 +77,53 @@ type Review = {
   rows: ReviewRow[];
   issues: IntakeIssue[];
 };
+
+/** Gives a file its key, or says why somebody has to choose. The other files of the import count too. */
+function withKey(
+  rows: ReviewRow[],
+  id: string,
+  rootNote: number,
+  zones: readonly MultisampleFile[],
+  byHand: boolean,
+): ReviewRow[] {
+  const inProject = occupiedRootIndices(zones, rootNote).length > 0,
+    occupied =
+      inProject ||
+      occupiedRootIndices(
+        rows.filter(
+          (other) => other.asset.id !== id && other.include && other.destination !== 'unassigned',
+        ),
+        rootNote,
+      ).length > 0;
+  return rows.map((row) =>
+    row.asset.id !== id
+      ? row
+      : {
+          ...row,
+          rootNote,
+          destination: occupied ? 'unassigned' : 'root',
+          include: !occupied,
+          noteConfirmed: true,
+          listening: false,
+          byHand,
+          expected: undefined,
+          reason: inProject
+            ? 'This key already has a sound assigned. Replace it below, or choose another key.'
+            : occupied
+              ? 'Another file in this import is assigned to this key. Choose Change to assign a different key, or leave this file out.'
+              : '',
+        },
+  );
+}
+/** A file that has no key any more. */
+const WITHOUT_KEY = {
+  destination: 'unassigned',
+  include: false,
+  noteConfirmed: false,
+  byHand: false,
+  expected: undefined,
+  reason: '',
+} as const;
 
 const WAITING_NOT_ADDED = 'Files still waiting to be imported were not added.';
 
@@ -377,7 +428,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                 ).map((place) => [place.id, place])
               : [],
           );
-          const rows = prepared.assets.map((asset, index): ReviewRow => {
+          let rows = prepared.assets.map((asset, index): ReviewRow => {
             if (intent.instrument === 'drum') {
               if (index === 0 && replacement)
                 return {
@@ -453,8 +504,12 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
               targetNote: index === 0 ? intent.multisampleRoot : undefined,
               include: false,
               noteConfirmed: false,
+              listening: index > 0 || intent.multisampleRoot === undefined,
             };
           });
+          const target = intent.multisampleRoot;
+          if (rows.length && !chosenZone && target !== undefined && target >= 0 && target <= 127)
+            rows = withKey(rows, rows[0].asset.id, target, stateRef.current.multisampleFiles, true);
           const issues = [
             ...resolved.failed,
             ...resolved.unsupported,
@@ -624,6 +679,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
     review?.rows.filter(
       (row) => row.include && (review.instrument === 'drum' || row.destination !== 'unassigned'),
     ).length ?? 0;
+  const listening = review?.rows.filter((row) => row.listening).length ?? 0;
   /** Why no sound can be added yet. */
   const nothingToAdd = (rows: ReviewRow[]) => {
     if (rows.some((row) => row.include && row.destination !== 'unassigned')) return '';
@@ -687,7 +743,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
         setError(
           conflict.reason === 'invalid-root'
             ? 'Invalid root note. Edit the root to a whole MIDI value from 0 to 127.'
-            : 'Two selected recordings use the same note. Choose different original notes, or leave one for review.',
+            : 'Two selected recordings use the same key. Choose different keys, or leave one out.',
         );
         return;
       }
@@ -731,36 +787,24 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
             : undefined,
     });
   };
-  const confirmNote = (id: string, rootNote: number) => {
-    if (!review) return;
-    if (!Number.isInteger(rootNote) || rootNote < 0 || rootNote > 127) {
-      update(id, {
-        include: false,
-        noteConfirmed: false,
-        reason: 'Invalid root note. Edit the root to a whole MIDI value from 0 to 127.',
-      });
-      return;
-    }
-    const inProject = occupiedRootIndices(stateRef.current.multisampleFiles, rootNote).length > 0;
-    const occupied =
-      inProject ||
-      occupiedRootIndices(
-        review.rows.filter(
-          (other) => other.asset.id !== id && other.include && other.destination !== 'unassigned',
-        ),
-        rootNote,
-      ).length > 0;
-    update(id, {
-      rootNote,
-      destination: occupied ? 'unassigned' : 'root',
-      include: !occupied,
-      noteConfirmed: true,
-      expected: undefined,
-      reason: inProject
-        ? 'This key already has a sound assigned. Replace it below, or choose another key.'
-        : occupied
-          ? 'Another file in this import is assigned to this key. Choose Change to assign a different key, or leave this file out.'
-          : '',
+  const giveKey = (id: string, rootNote: number) => {
+    const zones = stateRef.current.multisampleFiles;
+    setReview((current) =>
+      current ? { ...current, rows: withKey(current.rows, id, rootNote, zones, true) } : current,
+    );
+  };
+  /** Several files can be heard before the next render, so each looks at the rows as they are then. */
+  const heardNote = (id: string, note: number | null) => {
+    const zones = stateRef.current.multisampleFiles;
+    setReview((current) => {
+      if (!current?.rows.find((row) => row.asset.id === id)?.listening) return current;
+      return {
+        ...current,
+        rows:
+          note === null
+            ? current.rows.map((row) => (row.asset.id === id ? { ...row, listening: false } : row))
+            : withKey(current.rows, id, note, zones, false),
+      };
     });
   };
 
@@ -847,6 +891,13 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                   {review.rows.length} audio file{review.rows.length === 1 ? '' : 's'} ready. Check
                   where each sound belongs. Your original files stay unchanged.
                 </p>
+                {review.instrument === 'multisample' && (
+                  <p>
+                    A recording plays at its original pitch on its own key, and higher or lower on
+                    the others. C3 and C4 can both mean note 60; here it is{' '}
+                    {midiNoteToString(60, state.midiNoteMapping)}.
+                  </p>
+                )}
                 {review.issues.length > 0 && (
                   <div role="status">
                     <strong>
@@ -933,14 +984,10 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                                           destination: 'replace-zone',
                                           include: true,
                                           noteConfirmed: undefined,
+                                          listening: false,
                                           reason: '',
                                         }
-                                      : {
-                                          destination: 'unassigned',
-                                          include: false,
-                                          noteConfirmed: false,
-                                          reason: '',
-                                        },
+                                      : { ...WITHOUT_KEY, listening: true },
                                   )
                                 }
                               >
@@ -950,7 +997,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                                 <option value="new">
                                   {row.destination === 'replace'
                                     ? replacedAtKey(row).option
-                                    : 'Add a new zone'}
+                                    : 'Add it as a new recording'}
                                 </option>
                               </select>
                             </label>
@@ -965,29 +1012,6 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                             })}
                           </p>
                         )}
-                        {review.instrument === 'multisample' && (
-                          <SampleSectionPicker
-                            audioBuffer={row.asset.audioBuffer}
-                            section={row.asset.section}
-                            label={row.asset.file.name}
-                            disabled={phase === 'applying'}
-                            onChange={(section) =>
-                              update(row.asset.id, {
-                                asset: { ...row.asset, section },
-                                // A chosen zone keeps its key, so no key has to be found again.
-                                ...(row.destination === 'replace-zone'
-                                  ? {}
-                                  : {
-                                      noteConfirmed: false,
-                                      include: false,
-                                      destination: 'unassigned',
-                                      expected: undefined,
-                                      reason: '',
-                                    }),
-                              })
-                            }
-                          />
-                        )}
                         {review.instrument === 'multisample' &&
                           row.destination !== 'replace-zone' && (
                             <NoteSuggestion
@@ -1001,21 +1025,37 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                               noteLabel={(note) => midiNoteToString(note, state.midiNoteMapping)}
                               confirmedNote={row.noteConfirmed ? row.rootNote : undefined}
                               disabled={phase === 'applying'}
-                              onConfirm={(note) => confirmNote(row.asset.id, note)}
+                              onConfirm={(note) => giveKey(row.asset.id, note)}
+                              onHeard={(note) => heardNote(row.asset.id, note)}
                               onChangeRequested={() =>
-                                update(row.asset.id, {
-                                  noteConfirmed: false,
-                                  include: false,
-                                  destination: 'unassigned',
-                                  expected: undefined,
-                                  reason: '',
-                                })
+                                update(row.asset.id, { ...WITHOUT_KEY, listening: false })
                               }
                             />
                           )}
 
                         <details className="studio-technical-details">
-                          <summary>Audio file details</summary>{' '}
+                          <summary>
+                            {review.instrument === 'drum'
+                              ? 'Audio file details'
+                              : `Section and file details${row.asset.section ? ' (a section is chosen)' : ''}`}
+                          </summary>
+                          {review.instrument === 'multisample' && (
+                            <SampleSectionPicker
+                              audioBuffer={row.asset.audioBuffer}
+                              section={row.asset.section}
+                              label={row.asset.file.name}
+                              disabled={phase === 'applying'}
+                              onChange={(section) =>
+                                update(row.asset.id, {
+                                  asset: { ...row.asset, section },
+                                  // A key that was chosen stays. Otherwise the section can have another note.
+                                  ...(row.destination === 'replace-zone' || row.byHand
+                                    ? {}
+                                    : { ...WITHOUT_KEY, listening: true }),
+                                })
+                              }
+                            />
+                          )}
                           <div>
                             {row.asset.metadata.format.toUpperCase()} source · source bit depth{' '}
                             {row.asset.metadata.bitDepth === undefined
@@ -1097,6 +1137,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                                         destination: 'root',
                                         include: true,
                                         noteConfirmed: true,
+                                        byHand: true,
                                         expected: undefined,
                                         reason: '',
                                       });
@@ -1163,14 +1204,19 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                     ) : (
                       <p>{fullInstrument(zoneCount).replacing}</p>
                     ))}
-                  {review.instrument === 'multisample' && nothingToAdd(review.rows) && (
-                    <p role="status">{nothingToAdd(review.rows)}</p>
-                  )}
+                  {review.instrument === 'multisample' &&
+                    (listening ? (
+                      <p role="status">
+                        Listening for the note of {listening} file{listening === 1 ? '' : 's'}…
+                      </p>
+                    ) : (
+                      nothingToAdd(review.rows) && <p role="status">{nothingToAdd(review.rows)}</p>
+                    ))}
                   <button
                     ref={applyButton}
                     type="button"
                     className="studio-button-primary"
-                    disabled={phase !== 'review' || !adding}
+                    disabled={phase !== 'review' || !adding || listening > 0}
                     onKeyDown={ignoreHeldEnter}
                     onClick={apply}
                   >
