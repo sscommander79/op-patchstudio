@@ -1,11 +1,11 @@
 import type { TestInfo } from '@playwright/test';
-import { expect, test, type Page } from './audio-context-fixture';
+import { expect, test, type Locator, type Page } from './audio-context-fixture';
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { LOOP_JOIN_THRESHOLD, measureLoopJoin } from '../../src/utils/loopFinder';
 import { applyAudioImport } from './import-helpers';
 import { nativeControlKeys } from './keyboard-policy';
-import { standstills } from './sound-gaps';
+import { between, fitLoop, loopStandstills, standstills } from './sound-gaps';
 import {
   downloadDevicePreset,
   expectMultisampleLoaded,
@@ -117,14 +117,17 @@ async function listenToOutput(page: Page) {
 }
 
 /**
- * Records a tone of 100 Hz, and again while the browser let its source stand still for a block,
- * three times at most. That is measured apart from the size of any step, which is what the
- * application is judged by.
+ * Records a sound, and again while the browser let its source stand still for a block, three times
+ * at most. That is measured apart from what the application is judged by.
  */
-async function wholeTone(testInfo: TestInfo, record: () => Promise<number[][]>) {
+async function wholeSound(
+  testInfo: TestInfo,
+  record: () => Promise<number[][]>,
+  gapsIn: (output: number[][]) => ReturnType<typeof standstills>,
+) {
   for (let times = 1; ; times += 1) {
     const output = await record();
-    const gaps = standstills(output, 100, 44_100);
+    const gaps = gapsIn(output);
     if (!gaps.length || times === 3) return output;
     testInfo.annotations.push({
       type: 'gap',
@@ -132,6 +135,10 @@ async function wholeTone(testInfo: TestInfo, record: () => Promise<number[][]>) 
     });
   }
 }
+
+/** The same for a tone of 100 Hz. */
+const wholeTone = (testInfo: TestInfo, record: () => Promise<number[][]>) =>
+  wholeSound(testInfo, record, (output) => standstills(output, 100, 44_100));
 
 /** Records the samples that reach the speakers, without gaps, from the audio thread itself. */
 async function recordOutput(page: Page) {
@@ -207,21 +214,58 @@ async function recordOutput(page: Page) {
   };
 }
 
-/** The values that the app itself sets on the gains from now on, and where it cuts the sound. */
+/** The same for a loop that `play` starts, with what it should sound like. */
+const wholeLoop = (
+  testInfo: TestInfo,
+  play: Locator,
+  record: Awaited<ReturnType<typeof recordOutput>>,
+  loop: readonly Float32Array[],
+) =>
+  wholeSound(
+    testInfo,
+    async () => {
+      const stop = play.page().getByRole('button', { name: 'Stop loop', exact: true });
+      await play.click();
+      await expect(stop).toBeVisible();
+      // Long enough for two joins wherever the recording begins, and longer than the whole sample.
+      const seconds = Math.max(3, (3 * loop[0].length) / SOURCE_RATE) + 0.5;
+      const output = await record(seconds, 44_100);
+      await stop.click();
+      return output;
+    },
+    (output) => loopStandstills(output, loop, SOURCE_RATE / 44_100),
+  );
+
+/**
+ * The values that the app itself sets from now on, on the gain of the voice that was started last,
+ * and where it cuts that voice.
+ */
 async function recordGains(page: Page) {
   await page.addInitScript(() => {
     const told: (number | 'cut')[] = [];
+    const gains = new WeakMap<AudioNode, AudioParam>();
+    let playing: AudioParam | undefined;
+    const connect = AudioNode.prototype.connect as (...args: unknown[]) => unknown;
+    AudioNode.prototype.connect = function (this: AudioNode, ...args: unknown[]) {
+      if (this instanceof AudioBufferSourceNode && args[0] instanceof GainNode)
+        gains.set(this, args[0].gain);
+      return connect.apply(this, args);
+    } as typeof AudioNode.prototype.connect;
     const value = Object.getOwnPropertyDescriptor(AudioParam.prototype, 'value')!;
     Object.defineProperty(AudioParam.prototype, 'value', {
       ...value,
       set(this: AudioParam, next: number) {
-        told.push(next);
+        if (playing === this) told.push(next);
         value.set!.call(this, next);
       },
     });
-    const { stop } = AudioBufferSourceNode.prototype;
+    const { start, stop } = AudioBufferSourceNode.prototype;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      playing = gains.get(this);
+      return start.apply(this, args);
+    };
     AudioBufferSourceNode.prototype.stop = function (...args) {
-      told.push('cut');
+      if (playing && gains.get(this) === playing) told.push('cut');
       return stop.apply(this, args);
     };
     Object.assign(window, { gainsTold: () => told.splice(0) });
@@ -229,12 +273,6 @@ async function recordGains(page: Page) {
   return () =>
     page.evaluate(() => (window as unknown as { gainsTold: () => (number | 'cut')[] }).gainsTold());
 }
-
-/** One value between frames; the output runs at another rate than the sample. */
-const between = (data: ArrayLike<number>, position: number) => {
-  const frame = Math.floor(position);
-  return data[frame] + (data[frame + 1] - data[frame]) * (position - frame);
-};
 
 /**
  * Compares a recording with a loop that repeats: finds where in the loop the recording begins, then
@@ -244,67 +282,25 @@ function compareWithLoop(output: number[][], repeated: readonly Float32Array[], 
   const frames = output[0].length;
   const length = repeated[0].length;
   const step = SOURCE_RATE / rate;
-  // Two frames more, to read between the last frame and the first.
-  const loop = repeated.map((data) =>
-    Float32Array.from({ length: length + 2 }, (_, frame) => data[frame % length]),
-  );
-  /** RMS error relative to the sound, for output from `from`, when the loop is at `phase` there. */
-  const errorAt = (phase: number, from: number, count: number, every = 1) => {
-    let cross = 0;
-    let expected = 0;
-    let heard = 0;
-    for (let frame = from; frame < from + count; frame += every)
-      for (const channel of [0, 1]) {
-        const model = between(loop[channel], (phase + frame * step) % length);
-        cross += model * output[channel][frame];
-        expected += model * model;
-        heard += output[channel][frame] ** 2;
-      }
-    // The best gain is fitted, so only the shape counts, but silence never matches.
-    return heard > 0 ? Math.sqrt(Math.max(0, 1 - cross ** 2 / (expected * heard))) : 1;
-  };
-  // Where in the loop the recording begins. A few wave periods off looks almost right, so the best
-  // spot of every period is aligned to the frame before the periods are compared, over two seconds.
-  const closest = (phases: number[], count: number, every: number) =>
-    phases
-      .map((value) => (value + length) % length)
-      .map((phase) => ({ phase, error: errorAt(phase, 0, count, every) }))
-      .sort((a, b) => a.error - b.error);
-  const around = (center: number, reach: number, by: number) =>
-    Array.from({ length: Math.round((2 * reach) / by) + 1 }, (_, n) => center - reach + n * by);
-  const coarse = Array.from({ length: Math.ceil(length / 8) }, (_, n) =>
-    errorAt(n * 8, 0, 8000, 20),
-  );
-  const guesses = coarse
-    .flatMap((error, n) =>
-      error <= (coarse[n - 1] ?? Infinity) && error <= (coarse[n + 1] ?? Infinity) ? [n * 8] : [],
-    )
-    .map((guess) => closest(around(guess, 8, 1), 8000, 20)[0])
-    .sort((a, b) => a.error - b.error)
-    .slice(0, 40);
-  const [near] = closest(
-    guesses.flatMap(({ phase }) => around(phase, 1, 0.25)),
-    88_200,
-    47,
-  );
-  const [{ phase }] = closest(around(near.phase, 0.3, 0.02), 88_200, 13);
+  const { model, errorAt, findPhase } = fitLoop(output, repeated, step);
+  const phase = findPhase(0, 88_200);
 
   // An average hides a click, so the largest difference of any single sample counts too.
   let cross = 0;
   let expected = 0;
   for (let frame = 0; frame < frames; frame += 1)
     for (const channel of [0, 1]) {
-      const model = between(loop[channel], (phase + frame * step) % length);
-      cross += model * output[channel][frame];
-      expected += model * model;
+      const value = model(channel, phase, frame);
+      cross += value * output[channel][frame];
+      expected += value * value;
     }
   const level = Math.sqrt(expected / (2 * frames));
   const gain = cross / expected;
   let click = 0;
   for (let frame = 0; frame < frames; frame += 1)
     for (const channel of [0, 1]) {
-      const model = between(loop[channel], (phase + frame * step) % length);
-      click = Math.max(click, Math.abs(output[channel][frame] / gain - model) / level);
+      const value = model(channel, phase, frame);
+      click = Math.max(click, Math.abs(output[channel][frame] / gain - value) / level);
     }
   // Independent of what the loop should sound like: at every join, how much the step differs from
   // the one beside it, compared with the largest step of the sound itself. Per channel.
@@ -355,15 +351,11 @@ test.describe('on a device that runs at another rate than the sample', () => {
     const seconds = 3;
     const dialog = await openEditorWith(page, pad(seconds), false);
     await dialog.getByRole('button', { name: 'Find loop', exact: true }).click();
-    await dialog.getByRole('button', { name: /^Loop 1:/ }).click({ timeout: 20_000 });
-    await expect(dialog.getByRole('button', { name: 'Stop loop', exact: true })).toBeVisible();
+    const first = dialog.getByRole('button', { name: /^Loop 1:/ });
+    // Once before, to learn which loop it is.
+    await first.click({ timeout: 20_000 });
     const [start, end] = await loopFrames(dialog);
-
-    // Long enough for two joins wherever the recording begins, and longer than the whole sample.
-    const loopSeconds = (end - start) / SOURCE_RATE;
-    const output = await record(Math.max(seconds, 3 * loopSeconds) + 0.5, 44_100);
     await dialog.getByRole('button', { name: 'Stop loop', exact: true }).click();
-    const frames = output[0].length;
 
     // What the loop should sound like: the frames of the source file from start to end, repeated.
     const length = end - start;
@@ -371,6 +363,8 @@ test.describe('on a device that runs at another rate than the sample', () => {
     const loop = [0, 1].map((channel) =>
       Float32Array.from({ length }, (_, frame) => voices((start + frame) / SOURCE_RATE, channel)),
     );
+    const output = await wholeLoop(testInfo, first, record, loop);
+    const frames = output[0].length;
     const { joins, whole, click, joinSteps } = compareWithLoop(output, loop, 44_100);
     expect(joins).toBeGreaterThanOrEqual(2);
     expect(frames / 44_100).toBeGreaterThan(seconds);
@@ -405,10 +399,6 @@ test.describe('on a device that runs at another rate than the sample', () => {
     const [start, end] = defaultLoop(seconds);
     await expectLoopFrames(dialog, [start, end]);
     await dialog.getByLabel('Loop crossfade percent').fill('10');
-    await dialog.getByRole('button', { name: 'Play loop', exact: true }).click();
-    await expect(dialog.getByRole('button', { name: 'Stop loop', exact: true })).toBeVisible();
-    const output = await record((3 * (end - start)) / SOURCE_RATE + 0.5, 44_100);
-    await dialog.getByRole('button', { name: 'Stop loop', exact: true }).click();
 
     const source = [0, 1].map((channel) =>
       Float32Array.from({ length: seconds * SOURCE_RATE }, (_, frame) =>
@@ -429,6 +419,8 @@ test.describe('on a device that runs at another rate than the sample', () => {
     const jump = source.map((data, side) => Math.abs(data[start] - data[end - 1]) / ordinary[side]);
     expect(Math.max(...jump)).toBeGreaterThan(3);
 
+    const play = dialog.getByRole('button', { name: 'Play loop', exact: true });
+    const output = await wholeLoop(testInfo, play, record, loop);
     const { joins, whole, click, gain, joinSteps } = compareWithLoop(output, loop, 44_100);
     const steps = output.map(
       (data, side) => largestStep(data) / gain / (ordinary[side] * (SOURCE_RATE / 44_100)),
@@ -532,12 +524,12 @@ test.describe('on a device that runs at another rate than the sample', () => {
       // Firefox fades a loop that goes on with a timer, in 20 steps that can be heard. Only the last
       // ones are small, and a slow machine lets two to four of them arrive together, which is a
       // jump of up to 3 ordinary steps. So what comes out says how fast the machine is, and here
-      // only what the application asks for is judged: always quieter, down to nothing in a last
-      // step that is no jump, and cut only then. NOT proven in Firefox: that the end of this fade
-      // is heard without a jump.
+      // only what the application asks of the voice that plays is judged: all 20 steps, always
+      // quieter, down to nothing in a last step that is no jump, and cut only then. NOT proven in
+      // Firefox: that the end of this fade is heard without a jump.
       const cut = told.indexOf('cut');
       const fade = told.slice(0, cut) as number[];
-      expect(fade.length).toBeGreaterThan(1);
+      expect(fade).toHaveLength(20);
       expect(fade).toEqual([...new Set(fade)].sort((a, b) => b - a));
       expect(fade.at(-1)).toBe(0);
       expect((fade.at(-2)! * level) / ordinary).toBeLessThan(1.1);
@@ -611,16 +603,14 @@ test.describe('on a device that runs at another rate than the sample', () => {
     const dialog = await openEditorWith(page, pad(3), false);
     const [start, end] = defaultLoop(3);
     await expectLoopFrames(dialog, [start, end]);
-    // No crossfade and no search: this loop jumps, and the player repeats it faithfully.
-    await dialog.getByRole('button', { name: 'Play loop', exact: true }).click();
-    await expect(dialog.getByRole('button', { name: 'Stop loop', exact: true })).toBeVisible();
-    const output = await record((3 * (end - start)) / SOURCE_RATE + 0.5, 44_100);
-    await dialog.getByRole('button', { name: 'Stop loop', exact: true }).click();
     const loop = [0, 1].map((channel) =>
       Float32Array.from({ length: end - start }, (_, frame) =>
         voices((start + frame) / SOURCE_RATE, channel),
       ),
     );
+    // No crossfade and no search: this loop jumps, and the player repeats it faithfully.
+    const play = dialog.getByRole('button', { name: 'Play loop', exact: true });
+    const output = await wholeLoop(testInfo, play, record, loop);
     const { joins, whole, click, joinSteps } = compareWithLoop(output, loop, 44_100);
     testInfo.annotations.push({
       type: 'measured',
