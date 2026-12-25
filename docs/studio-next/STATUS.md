@@ -215,3 +215,4 @@ Follow the wave table in `GRAPH.md`. Wave 1 is S1, X2, F1 and P1 in parallel, ea
 - **CI on a6dd3b3: one red test, the same in Mobile Chrome, WebKit and Mobile Safari** (background-processing.spec.ts:516, the question about Undo in the recorder). Not the app: the test still used the names of the old recorder window. Corrected in 07bdb1f, passes in all five profiles; goes to GitHub with the next merge.
 - **T1 b2 0afb4ef:** one recording each, the measured block taken out; 360 of 360 locally; Quality 51853993552 green but macos-visual, which did not start (port 5196 in use). Left to the merge run. Review 2 (STANDARDS) runs.
 - **M1 b1 8e32259:** five repairs, 4,245 of 4,245 unit tests. Review 1 (SPEC and STANDARDS) runs.
+- **T1 r2 (0afb4ef): STANDARDS 0/3/0**, three small points in the test code, all accepted for b3; then the lead reads them and merges.
