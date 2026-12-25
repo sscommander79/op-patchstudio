@@ -5,7 +5,7 @@ import { isFloatSource } from './floatSource';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import { normalizeSecondRanges } from './loopEditing';
 import { countPcm24Hazards } from './pcmQuantisation';
-import { planAudioConversion } from './exportPlanning';
+import { channelRefusals, planAudioConversion } from './exportPlanning';
 import { displacedDrumText, drumPadClashes, exportedPad } from './drumPlaces';
 
 export interface DeviceExportPreflight {
@@ -131,6 +131,7 @@ export function buildDeviceExportPreflight(
   for (const sample of loaded)
     if (!validSample(sample))
       errors.push(`${sample.name || 'Unnamed sample'} has missing or invalid audio data.`);
+  errors.push(...channelRefusals(included));
   for (const sample of included) {
     if (!validSample(sample)) continue;
     const notice = resampledImportNotice(sample);

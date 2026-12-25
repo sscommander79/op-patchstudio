@@ -17,6 +17,7 @@ import { internalToPercent, percentToInternal } from './valueConversions';
 import { mergeImportedDrumSettings, mergeImportedMultisampleSettings } from './jsonImport';
 import {
   allocateUniqueExportNames,
+  channelRefusals,
   planAudioConversion,
   validateArchiveReferences,
 } from './exportPlanning';
@@ -165,6 +166,12 @@ function requireUsableBuffer(sampleName: string, buffer: AudioBuffer): void {
   }
 }
 
+/** Asked before anything is encoded: an export with such a sound cannot succeed. */
+function requireExportableChannels(samples: readonly (DrumSample | MultisampleFile)[]): void {
+  const refusals = channelRefusals(samples);
+  if (refusals.length) throw new Error(refusals.join(' '));
+}
+
 function planDrumSamples(state: AppState, audioFormat: AudioFormat): PlannedDrumSample[] {
   const clashes = drumPadClashes(state.drumSamples);
   if (clashes.length) throw new Error(clashes.join(' '));
@@ -173,6 +180,7 @@ function planDrumSamples(state: AppState, audioFormat: AudioFormat): PlannedDrum
     .filter((sample): sample is IndexedDrumSample & { file: File; audioBuffer: AudioBuffer } =>
       Boolean(sample.isLoaded && sample.file && sample.audioBuffer),
     );
+  requireExportableChannels(samples);
   const desiredNames = samples.map((sample) =>
     desiredOutputName(
       sample.file.name,
@@ -208,6 +216,7 @@ function planMultisampleSamples(
     ...sources.get(range.index)!,
     originalIndex: range.index,
   }));
+  requireExportableChannels(samples);
   const desiredNames = samples.map((sample) =>
     desiredOutputName(
       sample.file.name,
