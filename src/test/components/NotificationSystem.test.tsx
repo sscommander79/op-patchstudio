@@ -239,3 +239,57 @@ it('is already there, empty, when the first message comes: one, after its dialog
   expect(heard[0].dialogGone).toBe(true);
   expect(screen.getByRole('region', { name: 'Notifications' })).toBe(region);
 });
+
+function openWindow() {
+  const window = document.createElement('div');
+  window.setAttribute('role', 'dialog');
+  window.setAttribute('aria-modal', 'true');
+  document.body.append(window);
+  return window;
+}
+const settled = () => act(async () => vi.advanceTimersByTimeAsync(0));
+
+it('waits while a window is open, and then has its full time', async () => {
+  const window = openWindow(),
+    { dismissed } = timed([info('late')]);
+  await act(async () => vi.advanceTimersByTimeAsync(60_000));
+  expect(dismissed).toEqual([]);
+  // Announced at once all the same: it is in the live region, and not hidden from it.
+  expect(screen.getByRole('region', { name: 'Notifications' })).toHaveTextContent('Message late');
+  window.remove();
+  await settled();
+  await act(async () => vi.advanceTimersByTimeAsync(999));
+  expect(dismissed).toEqual([]);
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(dismissed).toEqual(['late']);
+});
+
+it('has its full time again when a window covered it before it was read', async () => {
+  const { dismissed } = timed([info('early')]);
+  await act(async () => vi.advanceTimersByTimeAsync(900));
+  const window = openWindow();
+  await settled();
+  await act(async () => vi.advanceTimersByTimeAsync(5_000));
+  expect(dismissed).toEqual([]);
+  window.remove();
+  await settled();
+  await act(async () => vi.advanceTimersByTimeAsync(999));
+  expect(dismissed).toEqual([]);
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(dismissed).toEqual(['early']);
+});
+
+it('never loses an error or a pinned notice that came while a window was open', async () => {
+  const window = openWindow(),
+    { dismissed } = timed([
+      info('failed', { type: 'error', duration: undefined }),
+      info('kept', { pinned: true, duration: undefined }),
+    ]);
+  await settled();
+  window.remove();
+  await settled();
+  await act(async () => vi.advanceTimersByTimeAsync(600_000));
+  expect(dismissed).toEqual([]);
+  expect(screen.getByText('Message failed')).toBeInTheDocument();
+  expect(screen.getByText('Message kept')).toBeInTheDocument();
+});

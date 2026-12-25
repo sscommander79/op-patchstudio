@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import { hasBlockingModal } from '../../utils/keyboardOwnership';
 
 export type NotificationType = 'success' | 'error' | 'info' | 'warning';
 
@@ -42,23 +43,38 @@ export function NotificationSystem({ notifications, onDismiss }: NotificationSys
   // Auto-dismiss notifications after their duration. An error without an explicit duration
   // gets no timer, so it cannot disappear before it has been read; nor does a pinned card,
   // which stays for as long as what it says is true.
+  // While a window is open the cards are hidden behind it (studio.css), so no time runs. They
+  // are announced all the same, and have their full time once the window is closed.
   useEffect(() => {
     const running = timers.current;
-    const shown = new Set(notifications);
-    running.forEach((timer, notification) => {
-      if (shown.has(notification)) return;
+    const stop = (timer: number, notification: Notification) => {
       window.clearTimeout(timer);
       running.delete(notification);
+    };
+    const shown = new Set(notifications);
+    running.forEach((timer, notification) => {
+      if (!shown.has(notification)) stop(timer, notification);
     });
-    notifications.forEach((notification) => {
-      const lasting = notification.type === 'error' || notification.pinned;
-      const duration = notification.duration || (lasting ? 0 : 5000);
-      if (!duration || running.has(notification)) return;
-      running.set(
-        notification,
-        window.setTimeout(() => dismiss.current(notification.id), duration),
-      );
-    });
+    if (!notifications.length) return;
+    const keepTime = () => {
+      if (hasBlockingModal()) {
+        running.forEach(stop);
+        return;
+      }
+      notifications.forEach((notification) => {
+        const lasting = notification.type === 'error' || notification.pinned;
+        const duration = notification.duration || (lasting ? 0 : 5000);
+        if (!duration || running.has(notification)) return;
+        running.set(
+          notification,
+          window.setTimeout(() => dismiss.current(notification.id), duration),
+        );
+      });
+    };
+    keepTime();
+    const windows = new MutationObserver(keepTime);
+    windows.observe(document.body, { childList: true, subtree: true });
+    return () => windows.disconnect();
   }, [notifications]);
 
   useEffect(() => {
@@ -194,6 +210,7 @@ export function NotificationSystem({ notifications, onDismiss }: NotificationSys
   return (
     <div
       role="region"
+      className="studio-notices"
       aria-label="Notifications"
       aria-live="polite"
       aria-relevant="additions text"
