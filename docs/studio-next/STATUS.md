@@ -197,3 +197,4 @@ Follow the wave table in `GRAPH.md`. Wave 1 is S1, X2, F1 and P1 in parallel, ea
 - **T1 r1 (2979459): STANDARDS 2/3/0, all accepted.** Both blockers say that a second recording can hide a fault of the first. b2 makes no second recording of a loop: the measured block is taken out and the rest of the same recording is judged by the same limits. Also sharper checks of the Firefox fade and of silence on one side.
 - **T1 b2 is being built.**
 - **U1 P7 b2 done: 700e8fd** (six points of review 1). 4,186 unit; its browser tests 30 of 30 in three browsers; pictures 12 of 12 unchanged; P7 as a whole 167 lines added, 171 removed in src. Review 2 runs on the repairs only, both axes.
+- **U1 P2 b4 done: 89642bc** (nine last points; 4,145 unit; `npm test` still exits 1 only because of the 356 stray errors that P1 repairs). Short review of these repairs runs, both axes; then the merge after P1.
