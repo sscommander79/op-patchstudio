@@ -250,7 +250,7 @@ const helpTopics = [
   },
   {
     title: 'Library',
-    says: 'The library is stored in this browser. After the first visit the studio also opens without a connection, but hosted pages such as the feedback form need one.',
+    says: 'The library is stored in this browser. Once the browser has stored the studio files, the studio also opens without a connection; hosted pages such as the feedback form still need one.',
   },
   { title: 'Back up or transfer', says: 'Full-library backup and restore is not available yet.' },
 ] as const;

@@ -75,10 +75,13 @@ describe('PWAUpdatePrompt', () => {
   });
 
   it('shows nothing when the files are stored: a notice nobody asked for can swallow a click', () => {
-    const { container } = render(<PWAUpdatePrompt />);
+    const reloadPage = vi.fn();
+    const { container } = render(<PWAUpdatePrompt reloadPage={reloadPage} />);
     act(() => pwa.options?.onOfflineReady?.());
 
     expect(container).toBeEmptyDOMElement();
+    expect(pwa.postMessage).not.toHaveBeenCalled();
+    expect(reloadPage).not.toHaveBeenCalled();
   });
 
   it('keeps Later as the deferral for a blocked update', async () => {
