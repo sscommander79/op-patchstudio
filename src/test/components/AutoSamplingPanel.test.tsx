@@ -655,9 +655,8 @@ describe('AutoSamplingPanel', () => {
       />
     );
 
-    it('explains manual alternatives without promising permission when the browser has no MIDI API', async () => {
+    it('explains manual alternatives without promising permission when the browser has no MIDI API', () => {
       setMidiApi(undefined);
-      const user = userEvent.setup();
       render(panel());
       const note = screen.getByRole('note');
       expect(note).toHaveTextContent(/This browser cannot send MIDI/);
@@ -670,10 +669,7 @@ describe('AutoSamplingPanel', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       // Asking again would not help, so nothing offers it.
       expect(screen.getByText('MIDI: not possible in this browser')).toBeVisible();
-      await user.click(connectRoute());
-      expect(midi.enable).not.toHaveBeenCalled();
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /Try again/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: /^(Connect|Try again)/ })).toBeNull();
     });
 
     it('offers a retry and manual alternatives when a supported browser refuses MIDI permission', async () => {

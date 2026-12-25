@@ -1402,6 +1402,81 @@ describe('silent and unfinished notes', () => {
     expect(await exported()).toEqual(kit([1, 36], [2, 37]));
   });
 
+  it('that failed stay open when other notes are recorded after them, until they are recorded', async () => {
+    // Pads 13 to 18 get 48 to 53, and pad 19 gets 54, which fails.
+    lost = new Set([54]);
+    remember({ pads: 7 }, { startNote: 48 });
+    const { user } = open([], { kind: 'drum', padIndex: 12 });
+    await choose(user);
+    await run(user, 6);
+    lost = new Set();
+    set('First pad', 1);
+    set('Number of pads', 1);
+    set('First note', 60);
+    await run(user, 7);
+    const missing = () => screen.queryByRole('region', { name: 'Unfinished notes' });
+    expect(missing()).toHaveTextContent(/MIDI 54/);
+    await add(user);
+    expect(screen.getByRole('group', { name: 'What is left' })).toHaveTextContent(
+      /^7 sounds added\. Still to be recorded: pad 19, .*MIDI 54\)\./,
+    );
+    await hear(user);
+    await user.click(button('Record the missing note'));
+    await finished(1);
+    expect(missing()).toBeNull();
+    await add(user);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect((await exported()).map(([pad]) => pad)).toEqual([1, 13, 14, 15, 16, 17, 18, 19]);
+  });
+
+  it('of a kit that was silent throughout stay open after a kit for other pads', async () => {
+    silent = new Set([36, 37]);
+    const { user } = await openKit(2);
+    await run(user, 0);
+    set('First pad', 3);
+    set('First note', 40);
+    await run(user, 2);
+    expect(silentPads()).toMatch(/pad 1, .*pad 2, /);
+    // It is no advice about the kit that was heard.
+    expect(silentPads()).not.toMatch(/No note was heard at all/);
+    await add(user);
+    expect(screen.getByRole('group', { name: 'What is left' })).toHaveTextContent(
+      /^2 sounds added\. Still to be recorded: pad 1, .*pad 2, /,
+    );
+  });
+
+  it('go to their own pads together, also when two runs played one note for two pads', async () => {
+    silent = new Set([36]);
+    const { user } = await openKit(1);
+    await run(user, 0);
+    set('First pad', 3);
+    await run(user, 0);
+    expect(silentPads()).toMatch(/pad 1, .*pad 3, /);
+    silent = new Set();
+    midi.outputs[0].send.mockClear();
+    await user.click(button('Record the 2 silent notes again'));
+    await finished(2);
+    expect(notesOn()).toEqual([36, 36]);
+    expect(silentPads()).toBe('');
+    await add(user);
+    expect(await exported()).toEqual(kit([1, 36], [3, 36]));
+  });
+
+  it('are replaced by a new run for their pads, whatever notes it plays', async () => {
+    silent = new Set([36]);
+    lost = new Set([37]);
+    const { user } = await openKit(2);
+    await run(user, 0);
+    expect(silentPads()).toMatch(/pad 1/);
+    expect(screen.getByRole('region', { name: 'Unfinished notes' })).toHaveTextContent(/pad 2/);
+    set('First note', 40);
+    await run(user, 2);
+    expect(silentPads()).toBe('');
+    expect(screen.queryByRole('region', { name: 'Unfinished notes' })).toBeNull();
+    await add(user);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('leave nothing behind when the recorder is closed during them and opened again', async () => {
     const { user, show } = await openKit(3);
     let go = () => {};

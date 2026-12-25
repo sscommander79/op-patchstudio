@@ -91,6 +91,9 @@ const sameNote = (a: RunNote, b: RunNote) =>
   a.note === b.note && a.pad?.padIndex === b.pad?.padIndex;
 /** The same note for the same pad in the same run, which is recorded only once. */
 const sameRequest = (a: RunNote, b: RunNote) => a.run === b.run && sameNote(a, b);
+/** Two notes of which only one is wanted: for one pad of a kit, or for one key of an instrument. */
+const samePlace = (a: RunNote, b: RunNote) =>
+  a.pad || b.pad ? a.pad?.padIndex === b.pad?.padIndex : a.note === b.note;
 /** The notes of a kit by pad, whatever interrupted them. Notes without a pad stay as they are. */
 const byPad = (notes: RunNote[]) =>
   [...notes].sort((a, b) => (a.pad && b.pad ? a.pad.padIndex - b.pad.padIndex : 0));
@@ -815,12 +818,13 @@ export function AutoSamplingPanel(props: Props) {
       keptRetry && (!reviewTakes || (kept && !kept.selected))
         ? `The new recording of ${describe(keptRetry)} has a problem too. It is not ticked.`
         : '';
-  /** The last kit gave nothing at all to hear. */
-  const allSilent =
-    !running &&
-    silentAgain.length > 0 &&
-    !missingNotes.length &&
-    !recorded.some(({ run }) => run === silentNotes[0]?.run);
+  /** The last kit of which there was nothing at all to hear, if it is still to be recorded. */
+  const silentRun = Math.max(
+      ...silentAgain
+        .map(({ run }) => run)
+        .filter((run) => !recorded.some((other) => other.run === run)),
+    ),
+    allSilent = !running && silentRun > 0 && !missingNotes.length;
   // As text, so that it is only told when something in it is different.
   const openNotes = JSON.stringify({
     retries: retries.map((retry) => ({ takeId: retry.takeId, text: describe(retry) })),
@@ -986,9 +990,10 @@ export function AutoSamplingPanel(props: Props) {
       runSettings = kit
         ? { ...settings, startNote: firstNote, endNote: firstNote, step: 1 }
         : settings;
-    const asPlanned = (note: number): RunNote =>
-      kitNotes?.find((planned) => planned.note === note) ?? { note, run };
-    const describePlanned = (note: number) => describe(asPlanned(note));
+    /** All that is played, in turn. A note can be in it for several pads. */
+    let planned: RunNote[] = [],
+      playedCount = 0;
+    const current = () => planned[playedCount];
     runTakeCountRef.current = 0;
     let silentCount = 0,
       warnedCount = 0;
@@ -1025,6 +1030,7 @@ export function AutoSamplingPanel(props: Props) {
     try {
       notes = kit || onlyNote === undefined ? validateAutoSampleSettings(runSettings) : [onlyNote];
       if (kitNotes) notes = kitNotes.map(({ note }) => note);
+      planned = kitNotes ?? notes.map((note) => ({ note, run }));
       runTotalRef.current = notes.length;
       // The real rate is only known once the input is open; `admit` below decides then.
       const refused = refusal(undefined, notes.length);
@@ -1047,15 +1053,16 @@ export function AutoSamplingPanel(props: Props) {
       }
       const output = connectedOutput();
       lease = reserve();
-      pendingNotesRef.current = checkSound || retry ? [] : notes.map(asPlanned);
+      pendingNotesRef.current = checkSound || retry ? [] : planned;
       const earlierUnfinished = unfinishedNotes,
         earlierSilent = silentNotes;
-      if (onlyNote === undefined && !again) setUnfinishedNotes([]);
-      if (kit && !checkSound && !retry) {
-        // From here on they are either heard, silent once more, or unfinished.
-        setSilentNotes((current) =>
-          again ? current.filter((note) => !again.some((other) => sameRequest(other, note))) : [],
-        );
+      if (onlyNote === undefined) {
+        // From here on what is played is either heard, silent once more, or unfinished. What is
+        // still open for other pads or notes stays so.
+        const isOther = (note: RunNote) =>
+          !planned.some((other) => (again ? sameRequest : samePlace)(other, note));
+        if (!again) setUnfinishedNotes((open) => open.filter(isOther));
+        setSilentNotes((open) => open.filter(isOther));
       }
       if (!checkSound) {
         setFailedRetry(undefined);
@@ -1066,7 +1073,7 @@ export function AutoSamplingPanel(props: Props) {
       cleanupBarrierRef.current = barrier;
       setRunning(true);
       onRunningChange(true);
-      setPassing(`Preparing ${describePlanned(notes[0])}...`);
+      setPassing(`Preparing ${describe(current())}...`);
       sampler = new AutoSampler({
         createCapture: (callbacks, request) =>
           joinAutoCaptureCleanup(
@@ -1081,12 +1088,12 @@ export function AutoSamplingPanel(props: Props) {
           refusedAtStart = reason !== undefined && remaining === notes.length;
           return reason;
         },
-        onWaiting: (note, waiting) => {
+        onWaiting: (_note, waiting) => {
           if (runId === runIdRef.current)
             setPassing(
               waiting
-                ? `Waiting for the input to become quiet before ${describePlanned(note)}...`
-                : `Recording ${describePlanned(note)}...`,
+                ? `Waiting for the input to become quiet before ${describe(current())}...`
+                : `Recording ${describe(current())}...`,
             );
         },
         midi: {
@@ -1111,7 +1118,7 @@ export function AutoSamplingPanel(props: Props) {
                 routeKey: runRouteKey,
                 audioBuffer: result.take.audioBuffer,
                 rootNote: result.rootNote,
-                padIndex: asPlanned(result.rootNote).pad?.padIndex,
+                padIndex: current().pad?.padIndex,
                 notices: result.warnings,
               };
             else if (evidenceGenerationRef.current === evidenceGeneration) {
@@ -1126,39 +1133,40 @@ export function AutoSamplingPanel(props: Props) {
             }
             return;
           }
-          const planned = asPlanned(result.rootNote),
-            { pad, inOrder } = planned;
+          const recording = current(),
+            { pad, inOrder } = recording;
           runTakeCountRef.current += 1;
           failedAgain = !!retry && !result.selected;
           if (replacing && failedAgain) {
             setFailedRetry({
-              ...planned,
+              ...recording,
               takeId: retry.takeId,
               messages: result.warnings,
             });
             return;
           }
           // Only now is the note recorded, and only for this run.
-          const others = (note: RunNote) => !sameRequest(note, planned);
+          const others = (note: RunNote) => !sameRequest(note, recording);
           pendingNotesRef.current = pendingNotesRef.current.filter(others);
           setUnfinishedNotes((current) => current.filter(others));
           if (!result.selected) warnedCount += 1;
-          if (failedAgain) setKeptRetry({ ...planned, takeId: result.take.id });
+          if (failedAgain) setKeptRetry({ ...recording, takeId: result.take.id });
           onTake(
             { ...result, run, ...(pad && { pad, inOrder }) },
             replacing ? retry.takeId : undefined,
           );
-          setRecorded((current) => [...current, { ...planned, takeId: result.take.id }]);
+          setRecorded((current) => [...current, { ...recording, takeId: result.take.id }]);
           setWarnedTakes((current) => [
             ...current.filter(({ takeId }) => takeId !== retry?.takeId),
-            ...(result.selected ? [] : [{ ...planned, run, takeId: result.take.id }]),
+            ...(result.selected ? [] : [{ ...recording, run, takeId: result.take.id }]),
           ]);
         },
         ...(kit && {
-          onSilent: (note: number, completed: number, total: number) => {
+          onSilent: (_note: number, completed: number, total: number) => {
             if (runId !== runIdRef.current) return;
-            const planned = asPlanned(note),
-              told = describe(planned);
+            const silent = current(),
+              told = describe(silent);
+            playedCount = completed;
             if (checkSound) {
               setProgress(
                 `${capital(told)} stayed silent. This is fine when your instrument has no sound on this note.${checkRows.length > 1 ? ' Try the next pad.' : ''}`,
@@ -1169,18 +1177,18 @@ export function AutoSamplingPanel(props: Props) {
             if (retry) {
               if (replacing)
                 setFailedRetry({
-                  ...planned,
+                  ...silent,
                   takeId: retry.takeId,
                   messages: ['The new recording was silent.'],
                 });
               else setProgress(`This time ${told} stayed silent, so nothing was added.`);
               return;
             }
-            const others = (other: RunNote) => !sameRequest(other, planned);
+            const others = (other: RunNote) => !sameRequest(other, silent);
             silentCount += 1;
             pendingNotesRef.current = pendingNotesRef.current.filter(others);
             setUnfinishedNotes((current) => current.filter(others));
-            setSilentNotes((current) => [...current.filter(others), planned]);
+            setSilentNotes((current) => [...current.filter(others), silent]);
             setProgress(
               completed === total
                 ? drumRunResult(total, silentCount, warnedCount)
@@ -1188,15 +1196,17 @@ export function AutoSamplingPanel(props: Props) {
             );
           },
         }),
-        onProgress: (completed, total, note) => {
+        onProgress: (completed, total) => {
           if (runId !== runIdRef.current || checkSound) return;
+          const told = describe(current());
+          playedCount = completed;
           if (retry) {
-            if (!failedAgain) setProgress(`${capital(describePlanned(note))} was recorded again.`);
+            if (!failedAgain) setProgress(`${capital(told)} was recorded again.`);
           } else
             setProgress(
               completed === total
                 ? drumRunResult(total, silentCount, warnedCount)
-                : `Played ${completed} of ${total}: ${describePlanned(note)} was recorded.`,
+                : `Played ${completed} of ${total}: ${told} was recorded.`,
             );
         },
         onError: (message) => {
@@ -1231,7 +1241,7 @@ export function AutoSamplingPanel(props: Props) {
           pendingCheck.audioBuffer.length * pendingCheck.audioBuffer.numberOfChannels * 4;
         checkBytesRef.current = bytes;
         onCheckBytesChange(bytes);
-        const checked = asPlanned(pendingCheck.rootNote),
+        const [checked] = planned,
           told =
             `Sound received${checked.pad ? ` from ${namedPad(checked.pad.padIndex)}` : ''}, ${describeNote(checked.note)}. ${pendingCheck.notices.join(' ')}`.trim();
         setCheckEvidence({ ...pendingCheck, told });
@@ -1849,7 +1859,7 @@ export function AutoSamplingPanel(props: Props) {
               ]}
               disabled={againBlocked}
             >
-              {allSilent && (
+              {allSilent && !recorded.some(({ run }) => run > silentRun) && (
                 <p>
                   No note was heard at all. Check the MIDI channel,{' '}
                   {matched ? 'the notes of the pads' : 'the first note'} and where the sound comes
