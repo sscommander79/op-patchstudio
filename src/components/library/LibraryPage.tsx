@@ -1307,7 +1307,8 @@ export function LibraryPage() {
                 <p role="status" aria-label="Library preview status">
                   {previewMessage}
                 </p>
-                {previewingId && (
+                {/* Its row has a Stop. This one is for a row that is not shown. */}
+                {previewingId && !paginatedPresets.some(({ id }) => id === previewingId) && (
                   <button type="button" onClick={() => stopLibraryPreview()}>
                     Stop library preview
                   </button>
