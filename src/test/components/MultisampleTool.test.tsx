@@ -394,6 +394,8 @@ describe('MultisampleTool ADSR Integration', () => {
           loopOnRelease: true,
           loopStart: 0,
           loopEnd: 2,
+          inFrame: 0,
+          outFrame: 88200,
         },
       );
     });

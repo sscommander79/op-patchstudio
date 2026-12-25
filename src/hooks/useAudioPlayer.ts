@@ -914,7 +914,8 @@ export function useAudioPlayer() {
           : { start: 0, end: audioBuffer.length };
         const selectedLength = selectedRange.end - selectedRange.start;
         let playbackBuffer = audioBuffer;
-        if (hasSelectedRange || options.reverse) {
+        // The whole sound needs no copy, which would cost time at every key.
+        if (selectedLength !== audioBuffer.length || options.reverse) {
           playbackBuffer = audioContext.createBuffer(
             audioBuffer.numberOfChannels,
             selectedLength,
@@ -1022,9 +1023,10 @@ export function useAudioPlayer() {
           onEnded: options.onEnded,
         };
 
-        // Store note state. A voice that is replaced under its name has nothing more to tell.
+        // Store note state. A voice that is replaced under its name could not be released any more,
+        // so it stops, and it has nothing more to tell.
         const replaced = activeNotesRef.current.get(noteId);
-        if (replaced) replaced.onEnded = undefined;
+        if (replaced) cleanupNoteState(noteId, replaced);
         activeNotesRef.current.set(noteId, noteState);
         lastNoteRef.current = noteState;
 
@@ -1073,8 +1075,9 @@ export function useAudioPlayer() {
 
       // Check if this is a pattern (contains wildcard or is a base pattern)
       if (noteId.includes('*') || noteId.endsWith('-')) {
-        // Pattern matching: find all notes that start with the pattern
-        const pattern = noteId.replace('*', '').replace(/-$/, '');
+        // Pattern matching: find all notes that start with the pattern. A dash at its end counts:
+        // without it, note 6 would also be the start of notes 60 to 69.
+        const pattern = noteId.replace('*', '');
         for (const [id] of activeNotesRef.current) {
           if (id.startsWith(pattern)) {
             handleNote(id);
