@@ -379,6 +379,10 @@ export type AppAction =
   | {
       type: 'IMPORT_OP1_DRUM_PRESET';
       payload: {
+        operationId: string;
+        filename: string;
+        /** The drum kit that the import was started for; any other kit is left alone. */
+        expected: Pick<AppState, 'drumSamples' | 'drumSettings' | 'importedDrumPreset'>;
         samples: Array<{
           keyIndex: number;
           file: File;
@@ -1414,6 +1418,21 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     }
 
     case 'IMPORT_OP1_DRUM_PRESET': {
+      const { operationId, filename, expected } = action.payload;
+      if (!matchesProject(state, expected))
+        return {
+          ...state,
+          notifications: [
+            ...state.notifications,
+            {
+              id: `op1-import-${operationId}`,
+              type: 'error',
+              title: 'OP-1 preset not imported',
+              message: `The drum kit changed while “${filename}” was being read. Nothing was added. Import the file again to add it to this kit.`,
+            },
+          ],
+        };
+
       // Start with existing drum samples
       const newDrumSamples = [...state.drumSamples];
 
@@ -1496,6 +1515,15 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         ...state,
         drumSamples: newDrumSamples,
         drumSettings: updatedDrumSettings,
+        notifications: [
+          ...state.notifications,
+          {
+            id: `op1-import-${operationId}`,
+            type: 'success',
+            title: 'OP-1 preset imported',
+            message: `"${action.payload.presetName}" loaded with ${action.payload.samples.length} samples`,
+          },
+        ],
       };
     }
 

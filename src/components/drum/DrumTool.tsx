@@ -1,5 +1,5 @@
 import { ProcessingButton } from '../common/ProcessingDialog';
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import { DrumFunctionButton, DrumMachine, DrumIcon } from './DrumDesignPrimitives';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 import './DrumDesign.css';
@@ -93,7 +93,7 @@ export function DrumTool({
   const sliceSourceInputRef = useRef<HTMLInputElement>(null);
   const directoryInputRef = useRef<HTMLInputElement>(null);
   const currentStateRef = useRef(state);
-  const op1OperationRef = useRef(0);
+  const op1ImportRef = useRef<{ filename: string } | null>(null);
   currentStateRef.current = state;
 
   const selectSample = (index: number, expectedAsset?: DrumSample) => {
@@ -233,9 +233,42 @@ export function DrumTool({
     for (const [offset, file] of files.entries()) await handleFileUpload(startIndex + offset, file);
   };
 
+  // Ends an OP-1 import that is still being read. Its result is dropped when it comes.
+  const stopOP1Import = useCallback(
+    (message: (filename: string) => string) => {
+      const running = op1ImportRef.current;
+      if (!running) return;
+      op1ImportRef.current = null;
+      dispatch({ type: 'SET_LOADING', payload: false });
+      dispatch({
+        type: 'ADD_NOTIFICATION',
+        payload: {
+          id: `op1-import-stopped-${crypto.randomUUID()}`,
+          type: 'info',
+          title: 'OP-1 import stopped',
+          message: message(running.filename),
+        },
+      });
+    },
+    [dispatch],
+  );
+  useEffect(
+    () => () =>
+      stopOP1Import(
+        (filename) =>
+          `You left the drum tool while “${filename}” was being read. Nothing was added.`,
+      ),
+    [stopOP1Import],
+  );
+
   const handleOP1PresetImport = async (file: File) => {
-    const expectedProjectGeneration = state.projectGeneration ?? 0;
-    const operation = ++op1OperationRef.current;
+    stopOP1Import(
+      (filename) =>
+        `Another OP-1 import was started while “${filename}” was being read. Nothing was added from “${filename}”.`,
+    );
+    const operation = { filename: file.name };
+    op1ImportRef.current = operation;
+    const { drumSamples, drumSettings, importedDrumPreset } = currentStateRef.current;
     try {
       dispatch({ type: 'SET_LOADING', payload: true });
       dispatch({ type: 'SET_ERROR', payload: null });
@@ -268,34 +301,23 @@ export function DrumTool({
         }),
       );
 
-      if (
-        operation !== op1OperationRef.current ||
-        (currentStateRef.current.projectGeneration ?? 0) !== expectedProjectGeneration
-      )
-        throw new Error(
-          'The project was replaced or another OP-1 import started while this preset was preparing. Start the import again.',
-        );
+      if (operation !== op1ImportRef.current) return;
+      if (!samples.length)
+        throw new Error(`No sound could be read from “${file.name}”. Nothing was changed.`);
 
-      // Import the preset into the app state
+      // The project decides whether this is still the kit of the import, and tells the result.
       dispatch({
         type: 'IMPORT_OP1_DRUM_PRESET',
         payload: {
+          operationId: crypto.randomUUID(),
+          filename: file.name,
+          expected: { drumSamples, drumSettings, importedDrumPreset },
           samples,
           presetName: preset.name,
         },
       });
-
-      // Show success notification
-      dispatch({
-        type: 'ADD_NOTIFICATION',
-        payload: {
-          id: Date.now().toString(),
-          type: 'success',
-          title: 'OP-1 preset imported',
-          message: `"${preset.name}" loaded with ${preset.samples.length} samples`,
-        },
-      });
     } catch (error) {
+      if (operation !== op1ImportRef.current) return;
       console.error('Error importing OP-1 preset:', error);
       dispatch({
         type: 'ADD_NOTIFICATION',
@@ -307,7 +329,10 @@ export function DrumTool({
         },
       });
     } finally {
-      if (operation === op1OperationRef.current) dispatch({ type: 'SET_LOADING', payload: false });
+      if (operation === op1ImportRef.current) {
+        op1ImportRef.current = null;
+        dispatch({ type: 'SET_LOADING', payload: false });
+      }
     }
   };
 
