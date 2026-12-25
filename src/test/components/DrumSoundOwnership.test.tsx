@@ -1,0 +1,182 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DrumTool } from '../../components/drum/DrumTool';
+import {
+  AppContextProvider,
+  initialState,
+  useAppContext,
+  type AppAction,
+  type AppState,
+  type DrumSample,
+} from '../../context/AppContext';
+import { drumPadClashes } from '../../utils/drumPlaces';
+
+vi.mock('../../hooks/useAudioPlayer', () => ({
+  useAudioPlayer: () => ({ play: vi.fn(async () => true), stopCurrentPlayback: vi.fn() }),
+}));
+
+let state!: AppState;
+let dispatch!: (action: AppAction) => void;
+function Project() {
+  const context = useAppContext();
+  state = context.state;
+  dispatch = context.dispatch;
+  return <DrumTool />;
+}
+
+/** A sound of one second that starts to swing before and after zero, so that a crossing is near. */
+function sound(name: string, exportedTo?: number): Partial<DrumSample> {
+  const audioBuffer = new AudioContext().createBuffer(1, 8_000, 8_000);
+  audioBuffer
+    .getChannelData(0)
+    .forEach((_, frame, data) => (data[frame] = Math.sin((frame + 5) / 7)));
+  return {
+    file: new File([name], name),
+    audioBuffer,
+    name,
+    isLoaded: true,
+    outPoint: 1,
+    duration: 1,
+    isAssigned: exportedTo !== undefined,
+    assignedKey: exportedTo,
+  };
+}
+/** Opens a project, as a saved one is opened. Its places are given by their index. */
+function open(sounds: Record<number, Partial<DrumSample>>) {
+  render(
+    <AppContextProvider>
+      <Project />
+    </AppContextProvider>,
+  );
+  act(() =>
+    dispatch({
+      type: 'RESTORE_SESSION',
+      payload: {
+        ...initialState,
+        drumSamples: Object.entries(sounds).map(([index, item]) => ({
+          ...initialState.drumSamples[0],
+          ...item,
+          originalIndex: Number(index),
+        })),
+      } as unknown as Extract<AppAction, { type: 'RESTORE_SESSION' }>['payload'],
+    }),
+  );
+}
+const press = (index: number) =>
+  fireEvent.click(document.querySelector(`button[data-drum-pad="${index}"]`)!);
+const names = () => state.drumSamples.map((item) => (item.isLoaded ? item.name : ''));
+const target = (index: number) =>
+  fireEvent.change(screen.getByLabelText('Move or swap with pad'), {
+    target: { value: String(index) },
+  });
+const move = () => screen.getByRole('button', { name: 'Move or swap', hidden: true });
+
+beforeEach(() => vi.clearAllMocks());
+
+describe('Move or swap with a pad that a sound shown elsewhere is exported to', () => {
+  it('is not offered as an empty pad, and names that sound', () => {
+    open({ 0: sound('kick.wav', 0), 5: sound('clap.wav', 2) });
+    press(0);
+    target(2);
+    expect(screen.queryByText('Pad 3 is empty. The selected sound will move there.')).toBeNull();
+    expect(screen.getByText(/Pad 3, snare, is used by “clap\.wav”/)).toBeInTheDocument();
+    fireEvent.click(move());
+    expect(names().slice(0, 6)).toEqual(['kick.wav', '', '', '', '', 'clap.wav']);
+    expect(drumPadClashes(state.drumSamples)).toEqual([]);
+  });
+
+  it('is not done either when the other sound of a swap would go to such a pad', () => {
+    // Pad 1 shows a sound that is exported to pad 9, and clap is exported to pad 1.
+    open({ 0: sound('kick.wav', 8), 3: sound('snare.wav', 3), 5: sound('clap.wav', 0) });
+    press(0);
+    target(3);
+    expect(screen.getByText(/Pad 1, kick, is used by “clap\.wav”/)).toBeInTheDocument();
+    fireEvent.click(move());
+    expect(names().slice(0, 6)).toEqual(['kick.wav', '', '', 'snare.wav', '', 'clap.wav']);
+  });
+
+  it('is done for that sound itself, to the pad it is exported to and to the one it is shown on', () => {
+    open({ 0: sound('kick.wav', 0), 5: sound('clap.wav', 2) });
+    press(5);
+    target(2);
+    expect(screen.getByText(/pad 3 is empty/i)).toBeInTheDocument();
+    fireEvent.click(move());
+    expect(names().slice(0, 6)).toEqual(['kick.wav', '', 'clap.wav', '', '', '']);
+    expect(state.drumSamples[2]).toMatchObject({ isAssigned: true, assignedKey: 2 });
+
+    act(() => dispatch({ type: 'UNDO' }));
+    expect(state.drumSamples[5].assignedKey).toBe(2);
+    target(5);
+    expect(screen.getByText(/shown on this pad, but exported to pad 3/i)).toBeInTheDocument();
+    fireEvent.click(move());
+    expect(state.drumSamples[5]).toMatchObject({ name: 'clap.wav', assignedKey: 5 });
+    expect(screen.getByText('The selected sound is on this pad now.')).toBeInTheDocument();
+    expect(move()).toBeDisabled();
+  });
+
+  it('gives a sound without a pad its pad in the same way', () => {
+    open({ 5: sound('clap.wav', 2), 24: sound('waits.wav') });
+    fireEvent.click(screen.getByRole('button', { name: 'waits.wav', hidden: true }));
+    target(2);
+    expect(screen.getByText(/is used by “clap\.wav”/)).toBeInTheDocument();
+    fireEvent.click(move());
+    expect(names()[24]).toBe('waits.wav');
+    target(3);
+    fireEvent.click(move());
+    expect(names()[3]).toBe('waits.wav');
+  });
+});
+
+describe('what is being set belongs to its sound', () => {
+  const start = () => screen.getByLabelText('Playback start (seconds)');
+
+  it('is not given to the sound that takes the place while a number is typed', () => {
+    open({ 0: sound('kick.wav', 0) });
+    fireEvent.change(start(), { target: { value: '0.25' } });
+    // An import that ends now, as it does when the project is told of it.
+    act(() =>
+      dispatch({
+        type: 'UPDATE_DRUM_SAMPLE',
+        payload: { index: 0, updates: sound('other.wav', 0) },
+      }),
+    );
+    fireEvent.blur(start());
+    expect(state.drumSamples[0]).toMatchObject({ name: 'other.wav', inPoint: 0 });
+    expect(start()).toHaveValue(0);
+  });
+
+  it('follows its sound to another pad', () => {
+    open({ 0: sound('kick.wav', 0), 3: sound('snare.wav', 3) });
+    fireEvent.change(start(), { target: { value: '0.25' } });
+    act(() => dispatch({ type: 'SWAP_DRUM_SAMPLES', payload: { fromIndex: 0, toIndex: 3 } }));
+    fireEvent.blur(start());
+    expect(state.drumSamples[3]).toMatchObject({ name: 'kick.wav', inPoint: 0.25 });
+    expect(state.drumSamples[0]).toMatchObject({ name: 'snare.wav', inPoint: 0 });
+  });
+
+  it('is kept by a held slider when another pad is pressed, as one step of Undo', () => {
+    open({ 0: sound('kick.wav', 0), 3: sound('snare.wav', 3) });
+    press(0);
+    const gain = () => screen.getByRole('slider', { name: 'Gain', hidden: true });
+    const held = gain();
+    fireEvent.pointerDown(held);
+    fireEvent.change(held, { target: { value: '4' } });
+    fireEvent.change(held, { target: { value: '6' } });
+    press(3);
+    // The finger is still on it.
+    fireEvent.change(held, { target: { value: '9' } });
+    expect(gain()).toHaveValue('0');
+    expect([0, 3].map((index) => state.drumSamples[index].gain)).toEqual([6, 0]);
+    act(() => dispatch({ type: 'UNDO' }));
+    expect([0, 3].map((index) => state.drumSamples[index].gain)).toEqual([0, 0]);
+  });
+});
+
+it('moves start and end of one sound to zero crossings with the settings that everyone has', () => {
+  open({ 0: sound('kick.wav', 0) });
+  expect(state.drumSettings.autoZeroCrossing).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Apply zero crossing', hidden: true }));
+  const { inPoint, outPoint } = state.drumSamples[0];
+  expect(inPoint).toBeGreaterThan(0);
+  expect(outPoint).toBeLessThan(1);
+});

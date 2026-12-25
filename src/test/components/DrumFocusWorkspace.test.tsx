@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { describe, expect, it, vi } from 'vitest';
 import { DrumFocusWorkspace } from '../../components/drum/DrumFocusWorkspace';
 import { DrumSampleSettingsModal } from '../../components/drum/DrumSampleSettingsModal';
+import { DrumMove, WaitingSounds } from '../../components/drum/DrumPlaces';
 import { DrumSoundSettings } from '../../components/drum/DrumSoundSettings';
 import { AppContextProvider, useAppContext } from '../../context/AppContext';
 
@@ -53,9 +54,6 @@ function Harness({
         seed pad
       </button>
       <button onClick={() => dispatch({ type: 'UNDO' })}>undo</button>
-      <button onClick={() => dispatch({ type: 'SET_DRUM_AUTO_ZERO_CROSSING', payload: true })}>
-        zero crossing on
-      </button>
       <output aria-label="current pad mode">{state.drumSamples[0].playmode}</output>
       <DrumFocusWorkspace
         selectedIndex={selected}
@@ -65,6 +63,8 @@ function Harness({
         onRecord={onRecord}
       />
       <DrumSoundSettings selectedIndex={selected} onSelect={setSelected} onSlice={vi.fn()} />
+      <DrumMove selectedIndex={selected} onMoved={setSelected} />
+      <WaitingSounds selectedIndex={selected} onSelect={setSelected} />
       {/* The table opens this window for its row. */}
       <button onClick={() => setOptionsOpen(true)}>sample options</button>
       <DrumSampleSettingsModal
@@ -247,15 +247,14 @@ describe('DrumFocusWorkspace', () => {
     expect(screen.queryByRole('region', { name: 'Sounds without a pad' })).toBeNull();
   });
 
-  it('offers zero crossing for one sound only when the kit has it on', () => {
+  it('offers zero crossing for every sound that has audio', () => {
     render(
       <AppContextProvider>
         <Harness />
       </AppContextProvider>,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'seed pad' }));
     expect(screen.queryByRole('button', { name: 'Apply zero crossing' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'zero crossing on' }));
+    fireEvent.click(screen.getByRole('button', { name: 'seed pad' }));
     expect(screen.getByRole('button', { name: 'Apply zero crossing' })).toBeEnabled();
   });
 

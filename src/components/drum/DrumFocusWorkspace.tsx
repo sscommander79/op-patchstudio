@@ -1,5 +1,5 @@
 import { SampleRateNotice } from '../common/SampleRateNotice';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { trimmedFrames } from '../../utils/loopEditing';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
@@ -11,6 +11,8 @@ import { WaveformZoomModal } from '../common/WaveformZoomModal';
 
 interface DrumFocusWorkspaceProps {
   selectedIndex: number;
+  /** The name of the sound, which takes the focus when the control that had it is gone. */
+  headingRef?: RefObject<HTMLHeadingElement | null>;
   onAddSounds: () => void;
   onFileUpload: (index: number, file: File) => void;
   onClear: (index: number) => void;
@@ -20,6 +22,7 @@ interface DrumFocusWorkspaceProps {
 /** The chosen sound, and what is done with it most. The rest is in Advanced. */
 export function DrumFocusWorkspace({
   selectedIndex,
+  headingRef,
   onAddSounds,
   onFileUpload,
   onClear,
@@ -70,7 +73,9 @@ export function DrumFocusWorkspace({
       <div className="drum-selected-sound">
         <div className="drum-sound-identity">
           <p>{mapped ? capital(namedPad(selectedIndex)) : 'Without a pad'}</p>
-          <h2 title={sample?.name}>{sample?.isLoaded ? sample.name : 'No sound assigned'}</h2>
+          <h2 ref={headingRef} tabIndex={-1} title={sample?.name}>
+            {sample?.isLoaded ? sample.name : 'No sound assigned'}
+          </h2>
           <p>
             {sample?.isLoaded
               ? `${sample.inPoint.toFixed(3)}–${sample.outPoint.toFixed(3)} s`

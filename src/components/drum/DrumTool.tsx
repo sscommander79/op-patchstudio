@@ -32,9 +32,11 @@ import type { PreparedSliceApplication } from '../../utils/audioSlicing';
 import { useAudioImport } from '../common/AudioImportContext';
 import { DrumFocusWorkspace } from './DrumFocusWorkspace';
 import { DrumSoundSettings } from './DrumSoundSettings';
+import { DrumMove, WaitingSounds } from './DrumPlaces';
+import { DRUM_PADS } from '../../utils/drumLayout';
+import { placeOf, sameSound } from '../../utils/drumPlaces';
 import { KeyboardRowLoader } from './KeyboardRowLoader';
 import { StudioDemoLoader } from './StudioDemoLoader';
-import type { DrumSample } from '../../context/AppContext';
 import type { Notification } from '../common/NotificationSystem';
 import type { RecorderRequest } from '../common/MainTabs';
 
@@ -73,9 +75,11 @@ export function DrumTool({
   }>({ isOpen: false, target: { kind: 'drum' }, start: 'one' });
   const [bulkEditModal, setBulkEditModal] = useState(false);
   const [workspaceView, setWorkspaceView] = useState<'focus' | 'table'>('focus');
-  const [selectedSampleIndex, setSelectedSampleIndex] = useState(0);
-  const selectedAssetRef = useRef(state.drumSamples[0]);
-  const explicitSelectedPadRef = useRef<number | null>(null);
+  /** The pad or waiting sound in view. Only a pad that a person chose is meant for the next file. */
+  const [selection, setSelection] = useState({ index: 0, byPerson: false });
+  const selectedSampleIndex = selection.index;
+  const chosenPad =
+    selection.byPerson && selectedSampleIndex < DRUM_PADS ? selectedSampleIndex : null;
   const [sliceRequest, setSliceRequest] = useState<SliceSourceRequest | null>(null);
   const sliceSourceInputRef = useRef<HTMLInputElement>(null);
   const directoryInputRef = useRef<HTMLInputElement>(null);
@@ -85,11 +89,7 @@ export function DrumTool({
   const op1ImportRef = useRef<{ filename: string; controller: AbortController } | null>(null);
   currentStateRef.current = state;
 
-  const selectSample = (index: number, expectedAsset?: DrumSample) => {
-    setSelectedSampleIndex(index);
-    selectedAssetRef.current = expectedAsset ?? state.drumSamples[index];
-    explicitSelectedPadRef.current = index < 24 ? index : null;
-  };
+  const selectSample = (index: number) => setSelection({ index, byPerson: true });
   const hasLoadedSamples = state.drumSamples.some((sample) => sample?.isLoaded);
   const showSources = view ? view === 'sources' : !hasLoadedSamples;
   // Sounds that arrive are shown in the kit, wherever they come from.
@@ -98,41 +98,53 @@ export function DrumTool({
   }, [state.drumSamples, hasLoadedSamples]);
   useEffect(() => setView(null), [state.projectGeneration]);
 
-  const { drumSamples, importCommitResult, sliceCommitResult, recordingCommitResult } = state;
-  const known = useRef({ results: [] as unknown[], samples: drumSamples });
+  // When sounds come, go or change places and nobody chose anew, the view follows them, and what was
+  // chosen before is no longer meant for the next file.
+  const {
+    drumSamples,
+    projectGeneration,
+    importCommitResult,
+    sliceCommitResult,
+    recordingCommitResult,
+  } = state;
+  const seen = useRef({ selection, drumSamples, projectGeneration, results: [] as unknown[] });
   useEffect(() => {
-    const before = known.current;
-    const results = [importCommitResult, sliceCommitResult, recordingCommitResult];
-    known.current = { results, samples: drumSamples };
-    if (
-      !results.some((result, i) => result?.status === 'committed' && result !== before.results[i])
-    )
-      return;
-    const first = drumSamples.findIndex(
-      (sample) =>
-        sample?.isLoaded &&
-        !before.samples.some(
-          (old) => old?.file === sample.file && old?.audioBuffer === sample.audioBuffer,
-        ),
-    );
-    if (first < 0) return;
-    setSelectedSampleIndex(first);
-    selectedAssetRef.current = drumSamples[first];
-    // Nobody chose this pad, so the next file is not meant for it.
-    explicitSelectedPadRef.current = null;
-  }, [drumSamples, importCommitResult, sliceCommitResult, recordingCommitResult]);
-  useEffect(() => {
-    const selected = selectedAssetRef.current;
-    if (!selected) return;
-    const moved = state.drumSamples.findIndex(
-      (sample) =>
-        sample === selected ||
-        (sample?.file === selected.file &&
-          sample?.audioBuffer === selected.audioBuffer &&
-          sample.file !== null),
-    );
-    if (moved >= 0 && moved !== selectedSampleIndex) setSelectedSampleIndex(moved);
-  }, [state.drumSamples, selectedSampleIndex]);
+    const before = seen.current,
+      results = [importCommitResult, sliceCommitResult, recordingCommitResult];
+    seen.current = { selection, drumSamples, projectGeneration, results };
+    const { index } = selection,
+      gone = index >= DRUM_PADS && !drumSamples[index]?.isLoaded,
+      sameKit =
+        projectGeneration === before.projectGeneration &&
+        drumSamples.length === before.drumSamples.length &&
+        drumSamples.every((sample, place) => sameSound(sample, before.drumSamples[place]));
+    if (!gone && (sameKit || selection !== before.selection)) return;
+    const loaded = drumSamples.flatMap((sample, place) => (sample?.isLoaded ? [place] : [])),
+      added = results.some(
+        (result, i) => result?.status === 'committed' && result !== before.results[i],
+      )
+        ? loaded.find((place) => placeOf(before.drumSamples, drumSamples[place], place) < 0)
+        : undefined,
+      moved = placeOf(drumSamples, before.drumSamples[index], index),
+      next =
+        added ??
+        (moved >= 0
+          ? moved
+          : gone
+            ? (loaded.find((place) => place > index) ??
+              loaded.find((place) => place >= DRUM_PADS) ??
+              loaded[0] ??
+              0)
+            : index);
+    setSelection((current) => (current === selection ? { index: next, byPerson: false } : current));
+  }, [
+    selection,
+    drumSamples,
+    projectGeneration,
+    importCommitResult,
+    sliceCommitResult,
+    recordingCommitResult,
+  ]);
 
   // The button that changed the screen went with it, so the heading of the new one takes the focus.
   const headingInTop = useInTopDialog(headingRef);
@@ -143,6 +155,14 @@ export function DrumTool({
     if (!document.activeElement || document.activeElement === document.body)
       headingRef.current?.focus();
   }, [showSources, headingInTop]);
+  // So did the button that removed or moved a sound. A dialog gives the focus back first.
+  const soundHeadingRef = useRef<HTMLHeadingElement>(null);
+  const focusSound = useRef(false);
+  useEffect(() => {
+    if (!focusSound.current || !headingInTop) return;
+    focusSound.current = false;
+    (soundHeadingRef.current ?? headingRef.current)?.focus();
+  });
 
   const handleSampleRateChange = (value: string) => {
     dispatch({ type: 'SET_DRUM_SAMPLE_RATE', payload: parseInt(value) });
@@ -370,6 +390,8 @@ export function DrumTool({
         clearDrumSample(index);
         // Its pad stays in view for the next sound, also when this was the last one.
         setView('kit');
+        setSelection((current) => ({ ...current }));
+        focusSound.current = true;
         setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} });
       },
     });
@@ -562,10 +584,29 @@ export function DrumTool({
   const hasMultipleLoadedSamples = state.drumSamples.filter((s) => s && s.isLoaded).length > 1;
   const selected = state.drumSamples[selectedSampleIndex];
   const loadedCount = state.drumSamples.slice(0, 24).filter((item) => item?.isLoaded).length;
-  const withoutPad = state.drumSamples.slice(24).filter((item) => item?.isLoaded).length;
+  const withoutPad = state.drumSamples.slice(DRUM_PADS).filter((item) => item?.isLoaded).length;
   const showSound = !showSources && workspaceView === 'focus';
   const changed =
     changedKitSettings(state.drumSettings) + (showSound ? changedSoundSettings(selected) : 0);
+  const move = (
+    <DrumMove
+      selectedIndex={selectedSampleIndex}
+      onMoved={(index) => {
+        selectSample(index);
+        focusSound.current = true;
+      }}
+    />
+  );
+  // The table shows only pads, so there the waiting sounds have the way to a pad with them.
+  const waiting = (
+    <WaitingSounds
+      selectedIndex={selectedSampleIndex}
+      canListen={showSound}
+      onSelect={selectSample}
+    >
+      {!showSound && selectedSampleIndex >= DRUM_PADS && move}
+    </WaitingSounds>
+  );
   const showKit = () => setView(hasLoadedSamples ? null : 'kit');
   const sources = [
     ['Audio files', 'one or many', () => filesInputRef.current?.click()],
@@ -623,7 +664,7 @@ export function DrumTool({
         style={{ display: 'none' }}
         onChange={(event) => {
           const files = [...(event.target.files || [])];
-          void handleAddUnassignedSamples(files, explicitSelectedPadRef.current);
+          void handleAddUnassignedSamples(files, chosenPad);
           event.target.value = '';
         }}
       />
@@ -692,6 +733,7 @@ export function DrumTool({
       {showSound && (
         <DrumFocusWorkspace
           selectedIndex={selectedSampleIndex}
+          headingRef={soundHeadingRef}
           onAddSounds={() => setView('sources')}
           onFileUpload={handleFocusedFileUpload}
           onClear={handleClearSample}
@@ -726,8 +768,11 @@ export function DrumTool({
                 onSelect={selectSample}
                 onSlice={openExistingSlicer}
               />
+              {move}
+              {waiting}
             </section>
           )}
+          {!showSources && !showSound && waiting}
           <section aria-labelledby="drum-whole-kit">
             <h2 id="drum-whole-kit">Whole kit</h2>
             <div className="studio-view-switch" role="group" aria-label="Sample workspace view">
@@ -836,7 +881,7 @@ export function DrumTool({
               </div>
             </details>
 
-            <StudioDemoLoader onSelected={selectSample} />
+            <StudioDemoLoader onSelected={(index) => setSelection({ index, byPerson: false })} />
           </section>
         </div>
       </AdvancedSection>

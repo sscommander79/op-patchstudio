@@ -215,6 +215,7 @@ test('Previous pad, Next pad and a move keep the focus and show the pad they lea
   await sound.getByRole('button', { name: 'Move or swap', exact: true }).click();
   await expect(editor.getByText('Pad 24, guiro', { exact: true })).toBeVisible();
   await expect(next).toBeDisabled();
+  await expect(editor.getByRole('heading', { level: 2 })).toBeFocused();
   await previous.focus();
   await page.keyboard.press('Enter');
   await expect(previous).toBeFocused();

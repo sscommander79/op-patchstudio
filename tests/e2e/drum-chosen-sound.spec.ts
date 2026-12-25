@@ -1,0 +1,299 @@
+import { readFile } from 'node:fs/promises';
+import { expect, test, type Page } from './control-audit-test';
+import { applyAudioImport } from './import-helpers';
+import {
+  drumAdvanced,
+  drumSound,
+  expectDrumLoaded,
+  gotoWorkspace,
+  projectAction,
+} from './workspace-actions';
+
+/** A tenth of a second, as a file that a person would choose. */
+function tone(name: string) {
+  const frames = 4800,
+    buffer = Buffer.alloc(44 + frames * 2);
+  buffer.write('RIFF');
+  buffer.writeUInt32LE(buffer.length - 8, 4);
+  buffer.write('WAVEfmt ', 8);
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20);
+  buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(48000, 24);
+  buffer.writeUInt32LE(96000, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write('data', 36);
+  buffer.writeUInt32LE(frames * 2, 40);
+  for (let frame = 0; frame < frames; frame++)
+    buffer.writeInt16LE(Math.round(12000 * Math.sin(frame / 20)), 44 + frame * 2);
+  return { name, mimeType: 'audio/wav', buffer };
+}
+
+const editor = (page: Page) =>
+  page.getByRole('region', { name: 'Focused sample editor', exact: true });
+const heading = (page: Page) => editor(page).getByRole('heading', { level: 2 });
+const pad = (page: Page, number: number) =>
+  page
+    .getByRole('group', { name: 'Drum keyboard', exact: true })
+    .locator(`[data-drum-pad="${number - 1}"]`);
+/** Presses a pad. A phone shows one of the two banks, so it is turned to that one first. */
+async function press(page: Page, number: number) {
+  const bank = page.getByRole('button', {
+    name: number > 12 ? 'Upper pads 13–24' : 'Lower pads 1–12',
+    exact: true,
+  });
+  if (await bank.isVisible()) await bank.click();
+  await pad(page, number).click();
+}
+const undo = (page: Page) =>
+  page
+    .getByRole('region', { name: 'Instrument project controls', exact: true })
+    .getByRole('button', { name: 'Undo', exact: true })
+    .click();
+const kitAction = (page: Page, name: string) =>
+  page.getByRole('button', { name, exact: true }).click();
+const waiting = (page: Page) =>
+  page.getByRole('region', { name: 'Sounds without a pad', exact: true });
+
+/** The demo kit, on pads 1, 3, 5, 6, 8, 9, 11, 13, 17 and 18, with the closed line open. */
+async function openDemoKit(page: Page) {
+  await gotoWorkspace(page, 'drum');
+  await drumAdvanced(page).click();
+  await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
+  await expectDrumLoaded(page, 10);
+}
+async function moveTo(page: Page, number: number) {
+  await drumSound(page)
+    .getByRole('combobox', { name: 'Move or swap with pad', exact: true })
+    .selectOption(String(number - 1));
+  await drumSound(page).getByRole('button', { name: 'Move or swap', exact: true }).click();
+}
+/** Two sounds that wait without a pad, through the review of an import. */
+async function addWaiting(page: Page, names: string[]) {
+  await page.getByLabel('choose drum audio files').setInputFiles(names.map(tone));
+  const review = page.getByRole('dialog', { name: 'Import audio', exact: true });
+  for (const name of names)
+    await review.getByLabel(`Destination for ${name}`, { exact: true }).selectOption('unassigned');
+  await applyAudioImport(page);
+  await expect(waiting(page).getByRole('listitem')).toHaveCount(names.length);
+}
+
+test.describe('the pad for the next file', () => {
+  const next = (page: Page) =>
+    page.getByLabel('choose drum audio files').setInputFiles(tone('next.wav'));
+
+  test('is the one that a person pressed, without a question', async ({ page }) => {
+    await openDemoKit(page);
+    await press(page, 24);
+    await next(page);
+    await expect(heading(page)).toHaveText('next.wav');
+    await expect(editor(page).getByText('Pad 24, guiro', { exact: true })).toBeVisible();
+  });
+
+  test('is still that one when its sound is removed', async ({ page }) => {
+    await openDemoKit(page);
+    await press(page, 13);
+    await editor(page).getByRole('button', { name: 'Remove →', exact: true }).click();
+    await kitAction(page, 'ok');
+    await expectDrumLoaded(page, 9);
+    await next(page);
+    await expect(heading(page)).toHaveText('next.wav');
+    await expect(editor(page).getByText('Pad 13, low tom', { exact: true })).toBeVisible();
+  });
+
+  const endings: [string, (page: Page) => Promise<void>][] = [
+    [
+      'the Undo of a move',
+      async (page) => {
+        await press(page, 1);
+        await moveTo(page, 24);
+        await expect(editor(page).getByText('Pad 24, guiro', { exact: true })).toBeVisible();
+        await undo(page);
+        await expect(editor(page).getByText('Pad 1, kick', { exact: true })).toBeVisible();
+      },
+    ],
+    [
+      'Clear all sounds',
+      async (page) => {
+        await press(page, 24);
+        await kitAction(page, 'Clear all sounds');
+        await kitAction(page, 'ok');
+        await expectDrumLoaded(page, 0);
+      },
+    ],
+    [
+      'Reset whole instrument',
+      async (page) => {
+        await press(page, 24);
+        await kitAction(page, 'Reset whole instrument');
+        await kitAction(page, 'ok');
+        await expectDrumLoaded(page, 0);
+      },
+    ],
+    [
+      'the reset of a kit that is empty already',
+      async (page) => {
+        await undo(page);
+        await expectDrumLoaded(page, 0);
+        await kitAction(page, 'Open the empty kit →');
+        await press(page, 24);
+        await kitAction(page, 'Reset whole instrument');
+        await kitAction(page, 'ok');
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+      },
+    ],
+    [
+      'another project',
+      async (page) => {
+        const saving = page.waitForEvent('download');
+        await projectAction(page, 'Back up project');
+        const file = await (await saving).path();
+        await press(page, 24);
+        const choosing = page.waitForEvent('filechooser');
+        await projectAction(page, 'Open project');
+        await (
+          await choosing
+        ).setFiles({
+          name: 'other.zip',
+          mimeType: 'application/zip',
+          buffer: await readFile(file),
+        });
+        await expect(
+          page.getByText('Opened project backup other.zip', { exact: true }),
+        ).toBeVisible();
+        await expectDrumLoaded(page, 10);
+      },
+    ],
+  ];
+  for (const [name, end] of endings)
+    test(`is asked for again after ${name}`, async ({ page }) => {
+      await openDemoKit(page);
+      await end(page);
+      await next(page);
+      const review = page.getByRole('dialog', { name: 'Import audio', exact: true });
+      await expect(review.getByLabel('Destination for next.wav', { exact: true })).toBeVisible();
+      await expect(review.getByLabel('Destination for next.wav', { exact: true })).not.toHaveValue(
+        'pad:23',
+      );
+    });
+});
+
+test('a number that is being typed stays with its sound when another pad is pressed', async ({
+  page,
+}) => {
+  await openDemoKit(page);
+  const start = drumSound(page).getByLabel('Playback start (seconds)', { exact: true }),
+    end = drumSound(page).getByLabel('Playback end (seconds)', { exact: true });
+  await press(page, 1);
+  const firstEnd = Number(await end.inputValue());
+  await press(page, 3);
+  const secondEnd = Number(await end.inputValue());
+  expect(secondEnd).not.toBe(firstEnd);
+
+  // The keyboard chooses its pad when it goes down, which is before the field loses the focus.
+  await press(page, 1);
+  await start.click();
+  await start.press('ControlOrMeta+a');
+  await page.keyboard.type('0.05');
+  await press(page, 3);
+  await expect(editor(page).getByText('Pad 3, snare', { exact: true })).toBeVisible();
+  await expect(start).toHaveValue('0');
+  await expect(end).toHaveValue(String(secondEnd));
+
+  // Too long for either sound: it is the end of the one that it was typed for.
+  await end.click();
+  await end.press('ControlOrMeta+a');
+  await page.keyboard.type('0.1');
+  await press(page, 2);
+  await expect(heading(page)).toHaveText('No sound assigned');
+  await press(page, 1);
+  await expect(start).toHaveValue('0.05');
+  await expect(end).toHaveValue(String(firstEnd));
+  await end.click();
+  await end.press('ControlOrMeta+a');
+  await page.keyboard.type('99');
+  await press(page, 3);
+  await expect(start).toHaveValue('0');
+  await expect(end).toHaveValue('0.1');
+  await press(page, 1);
+  await expect(end).toHaveValue(String(firstEnd));
+});
+
+test('Remove and Move or swap give the focus to the name of the chosen sound', async ({ page }) => {
+  await openDemoKit(page);
+  await press(page, 1);
+  const moved = (await heading(page).textContent())!;
+  await moveTo(page, 24);
+  await expect(heading(page)).toHaveText(moved);
+  await expect(heading(page)).toBeFocused();
+  await editor(page).getByRole('button', { name: 'Remove →', exact: true }).click();
+  await kitAction(page, 'ok');
+  await expect(heading(page)).toHaveText('No sound assigned');
+  await expect(heading(page)).toBeFocused();
+});
+
+test('after a sound without a pad is removed, the next sound is chosen', async ({ page }) => {
+  await openDemoKit(page);
+  await addWaiting(page, ['one.wav', 'two.wav']);
+  await waiting(page).getByRole('button', { name: 'one.wav', exact: true }).click();
+  const remove = async () => {
+    await editor(page).getByRole('button', { name: 'Remove →', exact: true }).click();
+    await kitAction(page, 'ok');
+  };
+  await remove();
+  await expect(heading(page)).toHaveText('two.wav');
+  await expect(heading(page)).toBeFocused();
+  await remove();
+  await expect(editor(page).getByText('Pad 1, kick', { exact: true })).toBeVisible();
+  await expect(heading(page)).toBeFocused();
+  await expect(waiting(page)).toHaveCount(0);
+});
+
+test('the table has the sounds without a pad, and moves one to a pad', async ({ page }) => {
+  await openDemoKit(page);
+  await addWaiting(page, ['one.wav', 'two.wav']);
+  await kitAction(page, 'Table');
+  await expect(page.getByText('2 sounds have no pad yet. Look under Advanced.')).toBeVisible();
+  await expect(waiting(page)).toBeVisible();
+  await waiting(page).getByRole('button', { name: 'two.wav', exact: true }).click();
+  await waiting(page)
+    .getByRole('combobox', { name: 'Move or swap with pad', exact: true })
+    .selectOption('1');
+  await expect(waiting(page).getByText('Pad 2 is empty.', { exact: false })).toBeVisible();
+  await waiting(page).getByRole('button', { name: 'Move or swap', exact: true }).click();
+  await expectDrumLoaded(page, 11);
+  await expect(waiting(page).getByRole('listitem')).toHaveCount(1);
+  await expect(waiting(page).getByRole('combobox')).toHaveCount(0);
+  const kit = page.getByRole('heading', { name: 'your drum kit', exact: true });
+  await expect(kit).toBeFocused();
+  // The button of a row goes with its sound too.
+  await page.locator('.drum-sample-table').getByTitle('clear', { exact: true }).first().click();
+  await kitAction(page, 'ok');
+  await expectDrumLoaded(page, 10);
+  await expect(kit).toBeFocused();
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  test('the keyboard turns to the pad that the app chose, and can be turned by hand', async ({
+    page,
+  }) => {
+    await openDemoKit(page);
+    const upper = page.getByRole('button', { name: 'Upper pads 13–24', exact: true }),
+      lower = page.getByRole('button', { name: 'Lower pads 1–12', exact: true });
+    await press(page, 12);
+    await drumSound(page).getByRole('button', { name: 'Next pad', exact: true }).click();
+    await expect(upper).toHaveAttribute('aria-pressed', 'true');
+    await expect(pad(page, 13)).toHaveAttribute('aria-current', 'true');
+    await lower.click();
+    await expect(pad(page, 1)).toBeVisible();
+    await page.getByLabel('choose drum audio files').setInputFiles([tone('a.wav'), tone('b.wav')]);
+    const review = page.getByRole('dialog', { name: 'Import audio', exact: true });
+    await review.getByLabel('Destination for a.wav', { exact: true }).selectOption('pad:22');
+    await review.getByLabel('Destination for b.wav', { exact: true }).selectOption('pad:23');
+    await applyAudioImport(page);
+    await expect(pad(page, 23)).toHaveAttribute('aria-current', 'true');
+    await expect(upper).toHaveAttribute('aria-pressed', 'true');
+  });
+});
