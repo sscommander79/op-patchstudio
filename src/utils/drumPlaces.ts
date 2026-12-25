@@ -24,13 +24,19 @@ export function exportedPad(sample: DrumSample, index: number): number | undefin
 
 type Places = readonly (DrumSample | undefined)[];
 
+/** What a sound of a kit or of an instrument is known by. */
+type Audio = Pick<DrumSample, 'isLoaded' | 'file' | 'audioBuffer'>;
 /** Whether both are the same sound, whatever its settings are now, or no sound at all. */
-export const sameSound = (a: DrumSample | undefined, b: DrumSample | undefined) =>
+export const sameSound = (a: Audio | undefined, b: Audio | undefined) =>
   a?.isLoaded && b?.isLoaded
     ? a.file === b.file && a.audioBuffer === b.audioBuffer
     : !a?.isLoaded && !b?.isLoaded;
 /** Where a sound is that was on this place, or -1. */
-export const placeOf = (samples: Places, sound: DrumSample | undefined, was: number) =>
+export const placeOf = (
+  samples: readonly (Audio | undefined)[],
+  sound: Audio | undefined,
+  was: number,
+) =>
   !sound?.isLoaded
     ? -1
     : sameSound(samples[was], sound)
