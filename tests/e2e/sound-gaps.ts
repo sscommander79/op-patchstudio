@@ -160,7 +160,7 @@ export function compareWithLoop(
   const frames = output[0].length;
   const length = repeated[0].length;
   const { model, errorAt, findPhase } = fitLoop(output, repeated, step);
-  const phase = findPhase(0, 88_200);
+  const phase = findPhase(0, Math.min(88_200, frames));
 
   // An average hides a click, so the largest difference of any single sample counts too.
   let cross = 0;
@@ -181,7 +181,7 @@ export function compareWithLoop(
     }
   // Independent of what the loop should sound like: at every join, how much the step differs from
   // the one beside it, compared with the largest step of the sound itself. Per channel.
-  const joins = Math.floor((phase + frames * step) / length);
+  const joins = Math.floor((phase + (frames - 1) * step) / length);
   const joinSteps = output.map((data) => {
     let ordinary = 0;
     let highest = 0;

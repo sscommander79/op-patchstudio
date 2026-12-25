@@ -222,6 +222,7 @@ async function watchVoice(page: Page) {
     const gains = new WeakMap<AudioNode, AudioParam>();
     const playing = new Set<AudioBufferSourceNode>();
     let watched: AudioBufferSourceNode | undefined;
+    let gain: AudioParam | undefined;
     let told: Told = [];
     const connect = AudioNode.prototype.connect as (...args: unknown[]) => unknown;
     AudioNode.prototype.connect = function (this: AudioNode, ...args: unknown[]) {
@@ -232,7 +233,7 @@ async function watchVoice(page: Page) {
     Object.defineProperty(AudioParam.prototype, 'value', {
       ...value,
       set(this: AudioParam, next: number) {
-        if (watched && gains.get(watched) === this) told.push(next);
+        if (gain === this) told.push(next);
         value.set!.call(this, next);
       },
     });
@@ -251,11 +252,13 @@ async function watchVoice(page: Page) {
     Object.assign(window, {
       watchVoice: () => {
         [watched] = playing;
+        // This one until the end, also if the source is connected to another one later.
+        gain = watched && gains.get(watched);
         told = [];
         return playing.size;
       },
       voiceTold: () => {
-        watched = undefined;
+        watched = gain = undefined;
         return told;
       },
     });

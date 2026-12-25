@@ -107,3 +107,23 @@ test('a click elsewhere than a standstill is still a fault', () => {
   output[0][AT + 20_000] += 0.01;
   expect(judged(output).click).toBeGreaterThan(LOOP_ERROR.click);
 });
+
+/** The loop from its frame 9000 on, without any fault. */
+const whole = (frames: number) =>
+  [0, 1].map((channel) =>
+    Array.from({ length: frames }, (_, frame) => played(9000 + frame * STEP, channel)),
+  );
+
+test('a recording of less than two seconds is compared too', () => {
+  const measured = compareWithLoop(whole(RATE), loop, STEP);
+  expect(measured.joins).toBe(1);
+  expect(measured.whole).toBeLessThan(LOOP_ERROR.whole);
+  expect(measured.click).toBeLessThan(LOOP_ERROR.click);
+});
+
+test('a join that comes right after the last frame is not counted', () => {
+  // The first frame after the third join.
+  const next = Math.ceil((3 * LENGTH - 9000) / STEP);
+  expect(compareWithLoop(whole(next), loop, STEP).joins).toBe(2);
+  expect(compareWithLoop(whole(next + 1), loop, STEP).joins).toBe(3);
+});
