@@ -215,6 +215,7 @@ describe('automatic recording check and plan', () => {
     expect(startAutomatic()).toBeEnabled();
     await user.clear(screen.getByLabelText('Release tail'));
     await user.type(screen.getByLabelText('Release tail'), '1');
+    await user.tab();
     expect(startAutomatic()).toBeDisabled();
     expect(document.querySelector('[data-starts-after]')).toHaveTextContent(
       'Play the test note first, then listen to it.',
@@ -298,6 +299,7 @@ describe('automatic recording check and plan', () => {
     expect(range).not.toHaveTextContent(/at most 24 notes/);
     await user.clear(screen.getByLabelText('Note step'));
     await user.type(screen.getByLabelText('Note step'), '1');
+    await user.tab();
     // The reason stands beside Start, and leads to the step.
     const problem = () => container.querySelector('[data-start-problem]');
     expect(problem()).toHaveTextContent(/^One recording can have at most 24 notes/);
@@ -305,7 +307,7 @@ describe('automatic recording check and plan', () => {
     await user.click(screen.getByRole('button', { name: 'Open it' }));
     expect(screen.getByLabelText('Note step')).toHaveFocus();
     await user.clear(screen.getByLabelText('Note step'));
-    await user.type(screen.getByLabelText('Note step'), '6');
+    await user.type(screen.getByLabelText('Note step'), '6{Enter}');
     expect(problem()).toBeNull();
     expect(midi.outputs[0].send).not.toHaveBeenCalled();
   });
@@ -389,6 +391,9 @@ describe('recording dialog presentation', () => {
     expect(screen.getByText(/^on E-?\d$/)).toBeVisible();
     await user.clear(root);
     await user.type(root, '65');
+    // Stored when the field is left, not 6 on the way.
+    expect(screen.getByText(/^on E-?\d$/)).toBeVisible();
+    await user.tab();
     expect(screen.getByText(/^on F-?\d$/)).toBeVisible();
     expect(screen.getByText(/^Assigned to F-?\d$/)).toBeVisible();
   });

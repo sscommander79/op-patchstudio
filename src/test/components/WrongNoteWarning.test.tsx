@@ -739,6 +739,7 @@ describe('what was heard and what the user decides', { timeout: 120_000 }, () =>
     const key = screen.getByLabelText(/^Note number of/);
     await user.clear(key);
     await user.type(key, '55');
+    await user.tab();
     await act(async () => release());
     await pause();
     expect(keys()).toEqual([55]);

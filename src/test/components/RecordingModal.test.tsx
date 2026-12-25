@@ -183,6 +183,7 @@ async function setNote(user: ReturnType<typeof userEvent.setup>, id: string, not
   if (changeTake(id).getAttribute('aria-expanded') !== 'true') await user.click(changeTake(id));
   await user.clear(noteField(id));
   await user.type(noteField(id), note);
+  await user.tab();
 }
 /** Hears a good test note, whatever the test has prepared for the recordings after it. */
 async function check(user: ReturnType<typeof userEvent.setup>) {
