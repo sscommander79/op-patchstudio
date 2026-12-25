@@ -823,12 +823,12 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))',
+                gridTemplateColumns: 'repeat(auto-fit,minmax(max(130px,22%),1fr))',
                 gap: 8,
               }}
             >
               {TRACKS.map((track) => (
-                <label key={track}>
+                <label key={track} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <input
                     type="checkbox"
                     checked={tracks.includes(track)}
@@ -840,7 +840,7 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
                           : current.filter((value) => value !== track),
                       )
                     }
-                  />{' '}
+                  />
                   Track {track}
                 </label>
               ))}
