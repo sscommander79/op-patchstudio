@@ -25,6 +25,8 @@ import { audioBufferToWav } from '../../utils/wavExport';
 import { useOwnedDialog } from '../../hooks/useOwnedDialog';
 import { midiRoutes, type RouteLease } from '../../midi/routeLease';
 import { RecorderReservation, type EndUse } from '../../audio/recording/recordingLease';
+import { openAdvanced } from '../../utils/openAdvanced';
+import { AdvancedSection } from './AdvancedSection';
 
 export interface ReviewedStem extends StemResult {
   name: string;
@@ -49,6 +51,24 @@ const box: React.CSSProperties = {
   padding: '1rem',
 };
 const DEFAULT_INPUT = '__default-audio-input__';
+const TRACKS = Array.from({ length: STEM_LIMITS.tracks }, (_, index) => index + 1);
+const STANDARD = { tail: 1, settle: 250, latency: 0 };
+/** The fields behind Advanced that can stop a recording, each with its least value. */
+const LEAST: Array<[label: string, least: Partial<StemSettings>]> = [
+  ['Mute settling ms', { settleMs: 250 }],
+  ['Tail seconds', { tailSeconds: 0 }],
+  ['Input latency adjustment ms', { latencyMs: 0 }],
+];
+
+/** Why these settings cannot be recorded, or nothing. */
+const problemOf = (settings: StemSettings) => {
+  try {
+    validateStemSettings(settings);
+    return '';
+  } catch (reason) {
+    return reason instanceof Error ? reason.message : String(reason);
+  }
+};
 
 interface CleanupBarrier {
   track: <T>(operation: Promise<T>) => Promise<T>;
@@ -103,9 +123,10 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
     { access: StemMidiAccess; listener: (event: Event) => void } | undefined
   >(undefined);
   const outputRef = useRef<StemMidiOutput | undefined>(undefined);
-  const previewRef = useRef<
-    { context: AudioContext; source: AudioBufferSourceNode; token: number } | undefined
-  >(undefined);
+  /** What Review plays through, from before it is ready until it is given back. */
+  const previewRef = useRef<{ context: AudioContext; source?: AudioBufferSourceNode } | undefined>(
+    undefined,
+  );
   const previewTokenRef = useRef(0);
   const busyRef = useRef(false);
   const audioPendingRef = useRef(false);
@@ -118,14 +139,12 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
   const [outputs, setOutputs] = useState<StemMidiOutput[]>([]);
   const [outputId, setOutputId] = useState('');
   const [tracks, setTracks] = useState([1]);
-  const [names, setNames] = useState<Record<number, string>>(() =>
-    Object.fromEntries(Array.from({ length: 8 }, (_, index) => [index + 1, `Track ${index + 1}`])),
-  );
+  const [names, setNames] = useState<Record<number, string>>({});
   const [bpm, setBpm] = useState(120);
   const [bars, setBars] = useState(4);
-  const [tail, setTail] = useState(1);
-  const [settle, setSettle] = useState(250);
-  const [latency, setLatency] = useState(0);
+  const [tail, setTail] = useState(STANDARD.tail);
+  const [settle, setSettle] = useState(STANDARD.settle);
+  const [latency, setLatency] = useState(STANDARD.latency);
   const [acknowledged, setAcknowledged] = useState(false);
   const [takes, setTakesState] = useState<ReviewedStem[]>([]);
   const [running, setRunning] = useState(false);
@@ -135,7 +154,7 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
   const [status, setStatus] = useState('Connect audio and MIDI to begin.');
   const [error, setError] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const [previewing, setPreviewing] = useState(false);
+  const [playing, setPlaying] = useState<number>();
 
   const setTakes = useCallback((update: (current: ReviewedStem[]) => ReviewedStem[]) => {
     const next = update(takesRef.current);
@@ -151,12 +170,16 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
     settleMs: settle,
     latencyMs: latency,
   };
-  let validation = '';
-  try {
-    validateStemSettings(settings);
-  } catch (reason) {
-    validation = reason instanceof Error ? reason.message : String(reason);
-  }
+  const validation = problemOf(settings);
+  /** The field behind Advanced that is the reason. A field in view explains itself. */
+  const stopper = LEAST.find(
+    ([, least]) => problemOf({ ...settings, ...least }) !== validation,
+  )?.[0];
+  const changed =
+    Object.entries(names).filter(([track, name]) => name && name !== `Track ${track}`).length +
+    [tail !== STANDARD.tail, settle !== STANDARD.settle, latency !== STANDARD.latency].filter(
+      Boolean,
+    ).length;
 
   const detachMidi = useCallback(() => {
     const subscription = midiSubscriptionRef.current;
@@ -164,21 +187,30 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
     subscription?.access.removeEventListener('statechange', subscription.listener);
   }, []);
 
+  /** Takes Stop playback away. A focus on it goes to Play of its row, or to the row while Play waits. */
+  const endPlaying = useCallback(() => {
+    const row = document.activeElement
+      ?.closest('[data-stop-playback]')
+      ?.closest<HTMLElement>('[role="group"]');
+    (row?.querySelector<HTMLElement>('button:enabled:not([data-stop-playback])') ?? row)?.focus();
+    setPlaying(undefined);
+  }, []);
+
   const stopPreview = useCallback(async () => {
     previewTokenRef.current += 1;
     const owned = previewRef.current;
     previewRef.current = undefined;
-    setPreviewing(false);
+    endPlaying();
     if (!owned) return;
-    owned.source.onended = null;
+    if (owned.source) owned.source.onended = null;
     try {
-      owned.source.stop();
+      owned.source?.stop();
     } catch {
-      /* already ended */
+      /* not started, or already ended */
     }
-    owned.source.disconnect();
+    owned.source?.disconnect();
     await closeContext(owned.context);
-  }, []);
+  }, [endPlaying]);
 
   const stop = useCallback(async () => {
     if (stopOperationRef.current) return stopOperationRef.current;
@@ -214,7 +246,6 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
     lifecycleRef.current += 1;
     midiRequestRef.current += 1;
     operationTokenRef.current += 1;
-    previewTokenRef.current += 1;
     setConfirmDiscard(false);
     detachMidi();
     outputRef.current = undefined;
@@ -482,41 +513,40 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
         outputRef.current = undefined;
         runLockRef.current = false;
         setRunning(false);
-        if (!failed)
-          setStatus('Recording complete. Listen for bleed, level, and timing before download.');
+        const kept = takesRef.current.length;
+        setStatus(
+          failed
+            ? `The recording did not ${engine ? 'finish' : 'start'}.${kept ? ` ${kept} track${kept === 1 ? ' is' : 's are'} in Review.` : ''}`
+            : 'Recording complete. Listen for bleed, level, and timing before download.',
+        );
       }
     }
   };
 
+  /** Belongs to this one press: whatever stops the sound, or plays another, also ends the wait for it. */
   const play = async (take: ReviewedStem) => {
-    await stopPreview();
-    const ownedToken = ++previewTokenRef.current;
-    const context = audioContextManager.createContext({ sampleRate: take.take.sampleRate });
+    const stopped = stopPreview(),
+      token = previewTokenRef.current,
+      isOver = () => token !== previewTokenRef.current;
+    setPlaying(take.track);
     try {
+      await stopped;
+      if (isOver()) return;
+      const context = audioContextManager.createContext({ sampleRate: take.take.sampleRate });
+      const owned: NonNullable<typeof previewRef.current> = { context };
+      previewRef.current = owned;
       await context.resume();
-      if (ownedToken !== previewTokenRef.current || !isOpen) {
-        await context.close();
-        return;
-      }
+      if (isOver()) return;
       const source = context.createBufferSource();
+      owned.source = source;
       source.buffer = take.take.audioBuffer;
       source.connect(context.destination);
-      const owned = { context, source, token: ownedToken };
-      previewRef.current = owned;
-      setPreviewing(true);
-      source.onended = () => {
-        if (previewRef.current !== owned) return;
-        previewRef.current = undefined;
-        source.disconnect();
-        setPreviewing(false);
-        void context.close();
-      };
+      source.onended = () => void stopPreview();
       source.start();
     } catch (reason) {
-      await closeContext(context);
-      if (ownedToken === previewTokenRef.current) {
-        setError(reason instanceof Error ? reason.message : 'Playback could not start.');
-      }
+      if (isOver()) return;
+      setError(reason instanceof Error ? reason.message : 'Playback could not start.');
+      await stopPreview();
     }
   };
 
@@ -801,38 +831,26 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))',
+                gridTemplateColumns: 'repeat(auto-fit,minmax(max(130px,22%),1fr))',
                 gap: 8,
               }}
             >
-              {Array.from({ length: 8 }, (_, index) => index + 1).map((track) => (
-                <div key={track}>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={tracks.includes(track)}
-                      disabled={running}
-                      onChange={(event) =>
-                        setTracks((current) =>
-                          event.target.checked
-                            ? [...current, track].sort((a, b) => a - b)
-                            : current.filter((value) => value !== track),
-                        )
-                      }
-                    />{' '}
-                    Track {track}
-                  </label>
+              {TRACKS.map((track) => (
+                <label key={track} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <input
-                    aria-label={`Track ${track} name`}
-                    value={names[track]}
+                    type="checkbox"
+                    checked={tracks.includes(track)}
                     disabled={running}
-                    maxLength={80}
                     onChange={(event) =>
-                      setNames((current) => ({ ...current, [track]: event.target.value }))
+                      setTracks((current) =>
+                        event.target.checked
+                          ? [...current, track].sort((a, b) => a - b)
+                          : current.filter((value) => value !== track),
+                      )
                     }
-                    style={{ ...button, width: '100%', boxSizing: 'border-box' }}
                   />
-                </div>
+                  Track {track}
+                </label>
               ))}
             </div>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
@@ -852,54 +870,13 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
                 set={setBars}
                 disabled={running}
               />
-              <NumberField
-                label="Tail seconds"
-                value={tail}
-                min={0}
-                max={4}
-                step={0.1}
-                set={setTail}
-                disabled={running}
-              />
             </div>
             <p>
               Each recording is{' '}
               {(Number.isFinite(stemDuration(settings)) ? stemDuration(settings) : 0).toFixed(1)}{' '}
-              seconds long: the pattern for the bars you chose, plus its tail. Pattern plus tail can
-              be 16 seconds at most.
+              seconds long: the pattern for the bars you chose, plus its tail, which is set under
+              Advanced. Pattern plus tail can be 16 seconds at most.
             </p>
-            <details>
-              <summary style={{ minHeight: 44, display: 'flex', alignItems: 'center' }}>
-                Advanced timing
-              </summary>
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                <NumberField
-                  label="Mute settling ms"
-                  value={settle}
-                  min={250}
-                  max={2000}
-                  set={setSettle}
-                  disabled={running}
-                />
-                <NumberField
-                  label="Input latency adjustment ms"
-                  value={latency}
-                  min={0}
-                  max={250}
-                  set={setLatency}
-                  disabled={running}
-                />
-              </div>
-              <p>
-                Timing remains unverified until you check a physical recording. A positive latency
-                adjustment shifts the crop later, never earlier, without changing its length.
-              </p>
-              <p>
-                The fixed 48 kHz stereo estimate is{' '}
-                {(estimatedStemBytes(settings) / 1024 / 1024).toFixed(1)} MiB per track;
-                actual-format limits are enforced before recording.
-              </p>
-            </details>
           </section>
           <section style={box}>
             <h3>3. Record</h3>
@@ -923,7 +900,22 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
               {status}
             </p>
             {error && <p role="alert">{error}</p>}
-            {validation && <p role="alert">{validation}</p>}
+            {validation && (
+              <p role="alert">
+                {validation}{' '}
+                {stopper && (
+                  <button
+                    type="button"
+                    onClick={(event) =>
+                      openAdvanced(event.currentTarget, `[aria-label="${stopper}"]`)
+                    }
+                    style={button}
+                  >
+                    Open it
+                  </button>
+                )}
+              </p>
+            )}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button
                 type="button"
@@ -971,6 +963,7 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
                   key={take.track}
                   role="group"
                   aria-label={`Reviewed track ${take.track}`}
+                  tabIndex={-1}
                   style={{
                     borderTop: '1px solid var(--color-border-medium, #888)',
                     padding: '.75rem 0',
@@ -1013,14 +1006,6 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
                     </button>
                     <button
                       type="button"
-                      onClick={() => void stopPreview()}
-                      disabled={!previewing}
-                      style={button}
-                    >
-                      Stop playback
-                    </button>
-                    <button
-                      type="button"
                       onClick={() => void run(take.track)}
                       disabled={running || busy}
                       style={button}
@@ -1043,6 +1028,17 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
                     >
                       Slice this recording
                     </button>
+                    {/* The last one, so that a second click on it hits nothing else when it goes. */}
+                    {playing === take.track && (
+                      <button
+                        type="button"
+                        data-stop-playback
+                        onClick={() => void stopPreview()}
+                        style={button}
+                      >
+                        Stop playback
+                      </button>
+                    )}
                   </div>
                 </div>
               ))
@@ -1058,6 +1054,60 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
               </button>
             )}
           </section>
+          <AdvancedSection changed={changed}>
+            <div className="studio-guided-fields">
+              {TRACKS.map((track) => (
+                <label key={track}>
+                  Track {track} name
+                  <input
+                    value={names[track] ?? `Track ${track}`}
+                    disabled={running}
+                    maxLength={80}
+                    onChange={(event) =>
+                      setNames((current) => ({ ...current, [track]: event.target.value }))
+                    }
+                    style={{ ...button, width: '100%', boxSizing: 'border-box' }}
+                  />
+                </label>
+              ))}
+            </div>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <NumberField
+                label="Tail seconds"
+                value={tail}
+                min={0}
+                max={4}
+                step={0.1}
+                set={setTail}
+                disabled={running}
+              />
+              <NumberField
+                label="Mute settling ms"
+                value={settle}
+                min={250}
+                max={2000}
+                set={setSettle}
+                disabled={running}
+              />
+              <NumberField
+                label="Input latency adjustment ms"
+                value={latency}
+                min={0}
+                max={250}
+                set={setLatency}
+                disabled={running}
+              />
+            </div>
+            <p>
+              Timing remains unverified until you check a physical recording. A positive latency
+              adjustment shifts the crop later, never earlier, without changing its length.
+            </p>
+            <p>
+              The fixed 48 kHz stereo estimate is{' '}
+              {(estimatedStemBytes(settings) / 1024 / 1024).toFixed(1)} MiB per track; actual-format
+              limits are enforced before recording.
+            </p>
+          </AdvancedSection>
         </main>
         <footer
           style={{
@@ -1088,15 +1138,6 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
             {...(running ? { className: 'studio-button-primary' } : { style: button })}
           >
             Stop recording
-          </button>
-          <button
-            type="button"
-            onClick={requestClose}
-            disabled={running}
-            aria-describedby={running ? 'stem-close-hint' : undefined}
-            style={button}
-          >
-            Close
           </button>
         </footer>
       </section>

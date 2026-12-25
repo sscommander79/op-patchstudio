@@ -340,15 +340,6 @@ export function LibraryPage() {
     };
   }, [state.currentTab, loadPresets, loadCollections]);
 
-  const handleSort = (column: 'name' | 'date' | 'type') => {
-    if (sortBy === column) {
-      setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
-    } else {
-      setSortBy(column);
-      setSortOrder(column === 'date' ? 'desc' : 'asc');
-    }
-  };
-
   const chooseScope = (next: string) => {
     setScope(next);
     setFilterFavorites(false);
@@ -848,6 +839,14 @@ export function LibraryPage() {
   const exportWarnings = reports.flatMap((report) => report.warnings);
   const queueFeedback = queue.feedback(queue.snapshot);
 
+  const pager = totalPages > 1 && (
+    <LibraryPagination
+      currentPage={visiblePage}
+      totalPages={totalPages}
+      onPageChange={setCurrentPage}
+      isMobile={isMobile}
+    />
+  );
   const tableContent = (
     <LibraryTableContent
       presets={paginatedPresets}
@@ -869,7 +868,6 @@ export function LibraryPage() {
       onMoveInCollection={(preset, direction) => void changeMember(preset, direction)}
       sortBy={sortBy}
       sortOrder={sortOrder}
-      onSort={handleSort}
       isMobile={isMobile}
       formatDate={formatDate}
     />
@@ -1187,16 +1185,7 @@ export function LibraryPage() {
                   inCollection={Boolean(activeCollection)}
                 />
               }
-              footerContent={
-                !isMobile && (
-                  <LibraryPagination
-                    currentPage={visiblePage}
-                    totalPages={totalPages}
-                    onPageChange={setCurrentPage}
-                    isMobile={isMobile}
-                  />
-                )
-              }
+              footerContent={!isMobile && pager}
               isLoading={isLoading}
               emptyState={
                 <div className="studio-library-empty" style={{ margin: '1rem' }}>
@@ -1318,7 +1307,8 @@ export function LibraryPage() {
                 <p role="status" aria-label="Library preview status">
                   {previewMessage}
                 </p>
-                {previewingId && (
+                {/* Its row has a Stop. This one is for a row that is not shown. */}
+                {previewingId && !paginatedPresets.some(({ id }) => id === previewingId) && (
                   <button type="button" onClick={() => stopLibraryPreview()}>
                     Stop library preview
                   </button>
@@ -1327,14 +1317,7 @@ export function LibraryPage() {
             )}
 
             {/* Mobile pagination controls below cards only */}
-            {isMobile && filteredPresets.length > pageSize && (
-              <LibraryPagination
-                currentPage={visiblePage}
-                totalPages={totalPages}
-                onPageChange={setCurrentPage}
-                isMobile={isMobile}
-              />
-            )}
+            {isMobile && pager}
           </div>
         </div>
       </div>

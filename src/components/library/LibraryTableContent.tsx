@@ -24,7 +24,6 @@ interface LibraryTableContentProps {
   onMoveInCollection?: (preset: PresetSummary, direction: -1 | 1) => void;
   sortBy: 'name' | 'date' | 'type' | 'collection';
   sortOrder: 'asc' | 'desc';
-  onSort: (column: 'name' | 'date' | 'type') => void;
   isMobile: boolean;
   formatDate: (timestamp: number) => string;
 }
@@ -56,7 +55,6 @@ export function LibraryTableContent({
   onMoveInCollection,
   sortBy,
   sortOrder,
-  onSort,
   isMobile,
   formatDate,
 }: LibraryTableContentProps) {
@@ -343,38 +341,7 @@ export function LibraryTableContent({
               }
               scope="col"
             >
-              {/* A real button keeps the column sort reachable from the keyboard. */}
-              <button
-                type="button"
-                onClick={() => onSort('name')}
-                title="Sort by name"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  minHeight: 44,
-                  padding: 0,
-                  border: 0,
-                  background: 'transparent',
-                  color: 'inherit',
-                  font: 'inherit',
-                  cursor: 'pointer',
-                }}
-              >
-                <span>Name</span>
-                {sortBy === 'name' ? (
-                  <i
-                    aria-hidden="true"
-                    className={`fas fa-sort-${sortOrder === 'asc' ? 'up' : 'down'}`}
-                  ></i>
-                ) : (
-                  <i
-                    aria-hidden="true"
-                    className="fas fa-sort"
-                    style={{ color: 'var(--color-text-secondary)' }}
-                  ></i>
-                )}
-              </button>
+              Name
             </th>
             <th
               style={{
