@@ -7,19 +7,15 @@ import { WaveformZoomModal } from '../common/WaveformZoomModal';
 import { FileDetailsBadges } from '../common/FileDetailsBadges';
 import { DrumSampleSettingsModal } from './DrumSampleSettingsModal';
 import { IconButton } from '../common/IconButton';
-import { getOrganizeModeLabelFull } from './DrumKeyboard';
 import { DRUM_LAYOUT } from '../../utils/drumLayout';
 import { INTERNAL_SAMPLE_DRAG_TYPE } from '../../utils/externalFileIntake';
 import { AUDIO_FILE_ACCEPT } from '../../utils/audioFormats';
 
 interface DrumSampleTableProps {
-  /** The phase of the page. Previews end when it changes. */
-  phase?: string;
   onFileUpload: (index: number, file: File) => void;
   onFilesUpload?: (startIndex: number, files: File[]) => void;
   onClearSample: (index: number) => void;
   onRecordSample?: (index: number) => void;
-  isOrganizeMode?: boolean;
   onSliceSample?: (index: number) => void;
   selectedIndex?: number;
   onSelectSample?: (index: number) => void;
@@ -39,31 +35,21 @@ const c = {
   actionHover: 'var(--color-interactive-dark)',
 };
 
-// Organized indices for organize mode: all lower row first, then all upper row
-const organizedIndices = [
-  // Lower row (14 samples)
-  0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23,
-  // Upper row (10 samples)
-  1, 3, 5, 8, 10, 13, 15, 17, 20, 22,
-];
-
 // Default indices (0-23)
 const defaultIndices = Array.from({ length: 24 }, (_, i) => i);
 
 export function DrumSampleTable({
-  phase,
   onFileUpload,
   onFilesUpload,
   onClearSample,
   onRecordSample,
   onSliceSample,
-  isOrganizeMode = false,
   selectedIndex,
   onSelectSample,
 }: DrumSampleTableProps) {
   const { state, dispatch } = useAppContext();
   const { play, stopCurrentPlayback } = useAudioPlayer();
-  useEffect(() => stopCurrentPlayback, [phase, stopCurrentPlayback]);
+  useEffect(() => stopCurrentPlayback, [stopCurrentPlayback]);
   const fileInputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const [isMobile, setIsMobile] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
@@ -298,7 +284,7 @@ export function DrumSampleTable({
             gap: '0.75rem',
           }}
         >
-          {(isOrganizeMode ? organizedIndices : defaultIndices).map((index) => {
+          {defaultIndices.map((index) => {
             const sample = state.drumSamples[index];
             const isLoaded = sample?.isLoaded;
 
@@ -359,7 +345,7 @@ export function DrumSampleTable({
                         gap: '0.5rem',
                       }}
                     >
-                      {isOrganizeMode ? getOrganizeModeLabelFull(index) : DRUM_LAYOUT[index].name}
+                      {DRUM_LAYOUT[index].name}
                       {sample?.hasBeenEdited && (
                         <i
                           className="fas fa-pencil-alt"
@@ -587,7 +573,7 @@ export function DrumSampleTable({
           color: c.textSecondary,
         }}
       >
-        <div>drum key</div>
+        <div>pad</div>
         <div>file details</div>
         <div style={{ paddingLeft: '10px' }}>waveform</div>
         <div style={{ paddingLeft: '10px' }}>actions</div>
@@ -603,7 +589,7 @@ export function DrumSampleTable({
           margin: 0,
         }}
       >
-        {(isOrganizeMode ? organizedIndices : defaultIndices).map((index) => {
+        {defaultIndices.map((index) => {
           const sample = state.drumSamples[index];
           const isLoaded = sample?.isLoaded;
 
@@ -692,11 +678,7 @@ export function DrumSampleTable({
                       title="drag to reorder"
                     ></i>
                   )}
-                  {index < 24
-                    ? isOrganizeMode
-                      ? getOrganizeModeLabelFull(index)
-                      : DRUM_LAYOUT[index].name
-                    : 'unassigned'}
+                  {DRUM_LAYOUT[index].name}
                   {sample?.hasBeenEdited && (
                     <i
                       className="fas fa-pencil-alt"

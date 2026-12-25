@@ -57,11 +57,6 @@ export function ExportPreflight({ instrument, onClose, returnFocus }: ExportPref
       return;
     }
     setDownloaded(result.filename);
-    window.dispatchEvent(
-      new CustomEvent('opstudio-export-created', {
-        detail: { instrument, filename: result.filename },
-      }),
-    );
   };
 
   return (

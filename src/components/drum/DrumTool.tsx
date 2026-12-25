@@ -1,10 +1,11 @@
 import { ProcessingButton } from '../common/ProcessingDialog';
 import { useCallback, useState, useEffect, useRef } from 'react';
-import { DrumFunctionButton, DrumMachine, DrumIcon } from './DrumDesignPrimitives';
-import { useAudioPlayer } from '../../hooks/useAudioPlayer';
+import { DrumFunctionButton, DrumMachine } from './DrumDesignPrimitives';
+import { AdvancedSection } from '../common/AdvancedSection';
+import { useInTopDialog } from '../../hooks/useOwnedDialog';
+import { changedKitSettings, changedSoundSettings } from '../../utils/changedDrumSettings';
 import './DrumDesign.css';
 import { useAppContext } from '../../context/AppContext';
-import { trimmedFrames } from '../../utils/loopEditing';
 import { ConfirmationModal } from '../common/ConfirmationModal';
 import {
   RecordingModal,
@@ -30,7 +31,9 @@ import { SliceAudioModal, type SliceSourceRequest } from './SliceAudioModal';
 import type { PreparedSliceApplication } from '../../utils/audioSlicing';
 import { useAudioImport } from '../common/AudioImportContext';
 import { DrumFocusWorkspace } from './DrumFocusWorkspace';
-import { FirstPresetGuide, KitSetupGuide, StudioDemoLoader } from './StudioDemoLoader';
+import { DrumSoundSettings } from './DrumSoundSettings';
+import { KeyboardRowLoader } from './KeyboardRowLoader';
+import { StudioDemoLoader } from './StudioDemoLoader';
 import type { DrumSample } from '../../context/AppContext';
 import type { Notification } from '../common/NotificationSystem';
 import type { RecorderRequest } from '../common/MainTabs';
@@ -43,40 +46,16 @@ export function DrumTool({
   onRecorderRequestConsumed?: () => void;
 } = {}) {
   const { state, dispatch } = useAppContext();
-  const [phase, setPhase] = useState<'choose' | 'prepare' | 'try' | 'export'>('prepare');
-  const [finishedFile, setFinishedFile] = useState<string | null>(null);
-  const [previewStatus, setPreviewStatus] = useState('');
-  const { play, stopCurrentPlayback } = useAudioPlayer();
-  // The page and its views stay mounted, so each phase ends its own previews when it is left.
-  useEffect(
-    () => () => {
-      stopCurrentPlayback();
-      setPreviewStatus('');
-    },
-    [phase, stopCurrentPlayback],
-  );
+  /** What was asked for. Otherwise an empty kit shows its sources, and a filled one itself. */
+  const [view, setView] = useState<'sources' | 'kit' | null>(null);
   useEffect(() => {
     document.body.classList.add('drum-design-active');
     return () => document.body.classList.remove('drum-design-active');
   }, []);
   useEffect(() => {
-    setFinishedFile(null);
-  }, [state.drumSamples, state.drumSettings]);
-  useEffect(() => {
-    const done = (event: Event) => {
-      const detail = (event as CustomEvent<{ instrument: string; filename: string }>).detail;
-      if (detail?.instrument === 'drum') {
-        setFinishedFile(detail.filename);
-        setPhase('export');
-      }
-    };
-    const returnToKit = () => setPhase('prepare');
-    window.addEventListener('opstudio-export-created', done);
+    const returnToKit = () => setView(null);
     window.addEventListener('opstudio-return-to-drum-kit', returnToKit);
-    return () => {
-      window.removeEventListener('opstudio-export-created', done);
-      window.removeEventListener('opstudio-return-to-drum-kit', returnToKit);
-    };
+    return () => window.removeEventListener('opstudio-return-to-drum-kit', returnToKit);
   }, []);
   const { handleDrumSampleUpload, clearDrumSample, resampleConsentDialog } = useFileUpload();
   const audioImport = useAudioImport();
@@ -93,7 +72,6 @@ export function DrumTool({
     start: RecordingStart;
   }>({ isOpen: false, target: { kind: 'drum' }, start: 'one' });
   const [bulkEditModal, setBulkEditModal] = useState(false);
-  const [isOrganizeMode, setIsOrganizeMode] = useState(false);
   const [workspaceView, setWorkspaceView] = useState<'focus' | 'table'>('focus');
   const [selectedSampleIndex, setSelectedSampleIndex] = useState(0);
   const selectedAssetRef = useRef(state.drumSamples[0]);
@@ -101,6 +79,8 @@ export function DrumTool({
   const [sliceRequest, setSliceRequest] = useState<SliceSourceRequest | null>(null);
   const sliceSourceInputRef = useRef<HTMLInputElement>(null);
   const directoryInputRef = useRef<HTMLInputElement>(null);
+  const filesInputRef = useRef<HTMLInputElement>(null);
+  const op1InputRef = useRef<HTMLInputElement>(null);
   const currentStateRef = useRef(state);
   const op1ImportRef = useRef<{ filename: string; controller: AbortController } | null>(null);
   currentStateRef.current = state;
@@ -110,6 +90,37 @@ export function DrumTool({
     selectedAssetRef.current = expectedAsset ?? state.drumSamples[index];
     explicitSelectedPadRef.current = index < 24 ? index : null;
   };
+  const hasLoadedSamples = state.drumSamples.some((sample) => sample?.isLoaded);
+  const showSources = view ? view === 'sources' : !hasLoadedSamples;
+  // Sounds that arrive are shown in the kit, wherever they come from.
+  useEffect(() => {
+    if (hasLoadedSamples) setView(null);
+  }, [state.drumSamples, hasLoadedSamples]);
+  useEffect(() => setView(null), [state.projectGeneration]);
+
+  const { drumSamples, importCommitResult, sliceCommitResult, recordingCommitResult } = state;
+  const known = useRef({ results: [] as unknown[], samples: drumSamples });
+  useEffect(() => {
+    const before = known.current;
+    const results = [importCommitResult, sliceCommitResult, recordingCommitResult];
+    known.current = { results, samples: drumSamples };
+    if (
+      !results.some((result, i) => result?.status === 'committed' && result !== before.results[i])
+    )
+      return;
+    const first = drumSamples.findIndex(
+      (sample) =>
+        sample?.isLoaded &&
+        !before.samples.some(
+          (old) => old?.file === sample.file && old?.audioBuffer === sample.audioBuffer,
+        ),
+    );
+    if (first < 0) return;
+    setSelectedSampleIndex(first);
+    selectedAssetRef.current = drumSamples[first];
+    // Nobody chose this pad, so the next file is not meant for it.
+    explicitSelectedPadRef.current = null;
+  }, [drumSamples, importCommitResult, sliceCommitResult, recordingCommitResult]);
   useEffect(() => {
     const selected = selectedAssetRef.current;
     if (!selected) return;
@@ -122,6 +133,16 @@ export function DrumTool({
     );
     if (moved >= 0 && moved !== selectedSampleIndex) setSelectedSampleIndex(moved);
   }, [state.drumSamples, selectedSampleIndex]);
+
+  // The button that changed the screen went with it, so the heading of the new one takes the focus.
+  const headingInTop = useInTopDialog(headingRef);
+  const shownSources = useRef(showSources);
+  useEffect(() => {
+    if (shownSources.current === showSources || !headingInTop) return;
+    shownSources.current = showSources;
+    if (!document.activeElement || document.activeElement === document.body)
+      headingRef.current?.focus();
+  }, [showSources, headingInTop]);
 
   const handleSampleRateChange = (value: string) => {
     dispatch({ type: 'SET_DRUM_SAMPLE_RATE', payload: parseInt(value) });
@@ -347,6 +368,8 @@ export function DrumTool({
       message: 'are you sure you want to clear this sample?',
       onConfirm: async () => {
         clearDrumSample(index);
+        // Its pad stays in view for the next sound, also when this was the last one.
+        setView('kit');
         setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} });
       },
     });
@@ -536,566 +559,279 @@ export function DrumTool({
     onRecorderRequestConsumed?.();
   }, [recorderRequest, onRecorderRequestConsumed]);
 
-  const hasLoadedSamples = state.drumSamples.some((s) => s && s.isLoaded);
   const hasMultipleLoadedSamples = state.drumSamples.filter((s) => s && s.isLoaded).length > 1;
   const selected = state.drumSamples[selectedSampleIndex];
   const loadedCount = state.drumSamples.slice(0, 24).filter((item) => item?.isLoaded).length;
-  const openExport = () => window.dispatchEvent(new CustomEvent('opstudio-open-export'));
-  const auditionSelected = async () => {
-    if (!selected?.isLoaded || !selected.audioBuffer) {
-      setPreviewStatus('Choose a loaded key in Prepare first.');
-      return;
-    }
-    setPreviewStatus('');
-    const started = await play(selected.audioBuffer, {
-      ...trimmedFrames(selected.audioBuffer, selected),
-      playbackRate: 2 ** (selected.transpose / 12),
-      gain: selected.gain,
-      pan: selected.pan,
-      reverse: selected.reverse,
-    });
-    // Null: stopped or replaced before it could start, so there is nothing to say about it.
-    if (started === null) return;
-    setPreviewStatus(
-      started ? `Playing ${selected.name}` : 'Could not play this sound. Try Listen again.',
-    );
-    if (started) window.dispatchEvent(new CustomEvent('opstudio-sample-played'));
-  };
-  const titles = {
-    choose: 'where are your drum sounds?',
-    prepare: 'your drum kit',
-    try: 'try your drum kit',
-    export: finishedFile ? 'your preset is ready' : 'finish your drum kit',
-  };
-  const descriptions = {
-    choose: 'Choose one starting point. Your current kit stays in place until you add sounds.',
-    prepare: 'Choose a drum key. Its assigned sound and edits stay together.',
-    try: 'Play the keys and check each sound. Return to Prepare to adjust anything before saving.',
-    export: finishedFile
-      ? 'Your preset download was requested. Check your downloads folder before copying it to the OP-XY.'
-      : 'Save an editable kit, back up the project, or download an OP-XY preset.',
-  };
-  const step = { choose: 1, prepare: hasLoadedSamples ? 2 : 1, try: 3, export: 4 }[phase];
+  const showSound = !showSources && workspaceView === 'focus';
+  const changed =
+    changedKitSettings(state.drumSettings) + (showSound ? changedSoundSettings(selected) : 0);
+  const showKit = () => setView(hasLoadedSamples ? null : 'kit');
+  const sources = [
+    ['Audio files', 'one or many', () => filesInputRef.current?.click()],
+    ['Record a whole kit', 'all pads in one go', () => handleOpenRecording(null, 'kit')],
+    ['Record one sound', 'from any input', () => handleOpenRecording()],
+    ['Slice a recording', 'finds the hits', () => sliceSourceInputRef.current?.click()],
+  ] as const;
+  const links = [
+    ['Folder', () => directoryInputRef.current?.click()],
+    [
+      'Library',
+      () => window.dispatchEvent(new CustomEvent('opstudio-open-workspace', { detail: 'library' })),
+    ],
+    ['Project backup', () => window.dispatchEvent(new CustomEvent('opstudio-open-project'))],
+    ['OP-1 preset', () => op1InputRef.current?.click()],
+    [hasLoadedSamples ? 'Back to the kit' : 'Open the empty kit', showKit],
+  ] as const;
   return (
-    <div className="studio-editor-root drum-design" data-phase={phase} data-step={step}>
+    <div className="studio-editor-root drum-design" data-filled={hasLoadedSamples}>
       {resampleConsentDialog}
+      {/* The hidden file fields of the sources. */}
+      <input
+        ref={op1InputRef}
+        type="file"
+        aria-label="choose OP-1 preset"
+        accept=".aif,.aiff"
+        style={{ display: 'none' }}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) void handleOP1PresetImport(file);
+          event.target.value = '';
+        }}
+      />
+      <input
+        ref={(input) => {
+          directoryInputRef.current = input;
+          input?.setAttribute('webkitdirectory', '');
+        }}
+        aria-label="choose drum sample folder"
+        type="file"
+        multiple
+        accept={AUDIO_FILE_ACCEPT}
+        style={{ display: 'none' }}
+        onChange={(event) => {
+          void handleAddUnassignedSamples(Array.from(event.target.files ?? []));
+          event.target.value = '';
+        }}
+      />
+      <input
+        ref={filesInputRef}
+        type="file"
+        multiple
+        aria-label="choose drum audio files"
+        accept={AUDIO_FILE_ACCEPT}
+        style={{ display: 'none' }}
+        onChange={(event) => {
+          const files = [...(event.target.files || [])];
+          void handleAddUnassignedSamples(files, explicitSelectedPadRef.current);
+          event.target.value = '';
+        }}
+      />
+      <input
+        ref={sliceSourceInputRef}
+        aria-label="choose audio to slice"
+        type="file"
+        accept=".wav,.aif,.aiff,audio/wav,audio/aiff"
+        style={{ display: 'none' }}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) setSliceRequest({ kind: 'file', file });
+          event.target.value = '';
+        }}
+      />
       <div className="drum-design-context">
         <span>OP—PATCHSTUDIO / DRUM KIT</span>
-        <span>{loadedCount} / 24 keys assigned</span>
+        <span>{loadedCount} / 24 pads loaded</span>
       </div>
       <header className="drum-design-heading">
         <h1 ref={headingRef} tabIndex={-1}>
-          {titles[phase]}
+          {showSources ? 'where are your drum sounds?' : 'your drum kit'}
         </h1>
-        <span>
-          0{step} / {phase === 'export' ? 'FINISH' : phase.toUpperCase()}
-        </span>
       </header>
-      <p className="drum-design-lead">{descriptions[phase]}</p>
-      {phase === 'choose' && (
-        <>
-          <div className="drum-design-split">
-            <DrumMachine />
-            <section className="drum-design-well">
-              <h2>add to your kit</h2>
-              <p>
-                Use recordings you already have, capture a new sound, or slice a longer recording.
-              </p>
-              <button
-                type="button"
-                onClick={() =>
-                  (
-                    window as Window & { unassignedSampleInput?: HTMLInputElement }
-                  ).unassignedSampleInput?.click()
-                }
-              >
-                <span>Audio files</span>
-                <span>choose →</span>
+      <p className="drum-design-lead">
+        {showSources
+          ? hasLoadedSamples
+            ? 'Your kit stays as it is until you add sounds.'
+            : 'Choose one. You can add more later.'
+          : 'Press a pad to hear it. Its sound and edits stay together.'}
+      </p>
+      {showSources && (
+        <div className="drum-design-split">
+          <DrumMachine />
+          <section className="drum-design-well" aria-labelledby="drum-sources-title">
+            <h2 id="drum-sources-title">add to your kit</h2>
+            {sources.map(([name, hint, open]) => (
+              <button key={name} type="button" onClick={open}>
+                <span>{name}</span>
+                <span>{hint} →</span>
               </button>
-              <button type="button" onClick={() => directoryInputRef.current?.click()}>
-                <span>A folder of sounds</span>
-                <span>open →</span>
-              </button>
-              <button type="button" onClick={() => handleOpenRecording(null, 'kit')}>
-                <span>Record a whole kit</span>
-                <span>record →</span>
-              </button>
-              <button type="button" onClick={() => handleOpenRecording()}>
-                <span>Record one sound</span>
-                <span>record →</span>
-              </button>
-              <button type="button" onClick={() => sliceSourceInputRef.current?.click()}>
-                <span>Slice a recording</span>
-                <span>slice →</span>
-              </button>
-              <div className="drum-text-actions">
-                <button
-                  type="button"
-                  onClick={() =>
-                    window.dispatchEvent(
-                      new CustomEvent('opstudio-open-workspace', { detail: 'library' }),
-                    )
-                  }
-                >
-                  Saved kits →
+            ))}
+            <div className="drum-text-actions">
+              {links.map(([name, open]) => (
+                <button key={name} type="button" onClick={open}>
+                  {name} →
                 </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    (
-                      window as Window & { op1PresetInput?: HTMLInputElement }
-                    ).op1PresetInput?.click()
-                  }
-                >
-                  OP-1 preset →
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.dispatchEvent(new CustomEvent('opstudio-open-project'))}
-                >
-                  Project backup →
-                </button>
-              </div>
-              <small>These are alternatives, not steps you must complete.</small>
-            </section>
-          </div>
-          <div className="drum-function-row">
-            <DrumFunctionButton
-              icon="file"
-              onClick={() =>
-                (
-                  window as Window & { unassignedSampleInput?: HTMLInputElement }
-                ).unassignedSampleInput?.click()
-              }
-            >
-              Choose files
-            </DrumFunctionButton>
-            <DrumFunctionButton
-              icon="record"
-              data-studio-open-recording="drum"
-              onClick={() => handleOpenRecording()}
-            >
-              Record
-            </DrumFunctionButton>
-            <DrumFunctionButton icon="trim" onClick={() => sliceSourceInputRef.current?.click()}>
-              Slice audio
-            </DrumFunctionButton>
-            <DrumFunctionButton icon="back" onClick={() => setPhase('prepare')}>
-              Back to keys
-            </DrumFunctionButton>
-          </div>
-        </>
+              ))}
+            </div>
+          </section>
+        </div>
       )}
       <DrumKeyboardContainer
-        hidden={phase !== 'prepare'}
-        phase={phase}
+        hidden={showSources}
         onFileUpload={handleFileUpload}
-        isOrganizeMode={isOrganizeMode}
-        setIsOrganizeMode={setIsOrganizeMode}
         selectedSampleIndex={selectedSampleIndex}
         onSelectSample={selectSample}
-        onPlaySample={() => window.dispatchEvent(new CustomEvent('opstudio-sample-played'))}
       />
-      <div hidden={phase !== 'prepare'} className="drum-prepare-screen">
-        {workspaceView === 'focus' ? (
-          <DrumFocusWorkspace
-            compact
-            phase={phase}
-            onAddSounds={() => setPhase('choose')}
-            onClearAll={handleClearAll}
-            selectedIndex={selectedSampleIndex}
-            onSelect={selectSample}
-            onFileUpload={handleFocusedFileUpload}
-            onClear={handleClearSample}
-            onRecord={(index) => handleOpenRecording(index)}
-            onSlice={openExistingSlicer}
-            onPlayed={() => window.dispatchEvent(new CustomEvent('opstudio-sample-played'))}
-          />
-        ) : (
+      {showSound && (
+        <DrumFocusWorkspace
+          selectedIndex={selectedSampleIndex}
+          onAddSounds={() => setView('sources')}
+          onFileUpload={handleFocusedFileUpload}
+          onClear={handleClearSample}
+          onRecord={handleOpenRecording}
+        />
+      )}
+      {!showSources && workspaceView === 'table' && (
+        <>
+          <div className="drum-function-row">
+            <DrumFunctionButton icon="add" onClick={() => setView('sources')}>
+              Add sounds
+            </DrumFunctionButton>
+          </div>
           <DrumSampleTable
-            phase={phase}
             onFileUpload={handleFileUpload}
             onFilesUpload={handleFilesUpload}
             onClearSample={handleClearSample}
             onRecordSample={(index) => handleOpenRecording(index)}
-            isOrganizeMode={isOrganizeMode}
             onSliceSample={openExistingSlicer}
             selectedIndex={selectedSampleIndex}
             onSelectSample={selectSample}
           />
-        )}
-      </div>
-      {phase === 'try' && (
-        <>
-          <div className="drum-design-split">
-            <DrumMachine />
-            <section className="drum-design-well">
-              <h2>listen for the result</h2>
-              <p>
-                Selected key · {selectedSampleIndex < 24 ? selectedSampleIndex + 1 : 'unassigned'}
-              </p>
-              <strong>{selected?.isLoaded ? selected.name : 'No sound assigned'}</strong>
+        </>
+      )}
+      <AdvancedSection changed={changed}>
+        <div className="drum-advanced-content">
+          {showSound && (
+            <section aria-labelledby="drum-this-sound">
+              <h2 id="drum-this-sound">This sound</h2>
+              <DrumSoundSettings
+                selectedIndex={selectedSampleIndex}
+                onSelect={selectSample}
+                onSlice={openExistingSlicer}
+              />
+            </section>
+          )}
+          <section aria-labelledby="drum-whole-kit">
+            <h2 id="drum-whole-kit">Whole kit</h2>
+            <div className="studio-view-switch" role="group" aria-label="Sample workspace view">
+              {(['focus', 'table'] as const).map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  aria-pressed={workspaceView === item}
+                  onClick={() => {
+                    setWorkspaceView(item);
+                    showKit();
+                  }}
+                >
+                  {item === 'focus' ? 'Focus' : 'Table'}
+                </button>
+              ))}
+            </div>
+            <div className="studio-utility-actions" aria-label="Drum instrument actions">
               <button
                 type="button"
-                disabled={!selected?.isLoaded}
-                onClick={() => void auditionSelected()}
+                className="studio-utility-action"
+                onClick={() => setBulkEditModal(true)}
+                disabled={!hasMultipleLoadedSamples}
               >
-                <span>Play the selected sound</span>
-                <span>listen →</span>
+                <i className="fas fa-pencil" aria-hidden="true" style={{ fontSize: '1rem' }}></i>
+                Edit multiple sounds
               </button>
-              <button type="button" onClick={() => setPhase('prepare')}>
-                <span>Check another key</span>
-                <span>keyboard →</span>
-              </button>
-              <button type="button" onClick={() => setPhase('prepare')}>
-                <span>Want to change it?</span>
-                <span>prepare →</span>
-              </button>
-              <p role="status">
-                {previewStatus || 'Listen to the beginning and the tail of each sound.'}
-              </p>
-            </section>
-          </div>
-          <div className="drum-function-row">
-            <DrumFunctionButton
-              icon="play"
-              disabled={!selected?.isLoaded}
-              onClick={() => void auditionSelected()}
-            >
-              Listen
-            </DrumFunctionButton>
-            <DrumFunctionButton icon="keys" onClick={() => setPhase('prepare')}>
-              Play the keys
-            </DrumFunctionButton>
-            <DrumFunctionButton icon="back" onClick={() => setPhase('prepare')}>
-              Prepare
-            </DrumFunctionButton>
-            <DrumFunctionButton icon="check" onClick={() => setPhase('export')}>
-              Finish kit
-            </DrumFunctionButton>
-          </div>
-        </>
-      )}
-      {phase === 'export' && (
-        <>
-          <div className="drum-design-split">
-            <DrumMachine complete={!!finishedFile} />
-            <section className="drum-design-well">
-              <h2>{finishedFile ? 'download requested' : 'save and download'}</h2>
-              {finishedFile ? (
-                <>
-                  <p role="status">The browser created {finishedFile} and was asked to save it.</p>
-                  <p>
-                    No file has been copied to your OP-XY. Keep the complete .preset folder together
-                    when transferring.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      window.location.hash = '#/studio/transfer';
-                    }}
-                  >
-                    <span>Copy to the OP-XY</span>
-                    <span>transfer guide →</span>
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => window.dispatchEvent(new CustomEvent('opstudio-save-library'))}
-                  >
-                    <span>Save in this browser</span>
-                    <span>saved work →</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => window.dispatchEvent(new CustomEvent('opstudio-backup-project'))}
-                  >
-                    <span>Back up project</span>
-                    <span>editable copy →</span>
-                  </button>
-                  <button type="button" onClick={openExport}>
-                    <span>OP-XY preset</span>
-                    <span>check and download →</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      window.location.hash = '#/studio/transfer';
-                    }}
-                  >
-                    <span>Copy to the OP-XY</span>
-                    <span>transfer guide →</span>
-                  </button>
-                </>
-              )}
-              <small>
-                A download saves to your computer. It does not copy the preset to the OP-XY.
-              </small>
-            </section>
-          </div>
-          <div className="drum-function-row">
-            <DrumFunctionButton
-              icon="save"
-              onClick={() => window.dispatchEvent(new CustomEvent('opstudio-save-library'))}
-            >
-              Save kit
-            </DrumFunctionButton>
-            <DrumFunctionButton
-              icon="file"
-              onClick={() => window.dispatchEvent(new CustomEvent('opstudio-backup-project'))}
-            >
-              Back up project
-            </DrumFunctionButton>
-            <DrumFunctionButton icon="back" onClick={() => setPhase('prepare')}>
-              Back to keys
-            </DrumFunctionButton>
-            {finishedFile ? (
-              <DrumFunctionButton
-                icon="check"
-                onClick={() => {
-                  window.location.hash = '#/studio/overview';
-                }}
+              <button
+                type="button"
+                className="studio-utility-action studio-utility-action--danger"
+                onClick={handleClearAll}
+                disabled={!hasLoadedSamples}
               >
-                Overview
-              </DrumFunctionButton>
-            ) : (
-              <DrumFunctionButton icon="file" onClick={openExport}>
-                Download OP-XY preset
-              </DrumFunctionButton>
-            )}
-          </div>
-        </>
-      )}
-      <details className="drum-design-advanced">
-        <summary>
-          <DrumIcon name="settings" />
-          Advanced settings <span>+</span>
-        </summary>
-        <div className="drum-advanced-content">
-          <div className="studio-view-switch" aria-label="Sample workspace view">
-            <button
-              type="button"
-              aria-pressed={workspaceView === 'focus'}
-              onClick={() => {
-                setWorkspaceView('focus');
-                setPhase('prepare');
-              }}
-            >
-              Focus
-            </button>
-            <button
-              type="button"
-              aria-pressed={workspaceView === 'table'}
-              onClick={() => {
-                setWorkspaceView('table');
-                setPhase('prepare');
-              }}
-            >
-              Table
-            </button>
-          </div>
-          <div className="studio-utility-actions" aria-label="Drum instrument actions">
-            {/* Hidden file input for OP-1 preset import */}
-            <input
-              type="file"
-              aria-label="choose OP-1 preset"
-              accept=".aif,.aiff"
-              style={{ display: 'none' }}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) {
-                  handleOP1PresetImport(file);
-                }
-                // Reset the input
-                e.target.value = '';
-              }}
-              ref={(input) => {
-                if (input) {
-                  (window as Window & { op1PresetInput?: HTMLInputElement }).op1PresetInput = input;
-                }
-              }}
-            />
-            <input
-              ref={(input) => {
-                directoryInputRef.current = input;
-                input?.setAttribute('webkitdirectory', '');
-              }}
-              aria-label="choose drum sample folder"
-              type="file"
-              multiple
-              accept={AUDIO_FILE_ACCEPT}
-              style={{ display: 'none' }}
-              onChange={(event) => {
-                setPhase('prepare');
-                void handleAddUnassignedSamples(Array.from(event.target.files ?? []));
-                event.target.value = '';
-              }}
-            />
-            {/* Hidden file input for unassigned samples */}
-            <input
-              type="file"
-              multiple
-              aria-label="choose drum audio files"
-              accept={AUDIO_FILE_ACCEPT}
-              style={{ display: 'none' }}
-              onChange={(e) => {
-                const files = [...(e.target.files || [])];
-                setPhase('prepare');
-                void handleAddUnassignedSamples(files, explicitSelectedPadRef.current);
-                // Reset the input
-                e.target.value = '';
-              }}
-              ref={(input) => {
-                if (input) {
-                  (
-                    window as Window & { unassignedSampleInput?: HTMLInputElement }
-                  ).unassignedSampleInput = input;
-                }
-              }}
-            />
-            <input
-              ref={sliceSourceInputRef}
-              aria-label="choose audio to slice"
-              type="file"
-              accept=".wav,.aif,.aiff,audio/wav,audio/aiff"
-              style={{ display: 'none' }}
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (file) setSliceRequest({ kind: 'file', file });
-                event.target.value = '';
-              }}
-            />
-            <button
-              type="button"
-              className="studio-utility-action studio-utility-action--danger"
-              onClick={handleResetAll}
-            >
-              Reset whole instrument
-            </button>
-            <button
-              type="button"
-              className="studio-utility-action studio-utility-action--danger"
-              onClick={handleClearAll}
-              disabled={!hasLoadedSamples}
-            >
-              <i className="fas fa-trash" aria-hidden="true" style={{ fontSize: '1rem' }}></i>
-              Clear all sounds
-            </button>
-            <button
-              type="button"
-              className="studio-utility-action studio-utility-action--import"
-              onClick={() =>
-                (window as Window & { op1PresetInput?: HTMLInputElement }).op1PresetInput?.click()
-              }
-            >
-              <i className="fas fa-upload" aria-hidden="true" style={{ fontSize: '1rem' }}></i>
-              import OP-1 preset
-            </button>
-            <button
-              type="button"
-              className="studio-utility-action"
-              onClick={() => setBulkEditModal(true)}
-              disabled={!hasMultipleLoadedSamples}
-            >
-              <i className="fas fa-pencil" aria-hidden="true" style={{ fontSize: '1rem' }}></i>
-              Edit multiple sounds
-            </button>
-            <button
-              type="button"
-              className="studio-utility-action"
-              onClick={() => directoryInputRef.current?.click()}
-            >
-              Add a folder
-            </button>
-          </div>
-          <details className="studio-advanced-disclosure">
-            <summary>
-              Preset and performance settings{' '}
-              <span>
-                {state.drumSettings.presetSettings.playmode} · transpose{' '}
-                {state.drumSettings.presetSettings.transpose} · volume{' '}
-                {state.drumSettings.presetSettings.volume}%
-              </span>
-            </summary>
-            <div>
-              <DrumPresetSettings />
+                <i className="fas fa-trash" aria-hidden="true" style={{ fontSize: '1rem' }}></i>
+                Clear all sounds
+              </button>
+              <button
+                type="button"
+                className="studio-utility-action studio-utility-action--danger"
+                onClick={handleResetAll}
+              >
+                Reset whole instrument
+              </button>
             </div>
-          </details>
+            <details className="studio-advanced-disclosure">
+              <summary>
+                Load by keyboard row <span>files for the lower or the upper row</span>
+              </summary>
+              <KeyboardRowLoader />
+            </details>
+            <details className="studio-advanced-disclosure">
+              <summary>
+                Preset and performance settings{' '}
+                <span>
+                  {state.drumSettings.presetSettings.playmode} · transpose{' '}
+                  {state.drumSettings.presetSettings.transpose} · volume{' '}
+                  {state.drumSettings.presetSettings.volume}%
+                </span>
+              </summary>
+              <div>
+                <DrumPresetSettings />
+              </div>
+            </details>
 
-          <details className="studio-advanced-disclosure">
-            <summary>
-              Audio output and processing{' '}
-              <span>
-                {state.drumSettings.audioFormat.toUpperCase()} ·{' '}
-                {state.drumSettings.sampleRate
-                  ? `${state.drumSettings.sampleRate / 1000} kHz`
-                  : 'original sample rate'}{' '}
-                ·{' '}
-                {state.drumSettings.bitDepth
-                  ? `${state.drumSettings.bitDepth}-bit`
-                  : 'original bit depth'}{' '}
-                ·{' '}
-                {state.drumSettings.channels === 1
-                  ? 'mono'
-                  : state.drumSettings.channels === 2
-                    ? 'stereo'
-                    : 'original channels'}
-              </span>
-            </summary>
-            <div>
-              <ProcessingButton instrument="drum" focusedIndex={selectedSampleIndex} />
-              <AudioProcessingSection
-                type="drum"
-                sampleRate={state.drumSettings.sampleRate}
-                bitDepth={state.drumSettings.bitDepth}
-                channels={state.drumSettings.channels}
-                onSampleRateChange={handleSampleRateChange}
-                onBitDepthChange={handleBitDepthChange}
-                onChannelsChange={handleChannelsChange}
-                samples={state.drumSamples}
-                normalize={state.drumSettings.normalize}
-                normalizeLevel={state.drumSettings.normalizeLevel}
-                onNormalizeChange={handleNormalizeChange}
-                onNormalizeLevelChange={handleNormalizeLevelChange}
-                autoZeroCrossing={state.drumSettings.autoZeroCrossing}
-                onAutoZeroCrossingChange={() => {
-                  dispatch({ type: 'APPLY_ZERO_CROSSING_TO_ALL_DRUM_SAMPLES' });
-                }}
-                onResetAudioSettingsConfirm={handleResetAudioSettingsConfirm}
-              />
-            </div>
-          </details>
+            <details className="studio-advanced-disclosure">
+              <summary>
+                Audio output and processing{' '}
+                <span>
+                  {state.drumSettings.audioFormat.toUpperCase()} ·{' '}
+                  {state.drumSettings.sampleRate
+                    ? `${state.drumSettings.sampleRate / 1000} kHz`
+                    : 'original sample rate'}{' '}
+                  ·{' '}
+                  {state.drumSettings.bitDepth
+                    ? `${state.drumSettings.bitDepth}-bit`
+                    : 'original bit depth'}{' '}
+                  ·{' '}
+                  {state.drumSettings.channels === 1
+                    ? 'mono'
+                    : state.drumSettings.channels === 2
+                      ? 'stereo'
+                      : 'original channels'}
+                </span>
+              </summary>
+              <div>
+                <ProcessingButton instrument="drum" focusedIndex={selectedSampleIndex} />
+                <AudioProcessingSection
+                  type="drum"
+                  sampleRate={state.drumSettings.sampleRate}
+                  bitDepth={state.drumSettings.bitDepth}
+                  channels={state.drumSettings.channels}
+                  onSampleRateChange={handleSampleRateChange}
+                  onBitDepthChange={handleBitDepthChange}
+                  onChannelsChange={handleChannelsChange}
+                  samples={state.drumSamples}
+                  normalize={state.drumSettings.normalize}
+                  normalizeLevel={state.drumSettings.normalizeLevel}
+                  onNormalizeChange={handleNormalizeChange}
+                  onNormalizeLevelChange={handleNormalizeLevelChange}
+                  autoZeroCrossing={state.drumSettings.autoZeroCrossing}
+                  onAutoZeroCrossingChange={() => {
+                    dispatch({ type: 'APPLY_ZERO_CROSSING_TO_ALL_DRUM_SAMPLES' });
+                  }}
+                  onResetAudioSettingsConfirm={handleResetAudioSettingsConfirm}
+                />
+              </div>
+            </details>
 
-          <StudioDemoLoader onSelected={selectSample} />
-          <KitSetupGuide />
-          <FirstPresetGuide />
+            <StudioDemoLoader onSelected={selectSample} />
+          </section>
         </div>
-      </details>
-      <nav className="drum-journey-progress" aria-label="Drum workflow">
-        {(['choose', 'prepare', 'try', 'export'] as const).map((item, index) => (
-          <button
-            type="button"
-            key={item}
-            aria-current={phase === item ? 'step' : undefined}
-            data-complete={step > index + 1}
-            onClick={() => setPhase(item)}
-          >
-            <span>{step > index + 1 ? '✓' : index + 1}</span>{' '}
-            {
-              { choose: 'Add sounds', prepare: 'Prepare', try: 'Try the kit', export: 'Export' }[
-                item
-              ]
-            }
-          </button>
-        ))}
-      </nav>
-      <p className="drum-design-note">
-        {hasLoadedSamples
-          ? 'Your original recordings are retained with their edits.'
-          : 'Your kit is empty. Add sounds to begin.'}
-      </p>
+      </AdvancedSection>
 
       {/* Confirmation Modal */}
       <ConfirmationModal

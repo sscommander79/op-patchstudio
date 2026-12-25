@@ -106,64 +106,24 @@ const designCapPairs = [
 const designUpperPositions = [74, 166, 258, 442, 534, 718, 810, 902, 1086, 1178];
 const capAsset = (file: string) => `/assets/drum-design/keyboard/${file}`;
 
-// Short labels for keyboard: "LO1"-"LO14", "UP1"-"UP10"
-const getOrganizeModeLabel = (idx: number): string => {
-  const lowerPos = lowerIndices.indexOf(idx);
-  if (lowerPos !== -1) {
-    return `LO${lowerPos + 1}`;
-  }
-
-  const upperPos = upperIndices.indexOf(idx);
-  if (upperPos !== -1) {
-    return `UP${upperPos + 1}`;
-  }
-
-  return `${idx + 1}`; // Fallback
-};
-
-// Full labels for sample table: "lower 1"-"lower 14", "upper 1"-"upper 10"
-const getOrganizeModeLabelFull = (idx: number): string => {
-  const lowerPos = lowerIndices.indexOf(idx);
-  if (lowerPos !== -1) {
-    return `lower ${lowerPos + 1}`;
-  }
-
-  const upperPos = upperIndices.indexOf(idx);
-  if (upperPos !== -1) {
-    return `upper ${upperPos + 1}`;
-  }
-
-  return `${idx + 1}`; // Fallback
-};
-
-// Export for use in sample table
-export { getOrganizeModeLabel, getOrganizeModeLabelFull };
-
 interface DrumKeyboardProps {
   hidden?: boolean;
-  /** The phase of the page. Previews end when it changes. */
-  phase?: string;
   onFileUpload?: (index: number, file: File) => void;
   selectedMidiChannel?: number;
   midiState?: WebMidiState;
   onMidiEventExternal?: WebMidiHookReturn['onMidiEvent'];
-  isOrganizeMode?: boolean;
   selectedSampleIndex?: number | null;
   onSelectSample?: (index: number) => void;
-  onPlaySample?: (index: number) => void;
 }
 
 export function DrumKeyboard({
   onFileUpload,
   hidden = false,
-  phase,
   selectedMidiChannel,
   midiState: externalMidiState,
   onMidiEventExternal,
-  isOrganizeMode = false,
   selectedSampleIndex = null,
   onSelectSample,
-  onPlaySample,
 }: DrumKeyboardProps = {}) {
   const { state } = useAppContext();
   const [currentOctave, setCurrentOctave] = useState(0);
@@ -209,7 +169,7 @@ export function DrumKeyboard({
   const [pendingUploadIndex, setPendingUploadIndex] = useState<number | null>(null);
   const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
   const { play, stopCurrentPlayback } = useAudioPlayer();
-  useEffect(() => stopCurrentPlayback, [phase, stopCurrentPlayback]);
+  useEffect(() => stopCurrentPlayback, [hidden, stopCurrentPlayback]);
   const internalWebMidi = useWebMidi();
   const onMidiEvent = onMidiEventExternal ?? internalWebMidi.onMidiEvent;
   const midiState = externalMidiState ?? internalWebMidi.state;
@@ -245,19 +205,18 @@ export function DrumKeyboard({
         return;
       }
       try {
-        const started = await play(sample.audioBuffer, {
+        await play(sample.audioBuffer, {
           ...trimmedFrames(sample.audioBuffer, sample),
           playbackRate: Math.pow(2, (sample.transpose || 0) / 12),
           gain: sample.gain || 0,
           pan: sample.pan || 0,
           reverse: sample.reverse || false,
         });
-        if (started) onPlaySample?.(index);
       } catch (error) {
         console.error('Error playing sample:', error);
       }
     },
-    [onPlaySample, play, state.drumSamples],
+    [play, state.drumSamples],
   );
 
   const moveSelectionWithArrow = (index: number, key: string) => {
@@ -482,11 +441,7 @@ export function DrumKeyboard({
       isSelected && !(isMobile && row === 'lower') ? 'SELECTED' : isActive ? 'LOADED' : 'EMPTY';
     // Repeated EMPTY labels are hidden visually; the text stays in the pad's accessible description.
     const statusId = mapping ? `drum-key-status-${mapping.idx}-${octave}` : undefined;
-    const slotLabel = mapping
-      ? isOrganizeMode
-        ? getOrganizeModeLabel(mapping.idx)
-        : mapping.label
-      : '—';
+    const slotLabel = mapping?.label ?? '—';
     // The loaded sound's own name leads; the pad number and slot abbreviation follow it.
     // Phone upper pads are 48px circles; their sound name stays in the accessible name and the editor heading.
     const soundName =

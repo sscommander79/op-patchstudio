@@ -38,20 +38,16 @@ export function DrumFunctionButton({
   );
 }
 
-export function DrumMachine({ complete = false }: { complete?: boolean }) {
+export function DrumMachine() {
   return (
     <div className="drum-machine">
-      <h2>{complete ? 'your sounds, ready to keep' : 'a kit, made from your sounds'}</h2>
+      <h2>a kit, made from your sounds</h2>
       <p>OP–XY · your destination instrument</p>
       <img
         src="/assets/drum-design/30fb5.png"
         alt="Instrument reference from the approved drum design"
       />
-      <small>
-        {complete
-          ? 'Your assignments and trims stay with this kit.'
-          : 'Individual recordings become a playable drum kit.'}
-      </small>
+      <small>Individual recordings become a playable drum kit.</small>
     </div>
   );
 }

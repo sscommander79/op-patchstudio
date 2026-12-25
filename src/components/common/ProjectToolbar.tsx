@@ -53,12 +53,6 @@ export function ProjectToolbar({
     };
   }, []);
 
-  useEffect(() => {
-    const open = () => setShowPreflight(true);
-    window.addEventListener('opstudio-open-export', open);
-    return () => window.removeEventListener('opstudio-open-export', open);
-  }, []);
-
   const downloadProject = async () => {
     const snapshot = createProjectSnapshot(state);
     const filename = projectArchiveFilename(state);
@@ -131,28 +125,13 @@ export function ProjectToolbar({
     );
   }, [instrument, settings.presetName, state]);
 
+  // The sources of a drum kit open a backup with the same field.
   useEffect(() => {
-    const save = () => {
-      if (state.currentTab === 'multisample' || state.currentTab === 'drum') void saveLibrary();
-    };
-    window.addEventListener('opstudio-save-library', save);
-    return () => window.removeEventListener('opstudio-save-library', save);
-  }, [saveLibrary, state.currentTab]);
-
-  // The drum journey reuses the project actions instead of maintaining a second save/export implementation.
-  useEffect(() => {
-    const backup = () => {
-      if (busy === null) void downloadProject();
-    };
     const open = () => {
       if (busy === null) backupInput.current?.click();
     };
-    window.addEventListener('opstudio-backup-project', backup);
     window.addEventListener('opstudio-open-project', open);
-    return () => {
-      window.removeEventListener('opstudio-backup-project', backup);
-      window.removeEventListener('opstudio-open-project', open);
-    };
+    return () => window.removeEventListener('opstudio-open-project', open);
   });
 
   const saveDefault = () => {

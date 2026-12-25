@@ -132,10 +132,9 @@ describe('DrumKeyboard', () => {
   it('requests MIDI only from the explicit connect action and does not auto-retry denial', async () => {
     midi.initialize.mockClear();
     Object.assign(midi.state, { isInitialized: false, isConnecting: false, error: null });
-    const props = { isOrganizeMode: false, setIsOrganizeMode: vi.fn() };
     const view = render(
       <AppContextProvider>
-        <DrumKeyboardContainer {...props} />
+        <DrumKeyboardContainer />
       </AppContextProvider>,
     );
     expect(midi.initialize).not.toHaveBeenCalled();
@@ -148,13 +147,13 @@ describe('DrumKeyboard', () => {
     Object.assign(midi.state, { isConnecting: true });
     view.rerender(
       <AppContextProvider>
-        <DrumKeyboardContainer {...props} />
+        <DrumKeyboardContainer />
       </AppContextProvider>,
     );
     Object.assign(midi.state, { isConnecting: false, error: 'permission denied' });
     view.rerender(
       <AppContextProvider>
-        <DrumKeyboardContainer {...props} />
+        <DrumKeyboardContainer />
       </AppContextProvider>,
     );
     expect(midi.initialize).toHaveBeenCalledTimes(1);
@@ -275,7 +274,7 @@ describe('DrumKeyboard', () => {
       return (
         <>
           <button onClick={seed}>seed pad and tray</button>
-          <DrumKeyboardContainer isOrganizeMode={false} setIsOrganizeMode={vi.fn()} />
+          <DrumKeyboardContainer />
         </>
       );
     }
@@ -290,7 +289,9 @@ describe('DrumKeyboard', () => {
       'data-pad-state',
       'loaded',
     );
-    expect(screen.getByText(/\/ 24 loaded/)).toHaveTextContent(/^1 \/ 24 loaded$/);
+    expect(
+      screen.getByRole('region', { name: 'Drum pad instrument, 1 of 24 loaded' }),
+    ).toBeInTheDocument();
   });
 
   it('places each octave in the physical five-upper, seven-lower key order', () => {
