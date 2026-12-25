@@ -145,6 +145,8 @@ const ADDS_SOUNDS: ReadonlySet<AppAction['type']> = new Set<AppAction['type']>([
   'COMMIT_PREPARED_IMPORTS',
   'COMMIT_PREPARED_SLICES',
   'COMMIT_PREPARED_RECORDINGS',
+  'IMPORT_OP1_DRUM_PRESET',
+  'COMMIT_STUDIO_SEED',
   'APPLY_WITHOUT_UNDO',
 ]);
 export function reduceHistory(

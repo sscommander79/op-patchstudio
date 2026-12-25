@@ -4,6 +4,7 @@ import { createHistory, reduceHistory } from '../../utils/projectHistory';
 import { decidePad } from '../../utils/drumPads';
 import { prepareRecordingApplication } from '../../utils/recordingApplication';
 import { prepareSliceApplication } from '../../utils/audioSlicing';
+import { generateStudioSeedKit } from '../../utils/studioDemo';
 
 const RATE = 48_000;
 function audio(frames: number) {
@@ -65,6 +66,28 @@ const additions: Record<string, () => Promise<AppAction>> = {
             { id: 'new', destination: { kind: 'drum-pad', padIndex: 1, decision: 'choose-empty' } },
           ],
         },
+      },
+    };
+  },
+  'sounds of an OP-1 preset': async () => {
+    const { drumSamples, drumSettings, importedDrumPreset } = history.present,
+      audioBuffer = audio(10);
+    return {
+      type: 'IMPORT_OP1_DRUM_PRESET',
+      payload: {
+        operationId: 'op1',
+        filename: 'op1.aif',
+        expected: { drumSamples, drumSettings, importedDrumPreset },
+        presetName: 'OP-1',
+        samples: [
+          {
+            keyIndex: 0,
+            file: new File(['op1'], 'op1.wav'),
+            audioBuffer,
+            metadata: metadata(audioBuffer),
+            name: 'op1',
+          },
+        ],
       },
     };
   },
@@ -166,4 +189,25 @@ describe.each(Object.keys(additions))('added %s, while a slider is held', (kind)
     expect(now()).toEqual([4, 2]);
     expect(undo()).toEqual([4, 1]);
   });
+});
+
+it('the demo kit is a step of its own too, while a slider is held', async () => {
+  history = createHistory({ ...initialState });
+  dispatch({ type: 'SET_DRUM_PRESET_VOLUME', payload: 40 });
+  dispatch({ type: 'BEGIN_EDIT', payload: 'slider' });
+  dispatch({ type: 'SET_DRUM_PRESET_VOLUME', payload: 50 });
+  dispatch({
+    type: 'COMMIT_STUDIO_SEED',
+    payload: {
+      operationId: 'seed',
+      expectedProjectGeneration: history.present.projectGeneration ?? 0,
+      mode: 'add',
+      kit: await generateStudioSeedKit(),
+    },
+  });
+  const volume = () => history.present.drumSettings.presetSettings.volume;
+  expect(now()[1]).toBeGreaterThan(1);
+  dispatch({ type: 'END_EDIT', payload: 'slider' });
+  expect([undo()[1], volume()]).toEqual([0, 50]);
+  expect([undo()[1], volume()]).toEqual([0, 40]);
 });
