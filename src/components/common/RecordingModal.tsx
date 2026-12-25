@@ -227,6 +227,8 @@ function leftText(takes: number, { retries, missing, silent, allSilent }: OpenNo
       .join(' ') || 'Nothing is left to do here.'
   );
 }
+/** The browser has the permission by then, so its answer needs no one. */
+const LIST_WAIT_MS = 4_000;
 /** The longest recording by hand, in seconds. */
 const LONGEST = 20,
   usualTrigger = { thresholdDb: -30, hysteresisDb: 6, preRoll: 0.25, silenceStop: 0.5 };
@@ -989,11 +991,22 @@ export function RecordingModal({
     const stuckNote = severalSounds.takeStuckNote();
     if (stuckNote) tellStuckNote(stuckNote);
   }, [instrument, isOpen, soundsSummary, tellStuckNote]);
+  /** Tells whether the browser has said which inputs there are. It is not waited for for long. */
+  const listInputs = async (session: CaptureSession) => {
+    const generation = generationRef.current;
+    let timer: number | undefined;
+    const found = await Promise.race([
+      session.enumerateInputs().catch(() => undefined),
+      new Promise<undefined>((resolve) => {
+        timer = window.setTimeout(() => resolve(undefined), LIST_WAIT_MS);
+      }),
+    ]);
+    window.clearTimeout(timer);
+    if (generation === generationRef.current && found?.length) setDevices(found);
+    return !!found;
+  };
   /** Opens the input. Gives the session when it is open and nothing else was asked for since. */
-  const enable = async (
-    request = ++inputRequestRef.current,
-    onProblem: (reason: string) => void = setError,
-  ) => {
+  const openInput = async (request: number, onProblem: (reason: string) => void) => {
     if (busy) return;
     if (!supported) {
       onProblem('Recording requires a supported browser on HTTPS; import an audio file instead.');
@@ -1027,24 +1040,40 @@ export function RecordingModal({
       if (sessionRef.current === session) sessionRef.current = undefined;
       return;
     }
-    if (enabled) {
-      const found = await session.enumerateInputs();
-      if (generation === generationRef.current && found.length) setDevices(found);
-    }
     return enabled && !isReplaced() ? session : undefined;
+  };
+  /** The same, with the names of the inputs, which are not needed to record. */
+  const enable = async (request = ++inputRequestRef.current) => {
+    const generation = generationRef.current,
+      applyGeneration = applyGenerationRef.current,
+      session = await openInput(request, setError);
+    if (session) await listInputs(session);
+    return generation === generationRef.current &&
+      applyGeneration === applyGenerationRef.current &&
+      request === inputRequestRef.current
+      ? session
+      : undefined;
   };
   /**
    * For automatic recording, which opens the input itself for each note. Here the browser asks once
    * and tells the names of the inputs. The input is closed again at once.
    */
   const connectSound = async () => {
-    const generation = generationRef.current;
-    let problem = '';
+    const generation = generationRef.current,
+      request = ++inputRequestRef.current;
+    let problem = 'The input was not opened.';
     setConnecting(true);
-    const opened = await enable(undefined, (reason: string) => (problem = reason));
-    if (opened) await dispose();
-    if (generation === generationRef.current) setConnecting(false);
-    return opened ? undefined : problem || 'The input was not opened.';
+    try {
+      const session = await openInput(request, (reason) => (problem = reason));
+      if (!session) return problem;
+      return (await listInputs(session))
+        ? undefined
+        : 'The browser did not tell which inputs there are. Try again, or reload the page.';
+    } finally {
+      // Whatever was asked for since has closed it already.
+      if (request === inputRequestRef.current) await dispose();
+      if (generation === generationRef.current) setConnecting(false);
+    }
   };
   const begin = async (kind: 'start' | 'arm', request: number) => {
     const generation = generationRef.current,
@@ -1141,9 +1170,10 @@ export function RecordingModal({
       await stop();
     if (generation !== generationRef.current || previewGeneration !== previewGenerationRef.current)
       return false;
-    const context = audioContextManager.createContext();
-    pendingPreviewContextsRef.current.add(context);
+    let context: AudioContext | undefined;
     try {
+      context = audioContextManager.createContext();
+      pendingPreviewContextsRef.current.add(context);
       await context.resume();
       pendingPreviewContextsRef.current.delete(context);
       if (
@@ -1166,7 +1196,7 @@ export function RecordingModal({
         source.disconnect();
         setPlaying(undefined);
         owned.over();
-        void context.close().catch(() => undefined);
+        void owned.context.close().catch(() => undefined);
       };
       if (section) {
         const bounds = normalizeSection(audioBuffer, section);
@@ -1176,8 +1206,10 @@ export function RecordingModal({
       await isOver;
       return true;
     } catch (reason) {
-      pendingPreviewContextsRef.current.delete(context);
-      await closeContext(context);
+      if (context) {
+        pendingPreviewContextsRef.current.delete(context);
+        await closeContext(context);
+      }
       if (
         generation === generationRef.current &&
         previewGeneration === previewGenerationRef.current

@@ -332,6 +332,55 @@ describe('Connect for notes that the app plays', () => {
     expect(asked()).toBe(0);
   });
 
+  it.each([
+    ['is refused', () => Promise.reject(new Error('No list.'))],
+    ['never comes', () => new Promise<MediaDeviceInfo[]>(() => {})],
+  ])('goes on with MIDI, with the input closed, when the list of inputs %s', async (_, list) => {
+    const user = open('instrument');
+    vi.mocked(navigator.mediaDevices.enumerateDevices).mockImplementation(list);
+    await user.click(connectRoute());
+    expect(await screen.findByText('MIDI: connected', {}, { timeout: 15_000 })).toBeVisible();
+    expect(tracks).toHaveLength(1);
+    expect(live()).toEqual([]);
+    expect(alerts()).toEqual([
+      expect.stringMatching(/^Sound: The browser did not tell which inputs there are\./),
+    ]);
+    await waitFor(() => expect(recordingLeases.current()).toBeUndefined());
+    // It can be asked for again.
+    vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue([]);
+    await user.click(tryAgain('Sound')!);
+    expect(await screen.findByText('Sound: connected')).toBeVisible();
+    expect(alerts()).toEqual([]);
+  });
+
+  it('opens one sound also when the browser does not tell which inputs there are', async () => {
+    const user = open();
+    vi.mocked(navigator.mediaDevices.enumerateDevices).mockRejectedValue(new Error('No list.'));
+    await user.click(button('Start recording'));
+    await waitFor(() => expect(state()).toBe('recording'));
+    expect(alerts()).toEqual([]);
+    await user.click(button('Stop recording'));
+    await waitFor(() => expect(live()).toEqual([]));
+  });
+
+  it('does not come back for MIDI in a browser that has none, and says why nothing starts', async () => {
+    const { requestMIDIAccess } = navigator;
+    Object.assign(navigator, { requestMIDIAccess: undefined });
+    try {
+      const user = open('instrument'),
+        reason = () => document.querySelector('[data-starts-after]')!.textContent;
+      expect(reason()).toMatch(/^This browser cannot send MIDI/);
+      await user.click(connectRoute());
+      expect(await screen.findByText('Sound: connected')).toBeVisible();
+      expect(screen.getByText('MIDI: not possible in this browser')).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
+      expect(reason()).toMatch(/^This browser cannot send MIDI/);
+      expect(midi.enable).not.toHaveBeenCalled();
+    } finally {
+      Object.assign(navigator, { requestMIDIAccess });
+    }
+  });
+
   it('leaves nothing open when the window is closed during the question about the sound', async () => {
     const user = open('instrument'),
       answer = gate(),

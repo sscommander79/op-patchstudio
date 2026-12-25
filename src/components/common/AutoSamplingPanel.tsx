@@ -211,6 +211,8 @@ interface Preferences {
   routes: Record<Profile, RouteConfig>;
 }
 interface CheckEvidence {
+  /** No two checks have the same. It is what is remembered of one that was heard, not its audio. */
+  generation: number;
   routeKey: string;
   audioBuffer: AudioBuffer;
   rootNote: number;
@@ -363,6 +365,8 @@ function midiApiAvailable() {
 const MANUAL =
   'choose “Play the notes yourself”, or close this window and add audio files instead.';
 
+const messageOf = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
+
 /** What became of asking the browser for the sound or for MIDI. */
 type Connection = { state: 'idle' | 'asking' | 'ready' } | { state: 'refused'; reason: string };
 const connectionText = {
@@ -487,9 +491,9 @@ export function AutoSamplingPanel(props: Props) {
     [typedProblems, setTypedProblems] = useState<FieldProblems>({}),
     [checked, setChecked] = useState<{ note: number; padIndex: number } | undefined>(),
     [checkEvidence, setCheckEvidence] = useState<CheckEvidence | undefined>(),
-    /** The test recording that was listened to. Only the present one opens Start. */
-    [heardAudio, setHeardAudio] = useState<AudioBuffer | undefined>(),
-    [listening, setListening] = useState(false);
+    /** The check that was listened to, and the one that can be heard now, by their generation. */
+    [heard, setHeard] = useState<number | undefined>(),
+    [listeningTo, setListeningTo] = useState<number | undefined>();
   const { chosen, running: soundsRunning, soundChanges, answeredChanges } = useSeveralSounds(),
     // Music software is played in a window of its own, which can hide this one and end the run.
     offersSeveral = !!severalSoundsWith && source !== 'software',
@@ -620,7 +624,8 @@ export function AutoSamplingPanel(props: Props) {
   useEffect(() => setTypedProblems({}), [several]);
   const setNumber = (key: Exclude<keyof AutoSampleSettings, 'stopWhenFaded'>, value: number) =>
     setSettings((current) => ({ ...current, [key]: value }));
-  const midiApi = midiApiAvailable(),
+  const /** Nothing can be done about that here, so it is not asked for. */
+    noMidi = !midiEnabled && !midiApiAvailable(),
     sound: Connection =
       soundAsked.state === 'idle' && (soundKnown || !onConnectSound)
         ? { state: 'ready' }
@@ -634,7 +639,7 @@ export function AutoSamplingPanel(props: Props) {
     setError('');
     if (parts.includes('sound') && onConnectSound) {
       setSoundAsked({ state: 'asking' });
-      const reason = await onConnectSound();
+      const reason = await onConnectSound().catch(messageOf);
       if (!mountedRef.current) return;
       setSoundAsked(reason ? { state: 'refused', reason } : { state: 'ready' });
     }
@@ -728,19 +733,23 @@ export function AutoSamplingPanel(props: Props) {
   }, [invalidateCheck, soundChanged, soundChanges]);
   const isCheckedRow = ({ note, padIndex }: { note: number; padIndex: number }) =>
     note === checkEvidence?.rootNote && (!matched || padIndex === checkEvidence.padIndex);
+  const told = checkEvidence?.told,
+    /** What a run told stays. */
+    forgetTold = useCallback(
+      () => setProgress((current) => (current === told ? '' : current)),
+      [told],
+    );
   // With a wrong number for notes in order there are no rows, and nobody knows yet which notes are
   // left. On the layout it is always known, also when all pads are left out.
   const checkedNoteLeft =
     !!checkEvidence && !!kit && (matched || kit.rows.length > 0) && !checkRows.some(isCheckedRow);
   useEffect(() => {
     if (!checkedNoteLeft) return;
-    setProgress((current) => (current === checkEvidence?.told ? '' : current));
+    forgetTold();
     invalidateCheck();
-  }, [checkEvidence, checkedNoteLeft, invalidateCheck]);
+  }, [checkedNoteLeft, forgetTold, invalidateCheck]);
   const checkReady =
-    checkEvidence?.routeKey === routeKey &&
-    heardAudio === checkEvidence.audioBuffer &&
-    !checkedNoteLeft;
+    checkEvidence?.routeKey === routeKey && heard === checkEvidence.generation && !checkedNoteLeft;
   useEffect(() => {
     if (checkReady) severalSounds.answerFor();
   }, [checkReady]);
@@ -873,7 +882,7 @@ export function AutoSamplingPanel(props: Props) {
       );
       if (reasons && mountedRef.current) setError(reasons.join(' '));
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      setError(messageOf(reason));
     }
   };
   /** Takes the input and the output, which are given back together when both are done with. */
@@ -1098,6 +1107,7 @@ export function AutoSamplingPanel(props: Props) {
               evidenceGenerationRef.current === evidenceGeneration
             )
               pendingCheck = {
+                generation: evidenceGeneration,
                 routeKey: runRouteKey,
                 audioBuffer: result.take.audioBuffer,
                 rootNote: result.rootNote,
@@ -1233,7 +1243,7 @@ export function AutoSamplingPanel(props: Props) {
     } catch (reason) {
       if (runId === runIdRef.current) {
         if (checkSound) invalidateCheck();
-        setError(reason instanceof Error ? reason.message : String(reason));
+        setError(messageOf(reason));
       }
     } finally {
       await barrier?.wait();
@@ -1343,12 +1353,26 @@ export function AutoSamplingPanel(props: Props) {
     setChecked(next);
     void begin(next.note, { checkSound: true });
   };
-  const listen = async (audioBuffer: AudioBuffer) => {
-    setListening(true);
-    const wasHeard = await onAuditionCheck?.(audioBuffer);
+  const listening = !!checkEvidence && listeningTo === checkEvidence.generation;
+  /** Its end can come after another check has begun, which it says nothing about. */
+  const listen = async ({ audioBuffer, generation }: CheckEvidence) => {
+    setListeningTo(generation);
+    let wasHeard: boolean | undefined;
+    try {
+      wasHeard = await onAuditionCheck?.(audioBuffer);
+    } catch (reason) {
+      if (mountedRef.current) setError(messageOf(reason));
+    }
     if (!mountedRef.current) return;
-    setListening(false);
-    if (wasHeard) setHeardAudio(audioBuffer);
+    setListeningTo((current) => (current === generation ? undefined : current));
+    if (wasHeard && generation === evidenceGenerationRef.current) setHeard(generation);
+  };
+  /** The test note is wanted for this pad. What was heard of another one does not answer for it. */
+  const checkPad = (row: (typeof checkRows)[number] | undefined) => {
+    setChecked(row);
+    if (!checkEvidence || (row && isCheckedRow(row))) return;
+    forgetTold();
+    invalidateCheck();
   };
   // Starting and ending a run take away the button that was pressed.
   useEffect(() => {
@@ -1434,17 +1458,19 @@ export function AutoSamplingPanel(props: Props) {
   /** Why Start is still closed, or nothing. */
   const startsAfter = checkReady
       ? ''
-      : connecting || midi.state !== 'ready' || sound.state !== 'ready'
-        ? 'Connect first.'
-        : inputMissing
-          ? 'Choose where the sound comes from first.'
-          : !outputId
-            ? 'Choose where the notes go to first.'
-            : hasEvidence
-              ? HEAR_FIRST
-              : soundChanged
-                ? 'Play the test note again and listen to it. The instrument may be on another sound now.'
-                : 'Play the test note first, then listen to it.',
+      : noMidi
+        ? 'This browser cannot send MIDI, so the app cannot play the notes here.'
+        : connecting || midi.state !== 'ready' || sound.state !== 'ready'
+          ? 'Connect first.'
+          : inputMissing
+            ? 'Choose where the sound comes from first.'
+            : !outputId
+              ? 'Choose where the notes go to first.'
+              : hasEvidence
+                ? HEAR_FIRST
+                : soundChanged
+                  ? 'Play the test note again and listen to it. The instrument may be on another sound now.'
+                  : 'Play the test note first, then listen to it.',
     startText = `${checkReady ? 'This is the right sound. ' : ''}Start recording`,
     startBlocked = unavailable || !checkReady;
   /** A setting that stops Start, and where it is. Pads that wait for an answer are in view already. */
@@ -1588,13 +1614,15 @@ export function AutoSamplingPanel(props: Props) {
             </label>
           </div>
           <div ref={connectRef} data-connection className="studio-connection">
-            {[sound, midi].some(({ state }) => state === 'idle' || state === 'asking') && (
+            {[sound, ...(noMidi ? [] : [midi])].some(
+              ({ state }) => state === 'idle' || state === 'asking',
+            ) && (
               <button
                 type="button"
                 onClick={() =>
                   void connect([
                     ...(sound.state === 'ready' ? [] : (['sound'] as const)),
-                    ...(midi.state === 'ready' || !midiApi ? [] : (['midi'] as const)),
+                    ...(midi.state === 'ready' || noMidi ? [] : (['midi'] as const)),
                   ])
                 }
                 disabled={running || connecting || previewActive}
@@ -1627,7 +1655,7 @@ export function AutoSamplingPanel(props: Props) {
               ) : (
                 <p key={part}>
                   {name}:{' '}
-                  {part === 'midi' && !midiApi && !midiEnabled
+                  {part === 'midi' && noMidi
                     ? 'not possible in this browser'
                     : connectionText[connection.state]}
                 </p>
@@ -1646,7 +1674,7 @@ export function AutoSamplingPanel(props: Props) {
               to.
             </p>
           )}
-          {!midiEnabled && !midiApi && (
+          {noMidi && (
             <p role="note" data-studio-midi-unsupported>
               This browser cannot send MIDI, so the app cannot play your instrument here. Open it in
               a browser that supports Web MIDI, such as Chrome or Edge on a computer. To go on in
@@ -1696,9 +1724,7 @@ export function AutoSamplingPanel(props: Props) {
                 type="button"
                 data-check-listen
                 onKeyDown={ignoreHeldEnter}
-                onClick={() =>
-                  listening ? onStopAudition() : void listen(checkEvidence.audioBuffer)
-                }
+                onClick={() => (listening ? onStopAudition() : void listen(checkEvidence))}
                 disabled={running || (previewActive && !listening)}
                 {...emphasis(!checkReady)}
               >
@@ -1956,7 +1982,7 @@ export function AutoSamplingPanel(props: Props) {
                   value={checkValue(checkRow)}
                   disabled={running}
                   onChange={(event) =>
-                    setChecked(
+                    checkPad(
                       checkRows.find((row) => checkValue(row) === Number(event.target.value)),
                     )
                   }

@@ -8,6 +8,7 @@ import { RecordingModal, type RecordingTarget } from '../../components/common/Re
 import type { SessionTake } from '../../audio/recording/captureSession';
 import type { ExpectedAssetIdentity } from '../../utils/recordingApplication';
 import { DRUM_LAYOUT } from '../../utils/drumLayout';
+import { audioContextManager } from '../../utils/audioContext';
 import { generateDrumPatch } from '../../utils/patchGeneration';
 import { buttonEnabled } from '../buttonEnabled';
 import { hearTestNote, startAutomatic } from '../connect';
@@ -1537,6 +1538,42 @@ describe('the sound check of a kit', () => {
     expect(listen()).toBeNull();
     set('First note', 37);
     expect(listen()).toBeNull();
+  });
+
+  it('is of one pad, and falls when another one is chosen for it', async () => {
+    const { user } = await openKit(4),
+      pad = () => field('Pad for the test note');
+    expect(start()).toBeEnabled();
+    // Pads that were not checked say nothing about it.
+    set('Number of pads', 3);
+    load(3, 'hat.wav', 900);
+    await user.click(screen.getByRole('radio', { name: /^Keep/ }));
+    expect(start()).toBeEnabled();
+    await user.selectOptions(pad(), '37');
+    expect(start()).toBeDisabled();
+    expect(screen.queryByText(/Sound received/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Listen to it' })).toBeNull();
+    await user.selectOptions(pad(), '36');
+    expect(start()).toBeDisabled();
+    await hear(user);
+    expect(start()).toBeEnabled();
+  });
+
+  it('is not heard when the browser has no way to play it, and can be tried again', async () => {
+    const { user } = open();
+    await choose(user);
+    await user.click(button('Play a test note'));
+    await buttonEnabled('Listen to it');
+    const create = vi.spyOn(audioContextManager, 'createContext').mockImplementationOnce(() => {
+      throw new Error('No more audio contexts.');
+    });
+    await user.click(button('Listen to it'));
+    await screen.findByText('No more audio contexts.');
+    await buttonEnabled('Listen to it');
+    expect(start()).toBeDisabled();
+    create.mockRestore();
+    await hear(user);
+    expect(start()).toBeEnabled();
   });
 
   it('is forgotten for a pad that is kept, but what a run told stays', async () => {

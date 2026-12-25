@@ -969,6 +969,47 @@ describe('AutoSamplingPanel', () => {
     expect(startAutomatic()).toBeDisabled();
   });
 
+  it('is not opened, or disturbed, by the late end of listening to a check that has fallen', async () => {
+    remember();
+    const listened: Array<(heard: boolean) => void> = [],
+      user = userEvent.setup();
+    render(
+      <AutoSamplingPanel
+        audioDeviceId=""
+        disabled={false}
+        retainedCount={0}
+        retainedBytes={0}
+        existingRoots={[]}
+        createCapture={recorder()}
+        onTake={vi.fn()}
+        onRunningChange={vi.fn()}
+        onAuditionCheck={() => new Promise((resolve) => listened.push(resolve))}
+      />,
+    );
+    const play = async () => {
+        await user.click(screen.getByRole('button', { name: 'Play a test note' }));
+        await user.click(await screen.findByRole('button', { name: 'Listen to it' }));
+      },
+      velocity = (value: number) =>
+        fireEvent.change(screen.getByLabelText('Velocity'), { target: { value: String(value) } });
+    await user.click(connectRoute());
+    await play();
+    velocity(90);
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    await play();
+    expect(listened).toHaveLength(2);
+    await act(async () => listened[0](true));
+    // The second one can still be heard, so it can still be stopped.
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
+    expect(startAutomatic()).toBeDisabled();
+    velocity(100);
+    await act(async () => listened[1](true));
+    expect(startAutomatic()).toBeDisabled();
+    await play();
+    await act(async () => listened[2](true));
+    expect(startAutomatic()).toBeEnabled();
+  });
+
   it('does not restore check evidence after an unchanged-output ports change during cleanup', async () => {
     const settings = {
       startNote: 48,
