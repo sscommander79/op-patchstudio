@@ -46,6 +46,8 @@ export function SmallWaveform({
     startX: number;
   }>({ type: null, startX: 0 });
 
+  // Without anyone to tell, dragging a marker would do nothing.
+  const canDrag = !onZoomEdit && !!onMarkersChange;
   const finalOutPoint = outPoint ?? (audioBuffer ? audioBuffer.length : 0);
 
   // Check if this is a multisample (has loop points)
@@ -428,16 +430,22 @@ export function SmallWaveform({
         style={{
           width: '100%',
           height: height,
-          cursor: dragState.type ? 'grabbing' : onZoomEdit && audioBuffer ? 'pointer' : 'grab',
+          cursor: dragState.type
+            ? 'grabbing'
+            : onZoomEdit && audioBuffer
+              ? 'pointer'
+              : canDrag
+                ? 'grab'
+                : 'default',
           border: `1px solid ${c.border}`,
           borderRadius: '3px',
           backgroundColor: c.bg,
           display: 'block',
         }}
-        onMouseDown={!onZoomEdit ? handleMouseDown : undefined}
-        onMouseMove={!onZoomEdit ? handleMouseMove : undefined}
-        onMouseUp={!onZoomEdit ? handleMouseUp : undefined}
-        onMouseLeave={!onZoomEdit ? handleMouseUp : undefined}
+        onMouseDown={canDrag ? handleMouseDown : undefined}
+        onMouseMove={canDrag ? handleMouseMove : undefined}
+        onMouseUp={canDrag ? handleMouseUp : undefined}
+        onMouseLeave={canDrag ? handleMouseUp : undefined}
         onClick={handleCanvasClick}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
