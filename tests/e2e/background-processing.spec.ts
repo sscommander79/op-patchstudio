@@ -174,7 +174,7 @@ test('import, cleanup, Fit and export run in the audio worker, and give the same
     }),
   );
   const unloadable = await run((context) =>
-    context.route(/pcmWorker/, (route) => route.abort('failed')),
+    context.route(/pcmWorker\b/, (route) => route.abort('failed')),
   );
   for (const broken of [refused, unloadable]) {
     for (const kind of ['decode', 'cleanup', 'condition', 'encode'])
@@ -550,6 +550,9 @@ test('nor does it in the recorder', async ({ page }) => {
   await page.waitForTimeout(600);
   await dialog.getByRole('button', { name: 'Stop recording' }).click();
   await expect(recordings(dialog)).toHaveCount(1);
+  await expect(
+    dialog.getByRole('group', { name: 'Recording C4, 1 of 1', exact: true }),
+  ).toBeVisible();
   await dialog.getByRole('radio', { name: 'Replace', exact: true }).check();
   const add = addButton(dialog);
   expect(await answersUnderThePress(page, dialog, add, 'Back to the recordings')).toEqual({});
