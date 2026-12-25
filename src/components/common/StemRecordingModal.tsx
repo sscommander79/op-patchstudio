@@ -55,8 +55,8 @@ const TRACKS = Array.from({ length: STEM_LIMITS.tracks }, (_, index) => index + 
 const STANDARD = { tail: 1, settle: 250, latency: 0 };
 /** The fields behind Advanced that can stop a recording, each with its least value. */
 const LEAST: Array<[label: string, least: Partial<StemSettings>]> = [
-  ['Tail seconds', { tailSeconds: 0 }],
   ['Mute settling ms', { settleMs: 250 }],
+  ['Tail seconds', { tailSeconds: 0 }],
   ['Input latency adjustment ms', { latencyMs: 0 }],
 ];
 
@@ -123,9 +123,10 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
     { access: StemMidiAccess; listener: (event: Event) => void } | undefined
   >(undefined);
   const outputRef = useRef<StemMidiOutput | undefined>(undefined);
-  const previewRef = useRef<
-    { context: AudioContext; source: AudioBufferSourceNode; token: number } | undefined
-  >(undefined);
+  /** What Review plays through, from before it is ready until it is given back. */
+  const previewRef = useRef<{ context: AudioContext; source?: AudioBufferSourceNode } | undefined>(
+    undefined,
+  );
   const previewTokenRef = useRef(0);
   const busyRef = useRef(false);
   const audioPendingRef = useRef(false);
@@ -201,13 +202,13 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
     previewRef.current = undefined;
     endPlaying();
     if (!owned) return;
-    owned.source.onended = null;
+    if (owned.source) owned.source.onended = null;
     try {
-      owned.source.stop();
+      owned.source?.stop();
     } catch {
-      /* already ended */
+      /* not started, or already ended */
     }
-    owned.source.disconnect();
+    owned.source?.disconnect();
     await closeContext(owned.context);
   }, [endPlaying]);
 
@@ -245,7 +246,6 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
     lifecycleRef.current += 1;
     midiRequestRef.current += 1;
     operationTokenRef.current += 1;
-    previewTokenRef.current += 1;
     setConfirmDiscard(false);
     detachMidi();
     outputRef.current = undefined;
@@ -513,41 +513,40 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
         outputRef.current = undefined;
         runLockRef.current = false;
         setRunning(false);
-        if (!failed)
-          setStatus('Recording complete. Listen for bleed, level, and timing before download.');
+        const kept = takesRef.current.length;
+        setStatus(
+          failed
+            ? `The recording did not ${engine ? 'finish' : 'start'}.${kept ? ` ${kept} track${kept === 1 ? ' is' : 's are'} in Review.` : ''}`
+            : 'Recording complete. Listen for bleed, level, and timing before download.',
+        );
       }
     }
   };
 
+  /** Belongs to this one press: whatever stops the sound, or plays another, also ends the wait for it. */
   const play = async (take: ReviewedStem) => {
-    await stopPreview();
-    const ownedToken = ++previewTokenRef.current;
-    const context = audioContextManager.createContext({ sampleRate: take.take.sampleRate });
+    const stopped = stopPreview(),
+      token = previewTokenRef.current,
+      isOver = () => token !== previewTokenRef.current;
+    setPlaying(take.track);
     try {
+      await stopped;
+      if (isOver()) return;
+      const context = audioContextManager.createContext({ sampleRate: take.take.sampleRate });
+      const owned: NonNullable<typeof previewRef.current> = { context };
+      previewRef.current = owned;
       await context.resume();
-      if (ownedToken !== previewTokenRef.current || !isOpen) {
-        await context.close();
-        return;
-      }
+      if (isOver()) return;
       const source = context.createBufferSource();
+      owned.source = source;
       source.buffer = take.take.audioBuffer;
       source.connect(context.destination);
-      const owned = { context, source, token: ownedToken };
-      previewRef.current = owned;
-      source.onended = () => {
-        if (previewRef.current !== owned) return;
-        previewRef.current = undefined;
-        source.disconnect();
-        endPlaying();
-        void context.close();
-      };
+      source.onended = () => void stopPreview();
       source.start();
-      setPlaying(take.track);
     } catch (reason) {
-      await closeContext(context);
-      if (ownedToken === previewTokenRef.current) {
-        setError(reason instanceof Error ? reason.message : 'Playback could not start.');
-      }
+      if (isOver()) return;
+      setError(reason instanceof Error ? reason.message : 'Playback could not start.');
+      await stopPreview();
     }
   };
 

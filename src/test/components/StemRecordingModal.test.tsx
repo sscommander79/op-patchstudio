@@ -70,7 +70,7 @@ async function openConnected() {
 
 /** Each track that is recorded arrives at once, with a short sound. */
 function recordAtOnce() {
-  const audioBuffer = new AudioContext().createBuffer(1, 8, 8_000);
+  const audioBuffer = new AudioBuffer({ numberOfChannels: 1, length: 8, sampleRate: 8_000 });
   return vi.spyOn(StemCaptureEngine.prototype, 'run').mockImplementation(async function (
     this: StemCaptureEngine,
     settings: StemSettings,
@@ -86,6 +86,59 @@ function recordAtOnce() {
         timingVerified: false,
       });
   });
+}
+
+interface Heard {
+  resume: ReturnType<typeof vi.fn>;
+  close: ReturnType<typeof vi.fn>;
+  sources: Array<{
+    onended: (() => void) | null;
+    start: ReturnType<typeof vi.fn>;
+    stop: ReturnType<typeof vi.fn>;
+  }>;
+}
+/** The contexts that Review plays through, in their order. What is held answers when the test says so. */
+function reviewSound({
+  resumed = Promise.resolve(),
+  closed = Promise.resolve(),
+}: { resumed?: Promise<void>; closed?: Promise<void> } = {}) {
+  const heard: Heard[] = [];
+  vi.stubGlobal(
+    'AudioContext',
+    class {
+      destination = {};
+      sources: Heard['sources'] = [];
+      resume = vi.fn(() => resumed);
+      close = vi.fn(() => closed);
+      constructor() {
+        heard.push(this);
+      }
+      createBufferSource() {
+        const source = {
+          onended: null,
+          connect: vi.fn(),
+          disconnect: vi.fn(),
+          start: vi.fn(),
+          stop: vi.fn(),
+        };
+        this.sources.push(source);
+        return source;
+      }
+    },
+  );
+  return heard;
+}
+const stops = () => screen.queryAllByRole('button', { name: 'Stop playback' });
+/** Three tracks are in Review. */
+async function openReviewed() {
+  const run = recordAtOnce();
+  await openConnected();
+  for (const track of [2, 3])
+    await userEvent.click(screen.getByRole('checkbox', { name: `Track ${track}` }));
+  await press('Record selected');
+  await waitFor(() => expect(row(3)).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Record test' })).toBeEnabled());
+  return run;
 }
 
 describe('StemRecordingModal', () => {
@@ -171,6 +224,15 @@ describe('StemRecordingModal', () => {
       expect(screen.getByLabelText(stops)).toHaveFocus();
     },
   );
+  it('leads to the settling time when the music fits and the recorder has no room for both', () => {
+    render(<StemRecordingModal isOpen onClose={vi.fn()} onSlice={vi.fn()} />);
+    change('Bars (4/4)', '8');
+    change('Tail seconds', '0');
+    change('Mute settling ms', '2000');
+    const reason = screen.getByText(/shorter settling time under Advanced/);
+    fireEvent.click(within(reason).getByRole('button', { name: 'Open it' }));
+    expect(screen.getByLabelText('Mute settling ms')).toHaveFocus();
+  });
   it.each([
     ['Bars (4/4)', '16'],
     ['BPM', '10'],
@@ -217,7 +279,7 @@ describe('StemRecordingModal', () => {
     await press('Record selected');
     expect(
       await screen.findByText(
-        'These recordings do not fit in the 64 MiB that this window can hold. Use fewer bars, or a shorter tail under Advanced, or record fewer tracks at a time.',
+        'These recordings do not fit in the 64 MiB that this window can hold. Use fewer bars, or a shorter tail under Advanced, or fewer tracks at a time.',
       ),
     ).toHaveAttribute('role', 'alert');
     expect(output.send).not.toHaveBeenCalled();
@@ -231,34 +293,8 @@ describe('StemRecordingModal', () => {
     await press('Stop recording');
   });
   it('has Stop playback only in the row that plays, and hands its focus to Play', async () => {
-    const sources: Array<{ onended: (() => void) | null; stop: () => void }> = [];
-    vi.stubGlobal(
-      'AudioContext',
-      class {
-        destination = {};
-        resume = async () => {};
-        close = async () => {};
-        createBufferSource = () => {
-          const source = {
-            onended: null,
-            connect: vi.fn(),
-            disconnect: vi.fn(),
-            start: vi.fn(),
-            stop: vi.fn(),
-          };
-          sources.push(source);
-          return source;
-        };
-        createBuffer = (channels: number, length: number, sampleRate: number) =>
-          new AudioBuffer({ numberOfChannels: channels, length, sampleRate });
-      },
-    );
-    recordAtOnce();
-    await openConnected();
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Track 2' }));
-    await press('Record selected');
-    await waitFor(() => expect(row(2)).toBeInTheDocument());
-    const stops = () => screen.queryAllByRole('button', { name: 'Stop playback' });
+    const heard = reviewSound();
+    await openReviewed();
     expect(stops()).toHaveLength(0);
 
     await press('Play Track 2');
@@ -267,18 +303,18 @@ describe('StemRecordingModal', () => {
     // It is the last one, so that its place is empty when it goes and no second click hits another.
     expect(within(row(2)).getAllByRole('button').at(-1)).toBe(stops()[0]);
     await userEvent.click(stops()[0]);
-    expect(sources[0].stop).toHaveBeenCalledOnce();
+    expect(heard[0].sources[0].stop).toHaveBeenCalledOnce();
     expect(stops()).toHaveLength(0);
     expect(screen.getByRole('button', { name: 'Play Track 2' })).toHaveFocus();
 
     await press('Play Track 2');
     await waitFor(() => expect(stops()).toHaveLength(1));
     await press('Play Track 1');
-    await waitFor(() => expect(sources).toHaveLength(3));
     await waitFor(() => expect(row(1)).toContainElement(stops()[0]));
     expect(stops()).toHaveLength(1);
     stops()[0].focus();
-    act(() => sources[2].onended!());
+    await waitFor(() => expect(heard[2].sources[0].start).toHaveBeenCalled());
+    act(() => heard[2].sources[0].onended!());
     expect(stops()).toHaveLength(0);
     expect(screen.getByRole('button', { name: 'Play Track 1' })).toHaveFocus();
 
@@ -286,9 +322,121 @@ describe('StemRecordingModal', () => {
     await press('Play Track 1');
     await waitFor(() => expect(stops()).toHaveLength(1));
     screen.getByLabelText('BPM').focus();
-    act(() => sources[3].onended!());
+    await waitFor(() => expect(heard[3].sources[0].start).toHaveBeenCalled());
+    act(() => heard[3].sources[0].onended!());
     expect(stops()).toHaveLength(0);
     expect(screen.getByLabelText('BPM')).toHaveFocus();
+  });
+  it('plays only the last of three requests when the sound before them ends slowly', async () => {
+    const slow = deferred(),
+      heard = reviewSound({ closed: slow.promise });
+    await openReviewed();
+    await press('Play Track 1');
+    await waitFor(() => expect(heard[0].sources[0].start).toHaveBeenCalled());
+    await press('Play Track 2');
+    await press('Play Track 3');
+    await act(async () => slow.resolve());
+    await waitFor(() => expect(heard.at(-1)!.sources[0]?.start).toHaveBeenCalled());
+    await act(async () => {});
+    expect(heard.filter(({ close }) => !close.mock.calls.length)).toHaveLength(1);
+    expect(heard.flatMap(({ sources }) => sources)).toHaveLength(2);
+    expect(stops()).toHaveLength(1);
+    expect(row(3)).toContainElement(stops()[0]);
+    await userEvent.click(stops()[0]);
+    expect(heard.every(({ close }) => close.mock.calls.length === 1)).toBe(true);
+  });
+  it.each([
+    [
+      'a recording',
+      async () => {
+        await press('Record test');
+        return () => press('Stop recording');
+      },
+    ],
+    [
+      'closing',
+      async () => {
+        await press('Close');
+        await press('Discard and close');
+        return async () => {};
+      },
+    ],
+  ])('starts no sound after %s while the sound before it still ends', async (_what, take) => {
+    const slow = deferred(),
+      heard = reviewSound({ closed: slow.promise });
+    const run = await openReviewed(),
+      recording = deferred();
+    run.mockImplementation(() => recording.promise);
+    vi.spyOn(StemCaptureEngine.prototype, 'cancel').mockImplementation(async () =>
+      recording.resolve(),
+    );
+    await press('Play Track 1');
+    await waitFor(() => expect(heard[0].sources[0].start).toHaveBeenCalled());
+    await press('Play Track 2');
+    const end = await take();
+    await act(async () => slow.resolve());
+    await act(async () => {});
+    expect(heard).toHaveLength(1);
+    expect(heard[0].sources).toHaveLength(1);
+    expect(stops()).toHaveLength(0);
+    await end();
+  });
+  it('gives a sound that never gets ready back at the next Play, Stop, a recording and closing', async () => {
+    const heard = reviewSound({ resumed: new Promise(() => {}) });
+    const run = await openReviewed(),
+      released = () => heard.map(({ close }) => close.mock.calls.length);
+    await press('Play Track 1');
+    await waitFor(() => expect(heard).toHaveLength(1));
+    // It can be stopped although nothing is heard yet.
+    expect(row(1)).toContainElement(stops()[0]);
+    await press('Play Track 2');
+    await waitFor(() => expect(heard).toHaveLength(2));
+    expect(released()).toEqual([1, 0]);
+    expect(row(2)).toContainElement(stops()[0]);
+    await userEvent.click(stops()[0]);
+    expect(released()).toEqual([1, 1]);
+    expect(stops()).toHaveLength(0);
+    await press('Play Track 3');
+    await waitFor(() => expect(heard).toHaveLength(3));
+    await press('Record test');
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+    expect(released()).toEqual([1, 1, 1]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Play Track 1' })).toBeEnabled());
+    await press('Play Track 1');
+    await waitFor(() => expect(heard).toHaveLength(4));
+    await press('Close');
+    await press('Discard and close');
+    expect(released()).toEqual([1, 1, 1, 1]);
+  });
+  it('says after a failure that the recording did not finish, and what is in Review', async () => {
+    const run = recordAtOnce(),
+      status = () => within(screen.getByRole('dialog')).getByRole('status').textContent;
+    await openConnected();
+    run.mockRejectedValueOnce(new Error('Synthetic failure.'));
+    await press('Record test');
+    expect(await screen.findByText('Synthetic failure.')).toBeInTheDocument();
+    await waitFor(() => expect(status()).toBe('The recording did not finish.'));
+    await press('Record test');
+    await waitFor(() => expect(status()).toMatch(/^Recording complete/));
+    // The engine tells some failures without rejecting.
+    const refuse = async function (this: StemCaptureEngine) {
+      (this as unknown as { deps: { onError: (message: string) => void } }).deps.onError(
+        'Refused.',
+      );
+    };
+    run.mockImplementationOnce(refuse);
+    await press('Record test');
+    await waitFor(() =>
+      expect(status()).toBe('The recording did not finish. 1 track is in Review.'),
+    );
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Track 2' }));
+    await press('Record selected');
+    await waitFor(() => expect(status()).toMatch(/^Recording complete/));
+    change('Bars (4/4)', '8');
+    await press('Retry track 1');
+    await waitFor(() =>
+      expect(status()).toBe('The recording did not start. 2 tracks are in Review.'),
+    );
   });
   it('calls a track by its name, or by its number, in Review, the WAV, the ZIP and its manifest', async () => {
     const files: Array<{ name: string; blob: Blob }> = [];
