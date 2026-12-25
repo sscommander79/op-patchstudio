@@ -1981,8 +1981,7 @@ describe('RecordingModal review workflow', () => {
     midi.enable.mockClear();
     try {
       render(<InstrumentHarness />);
-      const note = screen.getByText(/This browser cannot send MIDI/);
-      expect(note).toHaveTextContent(/This browser cannot send MIDI/);
+      const note = screen.getByText(/This browser cannot send MIDI, so the app cannot play your/);
       expect(note).toHaveTextContent(/Play the notes yourself/);
       expect(note).not.toHaveTextContent(/allow MIDI/i);
       expect(midi.enable).not.toHaveBeenCalled();
