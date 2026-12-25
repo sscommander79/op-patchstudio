@@ -58,6 +58,7 @@ export function VirtualMidiKeyboard({
   isActive = true,
 }: VirtualMidiKeyboardProps) {
   const { state } = useAppContext();
+  const playMode = state.multisampleSettings.playmode;
   const containerRef = useRef<HTMLDivElement>(null);
   const placeholderRef = useRef<HTMLDivElement>(null);
   const keyboardScrollRef = useRef<HTMLDivElement>(null);
@@ -109,12 +110,18 @@ export function VirtualMidiKeyboard({
     }
     setPressedKeys((prev) => new Set([...prev].filter((key) => held.every((h) => h.key !== key))));
   }, []);
+  const isMidiHeld = useCallback(
+    (note: number) => [...midiHeldNotes.current.values()].some((notes) => notes.has(note)),
+    [],
+  );
   /** A note that several devices hold sounds until the last of them lets go. */
-  const releaseMidiNote = useCallback((inputId: string, note: number) => {
-    if (!midiHeldNotes.current.get(inputId)?.delete(note)) return;
-    if (![...midiHeldNotes.current.values()].some((notes) => notes.has(note)))
-      releaseCallback.current?.(note);
-  }, []);
+  const releaseMidiNote = useCallback(
+    (inputId: string, note: number) => {
+      if (!midiHeldNotes.current.get(inputId)?.delete(note)) return;
+      if (!isMidiHeld(note)) releaseCallback.current?.(note);
+    },
+    [isMidiHeld],
+  );
   const releaseMidiInput = useCallback(
     (inputId: string) => {
       midiHeldNotes.current.get(inputId)?.forEach((note) => releaseMidiNote(inputId, note));
@@ -362,6 +369,8 @@ export function VirtualMidiKeyboard({
         if (event.type === 'noteon' && event.velocity > 0) {
           // Note on - only trigger playback for assigned notes, not file browser for unassigned
           if (assignedNotes.includes(midiNote)) {
+            // Never two held voices for a note: the old one ends. In legato the player keeps it.
+            if (playMode !== 'legato' && isMidiHeld(midiNote)) releaseCallback.current?.(midiNote);
             const held = midiHeldNotes.current.get(event.inputId) ?? new Set<number>();
             midiHeldNotes.current.set(event.inputId, held.add(midiNote));
             onKeyClick?.(midiNote);
@@ -435,7 +444,7 @@ export function VirtualMidiKeyboard({
         }
       }
     },
-    [assignedNotes, getComputerKeyForNote, onKeyClick, releaseMidiNote],
+    [assignedNotes, getComputerKeyForNote, isMidiHeld, onKeyClick, playMode, releaseMidiNote],
   );
 
   // MIDI event handling for multisample keyboard - only when active. Listens again when a device

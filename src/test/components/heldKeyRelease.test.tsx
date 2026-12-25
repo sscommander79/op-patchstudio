@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VirtualMidiKeyboard } from '../../components/multisample/VirtualMidiKeyboard';
-import { AppContextProvider } from '../../context/AppContext';
+import { AppContextProvider, useAppContext } from '../../context/AppContext';
 import type { MidiDevice, MidiEvent } from '../../utils/midi';
 
 type Listener = { callback: (event: MidiEvent) => void; channel?: number; inputs: string[] };
@@ -50,16 +51,22 @@ const send = (
         listener.callback({ type, note, velocity, channel, inputId, timestamp: 0 });
   });
 
-const play = vi.fn();
-const release = vi.fn();
+/** The held voices, as the tool has them: each start adds one, a release ends all of its note. */
+let voices: number[] = [];
+const play = vi.fn((note: number) => void voices.push(note));
+const release = vi.fn((note: number) => {
+  voices = voices.filter((voice) => voice !== note);
+});
 const released = () => release.mock.calls.map(([note]) => note);
 const keyboard = (
   assignedNotes: number[],
   isActive = true,
   // A new function at every render, as when the zones change.
   onKeyRelease: (note: number) => void = (note) => release(note),
+  beside: ReactNode = null,
 ) => (
   <AppContextProvider>
+    {beside}
     <VirtualMidiKeyboard
       assignedNotes={assignedNotes}
       onKeyClick={play}
@@ -72,6 +79,7 @@ const keyboard = (
 );
 
 beforeEach(() => {
+  voices = [];
   midi.listeners.clear();
   connect('keys');
   play.mockClear();
@@ -157,19 +165,70 @@ describe('a note that a MIDI device holds', () => {
       from('keys', 'noteon', 60);
       from('pads', 'noteon', 60);
       from('pads', 'noteoff', 60);
-      expect(released()).toEqual([]);
+      expect(voices).toEqual([60]);
       from('pads', 'noteon', 60);
       connect('keys');
       view.rerender(keyboard([60]));
-      expect(released()).toEqual([]);
+      expect(voices).toEqual([60]);
+      const before = release.mock.calls.length;
       if (ending === 'lets go') from('keys', 'noteoff', 60);
       else {
         connect();
         view.rerender(keyboard([60]));
       }
-      expect(released()).toEqual([60]);
+      expect(voices).toEqual([]);
+      expect(released().slice(before)).toEqual([60]);
     },
   );
+
+  it('has one voice however often another device plays it', () => {
+    connect('keys', 'pads');
+    render(keyboard([60, 62]));
+    from('keys', 'noteon', 62);
+    from('keys', 'noteon', 60);
+    for (let tap = 1; tap <= 4; tap += 1) {
+      from('pads', 'noteon', 60);
+      expect(play).toHaveBeenCalledTimes(2 + tap);
+      expect(voices).toEqual([62, 60]);
+      from('pads', 'noteoff', 60);
+      expect(voices).toEqual([62, 60]);
+    }
+    from('keys', 'noteoff', 60);
+    expect(voices).toEqual([62]);
+  });
+
+  it('has one voice when its device plays it again without a note-off', () => {
+    render(keyboard([60]));
+    for (let start = 1; start <= 3; start += 1) {
+      send('noteon', 60);
+      expect(play).toHaveBeenCalledTimes(start);
+      expect(voices).toEqual([60]);
+    }
+    send('noteoff', 60);
+    expect(voices).toEqual([]);
+  });
+
+  // There the player keeps its one voice at a new start. Released before, it would fade away.
+  it('is not released by a new start in legato', () => {
+    const Legato = () => {
+      const { dispatch } = useAppContext();
+      return (
+        <button onClick={() => dispatch({ type: 'SET_MULTISAMPLE_PLAYMODE', payload: 'legato' })}>
+          legato
+        </button>
+      );
+    };
+    connect('keys', 'pads');
+    render(keyboard([60], true, release, <Legato />));
+    fireEvent.click(screen.getByRole('button', { name: 'legato' }));
+    from('keys', 'noteon', 60);
+    from('pads', 'noteon', 60);
+    from('pads', 'noteoff', 60);
+    expect(play).toHaveBeenCalledTimes(2);
+    expect(released()).toEqual([]);
+    from('keys', 'noteoff', 60);
+    expect(released()).toEqual([60]);
+  });
 
   it('can come from a device that is plugged in later, while another one holds a note', () => {
     // Nothing but the devices changes.
