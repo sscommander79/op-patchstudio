@@ -98,8 +98,9 @@ export function DrumTool({
   }, [state.drumSamples, hasLoadedSamples]);
   useEffect(() => setView(null), [state.projectGeneration]);
 
-  // When sounds come, go or change places and nobody chose anew, the view follows them, and what was
-  // chosen before is no longer meant for the next file.
+  // When sounds come, go or change places and nobody chose anew, the view follows them. A pad that a
+  // person chose is meant for the next file until then: as long as it is the one in view, with what was
+  // on it, in the same project. An open window comes first; what arrives meanwhile is shown after it.
   const {
     drumSamples,
     projectGeneration,
@@ -108,17 +109,15 @@ export function DrumTool({
     recordingCommitResult,
   } = state;
   const seen = useRef({ selection, drumSamples, projectGeneration, results: [] as unknown[] });
+  const headingInTop = useInTopDialog(headingRef);
   useEffect(() => {
+    if (!headingInTop) return;
     const before = seen.current,
       results = [importCommitResult, sliceCommitResult, recordingCommitResult];
     seen.current = { selection, drumSamples, projectGeneration, results };
     const { index } = selection,
-      gone = index >= DRUM_PADS && !drumSamples[index]?.isLoaded,
-      sameKit =
-        projectGeneration === before.projectGeneration &&
-        drumSamples.length === before.drumSamples.length &&
-        drumSamples.every((sample, place) => sameSound(sample, before.drumSamples[place]));
-    if (!gone && (sameKit || selection !== before.selection)) return;
+      gone = index >= DRUM_PADS && !drumSamples[index]?.isLoaded;
+    if (!gone && selection !== before.selection) return;
     const loaded = drumSamples.flatMap((sample, place) => (sample?.isLoaded ? [place] : [])),
       added = results.some(
         (result, i) => result?.status === 'committed' && result !== before.results[i],
@@ -136,8 +135,16 @@ export function DrumTool({
               loaded[0] ??
               0)
             : index);
+    if (
+      added === undefined &&
+      next === index &&
+      projectGeneration === before.projectGeneration &&
+      sameSound(drumSamples[index], before.drumSamples[index])
+    )
+      return;
     setSelection((current) => (current === selection ? { index: next, byPerson: false } : current));
   }, [
+    headingInTop,
     selection,
     drumSamples,
     projectGeneration,
@@ -147,7 +154,6 @@ export function DrumTool({
   ]);
 
   // The button that changed the screen went with it, so the heading of the new one takes the focus.
-  const headingInTop = useInTopDialog(headingRef);
   const shownSources = useRef(showSources);
   useEffect(() => {
     if (shownSources.current === showSources || !headingInTop) return;
@@ -155,7 +161,7 @@ export function DrumTool({
     if (!document.activeElement || document.activeElement === document.body)
       headingRef.current?.focus();
   }, [showSources, headingInTop]);
-  // So did the button that removed or moved a sound. A dialog gives the focus back first.
+  // So did the button that removed or moved a sound, or it can do no more. A dialog gives the focus back first.
   const soundHeadingRef = useRef<HTMLHeadingElement>(null);
   const focusSound = useRef(false);
   useEffect(() => {
@@ -533,6 +539,7 @@ export function DrumTool({
       onConfirm: async () => {
         // Clear all samples and reset to 24 slots
         dispatch({ type: 'CLEAR_ALL_DRUM_SAMPLES' });
+        setSelection((current) => ({ ...current, byPerson: false }));
         await finishCommittedChange('all sounds removed');
       },
     });
@@ -765,7 +772,11 @@ export function DrumTool({
               <h2 id="drum-this-sound">This sound</h2>
               <DrumSoundSettings
                 selectedIndex={selectedSampleIndex}
-                onSelect={selectSample}
+                onSelect={(index) => {
+                  selectSample(index);
+                  // There the button that was pressed can do no more.
+                  if (index === 0 || index === DRUM_PADS - 1) focusSound.current = true;
+                }}
                 onSlice={openExistingSlicer}
               />
               {move}

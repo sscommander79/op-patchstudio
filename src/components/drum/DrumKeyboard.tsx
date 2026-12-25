@@ -238,11 +238,14 @@ export function DrumKeyboard({
     return true;
   };
 
-  // A small screen has one bank in view: the one of the pad that was chosen, by whomever.
+  // A small screen has one bank in view: the one of the pad that was chosen, by whomever, and again
+  // when a sound comes onto that pad.
+  const selectedAudio =
+    selectedSampleIndex === null ? null : state.drumSamples[selectedSampleIndex]?.audioBuffer;
   useEffect(() => {
     if (isMobile && selectedSampleIndex !== null && selectedSampleIndex < 24)
       setCurrentOctave(selectedSampleIndex >= 12 ? 1 : 0);
-  }, [isMobile, selectedSampleIndex]);
+  }, [isMobile, selectedSampleIndex, selectedAudio]);
 
   useEffect(() => {
     const target = pendingArrowFocus.current;

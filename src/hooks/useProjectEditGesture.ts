@@ -7,6 +7,9 @@ export function useProjectEditGesture(token: string) {
   const activeRef = useRef(false);
 
   const begin = useCallback(() => {
+    // A field that is still typed in stores its number when it is left. That comes before this step.
+    const field = document.activeElement;
+    if (field instanceof HTMLInputElement && field.type === 'number') field.blur();
     activeRef.current = true;
     beginEdit(token);
   }, [beginEdit, token]);

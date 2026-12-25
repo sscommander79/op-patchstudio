@@ -6,6 +6,7 @@ import {
   drumSound,
   expectDrumLoaded,
   gotoWorkspace,
+  openAdvanced,
   projectAction,
 } from './workspace-actions';
 
@@ -100,6 +101,19 @@ test.describe('the pad for the next file', () => {
     await next(page);
     await expect(heading(page)).toHaveText('next.wav');
     await expect(editor(page).getByText('Pad 13, low tom', { exact: true })).toBeVisible();
+  });
+
+  test('is still that one when something changes elsewhere', async ({ page }) => {
+    await openDemoKit(page);
+    await press(page, 3);
+    await editor(page).getByRole('button', { name: 'Remove →', exact: true }).click();
+    await kitAction(page, 'ok');
+    await press(page, 24);
+    await undo(page);
+    await expectDrumLoaded(page, 10);
+    await next(page);
+    await expect(heading(page)).toHaveText('next.wav');
+    await expect(editor(page).getByText('Pad 24, guiro', { exact: true })).toBeVisible();
   });
 
   const endings: [string, (page: Page) => Promise<void>][] = [
@@ -220,6 +234,148 @@ test('a number that is being typed stays with its sound when another pad is pres
   await expect(end).toHaveValue(String(firstEnd));
 });
 
+test('a typed number and the slider that is pressed right after it are two steps of Undo', async ({
+  page,
+}) => {
+  await openDemoKit(page);
+  const start = drumSound(page).getByLabel('Playback start (seconds)', { exact: true }),
+    gain = drumSound(page).getByRole('slider', { name: 'Gain', exact: true });
+  await press(page, 1);
+  await gain.scrollIntoViewIfNeeded();
+  const before = await gain.inputValue();
+  await start.click();
+  await start.press('ControlOrMeta+a');
+  await page.keyboard.type('0.05');
+  const box = (await gain.boundingBox())!;
+  await page.mouse.click(box.x + box.width * 0.9, box.y + box.height / 2);
+  await expect(gain).not.toHaveValue(before);
+  await undo(page);
+  await expect(gain).toHaveValue(before);
+  await expect(start).toHaveValue('0.05');
+  await undo(page);
+  await expect(start).toHaveValue('0');
+});
+
+test.describe('a file that arrives while a window is open', () => {
+  /** A file for pad 2 is chosen, and its reading waits until the test lets it go on. */
+  const startSlowFile = async (page: Page) => {
+    await page.addInitScript(() => {
+      const read = Blob.prototype.arrayBuffer;
+      Blob.prototype.arrayBuffer = async function () {
+        if (this instanceof File && this.name === 'slow.wav')
+          await new Promise<void>((resolve) => Reflect.set(window, '__letGo', resolve));
+        return read.call(this);
+      };
+    });
+    await openDemoKit(page);
+    await press(page, 2);
+    await page.getByLabel('choose drum audio files').setInputFiles(tone('slow.wav'));
+    await expect.poll(() => page.evaluate(() => Reflect.has(window, '__letGo'))).toBe(true);
+    await press(page, 1);
+  };
+  const letItArrive = async (page: Page) => {
+    await page.evaluate(() => Reflect.get(window, '__letGo')());
+    await expect(
+      page.getByRole('region', {
+        name: 'Drum pad instrument, 11 of 24 loaded',
+        includeHidden: true,
+      }),
+    ).toHaveCount(1);
+  };
+  const range = (page: Page) => editor(page).getByText(/^\d+\.\d{3}–\d+\.\d{3} s$/);
+
+  for (const view of ['Focus', 'Table'] as const)
+    test(`does not get what is set in Trim, opened in ${view}`, async ({ page }) => {
+      await startSlowFile(page);
+      const name = (await heading(page).textContent())!;
+      if (view === 'Table') await kitAction(page, 'Table');
+      if (view === 'Focus')
+        await editor(page).getByRole('button', { name: 'Trim', exact: true }).click();
+      else
+        await page
+          .locator('.drum-sample-table')
+          .getByRole('button', { name: 'Zoom and edit waveform', exact: true })
+          .first()
+          .click();
+      const zoom = page.getByRole('dialog', { name: 'Zoom and edit', exact: true });
+      await zoom.getByLabel('Playback start frames', { exact: true }).fill('2205');
+      const end = await zoom.getByLabel('Playback end frames', { exact: true }).inputValue();
+      await letItArrive(page);
+      await expect(zoom.getByLabel('Playback start frames', { exact: true })).toHaveValue('2205');
+      await expect(zoom.getByLabel('Playback end frames', { exact: true })).toHaveValue(end);
+      await zoom.getByRole('button', { name: 'Save markers', exact: true }).click();
+      await expect(zoom).toBeHidden();
+      if (view === 'Table') await kitAction(page, 'Focus');
+      // Now it is its turn to be shown.
+      await expect(heading(page)).toHaveText('slow.wav');
+      await expect(range(page)).toHaveText('0.000–0.100 s');
+      await press(page, 1);
+      await expect(heading(page)).toHaveText(name);
+      await expect(range(page)).toHaveText(/^0\.050–/);
+    });
+
+  test('does not get what is set in Sample options', async ({ page }) => {
+    await startSlowFile(page);
+    const name = (await heading(page).textContent())!,
+      mode = drumSound(page).getByRole('combobox', { name: 'Play mode', exact: true });
+    await kitAction(page, 'Table');
+    await page
+      .locator('.drum-sample-table')
+      .getByTitle('settings', { exact: true })
+      .first()
+      .click();
+    const options = page.getByRole('dialog', { name: 'Sample options', exact: true });
+    await options.getByRole('combobox').selectOption('gate');
+    await letItArrive(page);
+    await expect(options.getByRole('combobox')).toHaveValue('gate');
+    await options.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(options).toBeHidden();
+    await kitAction(page, 'Focus');
+    await expect(heading(page)).toHaveText('slow.wav');
+    await expect(mode).toHaveValue('oneshot');
+    await press(page, 1);
+    await expect(heading(page)).toHaveText(name);
+    await expect(mode).toHaveValue('gate');
+  });
+});
+
+test('Next and Previous give the focus to the name of the sound at the last and the first pad', async ({
+  page,
+}) => {
+  await openDemoKit(page);
+  const step = (name: string) => drumSound(page).getByRole('button', { name, exact: true });
+  for (const [from, name, to] of [
+    [23, 'Next pad', 'Pad 24, guiro'],
+    [2, 'Previous pad', 'Pad 1, kick'],
+  ] as const) {
+    await press(page, from);
+    await step(name).focus();
+    await page.keyboard.press('Enter');
+    await expect(editor(page).getByText(to, { exact: true })).toBeVisible();
+    await expect(step(name)).toBeDisabled();
+    await expect(heading(page)).toBeFocused();
+  }
+});
+
+test('the closed line counts normalising and its level, and neither when it is off', async ({
+  page,
+}) => {
+  await openDemoKit(page);
+  const count = async () => {
+    const text = (await drumAdvanced(page).textContent())!;
+    return Number(/(\d+) changed/.exec(text)?.[1] ?? 0);
+  };
+  const before = await count();
+  const settings = await openAdvanced(page, /Audio output and processing/);
+  await settings.locator('#normalize-toggle_label').click();
+  await expect.poll(count).toBe(before + 1);
+  await settings.locator('#normalize-level').focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(count).toBe(before + 2);
+  await settings.locator('#normalize-toggle_label').click();
+  await expect.poll(count).toBe(before);
+});
+
 test('Remove and Move or swap give the focus to the name of the chosen sound', async ({ page }) => {
   await openDemoKit(page);
   await press(page, 1);
@@ -295,5 +451,12 @@ test.describe('on a phone', () => {
     await applyAudioImport(page);
     await expect(pad(page, 23)).toHaveAttribute('aria-current', 'true');
     await expect(upper).toHaveAttribute('aria-pressed', 'true');
+
+    // The pad is chosen already, and its bank was turned away.
+    await press(page, 2);
+    await upper.click();
+    await page.getByLabel('choose drum audio files').setInputFiles(tone('c.wav'));
+    await expect(heading(page)).toHaveText('c.wav');
+    await expect(lower).toHaveAttribute('aria-pressed', 'true');
   });
 });

@@ -6,6 +6,7 @@ import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 import { AUDIO_FILE_ACCEPT } from '../../utils/audioFormats';
 import { capital, DRUM_PADS, namedPad } from '../../utils/drumLayout';
 import { SmallWaveform } from '../common/SmallWaveform';
+import { useOpenedSound } from '../../hooks/useOpenedSound';
 import { DrumFunctionButton } from './DrumDesignPrimitives';
 import { WaveformZoomModal } from '../common/WaveformZoomModal';
 
@@ -34,6 +35,7 @@ export function DrumFocusWorkspace({
   useEffect(() => stopCurrentPlayback, [stopCurrentPlayback]);
   const input = useRef<HTMLInputElement>(null);
   const [trimOpen, setTrimOpen] = useState(false);
+  const trimmed = useOpenedSound(trimOpen, selectedIndex);
   const sample = state.drumSamples[selectedIndex];
   const audioBuffer = sample?.isLoaded ? sample.audioBuffer : null;
   // By its place, as everything here shows and plays it.
@@ -151,17 +153,14 @@ export function DrumFocusWorkspace({
       <WaveformZoomModal
         isOpen={trimOpen}
         onClose={() => setTrimOpen(false)}
-        audioBuffer={sample?.audioBuffer ?? null}
-        initialInPoint={sample?.inPoint ?? 0}
-        initialOutPoint={sample?.outPoint ?? 0}
-        reverse={sample?.reverse ?? false}
-        playbackRate={2 ** ((sample?.transpose ?? 0) / 12)}
-        gain={sample?.gain ?? 0}
+        audioBuffer={trimmed.sound?.audioBuffer ?? null}
+        initialInPoint={trimmed.sound?.inPoint ?? 0}
+        initialOutPoint={trimmed.sound?.outPoint ?? 0}
+        reverse={trimmed.sound?.reverse ?? false}
+        playbackRate={2 ** ((trimmed.sound?.transpose ?? 0) / 12)}
+        gain={trimmed.sound?.gain ?? 0}
         onSave={(inPoint, outPoint) => {
-          dispatch({
-            type: 'UPDATE_DRUM_SAMPLE',
-            payload: { index: selectedIndex, updates: { inPoint, outPoint, hasBeenEdited: true } },
-          });
+          trimmed.save({ inPoint, outPoint, hasBeenEdited: true });
           setTrimOpen(false);
         }}
         onSaveForAll={(updates) => dispatch({ type: 'UPDATE_ALL_DRUM_SAMPLES', payload: updates })}

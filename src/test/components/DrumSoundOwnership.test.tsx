@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DrumTool } from '../../components/drum/DrumTool';
 import {
@@ -169,6 +169,61 @@ describe('what is being set belongs to its sound', () => {
     expect([0, 3].map((index) => state.drumSamples[index].gain)).toEqual([6, 0]);
     act(() => dispatch({ type: 'UNDO' }));
     expect([0, 3].map((index) => state.drumSamples[index].gain)).toEqual([0, 0]);
+  });
+});
+
+describe('Trim is for the sound it was opened for', () => {
+  const trim = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Trim' }));
+    fireEvent.change(screen.getByLabelText('Playback start frames'), { target: { value: '800' } });
+  };
+  const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save markers' }));
+
+  it('and goes to where that is when the window is closed', () => {
+    open({ 0: sound('kick.wav', 0), 3: sound('snare.wav', 3) });
+    trim();
+    act(() => dispatch({ type: 'SWAP_DRUM_SAMPLES', payload: { fromIndex: 0, toIndex: 3 } }));
+    save();
+    expect(state.drumSamples[3]).toMatchObject({ name: 'kick.wav', inPoint: 0.1 });
+    expect(state.drumSamples[0]).toMatchObject({ name: 'snare.wav', inPoint: 0 });
+  });
+
+  it('and changes nothing, but says so, when that is gone', () => {
+    open({ 0: sound('kick.wav', 0), 3: sound('snare.wav', 3) });
+    trim();
+    act(() =>
+      dispatch({
+        type: 'UPDATE_DRUM_SAMPLE',
+        payload: { index: 0, updates: sound('other.wav', 0) },
+      }),
+    );
+    save();
+    expect(state.drumSamples[0]).toMatchObject({ name: 'other.wav', inPoint: 0 });
+    expect(state.notifications.at(-1)?.message).toBe(
+      '“kick.wav” is no longer in the kit. Nothing was changed.',
+    );
+  });
+});
+
+describe('sounds that find their pad by themselves', () => {
+  it('leaves a pad to the sound that is exported to it, when the demo kit is added', async () => {
+    // The demo kit would like to have pad 3 for its snare. All other pads are taken but pad 2.
+    open(
+      Object.fromEntries(
+        Array.from({ length: 24 }, (_, index) => index)
+          .filter((index) => index !== 1 && index !== 2)
+          .map((index) => [index, sound(`${index}.wav`, index === 5 ? 2 : index)]),
+      ),
+    );
+    act(() => dispatch({ type: 'SET_SESSION_RECOVERY_RESOLVED', payload: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add demo kit', hidden: true }));
+    expect(screen.getByText(/10 of 10 preferred pads are in use: .*Pad 3,/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add to project' }));
+    await waitFor(() => expect(names()[1]).toBe('Seed Kick'), { timeout: 10_000 });
+    expect(names()[2]).toBe('');
+    expect(names().slice(24)).toHaveLength(9);
+    expect(drumPadClashes(state.drumSamples)).toEqual([]);
+    expect(state.notifications.at(-1)?.message).toBe('1 sound assigned; 9 kept without a pad');
   });
 });
 

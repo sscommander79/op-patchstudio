@@ -5,6 +5,7 @@ import { EnhancedWaveformEditor } from '../common/EnhancedWaveformEditor';
 import { Slider } from '@carbon/react';
 import React from 'react';
 import { WaveformZoomModal } from '../common/WaveformZoomModal';
+import { useOpenedSound } from '../../hooks/useOpenedSound';
 import { useOwnedDialog } from '../../hooks/useOwnedDialog';
 import { applyZeroCrossingToMarkers } from '../../utils/audio';
 
@@ -30,7 +31,7 @@ export function DrumSampleSettingsModal({
   const { state, dispatch } = useAppContext();
   const { play, stopCurrentPlayback } = useAudioPlayer();
   const dialogRef = useRef<HTMLDivElement>(null);
-  const sample = state.drumSamples[sampleIndex];
+  const { sound: sample, save } = useOpenedSound(isOpen, sampleIndex);
 
   const [settings, setSettings] = useState<SampleSettings>({
     playmode: 'oneshot',
@@ -118,17 +119,11 @@ export function DrumSampleSettingsModal({
         sample.inPoint === undefined ||
         sample.outPoint === undefined
       )
-        dispatch({
-          type: 'UPDATE_DRUM_SAMPLE',
-          payload: {
-            index: sampleIndex,
-            updates: {
-              ...settings,
-              inPoint: localInPoint !== null ? localInPoint : sample.inPoint,
-              outPoint: localOutPoint !== null ? localOutPoint : sample.outPoint,
-              hasBeenEdited: sample.hasBeenEdited || valuesChanged || markersChanged,
-            },
-          },
+        save({
+          ...settings,
+          inPoint: localInPoint !== null ? localInPoint : sample.inPoint,
+          outPoint: localOutPoint !== null ? localOutPoint : sample.outPoint,
+          hasBeenEdited: sample.hasBeenEdited || valuesChanged || markersChanged,
         });
     }
     onClose();

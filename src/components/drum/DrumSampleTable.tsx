@@ -1,5 +1,6 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { useAppContext, type DrumSample } from '../../context/AppContext';
+import { useOpenedSound } from '../../hooks/useOpenedSound';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 
 import { SmallWaveform } from '../common/SmallWaveform';
@@ -60,15 +61,8 @@ export function DrumSampleTable({
     onSelectSample?.(index);
   };
   const [isZoomModalOpen, setIsZoomModalOpen] = useState(false);
-  const [selectedSample, setSelectedSample] = useState<{
-    index: number;
-    audioBuffer: AudioBuffer;
-    inPoint: number;
-    outPoint: number;
-    reverse: boolean;
-    transpose: number;
-    gain: number;
-  } | null>(null);
+  const [zoomIndex, setZoomIndex] = useState(0);
+  const { sound: zoomed, save: saveZoomed } = useOpenedSound(isZoomModalOpen, zoomIndex);
 
   // Drag and drop state for sample swapping (desktop only)
   const [draggedItem, setDraggedItem] = useState<number | null>(null);
@@ -221,42 +215,17 @@ export function DrumSampleTable({
   };
 
   const openZoomModal = (index: number) => {
-    const sample = state.drumSamples[index];
-    if (sample && sample.audioBuffer) {
-      // The editor plays sounds of its own, so nothing from here may go on under it.
-      stopCurrentPlayback();
-      setSelectedSample({
-        index,
-        audioBuffer: sample.audioBuffer,
-        inPoint: sample.inPoint ?? 0,
-        outPoint: sample.outPoint ?? sample.duration ?? sample.audioBuffer.duration,
-        reverse: sample.reverse,
-        transpose: sample.transpose,
-        gain: sample.gain,
-      });
-      setIsZoomModalOpen(true);
-    }
+    if (!state.drumSamples[index]?.audioBuffer) return;
+    // The editor plays sounds of its own, so nothing from here may go on under it.
+    stopCurrentPlayback();
+    setZoomIndex(index);
+    setIsZoomModalOpen(true);
   };
 
-  const closeZoomModal = () => {
-    setIsZoomModalOpen(false);
-    setSelectedSample(null);
-  };
+  const closeZoomModal = () => setIsZoomModalOpen(false);
 
   const handleZoomSave = (inPoint: number, outPoint: number) => {
-    if (selectedSample) {
-      dispatch({
-        type: 'UPDATE_DRUM_SAMPLE',
-        payload: {
-          index: selectedSample.index,
-          updates: {
-            inPoint,
-            outPoint,
-            hasBeenEdited: true,
-          },
-        },
-      });
-    }
+    saveZoomed({ inPoint, outPoint, hasBeenEdited: true });
     closeZoomModal();
   };
 
@@ -535,12 +504,12 @@ export function DrumSampleTable({
         <WaveformZoomModal
           isOpen={isZoomModalOpen}
           onClose={closeZoomModal}
-          audioBuffer={selectedSample?.audioBuffer ?? null}
-          initialInPoint={selectedSample?.inPoint ?? 0}
-          initialOutPoint={selectedSample?.outPoint ?? 0}
-          reverse={selectedSample?.reverse ?? false}
-          playbackRate={2 ** ((selectedSample?.transpose ?? 0) / 12)}
-          gain={selectedSample?.gain ?? 0}
+          audioBuffer={zoomed?.audioBuffer ?? null}
+          initialInPoint={zoomed?.inPoint ?? 0}
+          initialOutPoint={zoomed?.outPoint ?? zoomed?.audioBuffer?.duration ?? 0}
+          reverse={zoomed?.reverse ?? false}
+          playbackRate={2 ** ((zoomed?.transpose ?? 0) / 12)}
+          gain={zoomed?.gain ?? 0}
           onSave={handleZoomSave}
           onSaveForAll={handleSaveForAll}
         />
@@ -888,12 +857,12 @@ export function DrumSampleTable({
       <WaveformZoomModal
         isOpen={isZoomModalOpen}
         onClose={closeZoomModal}
-        audioBuffer={selectedSample?.audioBuffer ?? null}
-        initialInPoint={selectedSample?.inPoint ?? 0}
-        initialOutPoint={selectedSample?.outPoint ?? 0}
-        reverse={selectedSample?.reverse ?? false}
-        playbackRate={2 ** ((selectedSample?.transpose ?? 0) / 12)}
-        gain={selectedSample?.gain ?? 0}
+        audioBuffer={zoomed?.audioBuffer ?? null}
+        initialInPoint={zoomed?.inPoint ?? 0}
+        initialOutPoint={zoomed?.outPoint ?? zoomed?.audioBuffer?.duration ?? 0}
+        reverse={zoomed?.reverse ?? false}
+        playbackRate={2 ** ((zoomed?.transpose ?? 0) / 12)}
+        gain={zoomed?.gain ?? 0}
         onSave={handleZoomSave}
         onSaveForAll={handleSaveForAll}
       />
