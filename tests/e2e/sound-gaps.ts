@@ -9,16 +9,21 @@ import type { Page } from '@playwright/test';
 interface Tapped {
   rate: number;
   samples: number[];
+  /** The most seconds that this input lost against the wall clock. */
+  stoodStill: number;
 }
 
 /** Records each input stream where it comes in, before any node of the application. */
 export async function tapInputs(page: Page) {
   await page.addInitScript(() => {
-    const inputs: Array<{ rate: number; blocks: Float32Array[] }> = [];
+    const inputs: Array<{ rate: number; blocks: Float32Array[]; stoodStill: number }> = [];
     const ready = new WeakMap<BaseAudioContext, Promise<unknown>>();
     const module = `registerProcessor('input-tap', class extends AudioWorkletProcessor {
       process([input]) {
-        this.port.postMessage(input[0] ? input[0].slice() : new Float32Array(128));
+        const behind = Date.now() / 1000 - currentFrame / sampleRate;
+        this.least = Math.min(this.least ?? behind, behind);
+        const block = input[0] ? input[0].slice() : new Float32Array(128);
+        this.port.postMessage({ block, late: behind - this.least });
         return true;
       }
     })`;
@@ -30,9 +35,12 @@ export async function tapInputs(page: Page) {
         this,
         this.audioWorklet.addModule(url).then(() => {
           const tap = new AudioWorkletNode(this, 'input-tap');
-          const input = { rate: this.sampleRate, blocks: [] as Float32Array[] };
+          const input = { rate: this.sampleRate, blocks: [] as Float32Array[], stoodStill: 0 };
           inputs.push(input);
-          tap.port.onmessage = ({ data }) => input.blocks.push(data);
+          tap.port.onmessage = ({ data }) => {
+            input.blocks.push(data.block);
+            input.stoodStill = Math.max(input.stoodStill, data.late);
+          };
           source.connect(tap).connect(this.destination);
         }),
       );
@@ -45,8 +53,9 @@ export async function tapInputs(page: Page) {
     };
     Object.assign(window, {
       tappedInputs: () =>
-        inputs.splice(0).map(({ rate, blocks }) => ({
+        inputs.splice(0).map(({ rate, blocks, stoodStill }) => ({
           rate,
+          stoodStill,
           samples: blocks.flatMap((block) => Array.from(block)),
         })),
     });
@@ -90,13 +99,13 @@ export interface HeardNote {
   gaps: number;
 }
 
-/** A whole note measures 0.002 at most, and one that lost 16 frames 0.06 at least. */
+/** A whole note measures 0.004 at most, and one that lost 16 frames 0.06 at least. */
 const DAMAGED = 0.05;
 
 /**
  * Each held note, in the order of `frequencies`. The application may open its input anew for each.
- * A lost or repeated piece breaks the tone, so that no steady
- * tone of its frequencies fits there any more. The begin and the release are left out.
+ * A lost or repeated piece breaks the tone, so that no steady tone of its frequencies fits there any
+ * more. The begin and the release are left out.
  */
 export function heardNotes(inputs: Tapped[], frequencies: number[], held: number) {
   const rate = inputs[0]?.rate ?? 0;
@@ -123,7 +132,7 @@ export function heardNotes(inputs: Tapped[], frequencies: number[], held: number
     for (frame = to; frame < samples.length && silent < 0.1 * rate; frame += 1)
       silent = Math.abs(samples[frame]) < quiet ? silent + 1 : 0;
   }
-  return notes;
+  return { notes, stoodStill: Math.max(0, ...inputs.map((input) => input.stoodStill)) };
 }
 
 /**
