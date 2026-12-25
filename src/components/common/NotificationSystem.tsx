@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { hasBlockingModal } from '../../utils/keyboardOwnership';
+import { isDialogOpen, watchDialogs } from '../../hooks/useOwnedDialog';
 
 export type NotificationType = 'success' | 'error' | 'info' | 'warning';
 
@@ -58,7 +58,7 @@ export function NotificationSystem({ notifications, onDismiss }: NotificationSys
     });
     if (!notifications.length) return;
     const keepTime = () => {
-      const wait = hasBlockingModal();
+      const wait = isDialogOpen();
       region.current?.setAttribute('data-notices-wait', String(wait));
       if (wait) {
         running.forEach(stop);
@@ -75,9 +75,7 @@ export function NotificationSystem({ notifications, onDismiss }: NotificationSys
       });
     };
     keepTime();
-    const windows = new MutationObserver(keepTime);
-    windows.observe(document.body, { childList: true, subtree: true });
-    return () => windows.disconnect();
+    return watchDialogs(keepTime);
   }, [notifications]);
 
   useEffect(() => {

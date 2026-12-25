@@ -9,6 +9,12 @@ const dialogStack: OpenDialog[] = [];
 /** Those who want to know when a dialog opened, or closed and gave the focus back. */
 const watching = new Set<() => void>();
 const tellWatching = () => watching.forEach((look) => look());
+/** Calls it whenever a dialog has opened or closed, until what it returns is called. */
+export const watchDialogs = (look: () => void) => {
+  watching.add(look);
+  return () => void watching.delete(look);
+};
+export const isDialogOpen = () => dialogStack.length > 0;
 
 /** Whether focus may be moved to a control, which must not happen behind a dialog above it. */
 export const isInTopDialog = (control: Element | null | undefined) => {
@@ -22,8 +28,7 @@ export function useInTopDialog(ref: RefObject<Element | null>) {
   useEffect(() => {
     const look = () => setInTop(isInTopDialog(ref.current));
     look();
-    watching.add(look);
-    return () => void watching.delete(look);
+    return watchDialogs(look);
   }, [ref]);
   return inTop;
 }

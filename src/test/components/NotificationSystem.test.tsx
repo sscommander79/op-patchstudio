@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { NotificationSystem, type Notification } from '../../components/common/NotificationSystem';
+import { useOwnedDialog } from '../../hooks/useOwnedDialog';
 import { ProcessingButton } from '../../components/common/ProcessingDialog';
 import { AppContextProvider, initialState, useAppContext } from '../../context/AppContext';
 import * as projectHistory from '../../utils/projectHistory';
@@ -240,12 +241,14 @@ it('is already there, empty, when the first message comes: one, after its dialog
   expect(screen.getByRole('region', { name: 'Notifications' })).toBe(region);
 });
 
+function OpenWindow() {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useOwnedDialog({ active: true, dialogRef, onClose: () => {} });
+  return <div role="dialog" aria-modal="true" ref={dialogRef} tabIndex={-1} />;
+}
 function openWindow() {
-  const window = document.createElement('div');
-  window.setAttribute('role', 'dialog');
-  window.setAttribute('aria-modal', 'true');
-  document.body.append(window);
-  return window;
+  const { unmount } = render(<OpenWindow />);
+  return { remove: unmount };
 }
 const settled = () => act(async () => vi.advanceTimersByTimeAsync(0));
 
@@ -262,6 +265,20 @@ it('waits while a window is open, and then has its full time', async () => {
   expect(dismissed).toEqual([]);
   await act(async () => vi.advanceTimersByTimeAsync(1));
   expect(dismissed).toEqual(['late']);
+});
+
+it('looks at nothing while the page changes and no window comes or goes', async () => {
+  const query = vi.spyOn(document, 'querySelectorAll'),
+    { dismissed } = timed([info('calm'), info('failed', { type: 'error', duration: undefined })]);
+  query.mockClear();
+  for (let change = 0; change < 20; change++) {
+    document.body.append(document.createElement('p'));
+    await settled();
+  }
+  expect(query).not.toHaveBeenCalled();
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(dismissed).toEqual(['calm']);
+  document.querySelectorAll('body > p').forEach((added) => added.remove());
 });
 
 it('has its full time again when a window covered it before it was read', async () => {
