@@ -207,6 +207,38 @@ describe('usePatchGeneration', () => {
     expect(outcome).toEqual({ ok: true, filename: 'Studio Seed.preset.zip' });
   });
 
+  it('hands the name of the download to the files in it, and leaves a project with that name alone', async () => {
+    const { generateDrumPatch, generateMultisamplePatch } = await import(
+      '../../utils/patchGeneration'
+    );
+    const { state } = defaultMockState;
+    for (const [presetName, handed] of [
+      ['', 'Drum kit'],
+      ['Before', 'Drum kit'],
+      // The files can be named after the spaces too, so they stay.
+      [' Drum kit ', ' Drum kit '],
+    ]) {
+      vi.mocked(useAppContext).mockReturnValue({
+        ...defaultMockState,
+        state: {
+          ...state,
+          drumSettings: { ...state.drumSettings, presetName },
+          multisampleSettings: { ...state.multisampleSettings, presetName },
+        },
+      });
+      const { result } = renderHook(() => usePatchGeneration());
+      await act(async () => {
+        await result.current.generateDrumPatchFile('Drum kit');
+        await result.current.generateMultisamplePatchFile('Drum kit');
+      });
+      const drum = vi.mocked(generateDrumPatch).mock.lastCall!,
+        instrument = vi.mocked(generateMultisamplePatch).mock.lastCall!;
+      expect([drum[1], instrument[1]]).toEqual(['Drum kit', 'Drum kit']);
+      expect(drum[0].drumSettings.presetName).toBe(handed);
+      expect(instrument[0].multisampleSettings.presetName).toBe(handed);
+    }
+  });
+
   it('should use default names when none provided', async () => {
     const { result } = renderHook(() => usePatchGeneration());
 

@@ -1,11 +1,27 @@
 import { useCallback } from 'react';
-import { useAppContext } from '../context/AppContext';
+import { useAppContext, type AppState } from '../context/AppContext';
 import {
   generateDrumPatch,
   generateMultisamplePatch,
   downloadBlob,
 } from '../utils/patchGeneration';
 import { prepareDeviceExport } from '../utils/deviceExportRequest';
+
+/**
+ * The project under the name of its download, from which renamed files take theirs. The window fixes
+ * a name just before, and this project may not have it yet. A name that differs only in the spaces
+ * around it stays as it is, because it can name the files differently.
+ */
+function underName(
+  state: AppState,
+  key: 'drumSettings' | 'multisampleSettings',
+  presetName: string,
+): AppState {
+  const settings = state[key];
+  return settings.presetName.trim() === presetName
+    ? state
+    : { ...state, [key]: { ...settings, presetName } };
+}
 
 export function usePatchGeneration() {
   const { state, dispatch } = useAppContext();
@@ -24,7 +40,11 @@ export function usePatchGeneration() {
         const finalPatchName =
           patchName || state.drumSettings.presetName || `drum_patch_${Date.now()}`;
 
-        const request = prepareDeviceExport(state, 'drum', options.includeUnassigned !== false);
+        const request = prepareDeviceExport(
+          underName(state, 'drumSettings', finalPatchName),
+          'drum',
+          options.includeUnassigned !== false,
+        );
         const patchBlob = await generateDrumPatch(
           request.state,
           finalPatchName,
@@ -67,7 +87,10 @@ export function usePatchGeneration() {
         const finalPatchName =
           patchName || state.multisampleSettings.presetName || `multisample_patch_${Date.now()}`;
 
-        const request = prepareDeviceExport(state, 'multisample');
+        const request = prepareDeviceExport(
+          underName(state, 'multisampleSettings', finalPatchName),
+          'multisample',
+        );
         const patchBlob = await generateMultisamplePatch(
           request.state,
           finalPatchName,
