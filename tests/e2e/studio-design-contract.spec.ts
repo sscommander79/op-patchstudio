@@ -1,5 +1,6 @@
 import { nativeControlKeys } from './keyboard-policy';
 import { expect, test, type Locator, type Page } from './control-audit-test';
+import { drumAdvanced, showDrumPads } from './workspace-actions';
 
 // Semantic and layout contract for the unified launch surface and the drum workbench.
 // These assertions are independent of the pixel baselines in tests/visual, so a re-recorded
@@ -203,7 +204,9 @@ test.describe('unified launch surface', () => {
     await expect(page.getByRole('button', { name: 'Open kit', exact: true })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/#\/studio\/drum$/);
-    await expect(page.getByRole('group', { name: 'Drum keyboard', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'where are your drum sounds?' }),
+    ).toBeVisible();
   });
 
   test('task calls to action open their tools directly; setup guidance stays optional', async ({
@@ -214,16 +217,11 @@ test.describe('unified launch surface', () => {
 
     await launch.getByRole('button', { name: 'Open kit', exact: true }).click();
     await expect(page).toHaveURL(/#\/studio\/drum$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Drum kit editor' })).toBeAttached();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'where are your drum sounds?' }),
+    ).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Build your kit' })).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await page.getByText('Advanced settings +', { exact: true }).click();
-    const guide = page.getByRole('group', { name: 'Kit setup guide' });
-    await expect(guide).toBeVisible();
-    await guide.locator('summary').click();
-    await expect(
-      guide.getByText('Choose where the sound comes from in the recorder.'),
-    ).toBeVisible();
 
     await page
       .getByRole('navigation', { name: 'Workspace' })
@@ -288,11 +286,11 @@ test.describe('unified launch surface', () => {
       expect(await background(launch.getByRole('button', { name, exact: true }))).not.toBe(cyan);
     }
     await launch.getByRole('button', { name: 'Open kit', exact: true }).click();
-    await expect(page.getByRole('group', { name: 'Drum keyboard', exact: true })).toBeVisible();
+    await showDrumPads(page);
     expect(
       await background(page.getByRole('button', { name: 'Download OP-XY preset', exact: true })),
     ).not.toBe(cyan);
-    await page.getByText('Advanced settings +', { exact: true }).click();
+    await drumAdvanced(page).click();
     expect(
       await background(page.getByRole('button', { name: 'Load demo kit', exact: true })),
     ).not.toBe(cyan);
@@ -325,8 +323,7 @@ test.describe('unified launch surface', () => {
       'rgb(80, 167, 210)',
     );
     await expect(selected).toHaveCSS('outline-width', '3px');
-    await expect(page.locator('.studio-drum-loaded-count')).toHaveText('10 / 24 loaded');
-    await expect(page.locator('.studio-drum-loaded-count i.fa-check-circle')).toHaveCount(1);
+    await expect(page.locator('.drum-design-context')).toContainText('10 / 24 pads loaded');
     await page
       .getByRole('navigation', { name: 'Workspace' })
       .getByRole('button', { name: 'Overview' })
@@ -410,6 +407,7 @@ test.describe('narrow launch and drum workbench', () => {
       test.skip(isMobile, 'Desktop contract');
       await page.setViewportSize({ width, height: 900 });
       await page.goto('/#/studio/drum', { waitUntil: 'domcontentloaded' });
+      await showDrumPads(page);
       await expect(page.getByRole('group', { name: 'Drum keyboard', exact: true })).toBeVisible();
 
       const toolbar = await box(page.getByRole('region', { name: 'Instrument project controls' }));
@@ -457,7 +455,7 @@ test.describe('narrow launch and drum workbench', () => {
         expect(bounds.x).toBeGreaterThanOrEqual(performance.x);
         expect(bounds.x + bounds.width).toBeLessThanOrEqual(performance.x + performance.width);
       }
-      await page.getByText('Advanced settings +', { exact: true }).click();
+      await drumAdvanced(page).click();
       const demo = page.getByRole('region', { name: 'Studio Seed demo kit', exact: true });
       await expect(demo).toBeVisible();
       await testInfo.attach('disclosed-drum-layout', {
@@ -470,7 +468,7 @@ test.describe('narrow launch and drum workbench', () => {
         }),
         contentType: 'application/json',
       });
-      await page.getByText('Advanced settings +', { exact: true }).click();
+      await drumAdvanced(page).click();
       await expect(demo).toBeHidden();
       const statuses = page.locator('.studio-desktop-pad-banks .studio-drum-pad-status');
       await expect(statuses).toHaveCount(24);
@@ -488,12 +486,15 @@ test.describe('narrow launch and drum workbench', () => {
         page.getByRole('button', { name: 'KD1 drum key A', exact: true }),
       ).toHaveAccessibleDescription('SELECTED');
 
-      // Tray header status is readable on the dark tray and neutral at zero (no completion check).
+      // The one count of the kit is readable, and the help on the dark tray as well.
       const header = page.locator('.studio-drum-surface > .studio-performance-header');
-      const count = header.locator('.studio-drum-loaded-count');
-      await expect(count).toHaveText('0 / 24 loaded');
-      await expect(count.locator('i')).toHaveCount(0);
-      expect(await contrast(count, header), 'loaded count contrast').toBeGreaterThanOrEqual(4.5);
+      const context = page.locator('.drum-design-context'),
+        count = context.getByText('0 / 24 pads loaded', { exact: true });
+      await expect(count).toBeVisible();
+      expect(
+        await contrast(count, page.locator('.drum-design')),
+        'loaded count contrast',
+      ).toBeGreaterThanOrEqual(4.5);
       expect(
         await contrast(header.locator('.fa-question-circle'), header),
         'help icon contrast',
@@ -524,6 +525,7 @@ test.describe('narrow launch and drum workbench', () => {
     }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto('/#/studio/drum', { waitUntil: 'domcontentloaded' });
+      await showDrumPads(page);
       await expect(page.getByRole('group', { name: 'Drum keyboard', exact: true })).toBeVisible();
       const performance = await box(
         page.getByRole('group', { name: 'Drum keyboard', exact: true }),

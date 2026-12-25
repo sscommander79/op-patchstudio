@@ -72,12 +72,7 @@ function keyboard(onSelectSample = vi.fn()) {
   const tree = (hidden = false) => (
     <AppContextProvider>
       <LoadPads />
-      <DrumKeyboardContainer
-        hidden={hidden}
-        isOrganizeMode={false}
-        setIsOrganizeMode={vi.fn()}
-        onSelectSample={onSelectSample}
-      />
+      <DrumKeyboardContainer hidden={hidden} onSelectSample={onSelectSample} />
     </AppContextProvider>
   );
   const view = render(tree());
@@ -256,7 +251,7 @@ it('gives the pin to the project: what was saved comes back, and Undo does not k
   render(
     <AppContextProvider>
       <Project />
-      <DrumKeyboardContainer isOrganizeMode={false} setIsOrganizeMode={vi.fn()} />
+      <DrumKeyboardContainer />
     </AppContextProvider>,
   );
   const pin = screen.getByRole('button', { name: 'Pin drum pads to the top of the screen' });
@@ -381,7 +376,7 @@ it('StrictMode installs and removes pointer fallbacks symmetrically', () => {
   const view = render(
     <StrictMode>
       <AppContextProvider>
-        <DrumKeyboardContainer isOrganizeMode={false} setIsOrganizeMode={vi.fn()} />
+        <DrumKeyboardContainer />
       </AppContextProvider>
     </StrictMode>,
   );

@@ -205,10 +205,6 @@ test('makes two sound-triggered PCM recordings, applies one, preserves one, and 
     .getByRole('button', { name: 'Stop and discard' })
     .click();
   await expect(dialog).toBeHidden();
-  await page
-    .getByRole('navigation', { name: 'Drum workflow', exact: true })
-    .getByRole('button', { name: /Prepare$/ })
-    .click();
   await expectDrumLoaded(page, 1);
 
   const backupEvent = page.waitForEvent('download');
@@ -241,19 +237,11 @@ test('makes two sound-triggered PCM recordings, applies one, preserves one, and 
     .getByRole('region', { name: 'Instrument project controls', exact: true })
     .getByRole('button', { name: 'Undo', exact: true })
     .click();
-  await page
-    .getByRole('navigation', { name: 'Drum workflow', exact: true })
-    .getByRole('button', { name: /Prepare$/ })
-    .click();
   await expectDrumLoaded(page, 0);
   await expect(page.getByRole('textbox', { name: 'Instrument name', exact: true })).toHaveValue(
     'Recording contract',
   );
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
-  await page
-    .getByRole('navigation', { name: 'Drum workflow', exact: true })
-    .getByRole('button', { name: /Prepare$/ })
-    .click();
   await expectDrumLoaded(page, 1);
   await expect(page.getByRole('textbox', { name: 'Instrument name', exact: true })).toHaveValue(
     'Recording contract',
@@ -298,10 +286,6 @@ test('manual Start and Stop can repeat, and closing releases every input without
     .getByRole('button', { name: 'Stop and discard' })
     .click();
   await expect(dialog).toBeHidden();
-  await page
-    .getByRole('navigation', { name: 'Drum workflow', exact: true })
-    .getByRole('button', { name: /Prepare$/ })
-    .click();
   await expectDrumLoaded(page, 0);
   await expect
     .poll(() =>
@@ -351,9 +335,5 @@ for (const width of [390, 1280])
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await dialog.getByRole('button', { name: 'Stop and discard' }).click();
     await expect(dialog).toHaveCount(0);
-    await page
-      .getByRole('navigation', { name: 'Drum workflow', exact: true })
-      .getByRole('button', { name: /Prepare$/ })
-      .click();
     await expectDrumLoaded(page, 0);
   });

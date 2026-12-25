@@ -1,5 +1,5 @@
 import { test, expect } from './control-audit-test';
-import { gotoWorkspace } from './workspace-actions';
+import { drumAdvanced, gotoWorkspace } from './workspace-actions';
 for (const width of [1440, 390])
   test(`drum ${width}px row Play Record Slice and settings preview retain the instrument`, async ({
     page,
@@ -11,12 +11,12 @@ for (const width of [1440, 390])
       AudioBufferSourceNode.prototype.start = function (
         ...args: Parameters<AudioBufferSourceNode['start']>
       ) {
+        original.apply(this, args);
         (window as unknown as { __auditPlayback: number }).__auditPlayback++;
-        return original.apply(this, args);
       };
     });
     await gotoWorkspace(page, 'drum');
-    await page.getByText('Advanced settings +', { exact: true }).click();
+    await drumAdvanced(page).click();
     await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
     await page.getByRole('button', { name: 'Table', exact: true }).click();
     const plays = () =>

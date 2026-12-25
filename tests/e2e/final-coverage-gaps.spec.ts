@@ -1,6 +1,12 @@
 import { test as base, expect, type Page } from './control-audit-test';
 import { applyAudioImport } from './import-helpers';
-import { expectDrumLoaded, expectMultisampleLoaded, gotoWorkspace } from './workspace-actions';
+import {
+  drumSound,
+  expectDrumLoaded,
+  expectMultisampleLoaded,
+  gotoWorkspace,
+  openDrumAdvanced,
+} from './workspace-actions';
 
 // Final coverage gaps. Each test reaches a control the current source inventory shows with no recorded
 // interaction, through the same path a user takes, and asserts what the control changed.
@@ -95,9 +101,10 @@ async function drumKitWithPadThree(page: Page, kit: string, file: string) {
   await gotoWorkspace(page, 'drum');
   await page.getByRole('button', { name: /^(SD1 drum key|Pad 3, SD1,)/ }).click();
   await page.getByLabel('Choose audio for pad 3').setInputFiles(tone(file));
-  await page.getByRole('button', { name: 'Organize →', exact: true }).click();
-  await page.getByRole('button', { name: 'Detailed sample editor', exact: true }).click();
-  await expect(page.getByRole('heading', { name: `Pad 3 · ${file}` })).toBeVisible();
+  const editor = page.getByRole('region', { name: 'Focused sample editor' });
+  await expect(editor.getByText('Pad 3, snare', { exact: true })).toBeVisible();
+  await expect(editor.getByRole('heading', { name: file, exact: true })).toBeVisible();
+  await openDrumAdvanced(page);
   await expectDrumLoaded(page, 1);
   await instrumentName(page).fill(kit);
   await instrumentName(page).blur();
@@ -219,20 +226,16 @@ test('drum-recording entries: the overview setup guide opens the kit steps and t
   ).toEqual([]);
 });
 
-test('drum focus: Zoom and edit waveform saves a shorter playback end, and Replace opens a chooser that swaps the pad sound', async ({
+test('drum focus: Trim saves a shorter playback end, and Replace opens a chooser that swaps the pad sound', async ({
   page,
 }) => {
   await drumKitWithPadThree(page, 'Gap focus kit', 'gap-old.wav');
   const focus = page.getByRole('region', { name: 'Focused sample editor' });
-  const playbackEnd = focus.getByLabel('Playback end (seconds)');
+  const playbackEnd = drumSound(page).getByLabel('Playback end (seconds)');
   const before = Number(await playbackEnd.inputValue());
   expect(before).toBeGreaterThan(0.5);
 
-  // The explicit button in the action row, not the waveform's own zoom affordance.
-  await focus
-    .locator('.studio-action-row')
-    .getByRole('button', { name: 'Zoom and edit waveform', exact: true })
-    .click();
+  await focus.getByRole('button', { name: 'Trim', exact: true }).click();
   const zoom = page.getByRole('dialog', { name: 'Zoom and edit', exact: true });
   const endFrames = zoom.getByLabel('Playback end frames');
   await expect.poll(async () => Number(await endFrames.inputValue())).toBeGreaterThan(1);
@@ -254,10 +257,10 @@ test('drum focus: Zoom and edit waveform saves a shorter playback end, and Repla
   await expect(review.getByLabel('Destination for gap-new.wav')).toHaveValue('replace:2');
   await review.getByRole('button', { name: 'Add selected sounds' }).click();
   await expect(review).toBeHidden();
-  await expect(page.getByRole('heading', { name: 'Pad 3 · gap-new.wav' })).toBeVisible();
+  await expect(focus.getByRole('heading', { name: 'gap-new.wav', exact: true })).toBeVisible();
   await expect(
     page
-      .getByRole('region', { name: 'Unassigned sounds' })
+      .getByRole('region', { name: 'Sounds without a pad' })
       .getByRole('button', { name: 'gap-old.wav', exact: true }),
   ).toBeVisible();
   await expectDrumLoaded(page, 1);
@@ -473,30 +476,25 @@ test('focused drum audition starts audio and direction changes are undoable', as
     AudioBufferSourceNode.prototype.start = function (
       ...args: Parameters<AudioBufferSourceNode['start']>
     ) {
+      original.apply(this, args);
       Reflect.set(window, 'gapAuditions', Reflect.get(window, 'gapAuditions') + 1);
-      return original.apply(this, args);
     };
   });
   await drumKitWithPadThree(page, 'Gap audition kit', 'gap-audition.wav');
   const editor = page.getByRole('region', { name: 'Focused sample editor' });
-  await editor.getByRole('button', { name: 'Play selected', exact: true }).click();
+  await editor.getByRole('button', { name: 'Listen', exact: true }).click();
   await expect
     .poll(() => page.evaluate(() => Reflect.get(window, 'gapAuditions')))
     .toBeGreaterThan(0);
-  await editor.getByRole('button', { name: 'Forward', exact: true }).click();
-  await expect(editor.getByRole('button', { name: 'Reverse', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  await drumSound(page).getByRole('button', { name: 'Forward', exact: true }).click();
+  await expect(
+    drumSound(page).getByRole('button', { name: 'Reverse', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(editor.getByRole('button', { name: 'Forward', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'false',
-  );
-  await editor
-    .locator('canvas')
-    .first()
-    .click({ position: { x: 40, y: 45 } });
+  await expect(
+    drumSound(page).getByRole('button', { name: 'Forward', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'false');
+  await editor.getByRole('button', { name: 'Trim', exact: true }).click();
   const zoom = page.getByRole('dialog', { name: 'Zoom and edit', exact: true });
   await expect(zoom).toBeVisible();
   await zoom.getByRole('button', { name: 'Cancel', exact: true }).click();

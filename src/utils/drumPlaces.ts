@@ -23,6 +23,20 @@ export function exportedPad(sample: DrumSample, index: number): number | undefin
 }
 
 type Places = readonly (DrumSample | undefined)[];
+
+/** Whether both are the same sound, whatever its settings are now, or no sound at all. */
+export const sameSound = (a: DrumSample | undefined, b: DrumSample | undefined) =>
+  a?.isLoaded && b?.isLoaded
+    ? a.file === b.file && a.audioBuffer === b.audioBuffer
+    : !a?.isLoaded && !b?.isLoaded;
+/** Where a sound is that was on this place, or -1. */
+export const placeOf = (samples: Places, sound: DrumSample | undefined, was: number) =>
+  !sound?.isLoaded
+    ? -1
+    : sameSound(samples[was], sound)
+      ? was
+      : samples.findIndex((sample) => sameSound(sample, sound));
+
 /** The place of a sound that the export puts on this pad, although no sound is shown on it. */
 const hiddenUser = (samples: Places, padIndex: number) =>
   samples[padIndex]?.isLoaded
@@ -42,6 +56,17 @@ export function usedUnseenText(samples: Places, pad: KnownPad): string | undefin
       ? `on ${padName({ ...pad, padIndex: place })}`
       : 'with the sounds without a pad';
   return `${capital(padNameAnd(pad))} is used by “${samples[place]!.name}”, which is shown ${shown}. Move or swap it; then it goes to the pad that is shown.`;
+}
+/**
+ * Why a sound cannot be moved to a pad, or swapped with the one on it: another sound, shown elsewhere,
+ * is exported to one of the pads that would be filled. Otherwise nothing.
+ */
+export function moveBlockedText(samples: Places, from: number, to: number): string | undefined {
+  const others = samples.map((sample, index) =>
+      index === from || index === to ? undefined : sample,
+    ),
+    swaps = from < DRUM_PADS && samples[to]?.isLoaded;
+  return usedUnseenText(others, to) ?? (swaps ? usedUnseenText(others, from) : undefined);
 }
 /**
  * The pads that new sounds can go to without a question: no sound is shown on them, and none is
@@ -93,7 +118,7 @@ export function drumPadClashes(samples: Places): string[] {
   samples.forEach((sample, index) => {
     const exported = sample?.isLoaded ? exportedPad(sample, index) : undefined;
     if (!sample || exported === undefined) return;
-    const shown = index < DRUM_PADS ? `on pad ${index + 1}` : 'with the unassigned sounds';
+    const shown = index < DRUM_PADS ? `on pad ${index + 1}` : 'with the sounds without a pad';
     pads[exported].push(`“${sample.name}” (shown ${shown})`);
   });
   return pads.flatMap((names, pad) =>

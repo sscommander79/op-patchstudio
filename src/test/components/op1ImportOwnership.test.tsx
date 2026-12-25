@@ -9,6 +9,7 @@ import {
   type AppAction,
   type AppState,
 } from '../../context/AppContext';
+import { drumPadClashes } from '../../utils/drumPlaces';
 import type { OP1DrumPreset } from '../../utils/op1DrumPresetParser';
 
 const parser = vi.hoisted(() => ({ parse: vi.fn() }));
@@ -145,6 +146,24 @@ describe('an OP-1 import belongs to the drum project that it was started for', (
     act(() => undo());
     expect(pads()).toEqual([]);
     expect(canUndo).toBe(false);
+  });
+
+  it('leaves a pad to the sound that is exported to it, and tells what found none', async () => {
+    for (let index = 0; index < 24; index++)
+      if (index !== 1 && index !== 2) act(() => dispatch(load(index, `pad ${index + 1}`)));
+    // Shown on pad 6 and exported to pad 3, as in projects of an earlier version.
+    act(() =>
+      dispatch({ type: 'UPDATE_DRUM_SAMPLE', payload: { index: 5, updates: { assignedKey: 2 } } }),
+    );
+    const job = await choose('kit');
+    await job.finish();
+    expect(state.drumSamples[1].name).toBe('kit sample 1');
+    expect(state.drumSamples[2].isLoaded).toBe(false);
+    expect(state.drumSamples[24].name).toBe('kit sample 2');
+    expect(drumPadClashes(state.drumSamples)).toEqual([]);
+    expect(told().at(-1)).toBe(
+      'success: OP-1 preset imported – "kit" loaded with 2 samples; 1 kept without a pad',
+    );
   });
 
   it.each<[string, () => void]>([

@@ -1,6 +1,14 @@
 import { sineWav } from '../../src/test/fixtures/nativeRateAudio';
 import { readCurrentSession } from './indexeddb-helpers';
-import { chooseDrumPadFile, openWorkspace } from './workspace-actions';
+import {
+  drumAdvanced,
+  drumSource,
+  expectDrumLoaded,
+  expectMultisampleLoaded,
+  openDrumSources,
+  chooseDrumPadFile,
+  openWorkspace,
+} from './workspace-actions';
 import { test, expect } from './control-audit-test';
 import { gotoWorkspace, openAdvanced, multisampleAssignmentPicker } from './workspace-actions';
 import { applyAudioImport, setDirectoryFiles, assignImportKey } from './import-helpers';
@@ -55,10 +63,14 @@ for (const workspace of ['drum', 'multisample'] as const)
       for (const [index, name] of ['first-C4.wav', 'second-D4.wav'].entries())
         await writeFile(path.join(folder, name), tone(name, index).buffer);
       await gotoWorkspace(page, workspace);
-      if (workspace === 'drum')
-        await page.getByText('Advanced settings +', { exact: true }).click();
+      if (workspace === 'drum') await openDrumSources(page);
       const choosing = page.waitForEvent('filechooser');
-      await page.getByRole('button', { name: 'Add a folder', exact: true }).click();
+      await page
+        .getByRole('button', {
+          name: workspace === 'drum' ? 'Folder →' : 'Add a folder',
+          exact: true,
+        })
+        .click();
       const chooser = await choosing;
       await setDirectoryFiles(chooser, folder, ['first-C4.wav', 'second-D4.wav'], testInfo);
       const review = page.getByRole('dialog', { name: 'Import audio', exact: true });
@@ -67,15 +79,7 @@ for (const workspace of ['drum', 'multisample'] as const)
         await expect(review.getByText(name, { exact: true })).toBeVisible();
       await review.getByRole('button', { name: 'Cancel import', exact: true }).click();
       await expect(review).toBeHidden();
-      await expect(
-        page.getByRole('region', {
-          name:
-            workspace === 'drum'
-              ? 'Drum pad instrument, 0 of 24 loaded'
-              : 'Multisample instrument, 0 of 24 loaded',
-          exact: true,
-        }),
-      ).toBeVisible();
+      await (workspace === 'drum' ? expectDrumLoaded : expectMultisampleLoaded)(page, 0);
     } finally {
       await rm(folder, { recursive: true, force: true });
     }
@@ -180,8 +184,16 @@ test('an OP-1 kit is read, refused with a way out, or dropped when the tool is l
   await input.setInputFiles(op1Kit('kit.aif', 'sowt', 24));
   await expect(page.getByText('"kit" loaded with 2 samples', { exact: true })).toBeVisible();
   await expect.poll(savedName).toBe('kit');
+  // The first pad that got a sound is shown, as after files.
+  await input.setInputFiles(op1Kit('more.aif', 'sowt', 24));
+  await expect(page.getByText('"more" loaded with 2 samples', { exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole('region', { name: 'Focused sample editor', exact: true })
+      .getByText('Pad 3, snare', { exact: true }),
+  ).toBeVisible();
 });
-test('drum import rejects malformed OP-1 files, auditions unassigned audio, and opens setup help', async ({
+test('drum import rejects malformed OP-1 files and auditions audio without a pad', async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -190,41 +202,37 @@ test('drum import rejects malformed OP-1 files, auditions unassigned audio, and 
     AudioBufferSourceNode.prototype.start = function (
       ...args: Parameters<AudioBufferSourceNode['start']>
     ) {
+      start.apply(this, args);
       Reflect.set(window, '__fileEntryPlays', Reflect.get(window, '__fileEntryPlays') + 1);
-      return start.apply(this, args);
     };
   });
   await gotoWorkspace(page, 'drum');
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await openDrumSources(page);
   let choosing = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'import OP-1 preset', exact: true }).click();
+  await page.getByRole('button', { name: 'OP-1 preset →', exact: true }).click();
   await (
     await choosing
   ).setFiles({ name: 'invalid.aiff', mimeType: 'audio/aiff', buffer: Buffer.from('invalid') });
   await expect(page.getByText(/does not appear to be a valid OP-1 drum preset/)).toBeVisible();
   choosing = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Add sounds', exact: true }).click();
-  await page.getByRole('button', { name: 'Choose files', exact: true }).click();
+  await drumSource(page, 'Audio files').click();
   await (await choosing).setFiles([tone(), tone('spare.wav', 1)]);
   const review = page.getByRole('dialog', { name: 'Import audio', exact: true });
   await review.getByLabel('Destination for entry.wav', { exact: true }).selectOption('unassigned');
   await applyAudioImport(page);
-  await page.getByRole('button', { name: 'Organize →', exact: true }).click();
-  const tray = page.getByRole('region', { name: 'Unassigned sounds', exact: true });
+  await openAdvanced(page, /Load by keyboard row/);
+  const tray = page.getByRole('region', { name: 'Sounds without a pad', exact: true });
   await expect(tray.getByRole('button', { name: 'entry.wav', exact: true })).toBeVisible();
-  await tray.getByRole('button', { name: 'Play entry.wav', exact: true }).click();
+  await tray.getByRole('button', { name: 'entry.wav', exact: true }).click();
+  await page.getByRole('button', { name: 'Listen', exact: true }).click();
   await expect
     .poll(() => page.evaluate(() => Reflect.get(window, '__fileEntryPlays')))
     .toBeGreaterThan(0);
-  const guide = page.locator('details[aria-label="Kit setup guide"]');
-  await guide.locator('summary').click();
-  await guide.getByRole('button', { name: 'Setup help', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Help', exact: true })).toBeVisible();
 });
 test('mobile empty drum table browse loads the chosen pad', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 1000 });
   await gotoWorkspace(page, 'drum');
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await drumAdvanced(page).click();
   await page.getByRole('button', { name: 'Table', exact: true }).click();
   const choosing = page.waitForEvent('filechooser');
   await page
@@ -275,10 +283,10 @@ test('export preflight edits name and includes unassigned sound only when reques
     route.fulfill({ status: 200, contentType: 'text/html', body: 'Isolated guide' }),
   );
   await gotoWorkspace(page, 'drum');
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await drumAdvanced(page).click();
   const choosing = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Add sounds', exact: true }).click();
-  await page.getByRole('button', { name: 'Choose files', exact: true }).click();
+  await drumSource(page, 'Audio files').click();
   await (await choosing).setFiles([tone('kick.wav'), tone('spare.wav', 2)]);
   const review = page.getByRole('dialog', { name: 'Import audio', exact: true });
   await review.getByLabel('Destination for kick.wav', { exact: true }).selectOption('pad:0');
@@ -374,16 +382,18 @@ for (const width of [1440, 390])
     await expect(zoom.getByLabel('Playback start frames')).toHaveValue('0');
   });
 
-test('organize row drops choose the intended empty pads', async ({ page }) => {
+test('drops on a keyboard row choose the intended empty pads', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await gotoWorkspace(page, 'drum');
-  await page.getByText('Advanced settings +', { exact: true }).click();
-  await page.getByRole('button', { name: 'Organize', exact: true }).click();
+  await drumAdvanced(page).click();
+  await openAdvanced(page, /Load by keyboard row/);
   for (const [row, pad] of [
     ['lower', 0],
     ['upper', 1],
   ] as const) {
-    const zone = page.getByRole('region', { name: new RegExp(`Drop zone for ${row} row`) });
+    const zone = page
+      .locator('label[data-audio-import="drum"]')
+      .filter({ hasText: new RegExp(`${row} row`, 'i') });
     const file = tone(`${row}.wav`, pad);
     const transfer = await page.evaluateHandle(
       ({ name, bytes }) => {
@@ -423,7 +433,7 @@ test('wide drum MIDI audition channel persists with an isolated MIDI stub', asyn
     });
   });
   await gotoWorkspace(page, 'drum');
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await drumAdvanced(page).click();
   await page.getByRole('button', { name: 'MIDI', exact: true }).click();
   await page.getByRole('button', { name: /connect midi devices/ }).click();
   const channel = page.getByRole('combobox', { name: 'MIDI audition channel', exact: true });
@@ -460,7 +470,7 @@ for (const target of [60, 73])
 
 test('sample settings waveform drag is saved once and Undo restores markers', async ({ page }) => {
   await gotoWorkspace(page, 'drum');
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await drumAdvanced(page).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
   await page.getByRole('button', { name: 'Table', exact: true }).click();
   await page.getByTitle('settings', { exact: true }).first().click();
@@ -550,9 +560,7 @@ for (const mode of ['native', 'fallback'] as const) {
         exact: true,
       });
       await expect(consent).toContainText('Native-rate import at 44100 Hz is unavailable');
-      await expect(
-        page.getByRole('region', { name: 'Drum pad instrument, 0 of 24 loaded', exact: true }),
-      ).toBeVisible();
+      await expectDrumLoaded(page, 0);
       await consent.getByRole('button', { name: 'Import resampled', exact: true }).click();
       await applyAudioImport(page);
     }
