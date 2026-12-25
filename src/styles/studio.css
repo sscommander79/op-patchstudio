@@ -93,6 +93,9 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-message-warning { border-color: var(--studio-warning); }
 .studio-message-success { border-color: var(--studio-success); }
 .studio-dialog-actions { display: flex; justify-content: end; gap: .5rem; margin-top: 1rem; }
+.studio-copy-steps { overflow-wrap: anywhere; line-height: 1.5; }
+.studio-copy-steps ol { margin: .5rem 0; padding-left: 1.4rem; }
+.studio-copy-steps li + li { margin-top: .5rem; }
 
 /* Library: a quiet index around the existing playable preset rows. */
 .studio-library-page { min-height: 75vh; width: 100%; max-width: 1440px; box-sizing: border-box; margin: .75rem auto; padding: 1.25rem; color: var(--studio-text); }
