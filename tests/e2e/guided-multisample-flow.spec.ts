@@ -84,7 +84,7 @@ for (const next of ['Save to library', 'Download OP-XY preset'])
         inputs.find((device) => device.label === 'Fake Audio Input 1')?.deviceId ??
           inputs[0].deviceId,
       );
-    await recorder.getByRole('button', { name: 'Enable MIDI', exact: true }).click();
+    await recorder.locator('[data-connection]').getByRole('button', { name: 'Connect' }).click();
     await recorder.getByLabel('MIDI output').selectOption('guided-test-output');
     await recorder.getByRole('button', { name: 'Play a test note' }).click();
     await expect(recorder.getByRole('button', { name: 'Listen to test recording' })).toBeEnabled({

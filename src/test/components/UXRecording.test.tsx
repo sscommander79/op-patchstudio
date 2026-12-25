@@ -14,6 +14,7 @@ import type { AutoCapture, AutoCaptureCallbacks } from '../../audio/recording/au
 import type { SessionTake } from '../../audio/recording/captureSession';
 import type { StemMidiAccess } from '../../audio/recording/stemBrowser';
 import { midiRoutes } from '../../midi/routeLease';
+import { connectInput, connectRoute } from '../connect';
 
 const midi = vi.hoisted(() => ({
   supported: true,
@@ -190,7 +191,7 @@ describe('automatic recording check and plan', () => {
     const audition = vi.fn(),
       user = userEvent.setup();
     render(<Guided audition={audition} />);
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
     expect(
       screen.queryByRole('button', { name: 'Listen to test recording' }),
@@ -213,7 +214,7 @@ describe('automatic recording check and plan', () => {
     vi.mocked(localStorage.getItem).mockReturnValue(storedRoutes(''));
     const user = userEvent.setup();
     render(<Guided audition={vi.fn()} />);
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
     await user.click(screen.getByRole('button', { name: 'Play a test note' }));
     await waitFor(() =>
@@ -257,7 +258,7 @@ describe('automatic recording check and plan', () => {
         onRunningChange={vi.fn()}
       />,
     );
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
     await user.click(screen.getByRole('button', { name: 'Start automatic recording' }));
     await waitFor(() =>
@@ -379,7 +380,7 @@ describe('recording dialog presentation', () => {
     expect(
       (screen.getByLabelText('Maximum take length').closest('details') as HTMLDetailsElement).open,
     ).toBe(false);
-    await user.click(screen.getByRole('button', { name: 'Enable input' }));
+    await user.click(connectInput());
     await waitFor(() => expect(status).toHaveAttribute('data-capture-state', 'monitoring'));
     expect(status).toHaveTextContent(/on and ready/);
     await user.click(screen.getByRole('button', { name: 'Stop recording' }));
@@ -408,7 +409,7 @@ describe('recording dialog presentation', () => {
     expect(within(steps).getByText('1. Connect')).toHaveAttribute('aria-current', 'step');
     expect(within(steps).getByText('2. Check')).not.toHaveAttribute('aria-current');
     expect(document.querySelector('[data-studio-pick-sound]')).toHaveTextContent(/on your synth/i);
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await waitFor(() =>
       expect(within(steps).getByText('2. Check')).toHaveAttribute('aria-current', 'step'),
     );

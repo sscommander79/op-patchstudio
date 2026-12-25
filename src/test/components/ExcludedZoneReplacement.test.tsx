@@ -17,6 +17,7 @@ import { audioContextManager } from '../../utils/audioContext';
 import * as recordingApplication from '../../utils/recordingApplication';
 import { applyWithoutUndo, undoAgreement, undoWarning } from '../fixtures/undoLossQuestion';
 import { duplicateZone } from '../fixtures/n5aLegacyDuplicates';
+import { connectInput } from '../connect';
 
 interface CaptureDeps {
   onStatus: (status: { state: string }) => void;
@@ -166,7 +167,7 @@ async function record(user: User, name = 'old.wav', takes = 1) {
   select(name);
   await user.click(screen.getByRole('button', { name: 'Record at assigned key' }));
   const dialog = within(await recorder());
-  await user.click(dialog.getByRole('button', { name: 'Enable input' }));
+  await user.click(connectInput());
   for (let take = 0; take < takes; take++) {
     await user.click(await dialog.findByRole('button', { name: 'Start recording' }));
     await waitFor(() =>
@@ -1093,7 +1094,7 @@ describe('recording onto an excluded zone', () => {
     );
     const user = userEvent.setup();
     const dialog = within(await recorder());
-    await user.click(dialog.getByRole('button', { name: 'Enable input' }));
+    await user.click(connectInput());
     await user.click(dialog.getByRole('button', { name: 'Start recording' }));
     await dialog.findByRole('textbox', { name: /^Name for take/ });
     mocked.untilStop = true;
@@ -1114,8 +1115,7 @@ describe('recording onto an excluded zone', () => {
       starts = mocked.starts;
     await user.click(add(RECORD));
     expect(add('Preparing takes…')).toBeDisabled();
-    for (const name of ['Start recording', 'Enable input']) {
-      const press = dialog.getByRole('button', { name });
+    for (const press of [dialog.getByRole('button', { name: 'Start recording' }), connectInput()]) {
       await user.click(press);
       expect(press).toHaveFocus();
       expect(press).toHaveAttribute('aria-disabled', 'true');

@@ -157,7 +157,7 @@ const THREE_NOTES = 6;
 /** Opens the recorder with this instrument and two notes an octave apart, or more in between. */
 async function connect(page: Page, step = 12) {
   const dialog = await openRecorder(page);
-  await dialog.getByRole('button', { name: 'Enable MIDI' }).click();
+  await dialog.locator('[data-connection]').getByRole('button', { name: 'Connect' }).click();
   await dialog.getByLabel('MIDI output').selectOption('synth-midi');
   await dialog.getByText('Optional timing details', { exact: true }).click();
   for (const [label, value] of [

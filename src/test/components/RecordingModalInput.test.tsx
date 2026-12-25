@@ -1,4 +1,4 @@
-import { StrictMode } from 'react';
+import { StrictMode, useState } from 'react';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,9 +6,29 @@ import { RecorderReservation, recordingLeases } from '../../audio/recording/reco
 import { RecordingModal } from '../../components/common/RecordingModal';
 import { AppContextProvider } from '../../context/AppContext';
 import { audioContextManager } from '../../utils/audioContext';
+import { connectInput, connectRoute } from '../connect';
 
 // The recorder with its real session. Only what the browser does is made up.
 vi.mock('../../audio/recording/captureProcessor.ts?worker&url', () => ({ default: '/test.js' }));
+
+const midi = vi.hoisted(() => {
+  const output = {
+    id: 'synth',
+    name: 'Synth',
+    state: 'connected',
+    send: vi.fn(),
+  };
+  const midi = {
+    enabled: false,
+    outputs: [output],
+    enable: vi.fn(async () => void (midi.enabled = true)),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    getOutputById: (id: string) => midi.outputs.find((output) => output.id === id),
+  };
+  return midi;
+});
+vi.mock('webmidi', () => ({ WebMidi: midi }));
 
 const tracks: Array<EventTarget & { readyState: string }> = [];
 /** What the recorder asked of its processor. */
@@ -32,6 +52,8 @@ const live = () => tracks.filter(({ readyState }) => readyState === 'live'),
 
 beforeEach(() => {
   tracks.length = posted.length = 0;
+  midi.enabled = false;
+  midi.enable.mockReset().mockImplementation(async () => void (midi.enabled = true));
   holdOpen = holdClose = undefined;
   Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
   Object.assign(navigator.mediaDevices, {
@@ -86,16 +108,22 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+function Recorder() {
+  const [isOpen, setOpen] = useState(true);
+  return (
+    <RecordingModal
+      isOpen={isOpen}
+      onClose={() => setOpen(false)}
+      instrument="multisample"
+      target={{ kind: 'multisample' }}
+    />
+  );
+}
 function open() {
   render(
     <StrictMode>
       <AppContextProvider>
-        <RecordingModal
-          isOpen
-          onClose={() => undefined}
-          instrument="multisample"
-          target={{ kind: 'multisample' }}
-        />
+        <Recorder />
       </AppContextProvider>
     </StrictMode>,
   );
@@ -103,17 +131,17 @@ function open() {
 }
 
 describe('an input that is asked for again while the one before it still closes', () => {
-  it.each(['Enable input', 'Start recording'])(
+  it.each(['Connect', 'Start recording'])(
     'is opened once, for the last request: %s',
     async (last) => {
       const user = open();
-      await user.click(button('Enable input'));
+      await user.click(connectInput());
       await isOn();
       const closing = gate();
       holdClose = closing.closed;
       // This lets go of the input that is open, and waits until it is closed.
-      await user.click(button('Enable input'));
-      await user.click(button(last));
+      await user.click(button('Disconnect'));
+      await user.click(last === 'Connect' ? connectInput() : button(last));
       await settle();
       closing.open();
       holdClose = undefined;
@@ -133,15 +161,15 @@ describe('an input that is asked for again while the one before it still closes'
 describe('an input that fails while the one before it still closes', () => {
   it('stays failed, with its reason, when that is closed', async () => {
     const user = open();
-    await user.click(button('Enable input'));
+    await user.click(connectInput());
     await isOn();
     const closing = gate();
     holdClose = closing.closed;
-    await user.click(button('Enable input'));
+    await user.click(button('Disconnect'));
     vi.mocked(navigator.mediaDevices.getUserMedia).mockRejectedValue(
       new DOMException('No', 'NotFoundError'),
     );
-    await user.click(button('Enable input'));
+    await user.click(connectInput());
     await waitFor(() => expect(state()).toBe('error'));
     expect(alerts()).toEqual([expect.stringMatching(/No audio input was found/)]);
     closing.open();
@@ -191,5 +219,201 @@ describe('stopping while the input opens', () => {
     expect(alerts()).toEqual([]);
     expect(posted).not.toContain('start');
     expect(live()).toEqual([]);
+  });
+});
+
+describe('the input for one sound', () => {
+  it('stays on for the level, and Disconnect turns it off', async () => {
+    const user = open();
+    await user.click(connectInput());
+    await isOn();
+    expect(live()).toHaveLength(1);
+    await user.click(button('Disconnect'));
+    await waitFor(() => expect(live()).toEqual([]));
+    await waitFor(() => expect(recordingLeases.current()).toBeUndefined());
+    expect(connectInput()).toHaveTextContent('Connect');
+    expect(alerts()).toEqual([]);
+  });
+
+  it.each(['Stop recording', 'Close'])('is off after %s', async (way) => {
+    const user = open();
+    await user.click(button('Start recording'));
+    await waitFor(() => expect(state()).toBe('recording'));
+    await user.click(button(way));
+    if (way === 'Close') await user.click(button('Stop and discard'));
+    await waitFor(() => expect(live()).toEqual([]));
+  });
+
+  it('is not left open by an answer that comes after Disconnect', async () => {
+    const user = open(),
+      answer = gate(),
+      ask = vi.mocked(navigator.mediaDevices.getUserMedia).getMockImplementation()!;
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockImplementation(async (wanted) => {
+      await answer.closed;
+      return ask(wanted);
+    });
+    await user.click(connectInput());
+    await waitFor(() => expect(state()).toBe('requesting-permission'));
+    await user.click(button('Disconnect'));
+    answer.open();
+    await waitFor(() => expect(tracks).toHaveLength(1));
+    await waitFor(() => expect(live()).toEqual([]));
+    expect(alerts()).toEqual([]);
+  });
+});
+
+describe('Connect for notes that the app plays', () => {
+  const asked = () => vi.mocked(navigator.mediaDevices.getUserMedia).mock.calls.length,
+    refuse = (name: string) =>
+      vi
+        .mocked(navigator.mediaDevices.getUserMedia)
+        .mockRejectedValueOnce(new DOMException('No', name)),
+    tryAgain = (part: string) => screen.queryByRole('button', { name: `Try again: ${part}` });
+
+  it('asks for the sound, closes the input at once, and then asks for MIDI', async () => {
+    const user = open(),
+      question = gate();
+    midi.enable.mockImplementation(async () => {
+      // Only one of them at a time, and nothing listens while the other question is open.
+      expect(live()).toEqual([]);
+      expect(tracks).toHaveLength(1);
+      await question.closed;
+      midi.enabled = true;
+    });
+    await user.click(connectRoute());
+    await waitFor(() => expect(midi.enable).toHaveBeenCalledOnce());
+    expect(screen.getByText('Sound: connected')).toBeVisible();
+    expect(screen.getByText('MIDI: waiting for your answer in the browser')).toBeVisible();
+    question.open();
+    expect(await screen.findByText('MIDI: connected')).toBeVisible();
+    expect(alerts()).toEqual([]);
+    await waitFor(() => expect(screen.getByLabelText('MIDI output')).toHaveFocus());
+    await waitFor(() => expect(recordingLeases.current()).toBeUndefined());
+  });
+
+  it('keeps the sound when MIDI is refused, and asks again for MIDI only', async () => {
+    const user = open();
+    midi.enable.mockRejectedValueOnce(new Error('Permission refused.'));
+    await user.click(connectRoute());
+    expect(await screen.findByText(/^MIDI: Permission refused\./)).toBeVisible();
+    expect(screen.getByText('Sound: connected')).toBeVisible();
+    expect(tryAgain('Sound')).toBeNull();
+    expect(tryAgain('MIDI')).toHaveFocus();
+    expect(live()).toEqual([]);
+    await user.click(tryAgain('MIDI')!);
+    expect(await screen.findByText('MIDI: connected')).toBeVisible();
+    expect(asked()).toBe(1);
+  });
+
+  it('keeps MIDI when the sound is refused, and asks again for the sound only', async () => {
+    const user = open();
+    refuse('NotAllowedError');
+    await user.click(connectRoute());
+    expect(await screen.findByText('MIDI: connected')).toBeVisible();
+    expect(alerts()).toEqual([expect.stringMatching(/^Sound: .*NotAllowedError/)]);
+    expect(tryAgain('Sound')).toHaveFocus();
+    await user.click(tryAgain('Sound')!);
+    expect(await screen.findByText('Sound: connected')).toBeVisible();
+    expect(alerts()).toEqual([]);
+    expect(midi.enable).toHaveBeenCalledOnce();
+    await waitFor(() => expect(live()).toEqual([]));
+  });
+
+  it('asks only for MIDI when the browser tells the names of the inputs already', async () => {
+    vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue([
+      { kind: 'audioinput', deviceId: 'line', label: 'Line in' } as MediaDeviceInfo,
+    ]);
+    const user = open();
+    expect(await screen.findByText('Sound: connected')).toBeVisible();
+    await user.click(connectRoute());
+    expect(await screen.findByText('MIDI: connected')).toBeVisible();
+    expect(asked()).toBe(0);
+  });
+
+  it('leaves nothing open when the window is closed during the question about the sound', async () => {
+    const user = open(),
+      answer = gate(),
+      ask = vi.mocked(navigator.mediaDevices.getUserMedia).getMockImplementation()!;
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockImplementation(async (wanted) => {
+      await answer.closed;
+      return ask(wanted);
+    });
+    await user.click(connectRoute());
+    await waitFor(() => expect(asked()).toBe(1));
+    await user.click(button('Close'));
+    if (screen.queryByRole('alertdialog')) await user.click(button('Stop and discard'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    answer.open();
+    await waitFor(() => expect(tracks).toHaveLength(1));
+    await waitFor(() => expect(live()).toEqual([]));
+    await settle();
+    expect(midi.enable).not.toHaveBeenCalled();
+    await waitFor(() => expect(recordingLeases.current()).toBeUndefined());
+  });
+});
+
+describe('a saved setup', () => {
+  const KEY = 'op-patchstudio:auto-sampling:v1',
+    settings = { startNote: 48, endNote: 48, step: 1, velocity: 100, channel: 1, holdSeconds: 0, tailSeconds: 0, settleSeconds: 0 }, // prettier-ignore
+    input = (deviceId: string) =>
+      ({ kind: 'audioinput', deviceId, label: `Input ${deviceId}` }) as MediaDeviceInfo;
+  let stored: string;
+  const saved = () => JSON.parse(stored) as { routes: Record<string, unknown> };
+  beforeEach(() => {
+    vi.mocked(localStorage.getItem).mockImplementation((key) => (key === KEY ? stored : null));
+    vi.mocked(localStorage.setItem).mockImplementation((key, value) => {
+      if (key === KEY) stored = value;
+    });
+  });
+
+  it('records with its input as soon as that is back while the recorder is open', async () => {
+    stored = JSON.stringify({
+      profile: 'custom',
+      routes: { custom: { audioDeviceId: 'interface', outputId: 'synth', settings } },
+    });
+    midi.enabled = true;
+    const list = vi.mocked(navigator.mediaDevices.enumerateDevices);
+    list.mockResolvedValue([input('built-in')]);
+    const user = open();
+    expect(await screen.findByText(/saved audio input is unavailable/)).toBeVisible();
+    await user.click(button('Play a test note'));
+    expect(alerts().join()).toMatch(/Choose an audio input/);
+    list.mockResolvedValue([input('built-in'), input('interface')]);
+    const [, changed] = vi
+      .mocked(navigator.mediaDevices.addEventListener)
+      .mock.calls.filter(([type]) => type === 'devicechange')
+      .at(-1)!;
+    act(() => (changed as () => void)());
+    await waitFor(() => expect(screen.getByLabelText('Input device')).toHaveValue('interface'));
+    expect(screen.queryByText(/saved audio input is unavailable/)).toBeNull();
+    await user.click(button('Play a test note'));
+    await waitFor(() =>
+      expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledWith({
+        audio: expect.objectContaining({ deviceId: { exact: 'interface' } }),
+      }),
+    );
+    expect(alerts()).toEqual([]);
+    await user.click(button('Stop automatic recording'));
+  });
+
+  it('keeps the output of an interface that is unplugged when another setup is chosen', async () => {
+    const routes = {
+      custom: { audioDeviceId: 'interface', outputId: 'interface', settings },
+      'nina-digitakt': { audioDeviceId: 'built-in', outputId: 'synth', settings },
+      ableton: { audioDeviceId: '', outputId: '', settings },
+    };
+    stored = JSON.stringify({ profile: 'custom', routes });
+    midi.enabled = true;
+    vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue([input('built-in')]);
+    const user = open(),
+      choose = (value: string) =>
+        user.selectOptions(screen.getByLabelText('Routing profile'), value);
+    await screen.findByText(/saved MIDI output is unavailable/);
+    await choose('nina-digitakt');
+    await waitFor(() => expect(screen.getByLabelText('Input device')).toHaveValue('built-in'));
+    await choose('ableton');
+    await choose('custom');
+    expect(await screen.findByText(/saved audio input is unavailable/)).toBeVisible();
+    expect(saved().routes).toMatchObject(routes);
   });
 });

@@ -14,6 +14,7 @@ import type { SessionSilence, SessionTake } from '../../audio/recording/captureS
 import type { QuietResult } from '../../audio/recording/listening';
 import * as recordingApplication from '../../utils/recordingApplication';
 import { buttonEnabled } from '../buttonEnabled';
+import { connectInput, connectRoute } from '../connect';
 
 const midi = vi.hoisted(() => ({
   supported: true,
@@ -489,13 +490,15 @@ describe('RecordingModal review workflow', () => {
     inputRate = longTake = undefined;
     sessions.length = 0;
   });
-  it.each(['Enable input', 'Start recording'])(
+  it.each(['Connect', 'Start recording'])(
     'keeps the failed setup explanation and permits recovery after %s',
     async (trigger) => {
       const user = userEvent.setup();
       enableError = 'Capture channel dimensions changed';
       render(<Harness />);
-      await user.click(screen.getByRole('button', { name: trigger }));
+      await user.click(
+        trigger === 'Connect' ? connectInput() : screen.getByRole('button', { name: trigger }),
+      );
       expect(await screen.findByRole('alert')).toHaveTextContent(
         'Capture channel dimensions changed',
       );
@@ -509,7 +512,7 @@ describe('RecordingModal review workflow', () => {
       await user.selectOptions(screen.getByLabelText('Recording starts'), 'manual');
       expect(screen.getByRole('button', { name: 'Start recording' })).toBeDisabled();
       enableError = undefined;
-      await user.click(screen.getByRole('button', { name: 'Enable input' }));
+      await user.click(connectInput());
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Start recording' })).toBeEnabled();
       await user.click(screen.getByRole('button', { name: 'Start recording' }));
@@ -568,7 +571,7 @@ describe('RecordingModal review workflow', () => {
     const user = userEvent.setup();
     render(<Harness />);
     expect(screen.getByRole('dialog', { name: 'Record takes' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Enable input' }));
+    await user.click(connectInput());
     await user.click(screen.getByRole('button', { name: 'Start recording' }));
     await user.click(screen.getByRole('button', { name: 'Start recording' }));
     const names = await screen.findAllByLabelText(/Name for take/);
@@ -660,7 +663,7 @@ describe('RecordingModal review workflow', () => {
     });
     const user = userEvent.setup();
     render(<ClosingHarness />);
-    await user.click(screen.getByRole('button', { name: 'Enable input' }));
+    await user.click(connectInput());
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog', { name: 'Record takes' })).not.toBeInTheDocument();
     release();
@@ -996,7 +999,7 @@ describe('RecordingModal review workflow', () => {
   it('keeps automatic range captures in review with exact MIDI roots until one atomic Apply', async () => {
     const user = userEvent.setup();
     render(<Harness instrument="multisample" />);
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
     openDetails('Optional timing details');
     for (const [label, value] of [
@@ -1040,7 +1043,7 @@ describe('RecordingModal review workflow', () => {
     heardBefore = { settled: false, level: 0.01 };
     const user = userEvent.setup();
     render(<Harness instrument="multisample" />);
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
     openDetails('Optional timing details');
     for (const label of ['Hold duration', 'Release tail']) {
@@ -1068,7 +1071,7 @@ describe('RecordingModal review workflow', () => {
     captureOnStart = false;
     const user = userEvent.setup();
     render(<Harness instrument="multisample" />);
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
     openDetails('Optional timing details');
     await user.clear(screen.getByLabelText('Release tail'));
@@ -1076,7 +1079,7 @@ describe('RecordingModal review workflow', () => {
     await user.click(screen.getByRole('button', { name: 'Record first note only' }));
     await waitFor(() => expect(midi.outputs[0].send).toHaveBeenCalledWith([0x90, 48, 100]));
     act(() =>
-      sessions[0].deps.onSilence!({
+      sessions.at(-1)!.deps.onSilence!({
         startFrame: 0,
         endFrame: 8,
         frames: 8,
@@ -1096,7 +1099,7 @@ describe('RecordingModal review workflow', () => {
     capturedTone = true;
     capturedLevel = 0.0005;
     render(<Harness instrument="multisample" />);
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
     openDetails('Optional timing details');
     for (const [label, value] of [
@@ -1145,7 +1148,7 @@ describe('RecordingModal review workflow', () => {
       capturedTone = true;
       nextLevels = [0.3, quietLevel];
       render(<Harness instrument="multisample" />);
-      await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+      await user.click(connectRoute());
       await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
       openDetails('Optional timing details');
       for (const [label, value] of [
@@ -1313,7 +1316,7 @@ describe('RecordingModal review workflow', () => {
       expect(root('take-2')).toBeInTheDocument();
       expect(screen.queryByLabelText('Root note for take take-3')).not.toBeInTheDocument();
       // Only this retry was allowed to leave the count alone.
-      expect(sessions.map(({ deps }) => deps.addsTake)).toEqual([
+      expect(sessions.slice(-4).map(({ deps }) => deps.addsTake)).toEqual([
         undefined,
         undefined,
         undefined,
@@ -1324,7 +1327,7 @@ describe('RecordingModal review workflow', () => {
     it('is not blocked by an earlier manual recording that failed', async () => {
       const { user } = await recordRange();
       enableError = 'The selected input is unavailable.';
-      await user.click(screen.getByRole('button', { name: 'Enable input' }));
+      await user.click(connectInput());
       expect(await screen.findByText('The selected input is unavailable.')).toBeInTheDocument();
       enableError = undefined;
       nextLevels = [1.5];
@@ -1343,7 +1346,7 @@ describe('RecordingModal review workflow', () => {
       const user = userEvent.setup();
       captureOnStart = false;
       render(harness);
-      await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+      await user.click(connectRoute());
       await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
       midi.outputs[0].send.mockImplementation(([status]) => {
         if (status === 0x80) throw new Error('port closed');
@@ -1397,7 +1400,7 @@ describe('RecordingModal review workflow', () => {
       const user = userEvent.setup();
       captureOnStart = false;
       render(<NotifyingHarness />);
-      await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+      await user.click(connectRoute());
       await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
       midi.outputs[0].send.mockImplementation(([status]) => {
         if (status === 0x80) throw new Error('port closed');
@@ -1448,11 +1451,12 @@ describe('RecordingModal review workflow', () => {
   });
 
   it('shows one message, the specific one, when automatic recording is refused the input', async () => {
-    enableError = 'Microphone permission was denied.';
     const user = userEvent.setup();
     render(<Harness instrument="multisample" />);
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
+    // It is taken back after the browser had allowed it once.
+    enableError = 'Microphone permission was denied.';
     await user.click(screen.getByRole('button', { name: 'Record first note only' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Microphone permission was denied.');
     expect(await screen.findByRole('button', { name: /^Record missing .*48/ })).toBeEnabled();
@@ -1501,7 +1505,7 @@ describe('RecordingModal review workflow', () => {
     expect(steps).toHaveTextContent('1. Connect');
     expect(steps).toHaveTextContent('2. Check');
     expect(screen.getByRole('heading', { name: 'Connect and check' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.click(screen.getByRole('button', { name: 'Play a test note' }));
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Listen to test recording' })).toBeEnabled(),
@@ -1566,7 +1570,7 @@ describe('RecordingModal review workflow', () => {
       capturedTone = true;
       const user = userEvent.setup();
       render(<GuidedHarness />);
-      await user.click(button('Enable MIDI'));
+      await user.click(connectRoute());
       await check(user);
       await user.click(button('Continue to record'));
       return user;
@@ -1721,7 +1725,7 @@ describe('RecordingModal review workflow', () => {
     });
     const user = userEvent.setup();
     render(<GuidedHarness />);
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.click(screen.getByRole('button', { name: 'Play a test note' }));
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Listen to test recording' })).toBeEnabled(),
@@ -1779,7 +1783,7 @@ describe('RecordingModal review workflow', () => {
     try {
       const user = userEvent.setup();
       render(<GuidedConflictHarness />);
-      await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+      await user.click(connectRoute());
       await user.click(screen.getByRole('button', { name: 'Play a test note' }));
       await waitFor(() =>
         expect(screen.getByRole('button', { name: 'Listen to test recording' })).toBeEnabled(),
@@ -1831,7 +1835,7 @@ describe('RecordingModal review workflow', () => {
     await waitFor(() =>
       expect(screen.getByLabelText('Loaded multisample count')).toHaveTextContent('23'),
     );
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.click(screen.getByRole('button', { name: 'Play a test note' }));
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Listen to test recording' })).toBeEnabled(),
@@ -1964,7 +1968,7 @@ describe('RecordingModal review workflow', () => {
     const user = userEvent.setup();
     render(<Harness />);
     expect(screen.queryByText(/locked while the input is on/)).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Enable input' }));
+    await user.click(connectInput());
     expect(
       await screen.findByText(
         /locked while the input is on\. Stop recording also turns the input off/,

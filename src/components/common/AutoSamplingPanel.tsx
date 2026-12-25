@@ -118,6 +118,13 @@ interface Props {
   audioSelectionVersion?: number;
   onAudioDeviceChange?: (id: string) => void;
   onExplicitAudioDeviceChange?: (id: string) => void;
+  /**
+   * Opens the input for a moment, so that the browser asks and tells the names of the inputs. Gives
+   * the reason when that did not work. Without it the sound is connected elsewhere.
+   */
+  onConnectSound?: () => Promise<string | undefined>;
+  /** The browser tells the names of the inputs already, so nothing has to be asked for. */
+  soundKnown?: boolean;
   disabled: boolean;
   retainedCount: number;
   retainedBytes: number;
@@ -371,7 +378,7 @@ const joined = (missing: RunNote[], more: RunNote[]) => [
   ...more.filter((note) => !missing.some((other) => sameRequest(other, note))),
 ];
 const summary: React.CSSProperties = { minHeight: 44, lineHeight: '44px', cursor: 'pointer' };
-// Reading the property never asks for permission; only Enable MIDI does.
+// Reading the property never asks for permission; only Connect does.
 function midiApiAvailable() {
   return typeof navigator !== 'undefined' && typeof navigator.requestMIDIAccess === 'function';
 }
@@ -380,6 +387,14 @@ function manualAlternatives(guided: boolean) {
     ? 'Close this guided window, then in the editor use Record takes to record notes you play yourself, or Add sounds to use audio files.'
     : 'Use the recording controls above to record notes you play yourself, or close this window and use Add sounds in the editor to use audio files.';
 }
+
+/** What became of asking the browser for the sound or for MIDI. */
+type Connection = { state: 'idle' | 'asking' | 'ready' } | { state: 'refused'; reason: string };
+const connectionText = {
+  idle: 'not connected yet',
+  asking: 'waiting for your answer in the browser',
+  ready: 'connected',
+} as const;
 
 interface CleanupBarrier {
   track: <T>(operation: Promise<T>) => Promise<T>;
@@ -419,6 +434,8 @@ export function AutoSamplingPanel(props: Props) {
     audioSelectionVersion = 0,
     onAudioDeviceChange = noop,
     onExplicitAudioDeviceChange = onAudioDeviceChange,
+    onConnectSound,
+    soundKnown = false,
     disabled,
     retainedCount,
     retainedBytes,
@@ -457,6 +474,8 @@ export function AutoSamplingPanel(props: Props) {
     [settings, setSettings] = useState(initial.settings);
   const [outputs, setOutputs] = useState<Array<{ id: string; name: string }>>([]),
     [midiEnabled, setMidiEnabled] = useState(WebMidi.enabled),
+    [soundAsked, setSoundAsked] = useState<Connection>({ state: 'idle' }),
+    [midiAsked, setMidiAsked] = useState<Connection>({ state: 'idle' }),
     [ownRunning, setRunning] = useState(false),
     [progress, setProgress] = useState(''),
     [error, setError] = useState(''),
@@ -485,7 +504,11 @@ export function AutoSamplingPanel(props: Props) {
      */
     [typedProblems, setTypedProblems] = useState<FieldProblems>({}),
     [checked, setChecked] = useState<{ note: number; padIndex: number } | undefined>(),
-    [inputResolutionRequired, setInputResolutionRequired] = useState(false),
+    /** The saved input, until it is there or another one was chosen. */
+    [desiredAudio, setDesiredAudio] = useState(
+      // For drums this panel is opened later, when an input may have been chosen or be in use.
+      drums && (audioDeviceId || audioSelectionVersion || disabled) ? '' : initial.audioDeviceId,
+    ),
     [checkEvidence, setCheckEvidence] = useState<CheckEvidence | undefined>(),
     [heardConfirmed, setHeardConfirmed] = useState(false);
   const { chosen, running: soundsRunning, soundChanges, answeredChanges } = useSeveralSounds(),
@@ -514,12 +537,6 @@ export function AutoSamplingPanel(props: Props) {
     evidenceGenerationRef = useRef(0),
     runTakeCountRef = useRef(0),
     checkBytesRef = useRef(0),
-    desiredAudioRef = useRef<string | null>(
-      // For drums this panel is opened later, when an input may have been chosen or be in use.
-      drums && (audioDeviceId || audioSelectionVersion || disabled)
-        ? null
-        : initial.audioDeviceId || null,
-    ),
     panelRef = useRef<HTMLFieldSetElement>(null),
     soundBackRef = useRef<HTMLInputElement>(null),
     /** The button that began what is running, for the time after it. */
@@ -570,35 +587,29 @@ export function AutoSamplingPanel(props: Props) {
   useEffect(() => {
     if (audioSelectionVersion !== audioSelectionVersionRef.current) {
       audioSelectionVersionRef.current = audioSelectionVersion;
-      desiredAudioRef.current = null;
-      setInputResolutionRequired(false);
+      setDesiredAudio('');
       invalidateCheck();
     }
   }, [audioSelectionVersion, invalidateCheck]);
+  /** Before the browser was asked it tells that there are inputs, but not which. */
+  const inputsTold = audioDevices.some(({ deviceId }) => deviceId),
+    inputIsBack = audioDevices.some(({ deviceId }) => deviceId === desiredAudio),
+    /** The saved input is not connected. It is selected as soon as it is. */
+    inputMissing = !!desiredAudio && inputsTold && !inputIsBack;
   useEffect(() => {
-    const desired = desiredAudioRef.current;
-    if (!desired) return;
-    if (audioDeviceId === desired) {
-      desiredAudioRef.current = null;
-      return;
-    }
-    if (!audioDevices.length) return;
-    if (audioDevices.some((device) => device.deviceId === desired)) onAudioDeviceChange(desired);
-    else {
-      setInputResolutionRequired(true);
-      onAudioDeviceChange('');
-      setError('The saved audio input is unavailable. Choose an input before capture.');
-    }
-  }, [audioDeviceId, audioDevices, onAudioDeviceChange]);
+    if (!desiredAudio) return;
+    if (audioDeviceId === desiredAudio) setDesiredAudio('');
+    else if (inputIsBack) onAudioDeviceChange(desiredAudio);
+    else if (audioDeviceId) onAudioDeviceChange('');
+  }, [audioDeviceId, desiredAudio, inputIsBack, onAudioDeviceChange]);
   useEffect(() => {
     // The saved input may be missing now. It is kept until it is back or another one is chosen, and
-    // so is the saved output, which is often on the same interface.
-    const missingInput = desiredAudioRef.current;
+    // so is the saved output, which is often on the same interface. Nothing else writes a setup.
     routesRef.current = {
       ...routesRef.current,
       [profile]: {
-        audioDeviceId: missingInput ?? audioDeviceId,
-        outputId: outputId || (missingInput ? routesRef.current[profile].outputId : ''),
+        audioDeviceId: desiredAudio || audioDeviceId,
+        outputId: outputId || (desiredAudio ? routesRef.current[profile].outputId : ''),
         settings,
         ...(forDrums && { pads: kitSize.saved, layout }),
       },
@@ -611,7 +622,7 @@ export function AutoSamplingPanel(props: Props) {
     } catch {
       /* capture remains available */
     }
-  }, [audioDeviceId, forDrums, kitSize.saved, layout, outputId, profile, settings]);
+  }, [audioDeviceId, desiredAudio, forDrums, kitSize.saved, layout, outputId, profile, settings]);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -653,8 +664,29 @@ export function AutoSamplingPanel(props: Props) {
   useEffect(() => setTypedProblems({}), [several]);
   const setNumber = (key: Exclude<keyof AutoSampleSettings, 'stopWhenFaded'>, value: number) =>
     setSettings((current) => ({ ...current, [key]: value }));
-  const enableMidi = async () => {
+  const midiApi = midiApiAvailable(),
+    sound: Connection =
+      soundAsked.state === 'idle' && (soundKnown || !onConnectSound)
+        ? { state: 'ready' }
+        : soundAsked,
+    midi: Connection = midiEnabled ? { state: 'ready' } : midiAsked,
+    connecting = sound.state === 'asking' || midi.state === 'asking',
+    connectRef = useRef<HTMLDivElement>(null),
+    connectedRef = useRef(false);
+  /** Asks for one after the other, and for the second also when the first was refused. */
+  const connect = async (parts: readonly ('sound' | 'midi')[]) => {
     setError('');
+    if (parts.includes('sound') && onConnectSound) {
+      setSoundAsked({ state: 'asking' });
+      const reason = await onConnectSound();
+      if (!mountedRef.current) return;
+      setSoundAsked(reason ? { state: 'refused', reason } : { state: 'ready' });
+    }
+    if (parts.includes('midi')) await enableMidi();
+    connectedRef.current = mountedRef.current;
+  };
+  const enableMidi = async () => {
+    setMidiAsked({ state: 'asking' });
     try {
       if (!WebMidi.enabled) await WebMidi.enable();
       if (!mountedRef.current) return;
@@ -667,11 +699,10 @@ export function AutoSamplingPanel(props: Props) {
       }
     } catch (reason) {
       if (mountedRef.current)
-        setError(
-          midiApiAvailable()
-            ? `${reason instanceof Error ? reason.message : 'MIDI permission was denied.'} To retry here, allow MIDI access for this site in the browser, then press Enable MIDI again. To continue without MIDI: ${manualAlternatives(guided)}`
-            : `MIDI could not be turned on because this browser cannot send MIDI. Pressing Enable MIDI again in this browser will not help. ${manualAlternatives(guided)}`,
-        );
+        setMidiAsked({
+          state: 'refused',
+          reason: `${reason instanceof Error ? reason.message : 'MIDI permission was denied.'} Allow MIDI access for this site in the browser, then try again. To continue without MIDI: ${manualAlternatives(guided)}`,
+        });
     }
   };
   /** One sound for a multisample keeps its fields, which correct a number when they are left. */
@@ -845,10 +876,11 @@ export function AutoSamplingPanel(props: Props) {
   }, [onOpenNotesChange, openNotes]);
   /** What every recording needs. Throws what is missing. */
   const connectedOutput = () => {
-    if (inputResolutionRequired || desiredAudioRef.current)
+    if (inputMissing)
       throw new Error('Choose an audio input after the saved device could not be found.');
-    if (!midiEnabled)
-      throw new Error('Enable MIDI from this panel before starting automatic capture.');
+    if (desiredAudio)
+      throw new Error('Press Connect first, so that the saved audio input can be found.');
+    if (!midiEnabled) throw new Error('Press Connect first. Notes are sent over MIDI.');
     const output = WebMidi.getOutputById(outputId);
     if (!output || output.state !== 'connected')
       throw new Error('Choose a connected MIDI output before starting.');
@@ -1347,15 +1379,6 @@ export function AutoSamplingPanel(props: Props) {
     return () => document.removeEventListener('visibilitychange', visibility);
   }, [stop]);
   const applyProfile = (next: Profile) => {
-    routesRef.current = {
-      ...routesRef.current,
-      [profile]: {
-        audioDeviceId: desiredAudioRef.current ?? audioDeviceId,
-        outputId,
-        settings,
-        ...(forDrums && { pads: kitSize.saved, layout }),
-      },
-    };
     const route = routesRef.current[next];
     setProfile(next);
     setOutputId(route.outputId);
@@ -1363,20 +1386,8 @@ export function AutoSamplingPanel(props: Props) {
     setKitSize(fittingSize(route, firstPad));
     setLayout(route.layout ?? STANDARD_LAYOUT);
     setTypedProblems({});
-    desiredAudioRef.current =
-      route.audioDeviceId && route.audioDeviceId !== audioDeviceId ? route.audioDeviceId : null;
-    setInputResolutionRequired(false);
+    setDesiredAudio(route.audioDeviceId);
     if (!route.audioDeviceId) onAudioDeviceChange('');
-    else if (
-      route.audioDeviceId === audioDeviceId ||
-      audioDevices.some((device) => device.deviceId === route.audioDeviceId)
-    )
-      onAudioDeviceChange(route.audioDeviceId);
-    else {
-      setInputResolutionRequired(true);
-      onAudioDeviceChange('');
-      setError('The saved audio input is unavailable. Choose an input before capture.');
-    }
   };
   const notes = useMemo(() => {
     try {
@@ -1419,6 +1430,20 @@ export function AutoSamplingPanel(props: Props) {
       : (usable(pressed) ?? usable(panel.querySelector('[data-kit-start]')) ?? panel)
     )?.focus();
   }, [forDrums, ownRunning, several]);
+  // To what comes next after the browser has answered.
+  useEffect(() => {
+    if (connecting || !connectedRef.current) return;
+    connectedRef.current = false;
+    const panel = panelRef.current;
+    if (!panel || !isInTopDialog(panel)) return;
+    [
+      connectRef.current?.querySelector<HTMLElement>('[role="alert"] button'),
+      panel.querySelector<HTMLElement>('[data-connected-first]'),
+      panel.querySelector<HTMLElement>('[data-check-start]'),
+    ]
+      .find((control) => control && !control.matches(':disabled'))
+      ?.focus();
+  }, [connecting]);
   /** Going back to review only shows what is there, so it needs no valid sound check. */
   const returnToReview = () => {
     onStopAudition();
@@ -1559,12 +1584,13 @@ export function AutoSamplingPanel(props: Props) {
               MIDI output
               <select
                 aria-label="MIDI output"
+                data-connected-first={outputId ? undefined : ''}
                 value={outputId}
                 disabled={!midiEnabled || running}
                 onChange={(event) => setOutputId(event.target.value)}
                 style={{ ...button, width: '100%' }}
               >
-                <option value="">{midiEnabled ? 'Choose output' : 'Enable MIDI first'}</option>
+                <option value="">{midiEnabled ? 'Choose output' : 'Connect first'}</option>
                 {outputs.map((output) => (
                   <option key={output.id} value={output.id}>
                     {output.name}
@@ -1573,17 +1599,60 @@ export function AutoSamplingPanel(props: Props) {
               </select>
             </label>
           </div>
-          <div className="studio-action-row">
-            <button
-              type="button"
-              onClick={() => void enableMidi()}
-              disabled={running || midiEnabled || previewActive}
-              {...emphasis(!midiEnabled)}
-            >
-              {midiEnabled ? 'MIDI enabled' : 'Enable MIDI'}
-            </button>
+          <div ref={connectRef} data-connection>
+            {[sound, midi].some(({ state }) => state === 'idle' || state === 'asking') && (
+              <button
+                type="button"
+                onClick={() =>
+                  void connect([
+                    ...(sound.state === 'ready' ? [] : (['sound'] as const)),
+                    ...(midi.state === 'ready' || !midiApi ? [] : (['midi'] as const)),
+                  ])
+                }
+                disabled={running || connecting || previewActive}
+                {...emphasis(true)}
+              >
+                Connect
+              </button>
+            )}
+            {(
+              [
+                ['sound', 'Sound', sound],
+                ['midi', 'MIDI', midi],
+              ] as const
+            ).map(([part, name, connection]) =>
+              connection.state === 'refused' ? (
+                <div key={part} role="alert">
+                  <p>
+                    {name}: {connection.reason}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void connect([part])}
+                    disabled={running || connecting || previewActive}
+                    aria-label={`Try again: ${name}`}
+                    style={button}
+                  >
+                    Try again
+                  </button>
+                </div>
+              ) : (
+                <p key={part}>
+                  {name}:{' '}
+                  {part === 'midi' && !midiApi && !midiEnabled
+                    ? 'not possible in this browser'
+                    : connectionText[connection.state]}
+                </p>
+              ),
+            )}
           </div>
-          {!midiEnabled && !midiApiAvailable() && (
+          {inputMissing && (
+            <p role="alert">
+              The saved audio input is unavailable. Choose an input before capture, or connect it
+              again.
+            </p>
+          )}
+          {!midiEnabled && !midiApi && (
             <p role="note" data-studio-midi-unsupported>
               This browser cannot send MIDI, so automatic recording cannot play your instrument
               here. To use it, open this app in a browser that supports Web MIDI, such as Chrome or
@@ -1704,6 +1773,7 @@ export function AutoSamplingPanel(props: Props) {
           <div className="studio-action-row">
             <button
               type="button"
+              data-check-start
               onKeyDown={ignoreHeldEnter}
               onClick={() =>
                 void begin(drums ? checkRow?.note : settings.startNote, { checkSound: true })

@@ -113,8 +113,8 @@ async function openKit(page: Page, pads: number | 'layout') {
   const dialog = page.getByRole('dialog', { name: 'Record takes' });
   await dialog.getByRole('button', { name: 'Record notes automatically' }).click();
   // MIDI stays on when the recorder is opened again.
-  const midi = dialog.getByRole('button', { name: /^(Enable MIDI|MIDI enabled)$/ });
-  if (await midi.isEnabled()) await midi.click();
+  const connect = dialog.locator('[data-connection]').getByRole('button', { name: 'Connect' });
+  if (await connect.isVisible()) await connect.click();
   await dialog.getByLabel('MIDI output').selectOption('machine-midi');
   if (pads !== 'layout') await dialog.getByRole('radio', { name: /^In order/ }).check();
   await dialog.getByText('Optional timing details', { exact: true }).click();

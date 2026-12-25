@@ -1,4 +1,4 @@
-import { useId, useState, type CSSProperties } from 'react';
+import { useId, useRef, useState, type CSSProperties } from 'react';
 import { numberProblem, type NumberRange } from '../../utils/numberProblem';
 
 /** How a field reports a number that cannot be used, and what it reported last. */
@@ -24,7 +24,8 @@ interface Props extends FieldProblem, NumberRange {
 
 /**
  * A number that is never changed for the user. One that cannot be used stays as it was typed, with
- * the reason, and it is up to the owner to do nothing with the field until it was corrected.
+ * the reason, and it is up to the owner to do nothing with the field until it was corrected. The
+ * number from before the typing is kept then, and not what the first digits meant on the way.
  */
 export function StrictNumberField({
   label,
@@ -44,6 +45,8 @@ export function StrictNumberField({
 }: Props) {
   const [draft, setDraft] = useState(typedBefore ?? String(value)),
     hintId = useId(),
+    /** The number that was there when the typing began. */
+    before = useRef<number | undefined>(undefined),
     typed = draft.trim() ? Number(draft) : undefined;
   // Another number than the typed one was set elsewhere. An empty field is no 0.
   if (typedBefore === undefined && typed !== value && draft !== String(value))
@@ -53,6 +56,7 @@ export function StrictNumberField({
     const reason = numberProblem(label, text, { min, max, step });
     onProblem(reason, reason && text);
     if (!reason) set(Number(text));
+    else if (before.current !== undefined && before.current !== value) set(before.current);
   };
   return (
     <label>
@@ -67,6 +71,8 @@ export function StrictNumberField({
         step={step}
         disabled={disabled}
         value={draft}
+        onFocus={() => (before.current = value)}
+        onBlur={() => (before.current = undefined)}
         onChange={(event) => change(event.target.value)}
         style={style}
       />

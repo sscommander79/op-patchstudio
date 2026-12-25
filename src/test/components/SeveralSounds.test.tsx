@@ -15,6 +15,7 @@ import type { NoteComparison } from '../../utils/heardNote';
 import { collectGarbage } from '../fixtures/garbage';
 import { indexedDB as database } from '../../utils/indexedDB';
 import type { LibraryPresetData } from '../../utils/libraryUtils';
+import { connectInput } from '../connect';
 
 const midi = vi.hoisted(() => ({
   supported: true,
@@ -1593,20 +1594,20 @@ describe('correcting a saved sound', () => {
 });
 
 describe('the audio of an input', () => {
-  it.each(['Enable input', 'Record first note only'])(
+  it.each(['Connect', 'Record first note only'])(
     'is let go when the recorder is closed: %s',
     async (name) => {
       const user = open();
-      await user.click(button(name));
+      await user.click(name === 'Connect' ? connectInput() : button(name));
       await waitFor(() => expect(sessions).toHaveLength(1));
-      if (name !== 'Enable input') {
+      if (name !== 'Connect') {
         await screen.findByRole('group', { name: /^Take / });
         await waitFor(() => expect(recordingLeases.current()).toBeUndefined());
       }
       const session = new WeakRef(sessions[0]);
       sessions.length = 0;
       await user.click(screen.getAllByRole('button', { name: 'Close' })[0]);
-      if (name !== 'Enable input') await user.click(button('Stop and discard'));
+      if (name !== 'Connect') await user.click(button('Stop and discard'));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       await waitFor(async () => {
         await collectGarbage();
@@ -1619,7 +1620,7 @@ describe('the audio of an input', () => {
 describe('the reservation of recording', () => {
   it('is held by the recorder while its input is open, and by a run from start to end', async () => {
     const user = open();
-    await user.click(button('Enable input'));
+    await user.click(connectInput());
     expect(recordingLeases.current()).toBe('recorder');
     await user.click(button('Stop recording'));
     await waitFor(() => expect(recordingLeases.current()).toBeUndefined());
@@ -1642,7 +1643,7 @@ describe('the reservation of recording', () => {
       await screen.findByRole('group', { name: /^Take / });
       if (name === 'Wait for sound')
         await user.selectOptions(screen.getByLabelText('Recording starts'), 'sound');
-      await user.click(button('Enable input'));
+      await user.click(connectInput());
       const opened = sessions.length;
       vi.spyOn(audioContextManager, 'createContext').mockImplementation((options) =>
         Object.assign(createContext(options), {
@@ -1659,7 +1660,7 @@ describe('the reservation of recording', () => {
       expect(sessions.at(-1)!.status.state).toBe('stopped');
       expect(recordingLeases.current()).toBeUndefined();
       // The next request is as good as any.
-      await user.click(button('Enable input'));
+      await user.click(connectInput());
       await waitFor(() => expect(sessions.at(-1)!.status.state).toBe('monitoring'));
       expect(sessions).toHaveLength(opened + 1);
     },
@@ -1702,7 +1703,7 @@ describe('the reservation of recording', () => {
       closing = gate();
     inputError = 'Microphone permission was denied.';
     holdClose = closing.closed;
-    await user.click(button('Enable input'));
+    await user.click(connectInput());
     expect(alerts()).toEqual([inputError]);
     expect(recordingLeases.current()).toBe('recorder');
     closing.open();
@@ -1714,7 +1715,7 @@ describe('the reservation of recording', () => {
     );
     expect(button('Stop recording')).toBeDisabled();
     inputError = undefined;
-    await user.click(button('Enable input'));
+    await user.click(connectInput());
     expect(recordingLeases.current()).toBe('recorder');
     expect(alerts()).toEqual([]);
     await user.click(button('Start recording'));
@@ -1728,12 +1729,12 @@ describe('the reservation of recording', () => {
           deps.onStatus({ state: 'error' });
           deps.onError?.('The selected input disconnected.');
         });
-    await user.click(button('Enable input'));
+    await user.click(connectInput());
     const [first] = sessions;
     await fail(first);
     expect(recordingLeases.current()).toBeUndefined();
     expect(alerts()).toEqual(['The selected input disconnected.']);
-    await user.click(button('Enable input'));
+    await user.click(connectInput());
     expect(sessions).toHaveLength(2);
     await fail(first);
     expect(recordingLeases.current()).toBe('recorder');
@@ -1746,13 +1747,12 @@ describe('the reservation of recording', () => {
     const user = open(),
       other = recordingLeases.acquire('several-sounds')!;
     for (const name of [
-      'Enable input',
+      'Connect',
       'Start recording',
       'Play a test note',
       'Start automatic recording',
     ]) {
-      // prettier-ignore
-      await user.click(button(name));
+      await user.click(name === 'Connect' ? connectInput() : button(name));
       await waitFor(() =>
         expect(alerts().join(), name).toContain('Several sounds are being recorded already.'),
       );
@@ -1760,7 +1760,7 @@ describe('the reservation of recording', () => {
     expect(sessions).toHaveLength(0);
     expect(sent()).toEqual([]);
     other.release();
-    await user.click(button('Enable input'));
+    await user.click(connectInput());
     expect(sessions).toHaveLength(1);
   });
 });

@@ -1740,6 +1740,29 @@ describe('beside recording by hand', () => {
     expect(devicesUsed).toEqual(['mic']);
   });
 
+  it('keeps the note from before while a wrong one is typed over it', async () => {
+    remember({ layout: { notes: { 8: 43 } } });
+    const { user } = open(),
+      note = () => screen.getByRole('spinbutton', { name: /^Note for pad 9, / }),
+      box = () => screen.getByRole('checkbox', { name: /^Record pad 9, / }),
+      kept = () => (saved().layout as { notes: Record<string, number> }).notes[8];
+    await choose(user);
+    expect(note()).toHaveValue(43);
+    await user.clear(note());
+    await user.type(note(), '128');
+    expect(note()).toHaveAttribute('aria-invalid', 'true');
+    // Not 12, which was only on the way.
+    expect(kept()).toBe(43);
+    await user.click(box());
+    await user.click(box());
+    expect(note()).toHaveValue(43);
+    expect(note()).toHaveAttribute('aria-invalid', 'false');
+    await user.clear(note());
+    await user.type(note(), '12');
+    await user.tab();
+    expect(kept()).toBe(12);
+  });
+
   it('remembers what is changed while the saved input is missing, and the input as well', async () => {
     const inputs = vi.mocked(navigator.mediaDevices.enumerateDevices),
       mic = { kind: 'audioinput', deviceId: 'mic', label: 'Microphone' } as MediaDeviceInfo,

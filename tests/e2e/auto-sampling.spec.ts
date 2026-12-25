@@ -101,7 +101,7 @@ test('production Chromium captures an exact synthetic MIDI range through only ex
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: await evidenceFile('auto-sampling', 'auto-sampling-narrow.png') });
   await page.setViewportSize({ width: 1280, height: 720 });
-  await dialog.getByRole('button', { name: 'Enable MIDI' }).click();
+  await dialog.locator('[data-connection]').getByRole('button', { name: 'Connect' }).click();
   expect(await page.evaluate(() => window.__autoSampleMidiRequests)).toBe(1);
   await dialog.getByLabel('MIDI output').selectOption('synthetic-midi-output');
   await dialog.getByRole('button', { name: 'Record first note only' }).click();
@@ -117,7 +117,7 @@ test('production Chromium captures an exact synthetic MIDI range through only ex
       audioInputs.find((device) => device.label === 'Fake Audio Input 1')?.label ??
       audioInputs[0].label,
   });
-  await expect(dialog.getByRole('button', { name: 'MIDI enabled' })).toBeDisabled();
+  await expect(dialog.getByText('MIDI: connected')).toBeVisible();
   await expect(dialog.getByLabel('MIDI output')).toHaveValue('synthetic-midi-output');
   await page.evaluate(() => {
     window.__autoSampleMidi.length = 0;
@@ -206,7 +206,7 @@ test('production Chromium captures an exact synthetic MIDI range through only ex
       audioInputs.find((device) => device.label === 'Fake Audio Input 1')?.label ??
       audioInputs[0].label,
   });
-  await dialog.getByRole('button', { name: 'Enable MIDI' }).click();
+  await dialog.locator('[data-connection]').getByRole('button', { name: 'Connect' }).click();
   await dialog.getByLabel('MIDI output').selectOption('synthetic-midi-output');
   await dialog.getByLabel('Start note').fill('48');
   await openDetails(dialog, 'Optional timing details');
@@ -269,7 +269,7 @@ test('ends each note when its sound fades, long before the release tail is used 
   );
   expect(label).toBeDefined();
   await dialog.getByLabel('Input device').selectOption({ label: label! });
-  await dialog.getByRole('button', { name: 'Enable MIDI' }).click();
+  await dialog.locator('[data-connection]').getByRole('button', { name: 'Connect' }).click();
   await dialog.getByLabel('MIDI output').selectOption('synthetic-midi-output');
   for (const [name, value] of [
     ['Start note', '60'],

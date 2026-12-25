@@ -9,6 +9,7 @@ import type {
   AutoSampleResult,
 } from '../../audio/recording/autoSampler';
 import { midiRoutes } from '../../midi/routeLease';
+import { connectRoute } from '../connect';
 
 const midi = vi.hoisted(() => ({
   supported: true,
@@ -101,7 +102,7 @@ describe('AutoSamplingPanel', () => {
       />,
     );
     expect(midi.enable).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     expect(midi.enable).toHaveBeenCalledOnce();
     await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
     openDetails('Optional timing details');
@@ -142,7 +143,7 @@ describe('AutoSamplingPanel', () => {
         onRunningChange={vi.fn()}
       />,
     );
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
     await user.click(screen.getByRole('button', { name: 'Start automatic recording' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/root 48.*already occupied/i);
@@ -166,7 +167,7 @@ describe('AutoSamplingPanel', () => {
           onRunningChange={vi.fn()}
         />,
       );
-      await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+      await user.click(connectRoute());
       await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
       await user.click(screen.getByRole('button', { name: 'Play a test note' }));
 
@@ -208,7 +209,7 @@ describe('AutoSamplingPanel', () => {
         onRunningChange={vi.fn()}
       />,
     );
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
     await user.click(screen.getByRole('button', { name: 'Play a test note' }));
 
@@ -257,7 +258,7 @@ describe('AutoSamplingPanel', () => {
         onRunningChange={vi.fn()}
       />,
     );
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
     await user.click(screen.getByRole('button', { name: 'Play a test note' }));
     await waitFor(() => expect(midiRoutes.current('virtual')).toBe('autosampling'));
@@ -311,7 +312,7 @@ describe('AutoSamplingPanel', () => {
         onRunningChange={vi.fn()}
       />,
     );
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
     openDetails('Optional MIDI details');
     openDetails('Optional timing details');
@@ -372,7 +373,7 @@ describe('AutoSamplingPanel', () => {
         onRunningChange={vi.fn()}
       />,
     );
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
     await user.click(screen.getByRole('button', { name: 'Play a test note' }));
     await waitFor(() => expect(created).toBe(1));
@@ -424,7 +425,7 @@ describe('AutoSamplingPanel', () => {
         onRunningChange={vi.fn()}
       />,
     );
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
     await user.click(screen.getByRole('button', { name: 'Play a test note' }));
     await waitFor(() => expect(created).toBe(1));
@@ -470,7 +471,7 @@ describe('AutoSamplingPanel', () => {
         onRunningChange={vi.fn()}
       />,
     );
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
     await user.click(screen.getByRole('button', { name: 'Play a test note' }));
     await waitFor(() => expect(midi.outputs[0].send).toHaveBeenCalledWith([0x90, 48, 100]));
@@ -534,7 +535,7 @@ describe('AutoSamplingPanel', () => {
     }
     const user = userEvent.setup();
     render(<Harness />);
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     openDetails('Optional MIDI details');
     await user.selectOptions(screen.getByLabelText('Routing profile'), 'nina-digitakt');
     await user.selectOptions(screen.getByLabelText('Profile audio input'), 'input-b');
@@ -578,9 +579,10 @@ describe('AutoSamplingPanel', () => {
         />
       </StrictMode>,
     );
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     expect(midi.enable).toHaveBeenCalledOnce();
-    expect(screen.getByRole('button', { name: 'MIDI enabled' })).toBeDisabled();
+    expect(screen.getByText('MIDI: connected')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
   });
 
   describe('MIDI recovery guidance', () => {
@@ -607,9 +609,6 @@ describe('AutoSamplingPanel', () => {
 
     it('explains manual alternatives without promising permission when the browser has no MIDI API', async () => {
       setMidiApi(undefined);
-      midi.enable.mockRejectedValueOnce(
-        new Error('Web MIDI API support is not available in your environment.'),
-      );
       const user = userEvent.setup();
       render(panel(true));
       const note = screen.getByRole('note');
@@ -621,13 +620,12 @@ describe('AutoSamplingPanel', () => {
       expect(note).not.toHaveTextContent(/allow MIDI/i);
       expect(midi.enable).not.toHaveBeenCalled();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
-      const alert = await screen.findByRole('alert');
-      expect(alert).toHaveTextContent(/this browser cannot send MIDI/);
-      expect(alert).toHaveTextContent(/will not help/);
-      expect(alert).toHaveTextContent(/Record takes/);
-      expect(alert).not.toHaveTextContent(/allow MIDI/i);
-      expect(screen.getByRole('button', { name: 'Enable MIDI' })).toBeEnabled();
+      // Asking again would not help, so nothing offers it.
+      expect(screen.getByText('MIDI: not possible in this browser')).toBeVisible();
+      await user.click(connectRoute());
+      expect(midi.enable).not.toHaveBeenCalled();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Try again/ })).toBeNull();
     });
 
     it('offers a retry and manual alternatives when a supported browser refuses MIDI permission', async () => {
@@ -639,17 +637,19 @@ describe('AutoSamplingPanel', () => {
       expect(screen.queryByRole('note')).not.toBeInTheDocument();
       expect(requestMidi).not.toHaveBeenCalled();
       expect(midi.enable).not.toHaveBeenCalled();
-      await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+      await user.click(connectRoute());
       const alert = await screen.findByRole('alert');
       expect(alert).toHaveTextContent(/Permission refused\./);
       expect(alert).toHaveTextContent(
-        /allow MIDI access for this site in the browser, then press Enable MIDI again/,
+        /allow MIDI access for this site in the browser, then try again/i,
       );
       expect(alert).toHaveTextContent(
         /Close this guided window, then in the editor use Record takes .* or Add sounds/,
       );
-      await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
-      expect(await screen.findByRole('button', { name: 'MIDI enabled' })).toBeDisabled();
+      const again = screen.getByRole('button', { name: 'Try again: MIDI' });
+      expect(again).toHaveFocus();
+      await user.click(again);
+      expect(await screen.findByText('MIDI: connected')).toBeVisible();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
@@ -717,10 +717,10 @@ describe('AutoSamplingPanel', () => {
       />,
     );
     expect(await screen.findByRole('alert')).toHaveTextContent(/saved audio input is unavailable/i);
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
     await user.click(screen.getByRole('button', { name: 'Play a test note' }));
-    expect(screen.getByRole('alert')).toHaveTextContent(/choose an audio input/i);
+    expect(screen.getAllByRole('alert').at(-1)).toHaveTextContent(/choose an audio input/i);
     expect(createCapture).not.toHaveBeenCalled();
   });
 
@@ -778,9 +778,9 @@ describe('AutoSamplingPanel', () => {
     await user.selectOptions(screen.getByLabelText('Routing profile'), 'ableton');
     await user.selectOptions(screen.getByLabelText('Routing profile'), 'nina-digitakt');
     expect(screen.getByRole('alert')).toHaveTextContent(/saved audio input is unavailable/i);
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.click(screen.getByRole('button', { name: 'Play a test note' }));
-    expect(screen.getByRole('alert')).toHaveTextContent(/choose an audio input/i);
+    expect(screen.getAllByRole('alert').at(-1)).toHaveTextContent(/choose an audio input/i);
     expect(createCapture).not.toHaveBeenCalled();
   });
 
@@ -821,7 +821,7 @@ describe('AutoSamplingPanel', () => {
     openDetails('Optional MIDI details');
     openDetails('Optional timing details');
     await user.selectOptions(screen.getByLabelText('Routing profile'), 'nina-digitakt');
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
     for (const label of ['Hold duration', 'Release tail', 'Between-note settling']) {
       await user.clear(screen.getByLabelText(label));
@@ -915,7 +915,7 @@ describe('AutoSamplingPanel', () => {
     const user = userEvent.setup();
     render(<Harness />);
     expect(screen.getByRole('button', { name: 'Continue to record' })).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
     await user.click(screen.getByRole('button', { name: 'Play a test note' }));
     await waitFor(() =>
@@ -998,7 +998,7 @@ describe('AutoSamplingPanel', () => {
         onCheckBytesChange={bytes}
       />,
     );
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
     await user.click(screen.getByRole('button', { name: 'Play a test note' }));
     await waitFor(() => expect(releaseDispose).toBeTypeOf('function'));
@@ -1072,7 +1072,7 @@ describe('AutoSamplingPanel', () => {
         onRunningChange={vi.fn()}
       />,
     );
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
     await user.click(screen.getByRole('button', { name: 'Play a test note' }));
     await waitFor(() => expect(releaseDispose).toBeTypeOf('function'));
@@ -1103,7 +1103,7 @@ describe('AutoSamplingPanel', () => {
         onRunningChange={vi.fn()}
       />,
     );
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
     await user.click(screen.getByRole('button', { name: 'Play a test note' }));
     expect(screen.getByRole('alert')).toHaveTextContent(/room for a sound check/i);
@@ -1216,7 +1216,7 @@ describe('AutoSamplingPanel', () => {
     }
     const user = userEvent.setup();
     render(<Harness />);
-    await user.click(screen.getByRole('button', { name: 'Enable MIDI' }));
+    await user.click(connectRoute());
     await user.selectOptions(screen.getByLabelText('MIDI output'), 'virtual');
     await user.click(screen.getByRole('button', { name: 'Play a test note' }));
     await waitFor(() =>

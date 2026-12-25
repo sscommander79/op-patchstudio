@@ -47,7 +47,7 @@ test('Chromium real getUserMedia reads only the explicit deterministic fake audi
   await page.getByRole('button', { name: 'Record a sound', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Record takes' });
   await expect(dialog).toBeVisible({ timeout: 20_000 });
-  await dialog.getByRole('button', { name: 'Enable input' }).click();
+  await dialog.locator('[data-one-sound]').getByRole('button', { name: 'Connect' }).click();
   await expect(dialog.locator('[data-capture-state="monitoring"]')).toBeVisible();
   await dialog.getByRole('button', { name: 'Start recording' }).click();
   await expect
@@ -125,7 +125,7 @@ test('a recorded take replaces the excluded zone it was started for, on a key it
   const record = page.getByRole('button', { name: 'Record at assigned key', exact: true });
   await record.click();
   const dialog = page.getByRole('dialog', { name: 'Record takes' });
-  await dialog.getByRole('button', { name: 'Enable input' }).click();
+  await dialog.locator('[data-one-sound]').getByRole('button', { name: 'Connect' }).click();
   await expect(dialog.locator('[data-capture-state="monitoring"]')).toBeVisible();
   await dialog.getByRole('button', { name: 'Start recording' }).click();
   await page.waitForTimeout(600);

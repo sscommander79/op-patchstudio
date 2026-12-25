@@ -247,7 +247,9 @@ export function RecordingModal({
   returnRef,
 }: Props) {
   const { state, dispatch } = useAppContext();
-  const [devices, setDevices] = useState<Array<{ deviceId: string; label: string }>>([]),
+  const [devices, setDevices] = useState<
+      Array<{ deviceId: string; label: string; named?: boolean }>
+    >([]),
     [deviceId, setDeviceId] = useState(''),
     [audioSelectionVersion, setAudioSelectionVersion] = useState(0);
   const [mode, setMode] = useState<'manual' | 'sound'>('manual'),
@@ -294,6 +296,8 @@ export function RecordingModal({
     /** What the automatic recording still has to do. */
     [openNotes, setOpenNotesState] = useState<OpenNotes>(NO_OPEN_NOTES),
     [guidedAudioVersion, setGuidedAudioVersion] = useState(0),
+    /** The input is only open to be asked for, which is no recording. */
+    [connecting, setConnecting] = useState(false),
     [connectionReady, setConnectionReady] = useState(false);
   /** Drums are recorded automatically only once that is chosen. It selects the remembered input. */
   const [kitOpen, setKitOpen] = useState(false),
@@ -585,6 +589,7 @@ export function RecordingModal({
     setAdded(false);
     setOpenNotes(NO_OPEN_NOTES);
     setGuidedAudioVersion(0);
+    setConnecting(false);
     const refresh = () => {
       void navigator.mediaDevices
         ?.enumerateDevices?.()
@@ -596,6 +601,7 @@ export function RecordingModal({
                 .map((item, index) => ({
                   deviceId: item.deviceId,
                   label: item.label || 'Input ' + (index + 1),
+                  named: !!item.label,
                 })),
             );
         })
@@ -733,7 +739,7 @@ export function RecordingModal({
     }),
     [],
   );
-  const makeSession = (generation: number) => {
+  const makeSession = (generation: number, onProblem: (reason: string) => void) => {
     const id = ++lastSessionRef.current;
     let failed = false;
     const session: CaptureSession = new CaptureSession({
@@ -765,7 +771,7 @@ export function RecordingModal({
         if (sessionRef.current === session) void dispose();
       },
       onError: (value) => {
-        if (generation === generationRef.current) setError(value);
+        if (generation === generationRef.current) onProblem(value);
       },
       onTake: async (take) => {
         if (generation !== generationRef.current)
@@ -983,10 +989,13 @@ export function RecordingModal({
     if (stuckNote) tellStuckNote(stuckNote);
   }, [instrument, isOpen, soundsSummary, tellStuckNote]);
   /** Opens the input. Gives the session when it is open and nothing else was asked for since. */
-  const enable = async (request = ++inputRequestRef.current) => {
+  const enable = async (
+    request = ++inputRequestRef.current,
+    onProblem: (reason: string) => void = setError,
+  ) => {
     if (busy) return;
     if (!supported) {
-      setError('Recording requires a supported browser on HTTPS; import an audio file instead.');
+      onProblem('Recording requires a supported browser on HTTPS; import an audio file instead.');
       return;
     }
     const generation = generationRef.current,
@@ -1004,10 +1013,10 @@ export function RecordingModal({
     try {
       endUse = reserveInput();
     } catch (reason) {
-      setError((reason as Error).message);
+      onProblem((reason as Error).message);
       return;
     }
-    const session = makeSession(generation);
+    const session = makeSession(generation, onProblem);
     sessionRef.current = session;
     endUseRef.current = endUse;
     const enabled = await session.enableInput(deviceId);
@@ -1022,6 +1031,19 @@ export function RecordingModal({
       if (generation === generationRef.current && found.length) setDevices(found);
     }
     return enabled && !isReplaced() ? session : undefined;
+  };
+  /**
+   * For automatic recording, which opens the input itself for each note. Here the browser asks once
+   * and tells the names of the inputs. The input is closed again at once.
+   */
+  const connectSound = async () => {
+    const generation = generationRef.current;
+    let problem = '';
+    setConnecting(true);
+    const opened = await enable(undefined, (reason: string) => (problem = reason));
+    if (opened) await dispose();
+    if (generation === generationRef.current) setConnecting(false);
+    return opened ? undefined : problem || 'The input was not opened.';
   };
   const begin = async (kind: 'start' | 'arm', request: number) => {
     const generation = generationRef.current,
@@ -1071,6 +1093,12 @@ export function RecordingModal({
     if (sessionRef.current !== owned) return;
     sessionRef.current = undefined;
     endUse?.();
+  };
+  /** Unlike Stop, nothing that was recorded is waited for, because nothing was. */
+  const disconnect = () => {
+    inputRequestRef.current += 1;
+    setStatus({ state: 'idle' });
+    return dispose();
   };
   const auditionBuffer = async (audioBuffer: AudioBuffer, id: string, section?: SampleSection) => {
     const generation = generationRef.current,
@@ -1128,9 +1156,10 @@ export function RecordingModal({
   };
   const audition = (take: ReviewTake) => auditionBuffer(take.audioBuffer, take.id, take.section);
   /** Listens to the takes one after another, and never while anything is being recorded. */
-  const active = ['requesting-permission', 'armed', 'recording', 'waiting-for-quiet'].includes(
-      status.state,
-    ),
+  const isCapturing = ['armed', 'recording', 'waiting-for-quiet'].includes(status.state),
+    active = isCapturing || status.state === 'requesting-permission',
+    /** The input is on, or about to be, and stays on until it is turned off. */
+    inputOn = active || ['monitoring', 'capacity-full'].includes(status.state),
     unheard =
       isOpen && !automaticActive && !active && !busy
         ? // Add waits for these.
@@ -1679,7 +1708,7 @@ export function RecordingModal({
               </label>
             </div>
             {!guided && (
-              <>
+              <div data-one-sound>
                 <div
                   data-studio-recording-status
                   data-capture-state={status.state}
@@ -1719,7 +1748,7 @@ export function RecordingModal({
                   {mode === 'manual'
                     ? 'Press Start recording, make your sound, then press Stop recording.'
                     : 'Press Wait for sound, then make your sound. Recording starts when the input is loud enough and ends after a short silence.'}{' '}
-                  Enable input only turns the input on so you can check the level first.
+                  Connect only turns the input on, so that you can check the level first.
                 </p>
                 {configured && (
                   <p data-studio-input-lock>
@@ -1760,12 +1789,12 @@ export function RecordingModal({
                     Stop recording
                   </button>
                   <button
-                    onClick={() => void enable()}
-                    disabled={!supported || active || automaticActive}
+                    onClick={() => void (busy ? undefined : inputOn ? disconnect() : enable())}
+                    disabled={!supported || isCapturing || automaticActive || connecting}
                     {...pausedButton(busy)}
                     style={button}
                   >
-                    Enable input
+                    {inputOn ? 'Disconnect' : status.state === 'error' ? 'Try again' : 'Connect'}
                   </button>
                   <button
                     onClick={() => void stopPreview()}
@@ -1853,7 +1882,7 @@ export function RecordingModal({
                     settings appear after permission.
                   </p>
                 </details>
-              </>
+              </div>
             )}
             {instrument === 'multisample' && (
               <AutoSamplingPanel
@@ -1870,7 +1899,9 @@ export function RecordingModal({
                   setDeviceId(id);
                   setGuidedAudioVersion((value) => value + 1);
                 }}
-                disabled={!supported || active || configured || busy}
+                disabled={!supported || ((active || configured) && !connecting) || busy}
+                onConnectSound={connectSound}
+                soundKnown={devices.some(({ named }) => named)}
                 retainedCount={used.count}
                 retainedBytes={used.bytes}
                 existingRoots={[
@@ -1933,7 +1964,9 @@ export function RecordingModal({
                   audioDevices={devices}
                   audioSelectionVersion={audioSelectionVersion}
                   onAudioDeviceChange={setDeviceId}
-                  disabled={!supported || active || configured || busy}
+                  disabled={!supported || ((active || configured) && !connecting) || busy}
+                  onConnectSound={connectSound}
+                  soundKnown={devices.some(({ named }) => named)}
                   retainedCount={used.count}
                   retainedBytes={used.bytes}
                   existingRoots={[]}

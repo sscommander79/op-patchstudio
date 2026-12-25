@@ -197,7 +197,7 @@ test('records two sound-triggered PCM takes, applies one, preserves one, and arc
   await dialog.getByLabel('Pre-roll').fill('0.1');
   await dialog.getByLabel('Silence stop').fill('0.2');
   await dialog.getByLabel('Maximum take length').fill('2');
-  await dialog.getByRole('button', { name: 'Enable input' }).click();
+  await dialog.locator('[data-one-sound]').getByRole('button', { name: 'Connect' }).click();
   await expect(dialog.locator('[data-capture-state="monitoring"]')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Start recording' })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Wait for sound' }).click();

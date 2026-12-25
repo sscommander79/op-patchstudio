@@ -104,7 +104,7 @@ async function recordRange(page: Page, start: number, end: number, hold = 0.9) {
   await gotoWorkspace(page, 'multisample');
   await page.getByRole('button', { name: 'Record takes', exact: true }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Record takes' });
-  await dialog.getByRole('button', { name: 'Enable MIDI' }).click();
+  await dialog.locator('[data-connection]').getByRole('button', { name: 'Connect' }).click();
   await dialog.getByLabel('MIDI output').selectOption('low-instrument-midi');
   await dialog.getByText('Optional timing details', { exact: true }).click();
   for (const [label, value] of [
