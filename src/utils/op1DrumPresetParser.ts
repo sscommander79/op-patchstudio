@@ -107,6 +107,8 @@ export async function parseOP1DrumPreset(
       endSample: number;
       name: string;
     }> = [];
+    // Every position in the file, also of slices that are left out: together they tell the unit.
+    let positions: number[] = [];
 
     // Parse chunks
     while (offset + 8 < arrayBuffer.byteLength) {
@@ -154,6 +156,7 @@ export async function parseOP1DrumPreset(
           const nameBytes = new Uint8Array(arrayBuffer, sampleOffset + 10, nameLength);
           const name = textDecoder.decode(nameBytes);
 
+          positions.push(startSample, endSample);
           sampleMetadata.push({
             keyIndex,
             startSample,
@@ -213,6 +216,9 @@ export async function parseOP1DrumPreset(
                   Array.isArray(op1Metadata.end)
                 ) {
                   const numSamples = Math.min(op1Metadata.start.length, op1Metadata.end.length, 24);
+                  positions.push(
+                    ...[...op1Metadata.start, ...op1Metadata.end].filter(Number.isFinite),
+                  );
 
                   // Track unique samples to avoid duplicates
                   const uniqueSamples = new Map<string, number>();
@@ -227,9 +233,11 @@ export async function parseOP1DrumPreset(
                     const startSample = op1Metadata.start[i];
                     const endSample = op1Metadata.end[i];
 
+                    // A negative start would lie in front of the sound.
                     if (
-                      startSample !== undefined &&
-                      endSample !== undefined &&
+                      Number.isSafeInteger(startSample) &&
+                      Number.isSafeInteger(endSample) &&
+                      startSample >= 0 &&
                       endSample > startSample
                     ) {
                       const sampleKey = `${startSample}-${endSample}`;
@@ -261,6 +269,8 @@ export async function parseOP1DrumPreset(
       // Parse MARK chunk for marker-based sample positions (fallback)
       if (chunkId === 'MARK' && sampleMetadata.length === 0) {
         const markersList = parseMarkChunk(dataView, arrayBuffer, chunkDataOffset);
+        // Nothing was taken from the chunks before, so their unit does not count.
+        positions = markersList.map(({ position }) => position);
 
         for (const marker of markersList) {
           // Try to extract key index from marker name or ID
@@ -316,11 +326,7 @@ export async function parseOP1DrumPreset(
     // Positions are sample frames, unless one of them lies past the last frame. Then they are bytes,
     // or the larger unit of the OP-1, which is scaled below.
     const isByteOffsets =
-      numSampleFrames > 0 &&
-      sampleMetadata.some(
-        ({ startSample, endSample }) =>
-          startSample > numSampleFrames || endSample > numSampleFrames,
-      );
+      numSampleFrames > 0 && positions.some((position) => position > numSampleFrames);
 
     const bytesPerSample = channels * (bitDepth / 8);
     const lastWholeFrame = Math.floor(ssndDataLength / bytesPerSample) * bytesPerSample;

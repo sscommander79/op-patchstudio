@@ -186,6 +186,35 @@ describe('the encodings that the OP-1 import reads', () => {
     },
   );
 
+  it.each([
+    ['an empty slice', [0, 8], [4, 8]],
+    ['a slice that is there twice', [0, 0, 8], [4, 4, 8]],
+    ['a slice without an end', [0, 8], [4]],
+  ])('learns the unit from %s as well', async (_name, start, end) => {
+    const file = kit({ bits: 16, values: [counted(4)], start, end });
+    expect(await cuts(file)).toEqual([[1, 2]]);
+  });
+
+  it.each([
+    ['frames', -1, 4],
+    ['frames', -6, 4],
+    ['frames', 0.5, 4],
+    ['bytes', -1, 8],
+    ['bytes', -6, 8],
+    ['bytes', 0.5, 8],
+  ])('leaves out a slice in %s that starts at %d', async (_unit, start, end) => {
+    const values = [counted(4)];
+    const others = kit({ bits: 16, values, start: [start, 0], end: [end, end] });
+    expect(await cuts(others)).toEqual([[1, 2, 3, 4]]);
+    const alone = kit({ bits: 16, values, start: [start], end: [end] });
+    await expect(cuts(alone)).rejects.toThrow('No sample metadata found');
+  });
+
+  it('leaves out a slice that ends between two frames', async () => {
+    const file = kit({ bits: 16, values: [counted(4)], start: [0, 2], end: [1.5, 4] });
+    expect(await cuts(file)).toEqual([[3, 4]]);
+  });
+
   it('spreads the large positions of a real OP-1 over the sound', async () => {
     const unit = 4096;
     const file = kit({
