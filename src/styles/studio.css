@@ -917,10 +917,6 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-slicer-selection { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
 .studio-slicer-selection .studio-slicer-actions { margin-top: 0; }
 .studio-slicer-sounds { margin-bottom: .75rem; }
-.studio-slicer-disclosure { margin-top: .75rem; border: 1px solid var(--color-border-medium); }
-.studio-slicer-disclosure > summary { display: list-item; min-height: 44px; box-sizing: border-box; padding: .7rem .85rem; cursor: pointer; background: var(--color-bg-secondary); font-weight: 600; }
-.studio-slicer-disclosure[open] > summary { border-bottom: 1px solid var(--color-border-medium); }
-.studio-slicer-disclosure > .studio-slicer-fields { padding: .85rem; margin-top: 0; }
 .studio-slicer-confirmation { border: 1px solid var(--color-border-medium); padding: .75rem; margin-top: .75rem; background: var(--color-bg-secondary); }
 .studio-slicer-confirmation p { margin-top: 0; }
 .studio-slicer-overflow { display: flex; align-items: start; gap: .5rem; }

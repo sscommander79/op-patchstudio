@@ -1,3 +1,4 @@
+import { freePads, usedUnseenText } from './drumPlaces';
 import type { DrumSample } from '../context/AppContext';
 import type { AppAction } from '../context/AppContext';
 import type { AudioMetadata } from './audioFormats';
@@ -804,9 +805,7 @@ export async function prepareSliceApplication(options: PrepareOptions) {
       payload: { index: source.existingIndex, updates: { sourceIdentity } },
     });
   }
-  const emptyKeys = existingSamples
-    .slice(0, 24)
-    .flatMap((sample, index) => (sample?.isLoaded ? [] : [index]));
+  const emptyKeys = freePads(existingSamples);
   const explicitMapping =
     options.mapping === undefined ? undefined : Object.freeze([...options.mapping]);
   const approvalByKey = new Map<number, DrumSample>();
@@ -985,9 +984,7 @@ export function finalizeSliceApplication(
   );
   if (preparedStores.length !== ranges.length)
     throw new Error('Prepared slice assets are incomplete; retry Apply.');
-  const emptyKeys = currentDrumSamples
-    .slice(0, 24)
-    .flatMap((sample, index) => (sample?.isLoaded ? [] : [index]));
+  const emptyKeys = freePads(currentDrumSamples);
   const actions: AppAction[] = [];
   if (source.existingIndex === null) {
     const original = prepared.actions.find(
@@ -1042,8 +1039,13 @@ export function finalizeSliceApplication(
     const snapshots = new Map(
       prepared.destinationSnapshots.map((snapshot) => [snapshot.targetKeyIndex, snapshot]),
     );
+    const remaining = currentDrumSamples.map((sample, index) =>
+      movedKeys.has(index) ? undefined : sample,
+    );
     for (const target of prepared.mapping) {
       if (target === null) continue;
+      const usedUnseen = usedUnseenText(remaining, target);
+      if (usedUnseen) throw new Error(usedUnseen);
       const snapshot = snapshots.get(target),
         current = currentDrumSamples[target];
       if (!snapshot) throw new Error('Prepared slice destination is incomplete; retry Apply.');

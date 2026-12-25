@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, DrumSample } from '../../context/AppContext';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 import { readAudioMetadataFromArrayBuffer } from '../../utils/audioFormats';
@@ -21,9 +21,13 @@ import { useResampleConsent } from '../../hooks/useResampleConsent';
 import { nativeRateFailure, parseNativeAudioHeader } from '../../utils/nativeAudioDecoder';
 import { MINIMUM_SOURCE_SAMPLE_RATE } from '../../utils/sampleRate';
 import { resampledImportNotice } from '../../utils/sampleRateStatus';
+import { freePads, usedUnseenText } from '../../utils/drumPlaces';
+import { AdvancedSection } from '../common/AdvancedSection';
 import { SliceKeyboardMapping, SLICE_DRAG_TYPE, SLICE_PAD_GROUPS } from './SliceKeyboardMapping';
 
 const PLAYBACK_FAILURE = 'Could not play this sound. Check audio output and try again.';
+/** How sounds are found, unless someone changes it. */
+const DETECTION = { sensitivity: 0.5, spacingMs: 20 };
 const PREPARING = 'Preparing sounds...';
 
 export type SliceSourceRequest =
@@ -122,9 +126,8 @@ export function SliceAudioModal({
   const [drafts, setDrafts] = useState<
       Record<string, { text: string; initialText: string; frame: number }>
     >({}),
-    [advanced, setAdvanced] = useState(false),
-    [sensitivity, setSensitivity] = useState(0.5),
-    [spacingMs, setSpacingMs] = useState(20);
+    [sensitivity, setSensitivity] = useState(DETECTION.sensitivity),
+    [spacingMs, setSpacingMs] = useState(DETECTION.spacingMs);
   const [transport, setTransportState] = useState<'stopped' | 'playing'>('stopped'),
     [busy, setBusy] = useState(''),
     [progress, setProgress] = useState(0),
@@ -133,6 +136,8 @@ export function SliceAudioModal({
     [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(null),
     [overflowAccepted, setOverflowAccepted] = useState(false);
   const [mapping, setMapping] = useState<Record<string, number>>({}),
+    /** The free pads that the slices were given at the start. Only what differs from it is a change. */
+    [startMapping, setStartMapping] = useState<Record<string, number>>({}),
     [destination, setDestination] = useState(0),
     [replacement, setReplacement] = useState<{
       rangeId: string;
@@ -147,7 +152,7 @@ export function SliceAudioModal({
     sensitivity: number;
     spacingMs: number;
   } | null>(null);
-  const [detectionBaseline, setDetectionBaseline] = useState({ sensitivity: 0.5, spacingMs: 20 }),
+  const [detectionBaseline, setDetectionBaseline] = useState(DETECTION),
     [closeConfirm, setCloseConfirm] = useState(false);
   const closeReturnFocusRef = useRef<HTMLElement | null>(null);
   const focusKeepEditing = useCallback((node: HTMLButtonElement | null) => {
@@ -212,6 +217,8 @@ export function SliceAudioModal({
     },
     [selectedId, stop],
   );
+  const samplesRef = useRef(existingSamples);
+  samplesRef.current = existingSamples;
   const acceptRanges = useCallback(
     (values: readonly FrameRange[]) => {
       const next = values
@@ -226,7 +233,12 @@ export function SliceAudioModal({
       setSelectedIdState(next[0]?.id ?? null);
       setDrafts({});
       setEdited(false);
-      setMapping({});
+      const free = freePads(samplesRef.current),
+        placed = Object.fromEntries(
+          next.slice(0, free.length).map(({ id }, index) => [id, free[index]]),
+        );
+      setMapping(placed);
+      setStartMapping(placed);
       setReplacement(null);
       setReplacementApprovals({});
       setUnassignments({});
@@ -272,7 +284,7 @@ export function SliceAudioModal({
         acceptRanges(result.ranges);
         if (result.reason === 'no-onsets')
           setError(
-            'No sounds found. Adjust Detection settings or use Add sound to begin manually.',
+            'No sounds found. Use Add sound to begin manually, or change the detection under Advanced.',
           );
       } catch (reason) {
         if ((reason as Error).name !== 'AbortError' && !controller.signal.aborted)
@@ -311,7 +323,6 @@ export function SliceAudioModal({
     acceptRanges([]);
     setCloseConfirm(false);
     setError('');
-    setAdvanced(false);
     setBusyValue(request.kind === 'file' ? 'Reading source...' : '');
     setProgress(0);
     const load = async () => {
@@ -440,9 +451,16 @@ export function SliceAudioModal({
   const assignedCount = Object.keys(mapping).length,
     overflowCount = Math.max(0, ranges.length - assignedCount);
   const destinationRangeId = Object.entries(mapping).find(([, key]) => key === destination)?.[0];
-  const visibleSamples = existingSamples.map((sample, index) =>
-    unassignments[index] === sample ? { ...sample, isLoaded: false } : sample,
+  const visibleSamples = useMemo(
+    () =>
+      existingSamples.map((sample, index) =>
+        unassignments[index] === sample ? { ...sample, isLoaded: false } : sample,
+      ),
+    [existingSamples, unassignments],
   );
+  const taken = new Set(Object.values(mapping)),
+    openPads = freePads(visibleSamples).filter((padIndex) => !taken.has(padIndex)),
+    movedCount = ranges.filter(({ id }) => mapping[id] !== startMapping[id]).length;
   const longCount = source
     ? ranges.filter((range) => (range.end - range.start) / source.audioBuffer.sampleRate > 20)
         .length
@@ -706,7 +724,7 @@ export function SliceAudioModal({
     return () => document.removeEventListener('keydown', key);
   }, [isOpen, mark]);
 
-  const hasChanges = edited || assignedCount > 0 || Object.keys(unassignments).length > 0;
+  const hasChanges = edited || movedCount > 0 || Object.keys(unassignments).length > 0;
   const analyze = () => {
     if (!source || busyRef.current || decisionPending) return;
     if (hasChanges) {
@@ -884,6 +902,11 @@ export function SliceAudioModal({
       )
         return;
       setDestination(keyIndex);
+      const usedUnseen = usedUnseenText(visibleSamples, keyIndex);
+      if (usedUnseen) {
+        setError(usedUnseen);
+        return;
+      }
       setError('');
       const oldTarget = mapping[rangeId],
         staged = Object.entries(mapping).find(([id, key]) => id !== rangeId && key === keyIndex);
@@ -924,6 +947,7 @@ export function SliceAudioModal({
       unassignments,
       replacement,
       confirmAction,
+      visibleSamples,
     ],
   );
   const unassignPad = () => {
@@ -944,21 +968,13 @@ export function SliceAudioModal({
     setOverflowAccepted(false);
     setError('');
   };
-  const autoFill = () => {
+  const fillFreePads = () => {
     if (mutationsDisabled) return;
-    const reserved = new Set(Object.values(mapping));
-    const empty = existingSamples
-      .slice(0, 24)
-      .flatMap((sample, index) =>
-        (!sample?.isLoaded || unassignments[index] === sample) && !reserved.has(index)
-          ? [index]
-          : [],
-      );
     setMapping((current) => {
-      const next = { ...current };
-      let cursor = 0;
-      for (const range of ranges)
-        if (next[range.id] === undefined && cursor < empty.length) next[range.id] = empty[cursor++];
+      const next = { ...current },
+        open = [...openPads];
+      for (const { id } of ranges)
+        if (next[id] === undefined && open.length) next[id] = open.shift()!;
       return next;
     });
     setReplacement(null);
@@ -1040,9 +1056,7 @@ export function SliceAudioModal({
     boundariesChanged || Object.values(drafts).some((draft) => draft.text !== draft.initialText)
       ? 'sound boundaries or the list of sounds'
       : '',
-    assignedCount > 0
-      ? `${assignedCount} pad ${assignedCount === 1 ? 'assignment' : 'assignments'}`
-      : '',
+    movedCount > 0 ? `${movedCount} pad ${movedCount === 1 ? 'assignment' : 'assignments'}` : '',
     Object.keys(unassignments).length > 0
       ? `${Object.keys(unassignments).length} pad ${Object.keys(unassignments).length === 1 ? 'unassignment' : 'unassignments'}`
       : '',
@@ -1117,7 +1131,10 @@ export function SliceAudioModal({
                 })}
               </p>
             )}
-          <p>Make slices, edit and listen, then assign keys. Scroll through the controls below.</p>
+          <p>
+            Each sound gets a free pad by itself. Listen, change what you like, then add them to
+            your kit.
+          </p>
         </header>
         <main className="studio-slicer-body" aria-label="Slicing controls" tabIndex={0}>
           {busy && (
@@ -1172,83 +1189,11 @@ export function SliceAudioModal({
                     Mark split (M)
                   </button>
                 </div>
-                <details
-                  open={advanced}
-                  onToggle={(event) => setAdvanced(event.currentTarget.open)}
-                  className="studio-slicer-disclosure"
-                >
-                  <summary>Detection settings</summary>
-                  <div className="studio-slicer-fields">
-                    <label>
-                      Detection sensitivity{' '}
-                      <input
-                        aria-label="Detection sensitivity"
-                        type="range"
-                        min="0"
-                        max="100"
-                        value={sensitivity * 100}
-                        disabled={mutationsDisabled}
-                        onChange={(event) => setSensitivity(Number(event.target.value) / 100)}
-                      />
-                    </label>
-                    <label>
-                      Minimum spacing (ms){' '}
-                      <input
-                        aria-label="Minimum spacing milliseconds"
-                        type="number"
-                        min="1"
-                        max="5000"
-                        value={spacingMs}
-                        disabled={mutationsDisabled}
-                        onChange={(event) =>
-                          setSpacingMs(Math.max(1, Number(event.target.value) || 1))
-                        }
-                        style={inputStyle}
-                      />
-                    </label>
-                  </div>
-                </details>
-                <div className="studio-slicer-actions">
-                  {busy === 'Finding sounds...' && (
+                {busy === 'Finding sounds...' && (
+                  <div className="studio-slicer-actions">
                     <button type="button" onClick={startManualEditing} style={buttonStyle}>
                       Start manual editing
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={analyze}
-                    disabled={mutationsDisabled}
-                    style={buttonStyle}
-                  >
-                    Detect sounds again
-                  </button>
-                  <button
-                    type="button"
-                    onClick={reset}
-                    disabled={mutationsDisabled}
-                    style={buttonStyle}
-                  >
-                    Reset to full source
-                  </button>
-                </div>
-                {confirmAction && (
-                  <div role="alert" className="studio-slicer-confirmation">
-                    <p>
-                      {confirmAction === 'analyze' ? 'Detecting again' : 'Resetting'} will replace
-                      your boundary edits and assignments. Choose before continuing.
-                    </p>
-                    <div className="studio-slicer-actions">
-                      <button type="button" onClick={confirmReplacement} style={buttonStyle}>
-                        Replace edits
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmAction(null)}
-                        style={buttonStyle}
-                      >
-                        Keep edits
-                      </button>
-                    </div>
                   </div>
                 )}
               </section>
@@ -1257,7 +1202,7 @@ export function SliceAudioModal({
                   <span aria-hidden="true">2</span> Edit and listen
                 </h4>
                 <p>
-                  Click a numbered sound to hear it, or drag it directly onto a key below. Replacing
+                  Click a numbered sound to hear it, or drag it directly onto a pad below. Replacing
                   a loaded pad keeps its old sound in Unassigned sounds.
                 </p>
 
@@ -1303,8 +1248,6 @@ export function SliceAudioModal({
                 {selected && (
                   <section aria-label={`Sound ${selectedIndex + 1} editor`}>
                     <div className="studio-slicer-fields">
-                      {rangeInput('start', 'seconds')}
-                      {rangeInput('end', 'seconds')}
                       <button
                         type="button"
                         onClick={() => void playRange(selected)}
@@ -1322,14 +1265,6 @@ export function SliceAudioModal({
                         Stop
                       </button>
                     </div>
-                    <details className="studio-slicer-disclosure">
-                      <summary>Detailed timing</summary>
-                      <div className="studio-slicer-fields">
-                        {rangeInput('start', 'frames')}
-                        {rangeInput('end', 'frames')}
-                      </div>
-                    </details>
-
                     <div className="studio-slicer-selection">
                       <strong aria-live="polite">
                         Sound {ranges.length ? selectedIndex + 1 : 0} of {ranges.length}
@@ -1409,7 +1344,7 @@ export function SliceAudioModal({
               </section>
               <section className="studio-slicer-group" aria-labelledby="slice-assign-heading">
                 <h4 id="slice-assign-heading">
-                  <span aria-hidden="true">3</span> Assign to keys
+                  <span aria-hidden="true">3</span> Assign to pads
                 </h4>
 
                 <SliceKeyboardMapping
@@ -1466,14 +1401,16 @@ export function SliceAudioModal({
                   >
                     Unassign pad sound
                   </button>
-                  <button
-                    type="button"
-                    disabled={mutationsDisabled}
-                    onClick={autoFill}
-                    style={buttonStyle}
-                  >
-                    Auto-fill empty keys
-                  </button>
+                  {overflowCount > 0 && openPads.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={mutationsDisabled}
+                      onClick={fillFreePads}
+                      style={buttonStyle}
+                    >
+                      Fill free pads
+                    </button>
+                  )}
                 </div>
                 {replacement && (
                   <div role="alert" className="studio-slicer-confirmation" ref={focusReplacement}>
@@ -1506,7 +1443,8 @@ export function SliceAudioModal({
                 )}
                 <p role="status">
                   {assignedCount} {assignedCount === 1 ? 'sound is' : 'sounds are'} assigned.{' '}
-                  {overflowCount} {overflowCount === 1 ? 'remains' : 'remain'} in Unassigned sounds.
+                  {overflowCount > 0 &&
+                    `${overflowCount} ${overflowCount === 1 ? 'remains' : 'remain'} in Unassigned sounds. `}
                   The original loop is preserved.{' '}
                   {Object.keys(unassignments).length > 0
                     ? `${Object.keys(unassignments).length} existing pad sound(s) will be moved to Unassigned sounds when you add sounds to the kit.`
@@ -1532,6 +1470,88 @@ export function SliceAudioModal({
                 )}
                 <p>Overlapping or mixed instruments cannot be separated into individual sounds.</p>
               </section>
+              <AdvancedSection
+                changed={
+                  Number(sensitivity !== DETECTION.sensitivity) +
+                  Number(spacingMs !== DETECTION.spacingMs)
+                }
+              >
+                <div className="studio-slicer-fields">
+                  <label>
+                    Detection sensitivity{' '}
+                    <input
+                      aria-label="Detection sensitivity"
+                      type="range"
+                      min="0"
+                      max="100"
+                      value={sensitivity * 100}
+                      disabled={mutationsDisabled}
+                      onChange={(event) => setSensitivity(Number(event.target.value) / 100)}
+                    />
+                  </label>
+                  <label>
+                    Minimum spacing (ms){' '}
+                    <input
+                      aria-label="Minimum spacing milliseconds"
+                      type="number"
+                      min="1"
+                      max="5000"
+                      value={spacingMs}
+                      disabled={mutationsDisabled}
+                      onChange={(event) =>
+                        setSpacingMs(Math.max(1, Number(event.target.value) || 1))
+                      }
+                      style={inputStyle}
+                    />
+                  </label>
+                </div>
+                <div className="studio-slicer-actions">
+                  <button
+                    type="button"
+                    onClick={analyze}
+                    disabled={mutationsDisabled}
+                    style={buttonStyle}
+                  >
+                    Detect sounds again
+                  </button>
+                  <button
+                    type="button"
+                    onClick={reset}
+                    disabled={mutationsDisabled}
+                    style={buttonStyle}
+                  >
+                    Reset to full source
+                  </button>
+                </div>
+                {confirmAction && (
+                  <div role="alert" className="studio-slicer-confirmation">
+                    <p>
+                      {confirmAction === 'analyze' ? 'Detecting again' : 'Resetting'} will replace
+                      your boundary edits and assignments. Choose before continuing.
+                    </p>
+                    <div className="studio-slicer-actions">
+                      <button type="button" onClick={confirmReplacement} style={buttonStyle}>
+                        Replace edits
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmAction(null)}
+                        style={buttonStyle}
+                      >
+                        Keep edits
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {selected && (
+                  <div className="studio-slicer-fields">
+                    {rangeInput('start', 'seconds')}
+                    {rangeInput('end', 'seconds')}
+                    {rangeInput('start', 'frames')}
+                    {rangeInput('end', 'frames')}
+                  </div>
+                )}
+              </AdvancedSection>
             </>
           )}
         </main>

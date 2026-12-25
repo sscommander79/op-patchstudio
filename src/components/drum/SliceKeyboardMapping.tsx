@@ -148,7 +148,7 @@ export function SliceKeyboardMapping({
   return (
     <section aria-label="OP-XY slice destinations" style={{ marginTop: '1rem' }}>
       <strong>OP-XY destinations</strong>
-      <small style={{ display: 'block' }}>Scroll horizontally to see all destination keys.</small>
+      <small style={{ display: 'block' }}>Scroll horizontally to see all pads.</small>
       <div
         role="region"
         aria-label="OP-XY destination scroll area"

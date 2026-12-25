@@ -526,6 +526,49 @@ describe('atomic slice application through project history', () => {
     await make(true);
   });
 
+  it('looks again at the commit and refuses a pad that only an exported sound uses', async () => {
+    const { result } = renderHook(() => ({ ...useAppContext(), ...useProjectHistory() }), {
+      wrapper: AppContextProvider,
+    });
+    const source = sourceAudio(12),
+      file = new File(['source'], 'source.wav', { type: 'audio/wav' });
+    act(() =>
+      result.current.dispatch({
+        type: 'LOAD_DRUM_SAMPLE',
+        payload: { index: 3, file, audioBuffer: source, metadata: metadata(source) },
+      }),
+    );
+    const prepare = (mapping?: number[]) =>
+      prepareSliceApplication({
+        source: { audioBuffer: source, file, metadata: metadata(source), existingIndex: 3 },
+        ranges: [{ start: 2, end: 8 }],
+        mapping,
+        existingSamples: result.current.state.drumSamples,
+        allocator: (c, f, r) => new AudioContext().createBuffer(c, f, r),
+      });
+    const prepared = await prepare([0]);
+    act(() =>
+      result.current.dispatch({
+        type: 'UPDATE_DRUM_SAMPLE',
+        payload: { index: 3, updates: { assignedKey: 0 } },
+      }),
+    );
+    const before = result.current.state.drumSamples;
+    act(() =>
+      result.current.dispatch({
+        type: 'COMMIT_PREPARED_SLICES',
+        payload: { operationId: 'used-unseen', prepared },
+      }),
+    );
+    expect(result.current.state.sliceCommitResult).toMatchObject({
+      status: 'rejected',
+      error: expect.stringMatching(/^Pad 1, kick, is used by “source.wav”/),
+    });
+    expect(result.current.state.drumSamples).toBe(before);
+    // Without a choice, the slice goes to the next pad that is really free.
+    expect((await prepare()).targetKeys).toEqual([1]);
+  });
+
   it('requires explicit replacement approval even for the source pad', async () => {
     const source = sourceAudio(12),
       file = new File(['source'], 'own-source.wav', { type: 'audio/wav' }),
