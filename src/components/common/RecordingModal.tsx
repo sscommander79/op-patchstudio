@@ -38,6 +38,7 @@ import { planProjectAudioCapacity } from '../../utils/audioSlicing';
 import { chosenZoneText, fullInstrument, locateChosenZone } from '../../utils/multisampleZones';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { midiNoteToString } from '../../utils/audio';
+import { usedUnseenText } from '../../utils/drumPlaces';
 import {
   DRUM_PADS,
   asDecided,
@@ -338,10 +339,15 @@ export function RecordingModal({
   resolutionRef.current = resolution;
   targetRootRef.current = targetRoot;
   targetUsedRef.current = targetUsed;
+  /** The pad looks empty, but it is the place in the export of a sound that is shown elsewhere. */
+  const targetUnseen =
+    target.kind === 'drum' && target.padIndex !== undefined
+      ? usedUnseenText(state.drumSamples, target.padIndex)
+      : undefined;
   const occupied = useMemo(
     () =>
       target.kind === 'drum' && target.padIndex !== undefined
-        ? state.drumSamples[target.padIndex]?.isLoaded
+        ? state.drumSamples[target.padIndex]?.isLoaded || !!targetUnseen
         : target.kind === 'multisample' && target.zone
           ? !!chosenZone
           : target.kind === 'multisample' && target.rootNote !== undefined
@@ -349,7 +355,7 @@ export function RecordingModal({
                 (file) => file.included !== false && file.rootNote === target.rootNote,
               )
             : false,
-    [chosenZone, state.drumSamples, state.multisampleFiles, target],
+    [chosenZone, state.drumSamples, state.multisampleFiles, target, targetUnseen],
   );
   const openedForPad =
       target.kind === 'drum' && resolution !== 'choose-empty' ? target.padIndex : undefined,
@@ -2159,7 +2165,9 @@ export function RecordingModal({
                 <fieldset disabled={automaticActive || busy}>
                   <legend>
                     {target.kind === 'drum'
-                      ? 'This pad already has a sound'
+                      ? targetUnseen
+                        ? 'This pad cannot be used'
+                        : 'This pad already has a sound'
                       : chosenZone
                         ? 'This zone already has a sound'
                         : 'This note already has a sound'}
@@ -2169,9 +2177,11 @@ export function RecordingModal({
                       ? zoneReplacementText(chosenZone)
                       : target.kind === 'multisample'
                         ? `Replace ${state.multisampleFiles.filter((zone) => zone.included !== false && zone.rootNote === target.rootNote).length} recordings at this note. Every occupying recording must still match this review.`
-                        : 'Replace applies only to the sound that is there now. If the project changes first, nothing is replaced.'}
+                        : targetUnseen
+                          ? targetUnseen
+                          : 'Replace applies only to the sound that is there now. If the project changes first, nothing is replaced.'}
                   </p>
-                  <label>
+                  <label hidden={!!targetUnseen}>
                     <input
                       type="radio"
                       name="resolution"

@@ -14,6 +14,7 @@ import {
   planLayoutRun,
   type DrumRunRequest,
 } from '../../utils/drumPads';
+import { atPlace } from '../../utils/drumPlaces';
 import { DRUM_LAYOUT, STANDARD_LAYOUT, type PadLayout } from '../../utils/drumLayout';
 
 const sound = (name: string): DrumSample => ({
@@ -24,7 +25,9 @@ const sound = (name: string): DrumSample => ({
   audioBuffer: new AudioContext().createBuffer(1, 8, 8_000),
 });
 const pads = (loaded: Record<number, DrumSample> = {}) =>
-  initialState.drumSamples.map((empty, index) => loaded[index] ?? empty);
+  initialState.drumSamples.map((empty, index) =>
+    loaded[index] ? atPlace(loaded[index], index) : empty,
+  );
 const layout = (patch: Partial<PadLayout> = {}): PadLayout => ({ ...STANDARD_LAYOUT, ...patch });
 const request = (patch: Partial<DrumRunRequest> = {}): DrumRunRequest => ({
   firstNote: 36,
@@ -49,7 +52,10 @@ describe('the plan of a drum run', () => {
   });
 
   it.each([
-    [{ firstPad: 20, count: 5 }, /past pad 24.*at most 4/],
+    [
+      { firstPad: 20, count: 5 },
+      /^5 pads from pad 21, low conga, would go past pad 24, guiro, the last one\. Record at most 4/,
+    ],
     [{ firstNote: 120, count: 9 }, /past MIDI 127.*at most 8/],
     [{ count: 25 }, /1 to 24/],
     [{ count: 0 }, /1 to 24/],
@@ -105,6 +111,23 @@ describe('the plan of a drum run', () => {
         expect(actions(planDrumRun(request({ decisions }), changed))).toContain('undecided');
     },
   );
+
+  it('plays nothing for a pad that looks empty and is used by a sound shown elsewhere', () => {
+    const kit = pads({ 5: sound('clap.wav') }).map((sample, index) =>
+        index === 5 ? { ...sample, assignedKey: 1 } : sample,
+      ),
+      plan = planDrumRun(request(), kit);
+    expect(actions(plan)).toEqual(['record', 'unseen', 'record']);
+    expect(drumRunNotes(plan).notes?.map(({ pad }) => pad.padIndex)).toEqual([0, 2]);
+    expect(drumRunNotes(planDrumRun(request({ firstPad: 1, count: 1 }), kit)).problem).toMatch(
+      /used by sounds that are shown elsewhere.*nothing to record/,
+    );
+    // It can come to that after the note was recorded.
+    expect(padConflict(decidePad(1, pads(), false), kit)).toBe('unseen');
+    expect(padConflictText([decidePad(1, pads(), false)], kit)).toBe(
+      'No takes were added. Pad 2, kick alt, is used by “clap.wav”, which is shown on pad 6, hand clap. Move or swap it; then it goes to the pad that is shown.',
+    );
+  });
 
   it('has nothing to record when every pad is kept', () => {
     const kit = pads({ 0: sound('a'), 1: sound('b'), 2: sound('c') });

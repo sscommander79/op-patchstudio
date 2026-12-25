@@ -5,6 +5,7 @@ import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { capital, namedPad, type PadLayout } from '../../utils/drumLayout';
 import {
   DRUM_PADS,
+  isPlayed,
   padList,
   padSubject,
   type DrumRunRow,
@@ -35,6 +36,8 @@ interface Props {
   /** What is wrong with the number in a field, by its label. */
   field: (label: string) => FieldProblem;
   rows: readonly DrumRunRow[];
+  /** Why nothing can be put on some of these pads, which are not played either. */
+  unseen: readonly string[];
   /** Why this cannot be recorded, if so. */
   problem?: string;
   /** Start was pressed all the same. */
@@ -66,6 +69,7 @@ const actionText: Record<DrumRunRow['action'], (name: string) => string> = {
   replace: (name) => `“${name}” is replaced`,
   keep: (name) => `“${name}” is kept, nothing is recorded`,
   undecided: (name) => `“${name}” is there now`,
+  unseen: () => 'used by a sound that is shown elsewhere, nothing is recorded',
 };
 const again = (notes: Told[], kind: 'silent' | 'missing') =>
   notes.length === 1 ? `the ${kind} note` : `the ${notes.length} ${kind} notes`;
@@ -73,6 +77,7 @@ const again = (notes: Told[], kind: 'silent' | 'missing') =>
 /** Choosing the notes and pads of a drum kit, recording them, and what is left to do after that. */
 export function DrumKitCapture({
   rows,
+  unseen,
   problem,
   refused,
   onDecide,
@@ -86,7 +91,7 @@ export function DrumKitCapture({
 }: Props) {
   const taken = rows.filter(({ sound }) => sound),
     kept = rows.filter(({ action }) => action === 'keep'),
-    played = rows.length - kept.length,
+    played = rows.filter(({ action }) => isPlayed(action)).length,
     all = (choice: PadDecision['choice']) => taken.every(({ action }) => action === choice),
     indices = (some: readonly DrumRunRow[]) => some.map(({ padIndex }) => padIndex),
     { layout } = props,
@@ -217,6 +222,11 @@ export function DrumKitCapture({
           {props.timing}
         </p>
       )}
+      {unseen.map((text) => (
+        <p key={text} data-kit-unseen>
+          {text}
+        </p>
+      ))}
       <details>
         <summary>Optional timing details</summary>
         <label className="studio-guided-confirm">

@@ -29,6 +29,7 @@ export const DRUM_LAYOUT = [
   { name: 'hi-conga', note: 63 },
   { name: 'guiro', note: 73 },
 ] as const satisfies ReadonlyArray<{ name: string; note: number }>;
+export const DRUM_PADS = DRUM_LAYOUT.length;
 
 /** "pad 9, closed hi-hat", counted as the user sees it. */
 export const namedPad = (padIndex: number) => `pad ${padIndex + 1}, ${DRUM_LAYOUT[padIndex].name}`;

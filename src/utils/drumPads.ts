@@ -4,11 +4,12 @@
  * says nothing about the key that plays a pad: that depends on the pad alone.
  */
 import type { DrumSample } from '../context/AppContext';
-import { capital, DRUM_LAYOUT, namedPad, padNote, type PadLayout } from './drumLayout';
+import { capital, DRUM_LAYOUT, DRUM_PADS, namedPad, padNote, type PadLayout } from './drumLayout';
+import { isUsedUnseen, usedUnseenText } from './drumPlaces';
 import { hasSameAudio } from './multisampleZones';
 import type { ExpectedAssetIdentity } from './recordingApplication';
 
-export const DRUM_PADS = DRUM_LAYOUT.length;
+export { DRUM_PADS };
 
 /** The pad of one take. It belongs to that take, whatever happens to the others. */
 export interface PadDestination {
@@ -45,13 +46,16 @@ type PadConflictReason =
   /** The pad had this sound when the take was recorded, and nobody chose to replace it. */
   | 'undecided'
   /** Something else is on the pad than when it was decided. */
-  | 'changed';
+  | 'changed'
+  /** The pad looks empty, but a sound that is shown elsewhere is exported to it. */
+  | 'unseen';
 /** Why a take cannot go on its pad as it was decided, looking at that pad alone. */
 export function padConflict(
   { padIndex, expected, replace }: PadDestination,
   pads: Pads,
 ): Exclude<PadConflictReason, 'several'> | undefined {
   if (!hasSameAudio(identity(padSound(pads, padIndex)), expected)) return 'changed';
+  if (isUsedUnseen(pads, padIndex)) return 'unseen';
   return padSound(pads, padIndex) && !replace ? 'undecided' : undefined;
 }
 /** A pad that was emptied since has nothing left to protect, so its take can simply go there. */
@@ -85,6 +89,7 @@ export function padConflictText(
     undecided = failing('undecided'),
     one = (indices: number[]) => new Set(indices).size === 1;
   const reasons = [
+    ...new Set(wanted.flatMap((padIndex) => usedUnseenText(pads, padIndex) ?? [])),
     ...(several.length
       ? [
           `More than one selected take is meant for ${padList(several)}. Select only one of them${one(several) ? '' : ' for each pad'}.`,
@@ -159,13 +164,20 @@ export const padAction = (
   pads: Pads,
   decisions: readonly PadDecision[],
 ): DrumRunRow['action'] =>
-  padSound(pads, padIndex) ? (decisionNow(decisions, padIndex, pads) ?? 'undecided') : 'record';
+  padSound(pads, padIndex)
+    ? (decisionNow(decisions, padIndex, pads) ?? 'undecided')
+    : isUsedUnseen(pads, padIndex)
+      ? 'unseen'
+      : 'record';
+/** Whether a note is played for a pad, or would be once it is decided what happens to its sound. */
+export const isPlayed = (action: DrumRunRow['action']) => action !== 'keep' && action !== 'unseen';
 export interface DrumRunRow {
   note: number;
   padIndex: number;
   /** The sound that is on the pad now. */
   sound?: DrumSample;
-  action: 'record' | 'replace' | 'keep' | 'undecided';
+  /** `unseen`: a sound that is shown elsewhere is exported to the pad, so nothing can go there. */
+  action: 'record' | 'replace' | 'keep' | 'undecided' | 'unseen';
   /** Another pad has this note too, so nobody could tell which of them it is for. */
   shared?: boolean;
 }
@@ -197,7 +209,7 @@ export function planDrumRun(
     return refuse(`The number of pads must be a whole number from 1 to ${DRUM_PADS}.`);
   if (firstPad + count > DRUM_PADS)
     return refuse(
-      `${count} pads from pad ${firstPad + 1} would go past pad ${DRUM_PADS}, the last one. Record at most ${DRUM_PADS - firstPad}, or start at a lower pad.`,
+      `${count} pads from ${namedPad(firstPad)}, would go past ${namedPad(DRUM_PADS - 1)}, the last one. Record at most ${DRUM_PADS - firstPad}, or start at a lower pad.`,
     );
   if (firstNote + count > 128)
     return refuse(
@@ -255,11 +267,12 @@ export function drumRunNotes({ rows, problem }: DrumRunPlan) {
   const undecided = rows.filter(({ action }) => action === 'undecided');
   if (undecided.length)
     return { problem: undecidedText(undecided.map(({ padIndex }) => padIndex)) };
-  const recorded = rows.filter(({ action }) => action !== 'keep');
+  const recorded = rows.filter(({ action }) => isPlayed(action));
   if (!recorded.length)
     return {
-      problem:
-        'All of these pads already have sounds, and you chose to keep them, so there is nothing to record.',
+      problem: rows.some(({ action }) => action === 'keep')
+        ? 'All of these pads already have sounds, and you chose to keep them, so there is nothing to record.'
+        : 'All of these pads are used by sounds that are shown elsewhere, so there is nothing to record.',
     };
   return {
     notes: recorded.map(({ note, padIndex, sound, action }) => ({

@@ -7,6 +7,7 @@ import {
   hasSameAudio,
 } from './multisampleZones';
 import { keepCrossfades } from './importedCrossfade';
+import { freePads, usedUnseenText } from './drumPlaces';
 import { DRUM_PADS, padConflictText, padSound, type PadDestination } from './drumPads';
 import { normalizeSection, type SampleSection } from './sampleSection';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
@@ -194,7 +195,9 @@ function assertPads(
   const first =
       target.kind === 'drum' && target.decision !== 'choose-empty' ? target.padIndex : undefined,
     byHand = own.length < takes.length && first !== undefined ? [first] : [],
-    conflict = own.length ? padConflictText(own, pads, byHand) : undefined;
+    conflict = own.length
+      ? padConflictText(own, pads, byHand)
+      : byHand.map((padIndex) => usedUnseenText(pads, padIndex)).find(Boolean);
   if (conflict) throw new Error(conflict);
 }
 
@@ -358,8 +361,9 @@ export function finalizeRecordingApplication(
     }
     if (start) assignedIds.push(first.id);
     for (const asset of others.slice(start)) {
-      const empty = drums.slice(0, 24).findIndex((sample) => !sample?.isLoaded);
-      if (empty >= 0) {
+      // Looked at again for each, because the one before took a pad.
+      const [empty] = freePads(drums);
+      if (empty !== undefined) {
         drums[empty] = { ...asset.sample, isAssigned: true, assignedKey: empty };
         assignedIds.push(asset.id);
       } else drums.push({ ...asset.sample, isAssigned: false, assignedKey: undefined });

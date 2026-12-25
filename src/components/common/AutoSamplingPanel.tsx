@@ -30,10 +30,12 @@ import {
   standardNotes,
   type PadLayout,
 } from '../../utils/drumLayout';
+import { usedUnseenText } from '../../utils/drumPlaces';
 import {
   DRUM_PADS,
   drumRunNotes,
   drumRunResult,
+  isPlayed,
   padAction,
   padSound,
   planDrumRun,
@@ -698,7 +700,7 @@ export function AutoSamplingPanel(props: Props) {
     fieldProblem = Object.values(fieldProblems).at(0)?.reason,
     kitProblem = kit && (fieldProblem ?? drumRunNotes(kit).problem),
     /** Pads that the run records, or would once it is decided what happens to their sounds. */
-    checkRows = kit?.rows.filter(({ action }) => action !== 'keep') ?? [],
+    checkRows = kit?.rows.filter(({ action }) => isPlayed(action)) ?? [],
     /** What a pad is known by in the choice of one to check. Its own note can be changed there. */
     checkValue = ({ note, padIndex }: { note: number; padIndex: number }) =>
       matched ? padIndex : note,
@@ -760,7 +762,7 @@ export function AutoSamplingPanel(props: Props) {
   const actionNow = ({ pad }: RunNote) =>
       pad && drums ? padAction(pad.padIndex, drums.pads, drums.decisions) : 'record',
     // Nothing is played for a pad that is kept. Its notes come back when that is decided otherwise.
-    isWanted = (note: RunNote) => actionNow(note) !== 'keep',
+    isWanted = (note: RunNote) => isPlayed(actionNow(note)),
     missingNotes = byPad(unfinishedNotes.filter(isWanted)),
     silentAgain = byPad(silentNotes.filter(isWanted)),
     openPads = askedPads.filter(
@@ -2010,6 +2012,7 @@ export function AutoSamplingPanel(props: Props) {
           onCount={(pads) => setKitSize({ pads, saved: pads })}
           field={strictField}
           rows={kit.rows}
+          unseen={kit.rows.flatMap(({ padIndex }) => usedUnseenText(drums.pads, padIndex) ?? [])}
           problem={kitProblem}
           refused={startRefused}
           onDecide={(choice) =>

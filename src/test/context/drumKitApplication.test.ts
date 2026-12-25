@@ -180,6 +180,21 @@ describe('takes of a drum kit, each with a pad of its own', () => {
         /More than one selected take is meant for pad 5/,
       );
     });
+    it('a pad that looks empty is used by a sound that is shown elsewhere', async () => {
+      const before = [...now().drumSamples];
+      dispatch(load(0, 90));
+      const elsewhere = now().drumSamples.map((sample, index) =>
+        index ? sample : { ...sample, isAssigned: true, assignedKey: 6 },
+      );
+      history = createHistory({ ...now(), drumSamples: before });
+      const prepared = await prepare([take(6, 101), take(7, 102)]);
+      history = createHistory({ ...now(), drumSamples: elsewhere });
+      dispatch({ type: 'COMMIT_PREPARED_RECORDINGS', payload: { operationId: 'late', prepared } });
+      expect(now().drumSamples).toBe(elsewhere);
+      expect(now().recordingCommitResult?.error).toMatch(
+        /^No takes were added\. Pad 7, tambourine, is used by “old-1\.wav”, which is shown on pad 1/,
+      );
+    });
     it('a pad does not exist', async () => {
       const wrong = { ...take(0, 101), pad: { ...take(0, 101).pad!, padIndex: 24 } };
       await expect(prepare([wrong])).rejects.toThrow(/pad/);
@@ -205,6 +220,28 @@ describe('takes of a drum kit, each with a pad of its own', () => {
         [2, 102],
         [3, 81],
         [6, 80],
+      ]);
+    });
+    it('never go to a pad that only an exported sound uses', async () => {
+      dispatch(load(5, 90));
+      const unseen = (key: number) => {
+        history = createHistory({
+          ...now(),
+          drumSamples: now().drumSamples.map((sample, index) =>
+            index === 5 ? { ...sample, isAssigned: true, assignedKey: key } : sample,
+          ),
+        });
+      };
+      unseen(8);
+      await expect(prepare([byHand(80)], onPad(8))).rejects.toThrow(
+        /^Pad 9, closed hi-hat, is used by “old-6\.wav”/,
+      );
+      unseen(0);
+      await add([byHand(80), byHand(81)]);
+      expect(await regions()).toEqual([
+        [1, 90],
+        [2, 80],
+        [3, 81],
       ]);
     });
     it('are refused together when both are meant for the same pad', async () => {

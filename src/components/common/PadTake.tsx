@@ -1,5 +1,6 @@
 import type { DrumSample } from '../../context/AppContext';
 import { capital, namedPad } from '../../utils/drumLayout';
+import { usedUnseenText } from '../../utils/drumPlaces';
 import { onPadsNow, padConflict, padSound, type PadDestination } from '../../utils/drumPads';
 
 /** Where a take of a drum kit goes, and what is decided about the sound that is there now. */
@@ -27,7 +28,7 @@ export function PadTake({
     <div className="studio-pad-take" data-pad-take={padIndex + 1}>
       <p>
         <strong>{capital(namedPad(padIndex))}</strong>, recorded from {playedNote}.{' '}
-        {!sound && 'The pad is empty.'}
+        {!sound && (usedUnseenText(pads, padIndex) ?? 'The pad is empty.')}
       </p>
       {sound && (
         <>
