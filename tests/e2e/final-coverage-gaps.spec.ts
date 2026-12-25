@@ -476,8 +476,8 @@ test('focused drum audition starts audio and direction changes are undoable', as
     AudioBufferSourceNode.prototype.start = function (
       ...args: Parameters<AudioBufferSourceNode['start']>
     ) {
+      original.apply(this, args);
       Reflect.set(window, 'gapAuditions', Reflect.get(window, 'gapAuditions') + 1);
-      return original.apply(this, args);
     };
   });
   await drumKitWithPadThree(page, 'Gap audition kit', 'gap-audition.wav');

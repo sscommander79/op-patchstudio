@@ -11,8 +11,8 @@ for (const width of [1440, 390])
       AudioBufferSourceNode.prototype.start = function (
         ...args: Parameters<AudioBufferSourceNode['start']>
       ) {
+        original.apply(this, args);
         (window as unknown as { __auditPlayback: number }).__auditPlayback++;
-        return original.apply(this, args);
       };
     });
     await gotoWorkspace(page, 'drum');
