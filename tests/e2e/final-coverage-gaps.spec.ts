@@ -6,6 +6,7 @@ import {
   expectMultisampleLoaded,
   gotoWorkspace,
   openDrumAdvanced,
+  saveToLibrary,
 } from './workspace-actions';
 
 // Final coverage gaps. Each test reaches a control the current source inventory shows with no recorded
@@ -120,7 +121,7 @@ async function openTransfer(page: Page) {
   await expect(page.getByRole('heading', { level: 1, name: 'Back up and transfer' })).toBeVisible();
 }
 
-test('transfer instrument choice retargets the file actions without losing either project, and Save to library saves the chosen one', async ({
+test('transfer instrument choice retargets the file actions without losing either project, and Save saves the chosen one', async ({
   page,
 }) => {
   await drumKitWithPadThree(page, 'Gap transfer kit', 'gap-kick.wav');
@@ -151,7 +152,7 @@ test('transfer instrument choice retargets the file actions without losing eithe
   );
   await expect(instrumentName(page)).toHaveValue('Gap transfer kit');
 
-  await toolbar(page).getByRole('button', { name: 'Save to library', exact: true }).click();
+  await saveToLibrary(page);
   await expect(
     page.getByText('Saved drum kit “Gap transfer kit” to the library in this browser.', {
       exact: true,
@@ -439,7 +440,7 @@ test('a search miss in Favorites can switch to all presets and clear the query w
 }) => {
   await drumKitWithPadThree(page, 'Gap favorite kit', 'gap-favorite.wav');
   await openTransfer(page);
-  await toolbar(page).getByRole('button', { name: 'Save to library', exact: true }).click();
+  await saveToLibrary(page);
   await expect(
     page.getByText('Saved drum kit “Gap favorite kit” to the library in this browser.', {
       exact: true,

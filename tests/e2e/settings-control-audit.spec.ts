@@ -1,5 +1,5 @@
 import { expect, test } from './control-audit-test';
-import { gotoWorkspace, openAdvanced, projectAction } from './workspace-actions';
+import { gotoWorkspace, openAdvanced, openWorkspace } from './workspace-actions';
 
 // Disposable browser projects only. Exercise the public controls and the shared
 // undo/redo contract; no physical MIDI/audio devices or saved user projects.
@@ -69,9 +69,9 @@ for (const workspace of ['drum', 'multisample'] as const) {
   });
 }
 
-test('Project menu Open library synchronizes the route and survives reload', async ({ page }) => {
+test('Library synchronizes the route and survives reload', async ({ page }) => {
   await gotoWorkspace(page, 'drum');
-  await projectAction(page, 'Open library');
+  await openWorkspace(page, 'library');
   await expect(page.getByRole('complementary', { name: 'Library collections' })).toBeVisible();
   await expect(page).toHaveURL(/#\/studio\/library$/);
   await page.reload();

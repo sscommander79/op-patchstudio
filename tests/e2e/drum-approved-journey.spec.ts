@@ -182,12 +182,12 @@ test('approved desktop journey preserves edits and exports a real OP-XY kit', as
   await expectDrumLoaded(page, 2);
   await expect(editor).toContainText('kick-approved.wav');
 
-  await toolbar.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
-  const preflight = page.getByRole('dialog', { name: 'Export OP-XY preset', exact: true });
-  await preflight.getByLabel('Instrument name', { exact: true }).fill('Approved drum journey');
+  await toolbar.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
+  const preflight = page.getByRole('dialog', { name: 'Download for OP-XY', exact: true });
+  await preflight.getByLabel('Name', { exact: true }).fill('Approved drum journey');
   await shot('export-real-preflight');
   const pending = page.waitForEvent('download');
-  await preflight.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
+  await preflight.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
   const download = await pending;
   expect(await download.failure()).toBeNull();
   const file = await download.path();
@@ -224,11 +224,20 @@ test('approved desktop journey preserves edits and exports a real OP-XY kit', as
     expect(data.some((value) => value !== 0)).toBe(true);
   }
   await expect(preflight.getByRole('status', { name: 'Preset download status' })).toContainText(
-    'browser created',
+    'browser was asked to save',
   );
   await shot('export-real-complete');
-  await preflight.getByRole('button', { name: 'Return to kit', exact: true }).click();
+  await expect(preflight.getByRole('region', { name: 'Copy to OP-XY' })).toContainText(
+    'a folder named Approved drum journey.preset',
+  );
+  await preflight.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(preflight).toBeHidden();
+  await expect(
+    toolbar.getByRole('button', { name: 'Download for OP-XY', exact: true }),
+  ).toBeFocused();
+  await expect(toolbar.getByLabel('Instrument name', { exact: true })).toHaveValue(
+    'Approved drum journey',
+  );
   await expect(editor).toBeVisible();
   await expectDrumLoaded(page, 2);
   await expect(editor).toContainText('kick-approved.wav');

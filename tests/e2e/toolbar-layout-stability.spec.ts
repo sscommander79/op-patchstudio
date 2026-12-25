@@ -118,16 +118,15 @@ for (const workspace of ['drum', 'multisample'] as const) {
           };
           const baseline = await measure('Checking saved work…');
           expect(baseline.controls.map(({ name }) => name)).toEqual([
-            ...(fileActions ? ['Back up project', 'Open project', 'Save to library'] : []),
+            ...(fileActions ? ['Back up project', 'Open project'] : []),
             'Undo',
             'Redo',
             'Project',
-            'Save to library',
             'Back up project',
             'Open project',
             'Use these settings for new instruments',
-            'Open library',
-            'Download OP-XY preset',
+            'Save',
+            'Download for OP-XY',
           ]);
           const measurements = [baseline];
           const record = async (text: string) => {
@@ -354,7 +353,7 @@ for (const workspace of ['drum', 'multisample'] as const) {
           parseFloat(getComputedStyle(document.documentElement).fontSize),
         );
         // The 1500px page cap leaves at most 1370px at 200% after the measured
-        // offset: the 59.75rem/65rem edges are unreachable, not test-only widened.
+        // offset: the 59.75rem/67.5rem edges are unreachable, not test-only widened.
         const boundaries = [
           ...(fontPercent === 125
             ? []
@@ -366,9 +365,13 @@ for (const workspace of ['drum', 'multisample'] as const) {
             ? []
             : [
                 { label: '59.75rem', pixels: 59.75 * rootFont },
-                // The old 64rem edge is masked; the transition is at 65rem/1040px.
+                // The old 64rem edge is masked; the transition is at 67.5rem/1080px.
                 { label: '64rem', pixels: 64 * rootFont },
-                { label: '65rem', pixels: 65 * rootFont },
+                // The transfer page is at most 1328px wide at 125%. Its actions always have their own
+                // row, so this edge changes nothing there, and the earlier one stays as a sample.
+                fileActions && fontPercent === 125
+                  ? { label: '65rem', pixels: 65 * rootFont }
+                  : { label: '67.5rem', pixels: 67.5 * rootFont },
               ]),
           ...(fontPercent === 125
             ? []
@@ -376,11 +379,11 @@ for (const workspace of ['drum', 'multisample'] as const) {
                 { label: '956px', pixels: 956 },
                 // Retain the old full-row floor as a masked regression sample.
                 { label: '1023px', pixels: 1023 },
-                { label: '1040px', pixels: 1040 },
+                { label: '1080px', pixels: 1080 },
               ]),
         ];
         // At 75% the pixel floors mask the rem edges; at 125% rem guards decide.
-        // At 100% 59.75rem/956px and 65rem/1040px coincide. At 200% the
+        // At 100% 59.75rem/956px and 67.5rem/1080px coincide. At 200% the
         // unreachable rem floors keep both sides of every px sample stacked.
         for (const boundary of boundaries) {
           for (const side of [-1, 1]) {
@@ -395,7 +398,7 @@ for (const workspace of ['drum', 'multisample'] as const) {
               );
               expectNoToolbarOverlap(layout, context);
               const oneRow = !fileActions && layout.container >= Math.max(59.75 * rootFont, 956);
-              const compact = oneRow && layout.container <= Math.max(65 * rootFont, 1040);
+              const compact = oneRow && layout.container <= Math.max(67.5 * rootFont, 1080);
               if (oneRow) {
                 expect(
                   Math.abs(
@@ -511,7 +514,7 @@ for (const workspace of ['drum', 'multisample'] as const) {
           }
         }
         if (fontPercent === 75) {
-          for (const edge of [1023, 1040]) {
+          for (const edge of [1023, 1080]) {
             await test.step(`${workspace}/${fileActions}: 75% equality at ${edge}px`, async () => {
               await resizeToolbarContainer(page, main, edge);
               const layout = await toolbarLayout(toolbar);

@@ -1,4 +1,4 @@
-import { expect, type Download, type Page } from '@playwright/test';
+import { expect, type Download, type Locator, type Page } from '@playwright/test';
 
 /** On a loaded machine the page can stand still for some seconds after the click, and opens then. */
 const OPENING = { timeout: 20_000 };
@@ -50,7 +50,7 @@ export async function gotoWorkspace(page: Page, workspace: StudioWorkspace) {
 
 export async function projectAction(
   page: Page,
-  name: 'Save to library' | 'Back up project' | 'Open project' | 'Open library',
+  name: 'Back up project' | 'Open project' | 'Use these settings for new instruments',
 ) {
   const menu = page.locator('details.studio-project-menu');
   if ((await menu.getAttribute('open')) === null) await menu.locator('summary').click();
@@ -59,15 +59,26 @@ export async function projectAction(
   await action.click();
 }
 
+/** Beside the download, outside the project menu. */
+export const saveToLibrary = (page: Page) =>
+  page
+    .getByRole('region', { name: 'Instrument project controls', exact: true })
+    .getByRole('button', { name: 'Save', exact: true })
+    .click();
+
+/** The closed line of the download window. */
+export const downloadAdvanced = (dialog: Locator) =>
+  dialog.locator('details[data-advanced] > summary');
+
 export async function downloadDevicePreset(page: Page): Promise<Download> {
-  await page.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Export OP-XY preset' });
+  await page.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Download for OP-XY' });
   await expect(dialog).toBeVisible();
   const event = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
   const download = await event;
   await expect(dialog.getByRole('status', { name: 'Preset download status' })).toContainText(
-    'browser created',
+    'browser was asked to save',
   );
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(dialog).toBeHidden();

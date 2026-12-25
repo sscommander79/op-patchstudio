@@ -5,12 +5,14 @@ import { applyAudioImport } from './import-helpers';
 import { readCurrentSession, setCurrentSessionTimestamp } from './indexeddb-helpers';
 import {
   chooseDrumPadFile,
+  downloadAdvanced,
   downloadDevicePreset,
   expectDrumLoaded,
   gotoWorkspace,
   openAdvanced,
   openWorkspace,
   projectAction,
+  saveToLibrary,
 } from './workspace-actions';
 
 // Hand-built PCM fixtures avoid exercising the application's encoder to
@@ -40,9 +42,7 @@ async function loadPad(page: Page, label: string, file: ReturnType<typeof wavFix
   await expect(page.getByRole('region', { name: 'Focused sample editor' })).toContainText(
     file.name,
   );
-  await expect(
-    page.getByRole('button', { name: 'Download OP-XY preset', exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download for OP-XY', exact: true })).toBeVisible();
 }
 
 async function downloadPatch(page: Page, rename = true) {
@@ -227,7 +227,7 @@ test('library reload restores saved multisample settings and keeps the drum kit'
     );
   };
   await importSettings(original);
-  await projectAction(page, 'Save to library');
+  await saveToLibrary(page);
   await expect(
     page.getByText('Saved playable instrument “Library complete” to the library in this browser.', {
       exact: true,
@@ -452,13 +452,13 @@ test('float32 Original export produces PCM24 and keeps its preflight warning on 
   await settings.locator('#sample-rate').selectOption('0');
   await page.getByRole('textbox', { name: 'Instrument name', exact: true }).fill('Float export');
   for (let attempt = 0; attempt < 2; attempt++) {
-    await page.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Export OP-XY preset' });
+    await page.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Download for OP-XY' });
     const warning = dialog.getByText(/float audio will be converted to 24-bit PCM/);
     await expect(warning).toBeVisible();
     await expect(warning).toContainText('0 sanitised, 1 clipped');
     const event = page.waitForEvent('download');
-    await dialog.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
     const download = await event;
     expect(await download.failure()).toBeNull();
     const path = await download.path();
@@ -562,3 +562,51 @@ for (const processing of ['normalise Infinity', 'resample NaN'] as const) {
     }
   });
 }
+
+test('a kit without a name is two clicks from its file, under one name that is free', async ({
+  page,
+}) => {
+  await gotoWorkspace(page, 'drum');
+  await loadPad(page, 'KD1 drum key A', wavFixture('boom.wav'));
+  const toolbar = page.getByRole('region', { name: 'Instrument project controls', exact: true }),
+    projectName = toolbar.getByRole('textbox', { name: 'Instrument name', exact: true }),
+    undo = toolbar.getByRole('button', { name: 'Undo', exact: true }),
+    opener = toolbar.getByRole('button', { name: 'Download for OP-XY', exact: true }),
+    dialog = page.getByRole('dialog', { name: 'Download for OP-XY', exact: true }),
+    name = dialog.getByLabel('Name', { exact: true });
+  await projectName.fill('Drum kit');
+  await saveToLibrary(page);
+  await expect(page.getByText('Saved drum kit “Drum kit” to the library')).toBeVisible();
+  await undo.click();
+  await expect(projectName).toHaveValue('');
+
+  // Opened and closed, nothing is written.
+  await opener.click();
+  await expect(name).toHaveValue('Drum kit 2');
+  await downloadAdvanced(dialog).click();
+  await dialog.getByRole('checkbox', { name: 'Rename the sound files after the preset' }).check();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+  await expect(projectName).toHaveValue('');
+
+  await opener.click();
+  await expect(name).toHaveValue('Drum kit 2');
+  const event = page.waitForEvent('download');
+  // By keyboard, because Safari gives no focus to a button that is clicked.
+  await dialog.getByRole('button', { name: 'Download for OP-XY', exact: true }).press('Enter');
+  const download = await event;
+  expect(download.suggestedFilename()).toBe('Drum kit 2.preset.zip');
+  const zip = await JSZip.loadAsync(await readFile((await download.path())!));
+  expect(Object.keys(zip.files).sort()).toEqual(['Drum kit 2 KD1.wav', 'patch.json']);
+  const patch = JSON.parse(await zip.file('patch.json')!.async('string'));
+  expect(patch.name).toBe('Drum kit 2');
+  expect(patch.regions[0].sample).toBe('Drum kit 2 KD1.wav');
+  await expect(projectName).toHaveValue('Drum kit 2');
+  const steps = dialog.getByRole('region', { name: 'Copy to OP-XY', exact: true });
+  await expect(steps.getByRole('listitem')).toHaveCount(4);
+  await expect(steps).toContainText('a folder named Drum kit 2.preset');
+  await expect(
+    dialog.getByRole('button', { name: 'Download for OP-XY', exact: true }),
+  ).toBeFocused();
+});

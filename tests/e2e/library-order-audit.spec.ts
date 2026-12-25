@@ -1,5 +1,5 @@
 import { test, expect } from './control-audit-test';
-import { drumAdvanced, gotoWorkspace, openWorkspace, projectAction } from './workspace-actions';
+import { drumAdvanced, gotoWorkspace, openWorkspace, saveToLibrary } from './workspace-actions';
 for (const width of [1440, 390])
   test(`library ${width}px favorites and collection down/remove retain saved presets`, async ({
     page,
@@ -11,7 +11,7 @@ for (const width of [1440, 390])
     for (const name of ['First audit kit', 'Second audit kit']) {
       await page.getByLabel('Instrument name', { exact: true }).fill(name);
       await page.getByLabel('Instrument name', { exact: true }).blur();
-      await projectAction(page, 'Save to library');
+      await saveToLibrary(page);
       await expect(
         page.getByText(`Saved drum kit “${name}” to the library in this browser.`, { exact: true }),
       ).toBeVisible();

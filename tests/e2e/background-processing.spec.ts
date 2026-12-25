@@ -4,6 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { applyAudioImport } from './import-helpers';
 import {
+  downloadAdvanced,
   expectMultisampleLoaded,
   gotoWorkspace,
   openAdvanced,
@@ -88,8 +89,9 @@ async function cleanFitAndExport(page: Page, count: number) {
   );
 
   await page.getByRole('textbox', { name: 'Instrument name', exact: true }).fill('Background');
-  await page.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Export OP-XY preset', exact: true });
+  await page.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Download for OP-XY', exact: true });
+  await downloadAdvanced(dialog).click();
   const beforeFit = await page.evaluate(() => performance.now());
   await dialog.getByRole('button', { name: 'Find fit plan', exact: true }).click();
   const fit = dialog.getByRole('status', { name: 'Fit plan' });
@@ -100,7 +102,7 @@ async function cleanFitAndExport(page: Page, count: number) {
     (await fit.textContent())!.match(/([\d,]+) \/ [\d,]+ bytes/)![1].replaceAll(',', ''),
   );
   const event = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
   const zip = await JSZip.loadAsync(await readFile(await (await event).path()));
   const audio = await Promise.all(
     Object.values(zip.files)
