@@ -211,3 +211,4 @@ Follow the wave table in `GRAPH.md`. Wave 1 is S1, X2, F1 and P1 in parallel, ea
 - **P4 (save and download) and P6 (instrument editor, no loop at the start) start now** on the merged state, side by side; P5 follows P4, because it uses its copy steps.
 - **U1 P3 b2 done: 64dfd1a** (ten points; 4,234 unit; whole Chromium run 506 passed, 1 timeout under load that passes alone). Review 2 of the repairs runs on a frozen copy (scratchpad/p3r2); at the same time the builder merges harness/studio-next into its branch (b3; six files clash).
 - **M1, P4 and P6 are being built.**
+- **U1 P3 r2 (64dfd1a, repairs of b2): SPEC 3/4/0, STANDARDS 4/2/0; ten different points, all accepted for b4**, which follows b3 (update of the branch) in the same thread. Main ones: a held slider that is let go elsewhere does not end its Undo step; a yes for one slice without a pad counts for two. After b4 one review of b3 and b4 together, then the merge.
