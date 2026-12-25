@@ -848,6 +848,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
       {phase !== 'idle' && directPad && (
         <div
           role="status"
+          className="studio-reading-note"
           style={{
             position: 'fixed',
             bottom: 20,
