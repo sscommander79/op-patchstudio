@@ -2,6 +2,7 @@ import { evidenceFile as galleryEvidenceFile } from './evidence-helpers';
 import { test as base, expect, type Locator, type Page } from './control-audit-test';
 import { ADD_SOUNDS, applyAudioImport, importKeyPicker } from './import-helpers';
 import {
+  drumAdvanced,
   expectDrumLoaded,
   expectMultisampleLoaded,
   gotoWorkspace,
@@ -172,7 +173,7 @@ async function clearTransientOverlays(page: Page) {
   if (await page.locator('[role="dialog"]').count()) return;
   for (const control of [
     page.getByRole('button', { name: /^Dismiss .+ notification$/ }),
-    page.getByRole('button', { name: /^(Later|Got it)$/ }),
+    page.getByRole('button', { name: 'Later', exact: true }),
     page.getByRole('button', { name: 'Dismiss', exact: true }),
   ])
     for (const item of await control.all()) if (await item.isVisible()) await item.click();
@@ -248,7 +249,10 @@ const helpTopics = [
     title: 'Recording and review',
     says: 'What was recorded stays in the window until you add it.',
   },
-  { title: 'Library', says: 'The library is stored in this browser.' },
+  {
+    title: 'Library',
+    says: 'The library is stored in this browser. Once the browser has stored the studio files, the studio also opens without a connection; hosted pages such as the feedback form still need one.',
+  },
   { title: 'Back up or transfer', says: 'Full-library backup and restore is not available yet.' },
 ] as const;
 
@@ -438,7 +442,7 @@ async function libraryJourney(page: Page, s: Surface) {
   await expect(page.getByText('No saved presets yet', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Build a drum kit', exact: true }).click();
   await expectDrumLoaded(page, 0);
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await drumAdvanced(page).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
   await expectDrumLoaded(page, 10);
   await instrumentName(page).fill('Remaining kit');

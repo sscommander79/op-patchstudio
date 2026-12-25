@@ -1,6 +1,11 @@
 import sharp from 'sharp';
 import { expect, test, type Page } from './control-audit-test';
-import { expectMultisampleLoaded, gotoWorkspace } from './workspace-actions';
+import {
+  drumAdvanced,
+  expectDrumLoaded,
+  expectMultisampleLoaded,
+  gotoWorkspace,
+} from './workspace-actions';
 import { applyAudioImport } from './import-helpers';
 import { nativeControlKeys } from './keyboard-policy';
 
@@ -190,10 +195,8 @@ test.describe('studio appearance', () => {
     page,
   }) => {
     await gotoWorkspace(page, 'drum');
-    await page.getByText('Advanced settings +', { exact: true }).click();
+    await drumAdvanced(page).click();
     await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
-    await page.getByRole('button', { name: 'Organize →', exact: true }).click();
-    await page.getByRole('button', { name: 'Detailed sample editor', exact: true }).click();
     const loaded = page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded' });
     await expect(loaded).toBeVisible();
     await page.getByRole('button', { name: 'Forward', exact: true }).click();
@@ -315,9 +318,7 @@ test.describe('studio appearance', () => {
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Forward', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
-    await expect(
-      page.getByRole('region', { name: 'Drum pad instrument, 0 of 24 loaded' }),
-    ).toBeVisible();
+    await expectDrumLoaded(page, 0);
     await page.getByRole('button', { name: 'Redo', exact: true }).click();
     await expect(loaded).toBeVisible();
 
@@ -332,11 +333,10 @@ test.describe('studio appearance', () => {
   test('waveform canvases repaint with the new appearance tokens', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('opstudio-theme', 'dark'));
     await gotoWorkspace(page, 'drum');
-    await page.getByText('Advanced settings +', { exact: true }).click();
+    await drumAdvanced(page).click();
     await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
-    await page.getByRole('button', { name: 'Organize →', exact: true }).click();
-    await page.getByRole('button', { name: 'Detailed sample editor', exact: true }).click();
-    const canvas = page.locator('.studio-focus-main canvas').first();
+    await page.getByRole('button', { name: 'Table', exact: true }).click();
+    const canvas = page.locator('.drum-design canvas').filter({ visible: true }).first();
     await expect(canvas).toBeVisible();
     const cornerPixel = () =>
       canvas.evaluate((element: HTMLCanvasElement) => {

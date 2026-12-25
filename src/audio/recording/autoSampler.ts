@@ -173,6 +173,26 @@ export function noteSequence(settings: Pick<AutoSampleSettings, 'startNote' | 'e
     notes.push(note);
   return notes;
 }
+/** Why these times, each good by itself, cannot be used together, and which of them is the longest. */
+export function timesProblem({
+  holdSeconds,
+  tailSeconds,
+  readinessTimeoutSeconds,
+}: AutoSampleSettings) {
+  const { captureSeconds } = AUTO_SAMPLE_LIMITS,
+    together = holdSeconds + tailSeconds + readinessTimeoutSeconds;
+  if (!(together > captureSeconds)) return undefined;
+  const longest = Math.max(holdSeconds, tailSeconds, readinessTimeoutSeconds);
+  return {
+    setting:
+      longest === holdSeconds
+        ? ('holdSeconds' as const)
+        : longest === tailSeconds
+          ? ('tailSeconds' as const)
+          : ('readinessTimeoutSeconds' as const),
+    message: `Hold duration, Release tail and Audio readiness timeout are ${Number(together.toFixed(2))} seconds together. They must fit within the ${captureSeconds} seconds that one recording can take, so make one of them shorter.`,
+  };
+}
 export function validateAutoSampleSettings(settings: AutoSampleSettings) {
   integer('Lowest note', settings.startNote, 0, 127);
   integer('Highest note', settings.endNote, 0, 127);
@@ -188,13 +208,8 @@ export function validateAutoSampleSettings(settings: AutoSampleSettings) {
   const notes = noteSequence(settings);
   if (notes.length > AUTO_SAMPLE_LIMITS.notes)
     throw new Error(`Automatic capture is limited to ${AUTO_SAMPLE_LIMITS.notes} notes.`);
-  if (
-    settings.readinessTimeoutSeconds + settings.holdSeconds + settings.tailSeconds >
-    AUTO_SAMPLE_LIMITS.captureSeconds
-  )
-    throw new Error(
-      'Readiness, hold and release tail must fit within the 20 seconds allowed for one capture.',
-    );
+  const tooLong = timesProblem(settings);
+  if (tooLong) throw new Error(tooLong.message);
   return notes;
 }
 

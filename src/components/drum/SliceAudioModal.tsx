@@ -916,7 +916,7 @@ export function SliceAudioModal({
       )
         return;
       setDestination(keyIndex);
-      const usedUnseen = usedUnseenText(visibleSamples, keyIndex);
+      const usedUnseen = usedUnseenText(visibleSamples, { padIndex: keyIndex });
       if (usedUnseen) {
         setError(usedUnseen);
         return;

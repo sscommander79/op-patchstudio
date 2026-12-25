@@ -19,12 +19,10 @@ function Kit() {
       <DrumKeyboard />
       <DrumFocusWorkspace
         selectedIndex={0}
-        onSelect={vi.fn()}
+        onAddSounds={vi.fn()}
         onFileUpload={vi.fn()}
         onClear={vi.fn()}
         onRecord={vi.fn()}
-        onSlice={vi.fn()}
-        phase="prepare"
       />
     </>
   );
@@ -81,7 +79,7 @@ it.each([
     fireEvent(container.querySelector('[data-drum-pad="0"]')!, pointerDown);
   });
   await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Play selected' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Listen' }));
   });
   const marked = normalizeSecondRanges(RATE, RATE, { start, end }).sample;
   expect(play).toHaveBeenCalledTimes(2);

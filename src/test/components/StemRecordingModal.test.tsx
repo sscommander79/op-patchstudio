@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import JSZip from 'jszip';
 import { StemRecordingModal } from '../../components/common/StemRecordingModal';
-import { StemCaptureEngine } from '../../audio/recording/stemCapture';
-import { CaptureSession } from '../../audio/recording/captureSession';
+import { StemCaptureEngine, type StemSettings } from '../../audio/recording/stemCapture';
+import { CaptureSession, type CaptureStatus } from '../../audio/recording/captureSession';
 import type { StemMidiAccess } from '../../audio/recording/stemBrowser';
 import { midiRoutes } from '../../midi/routeLease';
 import { recordingLeases } from '../../audio/recording/recordingLease';
@@ -37,6 +38,107 @@ function pendingCaptureCleanup(close: ReturnType<typeof deferred>) {
     return close.promise;
   });
   return { start, dispose };
+}
+
+const advanced = () => document.querySelector<HTMLDetailsElement>('details[data-advanced]')!;
+const advancedLine = () => advanced().querySelector('summary small')!.textContent;
+
+const change = (label: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const press = (name: string) => userEvent.click(screen.getByRole('button', { name }));
+const row = (track: number) => screen.getByRole('group', { name: `Reviewed track ${track}` });
+
+/** Opens the window with an input and an output chosen, and the tick about mutes set. */
+async function openConnected() {
+  const output = { id: 'xy', name: 'OP-XY', state: 'connected', send: vi.fn(), clear: vi.fn() };
+  midiNavigator.requestMIDIAccess = vi.fn(async () => ({
+    outputs: new Map([['xy', output]]),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  navigator.mediaDevices.enumerateDevices = vi
+    .fn()
+    .mockResolvedValue([{ deviceId: 'input', kind: 'audioinput', label: 'OP-XY input' }]);
+  render(<StemRecordingModal isOpen onClose={vi.fn()} onSlice={vi.fn()} />);
+  await press('Enable MIDI');
+  await userEvent.selectOptions(screen.getByLabelText('MIDI output'), 'xy');
+  await screen.findByRole('option', { name: 'OP-XY input' });
+  await userEvent.selectOptions(screen.getByLabelText('Audio input'), 'input');
+  await userEvent.click(screen.getByText(/I understand recording will stop transport/i));
+  return output;
+}
+
+/** Each track that is recorded arrives at once, with a short sound. */
+function recordAtOnce() {
+  const audioBuffer = new AudioBuffer({ numberOfChannels: 1, length: 8, sampleRate: 8_000 });
+  return vi.spyOn(StemCaptureEngine.prototype, 'run').mockImplementation(async function (
+    this: StemCaptureEngine,
+    settings: StemSettings,
+  ) {
+    const { onResult } = (this as unknown as { deps: { onResult: (result: unknown) => void } })
+      .deps;
+    for (const track of settings.tracks)
+      onResult({
+        track,
+        take: { id: `${track}`, audioBuffer, frames: 8, sampleRate: 8_000, channels: 1 },
+        settings,
+        warnings: [],
+        timingVerified: false,
+      });
+  });
+}
+
+interface Heard {
+  resume: ReturnType<typeof vi.fn>;
+  close: ReturnType<typeof vi.fn>;
+  sources: Array<{
+    onended: (() => void) | null;
+    start: ReturnType<typeof vi.fn>;
+    stop: ReturnType<typeof vi.fn>;
+  }>;
+}
+/** The contexts that Review plays through, in their order. What is held answers when the test says so. */
+function reviewSound({
+  resumed = Promise.resolve(),
+  closed = Promise.resolve(),
+}: { resumed?: Promise<void>; closed?: Promise<void> } = {}) {
+  const heard: Heard[] = [];
+  vi.stubGlobal(
+    'AudioContext',
+    class {
+      destination = {};
+      sources: Heard['sources'] = [];
+      resume = vi.fn(() => resumed);
+      close = vi.fn(() => closed);
+      constructor() {
+        heard.push(this);
+      }
+      createBufferSource() {
+        const source = {
+          onended: null,
+          connect: vi.fn(),
+          disconnect: vi.fn(),
+          start: vi.fn(),
+          stop: vi.fn(),
+        };
+        this.sources.push(source);
+        return source;
+      }
+    },
+  );
+  return heard;
+}
+const stops = () => screen.queryAllByRole('button', { name: 'Stop playback' });
+/** Three tracks are in Review. */
+async function openReviewed() {
+  const run = recordAtOnce();
+  await openConnected();
+  for (const track of [2, 3])
+    await userEvent.click(screen.getByRole('checkbox', { name: `Track ${track}` }));
+  await press('Record selected');
+  await waitFor(() => expect(row(3)).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Record test' })).toBeEnabled());
+  return run;
 }
 
 describe('StemRecordingModal', () => {
@@ -74,6 +176,327 @@ describe('StemRecordingModal', () => {
     expect(
       screen.getByText(/cannot read or restore the original hardware mute state/i),
     ).toBeInTheDocument();
+  });
+  it('shows 13 fields before the first track, one Close, and the rest behind a closed line', () => {
+    render(<StemRecordingModal isOpen onClose={vi.fn()} onSlice={vi.fn()} />);
+    const dialog = screen.getByRole('dialog', { name: 'Record OP-XY tracks' }),
+      fields = [...dialog.querySelectorAll('input, select')],
+      behind = fields.filter((field) => field.closest('details'));
+    expect(fields.length - behind.length).toBe(13);
+    expect(behind).toHaveLength(11);
+    expect(advanced().open).toBe(false);
+    expect(advancedLine()).toBe('standard settings');
+    expect(screen.getAllByRole('button', { name: 'Close' })).toHaveLength(1);
+  });
+  it('counts on the closed line what is not standard', () => {
+    render(<StemRecordingModal isOpen onClose={vi.fn()} onSlice={vi.fn()} />);
+    change('Track 3 name', 'Kick');
+    expect(advancedLine()).toBe('1 changed');
+    change('Tail seconds', '0');
+    change('Mute settling ms', '300');
+    change('Input latency adjustment ms', '10');
+    expect(advancedLine()).toBe('4 changed');
+    // A track without a name of its own is called by its number, which is the standard.
+    change('Track 3 name', '');
+    expect(advancedLine()).toBe('3 changed');
+  });
+  it.each([
+    ['Bars (4/4)', '8', /fewer bars, or a shorter tail under Advanced/, 'Tail seconds'],
+    ['Tail seconds', '5', 'Tail must be from 0 to 4 seconds.', 'Tail seconds'],
+    ['Mute settling ms', '100', /Settling time must be a whole number/, 'Mute settling ms'],
+    [
+      'Input latency adjustment ms',
+      '900',
+      /Latency adjustment must be a whole number/,
+      'Input latency adjustment ms',
+    ],
+  ])(
+    'leads from Start to the setting behind Advanced that stops it (%s %s)',
+    (label, value, message, stops) => {
+      render(<StemRecordingModal isOpen onClose={vi.fn()} onSlice={vi.fn()} />);
+      expect(screen.queryByRole('button', { name: 'Open it' })).not.toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+      expect(screen.getByRole('button', { name: 'Record selected' })).toBeDisabled();
+      const reason = screen.getByText(message);
+      expect(reason.closest('details')).toBeNull();
+      fireEvent.click(within(reason).getByRole('button', { name: 'Open it' }));
+      expect(advanced().open).toBe(true);
+      expect(screen.getByLabelText(stops)).toHaveFocus();
+    },
+  );
+  it('leads to the settling time when the music fits and the recorder has no room for both', () => {
+    render(<StemRecordingModal isOpen onClose={vi.fn()} onSlice={vi.fn()} />);
+    change('Bars (4/4)', '8');
+    change('Tail seconds', '0');
+    change('Mute settling ms', '2000');
+    const reason = screen.getByText(/shorter settling time under Advanced/);
+    fireEvent.click(within(reason).getByRole('button', { name: 'Open it' }));
+    expect(screen.getByLabelText('Mute settling ms')).toHaveFocus();
+  });
+  it.each([
+    ['Bars (4/4)', '16'],
+    ['BPM', '10'],
+  ])('does not lead to Advanced when %s in view is what stops Start', (label, value) => {
+    render(<StemRecordingModal isOpen onClose={vi.fn()} onSlice={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    expect(screen.getByRole('button', { name: 'Record selected' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Open it' })).not.toBeInTheDocument();
+  });
+  it('says what helps when a retry is refused for its length, also with no track ticked', async () => {
+    const run = recordAtOnce();
+    await openConnected();
+    await press('Record test');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Track 1' }));
+    change('Bars (4/4)', '8');
+    expect(screen.getByText('Choose one to eight unique tracks from 1 to 8.')).toBeInTheDocument();
+    await press('Retry track 1');
+    expect(
+      await screen.findByText(
+        'Music plus tail must be 16 seconds or less. Use fewer bars, or a shorter tail under Advanced.',
+      ),
+    ).toHaveAttribute('role', 'alert');
+    expect(run).toHaveBeenCalledOnce();
+    change('Tail seconds', '0');
+    await press('Retry track 1');
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+  });
+  it('says what helps when the recordings are too large for the real input, and it does help', async () => {
+    vi.spyOn(CaptureSession.prototype, 'enableInput').mockResolvedValue(true);
+    vi.spyOn(CaptureSession.prototype, 'clockSnapshot').mockImplementation(() => ({
+      audioTime: 0,
+      sampleRate: 96_000,
+      performanceTime: performance.now(),
+    }));
+    vi.spyOn(CaptureSession.prototype, 'start').mockImplementation(function (this: CaptureSession) {
+      const { onStatus } = (
+        this as unknown as { deps: { onStatus: (status: CaptureStatus) => void } }
+      ).deps;
+      onStatus({ state: 'recording', elapsedFrames: 1, sampleRate: 96_000, channels: 2 });
+    });
+    const output = await openConnected();
+    for (let track = 2; track <= 8; track++)
+      await userEvent.click(screen.getByRole('checkbox', { name: `Track ${track}` }));
+    await press('Record selected');
+    expect(
+      await screen.findByText(
+        'These recordings do not fit in the 64 MiB that this window can hold. Use fewer bars, or a shorter tail under Advanced, or fewer tracks at a time.',
+      ),
+    ).toHaveAttribute('role', 'alert');
+    expect(output.send).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Record selected' })).toBeEnabled(),
+    );
+    change('Bars (4/4)', '3');
+    await press('Record selected');
+    await waitFor(() => expect(output.send).toHaveBeenCalled());
+    expect(screen.queryByText(/do not fit/)).not.toBeInTheDocument();
+    await press('Stop recording');
+  });
+  it('has Stop playback only in the row that plays, and hands its focus to Play', async () => {
+    const heard = reviewSound();
+    await openReviewed();
+    expect(stops()).toHaveLength(0);
+
+    await press('Play Track 2');
+    await waitFor(() => expect(stops()).toHaveLength(1));
+    expect(row(2)).toContainElement(stops()[0]);
+    // It is the last one, so that its place is empty when it goes and no second click hits another.
+    expect(within(row(2)).getAllByRole('button').at(-1)).toBe(stops()[0]);
+    await userEvent.click(stops()[0]);
+    expect(heard[0].sources[0].stop).toHaveBeenCalledOnce();
+    expect(stops()).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Play Track 2' })).toHaveFocus();
+
+    await press('Play Track 2');
+    await waitFor(() => expect(stops()).toHaveLength(1));
+    await press('Play Track 1');
+    await waitFor(() => expect(row(1)).toContainElement(stops()[0]));
+    expect(stops()).toHaveLength(1);
+    stops()[0].focus();
+    await waitFor(() => expect(heard[2].sources[0].start).toHaveBeenCalled());
+    act(() => heard[2].sources[0].onended!());
+    expect(stops()).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Play Track 1' })).toHaveFocus();
+
+    // A focus that is somewhere else stays there.
+    await press('Play Track 1');
+    await waitFor(() => expect(stops()).toHaveLength(1));
+    screen.getByLabelText('BPM').focus();
+    await waitFor(() => expect(heard[3].sources[0].start).toHaveBeenCalled());
+    act(() => heard[3].sources[0].onended!());
+    expect(stops()).toHaveLength(0);
+    expect(screen.getByLabelText('BPM')).toHaveFocus();
+  });
+  it('plays only the last of three requests when the sound before them ends slowly', async () => {
+    const slow = deferred(),
+      heard = reviewSound({ closed: slow.promise });
+    await openReviewed();
+    await press('Play Track 1');
+    await waitFor(() => expect(heard[0].sources[0].start).toHaveBeenCalled());
+    await press('Play Track 2');
+    await press('Play Track 3');
+    await act(async () => slow.resolve());
+    await waitFor(() => expect(heard.at(-1)!.sources[0]?.start).toHaveBeenCalled());
+    await act(async () => {});
+    expect(heard.filter(({ close }) => !close.mock.calls.length)).toHaveLength(1);
+    expect(heard.flatMap(({ sources }) => sources)).toHaveLength(2);
+    expect(stops()).toHaveLength(1);
+    expect(row(3)).toContainElement(stops()[0]);
+    await userEvent.click(stops()[0]);
+    expect(heard.every(({ close }) => close.mock.calls.length === 1)).toBe(true);
+  });
+  it.each([
+    [
+      'a recording',
+      async () => {
+        await press('Record test');
+        return () => press('Stop recording');
+      },
+    ],
+    [
+      'closing',
+      async () => {
+        await press('Close');
+        await press('Discard and close');
+        return async () => {};
+      },
+    ],
+  ])('starts no sound after %s while the sound before it still ends', async (_what, take) => {
+    const slow = deferred(),
+      heard = reviewSound({ closed: slow.promise });
+    const run = await openReviewed(),
+      recording = deferred();
+    run.mockImplementation(() => recording.promise);
+    vi.spyOn(StemCaptureEngine.prototype, 'cancel').mockImplementation(async () =>
+      recording.resolve(),
+    );
+    await press('Play Track 1');
+    await waitFor(() => expect(heard[0].sources[0].start).toHaveBeenCalled());
+    await press('Play Track 2');
+    const end = await take();
+    await act(async () => slow.resolve());
+    await act(async () => {});
+    expect(heard).toHaveLength(1);
+    expect(heard[0].sources).toHaveLength(1);
+    expect(stops()).toHaveLength(0);
+    await end();
+  });
+  it('gives a sound that never gets ready back at the next Play, Stop, a recording and closing', async () => {
+    const heard = reviewSound({ resumed: new Promise(() => {}) });
+    const run = await openReviewed(),
+      released = () => heard.map(({ close }) => close.mock.calls.length);
+    await press('Play Track 1');
+    await waitFor(() => expect(heard).toHaveLength(1));
+    // It can be stopped although nothing is heard yet.
+    expect(row(1)).toContainElement(stops()[0]);
+    await press('Play Track 2');
+    await waitFor(() => expect(heard).toHaveLength(2));
+    expect(released()).toEqual([1, 0]);
+    expect(row(2)).toContainElement(stops()[0]);
+    await userEvent.click(stops()[0]);
+    expect(released()).toEqual([1, 1]);
+    expect(stops()).toHaveLength(0);
+    await press('Play Track 3');
+    await waitFor(() => expect(heard).toHaveLength(3));
+    await press('Record test');
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+    expect(released()).toEqual([1, 1, 1]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Play Track 1' })).toBeEnabled());
+    await press('Play Track 1');
+    await waitFor(() => expect(heard).toHaveLength(4));
+    await press('Close');
+    await press('Discard and close');
+    expect(released()).toEqual([1, 1, 1, 1]);
+  });
+  it('says after a failure that the recording did not finish, and what is in Review', async () => {
+    const run = recordAtOnce(),
+      status = () => within(screen.getByRole('dialog')).getByRole('status').textContent;
+    await openConnected();
+    run.mockRejectedValueOnce(new Error('Synthetic failure.'));
+    await press('Record test');
+    expect(await screen.findByText('Synthetic failure.')).toBeInTheDocument();
+    await waitFor(() => expect(status()).toBe('The recording did not finish.'));
+    await press('Record test');
+    await waitFor(() => expect(status()).toMatch(/^Recording complete/));
+    // The engine tells some failures without rejecting.
+    const refuse = async function (this: StemCaptureEngine) {
+      (this as unknown as { deps: { onError: (message: string) => void } }).deps.onError(
+        'Refused.',
+      );
+    };
+    run.mockImplementationOnce(refuse);
+    await press('Record test');
+    await waitFor(() =>
+      expect(status()).toBe('The recording did not finish. 1 track is in Review.'),
+    );
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Track 2' }));
+    await press('Record selected');
+    await waitFor(() => expect(status()).toMatch(/^Recording complete/));
+    change('Bars (4/4)', '8');
+    await press('Retry track 1');
+    await waitFor(() =>
+      expect(status()).toBe('The recording did not start. 2 tracks are in Review.'),
+    );
+  });
+  it('calls a track by its name, or by its number, in Review, the WAV, the ZIP and its manifest', async () => {
+    const files: Array<{ name: string; blob: Blob }> = [];
+    let blob!: Blob;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((value) => {
+      blob = value as Blob;
+      return 'blob:test';
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      files.push({ name: this.download, blob });
+    });
+    recordAtOnce();
+    await openConnected();
+    change('Track 2 name', 'Snare');
+    change('Track 2 name', '');
+    change('Track 3 name', 'Kick');
+    for (const track of [2, 3])
+      await userEvent.click(screen.getByRole('checkbox', { name: `Track ${track}` }));
+    await press('Record selected');
+    await waitFor(() => expect(row(3)).toBeInTheDocument());
+    const names = ['Track 1', 'Track 2', 'Kick'],
+      entries = ['Track-1.wav', 'Track-2.wav', 'Kick.wav'];
+    for (const [index, name] of names.entries()) {
+      expect(within(row(index + 1)).getByLabelText('Name')).toHaveValue(name);
+      await userEvent.click(within(row(index + 1)).getByRole('button', { name: 'Download WAV' }));
+      await waitFor(() => expect(files).toHaveLength(index + 1));
+    }
+    expect(files.map(({ name }) => name)).toEqual(entries);
+    await press('Download all ZIP');
+    await waitFor(() => expect(files).toHaveLength(4));
+    const zip = await JSZip.loadAsync(await files[3].blob.arrayBuffer());
+    expect(Object.keys(zip.files).sort()).toEqual([...entries, 'manifest.json'].sort());
+    const manifest = JSON.parse(await zip.file('manifest.json')!.async('string'));
+    expect(
+      manifest.tracks.map(({ name, file }: { name: string; file: string }) => [name, file]),
+    ).toEqual(names.map((name, index) => [name, entries[index]]));
+  });
+  it('locks all eleven fields behind Advanced during a recording and keeps their values', async () => {
+    const finished = deferred();
+    vi.spyOn(StemCaptureEngine.prototype, 'run').mockReturnValue(finished.promise);
+    vi.spyOn(StemCaptureEngine.prototype, 'cancel').mockImplementation(async () =>
+      finished.resolve(),
+    );
+    await openConnected();
+    change('Track 4 name', 'Bass');
+    change('Tail seconds', '2');
+    change('Mute settling ms', '300');
+    change('Input latency adjustment ms', '20');
+    const fields = () => [...advanced().querySelectorAll('input')],
+      before = fields().map(({ value }) => value);
+    expect(fields()).toHaveLength(11);
+    expect(fields().filter(({ disabled }) => disabled)).toHaveLength(0);
+    await press('Record selected');
+    expect(fields().filter(({ disabled }) => disabled)).toHaveLength(11);
+    await press('Stop recording');
+    await waitFor(() => expect(fields().filter(({ disabled }) => disabled)).toHaveLength(0));
+    expect(fields().map(({ value }) => value)).toEqual(before);
+    expect(advancedLine()).toBe('4 changed');
   });
   it('renders readable unsupported guidance while retaining explicit controls', () => {
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'AudioWorkletNode');
@@ -114,7 +537,7 @@ describe('StemRecordingModal', () => {
     render(<StemRecordingModal isOpen onClose={close} onSlice={vi.fn()} />);
     await userEvent.click(screen.getByRole('button', { name: 'Enable MIDI' }));
     expect(screen.getByRole('button', { name: 'Enabling MIDI...' })).toBeDisabled();
-    await userEvent.click(screen.getAllByRole('button', { name: 'Close' })[0]);
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     const access = {
       outputs: new Map<string, never>(),
       addEventListener: vi.fn(),

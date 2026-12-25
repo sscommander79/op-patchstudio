@@ -8,6 +8,7 @@ import {
 } from './multisampleZones';
 import { keepCrossfades } from './importedCrossfade';
 import { freePads, usedUnseenText } from './drumPlaces';
+import { capital, DRUM_LAYOUT } from './drumLayout';
 import { DRUM_PADS, padConflictText, padSound, type PadDestination } from './drumPads';
 import { normalizeSection, type SampleSection } from './sampleSection';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
@@ -19,6 +20,8 @@ export interface RecordingTakeDraft {
   section?: SampleSection;
   id: string;
   name: string;
+  /** Nobody has chosen the name, so the sound is called after the drum pad where it lands. */
+  namedByApp?: boolean;
   audioBuffer: AudioBuffer;
   rootNote: number;
   /** The drum pad that this take is meant for. Without it the take goes where the target says. */
@@ -52,6 +55,7 @@ export interface PreparedRecordingAsset {
   rootNote: number;
   sample: DrumSample;
   pad?: PadDestination;
+  namedByApp?: boolean;
 }
 export interface PreparedRecordingApplication {
   instrument: 'drum' | 'multisample';
@@ -101,6 +105,18 @@ function sampleFor(file: File, audioBuffer: AudioBuffer): DrumSample {
     gain: 0,
     hasBeenEdited: false,
     isAssigned: false,
+  };
+}
+
+/** A sound without a pad of its own, on the pad that it gets. */
+function onPad({ sample, namedByApp }: PreparedRecordingAsset, padIndex: number): DrumSample {
+  const { file } = sample,
+    name = namedByApp && recordingFileName(capital(DRUM_LAYOUT[padIndex].name));
+  return {
+    ...sample,
+    ...(name && file && { name, file: new File([file], name, { type: file.type }) }),
+    isAssigned: true,
+    assignedKey: padIndex,
   };
 }
 
@@ -197,7 +213,7 @@ function assertPads(
     byHand = own.length < takes.length && first !== undefined ? [first] : [],
     conflict = own.length
       ? padConflictText(own, pads, byHand)
-      : byHand.map((padIndex) => usedUnseenText(pads, padIndex)).find(Boolean);
+      : byHand.map((padIndex) => usedUnseenText(pads, { padIndex })).find(Boolean);
   if (conflict) throw new Error(conflict);
 }
 
@@ -295,6 +311,7 @@ export async function prepareRecordingApplication(options: {
       rootNote: take.rootNote,
       sample: sampleFor(file, take.audioBuffer),
       pad: take.pad,
+      namedByApp: take.namedByApp,
     });
     await Promise.resolve();
   }
@@ -334,11 +351,7 @@ export function finalizeRecordingApplication(
         assertIdentity(current, target.expected, 'The drum replacement target');
         if (current?.isLoaded)
           drums.push({ ...current, isAssigned: false, assignedKey: undefined });
-        drums[target.padIndex] = {
-          ...first.sample,
-          isAssigned: true,
-          assignedKey: target.padIndex,
-        };
+        drums[target.padIndex] = onPad(first, target.padIndex);
         start = 1;
       } else if (target.decision !== 'choose-empty') {
         if (current?.isLoaded)
@@ -351,11 +364,7 @@ export function finalizeRecordingApplication(
             current?.file !== target.expected.file)
         )
           throw new Error('The target pad changed while recordings were preparing.');
-        drums[target.padIndex] = {
-          ...first.sample,
-          isAssigned: true,
-          assignedKey: target.padIndex,
-        };
+        drums[target.padIndex] = onPad(first, target.padIndex);
         start = 1;
       }
     }
@@ -364,7 +373,7 @@ export function finalizeRecordingApplication(
       // Looked at again for each, because the one before took a pad.
       const [empty] = freePads(drums);
       if (empty !== undefined) {
-        drums[empty] = { ...asset.sample, isAssigned: true, assignedKey: empty };
+        drums[empty] = onPad(asset, empty);
         assignedIds.push(asset.id);
       } else drums.push({ ...asset.sample, isAssigned: false, assignedKey: undefined });
     }

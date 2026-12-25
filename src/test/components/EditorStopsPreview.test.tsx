@@ -100,31 +100,16 @@ function Loaded({ children }: { children: ReactNode }) {
   }
   return children;
 }
-const nothing = () => {},
-  onPlayed = vi.fn();
+const nothing = () => {};
 const views = {
   'drum table': <DrumSampleTable onFileUpload={nothing} onClearSample={nothing} />,
   'drum Focus view': (
     <DrumFocusWorkspace
       selectedIndex={0}
-      onPlayed={onPlayed}
-      onSelect={nothing}
+      onAddSounds={nothing}
       onFileUpload={nothing}
       onClear={nothing}
       onRecord={nothing}
-      onSlice={nothing}
-    />
-  ),
-  'compact drum Focus view': (
-    <DrumFocusWorkspace
-      compact
-      selectedIndex={0}
-      onPlayed={onPlayed}
-      onSelect={nothing}
-      onFileUpload={nothing}
-      onClear={nothing}
-      onRecord={nothing}
-      onSlice={nothing}
     />
   ),
   'drum page': (
@@ -180,7 +165,6 @@ beforeEach(() => {
   }));
   sounding = new Set();
   started = 0;
-  onPlayed.mockClear();
   waking = undefined;
 });
 afterEach(() => {
@@ -192,9 +176,7 @@ afterEach(() => {
 const cases = [
   ['drum table', 1280, 'waveform'],
   ['drum table', 390, 'waveform'],
-  ['drum Focus view', 1280, 'waveform'],
-  ['compact drum Focus view', 1280, 'waveform'],
-  ['compact drum Focus view', 1280, 'Trim'],
+  ['drum Focus view', 1280, 'Trim'],
   ['multisample table', 1280, 'waveform'],
   ['multisample table', 390, 'waveform'],
 ] as const;
@@ -302,100 +284,65 @@ it.each(pairs)('the zones at %i px with %s are silent after %s', async (width, h
   await waitFor(() => expect(sounding.size).toBe(0));
 });
 
-it.each(['drum Focus view', 'compact drum Focus view'] as const)(
-  'the %s says that a sound plays only once it does',
-  async (view) => {
-    let wake = asleep();
-    show(view);
-    listen();
-    open('waveform');
-    await wake();
-    expect(screen.queryByText(/^Playing/)).toBeNull();
-    expect(onPlayed).not.toHaveBeenCalled();
+it('the drum Focus view says that a sound plays only once it does', async () => {
+  let wake = asleep();
+  show('drum Focus view');
+  listen();
+  open('Trim');
+  await wake();
+  expect(screen.queryByText(/^Playing/)).toBeNull();
 
-    wake = asleep();
-    listen();
-    await act(settle);
-    expect(screen.queryByText(/^Playing/)).toBeNull();
-    await wake();
-    expect(onPlayed).toHaveBeenCalledOnce();
-    // Only the compact view has a line for it.
-    if (view === 'compact drum Focus view')
-      expect(screen.getByText('Playing sound.wav')).toBeVisible();
+  wake = asleep();
+  listen();
+  await act(settle);
+  expect(screen.queryByText(/^Playing/)).toBeNull();
+  await wake();
+  expect(screen.getByText('Playing sound.wav')).toBeVisible();
 
-    open('waveform');
-    expect(screen.queryByText(/^Playing/)).toBeNull();
-  },
-);
+  open('Trim');
+  expect(screen.queryByText(/^Playing/)).toBeNull();
+});
 
-it('the compact drum Focus view says that a sound could not be played', async () => {
+it('the drum Focus view says that a sound could not be played', async () => {
   const error = vi.spyOn(console, 'error').mockImplementation(nothing);
   waking = Promise.reject(new Error('no device'));
   waking.catch(nothing);
-  show('compact drum Focus view');
+  show('drum Focus view');
   listen();
   expect(await screen.findByText('Could not play this sound. Try Listen again.')).toBeVisible();
-  expect(onPlayed).not.toHaveBeenCalled();
   error.mockRestore();
 });
 
 describe('the drum page', () => {
-  beforeEach(() => window.addEventListener('opstudio-sample-played', onPlayed));
-  afterEach(() => window.removeEventListener('opstudio-sample-played', onPlayed));
-  const play = () => fireEvent.click(screen.getByRole('button', { name: /^Play the selected/ }));
+  const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  const pad = () =>
+    fireEvent.click(screen.getByRole('button', { name: /^(KD1 drum key|Pad 1, KD1)/ }));
 
-  it('says that the selected sound plays, and moves the guide on, only once it does', async () => {
+  it('starts a pad that is pressed twice only once', async () => {
     show('drum page');
-    fireEvent.click(screen.getByRole('button', { name: /Try the kit$/ }));
     const wake = asleep();
-    play();
-    play();
-    await act(settle);
-    expect(screen.queryByText(/^Playing/)).toBeNull();
-    expect(onPlayed).not.toHaveBeenCalled();
+    pad();
+    pad();
     await wake();
     expect(started).toBe(1);
-    expect(screen.getByText('Playing sound.wav')).toBeVisible();
-    expect(onPlayed).toHaveBeenCalledOnce();
   });
 
-  it('moves the guide on for a pad only once it sounds', async () => {
-    show('drum page');
-    const wake = asleep(),
-      pad = screen.getByRole('button', { name: /^(KD1 drum key|Pad 1, KD1)/ });
-    fireEvent.click(pad);
-    fireEvent.click(pad);
-    await act(settle);
-    expect(onPlayed).not.toHaveBeenCalled();
-    await wake();
-    expect(started).toBe(1);
-    expect(onPlayed).toHaveBeenCalledOnce();
-  });
-
-  const go = (phase: RegExp) => fireEvent.click(screen.getByRole('button', { name: phase }));
-  const previews = [
-    [
-      'a pad',
-      /Prepare$/,
-      () => fireEvent.click(screen.getByRole('button', { name: /^(KD1 drum key|Pad 1, KD1)/ })),
-    ],
-    ['the Focus view', /Prepare$/, listen],
-    ['the table', /Prepare$/, listen],
-    ['the selected sound', /Try the kit$/, play],
-    ['a key', /Try the kit$/, () => fireEvent.keyDown(document, { key: 'a' })],
-  ] as const;
-  describe.each(previews)('leaving the phase of %s', (from, phase, start) => {
+  describe.each([
+    ['a pad', pad],
+    ['the Focus view', listen],
+    ['the table', listen],
+    ['a computer key', () => fireEvent.keyDown(document, { key: 'a' })],
+  ] as const)('leaving the kit for its sources after %s', (from, start) => {
     beforeEach(() => {
       show('drum page');
       if (from === 'the table')
         fireEvent.click(screen.getByRole('button', { name: 'Table', hidden: true }));
-      go(phase);
     });
 
     it('starts nothing late', async () => {
       const wake = asleep();
       start();
-      go(/Export$/);
+      press('Add sounds');
       await wake();
       expect(started).toBe(0);
     });
@@ -403,22 +350,10 @@ describe('the drum page', () => {
     it('ends what plays, and what is said about it', async () => {
       start();
       await waitFor(() => expect(sounding.size).toBe(1));
-      go(/Export$/);
+      press('Add sounds');
       expect(sounding.size).toBe(0);
-      go(phase);
+      press('Back to the kit →');
       expect(screen.queryByText(/^Playing/)).toBeNull();
     });
-  });
-
-  it('says that the selected sound could not be played', async () => {
-    const error = vi.spyOn(console, 'error').mockImplementation(nothing);
-    show('drum page');
-    fireEvent.click(screen.getByRole('button', { name: /Try the kit$/ }));
-    waking = Promise.reject(new Error('no device'));
-    waking.catch(nothing);
-    play();
-    expect(await screen.findByText('Could not play this sound. Try Listen again.')).toBeVisible();
-    expect(onPlayed).not.toHaveBeenCalled();
-    error.mockRestore();
   });
 });

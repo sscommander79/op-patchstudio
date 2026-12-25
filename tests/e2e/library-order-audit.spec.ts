@@ -1,12 +1,12 @@
 import { test, expect } from './control-audit-test';
-import { gotoWorkspace, openWorkspace, projectAction } from './workspace-actions';
+import { drumAdvanced, gotoWorkspace, openWorkspace, projectAction } from './workspace-actions';
 for (const width of [1440, 390])
   test(`library ${width}px favorites and collection down/remove retain saved presets`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 1000 });
     await gotoWorkspace(page, 'drum');
-    await page.getByText('Advanced settings +', { exact: true }).click();
+    await drumAdvanced(page).click();
     await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
     for (const name of ['First audit kit', 'Second audit kit']) {
       await page.getByLabel('Instrument name', { exact: true }).fill(name);
@@ -17,6 +17,15 @@ for (const width of [1440, 390])
       ).toBeVisible();
     }
     await openWorkspace(page, 'library');
+    // One page has no pager, and the sorting list with its direction is the one way to sort by name.
+    const saved = page.getByRole('checkbox', { name: /^Select .*audit kit$/ });
+    await expect(saved).toHaveCount(2);
+    await expect(page.getByRole('button', { name: /^(Previous|Next)$/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Name', exact: true })).toHaveCount(0);
+    await page.getByRole('combobox', { name: 'Sort presets' }).selectOption('name');
+    await expect(saved.first()).toHaveAttribute('aria-label', 'Select First audit kit');
+    await page.getByRole('button', { name: 'Sort descending', exact: true }).click();
+    await expect(saved.first()).toHaveAttribute('aria-label', 'Select Second audit kit');
     await page
       .getByRole('button', { name: /^Add (First|Second) audit kit to favorites$/ })
       .first()

@@ -43,8 +43,6 @@ vi.mock('../../components/drum/DrumPresetSettings', () => ({ DrumPresetSettings:
 vi.mock('../../components/drum/DrumBulkEditModal', () => ({ DrumBulkEditModal: () => null }));
 vi.mock('../../components/drum/SliceAudioModal', () => ({ SliceAudioModal: () => null }));
 vi.mock('../../components/drum/StudioDemoLoader', () => ({
-  FirstPresetGuide: () => null,
-  KitSetupGuide: () => null,
   StudioDemoLoader: () => null,
 }));
 vi.mock('../../components/multisample/VirtualMidiKeyboard', () => ({

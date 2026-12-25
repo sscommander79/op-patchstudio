@@ -461,6 +461,30 @@ async function controlsWhereItWas(page: Page, button: Locator, dialog: Locator) 
   }, area);
 }
 
+/** Opens the question on small, wide and large screens, and tells what came up under the press. */
+async function answersUnderThePress(page: Page, dialog: Locator, button: Locator, back: string) {
+  const found: Record<string, string[]> = {};
+  for (const [width, height] of [
+    [390, 844],
+    [393, 727],
+    [320, 568],
+    [844, 390],
+    [1280, 720],
+    [1440, 1400],
+    [2560, 2000],
+  ]) {
+    await page.setViewportSize({ width, height });
+    const controls = await controlsWhereItWas(page, button, dialog);
+    if (controls.length) found[`${back}, ${width} x ${height}`] = controls;
+    // The answers are on the screen without scrolling.
+    if (height > 500) await expect(question(dialog)).toBeInViewport({ ratio: 1 });
+    await dialog.getByRole('button', { name: back, exact: true }).click();
+    await expect(button).toBeFocused();
+    await expect(button).toBeInViewport();
+  }
+  return found;
+}
+
 test('the question about Undo puts no answer where the button that opened it was', async ({
   page,
 }) => {
@@ -470,26 +494,6 @@ test('the question about Undo puts no answer where the button that opened it was
   expect(shrunk()).toBe(1);
   await importFile(page, stereoWav('first-C4.wav', 19));
   await expectMultisampleLoaded(page, 1);
-  const found: Record<string, string[]> = {};
-  const lookAt = async (dialog: Locator, button: Locator, back: string) => {
-    for (const [width, height] of [
-      [390, 844],
-      [393, 727],
-      [320, 568],
-      [844, 390],
-      [1280, 720],
-      [1440, 1400],
-    ]) {
-      await page.setViewportSize({ width, height });
-      const controls = await controlsWhereItWas(page, button, dialog);
-      if (controls.length) found[`${back}, ${width} x ${height}`] = controls;
-      // The answers are on the screen without scrolling.
-      if (height > 500) await expect(question(dialog)).toBeInViewport({ ratio: 1 });
-      await dialog.getByRole('button', { name: back, exact: true }).click();
-      await expect(button).toBeFocused();
-      await expect(button).toBeInViewport();
-    }
-  };
 
   await page
     .getByLabel('choose multisample audio files')
@@ -497,16 +501,55 @@ test('the question about Undo puts no answer where the button that opened it was
   const adding = page.getByRole('dialog', { name: 'Import audio' });
   await assignImportKey(page, 'second-C4.wav', 72);
   await adding.getByLabel('Assignment for second-C4.wav').selectOption('replace');
-  await lookAt(adding, adding.getByRole('button', { name: ADD_SOUNDS }), 'Back to import');
+  const add = adding.getByRole('button', { name: ADD_SOUNDS });
+  const inImport = await answersUnderThePress(page, adding, add, 'Back to import');
   await adding.getByRole('button', { name: 'Cancel import' }).click();
 
   await openAdvanced(page, /Audio output and processing/);
   await page.getByRole('button', { name: 'Processing', exact: true }).click();
   const cleaning = page.getByRole('dialog', { name: 'Processing', exact: true });
-  await lookAt(
-    cleaning,
-    cleaning.getByRole('button', { name: 'Apply cleanup', exact: true }),
-    'Back to cleanup',
-  );
-  expect(found).toEqual({});
+  const apply = cleaning.getByRole('button', { name: 'Apply cleanup', exact: true });
+  const inCleanup = await answersUnderThePress(page, cleaning, apply, 'Back to cleanup');
+  expect({ ...inImport, ...inCleanup }).toEqual({});
+});
+
+test('nor does it in the recorder', async ({ page }) => {
+  test.setTimeout(120_000);
+  // A steady tone as the input, so that there is a take to add.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: Object.assign(new EventTarget(), {
+        getSupportedConstraints: () => ({}),
+        enumerateDevices: async () => [
+          { deviceId: 'tone', groupId: 'tone', kind: 'audioinput', label: 'Tone' },
+        ],
+        getUserMedia: async () => {
+          const context = new AudioContext();
+          await context.resume();
+          const output = context.createMediaStreamDestination();
+          const tone = new OscillatorNode(context, { frequency: 220 });
+          tone.connect(new GainNode(context, { gain: 0.3 })).connect(output);
+          tone.start();
+          return output.stream;
+        },
+      }),
+    });
+  });
+  const shrunk = await shrinkUndoBudget(page);
+  await gotoWorkspace(page, 'multisample');
+  expect(shrunk()).toBe(1);
+  await importFile(page, stereoWav('first-C4.wav', 19));
+  await expectMultisampleLoaded(page, 1);
+  await page.getByRole('button', { name: 'Record at assigned key', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Record takes' });
+  await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Start recording' }).click();
+  await expect(dialog.locator('[data-capture-state="recording"]')).toBeVisible();
+  await page.waitForTimeout(600);
+  await dialog.getByRole('button', { name: 'Stop recording' }).click();
+  await expect(dialog.locator('input[aria-label^="Name for take"]')).toHaveCount(1);
+  await dialog.getByRole('radio', { name: 'Replace', exact: true }).check();
+  const add = dialog.getByRole('button', { name: 'Add selected takes', exact: true });
+  expect(await answersUnderThePress(page, dialog, add, 'Back to takes')).toEqual({});
 });

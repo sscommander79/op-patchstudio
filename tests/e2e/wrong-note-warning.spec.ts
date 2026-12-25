@@ -14,20 +14,24 @@ import {
 } from './recorder-actions';
 import { downloadDevicePreset, expectMultisampleLoaded, gotoWorkspace } from './workspace-actions';
 
-/** An instrument inside the page: it answers MIDI on its own input, an octave below each key. */
+/**
+ * An instrument inside the page: it answers MIDI on its own input, an octave below each key.
+ *
+ * WebKit loses pieces of most streams between two audio contexts on a busy machine. There the
+ * instrument plays inside the context that listens, in place of its stream, so nothing can be lost.
+ */
 async function installLowInstrument(page: Page) {
-  await page.addInitScript(() => {
+  const isWebkit = page.context().browser()?.browserType().name() === 'webkit';
+  await page.addInitScript((playsInside) => {
     let play: ((note: number) => void) | undefined, release: (() => void) | undefined;
     const sent: number[] = [];
     Object.defineProperty(window, 'instrumentNotes', { value: sent });
-    const getUserMedia = async () => {
-      const context = new AudioContext({ sampleRate: 48_000 });
-      await context.resume();
-      const destination = context.createMediaStreamDestination(),
+    const instrument = (context: BaseAudioContext) => {
+      const sound = new GainNode(context),
         // An input is never quite silent, and always delivers audio.
         hum = new OscillatorNode(context, { frequency: 50 }),
         humLevel = new GainNode(context, { gain: 0.0003 });
-      hum.connect(humLevel).connect(destination);
+      hum.connect(humLevel).connect(sound);
       hum.start();
       play = (note) => {
         const now = context.currentTime,
@@ -42,13 +46,24 @@ async function installLowInstrument(page: Page) {
         voice.setPeriodicWave(wave);
         level.gain.setValueAtTime(0, now);
         level.gain.linearRampToValueAtTime(0.4, now + 0.01);
-        voice.connect(level).connect(destination);
+        voice.connect(level).connect(sound);
         voice.start();
         release = () => {
           level.gain.setTargetAtTime(0, context.currentTime, 0.03);
           voice.stop(context.currentTime + 0.4);
         };
       };
+      return sound;
+    };
+    if (playsInside)
+      AudioContext.prototype.createMediaStreamSource = function () {
+        return instrument(this) as unknown as MediaStreamAudioSourceNode;
+      };
+    const getUserMedia = async () => {
+      const context = new AudioContext({ sampleRate: 48_000 });
+      await context.resume();
+      const destination = context.createMediaStreamDestination();
+      if (!playsInside) instrument(context).connect(destination);
       const track = destination.stream.getAudioTracks()[0],
         stop = track.stop.bind(track);
       track.stop = () => {
@@ -109,7 +124,7 @@ async function installLowInstrument(page: Page) {
       configurable: true,
       value: async () => access,
     });
-  });
+  }, isWebkit);
 }
 async function recordRange(page: Page, start: number, end: number, hold = 0.9) {
   await gotoWorkspace(page, 'multisample');

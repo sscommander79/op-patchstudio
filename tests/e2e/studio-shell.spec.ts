@@ -19,7 +19,7 @@ test('overview does not load the drum editor until it is opened', async ({ page 
   await page.goto('/', { waitUntil: 'networkidle' });
   expect(requested.some((url) => /\/DrumTool(?:\.tsx|-[^/]+\.js)/.test(url))).toBe(false);
   await page.getByRole('button', { name: 'Open kit', exact: true }).click();
-  await expect(page.getByRole('group', { name: 'Drum keyboard', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'where are your drum sounds?' })).toBeVisible();
   expect(requested.some((url) => /\/DrumTool(?:\.tsx|-[^/]+\.js)/.test(url))).toBe(true);
 });
 

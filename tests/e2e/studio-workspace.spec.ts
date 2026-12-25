@@ -1,7 +1,7 @@
 import { expect, test, type Download } from './control-audit-test';
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
-import { gotoWorkspace } from './workspace-actions';
+import { drumAdvanced, expectDrumLoaded, gotoWorkspace } from './workspace-actions';
 
 const expectedBySlot = new Map([
   [0, 21_168],
@@ -72,19 +72,14 @@ test('Studio Seed plays, edits atomically, restores, and exports its sparse ten-
   `,
   });
   await gotoWorkspace(page, 'drum');
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await drumAdvanced(page).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
-  await page.getByRole('button', { name: 'Organize →', exact: true }).click();
-  await page.getByRole('button', { name: 'Detailed sample editor', exact: true }).click();
   await expect(
     page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded' }),
   ).toBeVisible();
   await expect(page.getByLabel('Instrument name')).toHaveValue('Studio Seed');
-  const guide = page.getByLabel('First preset guide');
-  await expect(guide).toBeVisible();
-  await expect(guide.locator('li').first()).toHaveAttribute('data-done', 'false');
 
-  await page.getByRole('button', { name: 'Play selected', exact: true }).click();
+  await page.getByRole('button', { name: 'Listen', exact: true }).click();
   await expect
     .poll(() =>
       page.evaluate(
@@ -94,12 +89,10 @@ test('Studio Seed plays, edits atomically, restores, and exports its sparse ten-
       ),
     )
     .toBeGreaterThan(0);
-  await expect(guide.locator('li').first()).toHaveAttribute('data-done', 'true');
 
   const direction = page.getByRole('button', { name: 'Forward', exact: true });
   await direction.click();
   await expect(page.getByRole('button', { name: 'Reverse', exact: true })).toBeVisible();
-  await expect(guide.locator('li').nth(1)).toHaveAttribute('data-done', 'true');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(direction).toBeVisible();
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
@@ -149,15 +142,9 @@ test('Studio Seed plays, edits atomically, restores, and exports its sparse ten-
     ),
   ).toBe(true);
   await preflight.getByRole('button', { name: 'Close', exact: true }).click();
-  await page
-    .getByRole('navigation', { name: 'Drum workflow', exact: true })
-    .getByRole('button', { name: /Prepare$/ })
-    .click();
 
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(
-    page.getByRole('region', { name: 'Drum pad instrument, 0 of 24 loaded' }),
-  ).toBeVisible();
+  await expectDrumLoaded(page, 0);
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
   await expect(
     page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded' }),

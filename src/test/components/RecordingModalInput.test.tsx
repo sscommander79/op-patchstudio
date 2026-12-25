@@ -332,6 +332,55 @@ describe('Connect for notes that the app plays', () => {
     expect(asked()).toBe(0);
   });
 
+  it.each([
+    ['is refused', () => Promise.reject(new Error('No list.'))],
+    ['never comes', () => new Promise<MediaDeviceInfo[]>(() => {})],
+  ])('goes on with MIDI, with the input closed, when the list of inputs %s', async (_, list) => {
+    const user = open('instrument');
+    vi.mocked(navigator.mediaDevices.enumerateDevices).mockImplementation(list);
+    await user.click(connectRoute());
+    expect(await screen.findByText('MIDI: connected', {}, { timeout: 15_000 })).toBeVisible();
+    expect(tracks).toHaveLength(1);
+    expect(live()).toEqual([]);
+    expect(alerts()).toEqual([
+      expect.stringMatching(/^Sound: The browser did not tell which inputs there are\./),
+    ]);
+    await waitFor(() => expect(recordingLeases.current()).toBeUndefined());
+    // It can be asked for again.
+    vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue([]);
+    await user.click(tryAgain('Sound')!);
+    expect(await screen.findByText('Sound: connected')).toBeVisible();
+    expect(alerts()).toEqual([]);
+  });
+
+  it('opens one sound also when the browser does not tell which inputs there are', async () => {
+    const user = open();
+    vi.mocked(navigator.mediaDevices.enumerateDevices).mockRejectedValue(new Error('No list.'));
+    await user.click(button('Start recording'));
+    await waitFor(() => expect(state()).toBe('recording'));
+    expect(alerts()).toEqual([]);
+    await user.click(button('Stop recording'));
+    await waitFor(() => expect(live()).toEqual([]));
+  });
+
+  it('does not come back for MIDI in a browser that has none, and says why nothing starts', async () => {
+    const { requestMIDIAccess } = navigator;
+    Object.assign(navigator, { requestMIDIAccess: undefined });
+    try {
+      const user = open('instrument'),
+        reason = () => document.querySelector('[data-starts-after]')!.textContent;
+      expect(reason()).toMatch(/^This browser cannot send MIDI/);
+      await user.click(connectRoute());
+      expect(await screen.findByText('Sound: connected')).toBeVisible();
+      expect(screen.getByText('MIDI: not possible in this browser')).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
+      expect(reason()).toMatch(/^This browser cannot send MIDI/);
+      expect(midi.enable).not.toHaveBeenCalled();
+    } finally {
+      Object.assign(navigator, { requestMIDIAccess });
+    }
+  });
+
   it('leaves nothing open when the window is closed during the question about the sound', async () => {
     const user = open('instrument'),
       answer = gate(),
@@ -400,6 +449,66 @@ describe('a saved setup', () => {
     await user.click(button('Stop'));
   });
 
+  it('is looked for again as long as the browser names no input, or gives way to the default', async () => {
+    stored = JSON.stringify({
+      profile: 'custom',
+      routes: { custom: { audioDeviceId: 'interface', outputId: 'synth', settings } },
+    });
+    midi.enabled = true;
+    const user = open('instrument'),
+      source = () => screen.getByLabelText('Sound comes from'),
+      reason = () => document.querySelector('[data-starts-after]')!.textContent,
+      connect = async (times: number) => {
+        await user.click(connectRoute());
+        await waitFor(() => expect(tracks).toHaveLength(times));
+        await waitFor(() => expect(live()).toEqual([]));
+        await settle();
+      };
+    await connect(1);
+    expect(connectRoute()).toBeEnabled();
+    expect(reason()).toBe('Connect first.');
+    expect(source()).toHaveDisplayValue('Saved input, not found yet');
+    expect(alerts()).toEqual([expect.stringMatching(/^The browser names no inputs, /)]);
+    const list = vi.mocked(navigator.mediaDevices.enumerateDevices);
+    list.mockResolvedValue([input('interface')]);
+    await connect(2);
+    expect(source()).toHaveValue('interface');
+    expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
+    expect(alerts()).toEqual([]);
+  });
+
+  it('gives way to the default input when that is chosen while the browser names none', async () => {
+    stored = JSON.stringify({
+      profile: 'custom',
+      routes: { custom: { audioDeviceId: 'interface', outputId: 'synth', settings } },
+    });
+    midi.enabled = true;
+    const user = open('instrument');
+    await user.click(connectRoute());
+    await screen.findByText(/^The browser names no inputs, /);
+    await user.selectOptions(screen.getByLabelText('Sound comes from'), '');
+    expect(screen.getByText('Sound: connected')).toBeVisible();
+    expect(saved().routes.custom).toMatchObject({ audioDeviceId: '' });
+    expect(document.querySelector('[data-starts-after]')).toHaveTextContent(/^Play the test note/);
+  });
+
+  it('gives way to an input that was chosen before the app plays the notes', async () => {
+    stored = JSON.stringify({
+      profile: 'custom',
+      routes: { custom: { audioDeviceId: 'interface', outputId: 'synth', settings } },
+    });
+    vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue([
+      input('built-in'),
+      input('interface'),
+    ]);
+    const user = open('one');
+    await screen.findByRole('option', { name: 'Input built-in' });
+    await user.selectOptions(screen.getByLabelText('Sound comes from'), 'built-in');
+    await user.click(button('Let the app play the notes'));
+    expect(screen.getByLabelText('Sound comes from')).toHaveValue('built-in');
+    expect(saved().routes.custom).toMatchObject({ audioDeviceId: 'built-in' });
+  });
+
   it('keeps the output of an interface that is unplugged when another setup is chosen', async () => {
     const routes = {
       custom: { audioDeviceId: 'interface', outputId: 'interface', settings },
@@ -411,7 +520,7 @@ describe('a saved setup', () => {
     vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue([input('built-in')]);
     const user = open('instrument'),
       choose = (value: string) => user.selectOptions(screen.getByLabelText('Saved setup'), value);
-    await screen.findByText(/saved MIDI output is unavailable/);
+    await screen.findByText(/saved MIDI output is not connected/);
     await choose('nina-digitakt');
     await waitFor(() => expect(screen.getByLabelText('Sound comes from')).toHaveValue('built-in'));
     await choose('ableton');

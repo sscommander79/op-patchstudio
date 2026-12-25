@@ -10,6 +10,7 @@ import type {
 } from '../../audio/recording/autoSampler';
 import { midiRoutes } from '../../midi/routeLease';
 import { connectRoute, hearTestNote, startAutomatic } from '../connect';
+import { isHeld } from '../isHeld';
 
 const midi = vi.hoisted(() => ({
   supported: true,
@@ -143,6 +144,8 @@ describe('AutoSamplingPanel', () => {
       <AutoSamplingPanel
         onAuditionCheck={async () => true}
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
+        audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
         retainedBytes={0}
@@ -191,6 +194,8 @@ describe('AutoSamplingPanel', () => {
       <AutoSamplingPanel
         onAuditionCheck={async () => true}
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
+        audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
         retainedBytes={0}
@@ -219,6 +224,8 @@ describe('AutoSamplingPanel', () => {
         <AutoSamplingPanel
           onAuditionCheck={async () => true}
           audioDeviceId="synthetic"
+          audioSelectionVersion={1}
+          audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
           disabled={false}
           retainedCount={0}
           retainedBytes={0}
@@ -262,6 +269,8 @@ describe('AutoSamplingPanel', () => {
       <AutoSamplingPanel
         onAuditionCheck={async () => true}
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
+        audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
         retainedBytes={0}
@@ -312,6 +321,8 @@ describe('AutoSamplingPanel', () => {
       <AutoSamplingPanel
         onAuditionCheck={async () => true}
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
+        audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
         retainedBytes={0}
@@ -347,6 +358,8 @@ describe('AutoSamplingPanel', () => {
       <AutoSamplingPanel
         onAuditionCheck={async () => true}
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
+        audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
         retainedBytes={0}
@@ -399,6 +412,8 @@ describe('AutoSamplingPanel', () => {
       <AutoSamplingPanel
         onAuditionCheck={async () => true}
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
+        audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
         retainedBytes={0}
@@ -452,6 +467,8 @@ describe('AutoSamplingPanel', () => {
       <AutoSamplingPanel
         onAuditionCheck={async () => true}
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
+        audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
         retainedBytes={0}
@@ -499,6 +516,8 @@ describe('AutoSamplingPanel', () => {
       <AutoSamplingPanel
         onAuditionCheck={async () => true}
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
+        audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
         retainedBytes={0}
@@ -646,9 +665,8 @@ describe('AutoSamplingPanel', () => {
       />
     );
 
-    it('explains manual alternatives without promising permission when the browser has no MIDI API', async () => {
+    it('explains manual alternatives without promising permission when the browser has no MIDI API', () => {
       setMidiApi(undefined);
-      const user = userEvent.setup();
       render(panel());
       const note = screen.getByRole('note');
       expect(note).toHaveTextContent(/This browser cannot send MIDI/);
@@ -661,10 +679,7 @@ describe('AutoSamplingPanel', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       // Asking again would not help, so nothing offers it.
       expect(screen.getByText('MIDI: not possible in this browser')).toBeVisible();
-      await user.click(connectRoute());
-      expect(midi.enable).not.toHaveBeenCalled();
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /Try again/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: /^(Connect|Try again)/ })).toBeNull();
     });
 
     it('offers a retry and manual alternatives when a supported browser refuses MIDI permission', async () => {
@@ -923,6 +938,7 @@ describe('AutoSamplingPanel', () => {
       return (
         <AutoSamplingPanel
           audioDeviceId={audio}
+          audioSelectionVersion={chosen ? 1 : 0}
           audioDevices={devices}
           onAudioDeviceChange={setAudio}
           disabled={false}
@@ -939,9 +955,13 @@ describe('AutoSamplingPanel', () => {
     render(<Harness />);
     await user.click(connectRoute());
     await hearTestNote(user);
-    // Another one more changes nothing.
+    // One more changes nothing for a chosen input. The default input may be that one now.
     act(() => setDevices([input, other, { deviceId: 'input-c', label: 'Input C' }]));
-    expect(startAutomatic()).toBeEnabled();
+    if (chosen) expect(startAutomatic()).toBeEnabled();
+    else {
+      expect(startAutomatic()).toBeDisabled();
+      await hearTestNote(user);
+    }
     act(() => setDevices([other]));
     expect(startAutomatic()).toBeDisabled();
     if (chosen) {
@@ -954,6 +974,74 @@ describe('AutoSamplingPanel', () => {
     // It is back, but nobody has heard it since.
     if (chosen) expect(screen.getByLabelText('Sound comes from')).toHaveValue('input-a');
     expect(startAutomatic()).toBeDisabled();
+  });
+
+  it('is not opened, or disturbed, by the late end of listening to a check that has fallen', async () => {
+    remember();
+    const listened: Array<(heard: boolean) => void> = [],
+      user = userEvent.setup();
+    render(
+      <AutoSamplingPanel
+        audioDeviceId=""
+        disabled={false}
+        retainedCount={0}
+        retainedBytes={0}
+        existingRoots={[]}
+        createCapture={recorder()}
+        onTake={vi.fn()}
+        onRunningChange={vi.fn()}
+        onAuditionCheck={() => new Promise((resolve) => listened.push(resolve))}
+      />,
+    );
+    const play = async () => {
+        await user.click(screen.getByRole('button', { name: 'Play a test note' }));
+        await user.click(await screen.findByRole('button', { name: 'Listen to it' }));
+      },
+      velocity = (value: number) =>
+        fireEvent.change(screen.getByLabelText('Velocity'), { target: { value: String(value) } });
+    await user.click(connectRoute());
+    await play();
+    velocity(90);
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    await play();
+    expect(listened).toHaveLength(2);
+    await act(async () => listened[0](true));
+    // The second one can still be heard, so it can still be stopped.
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
+    expect(startAutomatic()).toBeDisabled();
+    velocity(100);
+    await act(async () => listened[1](true));
+    expect(startAutomatic()).toBeDisabled();
+    await play();
+    await act(async () => listened[2](true));
+    expect(startAutomatic()).toBeEnabled();
+  });
+
+  it('is not kept in memory once it has fallen, also when it was heard', async () => {
+    remember();
+    const user = userEvent.setup();
+    let audio: AudioBuffer | undefined;
+    render(
+      <AutoSamplingPanel
+        audioDeviceId=""
+        disabled={false}
+        retainedCount={0}
+        retainedBytes={0}
+        existingRoots={[]}
+        createCapture={recorder()}
+        onTake={vi.fn()}
+        onRunningChange={vi.fn()}
+        onAuditionCheck={async (buffer) => {
+          audio = buffer;
+          return true;
+        }}
+      />,
+    );
+    await user.click(connectRoute());
+    await hearTestNote(user);
+    expect(isHeld(audio)).toBe(true);
+    fireEvent.change(screen.getByLabelText('Velocity'), { target: { value: '90' } });
+    expect(isHeld(audio)).toBe(false);
   });
 
   it('does not restore check evidence after an unchanged-output ports change during cleanup', async () => {
@@ -1009,6 +1097,8 @@ describe('AutoSamplingPanel', () => {
       <AutoSamplingPanel
         onAuditionCheck={async () => true}
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
+        audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
         retainedBytes={0}
@@ -1080,6 +1170,8 @@ describe('AutoSamplingPanel', () => {
       <AutoSamplingPanel
         onAuditionCheck={async () => true}
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
+        audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
         retainedBytes={0}
@@ -1107,6 +1199,8 @@ describe('AutoSamplingPanel', () => {
       <AutoSamplingPanel
         onAuditionCheck={async () => true}
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
+        audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
         retainedBytes={256 * 1024 * 1024 - 1}
@@ -1133,6 +1227,8 @@ describe('AutoSamplingPanel', () => {
     render(
       <AutoSamplingPanel
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
+        audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={1}
         retainedBytes={16}

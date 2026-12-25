@@ -274,13 +274,13 @@ describe('a free pad', () => {
     samples[0] = sound(100, 2);
     samples[24] = sound(200, 4);
     expect(free(withSounds(samples))).toEqual([10]);
-    expect(usedUnseenText(samples, 2)).toBe(
+    expect(usedUnseenText(samples, { padIndex: 2 })).toBe(
       'Pad 3, snare, is used by “100.wav”, which is shown on pad 1, kick. Move or swap it; then it goes to the pad that is shown.',
     );
-    expect(usedUnseenText(samples, 4)).toMatch(
+    expect(usedUnseenText(samples, { padIndex: 4 })).toMatch(
       /“200\.wav”, which is shown with the sounds without a pad\./,
     );
-    for (const pad of [0, 1, 9]) expect(usedUnseenText(samples, pad)).toBeUndefined();
+    for (const padIndex of [0, 1, 9]) expect(usedUnseenText(samples, { padIndex })).toBeUndefined();
   });
 
   it('is there again as soon as that sound was moved, as the text says', () => {

@@ -258,7 +258,7 @@ export function placeDrumFiles(
   const free = new Set(freePads(drums)),
     places = new Map<string, DrumPlace>(),
     taken = (padIndex: number) =>
-      usedUnseenText(drums, padIndex) ??
+      usedUnseenText(drums, { padIndex }) ??
       (padIndex < DRUM_LAYOUT.length && drums[padIndex]?.isLoaded
         ? `${capital(namedPad(padIndex))}, already has the sound “${drums[padIndex].name}”.`
         : undefined);
@@ -463,7 +463,7 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
             'The target pad is occupied. Choose Replace, another empty pad, or Unassigned.',
           );
         else {
-          const usedUnseen = usedUnseenText(trial, destination.padIndex);
+          const usedUnseen = usedUnseenText(trial, destination);
           if (usedUnseen) throw new Error(usedUnseen);
         }
         trial[destination.padIndex] = drumSample(asset, true, destination.padIndex);

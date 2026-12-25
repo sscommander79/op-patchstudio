@@ -4,7 +4,16 @@
  * says nothing about the key that plays a pad: that depends on the pad alone.
  */
 import type { DrumSample } from '../context/AppContext';
-import { capital, DRUM_LAYOUT, DRUM_PADS, namedPad, padNote, type PadLayout } from './drumLayout';
+import {
+  capital,
+  DRUM_LAYOUT,
+  DRUM_PADS,
+  padName,
+  padNameAnd,
+  padNote,
+  type KnownPad,
+  type PadLayout,
+} from './drumLayout';
 import { isUsedUnseen, usedUnseenText } from './drumPlaces';
 import { hasSameAudio } from './multisampleZones';
 import type { ExpectedAssetIdentity } from './recordingApplication';
@@ -12,8 +21,7 @@ import type { ExpectedAssetIdentity } from './recordingApplication';
 export { DRUM_PADS };
 
 /** The pad of one take. It belongs to that take, whatever happens to the others. */
-export interface PadDestination {
-  padIndex: number;
+export interface PadDestination extends KnownPad {
   /** What was on the pad when this was decided. Both are null for an empty pad. */
   expected: ExpectedAssetIdentity;
   /** Someone chose that the take takes the place of exactly that sound. */
@@ -28,17 +36,22 @@ export const padSound = (pads: Pads, padIndex: number) =>
 const identity = (sound: DrumSample | undefined): ExpectedAssetIdentity =>
   sound ? { audioBuffer: sound.audioBuffer, file: sound.file } : NOTHING;
 
+/** The only pad among these. Its sound is not known when it is not for one of them. */
+const oneOf = (pads: readonly KnownPad[]) => pads.find(({ numbered }) => numbered) ?? pads[0];
 /** "pad 3, snare", "pads 1, 2 and 5", counted as the user sees them. */
-export function padList(indices: readonly number[]) {
-  const pads = [...new Set(indices)].sort((a, b) => a - b),
-    shown = pads.map((index) => index + 1);
-  return pads.length < 2
-    ? namedPad(pads[0])
+export function padList(pads: readonly KnownPad[]) {
+  const shown = [...new Set(pads.map(({ padIndex }) => padIndex + 1))].sort((a, b) => a - b);
+  return shown.length < 2
+    ? padName(oneOf(pads))
     : `pads ${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}`;
 }
 /** The same at the start of a sentence that says something about them: "Pad 3, snare, is left out". */
-export const padSubject = (indices: readonly number[]) =>
-  `${capital(padList(indices))}${new Set(indices).size === 1 ? ',' : ''}`;
+export const padSubject = (pads: readonly KnownPad[]) =>
+  capital(
+    new Set(pads.map(({ padIndex }) => padIndex)).size === 1
+      ? padNameAnd(oneOf(pads))
+      : padList(pads),
+  );
 
 type PadConflictReason =
   /** Another selected take is meant for the same pad. */
@@ -79,17 +92,17 @@ export function padConflictText(
   pads: Pads,
   alsoWanted: readonly number[] = [],
 ): string | undefined {
-  const wanted = [...destinations.map(({ padIndex }) => padIndex), ...alsoWanted],
-    several = wanted.filter((padIndex, index) => wanted.indexOf(padIndex) !== index),
+  const wanted: KnownPad[] = [...destinations, ...alsoWanted.map((padIndex) => ({ padIndex }))],
+    several = wanted.filter(
+      ({ padIndex }) => wanted.filter((o) => o.padIndex === padIndex).length > 1,
+    ),
     failing = (reason: PadConflictReason) =>
-      destinations
-        .filter((destination) => padConflict(destination, pads) === reason)
-        .map(({ padIndex }) => padIndex),
+      destinations.filter((destination) => padConflict(destination, pads) === reason),
     changed = failing('changed'),
     undecided = failing('undecided'),
-    one = (indices: number[]) => new Set(indices).size === 1;
+    one = (some: KnownPad[]) => new Set(some.map(({ padIndex }) => padIndex)).size === 1;
   const reasons = [
-    ...new Set(wanted.flatMap((padIndex) => usedUnseenText(pads, padIndex) ?? [])),
+    ...new Set(wanted.flatMap((pad) => usedUnseenText(pads, pad) ?? [])),
     ...(several.length
       ? [
           `More than one recording that is ticked is meant for ${padList(several)}. Tick only one of them${one(several) ? '' : ' for each pad'}.`,
@@ -156,7 +169,7 @@ export const asDecided = (
   pads: Pads,
 ): PadDestination =>
   decisionNow(decisions, pad.padIndex, pads) === 'replace'
-    ? decidePad(pad.padIndex, pads, true)
+    ? { ...pad, ...decidePad(pad.padIndex, pads, true) }
     : { ...pad, replace: false };
 /** What a recording does with a pad, going by what is on it and decided about it now. */
 export const padAction = (
@@ -171,9 +184,8 @@ export const padAction = (
       : 'record';
 /** Whether a note is played for a pad, or would be once it is decided what happens to its sound. */
 export const isPlayed = (action: DrumRunRow['action']) => action !== 'keep' && action !== 'unseen';
-export interface DrumRunRow {
+export interface DrumRunRow extends KnownPad {
   note: number;
-  padIndex: number;
   /** The sound that is on the pad now. */
   sound?: DrumSample;
   /** `unseen`: a sound that is shown elsewhere is exported to the pad, so nothing can go there. */
@@ -209,7 +221,7 @@ export function planDrumRun(
     return refuse(`The number of pads must be a whole number from 1 to ${DRUM_PADS}.`);
   if (firstPad + count > DRUM_PADS)
     return refuse(
-      `${count} pads from ${namedPad(firstPad)}, would go past ${namedPad(DRUM_PADS - 1)}, the last one. Record at most ${DRUM_PADS - firstPad}, or start at a lower pad.`,
+      `${count} pads from pad ${firstPad + 1} would go past pad ${DRUM_PADS}, the last one. Record at most ${DRUM_PADS - firstPad}, or start at a lower pad.`,
     );
   if (firstNote + count > 128)
     return refuse(
@@ -222,6 +234,7 @@ export function planDrumRun(
       return {
         note: firstNote + index,
         padIndex,
+        numbered: true,
         sound,
         action: padAction(padIndex, pads, decisions),
       };
@@ -240,8 +253,7 @@ export function planLayoutRun(
       padIndex,
       note: padNote(layout, padIndex),
     })).filter(({ padIndex }) => !layout.leftOut.includes(padIndex)),
-    padsOf = (note: number) =>
-      chosen.filter((other) => other.note === note).map(({ padIndex }) => padIndex),
+    padsOf = (note: number) => chosen.filter((other) => other.note === note),
     shared = [...new Set(chosen.map(({ note }) => note))].filter((note) => padsOf(note).length > 1);
   return {
     rows: chosen.map(({ note, padIndex }) => ({
@@ -259,14 +271,13 @@ export function planLayoutRun(
   };
 }
 /** The question that has to be answered before anything is recorded for these pads. */
-export const undecidedText = (indices: readonly number[]) =>
-  `Choose what happens to ${padList(indices)}, which already ${indices.length === 1 ? 'has a sound' : 'have sounds'}: keep or replace.`;
+export const undecidedText = (pads: readonly KnownPad[]) =>
+  `Choose what happens to ${padList(pads)}, which already ${pads.length === 1 ? 'has a sound' : 'have sounds'}: keep or replace.`;
 /** The notes to play with the pad of each, or why the run cannot start. */
 export function drumRunNotes({ rows, problem }: DrumRunPlan) {
   if (problem) return { problem };
   const undecided = rows.filter(({ action }) => action === 'undecided');
-  if (undecided.length)
-    return { problem: undecidedText(undecided.map(({ padIndex }) => padIndex)) };
+  if (undecided.length) return { problem: undecidedText(undecided) };
   const recorded = rows.filter(({ action }) => isPlayed(action));
   if (!recorded.length)
     return {
@@ -275,9 +286,14 @@ export function drumRunNotes({ rows, problem }: DrumRunPlan) {
         : 'All of these pads are used by sounds that are shown elsewhere, so there is nothing to record.',
     };
   return {
-    notes: recorded.map(({ note, padIndex, sound, action }) => ({
+    notes: recorded.map(({ note, padIndex, numbered, sound, action }) => ({
       note,
-      pad: { padIndex, expected: identity(sound), replace: action === 'replace' },
+      pad: {
+        padIndex,
+        ...(numbered && { numbered }),
+        expected: identity(sound),
+        replace: action === 'replace',
+      },
     })),
   };
 }

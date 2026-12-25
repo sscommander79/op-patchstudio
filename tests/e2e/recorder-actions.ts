@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import { drumSource, openDrumSources } from './workspace-actions';
 
 /** The window is loaded when it is opened first, which takes some seconds on a loaded machine. */
 const OPENING = { timeout: 20_000 };
@@ -14,11 +15,8 @@ export async function openInstrumentRecorder(page: Page) {
 }
 /** From the list of the ways to add sounds to a kit. */
 export async function openDrumRecorder(page: Page, what: 'a whole kit' | 'one sound') {
-  await page
-    .getByRole('navigation', { name: 'Drum workflow', exact: true })
-    .getByRole('button', { name: /Add sounds$/ })
-    .click();
-  await page.getByRole('button', { name: `Record ${what} record →`, exact: true }).click();
+  await openDrumSources(page);
+  await drumSource(page, `Record ${what}`).click();
   const dialog = recorder(page, what);
   await expect(dialog).toBeVisible(OPENING);
   return dialog;

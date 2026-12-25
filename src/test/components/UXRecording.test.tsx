@@ -166,6 +166,8 @@ describe('automatic recording check and plan', () => {
     return (
       <AutoSamplingPanel
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
+        audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
         retainedBytes={0}
@@ -233,6 +235,8 @@ describe('automatic recording check and plan', () => {
     render(
       <AutoSamplingPanel
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
+        audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
         retainedBytes={0}
@@ -278,6 +282,8 @@ describe('automatic recording check and plan', () => {
         <AutoSamplingPanel
           noteLabel={(note) => `N${note}`}
           audioDeviceId="synthetic"
+          audioSelectionVersion={1}
+          audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
           disabled={false}
           retainedCount={0}
           retainedBytes={0}
@@ -292,7 +298,15 @@ describe('automatic recording check and plan', () => {
     expect(range).not.toHaveTextContent(/at most 24 notes/);
     await user.clear(screen.getByLabelText('Note step'));
     await user.type(screen.getByLabelText('Note step'), '1');
-    expect(range).toHaveTextContent(/One recording can have at most 24 notes/);
+    // The reason stands beside Start, and leads to the step.
+    const problem = () => container.querySelector('[data-start-problem]');
+    expect(problem()).toHaveTextContent(/^One recording can have at most 24 notes/);
+    expect(problem()).not.toHaveAttribute('role');
+    await user.click(screen.getByRole('button', { name: 'Open it' }));
+    expect(screen.getByLabelText('Note step')).toHaveFocus();
+    await user.clear(screen.getByLabelText('Note step'));
+    await user.type(screen.getByLabelText('Note step'), '6');
+    expect(problem()).toBeNull();
     expect(midi.outputs[0].send).not.toHaveBeenCalled();
   });
 });
@@ -470,9 +484,9 @@ describe('track recorder Stop and Close', () => {
     const onClose = vi.fn();
     try {
       render(<StemRecordingModal isOpen onClose={onClose} onSlice={vi.fn()} />);
-      const closeButtons = () => screen.getAllByRole('button', { name: 'Close' });
+      const close = () => screen.getByRole('button', { name: 'Close' });
       expect(screen.getByRole('button', { name: 'Stop recording' })).toBeDisabled();
-      for (const close of closeButtons()) expect(close).toBeEnabled();
+      expect(close()).toBeEnabled();
       await userEvent.click(screen.getByRole('button', { name: 'Enable MIDI' }));
       await userEvent.selectOptions(screen.getByLabelText('MIDI output'), 'xy');
       await screen.findByRole('option', { name: 'OP-XY input' });
@@ -483,16 +497,14 @@ describe('track recorder Stop and Close', () => {
       await waitFor(() =>
         expect(screen.getByRole('button', { name: 'Stop recording' })).toBeEnabled(),
       );
-      for (const close of closeButtons()) expect(close).toBeDisabled();
+      expect(close()).toBeDisabled();
       expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
       await userEvent.click(screen.getByRole('button', { name: 'Stop recording' }));
-      await waitFor(() => {
-        for (const close of closeButtons()) expect(close).toBeEnabled();
-      });
+      await waitFor(() => expect(close()).toBeEnabled());
       expect(cancel).toHaveBeenCalledOnce();
       expect(onClose).not.toHaveBeenCalled();
       expect(screen.getByRole('dialog', { name: 'Record OP-XY tracks' })).toBeInTheDocument();
-      await userEvent.click(closeButtons()[0]);
+      await userEvent.click(close());
       expect(onClose).toHaveBeenCalledOnce();
     } finally {
       run.mockRestore();

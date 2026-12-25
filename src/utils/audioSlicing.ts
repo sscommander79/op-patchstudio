@@ -1044,7 +1044,7 @@ export function finalizeSliceApplication(
     );
     for (const target of prepared.mapping) {
       if (target === null) continue;
-      const usedUnseen = usedUnseenText(remaining, target);
+      const usedUnseen = usedUnseenText(remaining, { padIndex: target });
       if (usedUnseen) throw new Error(usedUnseen);
       const snapshot = snapshots.get(target),
         current = currentDrumSamples[target];

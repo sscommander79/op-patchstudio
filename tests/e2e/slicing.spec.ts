@@ -2,6 +2,10 @@ import { expect, test, type Download, type Page } from './audio-context-fixture'
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import {
+  drumSource,
+  openDrumSources,
+  drumAdvanced,
+  openDrumAdvanced,
   downloadDevicePreset,
   gotoWorkspace,
   expectDrumLoaded,
@@ -34,12 +38,9 @@ function transientWav(name = 'browser-break.wav') {
 }
 
 async function openExternalSlicer(page: Page) {
-  await page
-    .getByRole('navigation', { name: 'Drum workflow', exact: true })
-    .getByRole('button', { name: /Add sounds$/ })
-    .click();
+  await openDrumSources(page);
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Slice audio', exact: true }).click();
+  await drumSource(page, 'Slice a recording').click();
   await (await chooser).setFiles(transientWav());
   const dialog = page.getByRole('dialog', { name: 'slice audio' });
   await expect(dialog).toBeVisible();
@@ -146,13 +147,8 @@ test('direct slice replacement and existing-pad unassignment preserve originals,
   page,
 }) => {
   await gotoWorkspace(page, 'drum');
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await drumAdvanced(page).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
-  await page.getByRole('button', { name: 'Organize →', exact: true }).click();
-  await page
-    .getByRole('navigation', { name: 'Drum workflow', exact: true })
-    .getByRole('button', { name: /Prepare$/ })
-    .click();
   await expectDrumLoaded(page, 10);
   const backup = async () => {
     const event = page.waitForEvent('download');
@@ -161,7 +157,7 @@ test('direct slice replacement and existing-pad unassignment preserve originals,
   };
   const before = await backup();
   const open = async () => {
-    await page.getByRole('button', { name: 'Slice this sample', exact: true }).click();
+    await page.getByRole('button', { name: 'Slice this sound', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'slice audio' });
     await expect(dialog.getByRole('button', { name: 'Select sound 1', exact: true })).toBeVisible();
     return dialog;
@@ -210,10 +206,6 @@ test('direct slice replacement and existing-pad unassignment preserve originals,
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await dialog.getByRole('button', { name: 'Discard changes and close', exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  await page
-    .getByRole('navigation', { name: 'Drum workflow', exact: true })
-    .getByRole('button', { name: /Prepare$/ })
-    .click();
   await expectDrumLoaded(page, 10);
   const afterCancel = await backup();
   expect(projectPadState(await readProject(afterCancel))).toEqual(
@@ -228,10 +220,6 @@ test('direct slice replacement and existing-pad unassignment preserve originals,
   if (await overflow.count()) await overflow.check();
   await dialog.getByRole('button', { name: 'Add sounds to kit' }).click();
   await expect(dialog).not.toBeVisible();
-  await page
-    .getByRole('navigation', { name: 'Drum workflow', exact: true })
-    .getByRole('button', { name: /Prepare$/ })
-    .click();
   await expectDrumLoaded(page, 9);
   const committed = await backup(),
     committedProject = await readProject(committed),
@@ -266,23 +254,29 @@ test('direct slice replacement and existing-pad unassignment preserve originals,
     .getByRole('region', { name: 'Instrument project controls', exact: true })
     .getByRole('button', { name: 'Undo', exact: true })
     .click();
-  await page
-    .getByRole('navigation', { name: 'Drum workflow', exact: true })
-    .getByRole('button', { name: /Prepare$/ })
-    .click();
   await expectDrumLoaded(page, 10);
   expect(projectPadState(await readProject(await backup()))).toEqual(
     projectPadState(originalProject),
   );
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
-  await page
-    .getByRole('navigation', { name: 'Drum workflow', exact: true })
-    .getByRole('button', { name: /Prepare$/ })
-    .click();
   await expectDrumLoaded(page, 9);
   expect(projectPadState(await readProject(await backup()))).toEqual(
     projectPadState(committedProject),
   );
+});
+
+test('the slices of a recording are on pads after three clicks', async ({ page }) => {
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Open kit', exact: true }).click(); // 1
+  const choosing = page.waitForEvent('filechooser');
+  await drumSource(page, 'Slice a recording').click(); // 2
+  await (await choosing).setFiles(transientWav());
+  await page
+    .getByRole('dialog', { name: 'slice audio' })
+    .getByRole('button', { name: 'Add sounds to kit', exact: true })
+    .click(); // 3
+  await expectDrumLoaded(page, 3);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('slice source, live clock mark, apply, export, undo, and portable provenance round trip', async ({
@@ -374,10 +368,6 @@ test('slice source, live clock mark, apply, export, undo, and portable provenanc
   // Selection and playback are not draft changes, so Cancel closes without a discard prompt.
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  await page
-    .getByRole('navigation', { name: 'Drum workflow', exact: true })
-    .getByRole('button', { name: /Prepare$/ })
-    .click();
   await expectDrumLoaded(page, 0);
   await expect(page.locator('#sample-rate')).toHaveValue('22050');
   await expect(page.getByRole('textbox', { name: 'Instrument name', exact: true })).toHaveValue(
@@ -435,15 +425,11 @@ test('slice source, live clock mark, apply, export, undo, and portable provenanc
   await dialog.getByRole('button', { name: 'Assign selected sound', exact: true }).click();
   await dialog.getByRole('button', { name: 'Add sounds to kit' }).click();
   await expect(dialog).not.toBeVisible();
-  await page
-    .getByRole('navigation', { name: 'Drum workflow', exact: true })
-    .getByRole('button', { name: /Prepare$/ })
-    .click();
   await expectDrumLoaded(page, 2);
-  await page.getByRole('button', { name: 'Organize →', exact: true }).click();
+  await openDrumAdvanced(page);
   await expect(
     page
-      .getByRole('region', { name: 'Unassigned sounds' })
+      .getByRole('region', { name: 'Sounds without a pad' })
       .getByRole('button', { name: 'browser-break.wav', exact: true }),
   ).toBeVisible();
   await expect(page.locator('#bit-depth')).toHaveValue('16');
@@ -520,10 +506,6 @@ test('slice source, live clock mark, apply, export, undo, and portable provenanc
     .getByRole('region', { name: 'Instrument project controls', exact: true })
     .getByRole('button', { name: 'Undo', exact: true })
     .click();
-  await page
-    .getByRole('navigation', { name: 'Drum workflow', exact: true })
-    .getByRole('button', { name: /Prepare$/ })
-    .click();
   await expectDrumLoaded(page, 0);
   await expect(page.locator('#sample-rate')).toHaveValue('22050');
   await expect(page.locator('#bit-depth')).toHaveValue('16');
@@ -540,14 +522,11 @@ test('slice source, live clock mark, apply, export, undo, and portable provenanc
     mimeType: 'application/zip',
     buffer: backupBytes,
   });
-  await page
-    .getByRole('navigation', { name: 'Drum workflow', exact: true })
-    .getByRole('button', { name: /Prepare$/ })
-    .click();
   await expectDrumLoaded(page, 2);
+  await openDrumAdvanced(page);
   await expect(
     page
-      .getByRole('region', { name: 'Unassigned sounds' })
+      .getByRole('region', { name: 'Sounds without a pad' })
       .getByRole('button', { name: 'browser-break.wav', exact: true }),
   ).toBeVisible();
   const restoredBackupEvent = page.waitForEvent('download');
@@ -649,10 +628,6 @@ for (const viewport of [
     // Opening disclosures and scrolling leave the draft untouched, so Cancel closes immediately.
     await cancel.click();
     await expect(dialog).not.toBeVisible();
-    await page
-      .getByRole('navigation', { name: 'Drum workflow', exact: true })
-      .getByRole('button', { name: /Prepare$/ })
-      .click();
     await expectDrumLoaded(page, 0);
   });
 }

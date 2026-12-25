@@ -1,6 +1,10 @@
 import { test, expect, type Page } from './control-audit-test';
 import { gotoWorkspace, openDrumAdvanced } from './workspace-actions';
 
+/** What stands last behind the closed line. */
+const lastAdvancedControl = (page: Page) =>
+  page.getByRole('button', { name: 'Add demo kit', exact: true });
+
 async function loadKeyboard(page: Page) {
   await gotoWorkspace(page, 'drum');
   await openDrumAdvanced(page);
@@ -11,16 +15,25 @@ async function loadKeyboard(page: Page) {
   });
   await expect(instrument).toBeVisible();
   await page.getByRole('button', { name: 'Table', exact: true }).click();
-  const guide = page.locator('details[aria-label="First preset guide"]');
-  await expect(guide).not.toHaveAttribute('open', '');
-  await guide.locator('summary').click();
-  await expect(guide.getByRole('button', { name: 'Dismiss guide', exact: true })).toBeVisible();
+  await expect(lastAdvancedControl(page)).toBeVisible();
   return instrument;
 }
 
 test('pinned drum keyboard stays visible and plays through the last Advanced settings control', async ({
   page,
 }, testInfo) => {
+  // Count the real starts of a sound, without a change to what is heard.
+  await page.addInitScript(() => {
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (
+      ...args: Parameters<AudioBufferSourceNode['start']>
+    ) {
+      // First the start itself: one that throws was not played.
+      start.apply(this, args);
+      const data = document.documentElement.dataset;
+      data.n6Played = String(Number(data.n6Played ?? 0) + 1);
+    };
+  });
   const instrument = await loadKeyboard(page);
   const origin = await instrument.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
   const pin = instrument.getByRole('button', { name: 'Pin drum pads to the top of the screen' });
@@ -40,20 +53,13 @@ test('pinned drum keyboard stays visible and plays through the last Advanced set
   }
   await page.evaluate(() => {
     document.documentElement.dataset.n6Played = '0';
-    window.addEventListener('opstudio-sample-played', () => {
-      document.documentElement.dataset.n6Played = String(
-        Number(document.documentElement.dataset.n6Played) + 1,
-      );
-    });
   });
   const keys = [
     /^(SD1 drum key S|Pad 3, SD1)/,
     /^(RIM drum key D|Pad 5, RIM)/,
     /^(KD1 drum key A|Pad 1, KD1)/,
   ];
-  const lastControl = page
-    .locator('details[aria-label="First preset guide"]')
-    .getByRole('button', { name: 'Dismiss guide', exact: true });
+  const lastControl = lastAdvancedControl(page);
   for (const [index, requested] of [origin + 150, origin + 350, 'last-control'].entries()) {
     const maximum = await page.evaluate(
       () => document.documentElement.scrollHeight - window.innerHeight,
@@ -109,7 +115,7 @@ test('pinned drum keyboard stays visible and plays through the last Advanced set
   );
 });
 
-test('pinned drum keyboard hides in Try and Export and returns pinned in Prepare', async ({
+test('pinned drum keyboard hides behind the list of the sources and returns pinned with the kit', async ({
   page,
 }, testInfo) => {
   const instrument = await loadKeyboard(page);
@@ -123,15 +129,12 @@ test('pinned drum keyboard hides in Try and Export and returns pinned in Prepare
     exact: true,
     includeHidden: true,
   });
-  const workflow = page.getByRole('navigation', { name: 'Drum workflow' });
   const nativeTap = async (point: { x: number; y: number }) => {
     if (testInfo.project.use.hasTouch) await page.touchscreen.tap(point.x, point.y);
     else await page.mouse.click(point.x, point.y);
   };
-  const choosePhase = async (name: RegExp) => {
-    const notice = page.locator('aside.studio-pwa-notice[role="status"]');
-    const dismissNotice = notice.getByRole('button', { name: /^(Later|Got it)$/ });
-    const button = workflow.getByRole('button', { name });
+  const choose = async (name: string) => {
+    const button = page.getByRole('button', { name, exact: true });
     const measure = async () => {
       // Keep the real control below the pinned keyboard instead of centring it under it.
       const top = await button.evaluate((el) =>
@@ -158,7 +161,6 @@ test('pinned drum keyboard hides in Try and Export and returns pinned in Prepare
           x,
           y,
           reachable: el.contains(hit),
-          coveredByNotice: Boolean(hit?.closest('aside.studio-pwa-notice[role="status"]')),
           button: bounds.toJSON(),
           keyboard: keyboard?.getBoundingClientRect().toJSON(),
           hit: hit ? `${hit.tagName}.${hit.className}` : null,
@@ -166,38 +168,15 @@ test('pinned drum keyboard hides in Try and Export and returns pinned in Prepare
         };
       });
     };
-    let target = await measure();
-    // The service worker can asynchronously announce offline-ready or an update.
-    // Only those allowlisted app notices may be acknowledged, and only on a measured obstruction.
-    for (
-      let acknowledged = 0;
-      acknowledged < 2 && !target.reachable && target.coveredByNotice;
-      acknowledged++
-    ) {
-      await expect(dismissNotice).toBeVisible();
-      await expect(dismissNotice).toBeInViewport({ ratio: 1 });
-      const dismiss = await dismissNotice.evaluate((el) => {
-        const bounds = el.getBoundingClientRect();
-        const x = bounds.left + bounds.width / 2,
-          y = bounds.top + bounds.height / 2;
-        return { x, y, reachable: el.contains(document.elementFromPoint(x, y)) };
-      });
-      expect(dismiss.reachable).toBe(true);
-      await nativeTap(dismiss);
-      await expect(notice).toBeHidden();
-      target = await measure();
-    }
+    const target = await measure();
     expect(target.reachable, JSON.stringify(target)).toBe(true);
     // Native coordinate input preserves the measured position; no forced click or keyboard bypass.
     await nativeTap(target);
   };
-  await choosePhase(/Try the kit/);
+  await choose('Add sounds');
   await expect(region).toHaveCount(1);
   await expect(region).toBeHidden();
-  await choosePhase(/Export/);
-  await expect(region).toHaveCount(1);
-  await expect(region).toBeHidden();
-  await choosePhase(/Prepare/);
+  await choose('Back to the kit →');
   await expect(region).toBeVisible();
   await expect(pin).toHaveAttribute('aria-pressed', 'true');
   await expect(region).toHaveCSS('position', 'sticky');

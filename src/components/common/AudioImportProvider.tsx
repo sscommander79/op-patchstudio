@@ -802,7 +802,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
     const [kind, padIndex] = destination.split(':'),
       { drumSamples } = stateRef.current,
       current = drumSamples[Number(padIndex)],
-      usedUnseen = kind === 'pad' && usedUnseenText(drumSamples, Number(padIndex));
+      usedUnseen = kind === 'pad' && usedUnseenText(drumSamples, { padIndex: Number(padIndex) });
     if (usedUnseen) return update(row.asset.id, { reason: usedUnseen });
     update(row.asset.id, {
       destination,

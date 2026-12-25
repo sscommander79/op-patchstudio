@@ -5,6 +5,7 @@ import { EnhancedWaveformEditor } from '../common/EnhancedWaveformEditor';
 import { Slider } from '@carbon/react';
 import React from 'react';
 import { WaveformZoomModal } from '../common/WaveformZoomModal';
+import { useOpenedSound } from '../../hooks/useOpenedSound';
 import { useOwnedDialog } from '../../hooks/useOwnedDialog';
 import { applyZeroCrossingToMarkers } from '../../utils/audio';
 
@@ -30,7 +31,6 @@ export function DrumSampleSettingsModal({
   const { state, dispatch } = useAppContext();
   const { play, stopCurrentPlayback } = useAudioPlayer();
   const dialogRef = useRef<HTMLDivElement>(null);
-  const sample = state.drumSamples[sampleIndex];
 
   const [settings, setSettings] = useState<SampleSettings>({
     playmode: 'oneshot',
@@ -47,9 +47,22 @@ export function DrumSampleSettingsModal({
   // Add local state for showZoomModal
   const [showZoomModal, setShowZoomModal] = useState(false);
 
-  // Initialize settings and markers from sample data when modal opens
+  // Discard local marker changes on cancel
+  const handleCancel = () => {
+    setLocalInPoint(null);
+    setLocalOutPoint(null);
+    setShowZoomModal(false);
+    onClose();
+  };
+  const { sound: sample, save } = useOpenedSound(isOpen, sampleIndex, handleCancel);
+
+  // Settings and markers are read from the sound once for each opening. What is set after that stays
+  // until it is saved, also when the sound is moved meanwhile.
+  const filled = useRef(false);
   useEffect(() => {
-    if (isOpen && sample?.isLoaded) {
+    if (!isOpen) filled.current = false;
+    else if (!filled.current && sample?.isLoaded) {
+      filled.current = true;
       setSettings({
         playmode: sample.playmode || 'oneshot',
         reverse: sample.reverse || false,
@@ -118,26 +131,13 @@ export function DrumSampleSettingsModal({
         sample.inPoint === undefined ||
         sample.outPoint === undefined
       )
-        dispatch({
-          type: 'UPDATE_DRUM_SAMPLE',
-          payload: {
-            index: sampleIndex,
-            updates: {
-              ...settings,
-              inPoint: localInPoint !== null ? localInPoint : sample.inPoint,
-              outPoint: localOutPoint !== null ? localOutPoint : sample.outPoint,
-              hasBeenEdited: sample.hasBeenEdited || valuesChanged || markersChanged,
-            },
-          },
+        save({
+          ...settings,
+          inPoint: localInPoint !== null ? localInPoint : sample.inPoint,
+          outPoint: localOutPoint !== null ? localOutPoint : sample.outPoint,
+          hasBeenEdited: sample.hasBeenEdited || valuesChanged || markersChanged,
         });
     }
-    onClose();
-  };
-
-  // Discard local marker changes on cancel
-  const handleCancel = () => {
-    setLocalInPoint(null);
-    setLocalOutPoint(null);
     onClose();
   };
 
@@ -151,6 +151,9 @@ export function DrumSampleSettingsModal({
       type: 'UPDATE_ALL_DRUM_SAMPLES',
       payload,
     });
+    // This sound has them now too, and what else is set here is not saved yet.
+    setLocalInPoint(payload.inPoint ?? localInPoint);
+    setLocalOutPoint(payload.outPoint ?? localOutPoint);
   };
 
   const handlePlaySample = async () => {

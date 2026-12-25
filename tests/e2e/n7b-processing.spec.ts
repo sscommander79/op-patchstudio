@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { applyAudioImport, lookAtFiles } from './import-helpers';
 import {
+  drumAdvanced,
   chooseDrumPadFile,
   downloadDevicePreset,
   gotoWorkspace,
@@ -110,7 +111,7 @@ for (const instrument of ['drum', 'multisample'] as const) {
     ).toHaveCount(0);
     await preflight.getByRole('button', { name: 'Close', exact: true }).click();
     if (instrument === 'drum')
-      await expect(page.locator('.drum-design')).toHaveAttribute('data-phase', 'prepare');
+      await expect(page.getByRole('region', { name: /Drum pad instrument/ })).toBeVisible();
     await openAdvanced(page, /Audio output and processing/);
     await expect(page.locator('#sample-rate')).toHaveValue('0');
   });
@@ -199,7 +200,7 @@ test('F2: a drum download with unassigned audio included matches the displayed m
 }) => {
   await lookAtFiles(page);
   await gotoWorkspace(page, 'drum');
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await drumAdvanced(page).click();
   const first = { ...sourceWav(), name: 'mapped.wav' },
     second = { ...sourceWav(), name: 'spare.wav' };
   await page.getByLabel('choose drum audio files').setInputFiles([first, second]);

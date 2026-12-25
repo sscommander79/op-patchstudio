@@ -175,7 +175,6 @@
 /* ---------- Editors ---------- */
 :root[data-studio-appearance="opxy"] .studio-editor-command-bar button:first-child { background: var(--studio-system-graphite); color: var(--studio-system-panel); }
 :root[data-studio-appearance="opxy"] .studio-editor-command-bar button:first-child:hover { background: var(--studio-system-recess); color: var(--studio-system-graphite); }
-:root[data-studio-appearance="opxy"] .studio-guide li[data-done="true"] { font-weight: 700; }
 
 /* Envelope editor SVG uses fixed presentation attributes; CSS maps them to the grayscale document tokens. */
 :root[data-studio-appearance="opxy"] .adsr-envelope-container svg [stroke="#ddd"],
@@ -190,7 +189,6 @@
 :root[data-studio-appearance="opxy"] .studio-drum-surface { border-color: #000; background: var(--opxy-chassis-flat); }
 :root[data-studio-appearance="opxy"] .studio-drum-surface > .studio-performance-header { --color-text-secondary: var(--opxy-screen-mid); border-bottom-color: #000; background: var(--opxy-chassis); color: var(--opxy-screen-ink); }
 :root[data-studio-appearance="opxy"] .studio-drum-surface > .studio-performance-header h3,
-:root[data-studio-appearance="opxy"] .studio-drum-loaded-count,
 :root[data-studio-appearance="opxy"] .studio-drum-surface .pin-button { color: var(--opxy-screen-ink); }
 :root[data-studio-appearance="opxy"] .studio-drum-surface .studio-performance-header h3::before { color: var(--opxy-screen-mid); }
 :root[data-studio-appearance="opxy"] .studio-drum-pad-tray { background: var(--opxy-chassis) !important; border-color: #000 !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.08) !important; }
@@ -260,14 +258,12 @@
 
 /* N1: meaningful control edges on the approved dark drum surfaces in OP-XY light. */
 :root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design :is(.studio-focus, .studio-performance-header, .studio-mobile-bank-tabs, .studio-demo) { --studio-border: #7a7a7a; }
-:root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design .drum-journey-progress button:not([aria-current]):not([data-complete="true"]) { border-color: #7a7a7a; }
 :root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design .drum-function-button { border: 1px solid #7a7a7a; }
 :root[data-studio-appearance="opxy"][data-studio-theme="light"] .studio-multisample-editor [aria-label="Zoom and edit waveform"] { color: var(--studio-system-muted) !important; }
 :root[data-studio-appearance="opxy"][data-studio-theme="light"] .studio-bulk-edit-apply:not(:disabled) { background-color: var(--studio-system-graphite) !important; color: var(--studio-system-panel) !important; }
 
 /* Header controls use inline legacy borders, so set their painted edge directly. */
 :root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design .studio-performance-header button { border-color: #7a7a7a !important; }
-:root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design .studio-utility-action { color: var(--studio-system-graphite); }
 
 /* N1: readable legacy identity inside the already clipped desktop pad name. */
 @media (min-width: 769px) {
@@ -279,7 +275,7 @@
 :root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design .studio-bulk-edit-label { color: var(--studio-text) !important; }
 
 /* N1: expanded drum settings and the table each use one document colour context. */
-:root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design-advanced .studio-settings-panel,
+:root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design .studio-advanced .studio-settings-panel,
 :root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-sample-table {
   --color-bg-primary: var(--studio-system-panel);
   --color-bg-secondary: var(--studio-system-recess);
@@ -292,7 +288,7 @@
   --color-interactive-focus: var(--studio-system-graphite);
   --color-interactive-dark: var(--studio-system-muted);
 }
-:root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design-advanced .studio-settings-panel .studio-settings-import { color: var(--studio-system-panel) !important; }
+:root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-design .studio-advanced .studio-settings-panel .studio-settings-import { color: var(--studio-system-panel) !important; }
 
 /* Keep the table reorder affordance legible on the light recess. */
 :root[data-studio-appearance="opxy"][data-studio-theme="light"] .drum-sample-table .fa-grip-lines { opacity: 1 !important; }

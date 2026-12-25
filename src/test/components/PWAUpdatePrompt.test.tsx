@@ -74,17 +74,12 @@ describe('PWAUpdatePrompt', () => {
     expect(reloadPage).not.toHaveBeenCalled();
   });
 
-  it('acknowledges the offline-ready notice instead of offering to defer it', () => {
+  it('shows nothing when the files are stored: a notice nobody asked for can swallow a click', () => {
     const reloadPage = vi.fn();
-    render(<PWAUpdatePrompt reloadPage={reloadPage} />);
+    const { container } = render(<PWAUpdatePrompt reloadPage={reloadPage} />);
     act(() => pwa.options?.onOfflineReady?.());
 
-    expect(screen.getByRole('status')).toHaveTextContent('can open without a connection');
-    expect(screen.queryByRole('button', { name: 'Later' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Update now' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
-
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(container).toBeEmptyDOMElement();
     expect(pwa.postMessage).not.toHaveBeenCalled();
     expect(reloadPage).not.toHaveBeenCalled();
   });

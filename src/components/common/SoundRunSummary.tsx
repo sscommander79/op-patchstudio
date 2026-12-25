@@ -17,6 +17,7 @@ import { useSeveralSounds } from '../../hooks/useSeveralSounds';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { noControlHasFocus } from '../../utils/noControlHasFocus';
 import { openAdvanced } from '../../utils/openAdvanced';
+import { savedNoteLabel } from '../../utils/savedSoundCorrection';
 import { SavedSoundNotes } from './SavedSoundNotes';
 
 const count = (number: number, word: string) => `${number} ${word}${number === 1 ? '' : 's'}`;
@@ -208,13 +209,16 @@ function ShownSummary({
         {sounds.map((sound, index) => (
           <li key={index} data-sound-status={sound.status}>
             <h4>{sound.name}</h4>
-            <SoundResult sound={sound} noteLabel={noteLabel} />
+            <SoundResult
+              sound={sound}
+              // Of a preset it tells the notes as they are written in it.
+              noteLabel={sound.status === 'saved' ? savedNoteLabel(sound.correctable) : noteLabel}
+            />
             {sound.status === 'saved' && (
               <SavedSoundNotes
                 run={id}
                 index={index}
                 sound={sound.correctable}
-                noteLabel={noteLabel}
                 disabled={disabled}
               />
             )}

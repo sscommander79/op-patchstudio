@@ -1,5 +1,11 @@
 import { test, expect } from './control-audit-test';
-import { gotoWorkspace, openAdvanced, chooseDrumPadFile } from './workspace-actions';
+import {
+  chooseDrumPadFile,
+  drumSound,
+  gotoWorkspace,
+  openAdvanced,
+  openDrumAdvanced,
+} from './workspace-actions';
 import { applyAudioImport } from './import-helpers';
 function tone() {
   const n = 4800,
@@ -34,14 +40,11 @@ for (const workspace of ['drum', 'multisample'] as const)
       await page.getByLabel('choose multisample audio files').setInputFiles(tone());
       await applyAudioImport(page);
     }
-    if (workspace === 'drum') {
-      await page.getByRole('button', { name: 'Organize →', exact: true }).click();
-      await page.getByRole('button', { name: 'Detailed sample editor', exact: true }).click();
-    }
-    const editor = page.getByRole('region', {
-      name: workspace === 'drum' ? 'Focused sample editor' : 'Focused multisample editor',
-      exact: true,
-    });
+    if (workspace === 'drum') await openDrumAdvanced(page);
+    const editor =
+      workspace === 'drum'
+        ? drumSound(page)
+        : page.getByRole('region', { name: 'Focused multisample editor', exact: true });
     const start = editor.getByRole('spinbutton', { name: /^Playback start/ });
     const end = editor.getByRole('spinbutton', { name: /^Playback end/ });
     await start.fill('0.002');
@@ -81,8 +84,7 @@ for (const workspace of ['drum', 'multisample'] as const)
       await dialog.getByRole('combobox', { name: 'Play mode', exact: true }).selectOption('gate');
       await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
       await expect(dialog).toBeHidden();
-      // Adding the demo selects a different pad, which intentionally returns to compact view.
-      await editor.getByRole('button', { name: 'Detailed sample editor', exact: true }).click();
+      // Adding the demo selects its first sound, whose settings are standard.
       await expect(editor.getByRole('combobox', { name: 'Play mode', exact: true })).toHaveValue(
         'oneshot',
       );

@@ -479,7 +479,6 @@ test('float32 Original export produces PCM24 and keeps its preflight warning on 
     await expect(warning).toBeVisible();
     await expect(dialog.getByRole('status', { name: 'Preset download status' })).toBeVisible();
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-    await page.getByRole('button', { name: 'Back to keys', exact: true }).click();
   }
 });
 

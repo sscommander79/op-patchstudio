@@ -1,6 +1,12 @@
 import { expect, test, type Locator, type Page } from './control-audit-test';
 import { lookAtFiles } from './import-helpers';
-import { gotoWorkspace, openAdvanced } from './workspace-actions';
+import {
+  drumAdvanced,
+  drumSource,
+  openDrumSources,
+  gotoWorkspace,
+  openAdvanced,
+} from './workspace-actions';
 
 // Regression for the 2026-10-07 visual review (high 1-3): multisample envelope/filter settings and the
 // drum bulk-edit primary action lost their text, curve and state in dark themes. Every ratio below is
@@ -231,19 +237,16 @@ for (const appearance of ['field', 'opxy'] as const) {
       });
 
       for (const [name, button, dialogName, ready] of [
-        ['slicer', 'Slice audio', 'slice audio', /^Sound 1 of \d+$/],
-        ['import', 'Choose files', 'Import audio', /^1 audio file ready\./],
+        ['slicer', 'Slice a recording', 'slice audio', /^Sound 1 of \d+$/],
+        ['import', 'Audio files', 'Import audio', /^1 audio file ready\./],
       ] as const)
         test(`drum ${name}: every text and field can be read`, async ({ page }) => {
           if (name === 'import') await lookAtFiles(page);
           await gotoWorkspace(page, 'drum');
           await uiReady(page, appearance, theme);
-          await page
-            .getByRole('navigation', { name: 'Drum workflow', exact: true })
-            .getByRole('button', { name: /Add sounds$/ })
-            .click();
+          await openDrumSources(page);
           const chooser = page.waitForEvent('filechooser');
-          await page.getByRole('button', { name: button, exact: true }).click();
+          await drumSource(page, button).click();
           await (await chooser).setFiles(threeHitsWav());
           const dialog = page.getByRole('dialog', { name: dialogName });
           await expect(dialog.getByText(ready)).toBeVisible();
@@ -255,7 +258,7 @@ for (const appearance of ['field', 'opxy'] as const) {
       test('drum bulk edit: the enabled Apply action reads as enabled', async ({ page }) => {
         await gotoWorkspace(page, 'drum');
         await uiReady(page, appearance, theme);
-        await page.getByText('Advanced settings +', { exact: true }).click();
+        await drumAdvanced(page).click();
         await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
         await expect(
           page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded' }),

@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
@@ -622,6 +622,39 @@ describe('Stop when the sound fades', () => {
       expect(await screen.findByText(/96 kHz/)).toBeInTheDocument();
       await waitFor(() => expect(start()).toBeEnabled());
       expect(missing()).toEqual(before);
+    });
+
+    it('keeps a note that failed until it is recorded, when other notes are recorded first', async () => {
+      save({ startNote: 48, endNote: 54, step: 6 });
+      const user = userEvent.setup(),
+        good = listeningCapture(),
+        failing = listeningCapture({ fail: 1 }),
+        onOpenNotesChange = vi.fn<(open: OpenNotes) => void>(),
+        missing = () => onOpenNotesChange.mock.calls.at(-1)![0].missing;
+      let number = 0;
+      show({
+        createCapture: (...args) => (++number === 2 ? failing : good).createCapture(...args),
+        onOpenNotesChange,
+      });
+      const range = (from: number, to: number) => {
+        for (const [label, note] of [['Highest note', to], ['Lowest note', from]] as const) // prettier-ignore
+          fireEvent.change(screen.getByLabelText(label), { target: { value: String(note) } });
+      };
+      await hear(user);
+      await user.click(start());
+      await waitFor(() => expect(missing()).toEqual(['MIDI note 54']));
+      await waitFor(() => expect(start()).toBeEnabled());
+      range(60, 60);
+      await hear(user);
+      await user.click(start());
+      await screen.findByText('1 of 1 recorded.');
+      expect(missing()).toEqual(['MIDI note 54']);
+      await waitFor(() => expect(start()).toBeEnabled());
+      // A range that has it again takes its place.
+      range(54, 54);
+      await hear(user);
+      await user.click(start());
+      await waitFor(() => expect(missing()).toEqual([]));
     });
 
     it('suggests lowering Highest note when no step can make the range small enough', async () => {

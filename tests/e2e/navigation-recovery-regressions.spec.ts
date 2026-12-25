@@ -3,6 +3,9 @@ import { test, expect, type Page } from './control-audit-test';
 import { ADD_SOUNDS, applyAudioImport, importKeyPicker } from './import-helpers';
 import { openAdvanced } from './recorder-actions';
 import {
+  drumAdvanced,
+  drumSound,
+  openDrumAdvanced,
   expectDrumLoaded,
   expectMultisampleLoaded,
   gotoWorkspace,
@@ -135,14 +138,12 @@ test('footer Feedback and Support pages are reachable and returning preserves bo
   await expectMultisampleLoaded(page, 1);
 
   await openWorkspace(page, 'drum');
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await drumAdvanced(page).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
   await expectDrumLoaded(page, 10);
-  await page.getByRole('button', { name: 'Organize →', exact: true }).click();
-  await page.getByRole('button', { name: 'Detailed sample editor', exact: true }).click();
   const editor = page.getByRole('region', { name: 'Focused sample editor' });
-  const selected = await editor.getByRole('heading', { level: 3 }).textContent();
-  const gain = editor.getByRole('slider', { name: /^Gain/ });
+  const selected = await editor.getByRole('heading', { level: 2 }).textContent();
+  const gain = drumSound(page).getByRole('slider', { name: /^Gain/ });
   const edited = String(Number(await gain.inputValue()) + 1);
   await gain.focus();
   await page.keyboard.press('ArrowRight');
@@ -173,9 +174,8 @@ test('footer Feedback and Support pages are reachable and returning preserves bo
 
   await openWorkspace(page, 'drum');
   await expectDrumLoaded(page, 10);
-  await page.getByRole('button', { name: 'Organize →', exact: true }).click();
-  await page.getByRole('button', { name: 'Detailed sample editor', exact: true }).click();
-  await expect(editor.getByRole('heading', { level: 3 })).toHaveText(selected || '');
+  await expect(editor.getByRole('heading', { level: 2 })).toHaveText(selected || '');
+  await openDrumAdvanced(page);
   await expect(gain).toHaveValue(edited);
   await openWorkspace(page, 'multisample');
   await expectMultisampleLoaded(page, 1);
@@ -267,7 +267,7 @@ test('the workspace guard notice clears when the blocking dialog is dismissed', 
   await page.keyboard.press('Escape');
   await expect(recorder).toBeHidden();
   await expect(guardNotice(page)).toHaveCount(0);
-  await expect(page.getByRole('region', { name: /Drum pad instrument/ })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'add to your kit', exact: true })).toBeVisible();
 
   await openWorkspace(page, 'library');
   await expect(page).toHaveURL(/#\/studio\/library$/);
@@ -278,14 +278,12 @@ test('a blanked drum Focus playback end restores the last valid trim on blur and
   page,
 }) => {
   await gotoWorkspace(page, 'drum');
-  await page.getByText('Advanced settings +', { exact: true }).click();
+  await drumAdvanced(page).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
-  await page.getByRole('button', { name: 'Organize →', exact: true }).click();
-  await page.getByRole('button', { name: 'Detailed sample editor', exact: true }).click();
   const editor = page.getByRole('region', { name: 'Focused sample editor' });
-  await expect(editor.getByRole('button', { name: 'Play selected', exact: true })).toBeVisible();
-  const start = editor.getByLabel('Playback start (seconds)', { exact: true }),
-    end = editor.getByLabel('Playback end (seconds)', { exact: true });
+  await expect(editor.getByRole('button', { name: 'Listen', exact: true })).toBeVisible();
+  const start = drumSound(page).getByLabel('Playback start (seconds)', { exact: true }),
+    end = drumSound(page).getByLabel('Playback end (seconds)', { exact: true });
   const originalStart = await start.inputValue(),
     originalEnd = await end.inputValue();
   expect(Number(originalEnd)).toBeGreaterThan(Number(originalStart));

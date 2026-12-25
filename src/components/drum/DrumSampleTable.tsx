@@ -1,5 +1,6 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { useAppContext, type DrumSample } from '../../context/AppContext';
+import { useOpenedSound } from '../../hooks/useOpenedSound';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 
 import { SmallWaveform } from '../common/SmallWaveform';
@@ -7,19 +8,15 @@ import { WaveformZoomModal } from '../common/WaveformZoomModal';
 import { FileDetailsBadges } from '../common/FileDetailsBadges';
 import { DrumSampleSettingsModal } from './DrumSampleSettingsModal';
 import { IconButton } from '../common/IconButton';
-import { getOrganizeModeLabelFull } from './DrumKeyboard';
 import { DRUM_LAYOUT } from '../../utils/drumLayout';
 import { INTERNAL_SAMPLE_DRAG_TYPE } from '../../utils/externalFileIntake';
 import { AUDIO_FILE_ACCEPT } from '../../utils/audioFormats';
 
 interface DrumSampleTableProps {
-  /** The phase of the page. Previews end when it changes. */
-  phase?: string;
   onFileUpload: (index: number, file: File) => void;
   onFilesUpload?: (startIndex: number, files: File[]) => void;
   onClearSample: (index: number) => void;
   onRecordSample?: (index: number) => void;
-  isOrganizeMode?: boolean;
   onSliceSample?: (index: number) => void;
   selectedIndex?: number;
   onSelectSample?: (index: number) => void;
@@ -39,31 +36,21 @@ const c = {
   actionHover: 'var(--color-interactive-dark)',
 };
 
-// Organized indices for organize mode: all lower row first, then all upper row
-const organizedIndices = [
-  // Lower row (14 samples)
-  0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23,
-  // Upper row (10 samples)
-  1, 3, 5, 8, 10, 13, 15, 17, 20, 22,
-];
-
 // Default indices (0-23)
 const defaultIndices = Array.from({ length: 24 }, (_, i) => i);
 
 export function DrumSampleTable({
-  phase,
   onFileUpload,
   onFilesUpload,
   onClearSample,
   onRecordSample,
   onSliceSample,
-  isOrganizeMode = false,
   selectedIndex,
   onSelectSample,
 }: DrumSampleTableProps) {
   const { state, dispatch } = useAppContext();
   const { play, stopCurrentPlayback } = useAudioPlayer();
-  useEffect(() => stopCurrentPlayback, [phase, stopCurrentPlayback]);
+  useEffect(() => stopCurrentPlayback, [stopCurrentPlayback]);
   const fileInputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const [isMobile, setIsMobile] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
@@ -74,15 +61,13 @@ export function DrumSampleTable({
     onSelectSample?.(index);
   };
   const [isZoomModalOpen, setIsZoomModalOpen] = useState(false);
-  const [selectedSample, setSelectedSample] = useState<{
-    index: number;
-    audioBuffer: AudioBuffer;
-    inPoint: number;
-    outPoint: number;
-    reverse: boolean;
-    transpose: number;
-    gain: number;
-  } | null>(null);
+  const [zoomIndex, setZoomIndex] = useState(0);
+  const closeZoomModal = () => setIsZoomModalOpen(false);
+  const { sound: zoomed, save: saveZoomed } = useOpenedSound(
+    isZoomModalOpen,
+    zoomIndex,
+    closeZoomModal,
+  );
 
   // Drag and drop state for sample swapping (desktop only)
   const [draggedItem, setDraggedItem] = useState<number | null>(null);
@@ -235,42 +220,15 @@ export function DrumSampleTable({
   };
 
   const openZoomModal = (index: number) => {
-    const sample = state.drumSamples[index];
-    if (sample && sample.audioBuffer) {
-      // The editor plays sounds of its own, so nothing from here may go on under it.
-      stopCurrentPlayback();
-      setSelectedSample({
-        index,
-        audioBuffer: sample.audioBuffer,
-        inPoint: sample.inPoint ?? 0,
-        outPoint: sample.outPoint ?? sample.duration ?? sample.audioBuffer.duration,
-        reverse: sample.reverse,
-        transpose: sample.transpose,
-        gain: sample.gain,
-      });
-      setIsZoomModalOpen(true);
-    }
-  };
-
-  const closeZoomModal = () => {
-    setIsZoomModalOpen(false);
-    setSelectedSample(null);
+    if (!state.drumSamples[index]?.audioBuffer) return;
+    // The editor plays sounds of its own, so nothing from here may go on under it.
+    stopCurrentPlayback();
+    setZoomIndex(index);
+    setIsZoomModalOpen(true);
   };
 
   const handleZoomSave = (inPoint: number, outPoint: number) => {
-    if (selectedSample) {
-      dispatch({
-        type: 'UPDATE_DRUM_SAMPLE',
-        payload: {
-          index: selectedSample.index,
-          updates: {
-            inPoint,
-            outPoint,
-            hasBeenEdited: true,
-          },
-        },
-      });
-    }
+    saveZoomed({ inPoint, outPoint, hasBeenEdited: true });
     closeZoomModal();
   };
 
@@ -298,7 +256,7 @@ export function DrumSampleTable({
             gap: '0.75rem',
           }}
         >
-          {(isOrganizeMode ? organizedIndices : defaultIndices).map((index) => {
+          {defaultIndices.map((index) => {
             const sample = state.drumSamples[index];
             const isLoaded = sample?.isLoaded;
 
@@ -359,7 +317,7 @@ export function DrumSampleTable({
                         gap: '0.5rem',
                       }}
                     >
-                      {isOrganizeMode ? getOrganizeModeLabelFull(index) : DRUM_LAYOUT[index].name}
+                      {DRUM_LAYOUT[index].name}
                       {sample?.hasBeenEdited && (
                         <i
                           className="fas fa-pencil-alt"
@@ -549,12 +507,12 @@ export function DrumSampleTable({
         <WaveformZoomModal
           isOpen={isZoomModalOpen}
           onClose={closeZoomModal}
-          audioBuffer={selectedSample?.audioBuffer ?? null}
-          initialInPoint={selectedSample?.inPoint ?? 0}
-          initialOutPoint={selectedSample?.outPoint ?? 0}
-          reverse={selectedSample?.reverse ?? false}
-          playbackRate={2 ** ((selectedSample?.transpose ?? 0) / 12)}
-          gain={selectedSample?.gain ?? 0}
+          audioBuffer={zoomed?.audioBuffer ?? null}
+          initialInPoint={zoomed?.inPoint ?? 0}
+          initialOutPoint={zoomed?.outPoint ?? zoomed?.audioBuffer?.duration ?? 0}
+          reverse={zoomed?.reverse ?? false}
+          playbackRate={2 ** ((zoomed?.transpose ?? 0) / 12)}
+          gain={zoomed?.gain ?? 0}
           onSave={handleZoomSave}
           onSaveForAll={handleSaveForAll}
         />
@@ -587,7 +545,7 @@ export function DrumSampleTable({
           color: c.textSecondary,
         }}
       >
-        <div>drum key</div>
+        <div>pad</div>
         <div>file details</div>
         <div style={{ paddingLeft: '10px' }}>waveform</div>
         <div style={{ paddingLeft: '10px' }}>actions</div>
@@ -603,7 +561,7 @@ export function DrumSampleTable({
           margin: 0,
         }}
       >
-        {(isOrganizeMode ? organizedIndices : defaultIndices).map((index) => {
+        {defaultIndices.map((index) => {
           const sample = state.drumSamples[index];
           const isLoaded = sample?.isLoaded;
 
@@ -692,11 +650,7 @@ export function DrumSampleTable({
                       title="drag to reorder"
                     ></i>
                   )}
-                  {index < 24
-                    ? isOrganizeMode
-                      ? getOrganizeModeLabelFull(index)
-                      : DRUM_LAYOUT[index].name
-                    : 'unassigned'}
+                  {DRUM_LAYOUT[index].name}
                   {sample?.hasBeenEdited && (
                     <i
                       className="fas fa-pencil-alt"
@@ -906,12 +860,12 @@ export function DrumSampleTable({
       <WaveformZoomModal
         isOpen={isZoomModalOpen}
         onClose={closeZoomModal}
-        audioBuffer={selectedSample?.audioBuffer ?? null}
-        initialInPoint={selectedSample?.inPoint ?? 0}
-        initialOutPoint={selectedSample?.outPoint ?? 0}
-        reverse={selectedSample?.reverse ?? false}
-        playbackRate={2 ** ((selectedSample?.transpose ?? 0) / 12)}
-        gain={selectedSample?.gain ?? 0}
+        audioBuffer={zoomed?.audioBuffer ?? null}
+        initialInPoint={zoomed?.inPoint ?? 0}
+        initialOutPoint={zoomed?.outPoint ?? zoomed?.audioBuffer?.duration ?? 0}
+        reverse={zoomed?.reverse ?? false}
+        playbackRate={2 ** ((zoomed?.transpose ?? 0) / 12)}
+        gain={zoomed?.gain ?? 0}
         onSave={handleZoomSave}
         onSaveForAll={handleSaveForAll}
       />

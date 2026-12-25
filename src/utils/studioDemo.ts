@@ -1,3 +1,4 @@
+import { freePads } from './drumPlaces';
 import type { AppState, DrumSample } from '../context/AppContext';
 import { encodeStoredAudio, STORED_AUDIO_TYPE } from './storedAudio';
 import { planProjectAudioCapacity } from './audioSlicing';
@@ -284,9 +285,8 @@ function emptyPad(index: number): DrumSample {
 }
 
 function availablePad(samples: readonly DrumSample[], preferred: number): number | null {
-  if (!samples[preferred]?.isLoaded) return preferred;
-  for (let index = 0; index < 24; index += 1) if (!samples[index]?.isLoaded) return index;
-  return null;
+  const free = freePads(samples);
+  return free.includes(preferred) ? preferred : (free[0] ?? null);
 }
 
 export function finalizeStudioSeedOperation(

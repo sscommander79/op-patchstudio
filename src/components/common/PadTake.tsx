@@ -1,5 +1,5 @@
 import type { DrumSample } from '../../context/AppContext';
-import { capital, namedPad } from '../../utils/drumLayout';
+import { capital, padName } from '../../utils/drumLayout';
 import { usedUnseenText } from '../../utils/drumPlaces';
 import { onPadsNow, padConflict, padSound, type PadDestination } from '../../utils/drumPads';
 
@@ -26,7 +26,7 @@ export function PadTake({
 }) {
   const { padIndex } = destination,
     sound = padSound(pads, padIndex),
-    unseen = sound ? undefined : usedUnseenText(pads, padIndex),
+    unseen = sound ? undefined : usedUnseenText(pads, destination),
     conflict = padConflict(onPadsNow(destination, pads), pads);
   return (
     <div
@@ -35,7 +35,7 @@ export function PadTake({
       hidden={!open && !sound && !unseen && !shared}
     >
       <p>
-        <strong>{capital(namedPad(padIndex))}</strong>, recorded from {playedNote}.{' '}
+        <strong>{capital(padName(destination))}</strong>, recorded from {playedNote}.{' '}
         {!sound && (unseen ?? 'The pad is empty.')}
       </p>
       {sound && (
@@ -47,7 +47,7 @@ export function PadTake({
               checked={!conflict}
               onChange={(event) => onDecide(event.target.checked)}
             />{' '}
-            Replace “{sound.name}” on {namedPad(padIndex)}
+            Replace “{sound.name}” on {padName(destination)}
           </label>
           <p>
             {conflict === 'changed'

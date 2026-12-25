@@ -512,13 +512,9 @@ describe('LibraryPage', () => {
         expect(screen.queryByText('loading...')).not.toBeInTheDocument();
       });
 
-      // Wait for the table headers to be rendered
-      await waitFor(() => {
-        expect(screen.getByRole('button', { name: 'Name' })).toBeInTheDocument();
+      fireEvent.change(screen.getByRole('combobox', { name: 'Sort presets' }), {
+        target: { value: 'name' },
       });
-
-      const nameHeader = screen.getByRole('button', { name: 'Name' });
-      fireEvent.click(nameHeader);
 
       await waitFor(() => {
         expect(screen.getByRole('columnheader', { name: 'Name' })).toHaveAttribute(
@@ -532,6 +528,12 @@ describe('LibraryPage', () => {
         expect(presetNames[1]).toHaveTextContent('Drum Kit 2');
         expect(presetNames[2]).toHaveTextContent('Multisample 1');
       });
+      fireEvent.click(screen.getByRole('button', { name: 'Sort descending' }));
+      expect(screen.getByRole('columnheader', { name: 'Name' })).toHaveAttribute(
+        'aria-sort',
+        'descending',
+      );
+      expect(screen.queryByRole('button', { name: 'Name' })).not.toBeInTheDocument();
     });
 
     it('should sort presets by type', async () => {
@@ -646,9 +648,16 @@ describe('LibraryPage', () => {
         screen.getByRole('searchbox', { name: 'Search presets, descriptions, and tags' }),
         { target: { value: 'Preset 1' } },
       );
-      expect(screen.getByText('Page 1 of 1')).toBeInTheDocument();
+      // One page needs no pager. It is back as soon as there are two.
+      expect(screen.queryByText(/^Page /)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument();
       expect(screen.getByText('Preset 1')).toBeInTheDocument();
       expect(screen.queryByText('Preset 25')).not.toBeInTheDocument();
+      fireEvent.change(
+        screen.getByRole('searchbox', { name: 'Search presets, descriptions, and tags' }),
+        { target: { value: '' } },
+      );
+      expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
     });
   });
 
@@ -715,7 +724,26 @@ describe('LibraryPage', () => {
       expect(source.stop).toHaveBeenCalledOnce();
       fireEvent.click(screen.getByRole('button', { name: 'Preview first sample of Preview Kit' }));
       await waitFor(() => expect(source.start).toHaveBeenCalledTimes(2));
-      fireEvent.click(screen.getByRole('button', { name: 'Stop library preview' }));
+      // The row has its own Stop as long as it is shown. Another one below the table stands in for it.
+      const search = (value: string) =>
+          fireEvent.change(
+            screen.getByRole('searchbox', { name: 'Search presets, descriptions, and tags' }),
+            { target: { value } },
+          ),
+        below = () => screen.queryByRole('button', { name: 'Stop library preview' });
+      expect(below()).not.toBeInTheDocument();
+      search('something else');
+      expect(below()).toBeInTheDocument();
+      search('');
+      expect(below()).not.toBeInTheDocument();
+      expect(screen.getByRole('status', { name: 'Library preview status' })).toHaveTextContent(
+        /Playing the first raw saved sample/,
+      );
+      search('something else');
+      fireEvent.click(below()!);
+      await waitFor(() => expect(context.close).toHaveBeenCalledTimes(2));
+      expect(below()).not.toBeInTheDocument();
+      search('');
       await waitFor(() => expect(context.close).toHaveBeenCalledTimes(2));
       fireEvent.click(screen.getByRole('button', { name: 'Preview first sample of Preview Kit' }));
       await waitFor(() => expect(source.start).toHaveBeenCalledTimes(3));
@@ -727,6 +755,61 @@ describe('LibraryPage', () => {
       ).not.toBeInTheDocument();
       Object.defineProperty(document, 'hidden', { configurable: true, value: false });
     });
+
+    it.each([
+      [1280, 15],
+      [390, 10],
+    ])(
+      'offers Stop below the list at %ipx only while the row is on another page',
+      async (width, size) => {
+        const before = window.innerWidth;
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+        try {
+          const presets = Array.from({ length: size + 1 }, (_, index) => ({
+            ...mockPresets[0],
+            id: `preset-${index + 1}`,
+            name: `Preset ${index + 1}`,
+            hasPreview: true,
+          }));
+          mockIndexedDB.getPresetSummaries.mockResolvedValue(presets);
+          // The device never gets ready, so the preview goes on for the whole test.
+          vi.stubGlobal(
+            'AudioContext',
+            class {
+              state = 'suspended';
+              resume = () => new Promise(() => {});
+              close = async () => {};
+            },
+          );
+          const audioBlob = new Blob(['sound']);
+          mockIndexedDB.getPreset.mockResolvedValue({
+            ...mockPresets[0],
+            id: 'preset-1',
+            name: 'Preset 1',
+            data: {
+              ...mockPresets[0].data,
+              drumSamples: [{ name: 'kick', originalIndex: 0, isAssigned: true, audioBlob }],
+            },
+          });
+          render(<LibraryPage />);
+          fireEvent.click(
+            await screen.findByRole('button', { name: 'Preview first sample of Preset 1' }),
+          );
+          await screen.findByRole('button', { name: 'Stop preview of Preset 1' });
+          const below = () => screen.queryByRole('button', { name: 'Stop library preview' });
+          expect(below()).not.toBeInTheDocument();
+          fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+          expect(below()).toBeInTheDocument();
+          fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+          expect(below()).not.toBeInTheDocument();
+          expect(
+            screen.getByRole('button', { name: 'Stop preview of Preset 1' }),
+          ).toBeInTheDocument();
+        } finally {
+          Object.defineProperty(window, 'innerWidth', { configurable: true, value: before });
+        }
+      },
+    );
 
     it('does not start sound after Stop during a delayed decode', async () => {
       const sound = new AudioBuffer({ numberOfChannels: 1, length: 8_000, sampleRate: 8_000 });

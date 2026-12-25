@@ -1,6 +1,13 @@
 import { expect, test, type Locator, type Page } from './control-audit-test';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { expectMultisampleLoaded, gotoWorkspace } from './workspace-actions';
+import {
+  drumAdvanced,
+  drumSource,
+  openDrumSources,
+  showDrumPads,
+  expectMultisampleLoaded,
+  gotoWorkspace,
+} from './workspace-actions';
 import { applyAudioImport } from './import-helpers';
 
 // OP-XY LIGHT presentation regression: every route, expanded settings, dialogs and meaningful control
@@ -419,12 +426,17 @@ test.describe('OP-XY light appearance', () => {
 
       test('drum editor: empty, demo loaded, selection, settings, dialogs', async ({ page }) => {
         await page.goto('/#/studio/drum', { waitUntil: 'domcontentloaded' });
-        await expect(page.getByRole('region', { name: /Drum pad instrument/ })).toBeVisible();
+        await expect(
+          page.getByRole('heading', { name: 'where are your drum sounds?', exact: true }),
+        ).toBeVisible();
         await expectLightOpxy(page);
+        await check(page, `drum-sources-empty-${width}`);
+        await noHorizontalOverflow(page, 'drum sources, empty');
+        await showDrumPads(page);
         await check(page, `drum-empty-${width}`);
         await noHorizontalOverflow(page, 'drum empty');
 
-        await page.getByText('Advanced settings +', { exact: true }).click();
+        await drumAdvanced(page).click();
         await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
         await expect(
           page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded' }),
@@ -448,11 +460,10 @@ test.describe('OP-XY light appearance', () => {
         await page.keyboard.press('Escape');
         await expect(page.getByRole('dialog')).toHaveCount(0);
 
-        const workflow = page.getByRole('navigation', { name: 'Drum workflow', exact: true });
-        await workflow.getByRole('button', { name: '✓ Add sounds', exact: true }).click();
-        await page
-          .getByRole('button', { name: 'Record a whole kit record →', exact: true })
-          .click();
+        await openDrumSources(page);
+        await check(page, `drum-sources-${width}`);
+        await noHorizontalOverflow(page, 'drum sources');
+        await drumSource(page, 'Record a whole kit').click();
         const recorder = page.getByRole('dialog', { name: 'Record a whole kit', exact: true });
         await expect(recorder).toBeVisible({ timeout: 20_000 });
         // All of it is looked at, also what is behind the closed line.
@@ -460,7 +471,6 @@ test.describe('OP-XY light appearance', () => {
         await check(page, `dialog-drum-record-${width}`, recorder);
         await recorder.getByRole('button', { name: 'Close', exact: true }).click();
 
-        await workflow.getByRole('button', { name: '4 Export', exact: true }).click();
         await page
           .getByRole('region', { name: 'Instrument project controls', exact: true })
           .getByRole('button', { name: 'Download OP-XY preset', exact: true })
@@ -536,7 +546,7 @@ test.describe('OP-XY light appearance', () => {
         await noHorizontalOverflow(page, 'library empty');
 
         await gotoWorkspace(page, 'drum');
-        await page.getByText('Advanced settings +', { exact: true }).click();
+        await drumAdvanced(page).click();
         await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
         await expect(
           page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded' }),
@@ -574,21 +584,19 @@ test.describe('OP-XY light appearance', () => {
           elements.map((element) => element.scrollWidth - element.clientWidth),
         );
     await gotoWorkspace(page, 'drum');
-    await page.getByText('Advanced settings +', { exact: true }).click();
+    await drumAdvanced(page).click();
     await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
     await expect(
       page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded' }),
     ).toBeVisible();
     for (const value of await clipped(
-      '.studio-focus, .studio-focus-main, .studio-sample-controls, .studio-assignment',
+      '.drum-compact-focus, .drum-advanced-content, .studio-sample-controls, .studio-assignment',
     ))
       expect(value, 'drum focus overflow px').toBeLessThanOrEqual(1);
-    await page.getByRole('button', { name: 'Organize →', exact: true }).click();
-    await page.getByRole('button', { name: 'Detailed sample editor', exact: true }).click();
     const outPoint = page.getByLabel('Playback end (seconds)', { exact: true });
     const [box, column] = [
       await outPoint.boundingBox(),
-      await page.locator('.studio-focus').boundingBox(),
+      await page.locator('.drum-advanced-content').boundingBox(),
     ];
     expect(box!.x + box!.width).toBeLessThanOrEqual(column!.x + column!.width + 1);
     await check(page, 'drum-focus-1056');

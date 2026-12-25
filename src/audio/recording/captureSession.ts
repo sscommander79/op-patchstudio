@@ -212,6 +212,7 @@ export class CaptureSession {
       .map((device) => ({
         deviceId: device.deviceId,
         label: device.label || `Input ${++ordinal}`,
+        groupId: device.groupId,
       }));
   }
 

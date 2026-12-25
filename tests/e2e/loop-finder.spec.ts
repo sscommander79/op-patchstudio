@@ -1,9 +1,11 @@
+import type { TestInfo } from '@playwright/test';
 import { expect, test, type Page } from './audio-context-fixture';
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { LOOP_JOIN_THRESHOLD, measureLoopJoin } from '../../src/utils/loopFinder';
 import { applyAudioImport } from './import-helpers';
 import { nativeControlKeys } from './keyboard-policy';
+import { standstills } from './sound-gaps';
 import {
   downloadDevicePreset,
   expectMultisampleLoaded,
@@ -112,6 +114,23 @@ async function listenToOutput(page: Page) {
   });
   return () =>
     page.evaluate(() => (window as unknown as { outputLevel: () => number }).outputLevel());
+}
+
+/**
+ * Records a tone of 100 Hz, and again while the browser let its source stand still for a block,
+ * three times at most. That is measured apart from the size of any step, which is what the
+ * application is judged by.
+ */
+async function wholeTone(testInfo: TestInfo, record: () => Promise<number[][]>) {
+  for (let times = 1; ; times += 1) {
+    const output = await record();
+    const gaps = standstills(output, 100, 44_100);
+    if (!gaps.length || times === 3) return output;
+    testInfo.annotations.push({
+      type: 'gap',
+      description: `the source stood still: ${JSON.stringify(gaps)}`,
+    });
+  }
 }
 
 /** Records the samples that reach the speakers, without gaps, from the audio thread itself. */
@@ -460,18 +479,22 @@ test.describe('on a device that runs at another rate than the sample', () => {
       const ordinary = level * 2 * Math.sin((Math.PI * 100) / 44_100);
       let told: (number | 'cut')[] = [];
       const letGo = async () => {
-        await dialog.getByRole('button', { name: 'Play loop', exact: true }).click();
-        await expect(dialog.getByRole('button', { name: 'Stop loop', exact: true })).toBeVisible();
-        const output = await record(0.5, 44_100, async () => {
-          await gainsTold();
-          await dialog.getByRole('button', { name: 'Release', exact: true }).click();
-          // The playhead goes back to the start once the voice is gone.
-          await expect(dialog.getByText('Playhead: 0 frames', { exact: true })).toBeVisible();
+        const output = await wholeTone(testInfo, async () => {
+          await dialog.getByRole('button', { name: 'Play loop', exact: true }).click();
           await expect(
-            dialog.getByRole('button', { name: 'Play loop', exact: true }),
+            dialog.getByRole('button', { name: 'Stop loop', exact: true }),
           ).toBeVisible();
-          await page.waitForTimeout(200);
-          told = await gainsTold();
+          return record(0.5, 44_100, async () => {
+            await gainsTold();
+            await dialog.getByRole('button', { name: 'Release', exact: true }).click();
+            // The playhead goes back to the start once the voice is gone.
+            await expect(dialog.getByText('Playhead: 0 frames', { exact: true })).toBeVisible();
+            await expect(
+              dialog.getByRole('button', { name: 'Play loop', exact: true }),
+            ).toBeVisible();
+            await page.waitForTimeout(200);
+            told = await gainsTold();
+          });
         });
         return output.map((channel) => {
           const last = channel.findLastIndex((value) => value !== 0);
@@ -551,13 +574,15 @@ test.describe('on a device that runs at another rate than the sample', () => {
     await dialog.getByRole('button', { name: 'Play', exact: true }).click();
     await record(0, 44_100);
     await dialog.getByRole('button', { name: 'Stop', exact: true }).click();
-    await dialog.getByRole('button', { name: 'Play', exact: true }).click();
-    const [left, right] = await record(0.1, 44_100, async () => {
-      await dialog.getByRole('button', { name: 'Release', exact: true }).click();
-      await expect(dialog.getByText('Playhead: 0 frames', { exact: true })).toBeVisible({
-        timeout: 60_000,
+    const [left, right] = await wholeTone(testInfo, async () => {
+      await dialog.getByRole('button', { name: 'Play', exact: true }).click();
+      return record(0.1, 44_100, async () => {
+        await dialog.getByRole('button', { name: 'Release', exact: true }).click();
+        await expect(dialog.getByText('Playhead: 0 frames', { exact: true })).toBeVisible({
+          timeout: 60_000,
+        });
+        await page.waitForTimeout(200);
       });
-      await page.waitForTimeout(200);
     });
     const gain = left.map((value, frame) => Math.hypot(value, right[frame]) / level);
     const last = gain.findLastIndex((value) => value > 0);

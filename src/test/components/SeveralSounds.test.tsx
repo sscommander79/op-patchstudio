@@ -1139,7 +1139,7 @@ describe('an earlier recording after several sounds', () => {
     refusal = /^Nothing was recorded, because the instrument may be on another sound/,
     anotherSound = /^Play the test note again .* may be on another sound now/;
   /** Records a range of one sound that is stopped at its first note. */
-  async function stopRange(user: User) {
+  async function stopRange(user: User, open = 2) {
     await check(user);
     const note = gate();
     holdNote = note.closed;
@@ -1148,8 +1148,8 @@ describe('an earlier recording after several sounds', () => {
     await user.click(button('Stop recording'));
     note.open();
     holdNote = undefined;
-    await waitFor(() => expect(missing()).toHaveLength(2));
-    await waitFor(() => expect(missing()[0]).toBeEnabled());
+    await waitFor(() => expect(missing()).toHaveLength(open));
+    await waitFor(() => expect(start()).toBeEnabled());
   }
   async function recordSeveral(
     user: User,
@@ -1196,6 +1196,63 @@ describe('an earlier recording after several sounds', () => {
     await user.click(missing()[0]);
     await waitFor(() => expect(missing()).toHaveLength(0));
     expect(notesOn()).toEqual([48, 60]);
+  });
+
+  it('is not settled by the same note of another sound, only by one of its own', async () => {
+    const user = open();
+    await stopRange(user);
+    await chooseSeveral(user);
+    await recordSeveral(user);
+    await finished();
+    await chooseOne(user);
+    type('Lowest note', 60);
+    await check(user);
+    await user.click(start());
+    await row();
+    await waitFor(() => expect(start()).toBeEnabled());
+    expect(notesOn()).toEqual([60]);
+    expect(missing().map((one) => one.textContent)).toEqual([
+      expect.stringMatching(/48/),
+      expect.stringMatching(/60/),
+    ]);
+    await user.click(confirm());
+    await user.click(missing()[1]);
+    await waitFor(() => expect(missing()).toHaveLength(1));
+    expect(notesOn()).toEqual([60, 60]);
+  });
+
+  it('is settled by a new range once the user says that its sound is back', async () => {
+    const user = open();
+    await stopRange(user);
+    await chooseSeveral(user);
+    await recordSeveral(user);
+    await finished();
+    await chooseOne(user);
+    await check(user);
+    await user.click(confirm());
+    await user.click(start());
+    await waitFor(() => expect(missing()).toHaveLength(0));
+    await waitFor(() => expect(start()).toBeEnabled());
+  });
+
+  it('is not settled by a new range when two earlier sounds wait, of which only one can be back', async () => {
+    const user = open();
+    await stopRange(user);
+    for (const open of [4, 0]) {
+      await chooseSeveral(user);
+      await recordSeveral(user);
+      await finished();
+      await chooseOne(user);
+      if (open) await stopRange(user, open);
+    }
+    await check(user);
+    await user.click(confirm());
+    await user.click(start());
+    await waitFor(() => expect(notesOn()).toEqual([48, 60]));
+    await waitFor(() => expect(start()).toBeEnabled());
+    expect(missing()).toHaveLength(4);
+    await user.click(missing()[0]);
+    await waitFor(() => expect(missing()).toHaveLength(3));
   });
 
   it('is not played either when the confirmation is there without a test note', async () => {
@@ -1508,6 +1565,24 @@ describe('correcting a saved sound', () => {
     expect(
       saved(0).getByRole('button', { name: 'Move 2 recordings 1 octave lower' }),
     ).toBeEnabled();
+  });
+
+  it('keeps to the note names that the preset was saved with', async () => {
+    const user = await openList(['Bass', 'Lead']);
+    await user.click(start());
+    await finished();
+    const before = results()[0];
+    expect(before).toMatch(/C2/);
+    act(() => context.dispatch({ type: 'SET_MIDI_NOTE_MAPPING', payload: 'C4' }));
+    expect(results()[0]).toBe(before);
+    await user.click(saved(0).getByRole('button', { name: /^Move 2/ }));
+    await screen.findByText('2 recordings were moved 1 octave lower.');
+    const preset = (await database.getAllPresets()).find(({ name }) => name === 'Bass')!,
+      { multisampleFiles } = preset.data as { multisampleFiles: { name: string; note: string }[] };
+    expect(multisampleFiles.map(({ name, note }) => [name, note])).toEqual([
+      ['C2.opfloat', 'C2'],
+      ['C1.opfloat', 'C1'],
+    ]);
   });
 
   it('moves one take after another, also after the recorder was closed in between', async () => {

@@ -8,6 +8,7 @@ import { RecordingModal, type RecordingTarget } from '../../components/common/Re
 import type { SessionTake } from '../../audio/recording/captureSession';
 import type { ExpectedAssetIdentity } from '../../utils/recordingApplication';
 import { DRUM_LAYOUT } from '../../utils/drumLayout';
+import { audioContextManager } from '../../utils/audioContext';
 import { generateDrumPatch } from '../../utils/patchGeneration';
 import { buttonEnabled } from '../buttonEnabled';
 import { hearTestNote, startAutomatic } from '../connect';
@@ -440,6 +441,7 @@ describe('recording a drum kit', () => {
     expect(field(label)).toHaveFocus();
     expect(field(label).closest('details')).toHaveAttribute('open');
     set(label, fits);
+    await user.tab();
     expect(startProblem()).toBe('');
     expect(mapping()).toHaveLength(16);
     expect(saved().pads).toBe(16);
@@ -584,6 +586,30 @@ describe('recording a drum kit', () => {
     expect(field(label).value).toBe('0');
   });
 
+  it('says beside Start when the times are too long together, and opens one of them', async () => {
+    remember({}, { holdSeconds: 9, tailSeconds: 9, readinessTimeoutSeconds: 2 });
+    const { user } = open();
+    await choose(user);
+    expect(startProblem()).toBe('');
+    await hear(user);
+    set('Audio readiness timeout', 4);
+    expect(field('Audio readiness timeout')).toBeValid();
+    expect(startProblem()).toMatch(
+      /^Hold duration, Release tail and Audio readiness timeout are 22 seconds together\. They must fit within the 20 seconds /,
+    );
+    fireEvent.click(button('Play a test note'));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(midi.outputs[0].send).not.toHaveBeenCalled();
+    advanced().open = false;
+    await user.click(button('Open it'));
+    expect(field('Hold duration')).toHaveFocus();
+    expect(advanced()).toHaveAttribute('open');
+    await user.clear(field('Hold duration'));
+    await user.type(field('Hold duration'), '0');
+    await user.tab();
+    expect(startProblem()).toBe('');
+  });
+
   it('says before the run that the takes would not fit', async () => {
     const { user } = await openKit(24);
     await run(user, 24);
@@ -642,7 +668,7 @@ describe('pads that already have a sound', () => {
     const { user } = await openKit(3, [snare]);
     expect([keep().checked, replace().checked]).toEqual([false, false]);
     await user.click(start());
-    expect(alerts()).toEqual([expect.stringMatching(/pad 2, kick alt, which already has a sound/)]);
+    expect(alerts()).toEqual([expect.stringMatching(/pad 2, which already has a sound/)]);
     expect(midi.outputs[0].send).not.toHaveBeenCalled();
     await user.click(keep());
     expect(alerts()).toEqual([]);
@@ -658,7 +684,7 @@ describe('pads that already have a sound', () => {
     const { user } = await openKit(3, [snare]);
     await user.click(keep());
     expect(mapping()[1]).toMatch(/snare\.wav.*kept/);
-    expect(screen.getByText(/not recorded/).textContent).toMatch(/Pad 2, kick alt, keeps/);
+    expect(screen.getByText(/not recorded/).textContent).toMatch(/Pad 2 keeps/);
     await run(user, 2);
     expect(notesOn()).toEqual([36, 38]);
     await add(user);
@@ -689,7 +715,7 @@ describe('pads that already have a sound', () => {
     await run(user, 3);
     await user.click(row(37).getByRole('checkbox', { name: /^Replace/ }));
     await user.click(addButton());
-    expect(alerts()).toEqual([expect.stringMatching(/Pad 2, kick alt, already has a sound/)]);
+    expect(alerts()).toEqual([expect.stringMatching(/Pad 2 already has a sound/)]);
     expect(context.state.drumSamples.filter((pad) => pad?.isLoaded)).toHaveLength(1);
     await user.click(row(37).getByRole('checkbox', { name: /^Select .* of \d+$/ }));
     expect(alerts()).toEqual([]);
@@ -726,7 +752,7 @@ describe('pads that already have a sound', () => {
     ]);
     expect(rows()).toHaveLength(3);
     await user.click(row(37).getByRole('checkbox', { name: /^Replace “late\.wav”/ }));
-    expect(alerts()).toEqual([expect.stringMatching(/Pad 3, snare, has changed/)]);
+    expect(alerts()).toEqual([expect.stringMatching(/Pad 3 has changed/)]);
     // The sound on pad 3 is taken away again, so nothing is left to decide about it.
     dispatch({ type: 'CLEAR_DRUM_SAMPLE', payload: 2 });
     expect(alerts()).toEqual([]);
@@ -749,9 +775,7 @@ describe('pads that already have a sound', () => {
     await run(user, 2);
     fireEvent.click(addButton());
     load(2, 'late.wav', 902);
-    expect(
-      await screen.findByText(/No recordings were added.*Pad 2, kick alt, has changed/),
-    ).toBeVisible();
+    expect(await screen.findByText(/No recordings were added.*Pad 2 has changed/)).toBeVisible();
     expect(await exported()).toEqual([[2, 902]]);
     await user.click(row(37).getByRole('checkbox', { name: /^Replace/ }));
     expect(screen.queryByText(/No recordings were added/)).toBeNull();
@@ -821,7 +845,7 @@ describe('the latest answer about the sound on a pad', () => {
     )
       await user.click(row(37).getByRole('checkbox', { name: /^Select .* of \d+$/ }));
     await user.click(addButton());
-    expect(alerts()).toEqual([expect.stringMatching(/Pad 2, kick alt, already has a sound/)]);
+    expect(alerts()).toEqual([expect.stringMatching(/Pad 2 already has a sound/)]);
     expect(context.state.drumSamples[1]).toMatchObject({ name: 'snare.wav' });
   }
 
@@ -862,7 +886,7 @@ describe('the latest answer about the sound on a pad', () => {
     }
     await user.click(row(37).getByRole('checkbox', { name: /^Select .* of \d+$/ }));
     await user.click(addButton());
-    expect(alerts().at(-1)).toMatch(/Pad 2, kick alt, already has a sound/);
+    expect(alerts().at(-1)).toMatch(/Pad 2 already has a sound/);
     expect(await exported()).toEqual([[2, 900]]);
     // Its note is skipped, as the answer says, until something else is chosen in either place.
     expect(screen.queryByRole('button', { name: AGAIN })).toBeNull();
@@ -918,9 +942,7 @@ describe('the latest answer about the sound on a pad', () => {
     midi.outputs[0].send.mockClear();
     await user.click(button('Record the silent note again'));
     expect(alerts()).toEqual([
-      expect.stringMatching(
-        /pad 2, kick alt, which already has a sound.*Set First pad and Number of pads/,
-      ),
+      expect.stringMatching(/pad 2, which already has a sound.*Set First pad and Number of pads/),
     ]);
     expect(notesOn()).toEqual([]);
     set('First pad', 1);
@@ -967,7 +989,7 @@ describe('the latest answer about the sound on a pad', () => {
     expect(tick()).toBeChecked();
     await user.click(radio(/^Keep/));
     await user.click(addButton());
-    expect(alerts()).toEqual([expect.stringMatching(/Pad 2, kick alt, already has a sound/)]);
+    expect(alerts()).toEqual([expect.stringMatching(/Pad 2 already has a sound/)]);
     await user.click(tick());
     await add(user);
     expect(await exported()).toEqual(kit([1, 36], [2, 37]));
@@ -1068,7 +1090,7 @@ describe('the latest answer about the sound on a pad', () => {
     lost = new Set();
     midi.outputs[0].send.mockClear();
     await user.click(button(again));
-    expect(alerts()).toEqual([expect.stringMatching(/pad 2, kick alt, which already has a sound/)]);
+    expect(alerts()).toEqual([expect.stringMatching(/pad 2, which already has a sound/)]);
     expect(notesOn()).toEqual([]);
     await user.click(radio(/^Replace/));
     expect(alerts()).toEqual([]);
@@ -1084,7 +1106,7 @@ describe('the latest answer about the sound on a pad', () => {
     expect([radio(/^Keep/).checked, radio(/^Replace/).checked]).toEqual([false, false]);
     midi.outputs[0].send.mockClear();
     await user.click(start());
-    expect(alerts()).toEqual([expect.stringMatching(/pad 2, kick alt, which already has a sound/)]);
+    expect(alerts()).toEqual([expect.stringMatching(/pad 2, which already has a sound/)]);
     expect(notesOn()).toEqual([]);
   });
 
@@ -1097,11 +1119,11 @@ describe('the latest answer about the sound on a pad', () => {
     dispatch({ type: 'UNDO' });
     expect(context.state.drumSamples[1]).toMatchObject({ name: 'snare.wav' });
     await user.click(start());
-    expect(alerts()).toEqual([expect.stringMatching(/pad 2, kick alt, which already has a sound/)]);
+    expect(alerts()).toEqual([expect.stringMatching(/pad 2, which already has a sound/)]);
     silent = new Set();
     midi.outputs[0].send.mockClear();
     await user.click(button('Record the silent note again'));
-    expect(alerts().join()).toMatch(/pad 2, kick alt, which already has a sound/);
+    expect(alerts().join()).toMatch(/pad 2, which already has a sound/);
     expect(notesOn()).toEqual([]);
   });
 
@@ -1123,9 +1145,7 @@ describe('the latest answer about the sound on a pad', () => {
     expect(mapping()[3]).toMatch(/hat\.wav.*there now/);
     expect(radio(/^Keep/).checked).toBe(false);
     await user.click(start());
-    expect(alerts()).toEqual([
-      expect.stringMatching(/pad 4, snare alt, which already has a sound/),
-    ]);
+    expect(alerts()).toEqual([expect.stringMatching(/pad 4, which already has a sound/)]);
     expect(midi.outputs[0].send).not.toHaveBeenCalled();
     await user.click(radio(/^Keep/));
     load(2, 'other.wav', 903);
@@ -1155,12 +1175,10 @@ describe('what happened to the takes', () => {
     await run(user, 2);
     onPrepared = () => load(2, 'late.wav', 902);
     fireEvent.click(addButton());
-    expect(
-      await screen.findByText(/No recordings were added.*Pad 2, kick alt, has changed/),
-    ).toBeVisible();
-    expect(announced(/Pad 2, kick alt, has changed/)).toEqual([0, 1]);
+    expect(await screen.findByText(/No recordings were added.*Pad 2 has changed/)).toBeVisible();
+    expect(announced(/Pad 2 has changed/)).toEqual([0, 1]);
     await user.click(addButton());
-    expect(announced(/Pad 2, kick alt, has changed/)).toEqual([1, 1]);
+    expect(announced(/Pad 2 has changed/)).toEqual([1, 1]);
   });
 });
 
@@ -1172,10 +1190,10 @@ describe('after Add', () => {
     silent = new Set([37]);
     const { user } = await openKit(2);
     await run(user, 1);
-    expect(silentPads()).toMatch(/pad 2, kick alt/);
+    expect(silentPads()).toMatch(/pad 2, C#1 \(MIDI 37\)/);
     await add(user);
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(told()).toMatch(/^1 sound added\. Pad 2, kick alt, .*MIDI 37\) stayed silent\.$/);
+    expect(told()).toMatch(/^1 sound added\. Pad 2, C#1 \(MIDI 37\) stayed silent\.$/);
   });
 
   it('stays and names a note that failed, until that is recorded or the user leaves', async () => {
@@ -1184,7 +1202,7 @@ describe('after Add', () => {
     await run(user, 1);
     await add(user);
     expect(left()).toHaveTextContent(
-      /^1 sound added\. Still to be recorded: pad 2, kick alt, .*MIDI 37\)\./,
+      /^1 sound added\. Still to be recorded: pad 2, C#1 \(MIDI 37\)\./,
     );
     expect(left()).toHaveFocus();
     lost = new Set();
@@ -1202,7 +1220,7 @@ describe('after Add', () => {
     await run(user, 2);
     await user.click(row(37).getByRole('button', { name: /^Remove .* of \d+$/ }));
     await add(user);
-    expect(left()).toHaveTextContent(/Still to be recorded: pad 2, kick alt/);
+    expect(left()).toHaveTextContent(/Still to be recorded: pad 2, C#1 \(MIDI 37\)/);
     // Nothing would be lost, so nothing is asked.
     await user.click(button('Leave'));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -1216,6 +1234,23 @@ describe('after Add', () => {
     await add(user);
     expect(left()).toHaveTextContent(/^2 sounds added\. Still to be recorded: pad 1, .*pad 2, /);
     expect(silentPads()).toMatch(/No note was heard at all/);
+  });
+
+  it('tells a kit without any sound apart from a pad that stayed silent in another run', async () => {
+    silent = new Set([36, 37, 39]);
+    const { user } = await openKit(2);
+    await run(user, 0);
+    expect(silentPads()).toMatch(/No note was heard at all/);
+    set('First pad', 3);
+    set('First note', 38);
+    await run(user, 1);
+    expect(silentPads()).toMatch(/pad 1, .*pad 2, .*pad 4, /);
+    expect(silentPads()).not.toMatch(/No note was heard at all/);
+    await add(user);
+    expect(left()).toHaveTextContent(/^1 sound added\. Pad 4, D#1 \(MIDI 39\) stayed silent\./);
+    expect(left()).toHaveTextContent(
+      'Still to be recorded: pad 1, C1 (MIDI 36); pad 2, C#1 (MIDI 37).',
+    );
   });
 
   it('stays for a recording that was not selected, and asks before that is lost', async () => {
@@ -1401,6 +1436,81 @@ describe('silent and unfinished notes', () => {
     expect(await exported()).toEqual(kit([1, 36], [2, 37]));
   });
 
+  it('that failed stay open when other notes are recorded after them, until they are recorded', async () => {
+    // Pads 13 to 18 get 48 to 53, and pad 19 gets 54, which fails.
+    lost = new Set([54]);
+    remember({ pads: 7 }, { startNote: 48 });
+    const { user } = open([], { kind: 'drum', padIndex: 12 });
+    await choose(user);
+    await run(user, 6);
+    lost = new Set();
+    set('First pad', 1);
+    set('Number of pads', 1);
+    set('First note', 60);
+    await run(user, 7);
+    const missing = () => screen.queryByRole('region', { name: 'Unfinished notes' });
+    expect(missing()).toHaveTextContent(/MIDI 54/);
+    await add(user);
+    expect(screen.getByRole('group', { name: 'What is left' })).toHaveTextContent(
+      /^7 sounds added\. Still to be recorded: pad 19, .*MIDI 54\)\./,
+    );
+    await hear(user);
+    await user.click(button('Record the missing note'));
+    await finished(1);
+    expect(missing()).toBeNull();
+    await add(user);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect((await exported()).map(([pad]) => pad)).toEqual([1, 13, 14, 15, 16, 17, 18, 19]);
+  });
+
+  it('of a kit that was silent throughout stay open after a kit for other pads', async () => {
+    silent = new Set([36, 37]);
+    const { user } = await openKit(2);
+    await run(user, 0);
+    set('First pad', 3);
+    set('First note', 40);
+    await run(user, 2);
+    expect(silentPads()).toMatch(/pad 1, .*pad 2, /);
+    // It is no advice about the kit that was heard.
+    expect(silentPads()).not.toMatch(/No note was heard at all/);
+    await add(user);
+    expect(screen.getByRole('group', { name: 'What is left' })).toHaveTextContent(
+      /^2 sounds added\. Still to be recorded: pad 1, .*pad 2, /,
+    );
+  });
+
+  it('go to their own pads together, also when two runs played one note for two pads', async () => {
+    silent = new Set([36]);
+    const { user } = await openKit(1);
+    await run(user, 0);
+    set('First pad', 3);
+    await run(user, 0);
+    expect(silentPads()).toMatch(/pad 1, .*pad 3, /);
+    silent = new Set();
+    midi.outputs[0].send.mockClear();
+    await user.click(button('Record the 2 silent notes again'));
+    await finished(2);
+    expect(notesOn()).toEqual([36, 36]);
+    expect(silentPads()).toBe('');
+    await add(user);
+    expect(await exported()).toEqual(kit([1, 36], [3, 36]));
+  });
+
+  it('are replaced by a new run for their pads, whatever notes it plays', async () => {
+    silent = new Set([36]);
+    lost = new Set([37]);
+    const { user } = await openKit(2);
+    await run(user, 0);
+    expect(silentPads()).toMatch(/pad 1/);
+    expect(screen.getByRole('region', { name: 'Unfinished notes' })).toHaveTextContent(/pad 2/);
+    set('First note', 40);
+    await run(user, 2);
+    expect(silentPads()).toBe('');
+    expect(screen.queryByRole('region', { name: 'Unfinished notes' })).toBeNull();
+    await add(user);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('leave nothing behind when the recorder is closed during them and opened again', async () => {
     const { user, show } = await openKit(3);
     let go = () => {};
@@ -1539,6 +1649,76 @@ describe('the sound check of a kit', () => {
     expect(listen()).toBeNull();
   });
 
+  it('is of one pad, and falls when another one is chosen for it', async () => {
+    const { user } = await openKit(4),
+      pad = () => field('Pad for the test note');
+    expect(start()).toBeEnabled();
+    // Pads that were not checked say nothing about it.
+    set('Number of pads', 3);
+    load(3, 'hat.wav', 900);
+    await user.click(screen.getByRole('radio', { name: /^Keep/ }));
+    expect(start()).toBeEnabled();
+    await user.selectOptions(pad(), '37');
+    expect(start()).toBeDisabled();
+    expect(screen.queryByText(/Sound received/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Listen to it' })).toBeNull();
+    await user.selectOptions(pad(), '36');
+    expect(start()).toBeDisabled();
+    await hear(user);
+    expect(start()).toBeEnabled();
+  });
+
+  it('stays with the pad that was heard when another one comes before it', async () => {
+    const { user } = await openKit(4),
+      pad = () => field('Pad for the test note').value;
+    const changed = () => Number(/(\d+) changed$/.exec(closedLine()!)?.[1]),
+      before = changed();
+    set('First note', 35);
+    expect(pad()).toBe('36');
+    expect(start()).toBeEnabled();
+    // Another one than the first is a choice too, which the closed line counts.
+    expect(changed()).toBe(before + 2);
+    await user.selectOptions(field('Pad for the test note'), '35');
+    expect(start()).toBeDisabled();
+    expect(changed()).toBe(before + 1);
+    await hear(user);
+    set('First note', 36);
+    expect(pad()).toBe('36');
+    expect(start()).toBeDisabled();
+  });
+
+  it('stays with the pad that was heard when one before it is recorded after all', async () => {
+    remember({ layout: { inOrder: false, leftOut: [0] } });
+    const { user } = open(),
+      pad = () => field('Pad for the test note').value;
+    await choose(user);
+    expect(pad()).toBe('1');
+    await hear(user);
+    await user.click(screen.getByRole('checkbox', { name: /^Record pad 1, / }));
+    expect(pad()).toBe('1');
+    expect(start()).toBeEnabled();
+    await user.click(screen.getByRole('checkbox', { name: /^Record pad 2, / }));
+    expect(pad()).toBe('0');
+    expect(start()).toBeDisabled();
+  });
+
+  it('is not heard when the browser has no way to play it, and can be tried again', async () => {
+    const { user } = open();
+    await choose(user);
+    await user.click(button('Play a test note'));
+    await buttonEnabled('Listen to it');
+    const create = vi.spyOn(audioContextManager, 'createContext').mockImplementationOnce(() => {
+      throw new Error('No more audio contexts.');
+    });
+    await user.click(button('Listen to it'));
+    await screen.findByText('No more audio contexts.');
+    await buttonEnabled('Listen to it');
+    expect(start()).toBeDisabled();
+    create.mockRestore();
+    await hear(user);
+    expect(start()).toBeEnabled();
+  });
+
   it('is forgotten for a pad that is kept, but what a run told stays', async () => {
     const { user } = await openKit(2);
     await user.click(button('Play a test note'));
@@ -1589,6 +1769,50 @@ describe('the sound check of a kit', () => {
     await user.click(button('Try the next pad'));
     await screen.findByText(/Sound received from pad 1, /);
     expect(notesOn()).toEqual([38, 36]);
+  });
+});
+
+describe('the name of one sound', () => {
+  const names = () =>
+      context.state.drumSamples.flatMap((sample, index) =>
+        sample?.isLoaded ? [[index + 1, sample.name.replace('.opfloat', '')]] : [],
+      ),
+    record = async (user: User) => {
+      const before = rows().length;
+      await user.click(button('Start recording'));
+      await buttonEnabled('Stop recording');
+      await user.click(button('Stop recording'));
+      await waitFor(() => expect(rows()).toHaveLength(before + 1));
+    };
+
+  it('is that of the pad where it lands, unless a person has given it one', async () => {
+    const { user } = open([[1, 'kick.wav', 900]]);
+    await record(user);
+    await record(user);
+    await record(user);
+    await user.click(screen.getAllByRole('button', { name: /^Change / })[1]);
+    await user.clear(field('Name of 2 of 3'));
+    await user.type(field('Name of 2 of 3'), 'Recording 2');
+    await add(user);
+    expect(names()).toEqual([
+      [1, 'kick.wav'],
+      [2, 'Kick alt'],
+      // Typed by a person, whatever it is.
+      [3, 'Recording 2'],
+      [4, 'Snare alt'],
+    ]);
+    expect(context.state.drumSamples[1].file!.name).toBe('Kick alt.opfloat');
+  });
+
+  it('is that of the empty pad that it went to in place of its own', async () => {
+    const { user } = open([[1, 'kick.wav', 900]], { kind: 'drum', padIndex: 0 });
+    await record(user);
+    await user.click(screen.getByRole('radio', { name: 'Choose empty pad' }));
+    await add(user);
+    expect(names()).toEqual([
+      [1, 'kick.wav'],
+      [2, 'Kick alt'],
+    ]);
   });
 });
 
@@ -1677,7 +1901,7 @@ describe('a take recorded by hand for a pad with a sound', () => {
       expect(inKit.keep()).not.toBeChecked();
       await hear(user);
       await user.click(start());
-      expect(alerts()).toEqual([expect.stringMatching(/pad 1, kick, which already has a sound/)]);
+      expect(alerts()).toEqual([expect.stringMatching(/pad 1, which already has a sound/)]);
       expect(notesOn()).toEqual([]);
     },
   );
@@ -1699,7 +1923,7 @@ describe('a pad that only an exported sound uses', () => {
         payload: { index: 4, updates: { isAssigned: true, assignedKey: pad - 1 } },
       }),
     elsewhere: Array<[number, string, number]> = [[5, 'elsewhere.wav', 900]],
-    reason = /Pad 2, kick alt, is used by “elsewhere\.wav”, which is shown on pad 5, rim\./;
+    reason = /Pad 2 is used by “elsewhere\.wav”, which is shown on pad 5\./;
 
   it('is not played, and the reason stands beside Start', async () => {
     const { user } = open(elsewhere, undefined, () => exportTo(2));
@@ -1729,7 +1953,9 @@ describe('a pad that only an exported sound uses', () => {
   it('cannot be chosen for one sound either, which goes to an empty pad instead', async () => {
     const { user } = open(elsewhere, { kind: 'drum', padIndex: 1 }, () => exportTo(2));
     const question = screen.getByRole('group', { name: 'This pad cannot be used' });
-    expect(question.textContent).toMatch(reason);
+    expect(question.textContent).toMatch(
+      /Pad 2, kick alt, is used by “elsewhere\.wav”, which is shown on pad 5, rim\./,
+    );
     expect(within(question).queryByRole('radio', { name: 'Replace' })).toBeNull();
     await user.click(within(question).getByRole('radio', { name: 'Choose empty pad' }));
     expect(within(question).getByRole('radio', { name: 'Choose empty pad' })).toBeChecked();
@@ -1746,7 +1972,7 @@ describe('takes for the same pad', () => {
     expect(row(50).getByText(/^Another recording is meant for this pad/)).toBeVisible();
     await user.click(row(50).getByRole('checkbox', { name: /^Select .* of \d+$/ }));
     await user.click(addButton());
-    expect(alerts()).toEqual([expect.stringMatching(/meant for pad 1, kick\. Tick only one/)]);
+    expect(alerts()).toEqual([expect.stringMatching(/meant for pad 1\. Tick only one/)]);
     expect(context.state.drumSamples.some((pad) => pad?.isLoaded)).toBe(false);
     await user.click(row(36).getByRole('checkbox', { name: /^Select .* of \d+$/ }));
     expect(alerts()).toEqual([]);
@@ -1762,7 +1988,7 @@ describe('takes for the same pad', () => {
     await add(user);
     await user.click(row(50).getByRole('checkbox', { name: /^Select .* of \d+$/ }));
     await user.click(addButton());
-    expect(alerts()).toEqual([expect.stringMatching(/Pad 1, kick, has changed/)]);
+    expect(alerts()).toEqual([expect.stringMatching(/Pad 1 has changed/)]);
     expect(await exported()).toEqual(kit([1, 36]));
     await user.click(row(50).getByRole('checkbox', { name: /^Replace/ }));
     await add(user);
@@ -1867,6 +2093,341 @@ describe('a take that needs a retry', () => {
   });
 });
 
+describe('the input and output that are wanted, and those that are there', () => {
+  type Input = { deviceId: string; label: string; groupId?: string };
+  const mic: Input = { deviceId: 'mic', label: 'Microphone' },
+    line: Input = { deviceId: 'line', label: 'Line in' },
+    drums = midi.outputs[0],
+    synth = { ...drums, id: 'synth', name: 'Synth', send: vi.fn() },
+    list = (...inputs: Input[]) =>
+      vi
+        .mocked(navigator.mediaDevices.enumerateDevices)
+        .mockResolvedValue(
+          inputs.map((input) => ({ kind: 'audioinput', ...input }) as MediaDeviceInfo),
+        ),
+    /** The browser tells that inputs were connected or unplugged. */
+    inputsChange = async (...inputs: Input[]) => {
+      list(...inputs);
+      const [, changed] = vi
+        .mocked(navigator.mediaDevices.addEventListener)
+        .mock.calls.filter(([type]) => type === 'devicechange')
+        .at(-1)!;
+      await act(async () => (changed as () => void)());
+    },
+    outputsChange = (...outputs: typeof midi.outputs) => {
+      midi.outputs = outputs;
+      act(() => (midi.addListener.mock.calls.at(-1)![1] as () => void)());
+    },
+    input = () => field('Sound comes from').value,
+    output = () => field('Notes go to (MIDI)').value;
+  afterEach(() => {
+    midi.outputs = [drums];
+  });
+
+  it('are the input that is chosen now, also when the saved one is missing', async () => {
+    remember({ audioDeviceId: 'line' });
+    const other = { deviceId: 'other', label: 'Other' };
+    list(mic, other);
+    const { user } = open();
+    await choose(user);
+    await screen.findByText(/saved input is not connected/);
+    await user.selectOptions(field('Sound comes from'), 'other');
+    expect(input()).toBe('other');
+    expect(screen.queryByText(/saved input is not connected/)).toBeNull();
+    expect(saved().audioDeviceId).toBe('other');
+    // The one from before is no longer waited for either.
+    await inputsChange(mic, other, line);
+    expect(input()).toBe('other');
+    set('Number of pads', 1);
+    await run(user, 1);
+    expect(devicesUsed).toEqual(['other']);
+  });
+
+  it('are the default input when that is chosen while the saved one is missing', async () => {
+    remember({ audioDeviceId: 'line' });
+    list(mic);
+    const { user } = open();
+    await choose(user);
+    await screen.findByText(/saved input is not connected/);
+    await user.selectOptions(field('Sound comes from'), '');
+    expect(input()).toBe('');
+    expect(saved().audioDeviceId).toBe('');
+    await inputsChange(mic, line);
+    expect(input()).toBe('');
+  });
+
+  it.each(['', 'default', 'communications'])(
+    'need another check when another device is behind “%s”',
+    async (alias) => {
+      remember({ audioDeviceId: alias });
+      const behind = (name: string, groupId: string): Input[] => [
+        { deviceId: 'default', label: `Default - ${name}`, groupId },
+        { deviceId: 'communications', label: `Communications - ${name}`, groupId },
+        { ...mic, groupId: 'computer' },
+        { ...line, groupId: 'interface' },
+      ];
+      list(...behind('Line in', 'interface'));
+      const { user } = open();
+      await choose(user);
+      await screen.findByRole('option', { name: 'Default - Line in' });
+      await hear(user);
+      expect(start()).toBeEnabled();
+      // Told once more, but nothing is different.
+      await inputsChange(...behind('Line in', 'interface'));
+      expect(start()).toBeEnabled();
+      await inputsChange(...behind('Microphone', 'computer'));
+      expect(input()).toBe(alias);
+      expect(start()).toBeDisabled();
+      expect(screen.queryByRole('button', { name: 'Listen to it' })).toBeNull();
+      await inputsChange(...behind('Line in', 'interface'));
+      expect(start()).toBeDisabled();
+      await hear(user);
+      // The same name, and another device.
+      await inputsChange(...behind('Line in', 'second interface'));
+      expect(start()).toBeDisabled();
+    },
+  );
+
+  it('are those of the setup again in a new visit, not an input that was chosen in the last', async () => {
+    remember({ audioDeviceId: 'line' });
+    const { user, show } = open();
+    await screen.findByRole('option', { name: 'Microphone' });
+    await user.selectOptions(field('Sound comes from'), 'mic');
+    show(false);
+    show(true);
+    await choose(user);
+    await waitFor(() => expect(input()).toBe('line'));
+    expect(saved().audioDeviceId).toBe('line');
+    set('Number of pads', 1);
+    await run(user, 1);
+    expect(devicesUsed).toEqual(['line']);
+  });
+
+  describe('while the browser has not told which inputs there are after a change', () => {
+    const answers = () => vi.mocked(navigator.mediaDevices.enumerateDevices),
+      reason = () => document.querySelector('[data-starts-after]')!.textContent,
+      waiting = /^The inputs of this computer have changed\. /,
+      told = (...inputs: Input[]) =>
+        inputs.map((one) => ({ kind: 'audioinput', ...one }) as MediaDeviceInfo),
+      changes = () => {
+        const [, changed] = vi
+          .mocked(navigator.mediaDevices.addEventListener)
+          .mock.calls.filter(([type]) => type === 'devicechange')
+          .at(-1)!;
+        act(() => (changed as () => void)());
+      },
+      /** The next answers of the browser come when a test gives them. */
+      hold = () => {
+        const held: Array<{ tell: (...inputs: Input[]) => Promise<void>; fail: () => Promise<void> }> = []; // prettier-ignore
+        answers().mockImplementation(
+          () =>
+            new Promise((resolve, reject) =>
+              held.push({
+                tell: (...inputs) => act(async () => resolve(told(...inputs))),
+                fail: () => act(async () => reject(new Error('No list.'))),
+              }),
+            ),
+        );
+        return held;
+      };
+
+    it('nothing starts, neither a test note nor a retry, and the check stays when all is as it was', async () => {
+      clipped = new Set([36]);
+      const { user } = await openKit(1);
+      await run(user, 1);
+      const again = () => button(/^Record (?!the ).* again$/);
+      expect(again()).toBeEnabled();
+      midi.outputs[0].send.mockClear();
+      const held = hold();
+      changes();
+      expect(reason()).toMatch(waiting);
+      for (const closed of [start(), again(), button('Play a test note')]) {
+        expect(closed).toBeDisabled();
+        await user.click(closed);
+      }
+      expect(notesOn()).toEqual([]);
+      await held[0].tell(mic, line);
+      expect(reason()).toBe('You can start now.');
+      for (const opened of [start(), again()]) expect(opened).toBeEnabled();
+    });
+
+    it.each([
+      ['fails', '', false],
+      ['fails', 'line', true],
+      ['never comes', '', false],
+    ])('its answer %s: the check of “%s” is kept: %s', async (how, wanted, isKept) => {
+      remember({ audioDeviceId: wanted });
+      const { user } = open();
+      await choose(user);
+      await waitFor(() => expect(input()).toBe(wanted));
+      await hear(user);
+      const held = hold();
+      changes();
+      expect(start()).toBeDisabled();
+      if (how === 'fails') await held[0].fail();
+      await waitFor(() => expect(reason()).not.toMatch(waiting), { timeout: 15_000 });
+      expect(input()).toBe(wanted);
+      if (isKept) expect(start()).toBeEnabled();
+      else {
+        expect(start()).toBeDisabled();
+        expect(screen.queryByRole('button', { name: 'Listen to it' })).toBeNull();
+      }
+      expect(button('Play a test note')).toBeEnabled();
+    });
+
+    it('it is waited for once, however many changes follow, and the last answer still counts', async () => {
+      const { user } = open(),
+        sleep = (ms: number) => act(() => new Promise<void>((resolve) => void setTimeout(resolve, ms))); // prettier-ignore
+      await choose(user);
+      await hear(user);
+      const held = hold();
+      changes();
+      await sleep(2_500);
+      changes();
+      expect(reason()).toMatch(waiting);
+      // 4 seconds after the first change, and not after the second.
+      await waitFor(() => expect(reason()).not.toMatch(waiting), { timeout: 3_400 });
+      expect(start()).toBeDisabled();
+      expect(screen.queryByRole('button', { name: 'Listen to it' })).toBeNull();
+      await hear(user);
+      expect(start()).toBeEnabled();
+      // It is the same wait, which is over. What was heard before another change says nothing.
+      changes();
+      expect(reason()).toMatch(/^Play the test note/);
+      await held[1].tell(mic);
+      expect(within(field('Sound comes from')).getAllByRole('option')).toHaveLength(3);
+      await held[2].tell(mic);
+      expect(within(field('Sound comes from')).getAllByRole('option')).toHaveLength(2);
+      // After an answer the next change is waited for again.
+      changes();
+      expect(reason()).toMatch(waiting);
+      await held[3].tell(mic);
+      expect(reason()).not.toMatch(waiting);
+    });
+
+    it.each([
+      ['an empty list', async () => []],
+      ['no list', undefined],
+    ])('%s tells nothing, so the check of the default input falls', async (_, answer) => {
+      Object.assign(navigator.mediaDevices, { enumerateDevices: answer });
+      const { user } = open();
+      await choose(user);
+      await hear(user);
+      expect(start()).toBeEnabled();
+      changes();
+      await waitFor(() => expect(reason()).not.toMatch(waiting));
+      expect(start()).toBeDisabled();
+      expect(input()).toBe('');
+      expect(field('Sound comes from')).toHaveDisplayValue('Default input');
+    });
+
+    it('the first question of a visit takes nothing away when it fails after a newer answer', async () => {
+      const held = hold(),
+        { user } = open();
+      await choose(user);
+      const first = held.length;
+      changes();
+      await held[first].tell(mic, line);
+      for (const early of held.slice(0, first)) await early.fail();
+      expect(within(field('Sound comes from')).getAllByRole('option')).toHaveLength(3);
+    });
+
+    it('an answer from before the last change takes the place of no newer one', async () => {
+      const { user } = open(),
+        other = { deviceId: 'other', label: 'Other' },
+        options = () => within(field('Sound comes from')).getAllByRole('option').map((one) => one.textContent); // prettier-ignore
+      await choose(user);
+      await hear(user);
+      const held = hold();
+      changes();
+      changes();
+      await held[0].tell(mic, line);
+      expect(reason()).toMatch(waiting);
+      await held[1].tell(mic, other);
+      expect(options()).toEqual(['Default input', 'Microphone', 'Other']);
+      expect(start()).toBeDisabled();
+      changes();
+      changes();
+      await held[3].tell(mic, other);
+      await held[2].tell(mic, line);
+      expect(options()).toEqual(['Default input', 'Microphone', 'Other']);
+    });
+  });
+
+  it('need no other check for a chosen input when something else is connected', async () => {
+    remember({ audioDeviceId: 'line' });
+    const { user } = open();
+    await choose(user);
+    await waitFor(() => expect(input()).toBe('line'));
+    await hear(user);
+    await inputsChange(mic, line, { deviceId: 'other', label: 'Other' });
+    expect(start()).toBeEnabled();
+  });
+
+  it('wait for an output that was unplugged alone, and a new check follows', async () => {
+    midi.outputs = [drums, synth];
+    remember({ audioDeviceId: 'line' });
+    const { user } = open();
+    await choose(user);
+    await hear(user);
+    outputsChange(synth);
+    expect(field('Notes go to (MIDI)')).toHaveDisplayValue('Saved output, not connected');
+    expect(screen.getByText(/saved MIDI output is not connected/)).toHaveAttribute('role', 'alert');
+    expect(saved()).toMatchObject({ audioDeviceId: 'line', outputId: 'virtual' });
+    expect(start()).toBeDisabled();
+    outputsChange(drums, synth);
+    expect(output()).toBe('virtual');
+    expect(screen.queryByText(/saved MIDI output is not connected/)).toBeNull();
+    expect(start()).toBeDisabled();
+    await hear(user);
+    expect(start()).toBeEnabled();
+  });
+
+  it('both come back when the MIDI of an interface returns before its sound', async () => {
+    midi.outputs = [drums, synth];
+    remember({ audioDeviceId: 'line' });
+    const { user } = open();
+    await choose(user);
+    await waitFor(() => expect(input()).toBe('line'));
+    outputsChange(synth);
+    await inputsChange(mic);
+    outputsChange(drums, synth);
+    expect(output()).toBe('virtual');
+    expect(saved()).toMatchObject({ audioDeviceId: 'line', outputId: 'virtual' });
+    await inputsChange(mic, line);
+    expect(input()).toBe('line');
+    expect(output()).toBe('virtual');
+    expect(saved()).toMatchObject({ audioDeviceId: 'line', outputId: 'virtual' });
+  });
+
+  it('are kept when the recorder is closed while the chosen input is unplugged', async () => {
+    const { user, show } = open();
+    await choose(user);
+    await screen.findByRole('option', { name: 'Line in' });
+    await user.selectOptions(field('Sound comes from'), 'line');
+    await inputsChange(mic);
+    await screen.findByText(/saved input is not connected/);
+    show(false);
+    stored[KEY] = vi.mocked(localStorage.setItem).mock.calls.filter(([key]) => key === KEY).at(-1)![1]; // prettier-ignore
+    show(true);
+    await choose(user);
+    await screen.findByText(/saved input is not connected/);
+    await inputsChange(mic, line);
+    expect(input()).toBe('line');
+  });
+
+  it('are another output once that was chosen, whatever comes back', async () => {
+    midi.outputs = [drums, synth];
+    const { user } = open();
+    await choose(user);
+    outputsChange(synth);
+    await user.selectOptions(field('Notes go to (MIDI)'), 'synth');
+    outputsChange(drums, synth);
+    expect(output()).toBe('synth');
+    expect(saved().outputId).toBe('synth');
+  });
+});
+
 describe('beside recording by hand', () => {
   it('changes nothing until it is chosen, not even the input', async () => {
     remember({ audioDeviceId: 'line' });
@@ -1903,18 +2464,61 @@ describe('beside recording by hand', () => {
     await choose(user);
     expect(note()).toHaveValue(43);
     await user.clear(note());
-    await user.type(note(), '128');
+    for (const key of '128') {
+      await user.type(note(), key);
+      // Not 1 or 12, which are only on the way.
+      expect(kept()).toBe(43);
+    }
     expect(note()).toHaveAttribute('aria-invalid', 'true');
-    // Not 12, which was only on the way.
-    expect(kept()).toBe(43);
     await user.click(box());
     await user.click(box());
     expect(note()).toHaveValue(43);
     expect(note()).toHaveAttribute('aria-invalid', 'false');
     await user.clear(note());
     await user.type(note(), '12');
+    expect(kept()).toBe(43);
     await user.tab();
     expect(kept()).toBe(12);
+    await user.clear(note());
+    await user.type(note(), '44{Enter}');
+    expect(kept()).toBe(44);
+  });
+
+  it('moves nothing under the pointer: a number that a button is pressed for counts on release', async () => {
+    const { user } = await openKit(4),
+      kept = () => saved().pads;
+    await user.clear(field('Number of pads'));
+    await user.type(field('Number of pads'), '2');
+    await user.pointer({ keys: '[MouseLeft>]', target: start() });
+    expect(field('Number of pads')).not.toHaveFocus();
+    // The page looks as it did, so the button is still there when it is released.
+    expect(kept()).toBe(4);
+    await user.pointer({ keys: '[/MouseLeft]', target: start() });
+    expect(kept()).toBe(2);
+    await finished(2);
+    expect(notesOn()).toEqual([36, 37]);
+    // Released elsewhere, so no button was used. The number is finished all the same.
+    await user.clear(field('Number of pads'));
+    await user.type(field('Number of pads'), '3');
+    await user.pointer({ keys: '[MouseLeft>]', target: start() });
+    await user.pointer({ keys: '[/MouseLeft]', target: document.body });
+    expect(kept()).toBe(3);
+    expect(notesOn()).toEqual([36, 37]);
+  });
+
+  it('records with the number that was just typed when Start is pressed from its field', async () => {
+    const { user } = await openKit(4),
+      kept = () => saved().pads;
+    await user.clear(field('Number of pads'));
+    await user.type(field('Number of pads'), '12');
+    expect(kept()).toBe(4);
+    await user.clear(field('Number of pads'));
+    await user.type(field('Number of pads'), '2');
+    expect(kept()).toBe(4);
+    await user.click(start());
+    await finished(2);
+    expect(kept()).toBe(2);
+    expect(notesOn()).toEqual([36, 37]);
   });
 
   it('remembers what is changed while the saved input is missing, and the input as well', async () => {
@@ -1960,7 +2564,7 @@ describe('beside recording by hand', () => {
     remember({ audioDeviceId: 'line', outputId: 'unplugged' });
     const { user } = open();
     await choose(user);
-    await screen.findByText(/saved MIDI output is unavailable/);
+    await screen.findByText(/saved MIDI output is not connected/);
     set('Velocity', 90);
     expect(saved()).toMatchObject({
       audioDeviceId: 'line',
@@ -2150,6 +2754,80 @@ describe('the keyboard focus', () => {
   });
 });
 
+describe('a kit in order, of which nobody knows the sounds', () => {
+  /** All that can be read or heard in the window, and what is told once it has closed. */
+  const said = () =>
+    [
+      document.body.textContent,
+      ...[...document.querySelectorAll('[aria-label]')].map((item) => item.getAttribute('aria-label')),
+      ...context.state.notifications.map(({ message }) => message),
+    ].join(' '); // prettier-ignore
+  const noSoundIsNamed = () => {
+    for (const { name } of DRUM_LAYOUT)
+      expect(said()).not.toMatch(new RegExp(`\\bpad \\d+, ${name}\\b`, 'i'));
+  };
+
+  it('calls its pads by number and note, before, during and after the recording', async () => {
+    silent = new Set([37]);
+    clipped = new Set([38]);
+    lost = new Set([39]);
+    const { user } = await openKit(5, [[5, 'mine.wav', 900]]);
+    noSoundIsNamed();
+    expect(screen.getByText(/^Choose what happens to pad 5, which already has a sound/)).toBeVisible(); // prettier-ignore
+    await user.click(screen.getByRole('radio', { name: /^Replace/ }));
+    expect(mapping()[1]).toBe('Pad 2, C#1 (MIDI 37): empty');
+    expect(within(field('Pad for the test note')).getAllByRole('option')[1]).toHaveTextContent(
+      /^Pad 2, C#1 \(MIDI 37\)$/,
+    );
+    await user.selectOptions(field('Pad for the test note'), '37');
+    await user.click(button('Play a test note'));
+    await screen.findByText(/^Pad 2, C#1 \(MIDI 37\) stayed silent/);
+    noSoundIsNamed();
+    await user.selectOptions(field('Pad for the test note'), '36');
+    await hear(user);
+    await run(user, 2);
+    expect(silentPads()).toMatch(/Nothing was heard for pad 2, C#1 \(MIDI 37\)\./);
+    expect(screen.getByRole('region', { name: 'Unfinished notes' })).toHaveTextContent(
+      /before pad 4, D#1 \(MIDI 39\); pad 5, E1 \(MIDI 40\)\./,
+    );
+    expect(row(36).getByText('Pad 1', { selector: 'small' })).toBeVisible();
+    expect(row(36).getByText(/recorded from C1 \(MIDI 36\)/)).toHaveTextContent(/^Pad 1, recorded/);
+    noSoundIsNamed();
+    await add(user);
+    const left = screen.getByRole('group', { name: 'What is left' });
+    expect(left).toHaveTextContent('Pad 2, C#1 (MIDI 37) stayed silent.');
+    expect(left).toHaveTextContent(
+      'Still to be recorded: pad 4, D#1 (MIDI 39); pad 5, E1 (MIDI 40); pad 3, D1 (MIDI 38).',
+    );
+    noSoundIsNamed();
+    lost = clipped = new Set();
+    await user.click(button('Record the 2 missing notes'));
+    await finished(3);
+    noSoundIsNamed();
+    // The answer about the sound there is taken back, and the reason names the pad as well.
+    await user.click(row(40).getByRole('checkbox', { name: /^Replace/ }));
+    await user.click(addButton());
+    expect(alerts().join()).toMatch(/Pad 5 already has a sound\./);
+    noSoundIsNamed();
+  });
+
+  it('says so of a pad that cannot be used, and of one that is kept', async () => {
+    const { user } = open([[5, 'mine.wav', 900]], undefined, () =>
+      dispatch({
+        type: 'UPDATE_DRUM_SAMPLE',
+        payload: { index: 4, updates: { isAssigned: true, assignedKey: 1 } },
+      }),
+    );
+    await choose(user);
+    expect(screen.getByText(/^Pad 2 is used by “mine\.wav”, which is shown on pad 5\. /)).toBeVisible(); // prettier-ignore
+    await user.click(screen.getByRole('radio', { name: /^Keep/ }));
+    expect(plan()).toMatch(/Pad 5 keeps its sound and is not recorded\./);
+    set('First pad', 20);
+    expect(startProblem()).toMatch(/^16 pads from pad 20 would go past pad 24, the last one\./);
+    noSoundIsNamed();
+  });
+});
+
 describe('a kit recorded onto the layout of the OP-XY', () => {
   beforeEach(() => remember({ layout: { inOrder: false } }));
   const noteField = (pad: number) =>
@@ -2200,7 +2878,7 @@ describe('a kit recorded onto the layout of the OP-XY', () => {
     expect(screen.getByText(/silent notes are normal/)).toBeVisible();
     await user.click(inOrder());
     expect(field('First note').value).toBe('36');
-    expect(mapping()[8]).toMatch(/^Pad 9, closed hi-hat, .*MIDI 44.*empty/);
+    expect(mapping()[8]).toBe('Pad 9, G#1 (MIDI 44): empty');
     expect(screen.queryByText(/silent notes are normal/)).toBeNull();
   });
 
@@ -2304,6 +2982,21 @@ describe('a kit recorded onto the layout of the OP-XY', () => {
       expect(notesOn()).toEqual([36]);
     },
   );
+
+  it('counts every pad that is left out on the closed line, also the first and the last', async () => {
+    remember({ layout: { inOrder: false } });
+    const { user } = open();
+    await choose(user);
+    const line = () => Number(/(\d+) changed$/.exec(closedLine()!)?.[1] ?? 0),
+      before = line(),
+      box = (pad: number) => screen.getByRole('checkbox', { name: new RegExp(`^Record pad ${pad}, `) }); // prettier-ignore
+    await user.click(box(1));
+    expect(line()).toBe(before + 1);
+    await user.click(box(24));
+    expect(line()).toBe(before + 2);
+    await user.click(box(1));
+    expect(line()).toBe(before + 1);
+  });
 
   it('gets its standard notes back at once, and leaves out the same pads', async () => {
     const { user } = await openLayout();

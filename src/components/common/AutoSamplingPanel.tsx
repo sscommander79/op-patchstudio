@@ -6,6 +6,7 @@ import {
   AutoSampler,
   notePeak,
   noteSequence,
+  timesProblem,
   validateAutoSampleSettings,
   type AutoCapture,
   type AutoCaptureCallbacks,
@@ -15,6 +16,8 @@ import {
 } from '../../audio/recording/autoSampler';
 import { autoSampleRefusal, type ProjectAudioUse } from '../../audio/recording/autoSampleCapacity';
 import { LISTENING } from '../../audio/recording/listening';
+import { isOwnId } from '../../audio/recording/openedInput';
+import { presentRoute, type WantedRoute } from '../../audio/recording/recordingRoute';
 import type { EndUse } from '../../audio/recording/recordingLease';
 import { midiRoutes, type RouteLease } from '../../midi/routeLease';
 import type { DrumSample } from '../../context/AppContext';
@@ -24,6 +27,7 @@ import {
   DRUM_LAYOUT,
   leavePadOut,
   namedPad,
+  padName,
   padNoteField,
   readPadLayout,
   STANDARD_LAYOUT,
@@ -57,11 +61,15 @@ import { AdvancedSection } from './AdvancedSection';
 import { KitSettings, LeftNotes, TakenPads } from './DrumKitCapture';
 import { SeveralSoundsRun, SoundCountChoice, SoundList } from './SeveralSoundsCapture';
 import { SoundBackConfirm } from './SoundBackConfirm';
-import { StrictNumberField, type FieldProblem } from './StrictNumberField';
+import { StrictNumberField, type FieldHint, type FieldProblem } from './StrictNumberField';
 
-interface AudioDevice {
+export interface AudioDevice {
   deviceId: string;
   label: string;
+  /** Inputs with the same one belong to one device. */
+  groupId?: string;
+  /** The browser tells its name, as it does once it may record. */
+  named?: boolean;
 }
 /** Records the note of a recording once more, to take its place. */
 export type RecordAgain = { onAgain: () => void; disabled: boolean };
@@ -70,9 +78,10 @@ export interface OpenNotes {
   /** Recordings that need another try, also when they were removed from review. */
   retries: readonly { takeId: string; text: string }[];
   missing: readonly string[];
+  /** Pads that stayed silent in a kit that was heard otherwise, which is normal. */
   silent: readonly string[];
-  /** Nothing at all was heard, which is hardly what the user wanted. */
-  allSilent: boolean;
+  /** The notes of a kit of which nothing at all was heard, which is hardly what the user wanted. */
+  unheard: readonly string[];
 }
 /** A note of a run. */
 interface RunNote {
@@ -80,14 +89,15 @@ interface RunNote {
   run: number;
   /** The drum pad it is for. A multisample has none. */
   pad?: PadDestination;
-  /** The notes of its kit went to the pads in order, so its sound is not known by the pad. */
-  inOrder?: boolean;
 }
 /** Two runs of a drum kit can play one note for different pads, or different notes for one pad. */
 const sameNote = (a: RunNote, b: RunNote) =>
   a.note === b.note && a.pad?.padIndex === b.pad?.padIndex;
 /** The same note for the same pad in the same run, which is recorded only once. */
 const sameRequest = (a: RunNote, b: RunNote) => a.run === b.run && sameNote(a, b);
+/** Two notes of which only one is wanted: for one pad of a kit, or for one key of an instrument. */
+const samePlace = (a: RunNote, b: RunNote) =>
+  a.pad || b.pad ? a.pad?.padIndex === b.pad?.padIndex : a.note === b.note;
 /** The notes of a kit by pad, whatever interrupted them. Notes without a pad stay as they are. */
 const byPad = (notes: RunNote[]) =>
   [...notes].sort((a, b) => (a.pad && b.pad ? a.pad.padIndex - b.pad.padIndex : 0));
@@ -125,7 +135,12 @@ interface Props {
   children?: (again: (takeId: string) => RecordAgain | undefined) => ReactNode;
   audioDeviceId: string;
   audioDevices?: AudioDevice[];
+  /** How often an input was chosen by hand, which counts more than a saved one. */
   audioSelectionVersion?: number;
+  /** Inputs were connected or unplugged, and it is not known yet which there are. */
+  inputsChanging?: boolean;
+  /** How often the browser did not tell that. */
+  inputsUntold?: number;
   onAudioDeviceChange?: (id: string) => void;
   onExplicitAudioDeviceChange?: (id: string) => void;
   /**
@@ -175,7 +190,7 @@ interface Props {
    * was interrupted.
    */
   onTake: (
-    result: AutoSampleResult & { run: number; pad?: PadDestination; inOrder?: boolean },
+    result: AutoSampleResult & { run: number; pad?: PadDestination },
     replaces?: string,
   ) => void;
   onRunningChange: (running: boolean) => void;
@@ -207,6 +222,8 @@ interface Preferences {
   routes: Record<Profile, RouteConfig>;
 }
 interface CheckEvidence {
+  /** No two checks have the same. It is what is remembered of one that was heard, not its audio. */
+  generation: number;
   routeKey: string;
   audioBuffer: AudioBuffer;
   rootNote: number;
@@ -346,12 +363,20 @@ const joined = (missing: RunNote[], more: RunNote[]) => [
   ...missing,
   ...more.filter((note) => !missing.some((other) => sameRequest(other, note))),
 ];
+const connectedOutputs = () =>
+  WebMidi.enabled
+    ? WebMidi.outputs
+        .filter((output) => output.state === 'connected')
+        .map((output) => ({ id: output.id, name: output.name || 'Unnamed MIDI output' }))
+    : [];
 // Reading the property never asks for permission; only Connect does.
 function midiApiAvailable() {
   return typeof navigator !== 'undefined' && typeof navigator.requestMIDIAccess === 'function';
 }
 const MANUAL =
   'choose “Play the notes yourself”, or close this window and add audio files instead.';
+
+const messageOf = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 
 /** What became of asking the browser for the sound or for MIDI. */
 type Connection = { state: 'idle' | 'asking' | 'ready' } | { state: 'refused'; reason: string };
@@ -397,6 +422,8 @@ export function AutoSamplingPanel(props: Props) {
     audioDeviceId,
     audioDevices = [],
     audioSelectionVersion = 0,
+    inputsChanging = false,
+    inputsUntold = 0,
     onAudioDeviceChange = noop,
     onExplicitAudioDeviceChange = onAudioDeviceChange,
     onConnectSound,
@@ -432,9 +459,16 @@ export function AutoSamplingPanel(props: Props) {
   const [saved] = useState(() => loadPreferences(!!drums)),
     initial = saved.routes[saved.profile],
     [profile, setProfile] = useState<Profile>(saved.profile),
-    [outputId, setOutputId] = useState(initial.outputId),
+    /** What the user wants. What of it is connected follows from it. */
+    [wanted, setWanted] = useState<WantedRoute>({
+      // This panel can be opened later in a visit, when an input may have been chosen already. One
+      // from an earlier visit says nothing about this setup.
+      input: audioSelectionVersion ? audioDeviceId : initial.audioDeviceId,
+      output: initial.outputId,
+    }),
+    [chosenByHand, setChosenByHand] = useState(audioSelectionVersion),
     [settings, setSettings] = useState(initial.settings);
-  const [outputs, setOutputs] = useState<Array<{ id: string; name: string }>>([]),
+  const [outputs, setOutputs] = useState(connectedOutputs),
     [midiEnabled, setMidiEnabled] = useState(WebMidi.enabled),
     [soundAsked, setSoundAsked] = useState<Connection>({ state: 'idle' }),
     [midiAsked, setMidiAsked] = useState<Connection>({ state: 'idle' }),
@@ -463,22 +497,17 @@ export function AutoSamplingPanel(props: Props) {
     matched = forDrums && !layout.inOrder,
     [startRefused, setStartRefused] = useState(false),
     /** Pads of earlier notes that could not be recorded again without an answer about them. */
-    [askedPads, setAskedPads] = useState<number[]>([]),
+    [askedPads, setAskedPads] = useState<PadDestination[]>([]),
     /**
      * Numbers that were typed for a kit or for several sounds and cannot be used, by the label of
      * their field. The settings lack them.
      */
     [typedProblems, setTypedProblems] = useState<FieldProblems>({}),
     [checked, setChecked] = useState<{ note: number; padIndex: number } | undefined>(),
-    /** The saved input, until it is there or another one was chosen. */
-    [desiredAudio, setDesiredAudio] = useState(
-      // For drums this panel is opened later, when an input may have been chosen or be in use.
-      drums && (audioDeviceId || audioSelectionVersion || disabled) ? '' : initial.audioDeviceId,
-    ),
     [checkEvidence, setCheckEvidence] = useState<CheckEvidence | undefined>(),
-    /** The test recording that was listened to. Only the present one opens Start. */
-    [heardAudio, setHeardAudio] = useState<AudioBuffer | undefined>(),
-    [listening, setListening] = useState(false);
+    /** The check that was listened to, and the one that can be heard now, by their generation. */
+    [heard, setHeard] = useState<number | undefined>(),
+    [listeningTo, setListeningTo] = useState<number | undefined>();
   const { chosen, running: soundsRunning, soundChanges, answeredChanges } = useSeveralSounds(),
     // Music software is played in a window of its own, which can hide this one and end the run.
     offersSeveral = !!severalSoundsWith && source !== 'software',
@@ -494,6 +523,19 @@ export function AutoSamplingPanel(props: Props) {
     soundIsBack = soundBackAt === soundChanges,
     /** Whether a note was recorded, or was to be, before the last change of the sound. */
     isFromBefore = ({ run }: RunNote) => changesAtRun.get(run) !== soundChanges;
+  if (chosenByHand !== audioSelectionVersion) {
+    setChosenByHand(audioSelectionVersion);
+    setWanted((current) => ({ ...current, input: audioDeviceId }));
+  }
+  const route = presentRoute(wanted, {
+      inputs: audioDevices,
+      outputs: midiEnabled ? outputs : undefined,
+    }),
+    outputId = route.output,
+    inputMissing = route.inputState === 'missing',
+    /** The browser was not asked yet, or names no inputs. */
+    inputUnknown = route.inputState === 'unknown',
+    outputMissing = route.outputState === 'missing';
   const pendingNotesRef = useRef<RunNote[]>([]);
   const routesRef = useRef(saved.routes),
     samplerRef = useRef<AutoSampler | undefined>(undefined),
@@ -511,7 +553,6 @@ export function AutoSamplingPanel(props: Props) {
     soundBackRef = useRef<HTMLInputElement>(null),
     /** The button that began what is running, for the time after it. */
     pressedRef = useRef<Element | null>(null),
-    audioSelectionVersionRef = useRef(audioSelectionVersion),
     routeKeyRef = useRef(''),
     unseenStuckNoteRef = useRef<string | undefined>(undefined),
     coveredRef = useRef(covered),
@@ -534,68 +575,17 @@ export function AutoSamplingPanel(props: Props) {
     setCheckEvidence(undefined);
     onStopAudition();
   }, [onCheckBytesChange, onStopAudition]);
-  const connectedOutputs = useCallback(
-    () =>
-      WebMidi.outputs
-        .filter((output) => output.state === 'connected')
-        .map((output) => ({ id: output.id, name: output.name || 'Unnamed MIDI output' })),
-    [],
-  );
-  const refreshOutputs = useCallback(() => {
-    if (!WebMidi.enabled) return;
-    const next = connectedOutputs();
-    setOutputs(next);
-    if (outputId && !next.some((output) => output.id === outputId)) {
-      setOutputId('');
-      setError('The saved MIDI output is unavailable. Choose a connected output.');
-    }
-  }, [connectedOutputs, outputId]);
-  useEffect(() => {
-    if (midiEnabled) refreshOutputs();
-  }, [midiEnabled, refreshOutputs]);
-  useEffect(() => {
-    if (audioSelectionVersion !== audioSelectionVersionRef.current) {
-      audioSelectionVersionRef.current = audioSelectionVersion;
-      setDesiredAudio('');
-      invalidateCheck();
-    }
-  }, [audioSelectionVersion, invalidateCheck]);
-  /** Before the browser was asked it tells that there are inputs, but not which. */
-  const inputsTold = audioDevices.some(({ deviceId }) => deviceId),
-    inputIsBack = audioDevices.some(({ deviceId }) => deviceId === desiredAudio),
-    /** The saved input is not connected. It is selected as soon as it is. */
-    inputMissing = !!desiredAudio && inputsTold && !inputIsBack;
   useEffect(() => {
     // An input that is open is not changed behind its back.
-    if (!desiredAudio || disabled) return;
-    if (!inputIsBack) {
-      if (audioDeviceId) onAudioDeviceChange('');
-    } else if (audioDeviceId === desiredAudio) setDesiredAudio('');
-    else onAudioDeviceChange(desiredAudio);
-  }, [audioDeviceId, desiredAudio, disabled, inputIsBack, onAudioDeviceChange]);
-  // An input that was unplugged is waited for like a saved one. With the default input nobody knows
-  // which one it was, so the sound has to be checked again.
-  const inputIds = audioDevices
-      .map(({ deviceId }) => deviceId)
-      .filter(Boolean)
-      .join('\n'),
-    knownInputsRef = useRef(inputIds);
+    if (!disabled && audioDeviceId !== route.input) onAudioDeviceChange(route.input);
+  }, [audioDeviceId, disabled, onAudioDeviceChange, route.input]);
   useEffect(() => {
-    const known = knownInputsRef.current.split('\n').filter(Boolean),
-      there = inputIds.split('\n');
-    knownInputsRef.current = inputIds;
-    if (known.every((id) => there.includes(id))) return;
-    if (audioDeviceId && !there.includes(audioDeviceId)) setDesiredAudio(audioDeviceId);
-    else if (!audioDeviceId) invalidateCheck();
-  }, [audioDeviceId, inputIds, invalidateCheck]);
-  useEffect(() => {
-    // The saved input may be missing now. It is kept until it is back or another one is chosen, and
-    // so is the saved output, which is often on the same interface. Nothing else writes a setup.
+    // What is wanted is kept, whether it is connected or not. Nothing else writes a setup.
     routesRef.current = {
       ...routesRef.current,
       [profile]: {
-        audioDeviceId: desiredAudio || audioDeviceId,
-        outputId: outputId || (desiredAudio ? routesRef.current[profile].outputId : ''),
+        audioDeviceId: wanted.input,
+        outputId: wanted.output,
         settings,
         ...(forDrums && { pads: kitSize.saved, layout }),
       },
@@ -608,7 +598,7 @@ export function AutoSamplingPanel(props: Props) {
     } catch {
       /* capture remains available */
     }
-  }, [audioDeviceId, desiredAudio, forDrums, kitSize.saved, layout, outputId, profile, settings]);
+  }, [forDrums, kitSize.saved, layout, profile, settings, wanted]);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -650,9 +640,13 @@ export function AutoSamplingPanel(props: Props) {
   useEffect(() => setTypedProblems({}), [several]);
   const setNumber = (key: Exclude<keyof AutoSampleSettings, 'stopWhenFaded'>, value: number) =>
     setSettings((current) => ({ ...current, [key]: value }));
-  const midiApi = midiApiAvailable(),
-    sound: Connection =
-      soundAsked.state === 'idle' && (soundKnown || !onConnectSound)
+  const /** Nothing can be done about that here, so it is not asked for. */
+    noMidi = !midiEnabled && !midiApiAvailable(),
+    /** It can be asked for again until the saved input was found, or is known to be missing. */
+    soundUnfound = inputUnknown && soundAsked.state === 'ready',
+    sound: Connection = soundUnfound
+      ? { state: 'idle' }
+      : soundAsked.state === 'idle' && (soundKnown || !onConnectSound)
         ? { state: 'ready' }
         : soundAsked,
     midi: Connection = midiEnabled ? { state: 'ready' } : midiAsked,
@@ -664,7 +658,7 @@ export function AutoSamplingPanel(props: Props) {
     setError('');
     if (parts.includes('sound') && onConnectSound) {
       setSoundAsked({ state: 'asking' });
-      const reason = await onConnectSound();
+      const reason = await onConnectSound().catch(messageOf);
       if (!mountedRef.current) return;
       setSoundAsked(reason ? { state: 'refused', reason } : { state: 'ready' });
     }
@@ -677,12 +671,7 @@ export function AutoSamplingPanel(props: Props) {
       if (!WebMidi.enabled) await WebMidi.enable();
       if (!mountedRef.current) return;
       setMidiEnabled(true);
-      const next = connectedOutputs();
-      setOutputs(next);
-      if (outputId && !next.some((output) => output.id === outputId)) {
-        setOutputId('');
-        setError('The saved MIDI output is unavailable. Choose a connected output.');
-      }
+      setOutputs(connectedOutputs());
     } catch (reason) {
       if (mountedRef.current)
         setMidiAsked({
@@ -691,6 +680,13 @@ export function AutoSamplingPanel(props: Props) {
         });
     }
   };
+  const notes = useMemo(() => {
+    try {
+      return noteSequence(settings);
+    } catch {
+      return [];
+    }
+  }, [settings]);
   /** One sound for a multisample keeps its fields, which correct a number when they are left. */
   const isStrict = forDrums || several,
     // The numbers of the other choice are not used. They are kept as they were typed.
@@ -722,7 +718,14 @@ export function AutoSamplingPanel(props: Props) {
               },
               drums.pads,
             )),
-    fieldProblem = Object.values(fieldProblems).at(0)?.reason,
+    // Numbers that are wrong by themselves say nothing about the times together.
+    tooLong = Object.keys(fieldProblems).length ? undefined : timesProblem(settings),
+    fieldProblem = Object.values(fieldProblems).at(0)?.reason ?? tooLong?.message,
+    /** Only what records the whole range has to wait for it. */
+    rangeProblem =
+      !forDrums && notes.length > AUTO_SAMPLE_LIMITS.notes
+        ? `One recording can have at most ${AUTO_SAMPLE_LIMITS.notes} notes, and this range has more. Choose a larger note step, or a lowest and highest note that are closer together.`
+        : undefined,
     kitProblem = kit && (fieldProblem ?? drumRunNotes(kit).problem),
     /** Pads that the run records, or would once it is decided what happens to their sounds. */
     checkRows = kit?.rows.filter(({ action }) => isPlayed(action)) ?? [],
@@ -731,14 +734,18 @@ export function AutoSamplingPanel(props: Props) {
       matched ? padIndex : note,
     checkRow =
       checkRows.find((row) => checked && checkValue(row) === checkValue(checked)) ?? checkRows[0];
+  /** Why Start cannot record with these settings. */
+  const problem = forDrums ? kitProblem : (fieldProblem ?? rangeProblem);
   useEffect(() => {
-    if (forDrums ? !kitProblem : !fieldProblem) setStartRefused(false);
-  }, [fieldProblem, forDrums, kitProblem]);
+    if (!problem) setStartRefused(false);
+  }, [problem]);
   // The highest note and the step only choose the range. All else belongs to the sound that was checked.
   const routeKey = [
     profile,
-    audioDeviceId,
-    outputId,
+    audioSelectionVersion,
+    route.identity,
+    // The device behind any other id may have changed when the browser did not tell.
+    isOwnId(route.input) ? '' : inputsUntold,
     settings.channel,
     settings.velocity,
     // Any pad of a kit can be checked, whichever note comes first.
@@ -752,7 +759,8 @@ export function AutoSamplingPanel(props: Props) {
   routeKeyRef.current = routeKey;
   useEffect(() => {
     invalidateCheck();
-    setProgress('');
+    // Only the devices can be other ones during a recording, which tells of itself.
+    if (!samplerRef.current) setProgress('');
   }, [invalidateCheck, routeKey]);
   useEffect(() => {
     if (!soundChanged) return;
@@ -762,19 +770,27 @@ export function AutoSamplingPanel(props: Props) {
   }, [invalidateCheck, soundChanged, soundChanges]);
   const isCheckedRow = ({ note, padIndex }: { note: number; padIndex: number }) =>
     note === checkEvidence?.rootNote && (!matched || padIndex === checkEvidence.padIndex);
+  const told = checkEvidence?.told,
+    /** What a run told stays. */
+    forgetTold = useCallback(
+      () => setProgress((current) => (current === told ? '' : current)),
+      [told],
+    );
   // With a wrong number for notes in order there are no rows, and nobody knows yet which notes are
   // left. On the layout it is always known, also when all pads are left out.
+  // The pad that was checked is the chosen one, so it says nothing once that is another.
   const checkedNoteLeft =
-    !!checkEvidence && !!kit && (matched || kit.rows.length > 0) && !checkRows.some(isCheckedRow);
+    !!checkEvidence &&
+    !!kit &&
+    (matched || kit.rows.length > 0) &&
+    !(checkRow && isCheckedRow(checkRow));
   useEffect(() => {
     if (!checkedNoteLeft) return;
-    setProgress((current) => (current === checkEvidence?.told ? '' : current));
+    forgetTold();
     invalidateCheck();
-  }, [checkEvidence, checkedNoteLeft, invalidateCheck]);
+  }, [checkedNoteLeft, forgetTold, invalidateCheck]);
   const checkReady =
-    checkEvidence?.routeKey === routeKey &&
-    heardAudio === checkEvidence.audioBuffer &&
-    !checkedNoteLeft;
+    checkEvidence?.routeKey === routeKey && heard === checkEvidence.generation && !checkedNoteLeft;
   useEffect(() => {
     if (checkReady) severalSounds.answerFor();
   }, [checkReady]);
@@ -787,7 +803,7 @@ export function AutoSamplingPanel(props: Props) {
     missingNotes = byPad(unfinishedNotes.filter(isWanted)),
     silentAgain = byPad(silentNotes.filter(isWanted)),
     openPads = askedPads.filter(
-      (padIndex) => drums && padAction(padIndex, drums.pads, drums.decisions) === 'undecided',
+      ({ padIndex }) => drums && padAction(padIndex, drums.pads, drums.decisions) === 'undecided',
     );
   useEffect(() => {
     if (askedPads.length && !openPads.length) setAskedPads([]);
@@ -797,7 +813,7 @@ export function AutoSamplingPanel(props: Props) {
     return name ? `${name} (MIDI ${note})` : `MIDI note ${note}`;
   };
   const describe = ({ note, pad }: Pick<RunNote, 'note' | 'pad'>) =>
-    `${pad ? `${namedPad(pad.padIndex)}, ` : ''}${describeNote(note)}`;
+    `${pad ? `${padName(pad)}, ` : ''}${describeNote(note)}`;
   // A retry belongs to one take and sends its note again, whatever key the take is on by now. While
   // that take is in review, only that take is replaced. Once it was removed, the note is recorded as
   // a new take, unless another take of it is there already. Adding that one, or a take of the same
@@ -840,18 +856,17 @@ export function AutoSamplingPanel(props: Props) {
       keptRetry && (!reviewTakes || (kept && !kept.selected))
         ? `The new recording of ${describe(keptRetry)} has a problem too. It is not ticked.`
         : '';
-  /** The last kit gave nothing at all to hear. */
-  const allSilent =
-    !running &&
-    silentAgain.length > 0 &&
-    !missingNotes.length &&
-    !recorded.some(({ run }) => run === silentNotes[0]?.run);
+  /** Of a kit of which there was nothing at all to hear. It says nothing about any other kit. */
+  const isUnheard = ({ run }: RunNote) =>
+      !running && ![...recorded, ...missingNotes].some((other) => other.run === run),
+    unheard = silentAgain.filter(isUnheard),
+    unheardRun = Math.max(0, ...unheard.map(({ run }) => run));
   // As text, so that it is only told when something in it is different.
   const openNotes = JSON.stringify({
     retries: retries.map((retry) => ({ takeId: retry.takeId, text: describe(retry) })),
     missing: missingNotes.map(describe),
-    silent: silentAgain.map(describe),
-    allSilent,
+    silent: silentAgain.filter((note) => !isUnheard(note)).map(describe),
+    unheard: unheard.map(describe),
   } satisfies OpenNotes);
   useEffect(() => {
     onOpenNotesChange?.(JSON.parse(openNotes) as OpenNotes);
@@ -860,7 +875,7 @@ export function AutoSamplingPanel(props: Props) {
   const connectedOutput = () => {
     if (inputMissing)
       throw new Error('Choose where the sound comes from. The saved input is not connected.');
-    if (desiredAudio) throw new Error('Press Connect first, so that the saved input can be found.');
+    if (inputUnknown) throw new Error('Press Connect first, so that the saved input can be found.');
     if (!midiEnabled) throw new Error('Press Connect first. Notes are sent over MIDI.');
     const output = WebMidi.getOutputById(outputId);
     if (!output || output.state !== 'connected')
@@ -868,7 +883,13 @@ export function AutoSamplingPanel(props: Props) {
     return output;
   };
   const beginSounds = async () => {
-    if (samplerRef.current || stopOperationRef.current || soundsRunning || !severalSoundsWith)
+    if (
+      samplerRef.current ||
+      stopOperationRef.current ||
+      soundsRunning ||
+      inputsChanging ||
+      !severalSoundsWith
+    )
       return;
     setError('');
     try {
@@ -884,7 +905,7 @@ export function AutoSamplingPanel(props: Props) {
         {
           ...recorder,
           settings,
-          audioDeviceId,
+          audioDeviceId: route.input,
           outputId,
           midi: {
             isConnected,
@@ -906,7 +927,7 @@ export function AutoSamplingPanel(props: Props) {
       );
       if (reasons && mountedRef.current) setError(reasons.join(' '));
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      setError(messageOf(reason));
     }
   };
   /** Takes the input and the output, which are given back together when both are done with. */
@@ -940,9 +961,10 @@ export function AutoSamplingPanel(props: Props) {
       checkSound?: boolean;
     } = {},
   ) => {
-    if (samplerRef.current || stopOperationRef.current || soundsRunning) return;
+    if (samplerRef.current || stopOperationRef.current || soundsRunning || inputsChanging) return;
+    const isWhole = onlyNote === undefined && !again && !retry;
     // What a field shows is what is used, so with a wrong number nothing at all is played.
-    if (fieldProblem || kit?.problem || (kitProblem && !again && !retry && !checkSound)) {
+    if (fieldProblem || kit?.problem || (problem && isWhole && !checkSound)) {
       setError('');
       setStartRefused(true);
       return;
@@ -958,7 +980,7 @@ export function AutoSamplingPanel(props: Props) {
       return;
     }
     const undecided = (again ?? []).filter((note) => actionNow(note) === 'undecided');
-    setAskedPads(undecided.map(({ pad }) => pad!.padIndex));
+    setAskedPads(undecided.map(({ pad }) => pad!));
     if (undecided.length) {
       setError('');
       return;
@@ -971,6 +993,8 @@ export function AutoSamplingPanel(props: Props) {
     if (checkSound) {
       invalidateCheck();
       setProgress('');
+      // It stays the chosen one, also when another pad comes before it.
+      setChecked(checkRows.find(({ note }) => note === onlyNote));
     } else onStopAudition();
     let notes: number[];
     let sampler: AutoSampler | undefined,
@@ -990,10 +1014,15 @@ export function AutoSamplingPanel(props: Props) {
       : checkSound
         ? checkRows
             .filter(({ note }) => note === onlyNote)
-            .map(({ note, padIndex }) => ({
+            .map(({ note, padIndex, numbered }) => ({
               note,
               run,
-              pad: { padIndex, expected: { audioBuffer: null, file: null }, replace: false },
+              pad: {
+                padIndex,
+                numbered,
+                expected: { audioBuffer: null, file: null },
+                replace: false,
+              },
             }))
         : (again ??
           (retry
@@ -1002,7 +1031,6 @@ export function AutoSamplingPanel(props: Props) {
                 note,
                 run,
                 pad,
-                inOrder: !matched,
               }))));
     // A kit has no last note or step, and one that matches the layout no first note either: it
     // plays exactly the notes above.
@@ -1010,9 +1038,10 @@ export function AutoSamplingPanel(props: Props) {
       runSettings = kit
         ? { ...settings, startNote: firstNote, endNote: firstNote, step: 1 }
         : settings;
-    const asPlanned = (note: number): RunNote =>
-      kitNotes?.find((planned) => planned.note === note) ?? { note, run };
-    const describePlanned = (note: number) => describe(asPlanned(note));
+    /** All that is played, in turn. A note can be in it for several pads. */
+    let planned: RunNote[] = [],
+      playedCount = 0;
+    const current = () => planned[playedCount];
     runTakeCountRef.current = 0;
     let silentCount = 0,
       warnedCount = 0;
@@ -1049,6 +1078,7 @@ export function AutoSamplingPanel(props: Props) {
     try {
       notes = kit || onlyNote === undefined ? validateAutoSampleSettings(runSettings) : [onlyNote];
       if (kitNotes) notes = kitNotes.map(({ note }) => note);
+      planned = kitNotes ?? notes.map((note) => ({ note, run }));
       runTotalRef.current = notes.length;
       // The real rate is only known once the input is open; `admit` below decides then.
       const refused = refusal(undefined, notes.length);
@@ -1071,15 +1101,25 @@ export function AutoSamplingPanel(props: Props) {
       }
       const output = connectedOutput();
       lease = reserve();
-      pendingNotesRef.current = checkSound || retry ? [] : notes.map(asPlanned);
+      pendingNotesRef.current = checkSound || retry ? [] : planned;
       const earlierUnfinished = unfinishedNotes,
         earlierSilent = silentNotes;
-      if (onlyNote === undefined && !again) setUnfinishedNotes([]);
-      if (kit && !checkSound && !retry) {
-        // From here on they are either heard, silent once more, or unfinished.
-        setSilentNotes((current) =>
-          again ? current.filter((note) => !again.some((other) => sameRequest(other, note))) : [],
-        );
+      if (onlyNote === undefined) {
+        // From here on what is played is either heard, silent once more, or unfinished. What is
+        // still open for other pads or notes stays so.
+        // The note of another sound is not that note. When several earlier sounds wait, nobody knows
+        // which of them is back.
+        const earlierSounds = new Set(
+            [...unfinishedNotes, ...silentNotes]
+              .filter(isFromBefore)
+              .map(({ run }) => changesAtRun.get(run)),
+          ),
+          isBack = soundIsBack && earlierSounds.size < 2;
+        const isOther = (note: RunNote) =>
+          !planned.some((other) => (again ? sameRequest : samePlace)(other, note)) ||
+          (!again && isFromBefore(note) && !isBack);
+        if (!again) setUnfinishedNotes((open) => open.filter(isOther));
+        setSilentNotes((open) => open.filter(isOther));
       }
       if (!checkSound) {
         setFailedRetry(undefined);
@@ -1090,7 +1130,7 @@ export function AutoSamplingPanel(props: Props) {
       cleanupBarrierRef.current = barrier;
       setRunning(true);
       onRunningChange(true);
-      setPassing(`Preparing ${describePlanned(notes[0])}...`);
+      setPassing(`Preparing ${describe(current())}...`);
       sampler = new AutoSampler({
         createCapture: (callbacks, request) =>
           joinAutoCaptureCleanup(
@@ -1105,12 +1145,12 @@ export function AutoSamplingPanel(props: Props) {
           refusedAtStart = reason !== undefined && remaining === notes.length;
           return reason;
         },
-        onWaiting: (note, waiting) => {
+        onWaiting: (_note, waiting) => {
           if (runId === runIdRef.current)
             setPassing(
               waiting
-                ? `Waiting for the input to become quiet before ${describePlanned(note)}...`
-                : `Recording ${describePlanned(note)}...`,
+                ? `Waiting for the input to become quiet before ${describe(current())}...`
+                : `Recording ${describe(current())}...`,
             );
         },
         midi: {
@@ -1131,10 +1171,11 @@ export function AutoSamplingPanel(props: Props) {
               evidenceGenerationRef.current === evidenceGeneration
             )
               pendingCheck = {
+                generation: evidenceGeneration,
                 routeKey: runRouteKey,
                 audioBuffer: result.take.audioBuffer,
                 rootNote: result.rootNote,
-                padIndex: asPlanned(result.rootNote).pad?.padIndex,
+                padIndex: current().pad?.padIndex,
                 notices: result.warnings,
               };
             else if (evidenceGenerationRef.current === evidenceGeneration) {
@@ -1149,39 +1190,37 @@ export function AutoSamplingPanel(props: Props) {
             }
             return;
           }
-          const planned = asPlanned(result.rootNote),
-            { pad, inOrder } = planned;
+          const recording = current(),
+            { pad } = recording;
           runTakeCountRef.current += 1;
           failedAgain = !!retry && !result.selected;
           if (replacing && failedAgain) {
             setFailedRetry({
-              ...planned,
+              ...recording,
               takeId: retry.takeId,
               messages: result.warnings,
             });
             return;
           }
           // Only now is the note recorded, and only for this run.
-          const others = (note: RunNote) => !sameRequest(note, planned);
+          const others = (note: RunNote) => !sameRequest(note, recording);
           pendingNotesRef.current = pendingNotesRef.current.filter(others);
           setUnfinishedNotes((current) => current.filter(others));
           if (!result.selected) warnedCount += 1;
-          if (failedAgain) setKeptRetry({ ...planned, takeId: result.take.id });
-          onTake(
-            { ...result, run, ...(pad && { pad, inOrder }) },
-            replacing ? retry.takeId : undefined,
-          );
-          setRecorded((current) => [...current, { ...planned, takeId: result.take.id }]);
+          if (failedAgain) setKeptRetry({ ...recording, takeId: result.take.id });
+          onTake({ ...result, run, ...(pad && { pad }) }, replacing ? retry.takeId : undefined);
+          setRecorded((current) => [...current, { ...recording, takeId: result.take.id }]);
           setWarnedTakes((current) => [
             ...current.filter(({ takeId }) => takeId !== retry?.takeId),
-            ...(result.selected ? [] : [{ ...planned, run, takeId: result.take.id }]),
+            ...(result.selected ? [] : [{ ...recording, run, takeId: result.take.id }]),
           ]);
         },
         ...(kit && {
-          onSilent: (note: number, completed: number, total: number) => {
+          onSilent: (_note: number, completed: number, total: number) => {
             if (runId !== runIdRef.current) return;
-            const planned = asPlanned(note),
-              told = describe(planned);
+            const silent = current(),
+              told = describe(silent);
+            playedCount = completed;
             if (checkSound) {
               setProgress(
                 `${capital(told)} stayed silent. This is fine when your instrument has no sound on this note.${checkRows.length > 1 ? ' Try the next pad.' : ''}`,
@@ -1192,18 +1231,18 @@ export function AutoSamplingPanel(props: Props) {
             if (retry) {
               if (replacing)
                 setFailedRetry({
-                  ...planned,
+                  ...silent,
                   takeId: retry.takeId,
                   messages: ['The new recording was silent.'],
                 });
               else setProgress(`This time ${told} stayed silent, so nothing was added.`);
               return;
             }
-            const others = (other: RunNote) => !sameRequest(other, planned);
+            const others = (other: RunNote) => !sameRequest(other, silent);
             silentCount += 1;
             pendingNotesRef.current = pendingNotesRef.current.filter(others);
             setUnfinishedNotes((current) => current.filter(others));
-            setSilentNotes((current) => [...current.filter(others), planned]);
+            setSilentNotes((current) => [...current.filter(others), silent]);
             setProgress(
               completed === total
                 ? drumRunResult(total, silentCount, warnedCount)
@@ -1211,15 +1250,17 @@ export function AutoSamplingPanel(props: Props) {
             );
           },
         }),
-        onProgress: (completed, total, note) => {
+        onProgress: (completed, total) => {
           if (runId !== runIdRef.current || checkSound) return;
+          const told = describe(current());
+          playedCount = completed;
           if (retry) {
-            if (!failedAgain) setProgress(`${capital(describePlanned(note))} was recorded again.`);
+            if (!failedAgain) setProgress(`${capital(told)} was recorded again.`);
           } else
             setProgress(
               completed === total
                 ? drumRunResult(total, silentCount, warnedCount)
-                : `Played ${completed} of ${total}: ${describePlanned(note)} was recorded.`,
+                : `Played ${completed} of ${total}: ${told} was recorded.`,
             );
         },
         onError: (message) => {
@@ -1242,7 +1283,7 @@ export function AutoSamplingPanel(props: Props) {
         },
       });
       samplerRef.current = sampler;
-      await sampler.run(runSettings, audioDeviceId, kitNotes ? notes : onlyNote);
+      await sampler.run(runSettings, route.input, kitNotes ? notes : onlyNote);
       if (
         checkSound &&
         pendingCheck &&
@@ -1254,9 +1295,9 @@ export function AutoSamplingPanel(props: Props) {
           pendingCheck.audioBuffer.length * pendingCheck.audioBuffer.numberOfChannels * 4;
         checkBytesRef.current = bytes;
         onCheckBytesChange(bytes);
-        const checked = asPlanned(pendingCheck.rootNote),
+        const [checked] = planned,
           told =
-            `Sound received${checked.pad ? ` from ${namedPad(checked.pad.padIndex)}` : ''}, ${describeNote(checked.note)}. ${pendingCheck.notices.join(' ')}`.trim();
+            `Sound received${checked.pad ? ` from ${padName(checked.pad)}` : ''}, ${describeNote(checked.note)}. ${pendingCheck.notices.join(' ')}`.trim();
         setCheckEvidence({ ...pendingCheck, told });
         // The input was open for it, so there is nothing to ask for any more.
         setSoundAsked({ state: 'ready' });
@@ -1266,7 +1307,7 @@ export function AutoSamplingPanel(props: Props) {
     } catch (reason) {
       if (runId === runIdRef.current) {
         if (checkSound) invalidateCheck();
-        setError(reason instanceof Error ? reason.message : String(reason));
+        setError(messageOf(reason));
       }
     } finally {
       await barrier?.wait();
@@ -1322,7 +1363,7 @@ export function AutoSamplingPanel(props: Props) {
     const changed = () => {
       invalidateCheck();
       setProgress('');
-      refreshOutputs();
+      setOutputs(connectedOutputs());
       // A run of several sounds notices it itself, and tells it in its summary.
       if (outputId && !soundsRunning && WebMidi.getOutputById(outputId)?.state !== 'connected') {
         // The output is gone, so its note-off is refused as well. This message covers both.
@@ -1336,7 +1377,7 @@ export function AutoSamplingPanel(props: Props) {
     return () => {
       if (WebMidi.enabled) WebMidi.removeListener('portschanged', changed);
     };
-  }, [invalidateCheck, midiEnabled, outputId, refreshOutputs, soundsRunning, stop]);
+  }, [invalidateCheck, midiEnabled, outputId, soundsRunning, stop]);
   useEffect(() => {
     const visibility = () => {
       if (document.hidden && samplerRef.current) {
@@ -1348,23 +1389,14 @@ export function AutoSamplingPanel(props: Props) {
     return () => document.removeEventListener('visibilitychange', visibility);
   }, [stop]);
   const applyProfile = (next: Profile) => {
-    const route = routesRef.current[next];
+    const setup = routesRef.current[next];
     setProfile(next);
-    setOutputId(route.outputId);
-    setSettings(route.settings);
-    setKitSize(fittingSize(route, firstPad));
-    setLayout(route.layout ?? STANDARD_LAYOUT);
+    setWanted({ input: setup.audioDeviceId, output: setup.outputId });
+    setSettings(setup.settings);
+    setKitSize(fittingSize(setup, firstPad));
+    setLayout(setup.layout ?? STANDARD_LAYOUT);
     setTypedProblems({});
-    setDesiredAudio(route.audioDeviceId);
-    if (!route.audioDeviceId) onAudioDeviceChange('');
   };
-  const notes = useMemo(() => {
-    try {
-      return noteSequence(settings);
-    } catch {
-      return [];
-    }
-  }, [settings]);
   const emphasis = (primary: boolean) =>
       primary ? { className: 'studio-button-primary' } : { style: button },
     soundSpace = { retained: spaceRef.current.retained, checkBytes: checkBytesRef.current };
@@ -1372,18 +1404,31 @@ export function AutoSamplingPanel(props: Props) {
     lastNote = notes[notes.length - 1],
     checking = ownRunning && latest === 'check',
     recording = ownRunning && latest === 'run',
-    unavailable = running || disabled || previewActive;
+    unavailable = running || disabled || previewActive || inputsChanging;
   const tryNextPad = () => {
     const next = checkRows[(checkRows.indexOf(checkRow) + 1) % checkRows.length];
-    setChecked(next);
     void begin(next.note, { checkSound: true });
   };
-  const listen = async (audioBuffer: AudioBuffer) => {
-    setListening(true);
-    const wasHeard = await onAuditionCheck?.(audioBuffer);
+  const listening = !!checkEvidence && listeningTo === checkEvidence.generation;
+  /** Its end can come after another check has begun, which it says nothing about. */
+  const listen = async ({ audioBuffer, generation }: CheckEvidence) => {
+    setListeningTo(generation);
+    let wasHeard: boolean | undefined;
+    try {
+      wasHeard = await onAuditionCheck?.(audioBuffer);
+    } catch (reason) {
+      if (mountedRef.current) setError(messageOf(reason));
+    }
     if (!mountedRef.current) return;
-    setListening(false);
-    if (wasHeard) setHeardAudio(audioBuffer);
+    setListeningTo((current) => (current === generation ? undefined : current));
+    if (wasHeard && generation === evidenceGenerationRef.current) setHeard(generation);
+  };
+  /** The test note is wanted for this pad. What was heard of another one does not answer for it. */
+  const checkPad = (row: (typeof checkRows)[number] | undefined) => {
+    setChecked(row);
+    if (!checkEvidence || (row && isCheckedRow(row))) return;
+    forgetTold();
+    invalidateCheck();
   };
   // Starting and ending a run take away the button that was pressed.
   useEffect(() => {
@@ -1438,7 +1483,7 @@ export function AutoSamplingPanel(props: Props) {
     setTypedProblems((current) =>
       Object.fromEntries(Object.entries(current).filter(([label]) => !labels.includes(label))),
     );
-  const numberField = (label: keyof typeof NUMBERS, hint?: string) => {
+  const numberField = (label: keyof typeof NUMBERS, hint?: FieldHint) => {
     const { setting, range } = NUMBERS[label];
     return (
       <NumberField
@@ -1467,26 +1512,31 @@ export function AutoSamplingPanel(props: Props) {
     </button>
   );
   /** Why Start is still closed, or nothing. */
-  const startsAfter = checkReady
-      ? ''
-      : connecting || midi.state !== 'ready' || sound.state !== 'ready'
-        ? 'Connect first.'
-        : inputMissing
-          ? 'Choose where the sound comes from first.'
-          : !outputId
-            ? 'Choose where the notes go to first.'
-            : hasEvidence
-              ? HEAR_FIRST
-              : soundChanged
-                ? 'Play the test note again and listen to it. The instrument may be on another sound now.'
-                : 'Play the test note first, then listen to it.',
+  const startsAfter = inputsChanging
+      ? 'The inputs of this computer have changed. Wait until the browser has told which ones there are.'
+      : checkReady
+        ? ''
+        : noMidi
+          ? 'This browser cannot send MIDI, so the app cannot play the notes here.'
+          : connecting || midi.state !== 'ready' || sound.state !== 'ready'
+            ? 'Connect first.'
+            : inputMissing
+              ? 'Choose where the sound comes from first.'
+              : !outputId
+                ? 'Choose where the notes go to first.'
+                : hasEvidence
+                  ? HEAR_FIRST
+                  : soundChanged
+                    ? 'Play the test note again and listen to it. The instrument may be on another sound now.'
+                    : 'Play the test note first, then listen to it.',
     startText = `${checkReady ? 'This is the right sound. ' : ''}Start recording`,
     startBlocked = unavailable || !checkReady;
   /** A setting that stops Start, and where it is. Pads that wait for an answer are in view already. */
   const isUndecided = !!kit?.rows.some(({ action }) => action === 'undecided'),
-    problem = forDrums ? kitProblem : fieldProblem,
     wrongField =
       Object.keys(fieldProblems).at(0) ??
+      Object.entries(NUMBERS).find(([, { setting }]) => setting === tooLong?.setting)?.[0] ??
+      (rangeProblem && 'Note step') ??
       (!kit?.problem || matched
         ? ''
         : settings.startNote + kitSize.pads > 128
@@ -1501,7 +1551,7 @@ export function AutoSamplingPanel(props: Props) {
       nameOf = (note: number) => noteLabel?.(note) ?? `MIDI ${note}`,
       [first] = rows,
       last = rows.at(-1),
-      kept = rows.filter(({ action }) => action === 'keep').map(({ padIndex }) => padIndex);
+      kept = rows.filter(({ action }) => action === 'keep');
     return [
       first &&
         last &&
@@ -1514,7 +1564,7 @@ export function AutoSamplingPanel(props: Props) {
         `${padSubject(kept)} ${kept.length === 1 ? 'keeps its sound and is' : 'keep their sounds and are'} not recorded.`,
       matched &&
         layout.leftOut.length &&
-        `${padSubject(layout.leftOut)} ${layout.leftOut.length === 1 ? 'is' : 'are'} left out.`,
+        `${padSubject(layout.leftOut.map((padIndex) => ({ padIndex })))} ${layout.leftOut.length === 1 ? 'is' : 'are'} left out.`,
       duration(played),
     ]
       .filter(Boolean)
@@ -1523,11 +1573,7 @@ export function AutoSamplingPanel(props: Props) {
   const rangePlan = () =>
     lastNote === undefined
       ? 'The lowest note must not be higher than the highest note.'
-      : `${notes.length} note${notes.length === 1 ? '' : 's'}, ${describeNote(notes[0])}${notes.length > 1 ? ` to ${describeNote(lastNote)}` : ''}. ${
-          notes.length > AUTO_SAMPLE_LIMITS.notes
-            ? `One recording can have at most ${AUTO_SAMPLE_LIMITS.notes} notes. Choose notes that are closer together, or a larger note step.`
-            : duration(notes.length)
-        }`;
+      : `${notes.length} note${notes.length === 1 ? '' : 's'}, ${describeNote(notes[0])}${notes.length > 1 ? ` to ${describeNote(lastNote)}` : ''}. ${duration(notes.length)}`;
   /** How many settings behind Advanced are not standard. */
   const usual = forDrums ? drumDefaults : defaults,
     changed =
@@ -1535,13 +1581,16 @@ export function AutoSamplingPanel(props: Props) {
         ({ setting }) =>
           !['startNote', 'endNote'].includes(setting) && settings[setting] !== usual[setting],
       ).length +
+      (matched ? Object.keys(layout.notes).length + layout.leftOut.length : 0) +
       [
         !settings.stopWhenFaded,
         profile !== 'custom',
         several,
+        // The first pad is the usual one to check.
+        !!checkRow && checkRow !== checkRows[0],
         ...(forDrums
           ? matched
-            ? [true, ...Object.keys(layout.notes), ...layout.leftOut].map(Boolean)
+            ? [true]
             : [
                 settings.startNote !== usual.startNote,
                 // What the window cut to fit behind its pad was not changed by anyone.
@@ -1590,8 +1639,8 @@ export function AutoSamplingPanel(props: Props) {
           <div className="studio-guided-fields">
             <SoundSource
               devices={audioDevices}
-              value={audioDeviceId}
-              missing={inputMissing}
+              value={route.input}
+              absent={inputMissing ? 'missing' : inputUnknown ? 'unknown' : undefined}
               disabled={running}
               onChange={onExplicitAudioDeviceChange}
             />
@@ -1600,11 +1649,19 @@ export function AutoSamplingPanel(props: Props) {
               <select
                 aria-label="Notes go to (MIDI)"
                 data-connected-first={outputId ? undefined : ''}
-                value={outputId}
+                value={outputMissing ? 'missing' : outputId}
                 disabled={!midiEnabled || running}
-                onChange={(event) => setOutputId(event.target.value)}
+                onChange={(event) => {
+                  const output = event.target.value;
+                  setWanted((current) => ({ ...current, output }));
+                }}
                 style={{ ...button, width: '100%' }}
               >
+                {outputMissing && (
+                  <option value="missing" disabled>
+                    Saved output, not connected
+                  </option>
+                )}
                 <option value="">{midiEnabled ? 'Choose output' : 'Connect first'}</option>
                 {outputs.map((output) => (
                   <option key={output.id} value={output.id}>
@@ -1615,13 +1672,15 @@ export function AutoSamplingPanel(props: Props) {
             </label>
           </div>
           <div ref={connectRef} data-connection className="studio-connection">
-            {[sound, midi].some(({ state }) => state === 'idle' || state === 'asking') && (
+            {[sound, ...(noMidi ? [] : [midi])].some(
+              ({ state }) => state === 'idle' || state === 'asking',
+            ) && (
               <button
                 type="button"
                 onClick={() =>
                   void connect([
                     ...(sound.state === 'ready' ? [] : (['sound'] as const)),
-                    ...(midi.state === 'ready' || !midiApi ? [] : (['midi'] as const)),
+                    ...(midi.state === 'ready' || noMidi ? [] : (['midi'] as const)),
                   ])
                 }
                 disabled={running || connecting || previewActive}
@@ -1654,20 +1713,32 @@ export function AutoSamplingPanel(props: Props) {
               ) : (
                 <p key={part}>
                   {name}:{' '}
-                  {part === 'midi' && !midiApi && !midiEnabled
+                  {part === 'midi' && noMidi
                     ? 'not possible in this browser'
                     : connectionText[connection.state]}
                 </p>
               ),
             )}
           </div>
+          {soundUnfound && (
+            <p role="alert">
+              The browser names no inputs, so the saved input was not found. Connect the input and
+              press Connect again, or choose where the sound comes from.
+            </p>
+          )}
           {inputMissing && (
             <p role="alert">
               The saved input is not connected. Connect it again, or choose where the sound comes
               from.
             </p>
           )}
-          {!midiEnabled && !midiApi && (
+          {outputMissing && (
+            <p role="alert">
+              The saved MIDI output is not connected. Connect it again, or choose where the notes go
+              to.
+            </p>
+          )}
+          {noMidi && (
             <p role="note" data-studio-midi-unsupported>
               This browser cannot send MIDI, so the app cannot play your instrument here. Open it in
               a browser that supports Web MIDI, such as Chrome or Edge on a computer. To go on in
@@ -1717,9 +1788,7 @@ export function AutoSamplingPanel(props: Props) {
                 type="button"
                 data-check-listen
                 onKeyDown={ignoreHeldEnter}
-                onClick={() =>
-                  listening ? onStopAudition() : void listen(checkEvidence.audioBuffer)
-                }
+                onClick={() => (listening ? onStopAudition() : void listen(checkEvidence))}
                 disabled={running || (previewActive && !listening)}
                 {...emphasis(!checkReady)}
               >
@@ -1733,8 +1802,8 @@ export function AutoSamplingPanel(props: Props) {
           <h3 id="recorder-record">3. Record</h3>
           {!drums && (
             <div className="studio-guided-fields">
-              {numberField('Lowest note', noteLabel?.(settings.startNote))}
-              {numberField('Highest note', noteLabel?.(settings.endNote))}
+              {numberField('Lowest note', noteLabel)}
+              {numberField('Highest note', noteLabel)}
             </div>
           )}
           {drums && kit && (
@@ -1753,7 +1822,7 @@ export function AutoSamplingPanel(props: Props) {
           {problem && !running && (
             <p role={startRefused ? 'alert' : undefined} data-start-problem>
               {problem}{' '}
-              {!isUndecided && (
+              {(fieldProblem || !isUndecided) && (
                 <button
                   type="button"
                   style={button}
@@ -1777,7 +1846,7 @@ export function AutoSamplingPanel(props: Props) {
               space={soundSpace}
               notes={notes}
               describeNote={describeNote}
-              settingsProblem={fieldProblem}
+              settingsProblem={problem}
               blocked={startBlocked}
               refused={startRefused}
               onRefused={setStartRefused}
@@ -1788,11 +1857,11 @@ export function AutoSamplingPanel(props: Props) {
             !recording && (
               <>
                 {!problem && <p data-studio-range-summary>{drums ? kitPlan() : rangePlan()}</p>}
-                {kit?.rows.map(({ padIndex }) => {
-                  const text = drums && usedUnseenText(drums.pads, padIndex);
+                {kit?.rows.map((row) => {
+                  const text = drums && usedUnseenText(drums.pads, row);
                   return (
                     text && (
-                      <p key={padIndex} data-kit-unseen>
+                      <p key={row.padIndex} data-kit-unseen>
                         {text}
                       </p>
                     )
@@ -1844,7 +1913,7 @@ export function AutoSamplingPanel(props: Props) {
               ]}
               disabled={againBlocked}
             >
-              {allSilent && (
+              {unheardRun > 0 && !recorded.some(({ run }) => run > unheardRun) && (
                 <p>
                   No note was heard at all. Check the MIDI channel,{' '}
                   {matched ? 'the notes of the pads' : 'the first note'} and where the sound comes
@@ -1904,7 +1973,9 @@ export function AutoSamplingPanel(props: Props) {
           {openPads.length > 0 && (
             <p role="alert">
               {undecidedText(openPads)}
-              {openPads.some((open) => !kit?.rows.some(({ padIndex }) => padIndex === open)) &&
+              {openPads.some(
+                (open) => !kit?.rows.some(({ padIndex }) => padIndex === open.padIndex),
+              ) &&
                 (matched
                   ? ' Tick the box of each of these pads under Advanced, so that the question is about it.'
                   : ' Set First pad and Number of pads under Advanced so that the question is about it.')}
@@ -1977,7 +2048,7 @@ export function AutoSamplingPanel(props: Props) {
                   value={checkValue(checkRow)}
                   disabled={running}
                   onChange={(event) =>
-                    setChecked(
+                    checkPad(
                       checkRows.find((row) => checkValue(row) === Number(event.target.value)),
                     )
                   }
@@ -1985,7 +2056,7 @@ export function AutoSamplingPanel(props: Props) {
                 >
                   {checkRows.map((row) => (
                     <option key={row.padIndex} value={checkValue(row)}>
-                      {capital(namedPad(row.padIndex))}, {describeNote(row.note)}
+                      {capital(padName(row))}, {describeNote(row.note)}
                     </option>
                   ))}
                 </select>
@@ -2055,17 +2126,22 @@ export function AutoSamplingPanel(props: Props) {
   );
 }
 
-/** Where the sound comes from. A saved input that is not there is named, so another can be chosen. */
+/** What is shown for a saved input that cannot be used, so that any other can be chosen. */
+const ABSENT = {
+  missing: 'Saved input, not connected',
+  unknown: 'Saved input, not found yet',
+} as const;
+/** Where the sound comes from. */
 export function SoundSource({
   devices,
   value,
-  missing = false,
+  absent,
   disabled,
   onChange,
 }: {
   devices: readonly AudioDevice[];
   value: string;
-  missing?: boolean;
+  absent?: keyof typeof ABSENT;
   disabled: boolean;
   onChange: (id: string) => void;
 }) {
@@ -2075,15 +2151,15 @@ export function SoundSource({
       <select
         aria-label="Sound comes from"
         data-initial-focus="true"
-        data-connected-first={missing ? '' : undefined}
-        value={missing ? 'missing' : value}
+        data-connected-first={absent && ''}
+        value={absent ?? value}
         disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
         style={{ ...button, width: '100%' }}
       >
-        {missing && (
-          <option value="missing" disabled>
-            Saved input, not connected
+        {absent && (
+          <option value={absent} disabled>
+            {ABSENT[absent]}
           </option>
         )}
         <option value="">Default input</option>
@@ -2111,7 +2187,7 @@ function NumberField({
 }: {
   label: string;
   inputLabel?: string;
-  hint?: string;
+  hint?: FieldHint;
   value: number;
   min: number;
   max: number;
@@ -2121,7 +2197,8 @@ function NumberField({
   /** Refuses a number that cannot be used, instead of correcting it. */
   strict?: FieldProblem;
 }) {
-  const style = { ...button, width: '100%' };
+  const style = { ...button, width: '100%' },
+    told = typeof hint === 'function' ? hint(value) : hint;
   if (strict)
     return (
       <StrictNumberField
@@ -2142,7 +2219,7 @@ function NumberField({
         onValueChange={set}
         style={style}
       />
-      {hint && <small style={{ display: 'block' }}>{hint}</small>}
+      {told && <small style={{ display: 'block' }}>{told}</small>}
     </label>
   );
 }
