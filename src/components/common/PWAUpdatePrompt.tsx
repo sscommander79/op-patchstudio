@@ -2,11 +2,41 @@ import { useEffect, useRef, useState } from 'react';
 import { registerSW } from 'virtual:pwa-register';
 
 const reloadCurrentPage = () => window.location.reload();
+/** After a press the browser still sends its click, on a touch screen a little later. */
+const CLICK_COMES_WITHIN = 500;
+
+/**
+ * Tells that an update is ready. It has its own place above the footer, so that it covers no control,
+ * and it does not come during a press, which would then end on something else.
+ */
 
 export function PWAUpdatePrompt({ reloadPage = reloadCurrentPage }: { reloadPage?: () => void }) {
   const [notice, setNotice] = useState<'update' | 'blocked' | null>(null);
   const registration = useRef<ServiceWorkerRegistration | undefined>(undefined);
   const reloadConsent = useRef(false);
+  const [pressed, setPressed] = useState(false);
+  const isShown = useRef(false);
+
+  useEffect(() => {
+    let over: ReturnType<typeof setTimeout> | undefined;
+    const press = () => {
+      clearTimeout(over);
+      setPressed(true);
+    };
+    const release = () => {
+      clearTimeout(over);
+      over = setTimeout(() => setPressed(false), CLICK_COMES_WITHIN);
+    };
+    window.addEventListener('pointerdown', press, true);
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
+    return () => {
+      clearTimeout(over);
+      window.removeEventListener('pointerdown', press, true);
+      window.removeEventListener('pointerup', release, true);
+      window.removeEventListener('pointercancel', release, true);
+    };
+  }, []);
 
   useEffect(() => {
     let refreshPending = false;
@@ -40,7 +70,8 @@ export function PWAUpdatePrompt({ reloadPage = reloadCurrentPage }: { reloadPage
     return () => navigator.serviceWorker?.removeEventListener('message', handleWorkerMessage);
   }, [reloadPage]);
 
-  if (!notice) return null;
+  isShown.current = !!notice && (isShown.current || !pressed);
+  if (!isShown.current) return null;
 
   return (
     <aside className="studio-pwa-notice" role="status" aria-live="polite">

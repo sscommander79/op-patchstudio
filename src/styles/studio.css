@@ -34,14 +34,14 @@ button, summary, input, select { min-height: 44px; }
   --cds-text-primary: var(--studio-text); --cds-text-secondary: var(--studio-muted); --cds-text-helper: var(--studio-muted); --cds-border-subtle: var(--studio-border); --cds-border-subtle-01: var(--studio-border); --cds-focus: var(--studio-text); --cds-interactive: var(--studio-accent);
 }
 .studio-content { padding: 2rem; max-width: 1120px; margin: 0 auto; width: 100%; box-sizing: border-box; background: var(--studio-page); color: var(--studio-text); }
-.studio-pwa-notice { position: fixed; right: 1rem; bottom: 1rem; z-index: 9000; max-width: 24rem; padding: 1rem; border: 1px solid var(--studio-border); border-radius: 8px; background: var(--studio-panel); color: var(--studio-text); box-shadow: 0 8px 24px var(--color-shadow-primary); }
+.studio-pwa-notice { margin-top: 1rem; padding: 1rem; border: 1px solid var(--studio-border); border-radius: 8px; background: var(--studio-panel); color: var(--studio-text); }
 /* Nonurgent update notices wait until modal work is closed. */
 body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hidden; }
 .studio-pwa-notice p { margin: 0 0 .75rem; }
 .studio-build-notice { position: fixed; left: 1rem; bottom: 1rem; z-index: 9000; display: flex; align-items: center; gap: .75rem; max-width: min(40rem, calc(100vw - 2rem)); box-sizing: border-box; padding: .75rem 1rem; border: 1px solid var(--studio-text); border-left: 4px solid var(--studio-system-orange); background: var(--studio-panel); color: var(--studio-text); box-shadow: 0 8px 24px var(--color-shadow-primary); }
 .studio-build-notice p { margin: 0; font-size: .85rem; line-height: 1.45; }
 .studio-pwa-notice__actions { display: flex; justify-content: flex-end; gap: .5rem; }
-.studio-pwa-notice__actions button { min-height: 2.25rem; padding: .4rem .8rem; border: 1px solid var(--studio-border); border-radius: 4px; background: var(--studio-recess); color: var(--studio-text); cursor: pointer; }
+.studio-pwa-notice__actions button { min-height: 44px; padding: .4rem .8rem; border: 1px solid var(--studio-border); border-radius: 4px; background: var(--studio-recess); color: var(--studio-text); cursor: pointer; }
 .studio-theme-picker { display: grid; gap: .25rem; color: var(--studio-muted); font-size: .8rem; }
 .studio-theme-picker select { min-width: 110px; color: var(--studio-text); background: var(--studio-panel); border: 1px solid var(--studio-border); padding: 0 .75rem; }
 .studio-toolbar { position: sticky; top: .5rem; z-index: 30; margin-bottom: .75rem; padding: .75rem; background: var(--studio-panel); border: 1px solid var(--studio-border); border-radius: 10px; box-shadow: 0 2px 12px var(--studio-shadow); }

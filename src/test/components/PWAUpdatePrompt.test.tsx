@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RegisterSWOptions } from 'vite-plugin-pwa/types';
 import { PWAUpdatePrompt } from '../../components/common/PWAUpdatePrompt';
 
@@ -135,5 +135,48 @@ describe('PWAUpdatePrompt', () => {
         ([message]) => message.type === 'OPSTUDIO_ACTIVATE_IF_SOLE_CLIENT',
       ),
     ).toHaveLength(2);
+  });
+
+  describe('while something is pressed', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+    const pass = (time: number) => act(() => vi.advanceTimersByTime(time));
+
+    it('waits until the press and its click are over', () => {
+      render(<PWAUpdatePrompt />);
+      fireEvent.pointerDown(document.body);
+      act(() => pwa.options?.onNeedRefresh?.());
+      pass(5_000);
+      expect(screen.queryByRole('status')).toBeNull();
+      // The worker is claimed all the same.
+      expect(pwa.postMessage).toHaveBeenCalledWith({ type: 'OPSTUDIO_CLAIM_WAITING' });
+      fireEvent.pointerUp(document.body);
+      expect(screen.queryByRole('status')).toBeNull();
+      pass(1_000);
+      expect(screen.getByRole('status')).toHaveTextContent('An update is ready');
+    });
+
+    it('waits for the next press as well, when that follows at once', () => {
+      render(<PWAUpdatePrompt />);
+      fireEvent.pointerDown(document.body);
+      act(() => pwa.options?.onNeedRefresh?.());
+      fireEvent.pointerUp(document.body);
+      pass(100);
+      fireEvent.pointerDown(document.body);
+      pass(5_000);
+      expect(screen.queryByRole('status')).toBeNull();
+      fireEvent.pointerCancel(document.body);
+      pass(1_000);
+      expect(screen.getByRole('status')).toBeInTheDocument();
+    });
+
+    it('stays when it is there already, so that its own buttons can be pressed', () => {
+      render(<PWAUpdatePrompt />);
+      act(() => pwa.options?.onNeedRefresh?.());
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Later' }));
+      expect(screen.getByRole('status')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+      expect(screen.queryByRole('status')).toBeNull();
+    });
   });
 });
