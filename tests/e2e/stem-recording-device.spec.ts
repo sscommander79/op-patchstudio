@@ -129,6 +129,12 @@ test('generated audio through the real worklet produces reviewed WAVs and a ZIP'
     zip = await JSZip.loadAsync(await readFile((await zipDownload.path())!));
   const manifest = JSON.parse(await zip.file('manifest.json')!.async('string'));
   expect(manifest.tracks).toHaveLength(2);
+  expect(
+    manifest.tracks.map(({ name, file }: { name: string; file: string }) => [name, file]),
+  ).toEqual([
+    ['Kick / test', 'Kick-test.wav'],
+    ['Track 2', 'Track-2.wav'],
+  ]);
   expect(manifest.tracks.map((track: { settings: { bpm: number } }) => track.settings.bpm)).toEqual(
     [120, 120],
   );
@@ -142,7 +148,10 @@ test('generated audio through the real worklet produces reviewed WAVs and a ZIP'
   await first.getByRole('button', { name: 'Play Reviewed kick', exact: true }).click();
   await expect(first.getByRole('button', { name: 'Stop playback', exact: true })).toBeEnabled();
   await first.getByRole('button', { name: 'Stop playback', exact: true }).click();
-  await expect(first.getByRole('button', { name: 'Stop playback', exact: true })).toBeDisabled();
+  await expect(modal.getByRole('button', { name: 'Stop playback', exact: true })).toHaveCount(0);
+  await expect(
+    first.getByRole('button', { name: 'Play Reviewed kick', exact: true }),
+  ).toBeFocused();
   await first.getByRole('button', { name: 'Retry track 1', exact: true }).click();
   await expect(first).toContainText('2.40 s', { timeout: 20_000 });
   await first.getByRole('button', { name: 'Slice this recording', exact: true }).click();

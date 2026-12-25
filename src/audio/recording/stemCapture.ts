@@ -114,7 +114,9 @@ export function validateStemSettings(settings: StemSettings) {
   }
   const duration = stemDuration(settings);
   if (duration > STEM_LIMITS.outputSeconds) {
-    throw new Error('Music plus tail must be 16 seconds or less.');
+    throw new Error(
+      'Music plus tail must be 16 seconds or less. Use fewer bars, or a shorter tail under Advanced.',
+    );
   }
   const captureMs =
     STEM_LIMITS.readinessMs +
@@ -125,7 +127,7 @@ export function validateStemSettings(settings: StemSettings) {
     STEM_LIMITS.guardMs;
   if (captureMs / 1000 > STEM_LIMITS.captureSeconds) {
     throw new Error(
-      'These settings do not fit within the recorder’s 20 second capture limit. Reduce bars, tail, latency, or settling time.',
+      'These settings do not fit within the recorder’s 20 second capture limit. Use fewer bars, or reduce the tail, latency or settling time under Advanced.',
     );
   }
   return duration;
@@ -443,21 +445,23 @@ export class StemCaptureEngine {
         'The actual audio input format is unsupported. Choose a mono or stereo 8–96 kHz input.',
       );
     }
+    this.checkTrackCount(remainingTracks, run.retry);
     const usage = this.deps.retainedUsage?.() ?? { count: 0, bytes: 0 };
-    const union = usage.tracks ? new Set([...usage.tracks, ...remainingTracks]) : undefined;
-    const count = union?.size ?? usage.count + (run.retry ? 0 : remainingTracks.length);
     const outputBytes = Math.ceil(duration * sampleRate) * channels * 4;
     const captureBytes = Math.ceil(STEM_LIMITS.captureSeconds * sampleRate) * channels * 4;
     // A replacement's old take stays retained until the replacement succeeds.
     const peakBytes = usage.bytes + captureBytes + outputBytes * remainingTracks.length;
     if (
-      count > STEM_LIMITS.tracks ||
       !Number.isSafeInteger(peakBytes) ||
       peakBytes > STEM_LIMITS.pcmBytes ||
       peakBytes > RECORDING_LIMITS.ownedBytes
     ) {
       throw new Error(
-        'The reviewed recordings and actual input format exceed the 8-track or 64 MiB recording limit.',
+        'These recordings do not fit in the 64 MiB that this window can hold. Use fewer bars, or a shorter tail under Advanced' +
+          (remainingTracks.length > 1 ? ', or record fewer tracks at a time.' : '.') +
+          (usage.bytes
+            ? ' What is in Review counts too: download it, then close this window and open it again to make room.'
+            : ''),
       );
     }
   }

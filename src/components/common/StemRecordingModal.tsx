@@ -153,7 +153,7 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
   const [status, setStatus] = useState('Connect audio and MIDI to begin.');
   const [error, setError] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const [previewing, setPreviewing] = useState(false);
+  const [playing, setPlaying] = useState<number>();
 
   const setTakes = useCallback((update: (current: ReviewedStem[]) => ReviewedStem[]) => {
     const next = update(takesRef.current);
@@ -186,11 +186,20 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
     subscription?.access.removeEventListener('statechange', subscription.listener);
   }, []);
 
+  /** Takes Stop playback away. A focus on it goes to Play of its row, or to the row while Play waits. */
+  const endPlaying = useCallback(() => {
+    const row = document.activeElement
+      ?.closest('[data-stop-playback]')
+      ?.closest<HTMLElement>('[role="group"]');
+    (row?.querySelector<HTMLElement>('button:enabled:not([data-stop-playback])') ?? row)?.focus();
+    setPlaying(undefined);
+  }, []);
+
   const stopPreview = useCallback(async () => {
     previewTokenRef.current += 1;
     const owned = previewRef.current;
     previewRef.current = undefined;
-    setPreviewing(false);
+    endPlaying();
     if (!owned) return;
     owned.source.onended = null;
     try {
@@ -200,7 +209,7 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
     }
     owned.source.disconnect();
     await closeContext(owned.context);
-  }, []);
+  }, [endPlaying]);
 
   const stop = useCallback(async () => {
     if (stopOperationRef.current) return stopOperationRef.current;
@@ -525,15 +534,15 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
       source.connect(context.destination);
       const owned = { context, source, token: ownedToken };
       previewRef.current = owned;
-      setPreviewing(true);
       source.onended = () => {
         if (previewRef.current !== owned) return;
         previewRef.current = undefined;
         source.disconnect();
-        setPreviewing(false);
+        endPlaying();
         void context.close();
       };
       source.start();
+      setPlaying(take.track);
     } catch (reason) {
       await closeContext(context);
       if (ownedToken === previewTokenRef.current) {
@@ -955,6 +964,7 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
                   key={take.track}
                   role="group"
                   aria-label={`Reviewed track ${take.track}`}
+                  tabIndex={-1}
                   style={{
                     borderTop: '1px solid var(--color-border-medium, #888)',
                     padding: '.75rem 0',
@@ -997,14 +1007,6 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
                     </button>
                     <button
                       type="button"
-                      onClick={() => void stopPreview()}
-                      disabled={!previewing}
-                      style={button}
-                    >
-                      Stop playback
-                    </button>
-                    <button
-                      type="button"
                       onClick={() => void run(take.track)}
                       disabled={running || busy}
                       style={button}
@@ -1027,6 +1029,17 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
                     >
                       Slice this recording
                     </button>
+                    {/* The last one, so that a second click on it hits nothing else when it goes. */}
+                    {playing === take.track && (
+                      <button
+                        type="button"
+                        data-stop-playback
+                        onClick={() => void stopPreview()}
+                        style={button}
+                      >
+                        Stop playback
+                      </button>
+                    )}
                   </div>
                 </div>
               ))

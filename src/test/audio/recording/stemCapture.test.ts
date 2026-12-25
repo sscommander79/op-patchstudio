@@ -413,6 +413,9 @@ describe('StemCaptureEngine', () => {
     });
     await engine.run(settings, 'input', 8);
     expect(callbacks).toHaveLength(1);
-    expect(errors.join(' ')).toMatch(/actual input format/i);
+    // One track is left to record, so only a shorter one helps, or room in Review.
+    expect(errors).toEqual([
+      'These recordings do not fit in the 64 MiB that this window can hold. Use fewer bars, or a shorter tail under Advanced. What is in Review counts too: download it, then close this window and open it again to make room.',
+    ]);
   });
 });
