@@ -464,8 +464,7 @@ describe('round-2 source recovery and strict encoders', () => {
     state.drumSamples[0].isFloat = true;
     state.drumSamples[0].originalBitDepth = undefined;
     const preflight = buildDeviceExportPreflight(state, 'drum');
-    expect(preflight.warnings.join(' ')).toContain('float and is changed to 24-bit');
-    expect(preflight.warnings.join(' ')).not.toContain('16-bit export fallback');
+    expect(preflight.warnings).toEqual(['1 sound is float and is changed to 24-bit.']);
   });
   it.each([0, 16, 24, 32])('notes integer32 WAV depth reduction on request %s', (depth) => {
     const state = fixture(false);
