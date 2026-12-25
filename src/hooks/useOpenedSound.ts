@@ -11,7 +11,7 @@ import { windowClosedNotice } from '../utils/windowClosedNotice';
  */
 export function useOpenedSound(isOpen: boolean, index: number, onClose: () => void) {
   const { state, dispatch } = useAppContext();
-  const { drumSamples, projectGeneration } = state;
+  const { drumSamples, projectGeneration, notifications } = state;
   const now = { sound: drumSamples[index] as DrumSample | undefined, index, projectGeneration };
   const opened = useRef<typeof now | null>(null);
   if (!isOpen) opened.current = null;
@@ -20,12 +20,15 @@ export function useOpenedSound(isOpen: boolean, index: number, onClose: () => vo
     place = placeOf(drumSamples, sound, was);
   const close = useRef(onClose);
   close.current = onClose;
-  const replaced = project !== projectGeneration;
+  const replaced = project !== projectGeneration,
+    // By a save from another window that came after the project.
+    isTold = notifications.some(({ id }) => id === windowClosedNotice(projectGeneration).id);
   useEffect(() => {
     if (!replaced) return;
     close.current();
-    dispatch({ type: 'ADD_NOTIFICATION', payload: windowClosedNotice() });
-  }, [replaced, dispatch]);
+    if (!isTold)
+      dispatch({ type: 'ADD_NOTIFICATION', payload: windowClosedNotice(projectGeneration) });
+  }, [replaced, isTold, projectGeneration, dispatch]);
   const save = (updates: Partial<DrumSample>) =>
     dispatch({
       type: 'UPDATE_DRUM_SAMPLE',

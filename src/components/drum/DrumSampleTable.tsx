@@ -39,6 +39,10 @@ const c = {
 // Default indices (0-23)
 const defaultIndices = Array.from({ length: 24 }, (_, i) => i);
 
+/** The same in both layouts, so that a window finds the button that opened it on a turned phone. */
+const openerId = (index: number, window: 'options' | 'markers') =>
+  `drum-row-${index + 1}-${window}`;
+
 export function DrumSampleTable({
   onFileUpload,
   onFilesUpload,
@@ -388,6 +392,7 @@ export function DrumSampleTable({
                       />
                       <IconButton
                         icon="fas fa-cog"
+                        id={openerId(index, 'options')}
                         onClick={() => openSettingsModal(index)}
                         title="settings"
                         color={isLoaded ? c.action : c.textSecondary}
@@ -463,6 +468,7 @@ export function DrumSampleTable({
                               });
                             }}
                             onZoomEdit={() => openZoomModal(index)}
+                            zoomButtonId={openerId(index, 'markers')}
                           />
                         ) : (
                           <div
@@ -739,6 +745,7 @@ export function DrumSampleTable({
                             });
                           }}
                           onZoomEdit={() => openZoomModal(index)}
+                          zoomButtonId={openerId(index, 'markers')}
                         />
                       ) : (
                         <div
@@ -837,6 +844,7 @@ export function DrumSampleTable({
                   />
                   <IconButton
                     icon="fas fa-cog"
+                    id={openerId(index, 'options')}
                     onClick={() => openSettingsModal(index)}
                     title="settings"
                     color={isLoaded ? c.action : c.textSecondary}

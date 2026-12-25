@@ -244,6 +244,32 @@ describe('what is saved before the screen shows what changed under the window', 
     );
   });
 
+  it('is told once, also when two windows were open', () => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    open({ 0: kick, 3: sound('snare.wav', 3) });
+    fireEvent.click(screen.getByRole('button', { name: 'Table', hidden: true }));
+    fireEvent.click(screen.getAllByTitle('settings')[0]);
+    press('Zoom waveform');
+    press('Save for all…');
+    act(() => {
+      dispatch({ type: 'IMPORT_PROJECT', payload: project({ 0: sound('a.wav', 0), 3: kick }) });
+      press('Replace markers on 2 samples');
+    });
+    vi.unstubAllGlobals();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(starts()).toEqual([0, 0]);
+    const told = () => state.notifications.filter(({ title }) => title === 'window closed');
+    expect(told()).toHaveLength(1);
+    // The next project is another matter.
+    fireEvent.click(screen.getAllByTitle('settings')[0]);
+    act(() => dispatch({ type: 'IMPORT_PROJECT', payload: project({ 0: kick }) }));
+    expect(told()).toHaveLength(2);
+  });
+
   it('goes with its sound to another pad', () => {
     open({ 0: kick, 3: sound('snare.wav', 3) });
     trim();

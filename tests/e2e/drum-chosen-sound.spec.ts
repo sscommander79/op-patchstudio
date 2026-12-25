@@ -602,7 +602,10 @@ test('a phone that is turned keeps the window of the table, what is set in it an
     turn = (width: number, height: number) => page.setViewportSize({ width, height });
   await turn(844, 390);
   await kitAction(page, 'Table');
-  await openOptions(page);
+  const table = page.locator('.drum-sample-table'),
+    settings = table.getByRole('button', { name: 'settings', exact: true }).first(),
+    zoom = table.getByRole('button', { name: 'Zoom and edit waveform', exact: true }).first();
+  await settings.press('Enter');
   const mode = optionsDialog(page).getByRole('combobox');
   await mode.selectOption('gate');
   await turn(390, 844);
@@ -614,16 +617,20 @@ test('a phone that is turned keeps the window of the table, what is set in it an
   await expect(upright).toHaveCount(0);
   await expect(mode).toHaveValue('gate');
   await optionsDialog(page).getByRole('button', { name: 'Save', exact: true }).click();
-  await page
-    .locator('.drum-sample-table')
-    .getByRole('button', { name: 'Zoom and edit waveform', exact: true })
-    .first()
-    .click();
+  // The button that opened it went with the other layout, and this one is in its place.
+  await expect(settings).toBeFocused();
+  await zoom.press('Enter');
   await startFrames(page).fill('2205');
   await turn(390, 844);
   await expect(upright).toBeAttached();
   await expect(startFrames(page)).toHaveValue('2205');
   await zoomDialog(page).getByRole('button', { name: 'Save markers', exact: true }).click();
+  await expect(zoom).toBeFocused();
+  await settings.press('Enter');
+  await turn(844, 390);
+  await expect(upright).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(settings).toBeFocused();
   await kitAction(page, 'Focus');
   await expect(heading(page)).toHaveText(name);
   await expect(range(page)).toHaveText(/^0\.050–/);

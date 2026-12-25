@@ -588,10 +588,12 @@ const initialState: AppState = {
 const isForOtherProject = (state: AppState, action: { projectGeneration?: number }) =>
   action.projectGeneration !== undefined &&
   action.projectGeneration !== (state.projectGeneration ?? 0);
-const tellOtherProject = (state: AppState): AppState => ({
-  ...state,
-  notifications: [...state.notifications, windowClosedNotice()],
-});
+const tellOtherProject = (state: AppState): AppState => {
+  const notice = windowClosedNotice(state.projectGeneration);
+  return state.notifications.some(({ id }) => id === notice.id)
+    ? state
+    : { ...state, notifications: [...state.notifications, notice] };
+};
 
 // Enhanced reducer function
 function appReducer(state: AppState, action: AppAction): AppState {
