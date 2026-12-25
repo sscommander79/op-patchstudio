@@ -46,6 +46,7 @@ import { cookieUtils, COOKIE_KEYS } from '../../utils/cookies';
 import { capital, DRUM_PADS, namedPad } from '../../utils/drumLayout';
 import type { SampleSection } from '../../utils/sampleSection';
 import { replaceBlockedText } from '../../utils/drumPlaces';
+import { editorHeading } from '../../utils/editorHeading';
 
 type ReviewRow = {
   asset: PreparedImportAsset;
@@ -187,7 +188,8 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
   const stateRef = useRef(state);
   stateRef.current = state;
   const dialogRef = useRef<HTMLDivElement>(null),
-    returnFocusRef = useRef<HTMLElement | null>(null);
+    returnFocusRef = useRef<HTMLElement | null>(null),
+    focusAfter = useRef<HTMLElement | null>(null);
   const generation = useRef(0),
     abort = useRef<AbortController | null>(null),
     ownedProjectGeneration = useRef<number | null>(null),
@@ -660,7 +662,10 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
         setReviewNotice(`${applied.size} added; ${remaining.length} not added.`);
         return { ...current, rows: settled(remaining, state.multisampleFiles) };
       }
-      queueMicrotask(cancel);
+      queueMicrotask(() => {
+        focusAfter.current = editorHeading();
+        cancel();
+      });
       return current;
     });
   }, [cancel, review, state.importCommitResult, state.multisampleFiles]);
@@ -845,6 +850,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
       if (!pendingCommit.current) cancelByUser();
     },
     returnFocus: returnFocusRef.current,
+    focusAfter,
   });
   return (
     <AudioImportContext.Provider value={value}>

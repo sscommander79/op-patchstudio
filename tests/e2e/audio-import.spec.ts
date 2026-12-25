@@ -514,7 +514,8 @@ test('eight files are a downloaded kit after four clicks, and more files need no
   await chooseFrom(page, 'Audio files', waves(['Loop B']));
   await expectDrumLoaded(page, 9);
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'your drum kit', exact: true })).toBeVisible();
+  // The button that opened the window is gone, so the focus is on what the files came to.
+  await expect(page.getByRole('heading', { name: 'your drum kit', exact: true })).toBeFocused();
 });
 
 test('four files with a clear pitch become an instrument with one click', async ({ page }) => {
@@ -532,6 +533,40 @@ test('four files with a clear pitch become an instrument with one click', async 
     .click({ timeout: 30_000 });
   await expect(dialog).toBeHidden();
   await expectMultisampleLoaded(page, 4);
+  await expect(page.getByRole('heading', { name: 'Edit your recordings' })).toBeFocused();
+});
+
+test('a slider that is let go somewhere else is one step of Undo, and the next change another', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name.startsWith('Mobile'), 'the slider is held with a mouse');
+  await gotoWorkspace(page, 'drum');
+  await page.getByLabel('choose drum audio files').setInputFiles({
+    name: 'Kick.wav',
+    mimeType: 'audio/wav',
+    buffer: await readFile(fixture('original.wav')),
+  });
+  await expectDrumLoaded(page, 1);
+  await openDrumAdvanced(page);
+  const slider = page.getByRole('slider', { name: 'Pan', exact: true });
+  await slider.scrollIntoViewIfNeeded();
+  const before = await slider.inputValue(),
+    box = (await slider.boundingBox())!,
+    y = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.8, y, { steps: 6 });
+  await page.mouse.move(box.x + box.width * 0.7, box.y - 60, { steps: 3 });
+  await page.mouse.up();
+  const dragged = await slider.inputValue();
+  expect(dragged).not.toBe(before);
+  await slider.press('ArrowRight');
+  await expect(slider).not.toHaveValue(dragged);
+  await undo(page).click();
+  await expect(slider).toHaveValue(dragged);
+  await undo(page).click();
+  await expect(slider).toHaveValue(before);
+  await expectDrumLoaded(page, 1);
 });
 
 test('files that arrive while a slider is held are a step of Undo by themselves', async ({

@@ -225,7 +225,7 @@ describe('choosing a replacement file for an excluded zone', () => {
     expect(zones().slice(0, 2)).toEqual(before.slice(0, 2));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Replace sample' })).toHaveFocus(),
+      expect(screen.getByRole('heading', { name: 'Edit your recordings' })).toHaveFocus(),
     );
     act(() => context.dispatch({ type: 'UNDO' }));
     expect(names()).toEqual(['kept.wav', 'spare.wav', 'old.wav']);
@@ -1188,12 +1188,17 @@ describe('the focus after the first step', () => {
       'replace',
     );
     await user.click(dialog.getByRole('button', { name: IMPORT }));
-    await expectHeading(start);
+    await expectHeading(start, true);
     expect(names().sort()).toEqual(['kept.wav', 'new.wav']);
   });
-  const expectHeading = async (start: HTMLElement) => {
+  /** That of the page, or that of the editor once everything was added. */
+  const expectHeading = async (start: HTMLElement, added = false) => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await waitFor(() => expect(document.activeElement?.tagName).toBe('H1'));
+    await waitFor(() =>
+      added
+        ? expect(screen.getByRole('heading', { name: 'Edit your recordings' })).toHaveFocus()
+        : expect(document.activeElement?.tagName).toBe('H1'),
+    );
     // The button that opened the dialog went with the page it was on.
     expect(start.isConnected).toBe(false);
   };
@@ -1207,7 +1212,7 @@ describe('the focus after the first step', () => {
     const dialog = within(await importDialog());
     await user.click(await dialog.findByRole('button', { name: /^Yes, assign to / }));
     await user.click(dialog.getByRole('button', { name: button }));
-    await expectHeading(start);
+    await expectHeading(start, button === IMPORT);
   });
   it('goes to the heading after the recorder closes', async () => {
     const user = await open(/^A synth|hardware|Synth/);

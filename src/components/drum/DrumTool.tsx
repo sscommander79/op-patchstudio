@@ -703,7 +703,7 @@ export function DrumTool({
         <span>{loadedCount} / 24 pads loaded</span>
       </div>
       <header className="drum-design-heading">
-        <h1 ref={headingRef} tabIndex={-1}>
+        <h1 ref={headingRef} tabIndex={-1} data-editor-heading>
           {showSources ? 'where are your drum sounds?' : 'your drum kit'}
         </h1>
       </header>

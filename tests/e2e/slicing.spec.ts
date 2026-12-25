@@ -277,6 +277,7 @@ test('the slices of a recording are on pads after three clicks', async ({ page }
     .click(); // 3
   await expectDrumLoaded(page, 3);
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'your drum kit', exact: true })).toBeFocused();
 });
 
 test('slice source, live clock mark, apply, export, undo, and portable provenance round trip', async ({

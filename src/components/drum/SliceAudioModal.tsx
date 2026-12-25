@@ -23,6 +23,7 @@ import { MINIMUM_SOURCE_SAMPLE_RATE } from '../../utils/sampleRate';
 import { resampledImportNotice } from '../../utils/sampleRateStatus';
 import { freePads, replaceBlockedText, slicePadText } from '../../utils/drumPlaces';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
+import { editorHeading } from '../../utils/editorHeading';
 import { AdvancedSection } from '../common/AdvancedSection';
 import { SliceKeyboardMapping, SLICE_DRAG_TYPE, SLICE_PAD_GROUPS } from './SliceKeyboardMapping';
 
@@ -158,6 +159,7 @@ export function SliceAudioModal({
   const [detectionBaseline, setDetectionBaseline] = useState(DETECTION),
     [closeConfirm, setCloseConfirm] = useState(false);
   const closeReturnFocusRef = useRef<HTMLElement | null>(null);
+  const focusAfter = useRef<HTMLElement | null>(null);
   const focusKeepEditing = useCallback((node: HTMLButtonElement | null) => {
     node?.focus();
   }, []);
@@ -438,6 +440,7 @@ export function SliceAudioModal({
     pendingCommitRef.current = null;
     if (commitResult.status === 'committed') {
       stop();
+      focusAfter.current = editorHeading();
       onClose();
       return;
     }
@@ -1131,6 +1134,7 @@ export function SliceAudioModal({
       if (closeConfirm) keepEditing();
       else requestClose();
     },
+    focusAfter,
   });
   if (!isOpen) return null;
 

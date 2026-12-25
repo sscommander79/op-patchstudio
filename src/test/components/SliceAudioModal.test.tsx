@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState, type ComponentProps } from 'react';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SliceAudioModal } from '../../components/drum/SliceAudioModal';
 import { SLICE_DRAG_TYPE } from '../../components/drum/SliceKeyboardMapping';
@@ -708,6 +709,41 @@ describe('SliceAudioModal beginner workflow', () => {
     late.resolve('late-owned-note');
     await waitFor(() => expect(releaseNote).toHaveBeenCalledWith('late-owned-note', true));
   });
+});
+
+it.each([
+  ['the heading of the kit once the sounds were added', 'Add sounds to kit', 'your drum kit'],
+  ['what opened it after Cancel', 'Cancel', 'Slice'],
+])('gives the focus to %s', async (_, button, focused) => {
+  const input = props();
+  /** Closes as the kit does, and says at once that the sounds were added. */
+  function Kit() {
+    const [open, setOpen] = useState(false),
+      [commitResult, setCommitResult] =
+        useState<ComponentProps<typeof SliceAudioModal>['commitResult']>();
+    return (
+      <>
+        <h1 tabIndex={-1} data-editor-heading>
+          your drum kit
+        </h1>
+        <button onClick={() => setOpen(true)}>Slice</button>
+        <SliceAudioModal
+          {...input}
+          isOpen={open}
+          request={open ? input.request : null}
+          commitResult={commitResult}
+          onClose={() => setOpen(false)}
+          onApply={(operationId) => setCommitResult({ operationId, status: 'committed' })}
+        />
+      </>
+    );
+  }
+  render(<Kit />);
+  await userEvent.click(screen.getByRole('button', { name: 'Slice' }));
+  await ready();
+  await userEvent.click(screen.getByRole('button', { name: button }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await waitFor(() => expect(screen.getByText(focused)).toHaveFocus());
 });
 
 it('selected waveform pointer changes only the draft and Cancel leaves its source intact', async () => {

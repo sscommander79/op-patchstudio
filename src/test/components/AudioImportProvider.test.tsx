@@ -1498,6 +1498,76 @@ describe('files for an instrument', () => {
   });
 });
 
+describe('the focus after the window', () => {
+  /** A button that adds files, and the heading of the screen that they come to. */
+  function Editor({ instrument }: { instrument: 'drum' | 'multisample' }) {
+    const intake = useAudioImport();
+    return (
+      <>
+        <h1 tabIndex={-1} data-editor-heading>
+          your drum kit
+        </h1>
+        <button onClick={() => intake!.beginFiles([new File(['x'], 'one.wav')], { instrument })}>
+          Add files
+        </button>
+      </>
+    );
+  }
+  const open = async (instrument: 'drum' | 'multisample') => {
+    prepareByName();
+    if (instrument === 'multisample') hear({ one: 60 });
+    render(
+      <AppContextProvider>
+        <AudioImportProvider>
+          <Editor instrument={instrument} />
+        </AudioImportProvider>
+      </AppContextProvider>,
+    );
+    const opener = screen.getByRole('button', { name: 'Add files' }),
+      heading = screen.getByRole('heading', { name: 'your drum kit' }),
+      focused = vi.fn();
+    opener.addEventListener('focus', focused);
+    await userEvent.click(opener);
+    focused.mockClear();
+    return { opener, heading, focused };
+  };
+
+  it('is on the heading once everything was added, and nowhere else in between', async () => {
+    const { heading, focused } = await open('drum');
+    await waitFor(() => expect(check()).toBeNull());
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(focused).not.toHaveBeenCalled();
+  });
+
+  it('goes back to the opener after Cancel, also when one file was added without a window before', async () => {
+    const project = kit(),
+      opener = look();
+    project.add(['Kick'], { drumPads: [0] });
+    await waitFor(() => expect(project.pads()).toEqual({ 1: 'Kick' }));
+    await userEvent.click(opener);
+    project.add(['Snare']);
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel import' }));
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
+  it('is on the heading after Add in the check, and on what opened it after Cancel', async () => {
+    const { opener, heading, focused } = await open('multisample');
+    const add = { name: 'Add 1 sound' };
+    await screen.findByRole('button', add);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel import' }));
+    await waitFor(() => expect(opener).toHaveFocus());
+    await userEvent.click(opener);
+    focused.mockClear();
+    await userEvent.click(await screen.findByRole('button', add));
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(focused).not.toHaveBeenCalled();
+    // The next Cancel gives it back to the opener again.
+    await userEvent.click(opener);
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel import' }));
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+});
+
 describe('the window', () => {
   it.each([
     ['Add sounds to your kit', { instrument: 'drum' as const }],
