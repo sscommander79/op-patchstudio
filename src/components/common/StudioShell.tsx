@@ -91,7 +91,7 @@ const topics: { id: Topic; title: string; body: string }[] = [
   {
     id: 'capture',
     title: 'Recording and review',
-    body: 'Enable an audio input before manual recording. Sound-triggered mode starts after the threshold is crossed. Automatic recording of a multisample or a drum kit sends MIDI notes through the selected output. Captured takes stay in review until you add them to the project. Closing with pending work asks before discarding.',
+    body: 'Connect first, so that the app can hear your instrument. For a whole kit or an instrument the app plays the notes over MIDI, and you listen to one test note before it starts. For one sound you play it yourself. What was recorded stays in the window until you add it. Closing the window before that asks first.',
   },
   {
     id: 'library',
@@ -517,21 +517,11 @@ export function StudioShell({
       cancelAnimationFrame(frame);
     };
   }, [view, state.currentTab]);
-  const workspace = (
-    tab: Tab,
-    record = false,
-    guided = task === 'multisample',
-    recordingSource: Source = source,
-  ) =>
+  const workspace = (tab: Tab, start?: RecorderRequest['start'], recordingSource?: Source) =>
     guard(() => {
       setRecorderRequest(
-        record && tab !== 'library'
-          ? {
-              id: ++nextRecorderRequestId.current,
-              tab,
-              guided: guided && tab === 'multisample',
-              source: recordingSource,
-            }
+        start && tab !== 'library'
+          ? { id: ++nextRecorderRequestId.current, tab, start, source: recordingSource }
           : null,
       );
       navigate('workspace', tab);
@@ -731,7 +721,7 @@ export function StudioShell({
                       <button
                         type="button"
                         className="studio-launch-cta"
-                        onClick={() => workspace('drum', true, false)}
+                        onClick={() => workspace('drum', 'one')}
                       >
                         Record a sound <span aria-hidden="true">→</span>
                       </button>
@@ -840,7 +830,7 @@ export function StudioShell({
                 <button
                   type="button"
                   className="studio-start-card"
-                  onClick={() => workspace('drum', true, false)}
+                  onClick={() => workspace('drum', 'one')}
                 >
                   <strong>Record a drum sound</strong>
                   <small>Choose a pad / record / listen</small>
@@ -872,7 +862,7 @@ export function StudioShell({
                 onSourceChange={setJourneySource}
                 onRecord={(chosen) => {
                   setSource(chosen);
-                  workspace('multisample', true, true, chosen);
+                  workspace('multisample', 'instrument', chosen);
                 }}
                 onOpenEditor={() => workspace('multisample')}
               />
@@ -896,16 +886,16 @@ export function StudioShell({
                 <h2>Before recording</h2>
                 <ol>
                   <li>Choose a pad, then move to the next pad as you build the kit.</li>
-                  <li>Select a browser audio input in Record takes.</li>
-                  <li>Review your take before adding it to the kit.</li>
+                  <li>Choose where the sound comes from in the recorder.</li>
+                  <li>Listen to your recording before you add it to the kit.</li>
                 </ol>
                 <div className="studio-action-row">
                   <button
                     type="button"
                     className="studio-button-primary"
-                    onClick={() => workspace('drum', true, false)}
+                    onClick={() => workspace('drum', 'one')}
                   >
-                    Open editor and Record takes
+                    Open the editor and record
                   </button>
                   <button
                     type="button"

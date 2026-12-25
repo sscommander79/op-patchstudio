@@ -7,7 +7,7 @@ import type { SessionTake } from '../../audio/recording/captureSession';
 import { recordingLeases } from '../../audio/recording/recordingLease';
 import { severalSounds } from '../../audio/recording/severalSounds';
 import { LONGEST_TEXT, loadSoundList, newSoundList } from '../../audio/recording/soundList';
-import { RecordingModal, type GuidedRecordingIntent } from '../../components/common/RecordingModal';
+import { RecordingModal, type RecordingStart } from '../../components/common/RecordingModal';
 import { AppContextProvider, useAppContext, useProjectHistory } from '../../context/AppContext';
 import { midiRoutes } from '../../midi/routeLease';
 import { audioContextManager } from '../../utils/audioContext';
@@ -15,6 +15,8 @@ import type { NoteComparison } from '../../utils/heardNote';
 import { collectGarbage } from '../fixtures/garbage';
 import { indexedDB as database } from '../../utils/indexedDB';
 import type { LibraryPresetData } from '../../utils/libraryUtils';
+import { buttonEnabled } from '../buttonEnabled';
+import { connectInput, hearTestNote, startAutomatic as start } from '../connect';
 
 const midi = vi.hoisted(() => ({
   supported: true,
@@ -134,7 +136,11 @@ function Probe() {
     </output>
   );
 }
-function App({ guided }: { guided?: GuidedRecordingIntent['source'] }) {
+interface Opening {
+  start?: RecordingStart;
+  source?: 'hardware' | 'software';
+}
+function App({ start = 'instrument', source }: Opening) {
   const [open, setOpen] = useState(true);
   return (
     <>
@@ -145,7 +151,8 @@ function App({ guided }: { guided?: GuidedRecordingIntent['source'] }) {
         onClose={() => setOpen(false)}
         instrument="multisample"
         target={{ kind: 'multisample' }}
-        guidedIntent={guided && { source: guided, requestId: 1 }}
+        start={start}
+        source={source}
       />
     </>
   );
@@ -154,8 +161,14 @@ const button = (name: string | RegExp) => screen.getByRole('button', { name }),
   field = (label: string) => screen.getByLabelText(label) as HTMLInputElement,
   type = (label: string, value: string | number) =>
     fireEvent.change(field(label), { target: { value: String(value) } }),
-  text = (selector: string) => document.querySelector(selector)?.textContent ?? '',
-  alerts = () => screen.queryAllByRole('alert').map((alert) => alert.textContent),
+  /** What is told there, without the buttons beside it. */
+  words = (told: Element | null) => {
+    const copy = told?.cloneNode(true) as Element | undefined;
+    copy?.querySelectorAll('button').forEach((one) => one.remove());
+    return copy?.textContent?.trim() ?? '';
+  },
+  text = (selector: string) => words(document.querySelector(selector)),
+  alerts = () => screen.queryAllByRole('alert').map(words),
   summary = () => screen.queryByRole('region', { name: 'Result of the last recording' }),
   results = () =>
     within(summary()!)
@@ -163,25 +176,33 @@ const button = (name: string | RegExp) => screen.getByRole('button', { name }),
       .map((item) => item.textContent),
   nameFields = () => screen.getAllByLabelText(/^Name of sound/) as HTMLInputElement[],
   names = () => nameFields().map(({ value }) => value),
-  start = () => button('Start automatic recording'),
+  /** Why Start is closed, or that it is open. */
+  startsAfter = () => text('[data-starts-after]'),
+  first = () => button('Record first note only'),
+  AGAIN = /^Record (?!the ).* again$/,
+  row = () => screen.findByRole('group', { name: /^Recording .* of \d+$/ }),
   goOn = () => screen.queryByRole('button', { name: 'I have changed it, go on' });
 
 /** Opens the recorder. */
-function open(guided?: GuidedRecordingIntent['source']) {
+function open(opening: Opening = {}) {
   render(
     <StrictMode>
       <AppContextProvider>
-        <App guided={guided} />
+        <App {...opening} />
       </AppContextProvider>
     </StrictMode>,
   );
+  showAll();
   return userEvent.setup();
+}
+/** Shows the settings behind Advanced. */
+function showAll() {
+  document.querySelector<HTMLDetailsElement>('details[data-advanced]')!.open = true;
 }
 type User = ReturnType<typeof userEvent.setup>;
 const chooseSeveral = (user: User) => user.click(screen.getByRole('radio', { name: /^Several/ }));
 async function check(user: User) {
-  await user.click(button('Play a test note'));
-  await screen.findByText(/^Sound check passed/);
+  await hearTestNote(user);
   send.mockClear();
 }
 /** Opens the recorder with a list that can be recorded. */
@@ -268,35 +289,26 @@ describe('choosing several sounds', () => {
     const user = open();
     expect(screen.getByRole('radio', { name: /^One sound/ })).toBeChecked();
     expect(screen.queryByRole('region', { name: 'Several sounds' })).toBeNull();
-    expect(button('Record first note only')).toBeVisible();
+    expect(first()).toBeVisible();
     await chooseSeveral(user);
     expect(screen.queryByRole('button', { name: 'Record first note only' })).toBeNull();
     expect(names()).toEqual(['', '']);
     expect(field('Program of sound 2').value).toBe('2');
   });
 
-  it('is offered in the guided way for hardware, and not in that for music software', async () => {
+  it('is offered for hardware, and not for music software', async () => {
     severalSounds.choose(true);
-    open('software');
-    fireEvent.click(button('Play a test note'));
-    await screen.findByText(/^Sound check passed/);
-    fireEvent.click(screen.getByRole('checkbox', { name: /I heard/ }));
-    fireEvent.click(button('Continue to record'));
+    open({ source: 'software' });
     expect(screen.queryByRole('radio', { name: /^Several/ })).toBeNull();
-    expect(button('Record first note only')).toBeVisible();
+    expect(first()).toBeVisible();
     cleanup();
-    open('hardware');
-    fireEvent.click(button('Play a test note'));
-    await screen.findByText(/^Sound check passed/);
-    fireEvent.click(screen.getByRole('checkbox', { name: /I heard/ }));
-    fireEvent.click(button('Continue to record'));
+    open({ source: 'hardware' });
     expect(screen.getByRole('radio', { name: /^Several/ })).toBeChecked();
-    expect(button('Back to Connect and check')).toBeEnabled();
   });
 });
 
 describe('stopping what the panel itself records while several sounds are chosen', () => {
-  const stops = () => screen.queryAllByRole('button', { name: /^Stop (automatic|sound)/ }),
+  const stops = () => screen.queryAllByRole('button', { name: /^Stop( recording)?$/ }),
     released = () => waitFor(() => expect(recordingLeases.current()).toBeUndefined());
 
   it('stops the sound check while the permission is asked for', async () => {
@@ -306,7 +318,7 @@ describe('stopping what the panel itself records while several sounds are chosen
     holdInput = gate().closed;
     await user.click(button('Play a test note'));
     expect(stops()).toHaveLength(1);
-    await user.click(button('Stop automatic recording'));
+    await user.click(button('Stop'));
     await released();
     expect(stops()).toHaveLength(0);
     expect(sent()).toEqual([]);
@@ -322,30 +334,38 @@ describe('stopping what the panel itself records while several sounds are chosen
     expect(start()).toBeDisabled();
     expect(stops()).toHaveLength(1);
     expect(stops()[0]).toHaveFocus();
-    await user.click(button('Stop automatic recording'));
+    await user.click(button('Stop'));
     await released();
     expect(sent()).toEqual([
       [0x90, 48, 100],
       [0x80, 48, 0],
     ]);
-    expect(screen.queryByText(/^Sound check passed/)).toBeNull();
-    expect(start()).toBeEnabled();
+    expect(screen.queryByText(/^Sound received/)).toBeNull();
+    expect(start()).toBeDisabled();
   });
 
   it('stops a missing note, and the note is still missing then', async () => {
     const user = open();
-    type('Hold duration', 5);
+    await check(user);
+    const stopNote = async (began: number) => {
+      await waitFor(() => expect(notesOn()).toHaveLength(began));
+      expect(stops()).toHaveLength(1);
+      await user.click(button('Stop recording'));
+    };
+    let note = gate();
+    holdNote = note.closed;
     await user.click(start());
-    await waitFor(() => expect(notesOn()).toEqual([48]));
-    expect(stops()).toHaveLength(1);
-    await user.click(button('Stop automatic recording'));
+    await stopNote(1);
+    note.open();
     await released();
     await chooseSeveral(user);
+    note = gate();
+    holdNote = note.closed;
     await user.click(button(/^Record missing .*48/));
-    await waitFor(() => expect(notesOn()).toEqual([48, 48]));
-    expect(stops()).toHaveLength(1);
-    await user.click(button('Stop automatic recording'));
+    await stopNote(2);
+    note.open();
     await released();
+    expect(notesOn()).toEqual([48, 48]);
     expect(button(/^Record missing .*48/)).toBeEnabled();
   });
 
@@ -355,11 +375,11 @@ describe('stopping what the panel itself records while several sounds are chosen
     const input = gate();
     holdInput = input.closed;
     await user.click(button('Play a test note'));
-    expect(button('Stop automatic recording')).toHaveFocus();
+    expect(button('Stop')).toHaveFocus();
     // False: the browser does not press the button for it.
     expect(fireEvent.keyDown(document.activeElement!, { key: 'Enter', repeat: true })).toBe(false);
     input.open();
-    await screen.findByText(/^Sound check passed/);
+    await screen.findByText(/^Sound received/);
   });
 
   it('leaves the other buttons that get the focus alone for a held Enter too', async () => {
@@ -370,62 +390,49 @@ describe('stopping what the panel itself records while several sounds are chosen
     await finished();
     expect(held('Open the Library')).toBe(false);
     await user.click(screen.getByRole('radio', { name: /^One sound/ }));
-    await user.click(screen.getByRole('checkbox', { name: /^The right sound is selected/ }));
+    await check(user);
     clipped = true;
-    await user.click(button('Record first note only'));
-    await screen.findByRole('button', { name: /^Retry/ });
-    expect(held(/^Retry/)).toBe(false);
-    type('Start note', 60);
-    type('End note', 72);
-    type('Hold duration', 1);
-    send.mockClear();
-    await waitFor(() => expect(start()).toBeEnabled());
+    await user.click(first());
+    await screen.findByRole('button', { name: AGAIN });
+    expect(held(AGAIN)).toBe(false);
+    clipped = false;
+    type('Highest note', 72);
+    type('Lowest note', 60);
+    await check(user);
+    const note = gate();
+    holdNote = note.closed;
     await user.click(start());
     await waitFor(() => expect(notesOn()).toEqual([60]));
-    await user.click(button('Stop automatic recording'));
+    await user.click(button('Stop recording'));
+    note.open();
     const missing = await screen.findAllByRole('button', { name: /^Record missing/ });
     expect(fireEvent.keyDown(missing[0], { key: 'Enter', repeat: true })).toBe(false);
     await user.click(button('Close'));
     expect(held('Resume recording')).toBe(false);
   });
-
-  it('has one Stop in the guided sound check too', async () => {
-    const user = open('hardware');
-    severalSounds.choose(true);
-    holdInput = gate().closed;
-    await user.click(button('Play a test note'));
-    expect(stops()).toHaveLength(1);
-    await user.click(button('Stop sound check'));
-    await released();
-  });
 });
 
 describe('the numbers that all sounds share', () => {
-  /** Opens the guided way for hardware with several sounds chosen, up to its Record step. */
-  async function openRecord() {
-    const user = open('hardware');
-    act(() => severalSounds.choose(true));
-    await user.click(button('Play a test note'));
-    await screen.findByText(/^Sound check passed/);
-    await user.click(screen.getByRole('checkbox', { name: /I heard/ }));
-    await user.click(button('Continue to record'));
-    send.mockClear();
+  /** Several sounds are chosen, and a test note was heard. */
+  async function openHeard() {
+    const user = open();
+    await chooseSeveral(user);
+    await check(user);
     return user;
   }
   const shared = [
     ['MIDI channel', '17', /whole number from 1 to 16/],
     ['MIDI channel', '', /whole number from 1 to 16/],
     ['Velocity', '0', /whole number from 1 to 127/],
-    ['Start note', '128', /^Test note must be a whole number from 0 to 127/],
+    ['Lowest note', '128', /^Lowest note must be a whole number from 0 to 127/],
     ['Hold duration', '', /number from 0 to 17.9/],
     ['Release tail', '20', /number from 0 to 17.9/],
     ['Between-note settling', '6', /number from 0 to 5/],
     ['Audio readiness timeout', '0', /number from 0.1 to 10/],
   ] as const;
 
-  it.each(shared)('are refused in Connect and check: %s “%s”', async (label, wrong, reason) => {
-    const user = await openRecord();
-    await user.click(button('Back to Connect and check'));
+  it.each(shared)('are refused for a test note too: %s “%s”', async (label, wrong, reason) => {
+    const user = await openHeard();
     type(label, wrong);
     fireEvent.blur(field(label));
     expect(field(label).value).toBe(wrong);
@@ -436,24 +443,20 @@ describe('the numbers that all sounds share', () => {
     expect(recordingLeases.current()).toBeUndefined();
   });
 
-  it('stay as they were typed when the step is left, and nothing starts with them', async () => {
-    const user = await openRecord();
-    await user.click(button('Back to Connect and check'));
-    type('MIDI channel', 17);
-    type('Start note', 200);
-    await user.click(button('Continue to record'));
-    expect(field('Start note').value).toBe('200');
-    expect(field('Start note')).toHaveAttribute('aria-invalid', 'true');
+  it('stay as they were typed, and nothing starts with them', async () => {
+    const user = await openHeard();
     ['Bass', 'Lead'].forEach((name, index) => type(`Name of sound ${index + 1}`, name));
-    type('Start note', 48);
+    type('MIDI channel', 17);
+    type('Lowest note', 200);
+    expect(field('Lowest note').value).toBe('200');
+    expect(field('Lowest note')).toHaveAttribute('aria-invalid', 'true');
+    type('Lowest note', 48);
     await user.click(start());
     expect(alerts()).toEqual(['MIDI channel must be a whole number from 1 to 16.']);
     expect(sent()).toEqual([]);
-    await user.click(button('Back to Connect and check'));
     expect(field('MIDI channel').value).toBe('17');
     type('MIDI channel', 1);
     expect(alerts()).toEqual([]);
-    await user.click(button('Continue to record'));
     type('Loading time', 0);
     await user.click(start());
     await finished();
@@ -461,54 +464,52 @@ describe('the numbers that all sounds share', () => {
   });
 
   it.each([
-    ['End note', '', 60],
-    ['End note', '128', 60],
+    ['Highest note', '', 60],
+    ['Highest note', '128', 60],
     ['Note step', '0', 12],
     ['Note step', '1.5', 12],
   ] as const)(
-    'can be corrected in Record without a sound check: %s “%s”',
+    'can be corrected without another test note: %s “%s”',
     async (label, wrong, right) => {
-      const user = await openRecord(),
-        back = `Correct ${label} in Record`;
+      const user = await openHeard();
       ['Bass', 'Lead'].forEach((name, index) => type(`Name of sound ${index + 1}`, name));
       type(label, wrong);
-      type('Hold duration', 0.1);
-      await user.click(button('Back to Connect and check'));
-      await user.click(button('Play a test note'));
-      expect(alerts()).toEqual([expect.stringMatching(`^${label} must be`)]);
-      expect(button('Continue to record')).toBeDisabled();
-      await user.click(button(back));
+      // It is told beside Start, and leads there.
+      expect(text('[data-start-problem]')).toMatch(new RegExp(`^${label} must be`));
+      await user.click(button('Open it'));
+      expect(field(label)).toHaveFocus();
       expect(field(label).value).toBe(wrong);
-      expect(start()).toBeDisabled();
-      type(label, right);
-      expect(start()).toBeDisabled();
-      await user.click(button('Back to Connect and check'));
-      expect(screen.queryByRole('button', { name: back })).toBeNull();
+      for (const pressed of [button('Play a test note'), start()]) {
+        await user.click(pressed);
+        expect(alerts()).toEqual([expect.stringMatching(`^${label} must be`)]);
+      }
       expect(sent()).toEqual([]);
-      await user.click(button('Play a test note'));
-      await screen.findByText(/^Sound check passed/);
-      await user.click(screen.getByRole('checkbox', { name: /I heard/ }));
-      await user.click(button('Continue to record'));
+      type(label, right);
+      expect(alerts()).toEqual([]);
+      expect(text('[data-start-problem]')).toBe('');
       expect(start()).toBeEnabled();
+      expect(startsAfter()).not.toMatch(/test note/);
     },
   );
 
   const refusesEndNote = async (user: User) => {
-    expect(field('End note').value).toBe('60.5');
-    expect(field('End note')).toHaveAccessibleDescription(/^End note must be a whole number/);
+    expect(field('Highest note').value).toBe('60.5');
+    expect(field('Highest note')).toHaveAccessibleDescription(
+      /^Highest note must be a whole number/,
+    );
     await user.click(button('Play a test note'));
-    expect(alerts()).toContainEqual(expect.stringMatching(/^End note must be a whole number/));
+    expect(alerts()).toContainEqual(expect.stringMatching(/^Highest note must be a whole number/));
     expect(sent()).toEqual([]);
     expect(sessions).toHaveLength(0);
   };
   it('are looked at when they come from one sound', async () => {
     const user = open();
-    type('End note', 60.5);
-    fireEvent.blur(field('End note'));
+    type('Highest note', 60.5);
+    fireEvent.blur(field('Highest note'));
     await chooseSeveral(user);
     await refusesEndNote(user);
-    type('End note', 60);
-    expect(field('End note')).toHaveAttribute('aria-invalid', 'false');
+    type('Highest note', 60);
+    expect(field('Highest note')).toHaveAttribute('aria-invalid', 'false');
     await check(user);
   });
 
@@ -519,16 +520,16 @@ describe('the numbers that all sounds share', () => {
     stored['op-patchstudio:auto-sampling:v1'] = JSON.stringify(preferences);
     const user = open();
     await chooseSeveral(user);
-    type('End note', 62);
-    await user.selectOptions(field('Routing profile'), 'ableton');
+    type('Highest note', 62);
+    await user.selectOptions(field('Saved setup'), 'ableton');
     await refusesEndNote(user);
-    await user.selectOptions(field('Routing profile'), 'custom');
-    expect(field('End note').value).toBe('62');
+    await user.selectOptions(field('Saved setup'), 'custom');
+    expect(field('Highest note').value).toBe('62');
     await check(user);
   });
 
   it('are corrected as always for one sound', async () => {
-    open('hardware');
+    open({ source: 'hardware' });
     type('MIDI channel', 17);
     fireEvent.blur(field('MIDI channel'));
     expect(field('MIDI channel').value).toBe('16');
@@ -608,7 +609,7 @@ describe('the list of sounds', () => {
     await chooseSeveral(user);
     type('Name of sound 1', 'Bass');
     type('Program of sound 1', 'wrong');
-    fireEvent.change(field('Routing profile'), { target: { value: 'ableton' } });
+    fireEvent.change(field('Saved setup'), { target: { value: 'ableton' } });
     expect(names()).toEqual(['Bass', '']);
     await user.click(button('Close'));
     await user.click(button('Open recorder'));
@@ -644,25 +645,29 @@ describe('starting several sounds', () => {
   it('is refused with a reason, at the field where there is one, and sends nothing', async () => {
     const user = open();
     await chooseSeveral(user);
+    expect(start()).toBeDisabled();
+    expect(startsAfter()).toBe('Connect first.');
+    await check(user);
+    // The list is behind Advanced, so its problem is told here and opens it.
+    document.querySelector<HTMLDetailsElement>('details[data-advanced]')!.open = false;
+    expect(alerts()).toEqual([]);
     await user.click(start());
     expect(alerts()).toEqual(['Give sound 1 a name.']);
     expect(field('Name of sound 1')).toHaveFocus();
+    expect(field('Name of sound 1')).toBeVisible();
     type('Name of sound 1', 'Bass');
     type('Name of sound 2', 'Lead');
     expect(alerts()).toEqual([]);
-    type('End note', 200);
-    fireEvent.blur(field('End note'));
-    expect(field('End note').value).toBe('200');
+    type('Highest note', 200);
+    fireEvent.blur(field('Highest note'));
+    expect(field('Highest note').value).toBe('200');
     await user.click(start());
-    expect(alerts()).toEqual(['End note must be a whole number from 0 to 127.']);
-    type('End note', 60);
-    await user.click(start());
-    expect(alerts().join()).toMatch(/^Check sound first/);
-    await check(user);
+    expect(alerts()).toEqual(['Highest note must be a whole number from 0 to 127.']);
+    type('Highest note', 60);
     expect(alerts()).toEqual([]);
     midi.outputs[0].state = 'disconnected';
     await user.click(start());
-    expect(alerts()).toEqual(['Choose a connected MIDI output before starting.']);
+    expect(alerts()).toEqual(['Choose where the notes go to first.']);
     expect(sent()).toEqual([]);
     expect(await library()).toEqual({});
   });
@@ -713,16 +718,15 @@ describe('recording several sounds', () => {
     holdNote = note.closed;
     await user.click(start());
     await waitFor(() => expect(text('[data-sounds-step]')).toMatch(/^Recording note 1 of 2, .*48/));
-    expect(button('Stop automatic recording')).toHaveFocus();
-    expect(screen.queryByRole('button', { name: 'Start automatic recording' })).toBeNull();
+    expect(button('Stop recording')).toHaveFocus();
+    expect(screen.queryByRole('button', { name: /Start recording$/ })).toBeNull();
     for (const control of [
       field('Name of sound 1'),
-      field('Start note'),
-      field('MIDI output'),
-      field('Input device'),
+      field('Lowest note'),
+      field('Notes go to (MIDI)'),
+      field('Sound comes from'),
       button('Add a sound'),
       button('Play a test note'),
-      button('Start recording'),
       screen.getByRole('radio', { name: /^One sound/ }),
     ])
       expect(control).toBeDisabled();
@@ -763,18 +767,16 @@ describe('recording several sounds', () => {
     await finished();
     observer.disconnect();
     expect(notesOn()).toEqual([48, 60, 48, 60]);
-    expect(
-      told.filter(
-        (text) => text !== 'A sound check is required before several sounds are recorded.',
-      ),
-    ).toEqual([
-      // prettier-ignore
-      'Recording sound 1 of 2, “Bass”.',
-      'Recording sound 2 of 2, “Lead”.',
-      'Both sounds are saved in the Library.',
-    ]);
+    expect(told.filter((text) => !/^Play the test note again and listen to it/.test(text))).toEqual(
+      [
+        // prettier-ignore
+        'Recording sound 1 of 2, “Bass”.',
+        'Recording sound 2 of 2, “Lead”.',
+        'Both sounds are saved in the Library.',
+      ],
+    );
     // That is only told when all is over.
-    expect(told.slice(0, 2).join()).not.toContain('sound check');
+    expect(told.slice(0, 2).join()).not.toContain('test note');
   });
 
   it('tells why an input did not open at once, not only when it is cleaned up', async () => {
@@ -858,7 +860,7 @@ describe('recording several sounds', () => {
     const user = await openList(['Bass', 'Lead', 'Pad'], { byHand: true });
     await user.click(start());
     await waitFor(() => expect(goOn()).not.toBeNull());
-    await user.click(button('Stop automatic recording'));
+    await user.click(button('Stop recording'));
     await finished();
     expect(results()).toEqual([
       expect.stringContaining('Saved as “Bass”'),
@@ -886,7 +888,7 @@ describe('recording several sounds', () => {
     const user = await openList(['Bass', 'Lead', 'Pad'], { byHand: true });
     await user.click(start());
     await waitFor(() => expect(goOn()).not.toBeNull());
-    await user.click(button('Stop automatic recording'));
+    await user.click(button('Stop recording'));
     await finished();
     const mine = Array.from({ length: 16 }, (_, index) => `Mine ${index + 1}`),
       { soundRow, loadSoundList } = await import('../../audio/recording/soundList'),
@@ -972,7 +974,7 @@ describe('recording several sounds', () => {
     holdNote = note.closed;
     await user.click(start());
     await waitFor(() => expect(notesOn()).toEqual([48]));
-    act(() => button('Stop automatic recording').focus());
+    act(() => button('Stop recording').focus());
     // The question goes back to the button that had the focus, which has gone by then.
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     const resume = await screen.findByRole('button', { name: 'Resume recording' });
@@ -1022,7 +1024,7 @@ describe('recording several sounds', () => {
   it('tells why it failed, and a note that still sounds, also when the recorder was closed', async () => {
     const user = await openList(['Bass', 'Lead']);
     // Long enough that the note still sounds when the output goes.
-    type('Hold duration', 1);
+    type('Hold duration', 0.5);
     await check(user);
     await user.click(start());
     await waitFor(() => expect(notesOn()).toEqual([48]));
@@ -1034,7 +1036,7 @@ describe('recording several sounds', () => {
     expect(screen.getByLabelText('Notifications')).toHaveTextContent('');
     midi.outputs[0].state = 'connected';
     portsChanged();
-    fireEvent.change(field('MIDI output'), { target: { value: 'synth' } });
+    fireEvent.change(field('Notes go to (MIDI)'), { target: { value: 'synth' } });
     await check(user);
     await user.click(start());
     await waitFor(() => expect(notesOn()).toEqual([48]));
@@ -1102,7 +1104,7 @@ describe('recording several sounds', () => {
     expect(alerts()).toEqual([]);
   });
 
-  it('goes to the Library, and asks first when takes are in review', async () => {
+  it('goes to the Library, and asks first when recordings were not added', async () => {
     const opened = vi.fn();
     window.addEventListener('opstudio-open-workspace', opened);
     const user = await openList(['Bass', 'Lead']);
@@ -1112,12 +1114,12 @@ describe('recording several sounds', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(opened).toHaveBeenCalledOnce());
     expect(opened.mock.calls[0][0].detail).toBe('library');
-    // With a take in review the question comes first, and Resume leads nowhere.
+    // With a recording that was not added the question comes first, and Resume leads nowhere.
     await user.click(button('Open recorder'));
     await user.click(screen.getByRole('radio', { name: /^One sound/ }));
-    await user.click(screen.getByRole('checkbox', { name: /^The right sound is selected/ }));
-    await user.click(button('Record first note only'));
-    await screen.findByRole('group', { name: /^Take / });
+    await check(user);
+    await user.click(first());
+    await row();
     await waitFor(() => expect(button('Open the Library')).toBeEnabled());
     await user.click(button('Open the Library'));
     await user.click(button('Resume recording'));
@@ -1134,15 +1136,20 @@ describe('an earlier recording after several sounds', () => {
     asks = () => screen.queryByRole('region', { name: 'Sound on the instrument' }),
     chooseOne = (user: User) => user.click(screen.getByRole('radio', { name: /^One sound/ })),
     missing = () => screen.queryAllByRole('button', { name: /^Record missing/ }),
-    refusal = /^Nothing was recorded, because the instrument may be on another sound/;
+    refusal = /^Nothing was recorded, because the instrument may be on another sound/,
+    anotherSound = /^Play the test note again .* may be on another sound now/;
   /** Records a range of one sound that is stopped at its first note. */
-  async function stopRange(user: User) {
-    type('Hold duration', 1);
+  async function stopRange(user: User, open = 2) {
+    await check(user);
+    const note = gate();
+    holdNote = note.closed;
     await user.click(start());
     await waitFor(() => expect(notesOn()).toEqual([48]));
-    await user.click(button('Stop automatic recording'));
-    await waitFor(() => expect(missing()).toHaveLength(2));
-    type('Hold duration', 0);
+    await user.click(button('Stop recording'));
+    note.open();
+    holdNote = undefined;
+    await waitFor(() => expect(missing()).toHaveLength(open));
+    await waitFor(() => expect(start()).toBeEnabled());
   }
   async function recordSeveral(
     user: User,
@@ -1164,17 +1171,20 @@ describe('an earlier recording after several sounds', () => {
     await recordSeveral(user);
     await finished();
     send.mockClear();
-    // The missing notes can be recorded here too.
+    // The missing notes can be recorded here too, but nothing is played without a test note.
     expect(asks()).toHaveTextContent('The instrument may be on another sound now');
+    expect(startsAfter()).toMatch(anotherSound);
     expect(missing()).toHaveLength(2);
+    for (const closed of [...missing(), start()]) expect(closed).toBeDisabled();
+    // A good one is no answer. It may have been for the next sound.
+    await check(user);
+    expect(confirm()).not.toBeChecked();
     await user.click(missing()[0]);
     expect(alerts()).toEqual([expect.stringMatching(refusal)]);
     expect(confirm()).toHaveFocus();
     await chooseOne(user);
-    for (const pressed of [missing()[1], button('Record first note only'), start()]) {
-      await user.click(pressed);
-      expect(alerts()).toEqual([expect.stringMatching(refusal)]);
-    }
+    await user.click(missing()[1]);
+    expect(alerts()).toEqual([expect.stringMatching(refusal)]);
     expect(sent()).toEqual([]);
     expect(recordingLeases.current()).toBeUndefined();
     expect(missing()).toHaveLength(2);
@@ -1186,6 +1196,78 @@ describe('an earlier recording after several sounds', () => {
     await user.click(missing()[0]);
     await waitFor(() => expect(missing()).toHaveLength(0));
     expect(notesOn()).toEqual([48, 60]);
+  });
+
+  it('is not settled by the same note of another sound, only by one of its own', async () => {
+    const user = open();
+    await stopRange(user);
+    await chooseSeveral(user);
+    await recordSeveral(user);
+    await finished();
+    await chooseOne(user);
+    type('Lowest note', 60);
+    await check(user);
+    await user.click(start());
+    await row();
+    await waitFor(() => expect(start()).toBeEnabled());
+    expect(notesOn()).toEqual([60]);
+    expect(missing().map((one) => one.textContent)).toEqual([
+      expect.stringMatching(/48/),
+      expect.stringMatching(/60/),
+    ]);
+    await user.click(confirm());
+    await user.click(missing()[1]);
+    await waitFor(() => expect(missing()).toHaveLength(1));
+    expect(notesOn()).toEqual([60, 60]);
+  });
+
+  it('is settled by a new range once the user says that its sound is back', async () => {
+    const user = open();
+    await stopRange(user);
+    await chooseSeveral(user);
+    await recordSeveral(user);
+    await finished();
+    await chooseOne(user);
+    await check(user);
+    await user.click(confirm());
+    await user.click(start());
+    await waitFor(() => expect(missing()).toHaveLength(0));
+    await waitFor(() => expect(start()).toBeEnabled());
+  });
+
+  it('is not settled by a new range when two earlier sounds wait, of which only one can be back', async () => {
+    const user = open();
+    await stopRange(user);
+    for (const open of [4, 0]) {
+      await chooseSeveral(user);
+      await recordSeveral(user);
+      await finished();
+      await chooseOne(user);
+      if (open) await stopRange(user, open);
+    }
+    await check(user);
+    await user.click(confirm());
+    await user.click(start());
+    await waitFor(() => expect(notesOn()).toEqual([48, 60]));
+    await waitFor(() => expect(start()).toBeEnabled());
+    expect(missing()).toHaveLength(4);
+    await user.click(missing()[0]);
+    await waitFor(() => expect(missing()).toHaveLength(3));
+  });
+
+  it('is not played either when the confirmation is there without a test note', async () => {
+    const user = open();
+    await stopRange(user);
+    await chooseSeveral(user);
+    await recordSeveral(user);
+    await finished();
+    send.mockClear();
+    await user.click(confirm());
+    for (const closed of [...missing(), start()]) {
+      expect(closed).toBeDisabled();
+      await user.click(closed);
+    }
+    expect(sent()).toEqual([]);
   });
 
   it('asks again after the next run, also when that was stopped at its first sound', async () => {
@@ -1200,11 +1282,12 @@ describe('an earlier recording after several sounds', () => {
     holdNote = note.closed;
     await user.click(start());
     await waitFor(() => expect(programs()).toEqual([0]));
-    await user.click(button('Stop automatic recording'));
+    await user.click(button('Stop recording'));
     note.open();
     await waitFor(() => expect(severalSounds.get().running).toBeUndefined());
+    holdNote = undefined;
     expect(confirm()).not.toBeChecked();
-    send.mockClear();
+    await check(user);
     await user.click(missing()[0]);
     expect(alerts()).toContainEqual(expect.stringMatching(refusal));
     expect(sent()).toEqual([]);
@@ -1223,55 +1306,61 @@ describe('an earlier recording after several sounds', () => {
     expect(sent()).toEqual([]);
   });
 
-  it('asks before a retry of a take from before', async () => {
-    const user = open();
-    clipped = true;
-    await user.click(button('Record first note only'));
-    await screen.findByRole('button', { name: /^Retry/ });
-    clipped = false;
-    await chooseSeveral(user);
-    await recordSeveral(user);
-    await finished();
-    // Nothing of an earlier recording can be recorded from here.
-    expect(asks()).toBeNull();
-    await chooseOne(user);
-    send.mockClear();
-    await user.click(button(/^Retry/));
-    expect(alerts()).toContainEqual(expect.stringMatching(refusal));
-    expect(sent()).toEqual([]);
-    await user.click(confirm());
-    await user.click(button(/^Retry/));
-    await waitFor(() => expect(screen.queryByRole('button', { name: /^Retry/ })).toBeNull());
-    expect(notesOn()).toEqual([48]);
-    expect(screen.getAllByRole('group', { name: /^Take / })).toHaveLength(1);
-  });
+  it.each([undefined, 'hardware'] as const)(
+    'asks before a recording from before is made again (%s)',
+    async (source) => {
+      const user = open({ source });
+      await check(user);
+      clipped = true;
+      await user.click(first());
+      await screen.findByRole('button', { name: AGAIN });
+      clipped = false;
+      await chooseSeveral(user);
+      await recordSeveral(user);
+      await finished();
+      // It can be recorded again from its row, whatever is chosen.
+      expect(asks()).not.toBeNull();
+      expect(button(AGAIN)).toBeDisabled();
+      await chooseOne(user);
+      await check(user);
+      await user.click(button(AGAIN));
+      expect(alerts()).toContainEqual(expect.stringMatching(refusal));
+      expect(sent()).toEqual([]);
+      await user.click(confirm());
+      await user.click(button(AGAIN));
+      await waitFor(() => expect(screen.queryByRole('button', { name: AGAIN })).toBeNull());
+      expect(notesOn()).toEqual([48]);
+      await row();
+    },
+  );
 
-  it('does not ask before a retry of a take that was recorded after a new sound check', async () => {
+  it('does not ask before a recording is made again that came after a new sound check', async () => {
     const user = open();
+    await check(user);
     clipped = true;
-    await user.click(button('Record first note only'));
-    await screen.findByRole('button', { name: /^Retry/ });
+    await user.click(first());
+    await screen.findByRole('button', { name: AGAIN });
     clipped = false;
     await chooseSeveral(user);
     await recordSeveral(user);
     await finished();
     await chooseOne(user);
-    await check(user);
-    // The key of the first take is taken in review, so this one is recorded on another.
-    type('Start note', 50);
+    // The key of the first recording is taken, so this one is recorded on another.
+    type('Lowest note', 50);
     await check(user);
     clipped = true;
-    await user.click(button('Record first note only'));
-    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Retry/ })).toHaveLength(2));
+    await user.click(first());
+    await waitFor(() => expect(screen.getAllByRole('button', { name: AGAIN })).toHaveLength(2));
     clipped = false;
+    await waitFor(() => expect(start()).toBeEnabled());
     send.mockClear();
-    const [before, after] = screen.getAllByRole('button', { name: /^Retry/ });
+    const [before, after] = screen.getAllByRole('button', { name: AGAIN });
     await user.click(before);
     expect(alerts()).toContainEqual(expect.stringMatching(refusal));
     expect(sent()).toEqual([]);
     await user.click(after);
     await waitFor(() => expect(notesOn()).toEqual([50]));
-    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Retry/ })).toHaveLength(1));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: AGAIN })).toHaveLength(1));
     // What is from before is still to be asked about.
     expect(asks()).not.toBeNull();
   });
@@ -1281,16 +1370,18 @@ describe('an earlier recording after several sounds', () => {
     await user.click(start());
     await finished();
     send.mockClear();
-    await user.click(start());
-    expect(alerts().join()).toMatch(/^Check sound first/);
+    expect(start()).toBeDisabled();
+    expect(startsAfter()).toMatch(anotherSound);
     await chooseOne(user);
-    await user.click(start());
-    expect(alerts()).toContainEqual(expect.stringMatching(refusal));
+    for (const closed of [start(), first()]) {
+      expect(closed).toBeDisabled();
+      await user.click(closed);
+    }
     expect(sent()).toEqual([]);
     await check(user);
     expect(asks()).toBeNull();
-    await user.click(button('Record first note only'));
-    await screen.findByRole('group', { name: /^Take / });
+    await user.click(first());
+    await row();
     expect(notesOn()).toEqual([48]);
   });
 
@@ -1301,96 +1392,57 @@ describe('an earlier recording after several sounds', () => {
     const note = gate();
     await recordSeveral(user, { byHand: true, held: note.closed });
     await waitFor(() => expect(notesOn()).toEqual([48]));
-    await user.click(button('Stop automatic recording'));
+    await user.click(button('Stop recording'));
     note.open();
     await finished();
     // Nobody was told to change anything, so the check still counts.
     expect(asks()).toBeNull();
+    expect(start()).toBeEnabled();
     holdNote = undefined;
     await user.click(start());
     await waitFor(() => expect(goOn()).not.toBeNull());
-    await user.click(button('Stop automatic recording'));
+    await user.click(button('Stop recording'));
     await finished();
     expect(asks()).not.toBeNull();
-    expect(screen.queryByText('Sound check confirmed for the current settings.')).toBeNull();
+    expect(start()).toBeDisabled();
+    expect(startsAfter()).toMatch(anotherSound);
   });
 
   /** Everything that remembers the instrument is still there, but the recorder is a new one. */
   const reopen = async (user: User) => {
-    await user.click(screen.getAllByRole('button', { name: 'Close' })[0]);
+    await user.click(button('Close'));
     await user.click(button('Open recorder'));
+    showAll();
     await chooseOne(user);
     send.mockClear();
   };
 
-  it('is asked about after the recorder was closed and opened again, until it is confirmed', async () => {
+  it('is still thought of after the recorder was closed and opened again, until a test note was heard', async () => {
+    // Access was given before, so the browser names the inputs.
+    vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue([
+      { deviceId: 'line', kind: 'audioinput', label: 'Line in', groupId: '' } as MediaDeviceInfo,
+    ]);
     const user = await openList(['Bass', 'Brass']);
     await user.click(start());
     await finished();
     for (let visit = 0; visit < 2; visit += 1) {
       await reopen(user);
-      expect(asks()).not.toBeNull();
-      expect(confirm()).not.toBeChecked();
-      for (const pressed of [button('Record first note only'), start()]) {
-        await user.click(pressed);
-        expect(alerts()).toEqual([expect.stringMatching(refusal)]);
+      expect(startsAfter()).toMatch(anotherSound);
+      for (const closed of [first(), start()]) {
+        expect(closed).toBeDisabled();
+        await user.click(closed);
       }
       expect(sent()).toEqual([]);
-      // Taken back, it is as open as before.
-      await user.click(confirm());
-      await user.click(confirm());
     }
-    await user.click(confirm());
-    await reopen(user);
-    expect(asks()).toBeNull();
-    await user.click(button('Record first note only'));
-    await screen.findByRole('group', { name: /^Take / });
-    expect(notesOn()).toEqual([48]);
-  });
-
-  it('is not asked about in a later visit when a new sound check was made', async () => {
-    const user = await openList(['Bass', 'Brass']);
-    await user.click(start());
-    await finished();
-    await reopen(user);
     await check(user);
     await reopen(user);
+    // Heard in a visit before, so nothing speaks of another sound. A new window needs its own.
+    expect(startsAfter()).toBe('Play the test note first, then listen to it.');
     expect(asks()).toBeNull();
-    await user.click(button('Record first note only'));
-    await screen.findByRole('group', { name: /^Take / });
-  });
-
-  it('is as safe in the guided way', async () => {
-    const user = open('hardware'),
-      checkGuided = async () => {
-        await user.click(button('Play a test note'));
-        await screen.findByText(/^Sound check passed/);
-        await user.click(screen.getByRole('checkbox', { name: /I heard/ }));
-        send.mockClear();
-      };
-    await checkGuided();
-    await user.click(button('Continue to record'));
-    clipped = true;
-    await user.click(start());
-    await screen.findByRole('heading', { name: 'Review and retry' });
-    clipped = false;
-    await user.click(button('Record more notes'));
-    await chooseSeveral(user);
-    type('Loading time', 0);
-    ['Bass', 'Brass'].forEach((name, index) => type(`Name of sound ${index + 1}`, name));
-    await user.click(start());
-    await finished();
-    expect(alerts()).toEqual([expect.stringMatching(/^A new sound check is needed/)]);
-    await user.click(button('Back to Connect and check'));
-    await checkGuided();
-    await user.click(button('Return to review retries'));
-    const retry = screen.getAllByRole('button', { name: /^Retry/ })[0];
-    await user.click(retry);
-    expect(alerts()).toContainEqual(expect.stringMatching(refusal));
-    expect(sent()).toEqual([]);
-    await user.click(confirm());
-    await user.click(retry);
-    await waitFor(() => expect(notesOn()).toHaveLength(1));
+    await check(user);
+    await user.click(first());
+    await row();
+    expect(notesOn()).toEqual([48]);
   });
 });
 
@@ -1398,33 +1450,25 @@ describe('the question about closing', () => {
   it.each(['Resume', 'Escape'])('forgets the Library after %s', async (way) => {
     const opened = vi.fn();
     window.addEventListener('opstudio-open-workspace', opened);
-    const user = open('hardware'),
-      checkGuided = async () => {
-        await user.click(button('Play a test note'));
-        await screen.findByText(/^Sound check passed/);
-        await user.click(screen.getByRole('checkbox', { name: /I heard/ }));
-      };
-    await checkGuided();
-    await user.click(button('Continue to record'));
+    const user = open();
     await chooseSeveral(user);
     type('Loading time', 0);
     ['Bass', 'Lead'].forEach((name, index) => type(`Name of sound ${index + 1}`, name));
+    await check(user);
     await user.click(start());
     await finished();
-    await user.click(button('Back to Connect and check'));
-    await checkGuided();
-    await user.click(button('Continue to record'));
     await user.click(screen.getByRole('radio', { name: /^One sound/ }));
-    await user.click(button('Record first note only'));
-    await screen.findByRole('heading', { name: 'Review and retry' });
+    await check(user);
+    await user.click(first());
+    await row();
+    await waitFor(() => expect(button('Open the Library')).toBeEnabled());
     await user.click(button('Open the Library'));
     if (way === 'Resume') await user.click(button('Resume recording'));
     else await user.keyboard('{Escape}');
-    await user.click(button('Add selected takes'));
-    await screen.findByText('Capture committed');
+    await buttonEnabled('Add 1 sound');
+    await user.click(button('Add 1 sound'));
     // This closes the recorder without a question.
-    await user.click(button('Continue editing'));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await new Promise((resolve) => requestAnimationFrame(resolve));
     expect(opened).not.toHaveBeenCalled();
     window.removeEventListener('opstudio-open-workspace', opened);
@@ -1433,16 +1477,19 @@ describe('the question about closing', () => {
   it('says what becomes of the sound that is being saved', async () => {
     const user = await openList(['Bass', 'Lead']),
       saving = gate(),
+      onStored = vi.fn(),
       add = database.addNamedPreset.bind(database),
       promise = /A sound that is being saved may still be finished.*summary/;
     // The browser has stored it, but has not said so yet.
     vi.spyOn(database, 'addNamedPreset').mockImplementation(async (...request) => {
       const answer = await add(...request);
+      onStored();
       await saving.closed;
       return answer;
     });
     await user.click(start());
     await waitFor(() => expect(text('[data-sounds-step]')).toBe('Saving “Bass” in the Library…'));
+    await waitFor(() => expect(onStored).toHaveBeenCalled());
     expect(screen.getByRole('group', { name: 'Recording several sounds' })).toHaveTextContent(promise); // prettier-ignore
     await user.click(button('Close'));
     expect(screen.getByRole('alertdialog')).toHaveTextContent(promise);
@@ -1481,14 +1528,14 @@ describe('correcting a saved sound', () => {
     const note = gate();
     holdNote = note.closed;
     press(start());
-    await waitFor(() => expect(button('Stop automatic recording')).toHaveFocus());
+    await waitFor(() => expect(button('Stop recording')).toHaveFocus());
     note.open();
     await waitFor(() => expect(goOn()).toHaveFocus());
-    press(button('Stop automatic recording'));
+    press(button('Stop recording'));
     await finished();
     expect(screen.getByRole('heading', { name: '1 of 2 sounds is saved in the Library' })).toHaveFocus(); // prettier-ignore
-    press(saved(0).getByRole('button', { name: 'Move 2 takes 1 octave lower' }));
-    expect(await screen.findByText('2 takes were moved 1 octave lower.')).toHaveFocus();
+    press(saved(0).getByRole('button', { name: 'Move 2 recordings 1 octave lower' }));
+    expect(await screen.findByText('2 recordings were moved 1 octave lower.')).toHaveFocus();
   });
 
   it('moves all takes of exactly that preset, once', async () => {
@@ -1497,23 +1544,45 @@ describe('correcting a saved sound', () => {
     await user.click(start());
     await finished();
     expect(screen.getByRole('heading', { name: 'Both sounds are saved in the Library' })).toBeVisible(); // prettier-ignore
-    expect(results()[0]).toMatch(/The takes sound 1 octave lower than the notes that were sent\./);
+    expect(results()[0]).toMatch(
+      /The recordings sound 1 octave lower than the notes that were sent\./,
+    );
     window.addEventListener('library-refresh', refreshed);
     const correct = vi.spyOn(database, 'changePresetAtRevision'),
-      move = saved(1).getByRole('button', { name: 'Move 2 takes 1 octave lower' });
+      move = saved(1).getByRole('button', { name: 'Move 2 recordings 1 octave lower' });
     move.focus();
     fireEvent.click(move);
     // A second press while the first is saved, also in another sound, does nothing.
     fireEvent.click(move);
-    fireEvent.click(saved(0).getByRole('button', { name: 'Move 2 takes 1 octave lower' }));
-    expect(await screen.findByText('2 takes were moved 1 octave lower.')).toHaveFocus();
+    fireEvent.click(saved(0).getByRole('button', { name: 'Move 2 recordings 1 octave lower' }));
+    expect(await screen.findByText('2 recordings were moved 1 octave lower.')).toHaveFocus();
     expect(correct).toHaveBeenCalledOnce();
     expect(await library()).toEqual({ Bass: [60, 48], Lead: [48, 36] });
     expect(refreshed).toHaveBeenCalledOnce();
     window.removeEventListener('library-refresh', refreshed);
     expect(saved(1).queryByRole('button')).toBeNull();
     expect(saved(1).getAllByText(/the note it sounds like/)).toHaveLength(2);
-    expect(saved(0).getByRole('button', { name: 'Move 2 takes 1 octave lower' })).toBeEnabled();
+    expect(
+      saved(0).getByRole('button', { name: 'Move 2 recordings 1 octave lower' }),
+    ).toBeEnabled();
+  });
+
+  it('keeps to the note names that the preset was saved with', async () => {
+    const user = await openList(['Bass', 'Lead']);
+    await user.click(start());
+    await finished();
+    const before = results()[0];
+    expect(before).toMatch(/C2/);
+    act(() => context.dispatch({ type: 'SET_MIDI_NOTE_MAPPING', payload: 'C4' }));
+    expect(results()[0]).toBe(before);
+    await user.click(saved(0).getByRole('button', { name: /^Move 2/ }));
+    await screen.findByText('2 recordings were moved 1 octave lower.');
+    const preset = (await database.getAllPresets()).find(({ name }) => name === 'Bass')!,
+      { multisampleFiles } = preset.data as { multisampleFiles: { name: string; note: string }[] };
+    expect(multisampleFiles.map(({ name, note }) => [name, note])).toEqual([
+      ['C2.opfloat', 'C2'],
+      ['C1.opfloat', 'C1'],
+    ]);
   });
 
   it('moves one take after another, also after the recorder was closed in between', async () => {
@@ -1523,7 +1592,7 @@ describe('correcting a saved sound', () => {
     await user.click(start());
     await finished();
     expect(saved(0).queryByRole('button', { name: /^Move 2/ })).toBeNull();
-    expect(results()[0]).toContain('2 takes do not sound like the keys they are on.');
+    expect(results()[0]).toContain('2 recordings do not sound like the keys they are on.');
     const [low, high] = saved(0).getAllByRole('button', { name: /^Move to/ });
     expect(high).toBeEnabled();
     fireEvent.click(low);
@@ -1566,7 +1635,7 @@ describe('correcting a saved sound', () => {
     await user.click(saved(0).getByRole('button', { name: /^Move 2/ }));
     expect(await saved(0).findByRole('alert')).toHaveTextContent('storage of this browser is full');
     await user.click(saved(0).getByRole('button', { name: /^Move 2/ }));
-    await screen.findByText('2 takes were moved 1 octave lower.');
+    await screen.findByText('2 recordings were moved 1 octave lower.');
     expect(saved(0).queryByRole('alert')).toBeNull();
     expect(await library()).toEqual({ Bass: [48, 36], Lead: [60, 48] });
   });
@@ -1584,32 +1653,34 @@ describe('correcting a saved sound', () => {
     );
     await user.click(start());
     await waitFor(() => expect(text('[data-sounds-step]')).toContain('Listening to its notes'));
-    await user.click(button('Stop automatic recording'));
+    await user.click(button('Stop recording'));
     await finished();
-    expect(results()[0]).toContain('The recording ended before 2 takes were listened to.');
+    expect(results()[0]).toContain('The recording ended before 2 recordings were listened to.');
     expect(saved(0).queryByRole('button')).toBeNull();
   });
 });
 
 describe('the audio of an input', () => {
-  it.each(['Enable input', 'Record first note only'])(
+  it.each(['Connect', 'Record first note only'])(
     'is let go when the recorder is closed: %s',
     async (name) => {
-      const user = open();
-      await user.click(button(name));
-      await waitFor(() => expect(sessions).toHaveLength(1));
-      if (name !== 'Enable input') {
-        await screen.findByRole('group', { name: /^Take / });
+      const user = open({ start: name === 'Connect' ? 'one' : 'instrument' });
+      if (name === 'Connect') await user.click(connectInput());
+      else {
+        await check(user);
+        await user.click(first());
+        await row();
         await waitFor(() => expect(recordingLeases.current()).toBeUndefined());
       }
-      const session = new WeakRef(sessions[0]);
+      expect(sessions).toHaveLength(name === 'Connect' ? 1 : 2);
+      const left = sessions.map((session) => new WeakRef(session));
       sessions.length = 0;
-      await user.click(screen.getAllByRole('button', { name: 'Close' })[0]);
-      if (name !== 'Enable input') await user.click(button('Stop and discard'));
+      await user.click(button('Close'));
+      if (name !== 'Connect') await user.click(button('Stop and discard'));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       await waitFor(async () => {
         await collectGarbage();
-        expect(session.deref()).toBeUndefined();
+        expect(left.map((session) => session.deref())).toEqual(left.map(() => undefined));
       });
     },
   );
@@ -1617,31 +1688,40 @@ describe('the audio of an input', () => {
 
 describe('the reservation of recording', () => {
   it('is held by the recorder while its input is open, and by a run from start to end', async () => {
-    const user = open();
-    await user.click(button('Enable input'));
+    const user = open({ start: 'one' });
+    await user.click(connectInput());
     expect(recordingLeases.current()).toBe('recorder');
-    await user.click(button('Stop recording'));
+    await user.click(button('Disconnect'));
     await waitFor(() => expect(recordingLeases.current()).toBeUndefined());
+    await user.click(button('Let the app play the notes'));
     const input = gate();
     holdInput = input.closed;
     await user.click(button('Play a test note'));
     expect(recordingLeases.current()).toBe('recorder');
     input.open();
-    await screen.findByText(/^Sound check passed/);
+    await screen.findByText(/^Sound received/);
     await waitFor(() => expect(recordingLeases.current()).toBeUndefined());
   });
+
+  /** One sound was recorded by hand, and its input is off again. */
+  async function openRecorded() {
+    const user = open({ start: 'one' });
+    await user.click(button('Start recording'));
+    await user.click(await screen.findByRole('button', { name: 'Stop recording' }));
+    await row();
+    await waitFor(() => expect(recordingLeases.current()).toBeUndefined());
+    return user;
+  }
 
   it.each(['Start recording', 'Wait for sound'])(
     'is not taken by “%s” when Stop came while a take that played was closing',
     async (name) => {
-      const user = open(),
+      const user = await openRecorded(),
         closing = gate(),
         createContext = audioContextManager.createContext.bind(audioContextManager);
-      await user.click(button('Record first note only'));
-      await screen.findByRole('group', { name: /^Take / });
       if (name === 'Wait for sound')
         await user.selectOptions(screen.getByLabelText('Recording starts'), 'sound');
-      await user.click(button('Enable input'));
+      await user.click(connectInput());
       const opened = sessions.length;
       vi.spyOn(audioContextManager, 'createContext').mockImplementation((options) =>
         Object.assign(createContext(options), {
@@ -1649,7 +1729,7 @@ describe('the reservation of recording', () => {
           createBufferSource: () => ({ connect: vi.fn(), disconnect: vi.fn(), start: vi.fn(), stop: vi.fn() }), // prettier-ignore
         }),
       );
-      await user.click(button(/^Listen to take/));
+      await user.click(button(/^Listen to Recording/));
       await user.click(button(name));
       await user.click(button('Stop recording'));
       closing.open();
@@ -1658,7 +1738,7 @@ describe('the reservation of recording', () => {
       expect(sessions.at(-1)!.status.state).toBe('stopped');
       expect(recordingLeases.current()).toBeUndefined();
       // The next request is as good as any.
-      await user.click(button('Enable input'));
+      await user.click(connectInput());
       await waitFor(() => expect(sessions.at(-1)!.status.state).toBe('monitoring'));
       expect(sessions).toHaveLength(opened + 1);
     },
@@ -1667,11 +1747,9 @@ describe('the reservation of recording', () => {
   it.each(['Start recording', 'Wait for sound'])(
     'is not taken by “%s” when Stop came before any input was open',
     async (name) => {
-      const user = open(),
+      const user = await openRecorded(),
         closing = gate(),
         createContext = audioContextManager.createContext.bind(audioContextManager);
-      await user.click(button('Record first note only'));
-      await screen.findByRole('group', { name: /^Take / });
       if (name === 'Wait for sound')
         await user.selectOptions(screen.getByLabelText('Recording starts'), 'sound');
       const opened = sessions.length;
@@ -1681,39 +1759,37 @@ describe('the reservation of recording', () => {
           createBufferSource: () => ({ connect: vi.fn(), disconnect: vi.fn(), start: vi.fn(), stop: vi.fn() }), // prettier-ignore
         }),
       );
-      await user.click(button(/^Listen to take/));
-      expect(button('Stop recording')).toBeDisabled();
+      await user.click(button(/^Listen to Recording/));
+      expect(screen.queryByRole('button', { name: 'Stop recording' })).toBeNull();
       await user.click(button(name));
       expect(button('Stop recording')).toBeEnabled();
       await user.click(button('Stop recording'));
-      expect(button('Stop recording')).toBeDisabled();
+      expect(button(name)).toBeEnabled();
       closing.open();
       await act(() => new Promise<void>((resolve) => void setTimeout(resolve, 30)));
       expect(sessions).toHaveLength(opened);
       expect(recordingLeases.current()).toBeUndefined();
       expect(alerts()).toEqual([]);
-      expect(button('Stop recording')).toBeDisabled();
+      expect(button(name)).toBeEnabled();
     },
   );
 
   it('is given back when an input does not open, once that is closed', async () => {
-    const user = open(),
+    const user = open({ start: 'one' }),
       closing = gate();
     inputError = 'Microphone permission was denied.';
     holdClose = closing.closed;
-    await user.click(button('Enable input'));
+    await user.click(connectInput());
     expect(alerts()).toEqual([inputError]);
     expect(recordingLeases.current()).toBe('recorder');
     closing.open();
     await waitFor(() => expect(recordingLeases.current()).toBeUndefined());
     // It still says what went wrong, and can be tried again.
     expect(alerts()).toEqual([inputError]);
-    expect(text('[data-studio-recording-status]')).toContain(
-      'Default input: problem, see the message below',
-    );
-    expect(button('Stop recording')).toBeDisabled();
+    expect(screen.getByText('Sound: problem, see the message below')).toBeVisible();
+    expect(button('Start recording')).toBeDisabled();
     inputError = undefined;
-    await user.click(button('Enable input'));
+    await user.click(connectInput());
     expect(recordingLeases.current()).toBe('recorder');
     expect(alerts()).toEqual([]);
     await user.click(button('Start recording'));
@@ -1721,45 +1797,47 @@ describe('the reservation of recording', () => {
   });
 
   it('is given back when an open input fails, but never that of a newer one', async () => {
-    const user = open(),
+    const user = open({ start: 'one' }),
       fail = ({ deps }: (typeof sessions)[number]) =>
         act(async () => {
           deps.onStatus({ state: 'error' });
           deps.onError?.('The selected input disconnected.');
         });
-    await user.click(button('Enable input'));
+    await user.click(connectInput());
     const [first] = sessions;
     await fail(first);
     expect(recordingLeases.current()).toBeUndefined();
     expect(alerts()).toEqual(['The selected input disconnected.']);
-    await user.click(button('Enable input'));
+    await user.click(connectInput());
     expect(sessions).toHaveLength(2);
     await fail(first);
     expect(recordingLeases.current()).toBe('recorder');
     expect(sessions[1].status.state).toBe('monitoring');
-    await user.click(button('Stop recording'));
+    await user.click(button('Disconnect'));
     await waitFor(() => expect(recordingLeases.current()).toBeUndefined());
   });
 
   it('refuses an input with the reason while something else records', async () => {
-    const user = open(),
-      other = recordingLeases.acquire('several-sounds')!;
-    for (const name of [
-      'Enable input',
-      'Start recording',
-      'Play a test note',
-      'Start automatic recording',
-    ]) {
-      // prettier-ignore
-      await user.click(button(name));
-      await waitFor(() =>
-        expect(alerts().join(), name).toContain('Several sounds are being recorded already.'),
-      );
-    }
+    const user = open();
+    await check(user);
+    sessions.length = 0;
+    const other = recordingLeases.acquire('several-sounds')!,
+      isRefused = async (pressed: HTMLElement) => {
+        await user.click(pressed);
+        await waitFor(() =>
+          expect(alerts().join()).toContain('Several sounds are being recorded already.'),
+        );
+      };
+    await isRefused(start());
+    await isRefused(button('Play a test note'));
+    await user.click(button('Play the notes yourself'));
+    expect(alerts()).toEqual([]);
+    await isRefused(connectInput());
+    await isRefused(button('Start recording'));
     expect(sessions).toHaveLength(0);
     expect(sent()).toEqual([]);
     other.release();
-    await user.click(button('Enable input'));
+    await user.click(connectInput());
     expect(sessions).toHaveLength(1);
   });
 });

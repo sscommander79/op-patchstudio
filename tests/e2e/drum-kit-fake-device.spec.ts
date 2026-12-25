@@ -1,6 +1,16 @@
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { expect, test, type Page } from './control-audit-test';
+import {
+  addButton,
+  connect,
+  hearTestNote,
+  listenToTestNote,
+  openAdvanced,
+  openDrumRecorder,
+  recordings,
+  startButton,
+} from './recorder-actions';
 import { downloadDevicePreset, gotoWorkspace } from './workspace-actions';
 
 async function installMidiOutput(page: Page) {
@@ -40,7 +50,7 @@ async function installMidiOutput(page: Page) {
   });
 }
 
-test('a kit is recorded from a real browser input, and its takes stay with their pads', async ({
+test('a kit is recorded from a real browser input, and its recordings stay with their pads', async ({
   page,
   context,
   baseURL,
@@ -58,20 +68,15 @@ test('a kit is recorded from a real browser input, and its takes stay with their
   );
   expect(inputs.length).toBeGreaterThan(0);
   expect(inputs.every((label) => label.startsWith('Fake '))).toBe(true);
-  await page
-    .getByRole('navigation', { name: 'Drum workflow', exact: true })
-    .getByRole('button', { name: /Add sounds$/ })
-    .click();
-  await page.getByRole('button', { name: 'Record', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Record takes' });
-  await dialog.getByLabel('Input device').selectOption({
+  const dialog = await openDrumRecorder(page, 'a whole kit');
+  await dialog.getByLabel('Sound comes from').selectOption({
     label: inputs.find((label) => label === 'Fake Audio Input 1') ?? inputs[0],
   });
-  await dialog.getByRole('button', { name: 'Record notes automatically' }).click();
-  await dialog.getByRole('button', { name: 'Enable MIDI' }).click();
-  await dialog.getByLabel('MIDI output').selectOption('kit-midi-output');
+  await connect(dialog, 'kit-midi-output');
+  // With the standard times the test note is long enough to hold a sound of the input.
+  await hearTestNote(dialog);
+  await openAdvanced(dialog);
   await dialog.getByRole('radio', { name: /^In order/ }).check();
-  await dialog.getByText('Optional timing details', { exact: true }).click();
   // The input does not answer MIDI. Its bursts come once a second, with a longer break after four.
   for (const [label, value] of [
     ['First note', '40'],
@@ -82,14 +87,24 @@ test('a kit is recorded from a real browser input, and its takes stay with their
     ['Between-note settling', '0'],
   ] as const)
     await dialog.getByLabel(label, { exact: true }).fill(value);
-  await dialog.getByRole('button', { name: 'Start automatic recording' }).click();
-  await expect(dialog.getByText(/^Finished\./)).toBeVisible({ timeout: 60_000 });
+  // Shorter notes need another test note, which can fall into the break. Then the next pad is tried.
+  const listen = dialog.getByRole('button', { name: 'Listen to it' }),
+    next = dialog.getByRole('button', { name: 'Try the next pad' });
+  await dialog.getByRole('button', { name: 'Play a test note' }).click();
+  await expect(listen.or(next)).toBeEnabled({ timeout: 30_000 });
+  if (await next.isVisible()) await next.click();
+  await listenToTestNote(dialog);
+  await page.evaluate(() => {
+    (Reflect.get(window, 'kitMidi') as number[][]).length = 0;
+  });
+  await startButton(dialog).click();
+  await expect(dialog.getByText(/\d of 6 recorded/)).toBeVisible({ timeout: 60_000 });
   await expect(dialog.getByRole('alert').filter({ hasText: 'input' })).toHaveCount(0);
   const on = await page.evaluate(() =>
     (Reflect.get(window, 'kitMidi') as number[][]).filter(([status]) => status === 0x90),
   );
   expect(on.map(([, note]) => note)).toEqual([40, 41, 42, 43, 44, 45]);
-  // Which notes meet a burst is up to the clock. Each one is in review or named as silent.
+  // Which notes meet a burst is up to the clock. Each one was recorded or is named as silent.
   const takes = dialog.locator('[data-pad-take]'),
     recorded = (
       await takes.evaluateAll((all) =>
@@ -106,11 +121,12 @@ test('a kit is recorded from a real browser input, and its takes stay with their
   expect([...recorded, ...silent].sort(([a], [b]) => a - b)).toEqual(
     on.map(([, note], index) => [index + 3, note]),
   );
-  for (const box of await dialog.getByRole('checkbox', { name: /^Select take/ }).all())
+  for (const box of await recordings(dialog)
+    .getByRole('checkbox', { name: /^Select / })
+    .all())
     await box.check();
-  await dialog.getByRole('button', { name: 'Add selected takes' }).click();
-  await expect(takes).toHaveCount(0);
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await addButton(dialog).click();
+  await expect(dialog).toBeHidden();
   const name = page.getByRole('textbox', { name: 'Instrument name', exact: true });
   await name.fill('Fake kit');
   await name.blur();

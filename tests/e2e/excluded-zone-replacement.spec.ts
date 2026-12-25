@@ -61,7 +61,7 @@ test('a file replaces the excluded zone that was chosen, on a key it shares, on 
   const dialog = page.getByRole('dialog', { name: 'Import audio' });
   await expect(
     dialog.getByText(
-      'This replaces “old.wav” at C3. That zone stays excluded from device export. Other recordings on the same key are not changed.',
+      'This replaces “old.wav” at C3. It stays excluded from device export. Other recordings on the same key are not changed.',
     ),
   ).toBeVisible();
   const destination = dialog.getByRole('combobox', { name: 'Destination for new.wav' });

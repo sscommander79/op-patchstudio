@@ -6,7 +6,11 @@ import './DrumDesign.css';
 import { useAppContext } from '../../context/AppContext';
 import { trimmedFrames } from '../../utils/loopEditing';
 import { ConfirmationModal } from '../common/ConfirmationModal';
-import { RecordingModal, type RecordingTarget } from '../common/RecordingModal';
+import {
+  RecordingModal,
+  type RecordingStart,
+  type RecordingTarget,
+} from '../common/RecordingModal';
 import { AudioProcessingSection } from '../common/AudioProcessingSection';
 
 import { DrumSampleTable } from './DrumSampleTable';
@@ -77,6 +81,7 @@ export function DrumTool({
   const { handleDrumSampleUpload, clearDrumSample, resampleConsentDialog } = useFileUpload();
   const audioImport = useAudioImport();
   const consumedRecorderRequest = useRef<number | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const [confirmDialog, setConfirmDialog] = useState<{
     isOpen: boolean;
     message: string;
@@ -85,7 +90,8 @@ export function DrumTool({
   const [recordingModal, setRecordingModal] = useState<{
     isOpen: boolean;
     target: RecordingTarget;
-  }>({ isOpen: false, target: { kind: 'drum' } });
+    start: RecordingStart;
+  }>({ isOpen: false, target: { kind: 'drum' }, start: 'one' });
   const [bulkEditModal, setBulkEditModal] = useState(false);
   const [isOrganizeMode, setIsOrganizeMode] = useState(false);
   const [workspaceView, setWorkspaceView] = useState<'focus' | 'table'>('focus');
@@ -499,10 +505,14 @@ export function DrumTool({
     });
   };
 
-  const handleOpenRecording = (targetIndex: number | null = null) => {
+  const handleOpenRecording = (
+    targetIndex: number | null = null,
+    start: RecordingStart = 'one',
+  ) => {
     const current = targetIndex === null ? undefined : state.drumSamples[targetIndex];
     setRecordingModal({
       isOpen: true,
+      start,
       target: {
         kind: 'drum',
         ...(targetIndex === null
@@ -522,7 +532,7 @@ export function DrumTool({
   useEffect(() => {
     if (!recorderRequest || consumedRecorderRequest.current === recorderRequest.id) return;
     consumedRecorderRequest.current = recorderRequest.id;
-    setRecordingModal({ isOpen: true, target: { kind: 'drum' } });
+    setRecordingModal({ isOpen: true, target: { kind: 'drum' }, start: recorderRequest.start });
     onRecorderRequestConsumed?.();
   }, [recorderRequest, onRecorderRequestConsumed]);
 
@@ -574,7 +584,9 @@ export function DrumTool({
         <span>{loadedCount} / 24 keys assigned</span>
       </div>
       <header className="drum-design-heading">
-        <h1>{titles[phase]}</h1>
+        <h1 ref={headingRef} tabIndex={-1}>
+          {titles[phase]}
+        </h1>
         <span>
           0{step} / {phase === 'export' ? 'FINISH' : phase.toUpperCase()}
         </span>
@@ -604,8 +616,12 @@ export function DrumTool({
                 <span>A folder of sounds</span>
                 <span>open →</span>
               </button>
+              <button type="button" onClick={() => handleOpenRecording(null, 'kit')}>
+                <span>Record a whole kit</span>
+                <span>record →</span>
+              </button>
               <button type="button" onClick={() => handleOpenRecording()}>
-                <span>Record a sound</span>
+                <span>Record one sound</span>
                 <span>record →</span>
               </button>
               <button type="button" onClick={() => sliceSourceInputRef.current?.click()}>
@@ -701,7 +717,7 @@ export function DrumTool({
             onFileUpload={handleFileUpload}
             onFilesUpload={handleFilesUpload}
             onClearSample={handleClearSample}
-            onRecordSample={handleOpenRecording}
+            onRecordSample={(index) => handleOpenRecording(index)}
             isOrganizeMode={isOrganizeMode}
             onSliceSample={openExistingSlicer}
             selectedIndex={selectedSampleIndex}
@@ -1095,7 +1111,8 @@ export function DrumTool({
         onClose={handleCloseRecording}
         instrument="drum"
         target={recordingModal.target}
-        maxDuration={20}
+        returnRef={headingRef}
+        start={recordingModal.start}
       />
 
       {/* Bulk Edit Modal */}

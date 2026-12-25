@@ -62,9 +62,9 @@ test('drum sound path reaches manual recording; Help search and navigation prese
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: 'What are you working on?' })).toBeVisible();
   await page.getByRole('button', { name: 'Record a sound', exact: true }).click();
-  const recorder = page.getByRole('dialog', { name: 'Record takes' });
+  const recorder = page.getByRole('dialog', { name: 'Record one sound', exact: true });
   await expect(recorder).toBeVisible({ timeout: 20_000 });
-  await expect(recorder.getByLabel('Recording starts')).toBeFocused();
+  await expect(recorder.getByLabel('Sound comes from')).toBeFocused();
   await page.goBack();
   await expect(recorder).toBeVisible();
   await expect(page).toHaveURL(/#\/studio\/drum$/);
@@ -98,24 +98,26 @@ test('automatic multisampling and drum setup reach their actual recorders', asyn
   await page.getByRole('button', { name: 'Guide: make a playable instrument' }).click();
   await page.getByRole('button', { name: /A hardware instrument/ }).click();
   await page.getByRole('button', { name: 'Connect and check sound' }).click();
-  const recorder = page.getByRole('dialog', { name: 'Record takes' });
+  const recorder = page.getByRole('dialog', { name: 'Record an instrument', exact: true });
   await expect(recorder).toBeVisible({ timeout: 20_000 });
-  await expect(recorder.locator('[data-studio-automatic-panel]')).toBeFocused();
-  await expect(recorder.getByText('Guided automatic recording')).toBeVisible();
-  await expect(
-    recorder.getByRole('navigation', { name: 'Automatic multisampling steps' }),
-  ).toContainText('1. Connect');
-  await expect(recorder.getByLabel('Recording starts')).toBeHidden();
+  await expect(recorder.getByLabel('Sound comes from')).toBeFocused();
+  await expect(recorder.getByRole('heading', { level: 3 })).toHaveText([
+    '1. Connect',
+    '2. Check',
+    '3. Record',
+  ]);
+  await expect(recorder.getByRole('button', { name: 'Play a test note' })).toBeVisible();
   await recorder.getByRole('button', { name: 'Close', exact: true }).click();
   await page
     .getByRole('navigation', { name: 'Workspace' })
     .getByRole('button', { name: 'Overview' })
     .click();
   await page.getByRole('button', { name: 'Setup guide: build a drum kit' }).click();
-  await page.getByRole('button', { name: 'Open editor and Record takes' }).click();
-  await expect(recorder).toBeVisible({ timeout: 20_000 });
-  await expect(recorder.getByText('Guided automatic recording')).toHaveCount(0);
-  await expect(recorder.getByLabel('Recording starts')).toBeFocused();
+  await page.getByRole('button', { name: 'Open the editor and record' }).click();
+  const one = page.getByRole('dialog', { name: 'Record one sound', exact: true });
+  await expect(one).toBeVisible({ timeout: 20_000 });
+  await expect(one.getByRole('button', { name: 'Play a test note' })).toHaveCount(0);
+  await expect(one.getByLabel('Sound comes from')).toBeFocused();
 });
 
 test('management distinguishes an editable project from library and device export', async ({

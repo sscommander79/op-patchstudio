@@ -83,7 +83,7 @@ test('repeated Back while recording does not grow browser history', async ({ pag
   await page.getByRole('button', { name: 'Choose a source', exact: true }).click();
   await page.getByRole('button', { name: /A hardware instrument/ }).click();
   await page.getByRole('button', { name: 'Connect and check sound', exact: true }).click();
-  const recorder = page.getByRole('dialog', { name: 'Record takes', exact: true });
+  const recorder = page.getByRole('dialog', { name: 'Record an instrument', exact: true });
   await expect(recorder).toBeVisible({ timeout: 20_000 });
   const length = await page.evaluate(() => history.length);
   for (let attempt = 0; attempt < 3; attempt++) {

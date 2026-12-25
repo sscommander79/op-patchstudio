@@ -23,7 +23,7 @@ export function KitOrderChoice({
   return (
     <fieldset className="studio-kit-order" disabled={disabled}>
       <legend>Where should each sound go?</legend>
-      {[false, true].map((choice) => (
+      {[true, false].map((choice) => (
         <label key={String(choice)}>
           <input
             type="radio"
@@ -103,7 +103,10 @@ export function KitLayoutFields({
             label = padNoteField(padIndex),
             { problem, ...rest } = field(label),
             sound = soundOn(padIndex),
-            hint = [noteName?.(note), note !== standard && `standard ${standard}`];
+            hint = (typed: number) =>
+              [noteName?.(typed), typed !== standard && `standard ${standard}`]
+                .filter(Boolean)
+                .join(', ');
           return (
             <li key={name} data-kit-action={row?.action ?? 'out'}>
               <div>
@@ -127,7 +130,7 @@ export function KitLayoutFields({
                 shownLabel="Note"
                 {...rest}
                 problem={problem ?? (row?.shared ? 'Another pad has this note too.' : undefined)}
-                hint={hint.filter(Boolean).join(', ') || undefined}
+                hint={hint}
                 value={note}
                 min={0}
                 max={127}

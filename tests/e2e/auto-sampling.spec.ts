@@ -1,7 +1,17 @@
-import { expect, test, type Locator, type Page } from './control-audit-test';
+import { expect, test, type Page } from './control-audit-test';
 import { copyFile, readFile } from 'node:fs/promises';
 import { evidenceFile } from './evidence-helpers';
 import JSZip from 'jszip';
+import {
+  addButton,
+  connect,
+  hearTestNote,
+  keysOf,
+  openAdvanced,
+  openInstrumentRecorder,
+  recordings,
+  startButton,
+} from './recorder-actions';
 import {
   downloadDevicePreset,
   expectMultisampleLoaded,
@@ -15,15 +25,6 @@ declare global {
     __autoSampleMidi: number[][];
     __autoSampleMidiRequests: number;
   }
-}
-
-async function openDetails(scope: Locator, name: string) {
-  const details = scope.locator('details', {
-    has: scope.page().locator('summary', { hasText: name }),
-  });
-  if (!(await details.evaluate((node) => (node as HTMLDetailsElement).open)))
-    await details.locator('summary').click();
-  await expect(details).toHaveJSProperty('open', true);
 }
 
 async function installSyntheticMidi(page: Page) {
@@ -88,10 +89,8 @@ test('production Chromium captures an exact synthetic MIDI range through only ex
     audioInputs = devices.filter((device) => device.kind === 'audioinput');
   expect(audioInputs.length).toBeGreaterThan(0);
   expect(audioInputs.every((device) => device.label.startsWith('Fake '))).toBe(true);
-  await page.getByRole('button', { name: 'Record takes', exact: true }).first().click();
-  const dialog = page.getByRole('dialog', { name: 'Record takes' });
-  await expect(dialog).toBeVisible({ timeout: 20_000 });
-  await dialog.getByLabel('Input device').selectOption({
+  const dialog = await openInstrumentRecorder(page);
+  await dialog.getByLabel('Sound comes from').selectOption({
     label:
       audioInputs.find((device) => device.label === 'Fake Audio Input 1')?.label ??
       audioInputs[0].label,
@@ -101,47 +100,46 @@ test('production Chromium captures an exact synthetic MIDI range through only ex
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: await evidenceFile('auto-sampling', 'auto-sampling-narrow.png') });
   await page.setViewportSize({ width: 1280, height: 720 });
-  await dialog.getByRole('button', { name: 'Enable MIDI' }).click();
+  await dialog.locator('[data-connection]').getByRole('button', { name: 'Connect' }).click();
   expect(await page.evaluate(() => window.__autoSampleMidiRequests)).toBe(1);
-  await dialog.getByLabel('MIDI output').selectOption('synthetic-midi-output');
+  await connect(dialog, 'synthetic-midi-output');
+  await hearTestNote(dialog);
+  await page.evaluate(() => {
+    window.__autoSampleMidi.length = 0;
+  });
+  await openAdvanced(dialog);
   await dialog.getByRole('button', { name: 'Record first note only' }).click();
   await expect.poll(() => page.evaluate(() => window.__autoSampleMidi.length)).toBe(1);
-  await dialog.getByRole('button', { name: 'Stop automatic recording' }).click();
+  await dialog.getByRole('button', { name: 'Stop recording' }).click();
   await expect.poll(() => page.evaluate(() => window.__autoSampleMidi.length)).toBe(2);
-  await expect(dialog.getByRole('status')).toContainText('stopped');
+  await expect(dialog.getByText('Stopped. 0 of 1 recorded.')).toBeVisible();
   await dialog.getByRole('button', { name: 'Close' }).click();
-  await page.getByRole('button', { name: 'Record takes', exact: true }).first().click();
-  await expect(dialog).toBeVisible({ timeout: 20_000 });
-  await dialog.getByLabel('Input device').selectOption({
+  await openInstrumentRecorder(page);
+  await dialog.getByLabel('Sound comes from').selectOption({
     label:
       audioInputs.find((device) => device.label === 'Fake Audio Input 1')?.label ??
       audioInputs[0].label,
   });
-  await expect(dialog.getByRole('button', { name: 'MIDI enabled' })).toBeDisabled();
-  await expect(dialog.getByLabel('MIDI output')).toHaveValue('synthetic-midi-output');
-  await page.evaluate(() => {
-    window.__autoSampleMidi.length = 0;
-  });
-  await openDetails(dialog, 'Optional timing details');
+  await expect(dialog.getByText('MIDI: connected')).toBeVisible();
+  await expect(dialog.getByLabel('Notes go to (MIDI)')).toHaveValue('synthetic-midi-output');
+  await openAdvanced(dialog);
   // Long enough for each take to hold one of the input's bursts: noise alone is not a take.
   for (const [label, value] of [
-    ['Start note', '60'],
-    ['End note', '66'],
+    ['Lowest note', '60'],
+    ['Highest note', '66'],
     ['Note step', '6'],
     ['Hold duration', '0.1'],
     ['Release tail', '1'],
     ['Between-note settling', '0'],
   ] as const)
     await dialog.getByLabel(label).fill(value);
-  await dialog.getByRole('button', { name: 'Start automatic recording' }).click();
-  await expect(dialog.locator('input[aria-label^="Root note for take"]')).toHaveCount(2, {
-    timeout: 15_000,
+  await hearTestNote(dialog);
+  await page.evaluate(() => {
+    window.__autoSampleMidi.length = 0;
   });
-  expect(
-    await dialog
-      .locator('input[aria-label^="Root note for take"]')
-      .evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value)),
-  ).toEqual(['60', '66']);
+  await startButton(dialog).click();
+  await expect(recordings(dialog)).toHaveCount(2, { timeout: 15_000 });
+  expect(await keysOf(dialog)).toEqual([60, 66]);
   await expectMultisampleLoaded(page, 0);
   expect(await page.evaluate(() => window.__autoSampleMidi)).toEqual([
     [0x90, 60, 100],
@@ -149,9 +147,9 @@ test('production Chromium captures an exact synthetic MIDI range through only ex
     [0x90, 66, 100],
     [0x80, 66, 0],
   ]);
-  await dialog.getByRole('button', { name: 'Add selected takes' }).click();
+  await addButton(dialog).click();
+  await expect(dialog).toBeHidden();
   await expectMultisampleLoaded(page, 2);
-  await dialog.getByRole('button', { name: 'Close' }).click();
   await page
     .getByRole('textbox', { name: 'Instrument name', exact: true })
     .fill('Synthetic automatic multisample');
@@ -199,22 +197,23 @@ test('production Chromium captures an exact synthetic MIDI range through only ex
   await expect(restore).toBeHidden();
   await openWorkspace(page, 'multisample');
   await expectMultisampleLoaded(page, 2);
-  await page.getByRole('button', { name: 'Record takes', exact: true }).first().click();
-  await expect(dialog).toBeVisible({ timeout: 20_000 });
-  await dialog.getByLabel('Input device').selectOption({
+  await openInstrumentRecorder(page);
+  await dialog.getByLabel('Sound comes from').selectOption({
     label:
       audioInputs.find((device) => device.label === 'Fake Audio Input 1')?.label ??
       audioInputs[0].label,
   });
-  await dialog.getByRole('button', { name: 'Enable MIDI' }).click();
-  await dialog.getByLabel('MIDI output').selectOption('synthetic-midi-output');
-  await dialog.getByLabel('Start note').fill('48');
-  await openDetails(dialog, 'Optional timing details');
-  for (const label of ['Hold duration', 'Release tail']) await dialog.getByLabel(label).fill('0.1');
-  await dialog.getByRole('button', { name: 'Record first note only' }).click();
-  await expect(dialog.locator('input[aria-label^="Root note for take"]')).toHaveCount(1, {
-    timeout: 15_000,
+  await connect(dialog, 'synthetic-midi-output');
+  await dialog.getByLabel('Lowest note').fill('48');
+  await openAdvanced(dialog);
+  // Long enough for the test note to hold one of the input's bursts.
+  await dialog.getByLabel('Hold duration').fill('0.1');
+  await hearTestNote(dialog);
+  await page.evaluate(() => {
+    window.__autoSampleMidi.length = 0;
   });
+  await dialog.getByRole('button', { name: 'Record first note only' }).click();
+  await expect(recordings(dialog)).toHaveCount(1, { timeout: 15_000 });
   expect(await page.evaluate(() => window.__autoSampleMidi)).toEqual([
     [0x90, 48, 100],
     [0x80, 48, 0],
@@ -235,10 +234,8 @@ test('ends each note when its sound fades, long before the release tail is used 
   await page.setViewportSize({ width: 390, height: 844 });
   await gotoWorkspace(page, 'multisample');
   const openRecorder = async () => {
-    await page.getByRole('button', { name: 'Record takes', exact: true }).first().click();
-    const recorder = page.getByRole('dialog', { name: 'Record takes' });
-    await expect(recorder).toBeVisible({ timeout: 20_000 });
-    await openDetails(recorder, 'Optional timing details');
+    const recorder = await openInstrumentRecorder(page);
+    await openAdvanced(recorder);
     return recorder;
   };
   let dialog = await openRecorder();
@@ -264,36 +261,37 @@ test('ends each note when its sound fades, long before the release tail is used 
   await expect(option()).not.toBeChecked();
   await option().check();
 
-  const label = (await dialog.getByLabel('Input device').locator('option').allTextContents()).find(
-    (text) => text.startsWith('Fake Audio Input 1'),
-  );
+  const label = (
+    await dialog.getByLabel('Sound comes from').locator('option').allTextContents()
+  ).find((text) => text.startsWith('Fake Audio Input 1'));
   expect(label).toBeDefined();
-  await dialog.getByLabel('Input device').selectOption({ label: label! });
-  await dialog.getByRole('button', { name: 'Enable MIDI' }).click();
-  await dialog.getByLabel('MIDI output').selectOption('synthetic-midi-output');
+  await dialog.getByLabel('Sound comes from').selectOption({ label: label! });
+  await connect(dialog, 'synthetic-midi-output');
   for (const [name, value] of [
-    ['Start note', '60'],
-    ['End note', '66'],
+    ['Lowest note', '60'],
+    ['Highest note', '66'],
     ['Note step', '6'],
     ['Hold duration', '0.1'],
   ] as const)
     await dialog.getByLabel(name).fill(value);
-  await dialog.getByRole('button', { name: 'Start automatic recording' }).click();
-  await expect(dialog.locator('input[aria-label^="Root note for take"]')).toHaveCount(2, {
-    timeout: 30_000,
+  await hearTestNote(dialog);
+  await page.evaluate(() => {
+    window.__autoSampleMidi.length = 0;
   });
+  await startButton(dialog).click();
+  await expect(recordings(dialog)).toHaveCount(2, { timeout: 30_000 });
   // The fake input repeats a 0.1 s burst every second over a steady -46 dBFS floor.
   await expect(dialog.locator('[data-take-advisory]')).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: /^Retry / })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: /^Record .* again$/ })).toHaveCount(0);
   expect(await page.evaluate(() => window.__autoSampleMidi)).toEqual([
     [0x90, 60, 100],
     [0x80, 60, 0],
     [0x90, 66, 100],
     [0x80, 66, 0],
   ]);
-  await dialog.getByRole('button', { name: 'Add selected takes' }).click();
+  await addButton(dialog).click();
+  await expect(dialog).toBeHidden();
   await expectMultisampleLoaded(page, 2);
-  await dialog.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('textbox', { name: 'Instrument name', exact: true }).fill('Faded notes');
   const path = await (await downloadDevicePreset(page)).path();
   const zip = await JSZip.loadAsync(await readFile(path)),

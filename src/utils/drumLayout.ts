@@ -29,9 +29,24 @@ export const DRUM_LAYOUT = [
   { name: 'hi-conga', note: 63 },
   { name: 'guiro', note: 73 },
 ] as const satisfies ReadonlyArray<{ name: string; note: number }>;
+export const DRUM_PADS = DRUM_LAYOUT.length;
 
 /** "pad 9, closed hi-hat", counted as the user sees it. */
 export const namedPad = (padIndex: number) => `pad ${padIndex + 1}, ${DRUM_LAYOUT[padIndex].name}`;
+/** A pad as the user knows it. */
+export interface KnownPad {
+  /** Counted from 0, as everywhere in the project. */
+  padIndex: number;
+  /**
+   * The notes of a kit went to the pads in order. Nobody knows which sound that gives a pad, so it
+   * is not called by the one that it has in the layout of the OP-XY.
+   */
+  numbered?: boolean;
+}
+export const padName = ({ padIndex, numbered }: KnownPad) =>
+  numbered ? `pad ${padIndex + 1}` : namedPad(padIndex);
+/** The same where the sentence goes on: "pad 3, snare, is", "pad 3 is". */
+export const padNameAnd = (pad: KnownPad) => `${padName(pad)}${pad.numbered ? '' : ','}`;
 export const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 /** The field for the note of a pad. Its name also says which number is wrong. */
 export const padNoteField = (padIndex: number) => `Note for ${namedPad(padIndex)}`;
@@ -45,7 +60,8 @@ export interface PadLayout {
   /** Pads that nothing is recorded for. */
   leftOut: readonly number[];
 }
-export const STANDARD_LAYOUT: PadLayout = { inOrder: false, notes: {}, leftOut: [] };
+/** Most kits do not have their sounds on the notes of General MIDI, so nothing is assumed about them. */
+export const STANDARD_LAYOUT: PadLayout = { inOrder: true, notes: {}, leftOut: [] };
 
 export const padNote = ({ notes }: PadLayout, padIndex: number) =>
   notes[padIndex] ?? DRUM_LAYOUT[padIndex].note;
@@ -72,7 +88,7 @@ export function readPadLayout(stored: unknown): PadLayout {
       unknown
     >;
   return {
-    inOrder: inOrder === true,
+    inOrder: typeof inOrder === 'boolean' ? inOrder : STANDARD_LAYOUT.inOrder,
     notes: Object.fromEntries(
       DRUM_LAYOUT.flatMap((_, padIndex) => {
         const note = byPad[padIndex];

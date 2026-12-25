@@ -61,6 +61,8 @@
 .drum-journey-progress button:nth-child(4)[aria-current]{border-color:#c28b79}
 .drum-design-note,.drum-preview-status{font-size:14px;color:#b9bab7;margin:12px 0 0}
 .drum-design-active .studio-dialog,.drum-design-active [data-workspace-modal],.drum-design [role='dialog']{--color-bg-primary:#151617;--color-bg-secondary:#202225;--color-text-primary:#edede8;--color-text-secondary:#b9bab7;--color-border-light:#454545;--color-border-medium:#56595b;--studio-recess:#101113;--studio-muted:#b9bab7;--studio-panel:#202225;--studio-text:#edede8;--studio-border:#56595b;--studio-accent-text:#101113;--color-interactive-focus:#92b7a6;font-family:'Drum Roboto',Arial,sans-serif}
+/* The ground above is dark in every look, so the text, and the fields that the browser draws, go with it. */
+.drum-design-active [data-workspace-modal]{color:#edede8;color-scheme:dark}
 .drum-design-active .studio-dialog{background:linear-gradient(#202020,#141414);color:#edede8;border:1px solid #56595b;border-radius:12px}
 .drum-design-active [data-workspace-modal='import'] h2{font:300 32px 'Drum Roboto',Arial,sans-serif}
 .drum-design-active [data-workspace-modal='import'] li{background:#101113;border:1px solid #454545;border-radius:6px;margin-bottom:8px;padding:12px}

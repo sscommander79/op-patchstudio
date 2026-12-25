@@ -82,7 +82,7 @@ describe('completed silence through core, session and sampler', () => {
     });
     const silent = outcome.notes[0];
     expect(silent.kind === 'silent' && silent.frames).toBeGreaterThan(0.35 * 8_000);
-    expect(errors).toEqual(['MIDI note 60 did not produce a complete take.']);
+    expect(errors).toEqual(['MIDI note 60 did not produce a complete recording.']);
     expect(results).toEqual([]);
     expect(rig.midiLog).toEqual(['on:60', 'off:60']);
   });
@@ -127,10 +127,10 @@ describe('completed silence through core, session and sampler', () => {
       failure: {
         code: 'incomplete',
         note: 60,
-        message: 'MIDI note 60 did not produce a complete take.',
+        message: 'MIDI note 60 did not produce a complete recording.',
       },
     });
-    expect(errors).toEqual(['MIDI note 60 did not produce a complete take.']);
+    expect(errors).toEqual(['MIDI note 60 did not produce a complete recording.']);
     expect(results).toEqual([]);
     expect(rig.takes).toEqual([]);
     expect(rig.midiLog).toEqual(['on:60', 'off:60']);

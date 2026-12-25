@@ -9,7 +9,7 @@ import {
   wrongKeysText,
   type Correction,
 } from '../../utils/heardNoteCorrection';
-import type { SavedSound } from '../../utils/savedSoundCorrection';
+import { savedNoteLabel, type SavedSound } from '../../utils/savedSoundCorrection';
 import { noControlHasFocus } from '../../utils/noControlHasFocus';
 import { HeardNote, SharedNotes } from './HeardNotes';
 
@@ -21,14 +21,12 @@ export function SavedSoundNotes({
   run,
   index,
   sound,
-  noteLabel,
   disabled,
 }: {
   /** The summary that the sound is in, and its place there. */
   run: number;
   index: number;
   sound: SavedSound;
-  noteLabel: (note: number) => string;
   disabled: boolean;
 }) {
   const { busy, last } = useSyncExternalStore(soundCorrections.subscribe, soundCorrections.get),
@@ -65,7 +63,7 @@ export function SavedSoundNotes({
   if (!shown.length && !shared && !unheard && !result) return null;
   const correct = (of: Correction) => {
       askedRef.current = of;
-      void soundCorrections.correct(run, index, sound, of, noteLabel);
+      void soundCorrections.correct(run, index, sound, of);
     },
     refusedAt = (matches: (of: Correction) => boolean) =>
       result?.refused !== undefined && !result.final && matches(result.of)
@@ -112,7 +110,7 @@ export function SavedSoundNotes({
           <HeardNote
             take={take}
             confirmed
-            noteLabel={noteLabel}
+            noteLabel={savedNoteLabel(sound)}
             disabled={disabled || busy}
             refusal={refusedAt((of) => 'take' in of && of.take === take.id)}
             onUse={() => correct({ take: take.id })}
@@ -121,9 +119,10 @@ export function SavedSoundNotes({
       ))}
       {unheard > 0 && (
         <p>
-          The recording ended before {unheard === 1 ? '1 take was' : `${unheard} takes were`}{' '}
-          listened to. Play the preset to hear whether {unheard === 1 ? 'it is' : 'they are'} on the
-          right {unheard === 1 ? 'key' : 'keys'}.
+          The recording ended before{' '}
+          {unheard === 1 ? '1 recording was' : `${unheard} recordings were`} listened to. Play the
+          preset to hear whether {unheard === 1 ? 'it is' : 'they are'} on the right{' '}
+          {unheard === 1 ? 'key' : 'keys'}.
         </p>
       )}
     </div>

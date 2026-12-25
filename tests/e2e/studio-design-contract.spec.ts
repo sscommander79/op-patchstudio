@@ -221,7 +221,9 @@ test.describe('unified launch surface', () => {
     const guide = page.getByRole('group', { name: 'Kit setup guide' });
     await expect(guide).toBeVisible();
     await guide.locator('summary').click();
-    await expect(guide.getByText('Select a browser audio input in Record takes.')).toBeVisible();
+    await expect(
+      guide.getByText('Choose where the sound comes from in the recorder.'),
+    ).toBeVisible();
 
     await page
       .getByRole('navigation', { name: 'Workspace' })
@@ -230,9 +232,11 @@ test.describe('unified launch surface', () => {
     await launch.getByRole('button', { name: 'Choose a source', exact: true }).click();
     await page.getByRole('button', { name: /A software instrument/ }).click();
     await page.getByRole('button', { name: 'Connect and check sound' }).click();
-    const recorder = page.getByRole('dialog', { name: 'Record takes' });
+    const recorder = page.getByRole('dialog', { name: 'Record an instrument', exact: true });
     await expect(recorder).toBeVisible({ timeout: 20_000 });
-    await expect(recorder.getByText('Guided automatic recording')).toBeVisible();
+    await expect(recorder).toContainText(
+      'Open the instrument in your music software, then play a test note.',
+    );
     await recorder.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(page).toHaveURL(/#\/studio\/multisample$/);
 
@@ -241,10 +245,11 @@ test.describe('unified launch surface', () => {
       .getByRole('button', { name: 'Overview' })
       .click();
     await launch.getByRole('button', { name: 'Record a sound', exact: true }).click();
-    await expect(recorder).toBeVisible({ timeout: 20_000 });
-    await expect(recorder.getByLabel('Recording starts')).toBeFocused();
-    await expect(recorder.getByText('Guided automatic recording')).toHaveCount(0);
-    await recorder.getByRole('button', { name: 'Close', exact: true }).click();
+    const one = page.getByRole('dialog', { name: 'Record one sound', exact: true });
+    await expect(one).toBeVisible({ timeout: 20_000 });
+    await expect(one.getByLabel('Sound comes from')).toBeFocused();
+    await expect(one.getByRole('button', { name: 'Play a test note' })).toHaveCount(0);
+    await one.getByRole('button', { name: 'Close', exact: true }).click();
 
     await page
       .getByRole('navigation', { name: 'Workspace' })
@@ -431,9 +436,10 @@ test.describe('narrow launch and drum workbench', () => {
       });
       // Leave room for platform font differences above the usable 260px input minimum.
       const requiredNameWidth = compactGeometry.label.width + compactGeometry.nameGap + 260;
-      expect(compactGeometry.name.width, 'name group has at least 10% width slack').toBeGreaterThanOrEqual(
-        requiredNameWidth * 1.1,
-      );
+      expect(
+        compactGeometry.name.width,
+        'name group has at least 10% width slack',
+      ).toBeGreaterThanOrEqual(requiredNameWidth * 1.1);
       // cab49ea places the full-width hardware keyboard above the focused editor.
       const performance = await box(
         page.getByRole('group', { name: 'Drum keyboard', exact: true }),

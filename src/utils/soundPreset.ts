@@ -3,8 +3,8 @@
  * read nor changed: not its history, its session, its saved marker or its imported preset.
  */
 import type { AppState } from '../context/AppContext';
+import { midiNoteToString } from './audio';
 import { defaultDrumSettings, defaultMultisampleSettings } from './defaultSettings';
-import { keyName } from './heardNoteCorrection';
 import { indexedDB, storedTogether, type PresetData } from './indexedDB';
 import { createLibraryPreset, type LibraryPreset, type LibraryPresetData } from './libraryUtils';
 import { freePresetName } from './presetNames';
@@ -70,7 +70,10 @@ async function createSoundPreset({
   const project = emptyProject(midiNoteMapping),
     prepared = await prepareRecordingApplication({
       instrument: 'multisample',
-      takes: takes.map((take) => ({ ...take, name: keyName(take.rootNote) })),
+      takes: takes.map((take) => ({
+        ...take,
+        name: midiNoteToString(take.rootNote, midiNoteMapping),
+      })),
       state: project,
       target: { kind: 'multisample' },
       signal,

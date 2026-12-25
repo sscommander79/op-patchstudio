@@ -166,12 +166,12 @@ export function zoneConflictLabel(conflict: ZoneConflict): string {
  * zone is tried, and when it was refused.
  */
 export const fullInstrument = (zones: number) => {
-  const wayOut = 'Replace a recording, or remove a zone first.',
-    limit = `This instrument has ${zones} zones and can have no more.`;
+  const wayOut = 'Replace a recording, or remove one first.',
+    limit = `This instrument has ${zones} recordings and can have no more.`;
   return {
     replacing: `${limit} A recording can still be replaced.`,
     notice: `${limit} ${wayOut}`,
-    refusal: `Nothing was added, because the instrument already had ${zones} zones. ${wayOut}`,
+    refusal: `Nothing was added, because the instrument already had ${zones} recordings. ${wayOut}`,
   };
 };
 interface ZoneAudio {
@@ -246,7 +246,7 @@ export function chosenZoneText(
     shared = zones.some((other) => other !== zone && other.rootNote === zone.rootNote);
   return [
     sentence(`“${zone.name}” at ${noteLabel(zone.rootNote)}`),
-    ...(zone.included === false ? ['That zone stays excluded from device export.'] : []),
+    ...(zone.included === false ? ['It stays excluded from device export.'] : []),
     ...(shared ? ['Other recordings on the same key are not changed.'] : []),
   ].join(' ');
 }
@@ -263,7 +263,7 @@ export function chosenZoneIndex(zones: readonly ChosenZone[], chosen: ChosenZone
     (zone.included === false) !== (chosen.included === false)
   )
     throw new Error(
-      `The key or export setting of “${chosen.name}” changed before it could be replaced. Nothing was added. Check that zone, then add the sound again.`,
+      `The key or export setting of “${chosen.name}” changed before it could be replaced. Nothing was added. Look at it, then add the sound again.`,
     );
   return found.index;
 }

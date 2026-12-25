@@ -1,6 +1,15 @@
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { expect, test, type Locator, type Page } from './control-audit-test';
+import {
+  addButton,
+  connect as connectTo,
+  hearTestNote,
+  openAdvanced,
+  openInstrumentRecorder as openRecorder,
+  recordings,
+  startButton,
+} from './recorder-actions';
 import { downloadDevicePreset, expectMultisampleLoaded, gotoWorkspace } from './workspace-actions';
 
 /** A page can stand still for some seconds on a loaded machine, as in `openWorkspace`. */
@@ -142,13 +151,6 @@ const fillStorage = (page: Page, full: boolean) =>
   page.evaluate((storageFull) => {
     (Reflect.get(window, 'synth') as Synth).storageFull = storageFull;
   }, full);
-
-async function openRecorder(page: Page) {
-  await page.getByRole('button', { name: 'Record takes', exact: true }).first().click();
-  const dialog = page.getByRole('dialog', { name: 'Record takes' });
-  await expect(dialog).toBeVisible(OPENING);
-  return dialog;
-}
 /**
  * With three notes: two that agree are enough to correct a sound, also when the browser lost pieces
  * of the third. With two notes, one such take takes the offer away, and rightly so.
@@ -157,12 +159,11 @@ const THREE_NOTES = 6;
 /** Opens the recorder with this instrument and two notes an octave apart, or more in between. */
 async function connect(page: Page, step = 12) {
   const dialog = await openRecorder(page);
-  await dialog.getByRole('button', { name: 'Enable MIDI' }).click();
-  await dialog.getByLabel('MIDI output').selectOption('synth-midi');
-  await dialog.getByText('Optional timing details', { exact: true }).click();
+  await connectTo(dialog, 'synth-midi');
+  await openAdvanced(dialog);
   for (const [label, value] of [
-    ['Start note', 60],
-    ['End note', 72],
+    ['Lowest note', 60],
+    ['Highest note', 72],
     ['Note step', step],
     ['Hold duration', 0.9],
     ['Release tail', 0.5],
@@ -174,11 +175,11 @@ async function connect(page: Page, step = 12) {
   return dialog;
 }
 async function check(page: Page, dialog: Locator) {
-  await dialog.getByRole('button', { name: 'Play a test note' }).click();
-  await expect(dialog.getByText(/^Sound check passed/)).toBeVisible({ timeout: 20_000 });
+  await hearTestNote(dialog);
   await played(page);
 }
 async function list(dialog: Locator, names: string[], byHand = false) {
+  await openAdvanced(dialog);
   await dialog.getByRole('radio', { name: /^Several sounds/ }).check();
   for (const [index, name] of names.entries()) {
     const field = dialog.getByLabel(`Name of sound ${index + 1}`, { exact: true });
@@ -192,8 +193,8 @@ async function list(dialog: Locator, names: string[], byHand = false) {
 const load = (page: Page, name: string) =>
   page.getByRole('button', { name: `Load ${name}`, exact: true });
 const button = (dialog: Locator, name: string | RegExp) => dialog.getByRole('button', { name }),
-  start = (dialog: Locator) => button(dialog, 'Start automatic recording').click(),
-  stop = (dialog: Locator) => button(dialog, 'Stop automatic recording').click(),
+  start = (dialog: Locator) => startButton(dialog).click(),
+  stop = (dialog: Locator) => button(dialog, 'Stop recording').click(),
   goOn = (dialog: Locator) => button(dialog, 'I have changed it, go on'),
   summary = (dialog: Locator) =>
     dialog.getByRole('region', { name: 'Result of the last recording' });
@@ -212,7 +213,7 @@ test('three sounds become three presets, one is corrected, and it opens from the
   await expect(dialog.getByText(/^Records 3 sounds with 3 notes each/)).toBeVisible();
   await check(page, dialog);
   await start(dialog);
-  await expect(button(dialog, 'Stop automatic recording')).toBeFocused();
+  await expect(button(dialog, 'Stop recording')).toBeFocused();
   await expect(dialog.getByRole('heading', { name: /^Sound 2 of 3: “Lead”/ })).toBeVisible({
     timeout: 30_000,
   });
@@ -223,8 +224,8 @@ test('three sounds become three presets, one is corrected, and it opens from the
   const sounds = summary(dialog).getByRole('listitem');
   await expect(sounds.nth(0)).toContainText('Saved as “Bass” with 3 notes.');
   await expect(sounds.nth(0).getByRole('button')).toHaveCount(0);
-  await sounds.nth(2).getByRole('button', { name: 'Move 3 takes 1 octave lower' }).click();
-  await expect(sounds.nth(2)).toContainText('3 takes were moved 1 octave lower.');
+  await sounds.nth(2).getByRole('button', { name: 'Move 3 recordings 1 octave lower' }).click();
+  await expect(sounds.nth(2)).toContainText('3 recordings were moved 1 octave lower.');
   // It is still there after the recorder was closed, and nothing came into the project.
   await button(dialog, 'Close').first().click();
   await expect(dialog).toBeHidden();
@@ -257,7 +258,7 @@ test('by hand it waits with the focus on its question, and Stop there keeps what
     dialog.getByText('Select “Bass” on your instrument before you start.'),
   ).toBeVisible();
   await check(page, dialog);
-  await button(dialog, 'Start automatic recording').focus();
+  await startButton(dialog).focus();
   await page.keyboard.press('Enter');
   await expect(goOn(dialog)).toBeFocused({ timeout: 30_000 });
   await expect(dialog.getByText('Change the sound on your instrument to “Lead”.')).toBeVisible();
@@ -273,9 +274,11 @@ test('by hand it waits with the focus on its question, and Stop there keeps what
   await button(summary(dialog), /^Put 2 sounds/).click();
   await expect(dialog.getByLabel('Name of sound 1')).toHaveValue('Lead');
   await expect(dialog.getByLabel('Name of sound 1')).toBeFocused();
-  // The instrument was asked to change its sound, so the earlier sound check no longer counts.
-  await start(dialog);
-  await expect(dialog.getByRole('alert').filter({ hasText: /^Check sound first/ })).toBeVisible();
+  // The instrument was asked to change its sound, so the earlier test note no longer counts.
+  await expect(startButton(dialog)).toBeDisabled();
+  await expect(dialog.locator('[data-starts-after]')).toHaveText(
+    'Play the test note again and listen to it. The instrument may be on another sound now.',
+  );
   expect(await played(page)).toEqual([]);
   await check(page, dialog);
   await start(dialog);
@@ -326,13 +329,11 @@ test('Undo and Redo of the open project stay as they were, whatever comes of a r
   await installSynth(page);
   await gotoWorkspace(page, 'multisample');
   let dialog = await connect(page);
+  await check(page, dialog);
   await button(dialog, 'Record first note only').click();
-  await expect(dialog.getByRole('checkbox', { name: /^Select take/ })).toHaveCount(1, {
-    timeout: 20_000,
-  });
-  await button(dialog, 'Add selected takes').click({ timeout: 20_000 });
-  await expect(dialog.getByRole('status').filter({ hasText: '1 take added' })).toBeVisible();
-  await button(dialog, 'Close').first().click();
+  await expect(recordings(dialog)).toHaveCount(1, { timeout: 20_000 });
+  await addButton(dialog).click({ timeout: 20_000 });
+  await expect(dialog).toBeHidden();
   const undo = page.getByRole('button', { name: 'Undo', exact: true }),
     redo = page.getByRole('button', { name: 'Redo', exact: true }),
     back = async () => {
@@ -427,16 +428,21 @@ test('the list, the run and the summary fit small screens and large text', async
       await page.setViewportSize({ width: 390, height: 844 });
       await page.addStyleTag({ content: 'html{font-size:100% !important}' });
     };
+  // Notes of a recording that was stopped, on the sound that the instrument is on now.
+  await check(page, dialog);
+  await start(dialog);
+  await expect(recordings(dialog)).toHaveCount(1, { timeout: 30_000 });
+  await stop(dialog);
+  await expect(dialog.getByRole('region', { name: 'Unfinished notes' })).toBeVisible();
   const long = 'A rather long name of a sound with Donaudampfschifffahrt';
   await list(dialog, ['Bass', long]);
   await dialog.getByRole('checkbox', { name: 'Select a bank as well' }).check();
   await dialog.getByLabel('Bank MSB of sound 1').fill('200');
   await dialog.getByLabel('Program of sound 2').fill('0');
-  await fits('.studio-sounds, .studio-sounds-choice', 2);
+  await fits('.studio-sounds, .studio-sounds-choice', 3);
   await dialog.getByRole('checkbox', { name: 'Select a bank as well' }).uncheck();
   await dialog.getByLabel('Program of sound 2').fill(String(LOW));
   await dialog.getByRole('radio', { name: /by hand$/ }).check();
-  await check(page, dialog);
   await start(dialog);
   await expect(goOn(dialog)).toBeVisible({ timeout: 30_000 });
   await fits('.studio-sounds-run', 1);
@@ -450,7 +456,7 @@ test('the list, the run and the summary fit small screens and large text', async
     timeout: 60_000,
   });
   await fits('.studio-sounds-summary', 1);
-  // What goes on with one sound asks first which sound the instrument is on.
+  // What goes on with those notes asks first which sound the instrument is on.
   await dialog.getByRole('radio', { name: /^One sound/ }).check();
   await fits('.studio-sound-back', 1);
 });

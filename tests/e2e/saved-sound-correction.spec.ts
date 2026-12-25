@@ -13,9 +13,11 @@ const saveLowSound = (page: Page) =>
       presetId: outcome.presetId,
       name: outcome.name,
       revision: outcome.revision,
+      midiNoteMapping: 'C3',
       takes: [48, 60].map((note) => ({
         id: `take ${note}`,
-        name: `MIDI ${note}`,
+        name: `note ${note}`,
+        nameGiven: 'app',
         rootNote: note,
         sentNote: note,
         run: 0,
@@ -28,7 +30,7 @@ const correct = (page: Page, of: object) =>
   page.evaluate(async (what) => {
     const url = '/src/utils/savedSoundCorrection.ts',
       { correctSavedSound } = await import(url),
-      outcome = await correctSavedSound(window.sound, what, (note: number) => `note ${note}`);
+      outcome = await correctSavedSound(window.sound, what);
     if (outcome.status === 'corrected') window.sound = outcome.sound;
     return { status: outcome.status, reason: outcome.reason };
   }, of);
@@ -62,8 +64,8 @@ test('a corrected sound opens and exports on its new roots, with its own audio',
     await page.evaluate(() => window.lab.exported()),
   );
   expect(regions).toEqual([
-    [36, 'MIDI 36.wav', expect.closeTo(0.25, 1)],
-    [48, 'MIDI 48.wav', expect.closeTo(0.5, 1)],
+    [36, 'C1.wav', expect.closeTo(0.25, 1)],
+    [48, 'C2.wav', expect.closeTo(0.5, 1)],
   ]);
   expect(await correct(page, { run: 0 })).toEqual({ status: 'refused', reason: 'nothing' });
 });

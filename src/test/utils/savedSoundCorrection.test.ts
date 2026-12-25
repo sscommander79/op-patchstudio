@@ -19,7 +19,6 @@ const heard = (sent: number, semitones: number | null): NoteComparison =>
     : semitones
       ? { kind: 'different', heardNote: sent + semitones, semitones, cents: 0 }
       : { kind: 'same', heardNote: sent, cents: 0 };
-const noteLabel = (note: number) => midiNoteToString(note, 'C3');
 const stored = async (id: string) => (await database.getPreset(id)) as LibraryPreset;
 
 /** Saves takes on the notes that were sent, of which the levels tell them apart. */
@@ -43,9 +42,11 @@ async function save(
     presetId: outcome.presetId,
     name: outcome.name,
     revision: outcome.revision,
+    midiNoteMapping,
     takes: sent.map(([note, semitones], index) => ({
       id: `take ${index}`,
-      name: `MIDI ${note}`,
+      name: midiNoteToString(note, midiNoteMapping),
+      nameGiven: 'app',
       rootNote: note,
       sentNote: note,
       comparison: heard(note, semitones),
@@ -54,9 +55,12 @@ async function save(
   };
 }
 const correct = (sound: SavedSound, of: Parameters<typeof correctSavedSound>[1] = { run: 3 }) =>
-  correctSavedSound(sound, of, noteLabel);
-async function corrected(sound: SavedSound, of?: Parameters<typeof correctSavedSound>[1]) {
-  const outcome = await correct(sound, of);
+  correctSavedSound(sound, of);
+async function corrected(
+  sound: SavedSound,
+  of: Parameters<typeof correctSavedSound>[1] = { run: 3 },
+) {
+  const outcome = await correctSavedSound(sound, of);
   if (outcome.status !== 'corrected') throw new Error(outcome.message);
   return outcome.sound;
 }
@@ -117,11 +121,17 @@ describe('correcting a saved sound', () => {
       expect(moved).toMatchObject({ presetId: sound.presetId, name: 'Bass' });
       expect(moved.revision).not.toBe(sound.revision);
       expect(moved.takes.map(({ name, rootNote, sentNote }) => [name, rootNote, sentNote])).toEqual(
-        [
-          ['MIDI 36', 36, 48],
-          ['MIDI 48', 48, 60],
-          ['MIDI 60', 60, 72],
-        ],
+        mapping === 'C3'
+          ? [
+              ['C1', 36, 48],
+              ['C2', 48, 60],
+              ['C3', 60, 72],
+            ]
+          : [
+              ['C2', 36, 48],
+              ['C3', 48, 60],
+              ['C4', 60, 72],
+            ],
       );
       await database.clearAll();
       const fresh = await save(
@@ -141,6 +151,17 @@ describe('correcting a saved sound', () => {
       ]);
     },
   );
+
+  it('tells a conflict in the notes that the preset was saved with', async () => {
+    const taken: Parameters<typeof save>[0] = [
+      [48, 12],
+      [60, 0],
+    ];
+    expect(await correct(await save(taken, undefined, 'C4'), { take: 'take 0' })).toMatchObject({
+      status: 'refused',
+      message: expect.stringMatching(/^Nothing was changed\. “C3” would go to C4, and “C4” in/),
+    });
+  });
 
   it('corrects one take after another, each time from the last revision', async () => {
     const first = await save([
@@ -210,7 +231,7 @@ describe('correcting a saved sound', () => {
       ],
       { take: 'take 0' },
       'conflict',
-      /^Nothing was changed\. “MIDI 48” would go to C3, and “MIDI 60” in this preset already/,
+      /^Nothing was changed\. “C2” would go to C3, and “C3” in this preset already/,
     ],
     [
       'one take would leave the range',
@@ -220,7 +241,7 @@ describe('correcting a saved sound', () => {
       ],
       { run: 3 },
       'conflict',
-      /^Nothing was changed\. “MIDI 6” .*0 to 127/,
+      /^Nothing was changed\. “F#-2” .*0 to 127/,
     ],
     [
       'the takes do not differ alike',

@@ -20,8 +20,8 @@ const RECORDER: Record<keyof typeof CAPTURE_ENDED, string> = {
   disconnected: `The selected input disconnected. Reconnect it ${BEFORE_THE_REST}.`,
   interrupted: `Audio capture was interrupted. Check the audio input ${BEFORE_THE_REST}.`,
   notOpened: `The audio input did not open within 20 seconds. Reconnect it or choose another input, and close other audio apps, ${BEFORE_THE_REST}.`,
-  full: `There is no more room for recordings. Remove takes in review ${BEFORE_THE_REST}.`,
-  fullForMore: `There is no more room for recordings. Remove takes in review ${BEFORE_THE_REST}.`,
+  full: `There is no more room for recordings. Remove what was recorded ${BEFORE_THE_REST}.`,
+  fullForMore: `There is no more room for recordings. Remove what was recorded ${BEFORE_THE_REST}.`,
 };
 /** The recorder adds to some of them where it happened, and that stays. */
 export const recorderText = (message: string) =>
@@ -67,7 +67,7 @@ export function rangeFailureText(
 ): string {
   switch (code) {
     case 'capacity':
-      return `There is no more room to record “${name}” to its end. Remove takes in review ${BEFORE_THE_REST}.`;
+      return `There is no more room to record “${name}” to its end. Remove what was recorded ${BEFORE_THE_REST}.`;
     case 'input': {
       if (recorder !== undefined) return recorder;
       const [first] = rates,

@@ -7,6 +7,8 @@ import {
   hasSameAudio,
 } from './multisampleZones';
 import { keepCrossfades } from './importedCrossfade';
+import { freePads, usedUnseenText } from './drumPlaces';
+import { capital, DRUM_LAYOUT } from './drumLayout';
 import { DRUM_PADS, padConflictText, padSound, type PadDestination } from './drumPads';
 import { normalizeSection, type SampleSection } from './sampleSection';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
@@ -18,6 +20,8 @@ export interface RecordingTakeDraft {
   section?: SampleSection;
   id: string;
   name: string;
+  /** Nobody has chosen the name, so the sound is called after the drum pad where it lands. */
+  namedByApp?: boolean;
   audioBuffer: AudioBuffer;
   rootNote: number;
   /** The drum pad that this take is meant for. Without it the take goes where the target says. */
@@ -51,6 +55,7 @@ export interface PreparedRecordingAsset {
   rootNote: number;
   sample: DrumSample;
   pad?: PadDestination;
+  namedByApp?: boolean;
 }
 export interface PreparedRecordingApplication {
   instrument: 'drum' | 'multisample';
@@ -74,7 +79,7 @@ export const placesForTakes = (zoneCount: number, replaced: number) =>
 
 /** The name of the file that a take with this name is kept in. */
 export function recordingFileName(value: string) {
-  const base = (value.trim() || 'Recorded take').replace(/\.opfloat$/i, '').slice(0, 120);
+  const base = (value.trim() || 'Recording').replace(/\.opfloat$/i, '').slice(0, 120);
   return `${base}.opfloat`;
 }
 
@@ -103,6 +108,18 @@ function sampleFor(file: File, audioBuffer: AudioBuffer): DrumSample {
   };
 }
 
+/** A sound without a pad of its own, on the pad that it gets. */
+function onPad({ sample, namedByApp }: PreparedRecordingAsset, padIndex: number): DrumSample {
+  const { file } = sample,
+    name = namedByApp && recordingFileName(capital(DRUM_LAYOUT[padIndex].name));
+  return {
+    ...sample,
+    ...(name && file && { name, file: new File([file], name, { type: file.type }) }),
+    isAssigned: true,
+    assignedKey: padIndex,
+  };
+}
+
 function assertIdentity(
   current: { audioBuffer: AudioBuffer | null; file: File | null } | undefined,
   expected: ExpectedAssetIdentity | undefined,
@@ -110,7 +127,7 @@ function assertIdentity(
 ) {
   if (!hasSameAudio(current, expected))
     throw new Error(
-      `${label} changed while recordings were preparing. No takes were added; review the destination again.`,
+      `${label} changed while recordings were preparing. No recordings were added; look at where they go again.`,
     );
 }
 
@@ -148,7 +165,7 @@ function toMultisample(
 
 /** What holds for all selected takes, also for those that stay in review. */
 function validateSelection(takes: readonly RecordingTakeDraft[]) {
-  if (!takes.length) throw new Error('Select at least one take to add');
+  if (!takes.length) throw new Error('Tick at least one recording to add');
   if (takes.length > 32) throw new Error('A recording tray can retain at most 32 takes');
   if (takes.some(({ id }) => !id) || new Set(takes.map(({ id }) => id)).size < takes.length)
     throw new Error('Every selected take must have a distinct identity');
@@ -177,7 +194,7 @@ function validateDrafts(takes: readonly RecordingTakeDraft[], instrument: 'drum'
     owned += pcm + 2 * (24 + pcm);
   }
   if (owned > 256 * 1024 * 1024)
-    throw new Error('Preparing these takes would exceed the recorder 256 MiB owned-audio limit');
+    throw new Error('Preparing these recordings would exceed the limit of 256 MiB');
 }
 
 /** Checks the pads of all takes together, so that either all of them can be used or none. */
@@ -194,7 +211,9 @@ function assertPads(
   const first =
       target.kind === 'drum' && target.decision !== 'choose-empty' ? target.padIndex : undefined,
     byHand = own.length < takes.length && first !== undefined ? [first] : [],
-    conflict = own.length ? padConflictText(own, pads, byHand) : undefined;
+    conflict = own.length
+      ? padConflictText(own, pads, byHand)
+      : byHand.map((padIndex) => usedUnseenText(pads, { padIndex })).find(Boolean);
   if (conflict) throw new Error(conflict);
 }
 
@@ -262,8 +281,8 @@ export async function prepareRecordingApplication(options: {
     if (duplicates.length)
       throw new Error(
         duplicates[0].reason === 'invalid-root'
-          ? 'Invalid root note. Edit the root before adding this take.'
-          : `Root note ${duplicates[0].rootNote} is assigned to more than one selected take`,
+          ? 'Invalid root note. Edit the root before adding this recording.'
+          : `Root note ${duplicates[0].rootNote} is assigned to more than one recording that is ticked`,
       );
     for (const take of zone ? candidates.slice(1) : candidates) {
       const occupied = occupiedByNote.get(take.rootNote);
@@ -292,6 +311,7 @@ export async function prepareRecordingApplication(options: {
       rootNote: take.rootNote,
       sample: sampleFor(file, take.audioBuffer),
       pad: take.pad,
+      namedByApp: take.namedByApp,
     });
     await Promise.resolve();
   }
@@ -331,11 +351,7 @@ export function finalizeRecordingApplication(
         assertIdentity(current, target.expected, 'The drum replacement target');
         if (current?.isLoaded)
           drums.push({ ...current, isAssigned: false, assignedKey: undefined });
-        drums[target.padIndex] = {
-          ...first.sample,
-          isAssigned: true,
-          assignedKey: target.padIndex,
-        };
+        drums[target.padIndex] = onPad(first, target.padIndex);
         start = 1;
       } else if (target.decision !== 'choose-empty') {
         if (current?.isLoaded)
@@ -348,19 +364,16 @@ export function finalizeRecordingApplication(
             current?.file !== target.expected.file)
         )
           throw new Error('The target pad changed while recordings were preparing.');
-        drums[target.padIndex] = {
-          ...first.sample,
-          isAssigned: true,
-          assignedKey: target.padIndex,
-        };
+        drums[target.padIndex] = onPad(first, target.padIndex);
         start = 1;
       }
     }
     if (start) assignedIds.push(first.id);
     for (const asset of others.slice(start)) {
-      const empty = drums.slice(0, 24).findIndex((sample) => !sample?.isLoaded);
-      if (empty >= 0) {
-        drums[empty] = { ...asset.sample, isAssigned: true, assignedKey: empty };
+      // Looked at again for each, because the one before took a pad.
+      const [empty] = freePads(drums);
+      if (empty !== undefined) {
+        drums[empty] = onPad(asset, empty);
         assignedIds.push(asset.id);
       } else drums.push({ ...asset.sample, isAssigned: false, assignedKey: undefined });
     }
@@ -408,7 +421,7 @@ export function finalizeRecordingApplication(
       continue;
     }
     if (!validateMultisampleZones([{ rootNote: asset.rootNote }]).valid)
-      throw new Error('Invalid root note. Edit the root before adding this take.');
+      throw new Error('Invalid root note. Edit the root before adding this recording.');
     if (occupiedRootIndices(checkedZones, asset.rootNote).length)
       throw new Error(
         `Root note ${asset.rootNote} became occupied while recordings were preparing.`,

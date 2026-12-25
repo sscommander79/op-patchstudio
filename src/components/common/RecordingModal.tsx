@@ -6,7 +6,15 @@ import { HeardNote, SharedNotes } from './HeardNotes';
 import { PadTake } from './PadTake';
 import { DraftNumberInput } from './DraftNumberInput';
 import { UndoLossWarning } from './UndoLossWarning';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import captureWorkletUrl from '../../audio/recording/captureProcessor.ts?worker&url';
 import {
   CaptureSession,
@@ -27,7 +35,14 @@ import { RecorderReservation, type EndUse } from '../../audio/recording/recordin
 import { severalSounds } from '../../audio/recording/severalSounds';
 import { useSeveralSounds } from '../../hooks/useSeveralSounds';
 import { SoundRunSummary } from './SoundRunSummary';
-import { AutoSamplingPanel, type GuidedSamplingStep } from './AutoSamplingPanel';
+import {
+  AutoSamplingPanel,
+  SoundSource,
+  type OpenNotes,
+  type AudioDevice,
+  type RecordAgain,
+} from './AutoSamplingPanel';
+import { AdvancedSection } from './AdvancedSection';
 import type {
   AutoCaptureCallbacks,
   AutoCaptureRequest,
@@ -38,6 +53,8 @@ import { planProjectAudioCapacity } from '../../utils/audioSlicing';
 import { chosenZoneText, fullInstrument, locateChosenZone } from '../../utils/multisampleZones';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { midiNoteToString } from '../../utils/audio';
+import { capital, DRUM_LAYOUT, namedPad, padName } from '../../utils/drumLayout';
+import { usedUnseenText } from '../../utils/drumPlaces';
 import {
   DRUM_PADS,
   asDecided,
@@ -57,11 +74,11 @@ import {
   heardCause,
   heardAndSent,
   keyConflictText,
-  keyName,
   makeRoom,
   movedText,
   moveToKeys,
   notesText,
+  onKey,
   runsOf,
   sharedDifferences,
   wrongKey,
@@ -71,21 +88,23 @@ import {
   type SentTake,
 } from '../../utils/heardNoteCorrection';
 
-export interface GuidedRecordingIntent {
-  source: 'hardware' | 'software';
-  requestId: number;
-}
+/** What the window opens for. The app plays the notes of a kit or an instrument; one sound is played by hand. */
+export type RecordingStart = 'kit' | 'instrument' | 'one';
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   instrument: 'drum' | 'multisample';
   target: RecordingTarget;
-  maxDuration?: number;
-  guidedIntent?: GuidedRecordingIntent;
+  start: RecordingStart;
+  /** Where an instrument is recorded from, as far as the user has told it. */
+  source?: 'hardware' | 'software';
+  /** What gets the focus once the recordings were added and the window has closed. */
+  returnRef?: RefObject<HTMLElement | null>;
 }
 interface ReviewTake extends SessionTake {
   section?: SampleSection;
   name: string;
+  nameGiven: SentTake['nameGiven'];
   selected: boolean;
   rootNote: number;
   noteConfirmed?: boolean;
@@ -119,14 +138,6 @@ const button: React.CSSProperties = {
   background: 'var(--color-bg-primary, #fff)',
   color: 'inherit',
 };
-const summary: React.CSSProperties = { minHeight: 44, lineHeight: '44px', cursor: 'pointer' };
-const statusGrid: React.CSSProperties = {
-  ...box,
-  display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fit,minmax(170px,1fr))',
-  gap: 10,
-  marginTop: 10,
-};
 /** Turned off for a moment. Unlike a disabled button it keeps the focus. */
 const pausedButton = (paused: boolean) =>
   paused ? { 'aria-disabled': true, 'data-paused': true } : {};
@@ -139,7 +150,7 @@ const stateText: Record<CaptureStatus['state'], string> = {
   monitoring: 'on and ready',
   armed: 'waiting for sound',
   recording: 'recording',
-  'waiting-for-quiet': 'take finished, waiting for quiet',
+  'waiting-for-quiet': 'recorded, waiting for quiet',
   'capacity-full': 'recording space is full',
   stopped: 'stopped',
   error: 'problem, see the message below',
@@ -162,6 +173,7 @@ function heardIn(take: ReviewTake): NoteComparison | undefined {
 const asSent = (take: ReviewTake): SentTake => ({
   id: take.id,
   name: take.name,
+  nameGiven: take.nameGiven,
   rootNote: take.rootNote,
   sentNote: take.sentNote,
   comparison: heardIn(take),
@@ -172,6 +184,7 @@ const asSent = (take: ReviewTake): SentTake => ({
 });
 /** A key that the user gave by hand. */
 const byHand = { noteConfirmed: true, keyChosen: 'now', provisional: false } as const;
+const namedByApp = (name: string) => ({ name, nameGiven: 'app' }) as const;
 /** A provisional key is held by nobody, and neither is that of a zone that is not exported. */
 const isKeyTaken = (
   note: number,
@@ -198,31 +211,62 @@ function padProblem(
   );
 }
 const isUnheard = (take: ReviewTake) => take.sentNote !== undefined && !heardIn(take);
-const guidedPhases = [
-  ['connect', 'Connect'],
-  ['check', 'Check'],
-  ['record', 'Record'],
-  ['review', 'Review'],
-] as const;
+const NO_OPEN_NOTES: OpenNotes = { retries: [], missing: [], silent: [], unheard: [] };
+const counted = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+/** Pads without a sound are normal, but they are named, so that nobody looks for them later. */
+const silentText = ({ silent }: OpenNotes) =>
+  silent.length ? `${capital(silent.join(', '))} stayed silent.` : '';
+/** Why the window stays after recordings were added. */
+function leftText(takes: number, { retries, missing, unheard }: OpenNotes) {
+  const again = [...missing, ...retries.map(({ text }) => text), ...unheard];
+  return (
+    [
+      takes && `${counted(takes, 'recording')} ${takes === 1 ? 'is' : 'are'} still here.`,
+      again.length && `Still to be recorded: ${[...new Set(again)].join('; ')}.`,
+    ]
+      .filter(Boolean)
+      .join(' ') || 'Nothing is left to do here.'
+  );
+}
+/** How long the browser gets to tell which inputs there are, for which it needs no one. */
+const LIST_WAIT_MS = 4_000;
+const inputsOfBrowser = async (): Promise<AudioDevice[] | undefined> =>
+  (await navigator.mediaDevices?.enumerateDevices?.())
+    ?.filter((item) => item.kind === 'audioinput')
+    .map((item, index) => ({
+      deviceId: item.deviceId,
+      label: item.label || 'Input ' + (index + 1),
+      groupId: item.groupId,
+      named: !!item.label,
+    }));
+/** The longest recording by hand, in seconds. */
+const LONGEST = 20,
+  usualTrigger = { thresholdDb: -30, hysteresisDb: 6, preRoll: 0.25, silenceStop: 0.5 };
 
 export function RecordingModal({
   isOpen,
   onClose,
   instrument,
   target,
-  maxDuration = 20,
-  guidedIntent,
+  start: startWith,
+  source,
+  returnRef,
 }: Props) {
   const { state, dispatch } = useAppContext();
-  const [devices, setDevices] = useState<Array<{ deviceId: string; label: string }>>([]),
+  const [devices, setDevices] = useState<AudioDevice[]>([]),
     [deviceId, setDeviceId] = useState(''),
-    [audioSelectionVersion, setAudioSelectionVersion] = useState(0);
+    /** How often an input was chosen by hand since the recorder was opened. */
+    [audioSelectionVersion, setAudioSelectionVersion] = useState(0),
+    /** Inputs were connected or unplugged, and the browser has not told yet which there are. */
+    [inputsChanging, setInputsChanging] = useState(false),
+    /** How often it did not tell in time. “Default input” may be another one since then. */
+    [inputsUntold, setInputsUntold] = useState(0);
   const [mode, setMode] = useState<'manual' | 'sound'>('manual'),
-    [thresholdDb, setThresholdDb] = useState(-30),
-    [hysteresisDb, setHysteresisDb] = useState(6);
-  const [preRoll, setPreRoll] = useState(0.25),
-    [silenceStop, setSilenceStop] = useState(0.5),
-    [durationLimit, setDurationLimit] = useState(Math.min(20, maxDuration));
+    [thresholdDb, setThresholdDb] = useState(usualTrigger.thresholdDb),
+    [hysteresisDb, setHysteresisDb] = useState(usualTrigger.hysteresisDb);
+  const [preRoll, setPreRoll] = useState(usualTrigger.preRoll),
+    [silenceStop, setSilenceStop] = useState(usualTrigger.silenceStop),
+    [durationLimit, setDurationLimit] = useState(LONGEST);
   const [status, setStatus] = useState<CaptureStatus>({ state: 'idle' }),
     [error, setError] = useState(''),
     [feedback, setFeedback] = useState(''),
@@ -233,7 +277,9 @@ export function RecordingModal({
     [appliedTakeIds, setAppliedTakeIds] = useState<string[]>([]);
   const [resolution, setResolution] = useState<Resolution>(''),
     [applying, setApplying] = useState(false),
-    [previewActive, setPreviewActive] = useState(false),
+    /** The recording that can be heard, or is being prepared for it. */
+    [playing, setPlaying] = useState<string | undefined>(),
+    previewActive = playing !== undefined,
     /** The request of a recording that is about to start, from the press on, so that Stop can end it. */
     [startingRequest, setStartingRequest] = useState<number | undefined>(),
     [rangeActive, setAutomaticActive] = useState(false),
@@ -255,14 +301,20 @@ export function RecordingModal({
     /** Takes that ended only because others were added. Nobody had reviewed them. */
     [lateTakeIds, setLateTakeIds] = useState<string[]>([]),
     busy = applying || question;
-  const [guidedStep, setGuidedStep] = useState<GuidedSamplingStep>('connect'),
-    [committedCount, setCommittedCount] = useState(0),
-    [guidedAudioVersion, setGuidedAudioVersion] = useState(0),
-    [connectionReady, setConnectionReady] = useState(false),
-    [unfinishedCount, setUnfinishedCount] = useState(0);
-  /** Drums are recorded automatically only once that is chosen. It selects the remembered input. */
-  const [kitOpen, setKitOpen] = useState(false),
-    /** The latest answer for each pad. It outlives the take or run that it was given for. */
+  /** Who plays the notes, once it is another than the window was opened for. */
+  const [wayChosen, setWay] = useState<'auto' | 'one' | undefined>(),
+    way = wayChosen ?? (startWith === 'one' ? 'one' : 'auto'),
+    /** What the automatic way still knows of its notes is kept while they are played by hand. */
+    [autoSeen, setAutoSeen] = useState(false),
+    /** The recording whose name, section and key can be changed. */
+    [changing, setChanging] = useState<string | undefined>(),
+    /** Recordings were added, but not everything is done, so the window has stayed. */
+    [added, setAdded] = useState(false),
+    /** What the automatic recording still has to do. */
+    [openNotes, setOpenNotesState] = useState<OpenNotes>(NO_OPEN_NOTES),
+    /** The input is only open to be asked for, which is no recording. */
+    [connecting, setConnecting] = useState(false);
+  const /** The latest answer for each pad. It outlives the take or run that it was given for. */
     [padDecisions, setPadDecisions] = useState<readonly PadDecision[]>([]),
     /** Takes could not be added because of their pads. Shown for as long as that is so. */
     [padsRefused, setPadsRefused] = useState(false),
@@ -273,12 +325,11 @@ export function RecordingModal({
       checkBytesRef.current = bytes;
       setCheckBytesState(bytes);
     }, []),
-    openRetriesRef = useRef<string[]>([]),
-    setOpenRetries = useCallback((takeIds: string[]) => {
-      openRetriesRef.current = takeIds;
-    }, []),
-    guidedIntentRef = useRef(guidedIntent);
-  guidedIntentRef.current = guidedIntent;
+    openNotesRef = useRef(NO_OPEN_NOTES),
+    setOpenNotes = useCallback((open: OpenNotes) => {
+      openNotesRef.current = open;
+      setOpenNotesState(open);
+    }, []);
   const [reservation] = useState(() => new RecorderReservation()),
     reserveInput = useCallback(() => reservation.use(), [reservation]),
     /** For the input of the session. */
@@ -287,7 +338,8 @@ export function RecordingModal({
     /** Counts the sessions, because only the last one speaks. It does not hold on to any audio. */
     lastSessionRef = useRef(0),
     previewRef = useRef<
-      { context: AudioContext; source: AudioBufferSourceNode; id: string } | undefined
+      | { context: AudioContext; source: AudioBufferSourceNode; id: string; over: () => void }
+      | undefined
     >(undefined),
     operationRef = useRef<string | undefined>(undefined),
     openQuestionRef = useRef<string | undefined>(undefined),
@@ -297,6 +349,10 @@ export function RecordingModal({
     /** The key that Replace was chosen for. */
     replacingRootRef = useRef<number | undefined>(undefined),
     generationRef = useRef(0),
+    /** Counts how often the browser was asked for the inputs, because only the last answer counts. */
+    listRequestRef = useRef(0),
+    /** Since the first change of the inputs that is not answered. `over`: it is waited for no more. */
+    changeRef = useRef<{ timer: number; over: boolean } | undefined>(undefined),
     applyGenerationRef = useRef(0),
     applyAbortRef = useRef<AbortController | undefined>(undefined),
     previewGenerationRef = useRef(0),
@@ -314,7 +370,7 @@ export function RecordingModal({
     /** Where the focus goes once a correction has taken its button away. */
     correctedRef = useRef<Correction | undefined>(undefined),
     announcedHeardRef = useRef({ audio: new WeakSet<AudioBuffer>(), takes: 0 }),
-    finishRef = useRef<HTMLButtonElement>(null),
+    leftRef = useRef<HTMLDivElement>(null),
     wasBusy = useRef(false),
     wasAsked = useRef(false);
   stateRef.current = state;
@@ -324,6 +380,12 @@ export function RecordingModal({
     takesRef.current = next;
     setTakes(next);
   }, []);
+  const noteLabel = useCallback(
+    (note: number) => midiNoteToString(note, state.midiNoteMapping),
+    [state.midiNoteMapping],
+  );
+  const noteLabelRef = useRef(noteLabel);
+  noteLabelRef.current = noteLabel;
   const zoneCount = state.multisampleFiles.length;
   /** The one zone to replace, when that is not simply whatever is exported on the target's key. */
   const chosenZone = target.kind === 'multisample' && !targetUsed ? target.zone : undefined,
@@ -338,10 +400,15 @@ export function RecordingModal({
   resolutionRef.current = resolution;
   targetRootRef.current = targetRoot;
   targetUsedRef.current = targetUsed;
+  /** The pad looks empty, but it is the place in the export of a sound that is shown elsewhere. */
+  const targetUnseen =
+    target.kind === 'drum' && target.padIndex !== undefined
+      ? usedUnseenText(state.drumSamples, { padIndex: target.padIndex })
+      : undefined;
   const occupied = useMemo(
     () =>
       target.kind === 'drum' && target.padIndex !== undefined
-        ? state.drumSamples[target.padIndex]?.isLoaded
+        ? state.drumSamples[target.padIndex]?.isLoaded || !!targetUnseen
         : target.kind === 'multisample' && target.zone
           ? !!chosenZone
           : target.kind === 'multisample' && target.rootNote !== undefined
@@ -349,7 +416,7 @@ export function RecordingModal({
                 (file) => file.included !== false && file.rootNote === target.rootNote,
               )
             : false,
-    [chosenZone, state.drumSamples, state.multisampleFiles, target],
+    [chosenZone, state.drumSamples, state.multisampleFiles, target, targetUnseen],
   );
   const openedForPad =
       target.kind === 'drum' && resolution !== 'choose-empty' ? target.padIndex : undefined,
@@ -370,7 +437,10 @@ export function RecordingModal({
     updateTakes((current) =>
       current.map((take) =>
         take.pad && indices.includes(take.pad.padIndex) && padSound(pads, take.pad.padIndex)
-          ? { ...take, pad: decidePad(take.pad.padIndex, pads, choice === 'replace') }
+          ? {
+              ...take,
+              pad: { ...take.pad, ...decidePad(take.pad.padIndex, pads, choice === 'replace') },
+            }
           : take,
       ),
     );
@@ -408,7 +478,8 @@ export function RecordingModal({
     else setError(reason);
   }, []);
   /** The target only matters for takes that have no pad of their own. */
-  const asksTarget = !!occupied && (!kitOpen || takes.some((take) => take.selected && !take.pad));
+  const asksTarget =
+    !!occupied && (way === 'one' || takes.some((take) => take.selected && !take.pad));
   const supported =
     !!navigator.mediaDevices?.getUserMedia &&
     typeof AudioContext !== 'undefined' &&
@@ -419,8 +490,9 @@ export function RecordingModal({
     previewRef.current = undefined;
     const pending = [...pendingPreviewContextsRef.current];
     pendingPreviewContextsRef.current.clear();
-    if (clearActive) setPreviewActive(false);
+    if (clearActive) setPlaying(undefined);
     if (owned) {
+      owned.over();
       owned.source.onended = null;
       try {
         owned.source.stop();
@@ -498,6 +570,49 @@ export function RecordingModal({
     dialogRef: discardRef,
     onClose: resume,
   });
+  const endChange = useCallback(() => {
+    window.clearTimeout(changeRef.current?.timer);
+    changeRef.current = undefined;
+    setInputsChanging(false);
+  }, []);
+  /**
+   * Asks the browser which inputs there are, and tells whether it has answered in time. An answer
+   * that comes later still counts, unless it was asked again since.
+   */
+  const readInputs = useCallback(
+    async (ask: () => Promise<AudioDevice[] | undefined>) => {
+      const generation = generationRef.current,
+        request = ++listRequestRef.current,
+        isLast = () => generation === generationRef.current && request === listRequestRef.current;
+      /** An empty list says nothing about a change, and neither does none. */
+      const settle = (found?: AudioDevice[]) => {
+        if (!isLast()) return;
+        if (found) setDevices(found);
+        if (changeRef.current && !changeRef.current.over && !found?.length)
+          setInputsUntold((times) => times + 1);
+        endChange();
+      };
+      let timer: number | undefined;
+      const answered = await Promise.race([
+        ask().then(
+          (found) => {
+            settle(found);
+            return true;
+          },
+          () => {
+            settle();
+            return false;
+          },
+        ),
+        new Promise<boolean>((resolve) => {
+          timer = window.setTimeout(() => resolve(false), LIST_WAIT_MS);
+        }),
+      ]);
+      window.clearTimeout(timer);
+      return answered;
+    },
+    [endChange],
+  );
   useEffect(() => {
     if (!isOpen) {
       applyGenerationRef.current += 1;
@@ -507,12 +622,14 @@ export function RecordingModal({
       checkBytesRef.current = 0;
       setApplying(false);
       setAutomaticActive(false);
-      setKitOpen(false);
+      setWay(undefined);
+      setAutoSeen(false);
+      setAudioSelectionVersion(0);
       void dispose();
       void stopPreview();
       return;
     }
-    const generation = ++generationRef.current;
+    generationRef.current += 1;
     applyGenerationRef.current += 1;
     applyAbortRef.current?.abort();
     applyAbortRef.current = undefined;
@@ -536,36 +653,40 @@ export function RecordingModal({
     setPadDecisions([]);
     setHeardAnnouncement('');
     announcedHeardRef.current = { audio: new WeakSet(), takes: 0 };
-    setGuidedStep('connect');
-    setCommittedCount(0);
-    setGuidedAudioVersion(0);
-    const refresh = () => {
-      void navigator.mediaDevices
-        ?.enumerateDevices?.()
-        .then((items) => {
-          if (generation === generationRef.current)
-            setDevices(
-              items
-                .filter((item) => item.kind === 'audioinput')
-                .map((item, index) => ({
-                  deviceId: item.deviceId,
-                  label: item.label || 'Input ' + (index + 1),
-                })),
-            );
-        })
-        .catch(() => {
-          if (generation === generationRef.current) setDevices([]);
-        });
-    };
-    refresh();
-    navigator.mediaDevices?.addEventListener?.('devicechange', refresh);
+    setChanging(undefined);
+    setAdded(false);
+    setOpenNotes(NO_OPEN_NOTES);
+    setConnecting(false);
+    const untold = () => setInputsUntold((times) => times + 1),
+      changed = () => {
+        if (changeRef.current?.over) untold();
+        else if (!changeRef.current) {
+          const change = { timer: 0, over: false };
+          change.timer = window.setTimeout(() => {
+            change.over = true;
+            setInputsChanging(false);
+            untold();
+          }, LIST_WAIT_MS);
+          changeRef.current = change;
+          setInputsChanging(true);
+        }
+        void readInputs(inputsOfBrowser);
+      };
+    const answer = readInputs(inputsOfBrowser),
+      request = listRequestRef.current;
+    void answer.then((answered) => {
+      // Those of an earlier visit may not be there any more.
+      if (!answered && request === listRequestRef.current) setDevices([]);
+    });
+    navigator.mediaDevices?.addEventListener?.('devicechange', changed);
     return () => {
       generationRef.current += 1;
       applyGenerationRef.current += 1;
       applyAbortRef.current?.abort();
       applyAbortRef.current = undefined;
       operationRef.current = undefined;
-      navigator.mediaDevices?.removeEventListener?.('devicechange', refresh);
+      navigator.mediaDevices?.removeEventListener?.('devicechange', changed);
+      endChange();
       // However the recorder goes, nobody is left to answer its question.
       if (openQuestionRef.current)
         dispatch({
@@ -576,7 +697,7 @@ export function RecordingModal({
       void dispose();
       void stopPreview();
     };
-  }, [dispatch, dispose, isOpen, stopPreview]);
+  }, [dispatch, dispose, endChange, isOpen, readInputs, setOpenNotes, stopPreview]);
   useEffect(() => {
     const receipt = state.recordingCommitResult;
     if (!operationRef.current || receipt?.operationId !== operationRef.current) return;
@@ -589,7 +710,7 @@ export function RecordingModal({
     }
     setQuestion(false);
     if (receipt.status === 'rejected') {
-      const reason = receipt.error || 'The project changed. No takes were added.';
+      const reason = receipt.error || 'The project changed. No recordings were added.';
       showRefusal(reason);
       setAnnouncedElsewhere(receipt.untold ? '' : reason);
       return;
@@ -602,18 +723,25 @@ export function RecordingModal({
     const appliedIds = new Set(receipt.appliedIds || []);
     updateTakes((current) => current.filter((take) => !appliedIds.has(take.id)));
     setAppliedTakeIds((current) => [...current, ...appliedIds]);
-    const appliedCount = receipt.appliedIds?.length || 0,
-      overflow = receipt.overflowCount || 0,
-      retained = receipt.retainedIds?.length || 0;
-    const added = `${appliedCount} take${appliedCount === 1 ? '' : 's'} added${instrument === 'drum' && overflow ? `; ${overflow} kept unassigned` : ''}${retained ? `; ${retained} retained in review` : ''}.`;
-    setFeedback(added);
-    setAnnouncedElsewhere(added);
-    if (guidedIntentRef.current && appliedCount > 0) {
-      setCommittedCount((count) => count + appliedCount);
-      const open = [...takesRef.current.map(({ id }) => id), ...openRetriesRef.current];
-      setGuidedStep(open.some((id) => !appliedIds.has(id)) ? 'review' : 'finish');
+    const { retries, missing, unheard } = openNotesRef.current;
+    if (
+      !takesRef.current.length &&
+      // Help can be open above it. Its reader comes back to where it was opened.
+      isInTopDialog(closeRef.current) &&
+      !missing.length &&
+      !unheard.length &&
+      retries.every(({ takeId }) => appliedIds.has(takeId))
+    ) {
+      close();
+      requestAnimationFrame(() => returnRef?.current?.focus());
+      return;
     }
-  }, [instrument, showRefusal, state.recordingCommitResult, updateTakes]);
+    const overflow = receipt.overflowCount || 0;
+    setFeedback(
+      `${counted(appliedIds.size, 'sound')} added${instrument === 'drum' && overflow ? `; ${overflow} kept without a pad` : ''}.`,
+    );
+    setAdded(true);
+  }, [close, instrument, returnRef, showRefusal, state.recordingCommitResult, updateTakes]);
   useLayoutEffect(() => {
     if (question) wasAsked.current = true;
     if (busy) {
@@ -632,11 +760,11 @@ export function RecordingModal({
         focused.matches(':disabled') ||
         !dialogRef.current?.contains(focused))
     )
-      [addRef, finishRef, closeRef]
+      [leftRef, addRef, closeRef]
         .find(({ current }) => current && !current.matches(':disabled'))
         ?.current?.focus();
     wasBusy.current = wasAsked.current = false;
-  }, [busy, question, guidedStep]);
+  }, [busy, question]);
   // Replace was agreed to for one take at one key. For anything else it has to be chosen again.
   useLayoutEffect(() => {
     if (!resolution || target.kind !== 'multisample') return;
@@ -679,7 +807,7 @@ export function RecordingModal({
     }),
     [],
   );
-  const makeSession = (generation: number) => {
+  const makeSession = (generation: number, onProblem: (reason: string) => void) => {
     const id = ++lastSessionRef.current;
     let failed = false;
     const session: CaptureSession = new CaptureSession({
@@ -711,15 +839,18 @@ export function RecordingModal({
         if (sessionRef.current === session) void dispose();
       },
       onError: (value) => {
-        if (generation === generationRef.current) setError(value);
+        if (generation === generationRef.current) onProblem(value);
       },
       onTake: async (take) => {
         if (generation !== generationRef.current)
           throw new DOMException('Recording closed', 'AbortError');
         const existing = takesRef.current;
-        if (existing.length >= 32) throw new Error('The review tray is full.');
+        if (existing.length >= 32) throw new Error('There is no room for more recordings.');
         let rootNote = 60,
-          hasKey = true;
+          hasKey = true,
+          name = `Recording ${existing.length + 1}`;
+        if (!existing.length && openedForPadRef.current !== undefined)
+          name = capital(DRUM_LAYOUT[openedForPadRef.current]?.name ?? name);
         if (instrument === 'multisample') {
           const explicitRoot =
               existing.length === 0 &&
@@ -739,9 +870,10 @@ export function RecordingModal({
           // A finished recording is never thrown away. Without a key it only waits in review.
           hasKey = proposed !== undefined;
           rootNote = proposed ?? start;
+          if (explicitRoot !== undefined) name = noteLabelRef.current(rootNote);
           if (!hasKey && generation === generationRef.current)
             setError(
-              'All MIDI root notes are already reserved. The take is kept in review without a key, and is not selected.',
+              'All keys are taken already. The recording is kept without a key, and is not ticked.',
             );
         }
         if (generation === generationRef.current) {
@@ -752,7 +884,7 @@ export function RecordingModal({
             ...current,
             {
               ...take,
-              name: 'Take ' + (current.length + 1),
+              ...namedByApp(name),
               selected: !late && hasKey,
               rootNote,
               noteConfirmed:
@@ -798,10 +930,6 @@ export function RecordingModal({
     },
     [usage],
   );
-  const noteLabel = useCallback(
-    (note: number) => midiNoteToString(note, state.midiNoteMapping),
-    [state.midiNoteMapping],
-  );
   const retainAutomaticTake = useCallback(
     (result: AutoSampleResult & { run: number; pad?: PadDestination }, replaces?: string) => {
       if (generationRef.current < 1) return;
@@ -817,7 +945,10 @@ export function RecordingModal({
           { padIndex } = pad;
         const review: ReviewTake = {
           ...result.take,
-          name: replaced?.name ?? keyName(result.rootNote),
+          ...namedByApp(
+            pad.numbered ? noteLabel(result.rootNote) : capital(DRUM_LAYOUT[padIndex].name),
+          ),
+          ...(replaced && { name: replaced.name, nameGiven: replaced.nameGiven }),
           rootNote: 60,
           noteConfirmed: true,
           playedNote: result.rootNote,
@@ -856,6 +987,7 @@ export function RecordingModal({
         ...(replaced
           ? {
               name: replaced.name,
+              nameGiven: replaced.nameGiven,
               rootNote: replaced.rootNote,
               noteConfirmed:
                 replaced.noteConfirmed || (replaced.rootNote === sentNote && !replaced.provisional),
@@ -863,7 +995,7 @@ export function RecordingModal({
               provisional: replaced.provisional,
             }
           : {
-              name: keyName(sentNote),
+              ...namedByApp(noteLabel(sentNote)),
               rootNote: sentNote,
               noteConfirmed: !provisional,
               provisional,
@@ -878,16 +1010,15 @@ export function RecordingModal({
         ),
       );
       if (replaces && !replaced)
-        setFeedback(
-          'The take to replace has changed, so the new recording was added as a separate take.',
-        );
+        setFeedback('The recording to replace has changed, so the new one was added beside it.');
     },
-    [updateTakes],
+    [noteLabel, updateTakes],
   );
   const changeAutomatic = useCallback(
     (running: boolean) => {
       setAutomaticActive(running);
       if (!running) return;
+      setAdded(false);
       inputRequestRef.current += 1;
       // Manual recording can only have left a failed input behind. It is not part of this run.
       setError('');
@@ -920,11 +1051,17 @@ export function RecordingModal({
     const stuckNote = severalSounds.takeStuckNote();
     if (stuckNote) tellStuckNote(stuckNote);
   }, [instrument, isOpen, soundsSummary, tellStuckNote]);
+  /** The same from an input that is open. It names none when it was closed meanwhile. */
+  const listInputs = (session: CaptureSession) =>
+    readInputs(async () => {
+      const found = await session.enumerateInputs();
+      return found.length ? found : inputsOfBrowser();
+    });
   /** Opens the input. Gives the session when it is open and nothing else was asked for since. */
-  const enable = async (request = ++inputRequestRef.current) => {
+  const openInput = async (request: number, onProblem: (reason: string) => void) => {
     if (busy) return;
     if (!supported) {
-      setError('Recording requires a supported browser on HTTPS; import an audio file instead.');
+      onProblem('Recording requires a supported browser on HTTPS; import an audio file instead.');
       return;
     }
     const generation = generationRef.current,
@@ -942,10 +1079,10 @@ export function RecordingModal({
     try {
       endUse = reserveInput();
     } catch (reason) {
-      setError((reason as Error).message);
+      onProblem((reason as Error).message);
       return;
     }
-    const session = makeSession(generation);
+    const session = makeSession(generation, onProblem);
     sessionRef.current = session;
     endUseRef.current = endUse;
     const enabled = await session.enableInput(deviceId);
@@ -955,11 +1092,40 @@ export function RecordingModal({
       if (sessionRef.current === session) sessionRef.current = undefined;
       return;
     }
-    if (enabled) {
-      const found = await session.enumerateInputs();
-      if (generation === generationRef.current && found.length) setDevices(found);
-    }
     return enabled && !isReplaced() ? session : undefined;
+  };
+  /** The same, with the names of the inputs, which are not needed to record. */
+  const enable = async (request = ++inputRequestRef.current) => {
+    const generation = generationRef.current,
+      applyGeneration = applyGenerationRef.current,
+      session = await openInput(request, setError);
+    if (session) await listInputs(session);
+    return generation === generationRef.current &&
+      applyGeneration === applyGenerationRef.current &&
+      request === inputRequestRef.current
+      ? session
+      : undefined;
+  };
+  /**
+   * For automatic recording, which opens the input itself for each note. Here the browser asks once
+   * and tells the names of the inputs. The input is closed again at once.
+   */
+  const connectSound = async () => {
+    const generation = generationRef.current,
+      request = ++inputRequestRef.current;
+    let problem = 'The input was not opened.';
+    setConnecting(true);
+    try {
+      const session = await openInput(request, (reason) => (problem = reason));
+      if (!session) return problem;
+      return (await listInputs(session))
+        ? undefined
+        : 'The browser did not tell which inputs there are. Try again, or reload the page.';
+    } finally {
+      // Whatever was asked for since has closed it already.
+      if (request === inputRequestRef.current) await dispose();
+      if (generation === generationRef.current) setConnecting(false);
+    }
   };
   const begin = async (kind: 'start' | 'arm', request: number) => {
     const generation = generationRef.current,
@@ -990,6 +1156,7 @@ export function RecordingModal({
     if (busy) return;
     // Known from the start, so that Stop ends it also while a take that played still closes.
     const request = ++inputRequestRef.current;
+    setAdded(false);
     setStartingRequest(request);
     try {
       await begin(kind, request);
@@ -1009,23 +1176,56 @@ export function RecordingModal({
     sessionRef.current = undefined;
     endUse?.();
   };
-  const auditionBuffer = async (audioBuffer: AudioBuffer, id: string, section?: SampleSection) => {
+  /** Leads to what was recorded, so that it can be added with one more press. */
+  const stopByHand = async () => {
+    const before = takesRef.current.length;
+    await stop();
+    if (takesRef.current.length > before)
+      requestAnimationFrame(() => {
+        if (isInTopDialog(addRef.current) && !addRef.current?.disabled) addRef.current?.focus();
+      });
+  };
+  /** The target and what was recorded are kept. An input that is on is turned off first. */
+  const changeWay = () => {
+    void stopPreview();
+    if (way === 'auto') {
+      setAutoSeen(true);
+      setWay('one');
+      return;
+    }
+    void disconnect();
+    setError('');
+    setWay('auto');
+  };
+  /** Unlike Stop, nothing that was recorded is waited for, because nothing was. */
+  const disconnect = () => {
+    inputRequestRef.current += 1;
+    setStatus({ state: 'idle' });
+    return dispose();
+  };
+  /** Tells whether it could be heard, once it has ended or was stopped. */
+  const auditionBuffer = async (
+    audioBuffer: AudioBuffer,
+    id: string,
+    section?: SampleSection,
+  ): Promise<boolean> => {
     const generation = generationRef.current,
       previewGeneration = ++previewGenerationRef.current;
-    setPreviewActive(true);
+    setPlaying(id);
     await releasePreview(false);
     if (generation !== generationRef.current || previewGeneration !== previewGenerationRef.current)
-      return;
+      return false;
     if (
       sessionRef.current &&
       ['armed', 'recording', 'waiting-for-quiet'].includes(sessionRef.current.status.state)
     )
       await stop();
     if (generation !== generationRef.current || previewGeneration !== previewGenerationRef.current)
-      return;
-    const context = audioContextManager.createContext();
-    pendingPreviewContextsRef.current.add(context);
+      return false;
+    let context: AudioContext | undefined;
     try {
+      context = audioContextManager.createContext();
+      pendingPreviewContextsRef.current.add(context);
       await context.resume();
       pendingPreviewContextsRef.current.delete(context);
       if (
@@ -1033,41 +1233,50 @@ export function RecordingModal({
         previewGeneration !== previewGenerationRef.current
       ) {
         await closeContext(context);
-        return;
+        return false;
       }
       const source = context.createBufferSource();
       source.buffer = audioBuffer;
       source.connect(context.destination);
-      const owned = { context, source, id };
-      previewRef.current = owned;
+      let over = () => {};
+      const isOver = new Promise<void>((resolve) => (over = resolve)),
+        owned = { context, source, id, over };
       source.onended = () => {
         if (previewRef.current !== owned) return;
         previewRef.current = undefined;
         source.onended = null;
         source.disconnect();
-        setPreviewActive(false);
-        void context.close().catch(() => undefined);
+        setPlaying(undefined);
+        owned.over();
+        void owned.context.close().catch(() => undefined);
       };
       if (section) {
         const bounds = normalizeSection(audioBuffer, section);
         source.start(0, bounds.inPoint, bounds.outPoint - bounds.inPoint);
       } else source.start();
+      previewRef.current = owned;
+      await isOver;
+      return true;
     } catch (reason) {
-      pendingPreviewContextsRef.current.delete(context);
-      await closeContext(context);
+      if (context) {
+        pendingPreviewContextsRef.current.delete(context);
+        await closeContext(context);
+      }
       if (
         generation === generationRef.current &&
         previewGeneration === previewGenerationRef.current
       )
         setError(reason instanceof Error ? reason.message : 'Preview could not start.');
-      setPreviewActive(!!previewRef.current || pendingPreviewContextsRef.current.size > 0);
+      if (previewGeneration === previewGenerationRef.current) setPlaying(undefined);
+      return false;
     }
   };
   const audition = (take: ReviewTake) => auditionBuffer(take.audioBuffer, take.id, take.section);
   /** Listens to the takes one after another, and never while anything is being recorded. */
-  const active = ['requesting-permission', 'armed', 'recording', 'waiting-for-quiet'].includes(
-      status.state,
-    ),
+  const isCapturing = ['armed', 'recording', 'waiting-for-quiet'].includes(status.state),
+    active = isCapturing || status.state === 'requesting-permission',
+    /** The input is on, or about to be, and stays on until it is turned off. */
+    inputOn = active || ['monitoring', 'capacity-full'].includes(status.state),
     unheard =
       isOpen && !automaticActive && !active && !busy
         ? // Add waits for these.
@@ -1134,7 +1343,8 @@ export function RecordingModal({
       own = takes.find(({ id }) => id === refused);
     if (own && !own.noteConfirmed && typeof ownProposal(own) === 'string') return undefined;
     const keys = refusedKeys && correctionKeys(sentTakes, refusedKeys),
-      result = keys && moveToKeys(sentTakes, keys, state.multisampleFiles, intoExcluded(takes));
+      result =
+        keys && moveToKeys(sentTakes, keys, state.multisampleFiles, noteLabel, intoExcluded(takes));
     return result && 'conflict' in result ? keyConflictText(result.conflict, noteLabel) : undefined;
   })();
   useEffect(() => {
@@ -1148,7 +1358,7 @@ export function RecordingModal({
       keys = correctionKeys(among, of);
     if (!keys) return;
     const zones = stateRef.current.multisampleFiles,
-      result = moveToKeys(current, keys, zones, intoExcluded(current));
+      result = moveToKeys(current, keys, zones, noteLabel, intoExcluded(current));
     if ('conflict' in result) {
       setRefusedKeys(of);
       return;
@@ -1183,7 +1393,7 @@ export function RecordingModal({
     const next =
       row &&
       (row.querySelector<HTMLElement>('[data-corrected-take]') ??
-        row.querySelector<HTMLElement>('.studio-note-suggestion button:enabled'));
+        row.querySelector<HTMLElement>('[data-change]'));
     (next || trayRef.current)?.focus();
   }, [takes]);
   // Told once for all takes together: the selected ones when the last of them was listened to,
@@ -1207,13 +1417,17 @@ export function RecordingModal({
     }
     fresh.forEach(({ audioBuffer }) => known.audio.add(audioBuffer));
     known.takes = due.length;
-    setHeardAnnouncement(`${wrongKeysText(due.length)} See the review tray.`);
+    setHeardAnnouncement(`${wrongKeysText(due.length)} Look at what was recorded.`);
   }, [confirmDiscard, listeningToSelected, stillListening, wrongTakes]);
   const confirmTakeNote = (id: string, rootNote: number) => {
     if (!Number.isInteger(rootNote) || rootNote < 0 || rootNote > 127) return;
+    // The question about the key goes with its answer, unless everything of this recording is open.
+    if (id !== changing) correctedRef.current = { take: id };
     updateTakes((current) =>
       makeRoom(
-        current.map((take) => (take.id === id ? { ...take, rootNote, ...byHand } : take)),
+        current.map((take) =>
+          take.id === id ? { ...onKey(take, rootNote, noteLabel), ...byHand } : take,
+        ),
         stateRef.current.multisampleFiles,
       ),
     );
@@ -1272,11 +1486,11 @@ export function RecordingModal({
       return;
     }
     if (instrument === 'multisample' && adding.some((take) => !take.noteConfirmed)) {
-      setError('Confirm or choose the original note for each selected take.');
+      setError('Confirm or choose the key of each recording that is ticked.');
       return;
     }
     if (asksTarget && !resolution) {
-      setError('Choose how to resolve the occupied recording target.');
+      setError('Choose first what happens to the sound that is there already.');
       return;
     }
     if (asksTarget && resolution === 'cancel') return;
@@ -1328,6 +1542,7 @@ export function RecordingModal({
         takes: selected.map((take, index) => ({
           id: take.id,
           name: take.name,
+          namedByApp: take.nameGiven === 'app',
           audioBuffer: take.audioBuffer,
           section: take.section,
           ...(take.pad && { pad: onPadsNow(take.pad, stateRef.current.drumSamples) }),
@@ -1349,16 +1564,25 @@ export function RecordingModal({
       applyAbortRef.current = undefined;
       const operationId = crypto.randomUUID();
       operationRef.current = operationId;
-      dispatch({ type: 'COMMIT_PREPARED_RECORDINGS', payload: { operationId, prepared } });
+      dispatch({
+        type: 'COMMIT_PREPARED_RECORDINGS',
+        payload: { operationId, prepared, remark: silentText(openNotesRef.current) },
+      });
     } catch (reason) {
       if (generation === generationRef.current && applyGeneration === applyGenerationRef.current) {
         applyAbortRef.current = undefined;
         setApplying(false);
-        showRefusal(reason instanceof Error ? reason.message : 'Takes could not be prepared.');
+        showRefusal(
+          reason instanceof Error ? reason.message : 'The recordings could not be prepared.',
+        );
       }
     }
   };
   if (!isOpen) return null;
+  const chooseInput = (id: string) => {
+    setDeviceId(id);
+    setAudioSelectionVersion((version) => version + 1);
+  };
   const openedFor = (target.kind === 'drum' && target.padIndex) || 0;
   // From the takes as they are now, so it goes as soon as they have a key or are removed.
   const withoutKey = takes
@@ -1367,19 +1591,17 @@ export function RecordingModal({
       const reason = isKeyTaken(sentNote!, takes, state.multisampleFiles)
         ? ', because another recording uses that key'
         : '';
-      return `The new take for ${noteLabel(sentNote!)} has no key yet${reason}. Choose one in the review tray.`;
+      return `The new recording of ${noteLabel(sentNote!)} has no key yet${reason}. Choose one below.`;
     })
     .join(' ');
   const configured = !!sessionRef.current && status.state !== 'error',
-    used = usage(),
-    guided = instrument === 'multisample' && !!guidedIntent;
+    used = usage();
   const peak = Math.max(0, ...(status.peaks || [0])),
-    takeSeconds = (status.elapsedFrames || 0) / (status.sampleRate || 1),
-    inputName = devices.find((device) => device.deviceId === deviceId)?.label || 'Default input';
-  /** Names the take and the zone that Replace swaps, from what is here now. */
+    takeSeconds = (status.elapsedFrames || 0) / (status.sampleRate || 1);
+  /** Names the recording and the one that Replace swaps, from what is here now. */
   const zoneReplacementText = (zone: MultisampleFile) => {
     const { selected } = divideTakes(true),
-      first = selected.length ? `“${selected[0].name}”` : 'the first selected take',
+      first = selected.length ? `“${selected[0].name}”` : 'the first recording that is ticked',
       text = chosenZoneText(state.multisampleFiles, zone, noteLabel, (name) =>
         mayReplace ? `Replace puts ${first} in place of ${name}.` : `${name} is not replaced.`,
       );
@@ -1389,7 +1611,7 @@ export function RecordingModal({
   const newZonesText = () => {
     const { selected, adding, staying } = divideTakes(mayReplace),
       replaced = mayReplace ? 1 : 0,
-      which = mayReplace ? 'other selected' : 'selected',
+      which = mayReplace ? 'other' : 'ticked',
       all = selected.length - replaced,
       added = adding.length - replaced,
       kept = staying.length;
@@ -1397,26 +1619,603 @@ export function RecordingModal({
     if (isFull) return fullInstrument(zoneCount).notice;
     if (all === 1)
       return added
-        ? `The ${which} take becomes a new zone.`
-        : `The ${which} take stays in review, because there is no free zone.`;
-    if (!kept) return `The ${all} ${which} takes become new zones.`;
-    if (!added) return `The ${all} ${which} takes stay in review, because there is no free zone.`;
-    return `Of the ${all} ${which} takes, ${added} become${added === 1 ? 's a new zone' : ' new zones'} and ${kept} stay${kept === 1 ? 's' : ''} in review, because there are no more free zones.`;
+        ? `The ${which} recording gets a key of its own.`
+        : `The ${which} recording stays here, because the instrument is full.`;
+    if (!kept) return `The ${all} ${which} recordings get keys of their own.`;
+    if (!added) return `The ${all} ${which} recordings stay here, because the instrument is full.`;
+    return `Of the ${all} ${which} recordings, ${counted(added, 'recording')} ${added === 1 ? 'is' : 'are'} added and ${kept} ${kept === 1 ? 'stays' : 'stay'} here, because the instrument is full then.`;
   };
   // With a chosen zone it is always told, otherwise only when not all takes can be added.
   const showsNewZones =
     chosenZone && occupied ? !mayReplace : isFull || divideTakes(mayReplace).staying.length > 0;
-  const reviewPosition = (index: number) => `${index + 1} of ${takes.length}`;
-  const guidedPhase =
-    guidedStep === 'connect'
-      ? connectionReady
-        ? 1
-        : 0
-      : guidedStep === 'capture'
-        ? 2
-        : guidedStep === 'review'
-          ? 3
-          : 4;
+  const reviewPosition = (index: number) => `${index + 1} of ${takes.length}`,
+    locked = busy || automaticActive;
+  /** Stop stands in the place of Start, from the press on. */
+  const canStop = isCapturing || startingRequest !== undefined,
+    adding = divideTakes(resolution === 'replace').adding,
+    closed = {
+      disabled: confirmDiscard,
+      inert: confirmDiscard,
+      'aria-hidden': confirmDiscard || undefined,
+    };
+  const byHandSettings = (
+    <AdvancedSection
+      changed={
+        [
+          mode === 'sound',
+          durationLimit !== LONGEST,
+          ...(mode === 'sound'
+            ? [
+                thresholdDb !== usualTrigger.thresholdDb,
+                hysteresisDb !== usualTrigger.hysteresisDb,
+                preRoll !== usualTrigger.preRoll,
+                silenceStop !== usualTrigger.silenceStop,
+              ]
+            : []),
+        ].filter(Boolean).length
+      }
+    >
+      <fieldset className="studio-recorder" disabled={configured || automaticActive}>
+        <div className="studio-guided-fields">
+          <label>
+            Recording starts
+            <select
+              aria-label="Recording starts"
+              value={mode}
+              onChange={(e) => setMode(e.target.value as 'manual' | 'sound')}
+              style={{ ...button, width: '100%' }}
+            >
+              <option value="manual">When I press Start</option>
+              <option value="sound">When sound is heard</option>
+            </select>
+          </label>
+          <Numeric
+            label="Longest recording"
+            value={durationLimit}
+            min={1}
+            max={LONGEST}
+            step={1}
+            set={setDurationLimit}
+          />
+          {mode === 'sound' && (
+            <>
+              <Numeric
+                label="Trigger threshold"
+                value={thresholdDb}
+                min={-72}
+                max={-6}
+                step={1}
+                set={setThresholdDb}
+              />
+              <Numeric
+                label="Trigger hysteresis"
+                value={hysteresisDb}
+                min={3}
+                max={24}
+                step={1}
+                set={setHysteresisDb}
+              />
+              <Numeric
+                label="Pre-roll"
+                value={preRoll}
+                min={0}
+                max={2}
+                step={0.05}
+                set={setPreRoll}
+              />
+              <Numeric
+                label="Silence stop"
+                value={silenceStop}
+                min={0.1}
+                max={5}
+                step={0.1}
+                set={setSilenceStop}
+              />
+            </>
+          )}
+        </div>
+      </fieldset>
+      <p>
+        Lengths are in seconds; threshold and hysteresis are in dB. All of these can be changed
+        while the sound is disconnected.
+      </p>
+      <p>
+        Recorder state: {status.state}.{' '}
+        {status.sampleRate
+          ? `${status.sampleRate} Hz, ${status.channels || 'unknown'} channels. ${
+              status.settingsReported
+                ? 'Input rate reported by the browser.'
+                : 'Input rate was not reported; capture context rate shown.'
+            }`
+          : ''}
+      </p>
+    </AdvancedSection>
+  );
+  const byHandSteps = (
+    <fieldset className="studio-recorder" data-one-sound>
+      <h3>1. Connect</h3>
+      <div className="studio-guided-fields">
+        <SoundSource
+          devices={devices}
+          value={deviceId}
+          disabled={configured || automaticActive}
+          onChange={chooseInput}
+        />
+      </div>
+      <div className="studio-connection">
+        <button
+          type="button"
+          onClick={() => void (busy ? undefined : inputOn ? disconnect() : enable())}
+          disabled={!supported || isCapturing || automaticActive || connecting}
+          {...pausedButton(busy)}
+          {...emphasis(!inputOn)}
+        >
+          {inputOn ? 'Disconnect' : status.state === 'error' ? 'Try again' : 'Connect'}
+        </button>
+        {/* Several sounds open and close the input for every note, and tell it themselves. */}
+        <p aria-live={soundsRunning ? 'off' : 'polite'}>Sound: {stateText[status.state]}</p>
+      </div>
+      <h3>2. Check</h3>
+      <div data-studio-recording-status data-capture-state={status.state}>
+        <meter
+          aria-label="Input level"
+          min={0}
+          max={1}
+          high={0.99}
+          value={Math.min(1, peak)}
+          style={{ width: '100%' }}
+        />
+        Level {Math.round(peak * 100)}%{peak >= 0.99 ? ', too loud: turn the source down' : ''}
+      </div>
+      <h3>3. Record</h3>
+      <p>
+        {mode === 'manual'
+          ? 'Press Start recording, make your sound, then press Stop recording.'
+          : 'Press Wait for sound, then make your sound. Recording starts when it is loud enough and ends after a short silence.'}
+      </p>
+      <div className="studio-connection">
+        <button
+          type="button"
+          onKeyDown={ignoreHeldEnter}
+          onClick={() => void (canStop ? stopByHand() : start(mode === 'manual' ? 'start' : 'arm'))}
+          disabled={automaticActive || (!canStop && (active || status.state === 'error'))}
+          {...pausedButton(busy && !canStop)}
+          {...emphasis(inputOn || canStop)}
+        >
+          {canStop ? 'Stop recording' : mode === 'manual' ? 'Start recording' : 'Wait for sound'}
+        </button>
+        <span>
+          {takeSeconds.toFixed(2)} s of up to {durationLimit} s
+        </span>
+      </div>
+    </fieldset>
+  );
+  const recorded = (againFor: (takeId: string) => RecordAgain | undefined) => (
+    <>
+      {error && <p role={error === announcedElsewhere ? undefined : 'alert'}>{error}</p>}
+      {added ? (
+        // It gets the focus, which reads it out.
+        <div ref={leftRef} tabIndex={-1} role="group" aria-label="What is left">
+          <p>
+            {feedback} {silentText(openNotes)}
+          </p>
+          <p data-left>{leftText(takes.length, openNotes)}</p>
+          <button type="button" onClick={requestClose} style={button}>
+            Leave
+          </button>
+        </div>
+      ) : (
+        feedback && <p role="status">{feedback}</p>
+      )}
+      <p aria-live="polite" data-takes-without-key>
+        {withoutKey}
+      </p>
+      <p className="studio-heard-announcement" aria-live="polite">
+        {heardAnnouncement}
+      </p>
+      {takes
+        .filter((take) => lateTakeIds.includes(take.id))
+        .map((take) => (
+          <p key={take.id} role="status">
+            “{take.name}” was still being recorded when you added the others. It was not added and
+            stays here.
+          </p>
+        ))}
+      <section
+        hidden={!takes.length && !asksTarget && !showsNewZones && !replaceDropped && !question}
+        aria-labelledby="recorded-heading"
+      >
+        <h3 id="recorded-heading" ref={trayRef} tabIndex={-1} data-recordings-heading>
+          What was recorded
+        </h3>
+        {takes.length > 0 && (
+          <p>
+            {takes.length} of {RECORDING_LIMITS.takes} recordings ·{' '}
+            {Math.min(100, Math.round((used.bytes / RECORDING_LIMITS.ownedBytes) * 100))}% of the
+            space used
+          </p>
+        )}
+        {(otherWrong > 0 || sharedRuns.length > 0) && (
+          <div className="studio-heard-notes" role="group" aria-label="Notes that differ">
+            {sharedRuns.map((shared) => (
+              <SharedNotes
+                key={shared.run ?? 'run'}
+                shared={shared}
+                of={severalRuns ? notesText(shared.notes, noteLabel) : undefined}
+                disabled={locked || active}
+                refusal={
+                  refusedKeys && 'run' in refusedKeys && refusedKeys.run === shared.run
+                    ? refusal
+                    : undefined
+                }
+                onMove={() => correctKeys({ run: shared.run })}
+              />
+            ))}
+            <p>
+              {otherWrong > 0 && (
+                <strong>{wrongKeysText(otherWrong, sharedRuns.length > 0)} </strong>
+              )}
+              {heardCause}
+            </p>
+          </div>
+        )}
+        {takes.map((take, index) => {
+          const which = `${take.name}, ${reviewPosition(index)}`,
+            open = changing === take.id,
+            again = againFor(take.id);
+          return (
+            <div
+              key={take.id}
+              role="group"
+              className="studio-recording-row"
+              data-take-row={take.id}
+              aria-label={`Recording ${which}`}
+            >
+              <label>
+                <input
+                  aria-label={`Select ${which}`}
+                  type="checkbox"
+                  disabled={locked}
+                  checked={take.selected}
+                  onChange={(e) =>
+                    updateTakes((current) =>
+                      current.map((item) =>
+                        item.id === take.id ? { ...item, selected: e.target.checked } : item,
+                      ),
+                    )
+                  }
+                />
+                <strong>{take.name}</strong>
+                <small>
+                  {take.pad
+                    ? capital(padName(take.pad))
+                    : instrument === 'multisample' && take.noteConfirmed
+                      ? `on ${noteLabel(take.rootNote)}`
+                      : ''}
+                </small>
+              </label>
+              <button
+                type="button"
+                aria-label={`${playing === take.id ? 'Stop' : 'Listen to'} ${which}`}
+                disabled={locked}
+                onClick={() => void (playing === take.id ? stopPreview() : audition(take))}
+                style={button}
+              >
+                {playing === take.id ? 'Stop' : 'Listen'}
+              </button>
+              <button
+                type="button"
+                aria-label={`Remove ${which}`}
+                disabled={locked}
+                onClick={() => {
+                  void stopPreview();
+                  updateTakes((current) => current.filter((item) => item.id !== take.id));
+                }}
+                style={button}
+              >
+                Remove
+              </button>
+              <button
+                type="button"
+                data-change
+                aria-label={`Change ${which}`}
+                aria-expanded={open}
+                onClick={() => setChanging(open ? undefined : take.id)}
+                style={button}
+              >
+                Change
+              </button>
+              {take.diagnostics?.map(({ kind, severity, message }) =>
+                severity === 'retry' ? (
+                  <p key={kind} role="alert">
+                    {message} Record it again before you tick it.
+                  </p>
+                ) : (
+                  <p key={kind} role="note" data-take-advisory={kind}>
+                    Good to know: {message}
+                  </p>
+                ),
+              )}
+              {again && (
+                <button
+                  type="button"
+                  aria-label={`Record ${which} again`}
+                  onKeyDown={ignoreHeldEnter}
+                  onClick={again.onAgain}
+                  disabled={again.disabled}
+                  style={button}
+                >
+                  Record again
+                </button>
+              )}
+              {take.pad && (
+                <PadTake
+                  destination={take.pad}
+                  pads={state.drumSamples}
+                  open={open}
+                  playedNote={`${noteLabel(take.playedNote!)} (MIDI ${take.playedNote})`}
+                  shared={takes.some(
+                    (other) =>
+                      other.id !== take.id &&
+                      (other.pad
+                        ? other.pad.padIndex === take.pad!.padIndex
+                        : other.selected && openedForPad === take.pad!.padIndex),
+                  )}
+                  disabled={locked}
+                  onDecide={(replace) =>
+                    decideAboutPads([take.pad!.padIndex], replace ? 'replace' : undefined)
+                  }
+                />
+              )}
+              <div className="studio-recording-change" hidden={!open}>
+                <label>
+                  Name{' '}
+                  <input
+                    aria-label={`Name of ${reviewPosition(index)}`}
+                    disabled={locked}
+                    value={take.name}
+                    onChange={(e) =>
+                      updateTakes((current) =>
+                        current.map((item) =>
+                          item.id === take.id
+                            ? { ...item, name: e.target.value, nameGiven: 'user' }
+                            : item,
+                        ),
+                      )
+                    }
+                    style={button}
+                  />
+                </label>
+                {instrument === 'multisample' && (
+                  <>
+                    <SampleSectionPicker
+                      audioBuffer={take.audioBuffer}
+                      section={take.section}
+                      label={`recording ${reviewPosition(index)}`}
+                      disabled={locked || active}
+                      beforeOpen={() => void stopPreview()}
+                      onChange={(section) => {
+                        void stopPreview();
+                        // The reason was about the sound before.
+                        setRefusedKeys(undefined);
+                        updateTakes((current) =>
+                          current.map((item) =>
+                            item.id === take.id ? { ...item, section, noteConfirmed: false } : item,
+                          ),
+                        );
+                      }}
+                    />
+                    <Numeric
+                      label={`Note number of ${reviewPosition(index)}`}
+                      text="MIDI note"
+                      value={take.rootNote}
+                      min={0}
+                      max={127}
+                      step={1}
+                      disabled={locked}
+                      set={(value) => confirmTakeNote(take.id, value)}
+                    />
+                  </>
+                )}
+              </div>
+              {instrument === 'multisample' && (
+                <>
+                  <div hidden={!open && take.noteConfirmed} style={{ flexBasis: '100%' }}>
+                    <NoteSuggestion
+                      key={`${take.id}:${take.section?.inPoint}:${take.section?.outPoint}`}
+                      pickerId={`take-note-${take.id}`}
+                      pickerLabel={`Assign key for ${reviewPosition(index)}`}
+                      section={take.section}
+                      audioBuffer={take.audioBuffer}
+                      noteLabel={noteLabel}
+                      confirmedNote={take.noteConfirmed ? take.rootNote : undefined}
+                      disabled={locked || active}
+                      onConfirm={(note) => confirmTakeNote(take.id, note)}
+                      heard={take.sentNote === undefined ? undefined : ownProposal(take)}
+                      heardText={differenceText(sentTakes[index])}
+                      onAccept={
+                        // A key that the app proposes for a sent note is checked at once. One that
+                        // the user picks is checked when the recordings are added.
+                        take.sentNote === undefined
+                          ? undefined
+                          : (note) => correctKeys({ take: take.id, key: note })
+                      }
+                      onChangeRequested={() =>
+                        updateTakes((current) =>
+                          current.map((item) =>
+                            item.id === take.id ? { ...item, noteConfirmed: false } : item,
+                          ),
+                        )
+                      }
+                    />
+                  </div>
+                  <HeardNote
+                    take={sentTakes[index]}
+                    confirmed={!!take.noteConfirmed}
+                    noteLabel={noteLabel}
+                    disabled={locked || active}
+                    refusal={
+                      refusedKeys && 'take' in refusedKeys && refusedKeys.take === take.id
+                        ? refusal
+                        : undefined
+                    }
+                    onUse={() => correctKeys({ take: take.id })}
+                  />
+                </>
+              )}
+            </div>
+          );
+        })}
+        {padsRefused && padsNow && (
+          <p
+            ref={padRefusalRef}
+            role={padsNow === announcedElsewhere ? undefined : 'alert'}
+            className="studio-pad-refusal"
+          >
+            {padsNow}
+          </p>
+        )}
+        {asksTarget && (
+          <fieldset disabled={locked}>
+            <legend>
+              {target.kind === 'drum'
+                ? targetUnseen
+                  ? 'This pad cannot be used'
+                  : 'This pad already has a sound'
+                : chosenZone
+                  ? 'This recording is there already'
+                  : 'This key already has a recording'}
+            </legend>
+            <p role={chosenZone && !currentZone ? 'status' : undefined}>
+              {chosenZone
+                ? zoneReplacementText(chosenZone)
+                : target.kind === 'multisample'
+                  ? `Replace takes the place of ${counted(state.multisampleFiles.filter((zone) => zone.included !== false && zone.rootNote === target.rootNote).length, 'recording')} on this key. If the project changes first, nothing is replaced.`
+                  : (targetUnseen ??
+                    'Replace applies only to the sound that is there now. If the project changes first, nothing is replaced.')}
+            </p>
+            <label hidden={!!targetUnseen}>
+              <input
+                type="radio"
+                name="resolution"
+                checked={resolution === 'replace'}
+                onChange={() => {
+                  replacingTakeRef.current = takesRef.current.find((take) => take.selected)?.id;
+                  replacingRootRef.current = targetRoot;
+                  resolveTarget('replace');
+                  if (target.kind === 'multisample' && targetRoot !== undefined)
+                    updateTakes((current) => {
+                      const first = current.find((item) => item.selected);
+                      return first
+                        ? current.map((take) =>
+                            take.id === first.id
+                              ? { ...onKey(take, targetRoot, noteLabel), ...byHand }
+                              : take,
+                          )
+                        : current;
+                    });
+                }}
+              />{' '}
+              Replace
+            </label>{' '}
+            <label>
+              <input
+                type="radio"
+                name="resolution"
+                checked={resolution === 'choose-empty' || resolution === 'choose-free'}
+                onChange={() => {
+                  resolveTarget(target.kind === 'drum' ? 'choose-empty' : 'choose-free');
+                  if (target.kind === 'multisample') {
+                    updateTakes((current) => {
+                      const first = current.find((item) => item.selected);
+                      if (!first) return current;
+                      const reserved = current
+                          .filter((item) => item.id !== first.id)
+                          .map((item) => item.rootNote),
+                        note =
+                          first.noteConfirmed &&
+                          !reserved.includes(first.rootNote) &&
+                          !stateRef.current.multisampleFiles.some(
+                            (file) => file.rootNote === first.rootNote,
+                          )
+                            ? first.rootNote
+                            : proposeUnusedRootNotes(
+                                stateRef.current.multisampleFiles,
+                                1,
+                                targetRoot ?? 60,
+                                reserved,
+                              )[0];
+                      if (note === undefined) {
+                        setError(
+                          'All keys are taken already. Remove a recording or choose Replace.',
+                        );
+                        return current;
+                      }
+                      return current.map((take) =>
+                        // The free key is only a proposal, so it is no choice of the user.
+                        take.id === first.id && !(note === take.rootNote && take.noteConfirmed)
+                          ? {
+                              ...take,
+                              rootNote: note,
+                              noteConfirmed: false,
+                              keyChosen: undefined,
+                              provisional: true,
+                            }
+                          : take,
+                      );
+                    });
+                  }
+                }}
+              />{' '}
+              Choose {target.kind === 'drum' ? 'empty pad' : 'free key'}
+            </label>{' '}
+            <label>
+              <input
+                type="radio"
+                name="resolution"
+                checked={resolution === 'cancel'}
+                onChange={() => resolveTarget('cancel')}
+              />{' '}
+              Keep it
+            </label>
+            {mayReplace && instrument === 'multisample' && !placesForTakes(zoneCount, 0) && (
+              <p>{fullInstrument(zoneCount).replacing}</p>
+            )}
+            {replaceDropped && (
+              <p role="status">
+                The recordings or keys have changed since you chose Replace. Choose again.
+              </p>
+            )}
+            {resolution === 'cancel' && (
+              <p role="status" data-studio-resolution-cancel>
+                The sound that is there stays, so nothing can be added now. Your recordings stay
+                here. To add them, choose Replace or Choose{' '}
+                {target.kind === 'drum' ? 'empty pad' : 'free key'}.
+              </p>
+            )}
+          </fieldset>
+        )}
+        {showsNewZones && newZonesText() && <p role="status">{newZonesText()}</p>}
+        {!occupied && replaceDropped && (
+          <p role="status">
+            The recording that you chose to replace is no longer on that key, so nothing is
+            replaced.
+          </p>
+        )}
+        {question && (
+          <UndoLossWarning
+            backLabel="Back to the recordings"
+            onBack={backToReview}
+            onConfirm={confirmWithoutUndo}
+          />
+        )}
+      </section>
+    </>
+  );
+  const forTarget =
+    target.kind === 'drum'
+      ? target.padIndex !== undefined && target.padIndex < DRUM_PADS && namedPad(target.padIndex)
+      : targetRoot !== undefined && `the ${noteLabel(targetRoot)} key`;
   return (
     <div
       onMouseDown={(event) => {
@@ -1437,7 +2236,7 @@ export function RecordingModal({
         data-recording-modal="true"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="record-takes-title"
+        aria-labelledby="recorder-title"
         tabIndex={-1}
         style={{
           background: 'var(--color-bg-primary, #fff)',
@@ -1452,16 +2251,25 @@ export function RecordingModal({
           borderRadius: 8,
         }}
       >
-        <fieldset
-          disabled={confirmDiscard}
-          inert={confirmDiscard}
-          aria-hidden={confirmDiscard || undefined}
-          style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-            {' '}
-            <h2 id="record-takes-title">Record takes</h2>
-            <div style={{ display: 'flex', gap: 8 }}>
+        <fieldset className="studio-recorder" {...closed}>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'flex-end',
+              gap: 8,
+              marginBottom: 8,
+            }}
+          >
+            {/* With large text the buttons go below it. */}
+            <h2 id="recorder-title" style={{ flex: '1 1 9rem' }}>
+              {way === 'one'
+                ? 'Record one sound'
+                : instrument === 'drum'
+                  ? 'Record a whole kit'
+                  : 'Record an instrument'}
+            </h2>
+            <div style={{ display: 'flex', alignItems: 'start', gap: 8 }}>
               <button
                 type="button"
                 onClick={(event) => {
@@ -1481,7 +2289,7 @@ export function RecordingModal({
                 onClick={requestClose}
                 style={button}
               >
-                Close
+                ×
               </button>
             </div>
           </div>
@@ -1504,8 +2312,10 @@ export function RecordingModal({
             <p>
               {soundsRunning
                 ? 'Recording will stop. The sounds that are already saved stay in the Library, and a sound that is still being recorded is lost. A sound that is being saved may still be finished. The summary shows it when you open the recorder again.'
-                : 'Recording will stop and any takes still in review will be lost. Added takes stay in the project.'}
-              {soundsRunning && takes.length > 0 && ' Takes still in review will be lost as well.'}
+                : 'Recording will stop, and recordings that were not added will be lost. Those that were added stay in the project.'}
+              {soundsRunning &&
+                takes.length > 0 &&
+                ' Recordings that were not added will be lost as well.'}
             </p>
             <div style={{ display: 'flex', gap: 8 }}>
               <button
@@ -1528,293 +2338,83 @@ export function RecordingModal({
           aria-label="Recording controls"
           style={{ overflowY: 'auto', minHeight: 0 }}
         >
-          <fieldset
-            disabled={confirmDiscard}
-            inert={confirmDiscard}
-            aria-hidden={confirmDiscard || undefined}
-            style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
-          >
-            {guided && (
-              <>
-                <p>
-                  {guidedIntent.source === 'software'
-                    ? 'Record a sound from your music software'
-                    : 'Record a sound from your synth'}
-                </p>
-                <nav className="studio-guided-steps" aria-label="Automatic multisampling steps">
-                  {guidedPhases.map(([phase, label], index) => (
-                    <span
-                      key={phase}
-                      aria-current={guidedPhase === index ? 'step' : undefined}
-                      data-complete={index < guidedPhase}
-                    >
-                      {index + 1}. {label}
-                    </span>
-                  ))}
-                </nav>
-              </>
+          <fieldset className="studio-recorder" {...closed}>
+            {instrument === 'multisample' && (
+              <SoundRunSummary
+                noteLabel={noteLabel}
+                covered={confirmDiscard}
+                hasList={way === 'auto' && source !== 'software'}
+                disabled={automaticActive || active || busy}
+                onOpenLibrary={openLibrary}
+              />
             )}
-            {!guided && (
-              <p>
-                Record sound from a microphone or audio interface. Takes wait in the review tray,
-                and the project changes only when you add them.
-              </p>
-            )}
+            <p>
+              {way === 'one'
+                ? `You play the sound${forTarget ? ` for ${forTarget}` : ''}, and the app records it.`
+                : instrument === 'drum'
+                  ? 'The app plays each drum on your instrument and records it.'
+                  : 'The app plays notes on your instrument and records each one.'}{' '}
+              <button
+                type="button"
+                className="studio-text-link"
+                onClick={changeWay}
+                disabled={locked || active || connecting || canStop}
+              >
+                {way === 'one' ? 'Let the app play the notes' : 'Play the notes yourself'}
+              </button>
+            </p>
             {!supported && (
               <p role="alert">
                 Recording requires a supported browser on HTTPS; import an audio file instead.
               </p>
             )}
-            <div
-              hidden={guided}
-              style={{
-                ...box,
-                display: guided ? 'none' : 'grid',
-                gridTemplateColumns: 'repeat(auto-fit,minmax(170px,1fr))',
-                gap: 10,
-              }}
-            >
-              <label>
-                Input device
-                <select
-                  aria-label="Input device"
-                  value={deviceId}
-                  disabled={configured || automaticActive}
-                  onChange={(e) => {
-                    setDeviceId(e.target.value);
-                    setAudioSelectionVersion((value) => value + 1);
-                  }}
-                  style={{ ...button, width: '100%' }}
-                >
-                  <option value="">Default input</option>
-                  {devices.map((device) => (
-                    <option key={device.deviceId} value={device.deviceId}>
-                      {device.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Recording starts
-                <select
-                  data-initial-focus={!guided ? 'true' : undefined}
-                  aria-label="Recording starts"
-                  value={mode}
-                  disabled={configured || automaticActive}
-                  onChange={(e) => setMode(e.target.value as 'manual' | 'sound')}
-                  style={{ ...button, width: '100%' }}
-                >
-                  <option value="manual">When I press Start</option>
-                  <option value="sound">When sound is heard</option>
-                </select>
-              </label>
-            </div>
-            {!guided && (
-              <>
-                <div
-                  data-studio-recording-status
-                  data-capture-state={status.state}
-                  style={statusGrid}
-                >
-                  <div>
-                    <strong>Input</strong>
-                    {/* Several sounds open and close the input for every note, and tell it themselves. */}
-                    <div aria-live={soundsRunning ? 'off' : 'polite'}>
-                      {inputName}: {stateText[status.state]}
-                    </div>
-                  </div>
-                  <div>
-                    <strong>Level</strong>
-                    <div>
-                      <meter
-                        aria-label="Input level"
-                        min={0}
-                        max={1}
-                        high={0.99}
-                        value={Math.min(1, peak)}
-                        style={{ width: '100%' }}
-                      />
-                      {Math.round(peak * 100)}%
-                      {peak >= 0.99 ? ', too loud: turn the source down' : ''}
-                    </div>
-                  </div>
-                  <div>
-                    <strong>Take</strong>
-                    <div>
-                      {takeSeconds.toFixed(2)} s of up to {durationLimit} s · {takes.length} in
-                      review
-                    </div>
-                  </div>
-                </div>
-                <p>
-                  {mode === 'manual'
-                    ? 'Press Start recording, make your sound, then press Stop recording.'
-                    : 'Press Wait for sound, then make your sound. Recording starts when the input is loud enough and ends after a short silence.'}{' '}
-                  Enable input only turns the input on so you can check the level first.
-                </p>
-                {configured && (
-                  <p data-studio-input-lock>
-                    Input device and Recording starts are locked while the input is on. Stop
-                    recording also turns the input off, so you can change them. Takes already in
-                    review are kept.
-                  </p>
-                )}
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  {mode === 'manual' ? (
-                    <button
-                      onClick={() => void start('start')}
-                      disabled={automaticActive || active || status.state === 'error'}
-                      {...pausedButton(busy)}
-                      {...emphasis(!active)}
-                    >
-                      Start recording
-                    </button>
-                  ) : (
-                    <button
-                      onClick={() => void start('arm')}
-                      disabled={automaticActive || active || status.state === 'error'}
-                      {...pausedButton(busy)}
-                      {...emphasis(!active)}
-                    >
-                      Wait for sound
-                    </button>
-                  )}
-                  <button
-                    onClick={() => void stop()}
-                    disabled={
-                      (startingRequest === undefined &&
-                        (!sessionRef.current || status.state === 'error')) ||
-                      automaticActive
-                    }
-                    {...emphasis(active)}
-                  >
-                    Stop recording
-                  </button>
-                  <button
-                    onClick={() => void enable()}
-                    disabled={!supported || active || automaticActive}
-                    {...pausedButton(busy)}
-                    style={button}
-                  >
-                    Enable input
-                  </button>
-                  <button
-                    onClick={() => void stopPreview()}
-                    disabled={!previewActive || automaticActive}
-                    style={button}
-                  >
-                    Stop preview
-                  </button>
-                </div>
-                <details style={{ marginTop: 10 }}>
-                  <summary style={summary}>Technical details</summary>
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fit,minmax(170px,1fr))',
-                      gap: 10,
-                    }}
-                  >
-                    <Numeric
-                      label="Maximum take length"
-                      value={durationLimit}
-                      min={1}
-                      max={20}
-                      step={1}
-                      disabled={configured || automaticActive}
-                      set={setDurationLimit}
-                    />
-                    {mode === 'sound' && (
-                      <>
-                        <Numeric
-                          label="Trigger threshold"
-                          value={thresholdDb}
-                          min={-72}
-                          max={-6}
-                          step={1}
-                          disabled={configured || automaticActive}
-                          set={setThresholdDb}
-                        />
-                        <Numeric
-                          label="Trigger hysteresis"
-                          value={hysteresisDb}
-                          min={3}
-                          max={24}
-                          step={1}
-                          disabled={configured || automaticActive}
-                          set={setHysteresisDb}
-                        />
-                        <Numeric
-                          label="Pre-roll"
-                          value={preRoll}
-                          min={0}
-                          max={2}
-                          step={0.05}
-                          disabled={configured || automaticActive}
-                          set={setPreRoll}
-                        />
-                        <Numeric
-                          label="Silence stop"
-                          value={silenceStop}
-                          min={0.1}
-                          max={5}
-                          step={0.1}
-                          disabled={configured || automaticActive}
-                          set={setSilenceStop}
-                        />
-                      </>
-                    )}
-                  </div>
-                  <p>
-                    Lengths are in seconds; threshold and hysteresis are in dB. These can be changed
-                    while the input is off; Stop recording also turns the input off.
-                  </p>
-                  <p>
-                    Recorder state: {status.state}.{' '}
-                    {status.sampleRate
-                      ? status.sampleRate +
-                        ' Hz, ' +
-                        (status.channels || 'unknown') +
-                        ' channels. ' +
-                        (status.settingsReported
-                          ? 'Input rate reported by the browser. '
-                          : 'Input rate was not reported; capture context rate shown. ')
-                      : ''}
-                    Browser-delivered mono/stereo PCM. Input processing is requested off; actual
-                    settings appear after permission.
-                  </p>
-                </details>
-              </>
-            )}
-            {instrument === 'multisample' && (
+            {way === 'one' && byHandSteps}
+            {way === 'auto' || autoSeen ? (
               <AutoSamplingPanel
-                onUnfinishedCountChange={setUnfinishedCount}
-                onOpenRetriesChange={setOpenRetries}
-                source={guided ? guidedIntent?.source : undefined}
+                hidden={way === 'one'}
+                drums={
+                  instrument === 'drum'
+                    ? {
+                        pads: state.drumSamples,
+                        firstPad: openedFor < DRUM_PADS ? openedFor : 0,
+                        decisions: padDecisions,
+                        onDecide: decideAboutPads,
+                      }
+                    : undefined
+                }
+                source={source}
                 noteLabel={noteLabel}
-                onConnectionReadyChange={setConnectionReady}
-                initialFocus={guided}
                 audioDeviceId={deviceId}
                 audioDevices={devices}
-                audioSelectionVersion={audioSelectionVersion + guidedAudioVersion}
+                audioSelectionVersion={audioSelectionVersion}
+                inputsChanging={inputsChanging}
+                inputsUntold={inputsUntold}
                 onAudioDeviceChange={setDeviceId}
-                onExplicitAudioDeviceChange={(id) => {
-                  setDeviceId(id);
-                  setGuidedAudioVersion((value) => value + 1);
-                }}
-                disabled={!supported || active || configured || busy}
+                onExplicitAudioDeviceChange={chooseInput}
+                disabled={!supported || ((active || configured) && !connecting) || busy}
+                onConnectSound={connectSound}
+                soundKnown={devices.some(({ named }) => named)}
                 retainedCount={used.count}
                 retainedBytes={used.bytes}
-                existingRoots={[
-                  ...state.multisampleFiles.map((file) => file.rootNote),
-                  ...takes.filter((take) => !take.provisional).map((take) => take.rootNote),
-                ]}
+                existingRoots={
+                  instrument === 'drum'
+                    ? []
+                    : [
+                        ...state.multisampleFiles.map((file) => file.rootNote),
+                        ...takes.filter((take) => !take.provisional).map((take) => take.rootNote),
+                      ]
+                }
                 projectAudio={projectAudio}
-                freeZones={24 - zoneCount + (mayReplace && (!chosenZone || currentZone) ? 1 : 0)}
+                freeZones={
+                  instrument === 'drum'
+                    ? undefined
+                    : 24 - zoneCount + (mayReplace && (!chosenZone || currentZone) ? 1 : 0)
+                }
                 reviewTakes={takes.map((take, index) => ({
                   id: take.id,
                   rootNote: take.rootNote,
-                  sentNote: take.sentNote,
+                  sentNote: take.pad ? take.playedNote : take.sentNote,
+                  padIndex: take.pad?.padIndex,
                   bytes: takeBytes(take),
                   selected: take.selected,
                   position: reviewPosition(index),
@@ -1822,583 +2422,74 @@ export function RecordingModal({
                 appliedTakeIds={appliedTakeIds}
                 createCapture={makeAutomaticCapture}
                 reserveInput={reserveInput}
-                severalSoundsWith={{
-                  createCapture: makeAutomaticCapture,
-                  midiNoteMapping: state.midiNoteMapping,
-                  prepare: prepareSounds,
-                }}
+                severalSoundsWith={
+                  instrument === 'drum'
+                    ? undefined
+                    : {
+                        createCapture: makeAutomaticCapture,
+                        midiNoteMapping: state.midiNoteMapping,
+                        prepare: prepareSounds,
+                      }
+                }
                 onTake={retainAutomaticTake}
                 covered={confirmDiscard}
                 onStuckNote={tellStuckNote}
                 onRunningChange={changeAutomatic}
-                guidedStep={guided ? guidedStep : undefined}
-                onGuidedStepChange={setGuidedStep}
-                onCaptureReview={() => setGuidedStep('review')}
-                onAuditionCheck={(buffer) => void auditionBuffer(buffer, 'guided-check')}
+                onAuditionCheck={(buffer) => auditionBuffer(buffer, 'check')}
                 onStopAudition={stopPreview}
                 onCheckBytesChange={setCheckBytes}
+                onOpenNotesChange={setOpenNotes}
                 previewActive={previewActive}
-              />
+              >
+                {recorded}
+              </AutoSamplingPanel>
+            ) : (
+              recorded(() => undefined)
             )}
-            {instrument === 'multisample' && (
-              <SoundRunSummary
-                noteLabel={noteLabel}
-                covered={confirmDiscard}
-                hasList={
-                  !guided || (guidedIntent?.source !== 'software' && guidedStep === 'capture')
-                }
-                disabled={automaticActive || active || busy}
-                onOpenLibrary={openLibrary}
-              />
-            )}
-            {instrument === 'drum' &&
-              (kitOpen ? (
-                <AutoSamplingPanel
-                  drums={{
-                    pads: state.drumSamples,
-                    firstPad: openedFor < DRUM_PADS ? openedFor : 0,
-                    decisions: padDecisions,
-                    onDecide: decideAboutPads,
-                  }}
-                  noteLabel={noteLabel}
-                  audioDeviceId={deviceId}
-                  audioDevices={devices}
-                  audioSelectionVersion={audioSelectionVersion}
-                  onAudioDeviceChange={setDeviceId}
-                  disabled={!supported || active || configured || busy}
-                  retainedCount={used.count}
-                  retainedBytes={used.bytes}
-                  existingRoots={[]}
-                  projectAudio={projectAudio}
-                  reviewTakes={takes.map((take, index) => ({
-                    id: take.id,
-                    rootNote: take.rootNote,
-                    sentNote: take.playedNote,
-                    padIndex: take.pad?.padIndex,
-                    selected: take.selected,
-                    bytes: takeBytes(take),
-                    position: reviewPosition(index),
-                  }))}
-                  appliedTakeIds={appliedTakeIds}
-                  createCapture={makeAutomaticCapture}
-                  reserveInput={reserveInput}
-                  onTake={retainAutomaticTake}
-                  covered={confirmDiscard}
-                  onStuckNote={tellStuckNote}
-                  onRunningChange={changeAutomatic}
-                  onAuditionCheck={(buffer) => void auditionBuffer(buffer, 'kit-check')}
-                  onStopAudition={stopPreview}
-                  onCheckBytesChange={setCheckBytes}
-                  previewActive={previewActive}
-                />
-              ) : (
-                <div className="studio-kit-open">
-                  <button type="button" onClick={() => setKitOpen(true)} style={button}>
-                    Record notes automatically
-                  </button>
-                  <p>
-                    Plays the notes of a drum kit over MIDI and records each one for its own pad.
-                  </p>
-                </div>
-              ))}
-            {error && <p role={error === announcedElsewhere ? undefined : 'alert'}>{error}</p>}
-            {feedback && (
-              <p role="status" aria-live={feedback === announcedElsewhere ? 'off' : undefined}>
-                {feedback}
-              </p>
-            )}
-            <p aria-live="polite" data-takes-without-key>
-              {withoutKey}
-            </p>
-            <p className="studio-heard-announcement" aria-live="polite">
-              {heardAnnouncement}
-            </p>
-            {takes
-              .filter((take) => lateTakeIds.includes(take.id))
-              .map((take) => (
-                <p key={take.id} role="status">
-                  “{take.name}” was still being recorded when you chose Add selected takes. It was
-                  not added and stays in review.
-                </p>
-              ))}
-            <section
-              hidden={guided && guidedStep !== 'review'}
-              className={guided ? 'studio-guided-review' : undefined}
-            >
-              <div className="studio-tray-heading">
-                <h3 ref={trayRef} tabIndex={-1}>
-                  Review tray
-                </h3>
-                {guided && (
-                  <button
-                    type="button"
-                    onClick={() => void stopPreview()}
-                    disabled={!previewActive || automaticActive}
-                    style={button}
-                  >
-                    Stop preview
-                  </button>
-                )}
-              </div>
-              <p>
-                {takes.length} of {RECORDING_LIMITS.takes} takes ·{' '}
-                {Math.min(100, Math.round((used.bytes / RECORDING_LIMITS.ownedBytes) * 100))}% of
-                recording space used
-              </p>
-              {(otherWrong > 0 || sharedRuns.length > 0) && (
-                <div className="studio-heard-notes" role="group" aria-label="Notes that differ">
-                  {sharedRuns.map((shared) => (
-                    <SharedNotes
-                      key={shared.run ?? 'run'}
-                      shared={shared}
-                      of={severalRuns ? notesText(shared.notes, noteLabel) : undefined}
-                      disabled={busy || automaticActive || active}
-                      refusal={
-                        refusedKeys && 'run' in refusedKeys && refusedKeys.run === shared.run
-                          ? refusal
-                          : undefined
-                      }
-                      onMove={() => correctKeys({ run: shared.run })}
-                    />
-                  ))}
-                  <p>
-                    {otherWrong > 0 && (
-                      <strong>{wrongKeysText(otherWrong, sharedRuns.length > 0)} </strong>
-                    )}
-                    {heardCause}
-                  </p>
-                </div>
-              )}
-              {!takes.length ? (
-                <p>No takes yet. The project changes only after Add selected takes.</p>
-              ) : (
-                takes.map((take, index) => (
-                  <div
-                    key={take.id}
-                    role="group"
-                    data-take-row={take.id}
-                    aria-label={'Take ' + take.name + ' ' + take.id}
-                    style={{
-                      ...box,
-                      marginBottom: 8,
-                      display: 'flex',
-                      gap: 8,
-                      alignItems: 'end',
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <span>{reviewPosition(index)}</span>
-                    <label>
-                      <input
-                        aria-label={'Select take ' + take.id}
-                        type="checkbox"
-                        disabled={busy || automaticActive}
-                        checked={take.selected}
-                        onChange={(e) =>
-                          updateTakes((current) =>
-                            current.map((item) =>
-                              item.id === take.id ? { ...item, selected: e.target.checked } : item,
-                            ),
-                          )
-                        }
-                      />{' '}
-                      Select
-                    </label>
-                    <label>
-                      Name
-                      <input
-                        aria-label={'Name for take ' + take.id}
-                        disabled={busy || automaticActive}
-                        value={take.name}
-                        onChange={(e) =>
-                          updateTakes((current) =>
-                            current.map((item) =>
-                              item.id === take.id ? { ...item, name: e.target.value } : item,
-                            ),
-                          )
-                        }
-                        style={button}
-                      />
-                    </label>
-                    {take.pad && (
-                      <PadTake
-                        destination={take.pad}
-                        pads={state.drumSamples}
-                        playedNote={`${noteLabel(take.playedNote!)} (MIDI ${take.playedNote})`}
-                        shared={takes.some(
-                          (other) =>
-                            other.id !== take.id &&
-                            (other.pad
-                              ? other.pad.padIndex === take.pad!.padIndex
-                              : other.selected && openedForPad === take.pad!.padIndex),
-                        )}
-                        disabled={busy || automaticActive}
-                        onDecide={(replace) =>
-                          decideAboutPads([take.pad!.padIndex], replace ? 'replace' : undefined)
-                        }
-                      />
-                    )}
-                    {instrument === 'multisample' && (
-                      <>
-                        <SampleSectionPicker
-                          audioBuffer={take.audioBuffer}
-                          section={take.section}
-                          label={'take ' + take.id}
-                          disabled={busy || automaticActive || active}
-                          beforeOpen={() => void stopPreview()}
-                          onChange={(section) => {
-                            void stopPreview();
-                            // The reason was about the sound before.
-                            setRefusedKeys(undefined);
-                            updateTakes((current) =>
-                              current.map((item) =>
-                                item.id === take.id
-                                  ? { ...item, section, noteConfirmed: false }
-                                  : item,
-                              ),
-                            );
-                          }}
-                        />
-                        <NoteSuggestion
-                          key={`${take.id}:${take.section?.inPoint}:${take.section?.outPoint}`}
-                          pickerId={`take-note-${take.id}`}
-                          pickerLabel={'Assign key for take ' + take.id}
-                          section={take.section}
-                          audioBuffer={take.audioBuffer}
-                          noteLabel={noteLabel}
-                          confirmedNote={take.noteConfirmed ? take.rootNote : undefined}
-                          disabled={busy || automaticActive || active}
-                          onConfirm={(note) => confirmTakeNote(take.id, note)}
-                          heard={take.sentNote === undefined ? undefined : ownProposal(take)}
-                          heardText={differenceText(sentTakes[index])}
-                          onAccept={
-                            // A key that the app proposes for a sent note is checked at once. One
-                            // that the user picks is checked when the takes are added.
-                            take.sentNote === undefined
-                              ? undefined
-                              : (note) => correctKeys({ take: take.id, key: note })
-                          }
-                          onChangeRequested={() =>
-                            updateTakes((current) =>
-                              current.map((item) =>
-                                item.id === take.id ? { ...item, noteConfirmed: false } : item,
-                              ),
-                            )
-                          }
-                        />
-                        <HeardNote
-                          take={sentTakes[index]}
-                          confirmed={!!take.noteConfirmed}
-                          noteLabel={noteLabel}
-                          disabled={busy || automaticActive || active}
-                          refusal={
-                            refusedKeys && 'take' in refusedKeys && refusedKeys.take === take.id
-                              ? refusal
-                              : undefined
-                          }
-                          onUse={() => correctKeys({ take: take.id })}
-                        />
-                        <details>
-                          <summary>Note number</summary>
-                          <Numeric
-                            label={'Root note for take ' + take.id}
-                            text="MIDI note"
-                            value={take.rootNote}
-                            min={0}
-                            max={127}
-                            step={1}
-                            disabled={busy || automaticActive}
-                            set={(value) => confirmTakeNote(take.id, value)}
-                          />
-                        </details>
-                      </>
-                    )}
-                    <button
-                      aria-label={'Listen to take ' + take.id}
-                      disabled={busy || automaticActive}
-                      onClick={() => void audition(take)}
-                      style={button}
-                    >
-                      Listen
-                    </button>
-                    <button
-                      aria-label={'Remove take ' + take.id}
-                      disabled={busy || automaticActive}
-                      onClick={() => {
-                        void stopPreview();
-                        updateTakes((current) => current.filter((item) => item.id !== take.id));
-                      }}
-                      style={button}
-                    >
-                      Remove
-                    </button>
-                    {take.diagnostics?.map(({ kind, severity, message }) =>
-                      severity === 'retry' ? (
-                        <span key={kind} role="alert">
-                          {message} Retry this note before selecting it.
-                        </span>
-                      ) : (
-                        <span key={kind} role="note" data-take-advisory={kind}>
-                          Good to know: {message}
-                        </span>
-                      ),
-                    )}
-                  </div>
-                ))
-              )}
-              {padsRefused && padsNow && (
-                <p
-                  ref={padRefusalRef}
-                  role={padsNow === announcedElsewhere ? undefined : 'alert'}
-                  className="studio-pad-refusal"
-                >
-                  {padsNow}
-                </p>
-              )}
-              {asksTarget && (
-                <fieldset disabled={automaticActive || busy}>
-                  <legend>
-                    {target.kind === 'drum'
-                      ? 'This pad already has a sound'
-                      : chosenZone
-                        ? 'This zone already has a sound'
-                        : 'This note already has a sound'}
-                  </legend>
-                  <p role={chosenZone && !currentZone ? 'status' : undefined}>
-                    {chosenZone
-                      ? zoneReplacementText(chosenZone)
-                      : target.kind === 'multisample'
-                        ? `Replace ${state.multisampleFiles.filter((zone) => zone.included !== false && zone.rootNote === target.rootNote).length} recordings at this note. Every occupying recording must still match this review.`
-                        : 'Replace applies only to the sound that is there now. If the project changes first, nothing is replaced.'}
-                  </p>
-                  <label>
-                    <input
-                      type="radio"
-                      name="resolution"
-                      checked={resolution === 'replace'}
-                      onChange={() => {
-                        replacingTakeRef.current = takesRef.current.find(
-                          (take) => take.selected,
-                        )?.id;
-                        replacingRootRef.current = targetRoot;
-                        resolveTarget('replace');
-                        if (target.kind === 'multisample' && targetRoot !== undefined)
-                          updateTakes((current) => {
-                            const first = current.find((item) => item.selected);
-                            return first
-                              ? current.map((take) =>
-                                  take.id === first.id
-                                    ? { ...take, rootNote: targetRoot, ...byHand }
-                                    : take,
-                                )
-                              : current;
-                          });
-                      }}
-                    />{' '}
-                    Replace
-                  </label>{' '}
-                  <label>
-                    <input
-                      type="radio"
-                      name="resolution"
-                      checked={resolution === 'choose-empty' || resolution === 'choose-free'}
-                      onChange={() => {
-                        resolveTarget(target.kind === 'drum' ? 'choose-empty' : 'choose-free');
-                        if (target.kind === 'multisample') {
-                          updateTakes((current) => {
-                            const first = current.find((item) => item.selected);
-                            if (!first) return current;
-                            const reserved = current
-                                .filter((item) => item.id !== first.id)
-                                .map((item) => item.rootNote),
-                              note =
-                                first.noteConfirmed &&
-                                !reserved.includes(first.rootNote) &&
-                                !stateRef.current.multisampleFiles.some(
-                                  (file) => file.rootNote === first.rootNote,
-                                )
-                                  ? first.rootNote
-                                  : proposeUnusedRootNotes(
-                                      stateRef.current.multisampleFiles,
-                                      1,
-                                      targetRoot ?? 60,
-                                      reserved,
-                                    )[0];
-                            if (note === undefined) {
-                              setError(
-                                'All MIDI root notes are already reserved. Remove a reviewed take or choose Replace.',
-                              );
-                              return current;
-                            }
-                            return current.map((take) =>
-                              // The free key is only a proposal, so it is no choice of the user.
-                              take.id === first.id &&
-                              !(note === take.rootNote && take.noteConfirmed)
-                                ? {
-                                    ...take,
-                                    rootNote: note,
-                                    noteConfirmed: false,
-                                    keyChosen: undefined,
-                                    provisional: true,
-                                  }
-                                : take,
-                            );
-                          });
-                        }
-                      }}
-                    />{' '}
-                    Choose {target.kind === 'drum' ? 'empty pad' : 'free note'}
-                  </label>{' '}
-                  <label>
-                    <input
-                      type="radio"
-                      name="resolution"
-                      checked={resolution === 'cancel'}
-                      onChange={() => resolveTarget('cancel')}
-                    />{' '}
-                    Cancel
-                  </label>
-                  {mayReplace && instrument === 'multisample' && !placesForTakes(zoneCount, 0) && (
-                    <p>{fullInstrument(zoneCount).replacing}</p>
-                  )}
-                  {replaceDropped && (
-                    <p role="status">
-                      The takes or keys have changed since you chose Replace. Choose again.
-                    </p>
-                  )}
-                  {resolution === 'cancel' && (
-                    <p role="status" data-studio-resolution-cancel>
-                      Cancel is chosen, so Add selected takes is turned off and nothing here
-                      changes. Your takes stay in review. To add them, choose Replace or Choose{' '}
-                      {target.kind === 'drum' ? 'empty pad' : 'free note'}.
-                    </p>
-                  )}
-                </fieldset>
-              )}
-              {showsNewZones && newZonesText() && <p role="status">{newZonesText()}</p>}
-              {!occupied && replaceDropped && (
-                <p role="status">
-                  The recording that you chose to replace is no longer on that key, so nothing is
-                  replaced.
-                </p>
-              )}
-              {question && (
-                <UndoLossWarning
-                  backLabel="Back to takes"
-                  onBack={backToReview}
-                  onConfirm={confirmWithoutUndo}
-                />
-              )}
-            </section>
-            {guided && guidedStep === 'finish' && (
-              <section className="studio-guided-finish">
-                <p className="studio-eyebrow">Capture committed</p>
-                <h3>
-                  {committedCount} take{committedCount === 1 ? '' : 's'} added to this multisample
-                  instrument
-                </h3>
-                <p>
-                  Your project now contains the committed takes. Saving to the library and exporting
-                  an OP-XY preset remain separate actions.
-                </p>
-                <div>
-                  {unfinishedCount > 0 && (
-                    <>
-                      <p>
-                        {unfinishedCount} planned note{unfinishedCount === 1 ? ' was' : 's were'}{' '}
-                        not recorded. Completed takes are already in your instrument.
-                      </p>
-                      <button type="button" onClick={() => setGuidedStep('review')}>
-                        Record missing notes
-                      </button>
-                    </>
-                  )}
-                </div>
-                <div className="studio-action-row">
-                  <button
-                    ref={finishRef}
-                    type="button"
-                    className="studio-button-primary"
-                    onKeyDown={ignoreHeldEnter}
-                    onClick={close}
-                  >
-                    Continue editing
-                  </button>
-                  <button
-                    type="button"
-                    className="studio-button-secondary"
-                    onClick={() => {
-                      close();
-                      requestAnimationFrame(() =>
-                        window.dispatchEvent(new Event('opstudio-save-library')),
-                      );
-                    }}
-                  >
-                    Save to library
-                  </button>
-                  <button
-                    type="button"
-                    className="studio-button-secondary"
-                    onClick={() => {
-                      close();
-                      requestAnimationFrame(() =>
-                        window.dispatchEvent(new Event('opstudio-open-export')),
-                      );
-                    }}
-                  >
-                    Review OP-XY export
-                  </button>
-                </div>
-              </section>
-            )}
+            {way === 'one' && byHandSettings}
           </fieldset>
         </div>
-        {(!guided || guidedStep === 'review') && (
+        {takes.length > 0 && (
           <fieldset
-            disabled={confirmDiscard}
-            inert={confirmDiscard}
-            aria-hidden={confirmDiscard || undefined}
+            {...closed}
+            className="studio-recorder"
             style={{
               display: 'flex',
               flexWrap: 'wrap',
               justifyContent: 'flex-end',
               gap: 8,
               marginTop: 14,
-              border: 0,
-              padding: 0,
               flexShrink: 0,
             }}
           >
             {unheardSelected > 0 && !automaticActive && (
               <p id="add-waits" style={{ flexBasis: '100%', margin: 0, textAlign: 'right' }}>
                 {active
-                  ? 'The takes can be added once the recording has ended and they were listened to.'
-                  : `Listening to take ${selectedSent.length - unheardSelected + 1} of ${selectedSent.length}…`}
+                  ? 'These can be added once the recording has ended and the app has listened to them.'
+                  : `Listening to ${selectedSent.length - unheardSelected + 1} of ${selectedSent.length}…`}
               </p>
             )}
-            <button onClick={requestClose} style={button}>
-              {guided ? 'Continue editing' : 'Cancel'}
-            </button>
             <button
               ref={addRef}
+              data-add-recordings
               onKeyDown={ignoreHeldEnter}
               onClick={() => void apply()}
               aria-describedby={unheardSelected > 0 && !automaticActive ? 'add-waits' : undefined}
               disabled={
-                automaticActive ||
-                busy ||
+                locked ||
                 unheardSelected > 0 ||
                 !takes.some((take) => take.selected) ||
                 isFull ||
-                (instrument === 'multisample' &&
-                  divideTakes(resolution === 'replace').adding.some(
-                    (take) => !take.noteConfirmed,
-                  )) ||
+                (instrument === 'multisample' && adding.some((take) => !take.noteConfirmed)) ||
                 (asksTarget && resolution === 'cancel')
               }
-              style={button}
+              {...emphasis(!locked && !canStop)}
             >
-              {applying ? 'Preparing takes…' : 'Add selected takes'}
+              {applying
+                ? 'Adding the sounds…'
+                : adding.length
+                  ? `Add ${counted(adding.length, 'sound')}`
+                  : 'Add sounds'}
             </button>
           </fieldset>
         )}

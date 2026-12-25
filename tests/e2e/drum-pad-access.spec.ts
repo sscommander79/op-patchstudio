@@ -97,9 +97,10 @@ for (const width of [1280, 900, 770]) {
       .getByRole('button', { name: 'Add sounds', exact: true })
       .click();
     await expect(page.getByRole('button', { name: 'Choose files', exact: true })).toBeVisible();
-    await expect(
-      page.getByRole('button', { name: 'Record a sound record →', exact: true }),
-    ).toBeVisible();
+    for (const what of ['a whole kit', 'one sound'])
+      await expect(
+        page.getByRole('button', { name: `Record ${what} record →`, exact: true }),
+      ).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );

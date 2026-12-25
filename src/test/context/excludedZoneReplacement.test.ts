@@ -550,7 +550,7 @@ describe('several takes with one excluded target', () => {
     expect(after.recordingCommitResult).toMatchObject({
       status: 'rejected',
       error:
-        'Nothing was added, because the instrument already had 24 zones. Replace a recording, or remove a zone first.',
+        'Nothing was added, because the instrument already had 24 recordings. Replace a recording, or remove one first.',
     });
   });
 
@@ -588,7 +588,7 @@ describe('a new zone in a full project', () => {
     expect(after.importCommitResult).toMatchObject({
       status: 'rejected',
       error:
-        'Nothing was added, because the instrument already had 24 zones. Replace a recording, or remove a zone first.',
+        'Nothing was added, because the instrument already had 24 recordings. Replace a recording, or remove one first.',
     });
   });
 });

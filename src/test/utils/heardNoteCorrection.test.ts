@@ -60,11 +60,11 @@ describe('the warning on one take', () => {
   it('comes back when a retry sounds different on the key that was corrected', () => {
     const again = take(60, 0, { rootNote: 48 });
     expect(wrongKeyText(wrongKey(again)!, 48, label)).toBe(
-      'N60 was sent and this take sounds like it, but the take is on N48.',
+      'N60 was sent and this recording sounds like it, but it is on N48.',
     );
     const other = take(60, 12, { rootNote: 48 });
     expect(wrongKeyText(wrongKey(other)!, 48, label)).toBe(
-      'N60 was sent, but this take sounds like N72, 1 octave higher. The take is on N48.',
+      'N60 was sent, but this recording sounds like N72, 1 octave higher. It is on N48.',
     );
   });
   it.each([
@@ -130,37 +130,53 @@ describe('giving takes another key', () => {
     'takes' in result ? result.takes.map(({ rootNote }) => rootNote) : result.conflict;
 
   it('lets a run pass over its own old keys', () => {
-    expect(roots(moveToKeys(run, down, []))).toEqual([36, 48, 60]);
+    expect(roots(moveToKeys(run, down, [], label))).toEqual([36, 48, 60]);
     const up = new Map(run.map(({ id, rootNote }) => [id, rootNote + 12]));
-    expect(roots(moveToKeys(run, up, []))).toEqual([60, 72, 84]);
+    expect(roots(moveToKeys(run, up, [], label))).toEqual([60, 72, 84]);
   });
   it('keeps everything else about a take, and the name unless it only told the key', () => {
     const named = [take(48, -12), take(60, -12, { name: 'Bass' })],
-      result = moveToKeys(named, down, []);
+      result = moveToKeys(named, down, [], label);
     expect(result).toEqual({
       takes: [
-        { ...named[0], rootNote: 36, name: 'MIDI 36', provisional: false },
+        { ...named[0], rootNote: 36, name: 'N36', nameGiven: 'app', provisional: false },
         { ...named[1], rootNote: 48, provisional: false },
       ],
     });
     expect(named[0].rootNote).toBe(48);
   });
+  it.each<[string, Partial<SentTake>, string]>([
+    ['the app gave', { name: 'C3', nameGiven: 'app' }, 'N48'],
+    ['the app gave, whatever it is', { name: 'Recording 2', nameGiven: 'app' }, 'N48'],
+    ['is from before names were marked and only told the key', { name: 'MIDI 60' }, 'N48'],
+    ['is from before and says something else', { name: 'C3' }, 'C3'],
+    ['the user gave', { name: 'Bass', nameGiven: 'user' }, 'Bass'],
+    ['the user gave, also when it looks like a key', { name: 'MIDI 60', nameGiven: 'user' }, 'MIDI 60'],
+    ['the user gave, also when it is a note', { name: 'N60', nameGiven: 'user' }, 'N60'],
+  ])('with a name that %s', (_, more, name) => {
+    const { takes } = moveToKeys([take(60, -12, more)], new Map([['t60', 48]]), [], label) as {
+      takes: SentTake[];
+    };
+    expect(takes[0]).toMatchObject({ name, rootNote: 48 });
+    // It can be corrected again, and the mark still tells who gave it.
+    if (more.nameGiven) expect(takes[0].nameGiven).toBe(more.nameGiven);
+  }); // prettier-ignore
   it('refuses all of it for a key that another take has', () => {
-    const result = moveToKeys([...run, manual(36, 'Kick')], down, []);
+    const result = moveToKeys([...run, manual(36, 'Kick')], down, [], label);
     expect(result).toEqual({
       conflict: { reason: 'occupied', take: 'MIDI 48', rootNote: 36, by: 'Kick', where: 'review' },
     });
     expect(keyConflictText((result as { conflict: never }).conflict, label)).toBe(
-      'Nothing was changed. “MIDI 48” would go to N36, and “Kick” in review already uses that key.',
+      'Nothing was changed. “MIDI 48” would go to N36, and “Kick” here already uses that key.',
     );
     // One take of a run cannot go where the next one still is.
-    expect(moveToKeys(run, new Map([['t60', 48]]), [])).toMatchObject({
+    expect(moveToKeys(run, new Map([['t60', 48]]), [], label)).toMatchObject({
       conflict: { take: 'MIDI 60', by: 'MIDI 48' },
     });
   });
   it('refuses all of it for a key in the project, but not for an excluded zone', () => {
     const zone = { rootNote: 60, name: 'Piano.wav' };
-    expect(moveToKeys(run, down, [zone])).toEqual({
+    expect(moveToKeys(run, down, [zone], label)).toEqual({
       conflict: {
         reason: 'occupied',
         take: 'MIDI 72',
@@ -169,7 +185,9 @@ describe('giving takes another key', () => {
         where: 'project',
       },
     });
-    expect(roots(moveToKeys(run, down, [{ ...zone, included: false }]))).toEqual([36, 48, 60]);
+    expect(roots(moveToKeys(run, down, [{ ...zone, included: false }], label))).toEqual([
+      36, 48, 60,
+    ]);
   });
   it.each([
     [5, -12],
@@ -177,24 +195,24 @@ describe('giving takes another key', () => {
   ])('refuses all of it when %i would leave the MIDI range', (sent, semitones) => {
     const takes = [take(60, semitones), take(sent, semitones)],
       keys = new Map(takes.map(({ id, rootNote }) => [id, rootNote + semitones])),
-      result = moveToKeys(takes, keys, []);
+      result = moveToKeys(takes, keys, [], label);
     expect(result).toMatchObject({ conflict: { reason: 'outside', rootNote: sent + semitones } });
     expect(keyConflictText((result as { conflict: never }).conflict, label)).toMatch(/0 to 127/);
   });
   it('is not stopped by a conflict that was there before and does not concern the take', () => {
     const twice = [manual(20, 'One'), manual(20, 'Two'), ...run];
-    expect(roots(moveToKeys(twice, down, []))).toEqual([20, 20, 36, 48, 60]);
+    expect(roots(moveToKeys(twice, down, [], label))).toEqual([20, 20, 36, 48, 60]);
   });
   it('checks a key that a take is on already, too', () => {
     // After a trim the take only has to be confirmed, but something else can be there by now.
     const open = take(60, 0, { keyOpen: true });
-    expect(moveToKeys([open], new Map([['t60', 60]]), [{ rootNote: 60 }])).toMatchObject({
+    expect(moveToKeys([open], new Map([['t60', 60]]), [{ rootNote: 60 }], label)).toMatchObject({
       conflict: { reason: 'occupied', where: 'project' },
     });
   });
   it('lets a provisional key make room, which nobody chose', () => {
     const waiting = take(40, 'unclear', { rootNote: 36, provisional: true, keyOpen: true }),
-      result = moveToKeys([...run, waiting], down, []);
+      result = moveToKeys([...run, waiting], down, [], label);
     expect(roots(result)).toEqual([36, 48, 60, 35]);
     expect(makeRoom([waiting, manual(36), manual(35)], [{ rootNote: 37 }])[0].rootNote).toBe(34);
     expect(makeRoom([waiting], [{ rootNote: 36, included: false }])[0]).toBe(waiting);
@@ -253,12 +271,12 @@ describe('the keys that a correction gives', () => {
       ['t72', 84],
       ['t73', 85],
     ]);
-    const result = moveToKeys(takes, keys, []) as { takes: SentTake[] };
+    const result = moveToKeys(takes, keys, [], label) as { takes: SentTake[] };
     expect(result.takes.map(({ rootNote, name }) => [rootNote, name])).toEqual([
       [60, 'MIDI 48'],
-      [72, 'MIDI 72'],
-      [84, 'MIDI 84'],
-      [85, 'MIDI 85'],
+      [72, 'N72'],
+      [84, 'N84'],
+      [85, 'N85'],
     ]);
   });
   it('are for one take the note that was heard, or another one that was proposed', () => {
@@ -279,15 +297,17 @@ describe('a take that replaces a zone which is not exported', () => {
     other = { id: 'other', name: 'Other', rootNote: 72, sentNote: 72 },
     zones = [{ rootNote: 60, included: false }];
   it('holds its key for nobody, as when takes are added', () => {
-    expect(moveToKeys([into, other], new Map([['other', 60]]), zones, 'into')).toMatchObject({
-      takes: [{ rootNote: 60 }, { rootNote: 60 }],
-    });
-    expect(moveToKeys([into, other], new Map([['other', 60]]), zones)).toMatchObject({
+    expect(moveToKeys([into, other], new Map([['other', 60]]), zones, label, 'into')).toMatchObject(
+      {
+        takes: [{ rootNote: 60 }, { rootNote: 60 }],
+      },
+    );
+    expect(moveToKeys([into, other], new Map([['other', 60]]), zones, label)).toMatchObject({
       conflict: { reason: 'occupied', by: 'Into' },
     });
   });
   it('is like any other take as soon as it leaves that key', () => {
-    expect(moveToKeys([into, other], new Map([['into', 72]]), zones, 'into')).toMatchObject({
+    expect(moveToKeys([into, other], new Map([['into', 72]]), zones, label, 'into')).toMatchObject({
       conflict: { reason: 'occupied', by: 'Other' },
     });
   });

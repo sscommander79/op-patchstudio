@@ -151,7 +151,7 @@ function smallerRange(range: NonNullable<AutoSampleBudget['range']>, most: numbe
   if (range === 'chosen-pads') return 'leaving pads out';
   const { startNote, endNote } = range;
   const fewestNotes = Math.floor((endNote - startNote) / GREATEST_NOTE_STEP) + 1;
-  return fewestNotes <= most ? 'raising Note step' : 'lowering End note';
+  return fewestNotes <= most ? 'raising Note step' : 'lowering Highest note';
 }
 
 /** The most notes that fit when nothing else changes, if the range is the user's to change. */
@@ -185,15 +185,15 @@ function remedies(budget: AutoSampleBudget): string[] {
   if (timing) found.push(timing);
   if (fewer) found.push(fewer);
   if (retained.count) {
-    if (zoneLeft && fits({ ...budget, ...added })) found.push('add or remove the takes in review');
-    else if (fits({ ...budget, ...emptyTray })) found.push('remove the takes in review');
+    if (zoneLeft && fits({ ...budget, ...added })) found.push('add or remove what was recorded');
+    else if (fits({ ...budget, ...emptyTray })) found.push('remove what was recorded');
   }
   if (fits({ ...budget, ...emptyProject })) found.push('remove audio from the project');
   if (found.length) return found;
   // No single step is enough, so say what to remove first, and what to change after that.
   const emptied = { ...budget, ...emptyTray, ...emptyProject },
     remove = [
-      ...(retained.count ? ['the takes in review'] : []),
+      ...(retained.count ? ['what was recorded'] : []),
       ...(project.samples || project.decodedBytes ? ['audio from the project'] : []),
     ].join(' and '),
     enough = fits(emptied),
@@ -213,12 +213,12 @@ export function autoSampleRefusal(budget: AutoSampleBudget): string | undefined 
     range = notes === 1 ? 'this note' : `${notes} notes`,
     problem = {
       tray: asPreset
-        ? `The recorder does not have room for ${range} next to the takes in review`
-        : `The review tray does not have room for ${range}`,
+        ? `The recorder does not have room for ${range} next to what was recorded`
+        : `There is no room for ${range}`,
       project: `The project does not have room for the samples of ${range}`,
       space: `${
         purpose === 'check'
-          ? 'The 256 MiB recording budget does not have room for a sound check'
+          ? 'The 256 MiB recording budget does not have room for a test note'
           : `There is not enough space to record ${asPreset ? '' : 'and add '}${range}`
       }${sampleRate === undefined ? '' : ` at the ${Number((sampleRate / 1000).toFixed(1))} kHz input rate`}`,
     }[reason];
@@ -226,12 +226,12 @@ export function autoSampleRefusal(budget: AutoSampleBudget): string | undefined 
     // How much space a take needs is not known yet, so no way out can be promised here.
     const inProject = budget.project?.samples ?? 0,
       users = [
-        ...(retained.count ? ['takes in review'] : []),
+        ...(retained.count ? ['what was recorded'] : []),
         ...(purpose === 'range' && inProject ? ['audio from the project'] : []),
       ].join(' or '),
       known = {
-        tray: `: it holds at most ${RECORDING_LIMITS.takes} takes and has ${keptTakes(budget)} now.`,
-        project: `: it holds at most ${SLICE_LIMITS.projectSamples} samples, and there are ${inProject + keptTakes(budget)} now, counting the takes in review.`,
+        tray: `: at most ${RECORDING_LIMITS.takes} recordings fit here, and there are ${keptTakes(budget)} now.`,
+        project: `: it holds at most ${SLICE_LIMITS.projectSamples} samples, and there are ${inProject + keptTakes(budget)} now, counting what was recorded.`,
         space: `, whatever the input rate.${users ? ` Remove ${users} first.` : ''}`,
       }[reason];
     return `${problem}${known} Whether recordings also fit by size is checked once the audio input is open.`;

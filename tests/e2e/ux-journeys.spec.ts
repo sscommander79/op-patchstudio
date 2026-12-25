@@ -46,7 +46,7 @@ test('source routes reach recording without claiming the browser runs the plugin
     'Your music software runs the instrument',
   );
   await page.getByRole('button', { name: 'Connect and check sound', exact: true }).click();
-  const recorder = page.getByRole('dialog', { name: 'Record takes' });
+  const recorder = page.getByRole('dialog', { name: 'Record an instrument', exact: true });
   await expect(recorder).toBeVisible({ timeout: 20_000 });
   await expect(recorder).toContainText(/music software/i);
   await page.keyboard.press('Escape');
@@ -55,7 +55,9 @@ test('source routes reach recording without claiming the browser runs the plugin
   await page.getByRole('button', { name: 'Choose a source', exact: true }).click();
   await page.getByRole('button', { name: /A hardware instrument/ }).click();
   await page.getByRole('button', { name: 'Connect and check sound', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Record takes' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('dialog', { name: 'Record an instrument', exact: true })).toBeVisible(
+    { timeout: 20_000 },
+  );
 });
 
 test('source cards reflow and keyboard focus reaches optional help at narrow widths', async ({

@@ -18,6 +18,7 @@ import type { SoundPlan } from '../../../audio/recording/soundPlan';
 import { RecordingLeaseRegistry } from '../../../audio/recording/recordingLease';
 import { RouteLeaseRegistry } from '../../../midi/routeLease';
 import { collectGarbage } from '../../fixtures/garbage';
+import { midiNoteToString } from '../../../utils/audio';
 import { sharedDifferences, wrongKey } from '../../../utils/heardNoteCorrection';
 import type { SoundPresetRequest, SoundSaveOutcome } from '../../../utils/soundPreset';
 
@@ -258,9 +259,11 @@ describe('recording several sounds', () => {
           presetId: `id Sound ${program}`,
           name: `Sound ${program}`,
           revision: 'first',
+          midiNoteMapping: 'C3',
           takes: [48, 60].map((note) => ({
             id: `${program}:${note}`,
-            name: `MIDI ${note}`,
+            name: midiNoteToString(note, 'C3'),
+            nameGiven: 'app',
             rootNote: note,
             sentNote: note,
             run: program === 1 ? 0 : 1,
@@ -1870,7 +1873,7 @@ describe('while the input between two sounds closes', () => {
 });
 
 describe('what the run says', () => {
-  /** Words for takes in review, which a run does not have. */
+  /** Words for what was recorded, which a run does not have. */
   const wrongHere =
     /take[s]? (is|are) kept|keep it|retry|record this note again|remaining notes|re-?enable|reviewed|start again/i;
   /** Changes the captures of the second sound, whose first one only opens the input. */
@@ -1986,13 +1989,13 @@ describe('what the run says', () => {
     const outcome = await startMultiSoundRun(r.options).done;
     if (outcome.status !== 'failed') throw new Error(outcome.status);
     expect(outcome.failure).toMatchObject({ code: 'capacity', sound: 1, note: 48 });
-    expect(outcome.failure.message).toMatch(/no more room .*“Sound 2”.*takes in review/);
+    expect(outcome.failure.message).toMatch(/no more room .*“Sound 2”.*what was recorded/);
     expect(outcome.failure.message).not.toMatch(wrongHere);
   });
 
   it('keeps what the recorder adds to its reason', () => {
     expect(recorderText(`Opening failed (Error). ${CAPTURE_ENDED.full} At 48 kHz.`)).toBe(
-      'Opening failed (Error). There is no more room for recordings. Remove takes in review before you record the remaining sounds. At 48 kHz.',
+      'Opening failed (Error). There is no more room for recordings. Remove what was recorded before you record the remaining sounds. At 48 kHz.',
     );
     expect(recorderText('Microphone permission was denied.')).toBe(
       'Microphone permission was denied.',
@@ -2009,7 +2012,7 @@ describe('what the run says', () => {
     expect(JSON.stringify(sounds)).not.toMatch(wrongHere);
   });
 
-  it('speaks of the takes in review only as something else, when there is no room', async () => {
+  it('speaks of the what was recorded only as something else, when there is no room', async () => {
     const r = rig();
     r.options.inMemory = () => ({ retained: { count: 31, bytes: 0 } });
     const tray = await startMultiSoundRun(r.options).done;
@@ -2022,9 +2025,9 @@ describe('what the run says', () => {
     });
     expect(said).toEqual([
       expect.stringMatching(
-        /^The recorder does not have room for 2 notes next to the takes in review/,
+        /^The recorder does not have room for 2 notes next to what was recorded/,
       ),
-      expect.stringMatching(/^There is not enough space to record 2 notes.*Remove takes in review/),
+      expect.stringMatching(/^There is not enough space to record 2 notes.*Remove what was recorded/),
     ]);
   });
 });

@@ -3,6 +3,7 @@ import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import JSZip from 'jszip';
 import type { AppState } from '../../context/AppContext';
 import { appReducer, initialState } from '../../context/AppContext';
+import { midiNoteToString } from '../../utils/audio';
 import { indexedDB as database, STORES } from '../../utils/indexedDB';
 import {
   SessionStorageManagerIndexedDB,
@@ -109,7 +110,7 @@ describe('saving a recorded sound as a preset of its own', () => {
       target = { kind: 'multisample' } as const,
       prepared = await prepareRecordingApplication({
         instrument: 'multisample',
-        takes: takes.map((item) => ({ ...item, name: `MIDI ${item.rootNote}` })),
+        takes: takes.map((item) => ({ ...item, name: midiNoteToString(item.rootNote, 'C4') })),
         state: empty,
         target,
       }),
@@ -158,16 +159,16 @@ describe('saving a recorded sound as a preset of its own', () => {
         region.sample,
       ]),
     ).toEqual([
-      [48, 0, 48, 'MIDI 48.wav'],
-      [60, 49, 127, 'MIDI 60.wav'],
+      [48, 0, 48, 'C2.wav'],
+      [60, 49, 127, 'C3.wav'],
     ]);
     const batch = await JSZip.loadAsync(
       await (await buildLibraryBatchArchive(presets)).arrayBuffer(),
     );
     const audio = (path: string) => firstFrame(batch.file(path)!);
-    expect(await audio('Bass.preset/MIDI 48.wav')).toEqual([0.25, -0.25]);
-    expect(await audio('Bass.preset/MIDI 60.wav')).toEqual([0.5, -0.5]);
-    expect(await audio('Lead.preset/MIDI 48.wav')).toEqual([0.75, -0.75]);
+    expect(await audio('Bass.preset/C2.wav')).toEqual([0.25, -0.25]);
+    expect(await audio('Bass.preset/C3.wav')).toEqual([0.5, -0.5]);
+    expect(await audio('Lead.preset/C2.wav')).toEqual([0.75, -0.75]);
   });
 
   it('has the default settings, whatever the user made the start of new projects', async () => {

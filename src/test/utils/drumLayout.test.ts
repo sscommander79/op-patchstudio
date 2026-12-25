@@ -105,6 +105,10 @@ describe('the notes that were chosen for the pads', () => {
     expect(readPadLayout(value)).toEqual(STANDARD_LAYOUT),
   );
 
+  it.each([true, false])('keep the choice between both ways, in order: %s', (inOrder) =>
+    expect(readPadLayout({ inOrder })).toEqual({ ...STANDARD_LAYOUT, inOrder }),
+  );
+
   it('fall back to the standard one by one where the stored value is damaged', () => {
     expect(
       readPadLayout({
@@ -123,7 +127,7 @@ describe('the notes that were chosen for the pads', () => {
         },
         leftOut: [2, 2, 24, -1, '4', null, 1.5],
       }),
-    ).toEqual({ inOrder: false, notes: { 0: 24 }, leftOut: [2] });
+    ).toEqual({ inOrder: true, notes: { 0: 24 }, leftOut: [2] });
     expect(readPadLayout({ inOrder: true, notes: [60, 61], leftOut: { 0: 1 } })).toEqual({
       inOrder: true,
       notes: {},

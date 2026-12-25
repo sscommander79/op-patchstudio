@@ -60,7 +60,7 @@ test('a sound of a run has its audio stored once, and it is read as its file as 
     };
   });
   expect(result).toEqual({
-    file: [true, 'MIDI 48.opfloat', 'application/vnd.op-patchstudio.float32'],
+    file: [true, 'C2.opfloat', 'application/vnd.op-patchstudio.float32'],
     sizes: [24 + 4410 * 8, 24 + 4410 * 8],
     same: true,
     once: true,
@@ -378,8 +378,8 @@ for (const fullAt of [undefined, 7])
         [48, low, -low],
       ]);
       expect(folders[`Sound ${sound}.preset`]).toEqual([
-        [48, 'MIDI 48.wav', expect.closeTo(low, 1.7)],
-        [60, 'MIDI 60.wav', expect.closeTo(high, 1.7)],
+        [48, 'C2.wav', expect.closeTo(low, 1.7)],
+        [60, 'C3.wav', expect.closeTo(high, 1.7)],
       ]);
     }
   });

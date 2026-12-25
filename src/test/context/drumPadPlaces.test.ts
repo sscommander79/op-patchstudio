@@ -9,6 +9,7 @@ import {
   type DrumSample,
 } from '../../context/AppContext';
 import { buildDeviceExportPreflight } from '../../utils/deviceExportPreflight';
+import { freePads, usedUnseenText } from '../../utils/drumPlaces';
 import { indexedDB as db } from '../../utils/indexedDB';
 import {
   deserializeLibraryPreset,
@@ -256,5 +257,36 @@ describe('a project that was saved after the old way of moving', () => {
   it('never meets a project in which every sound is on its pad', () => {
     expect(errors(kit())).toEqual([]);
     expect(errors(swap(kit(), 0, 23))).toEqual([]);
+  });
+});
+
+describe('a free pad', () => {
+  const free = (state: AppState) => freePads(state.drumSamples).map((pad) => pad + 1);
+  it('has no sound that is shown on it', () => {
+    expect(free(kit())).toEqual([]);
+    expect(free(kit([4, 9]))).toEqual([5, 10]);
+    expect(free(initialState)).toHaveLength(24);
+  });
+
+  it('has none that is exported to it either, wherever that one is shown', () => {
+    const samples = [...kit([2, 4, 9]).drumSamples];
+    // Shown on pad 1 and exported to pad 3, and shown without a pad and exported to pad 5.
+    samples[0] = sound(100, 2);
+    samples[24] = sound(200, 4);
+    expect(free(withSounds(samples))).toEqual([10]);
+    expect(usedUnseenText(samples, { padIndex: 2 })).toBe(
+      'Pad 3, snare, is used by “100.wav”, which is shown on pad 1, kick. Move or swap it; then it goes to the pad that is shown.',
+    );
+    expect(usedUnseenText(samples, { padIndex: 4 })).toMatch(
+      /“200\.wav”, which is shown with the sounds without a pad\./,
+    );
+    for (const padIndex of [0, 1, 9]) expect(usedUnseenText(samples, { padIndex })).toBeUndefined();
+  });
+
+  it('is there again as soon as that sound was moved, as the text says', () => {
+    const samples = [...kit([2, 9]).drumSamples];
+    samples[0] = sound(100, 2);
+    const moved = appReducer(withSounds(samples), move(0, 9));
+    expect(free(moved)).toEqual([1, 3]);
   });
 });

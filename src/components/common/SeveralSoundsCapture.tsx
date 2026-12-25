@@ -18,6 +18,8 @@ import { isInTopDialog, useInTopDialog } from '../../hooks/useOwnedDialog';
 import { useSeveralSounds } from '../../hooks/useSeveralSounds';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { noControlHasFocus } from '../../utils/noControlHasFocus';
+import { openAdvanced } from '../../utils/openAdvanced';
+import { durationText } from '../../utils/durationText';
 
 const { fewestSounds, mostSounds } = SOUND_PLAN_LIMITS;
 const HIDDEN = 'The recording stops when this window or tab is hidden.';
@@ -78,104 +80,47 @@ function SoundField({
   );
 }
 
-/** "3 minutes", "40 seconds". */
-function durationText(seconds: number) {
-  const minutes = Math.round(seconds / 60);
-  return seconds < 90 ? `${Math.ceil(seconds)} seconds` : `${minutes} minutes`;
-}
-
-interface Props {
+interface Plan {
   settings: AutoSampleSettings;
-  /** The notes of each sound. Empty when the range is not valid. */
-  notes: readonly number[];
-  describeNote: (note: number) => string;
   space: SoundSpace;
-  /** What is wrong with one of the numbers that all sounds share. */
-  settingsProblem?: string;
-  blocked: boolean;
+}
+const useSoundPlan = ({ settings, space }: Plan) => {
+  const { list, running, summary } = useSeveralSounds(),
+    plan = planOf(list);
+  return { list, running, summary, plan, problems: soundPlanProblems(plan, settings, space) };
+};
+const fieldOf = ({ sound, field }: Pick<SoundPlanProblem, 'sound' | 'field'>) =>
+  `[data-sound-field="${sound === undefined ? '' : `${sound}:`}${field}"] input`;
+
+/** The sounds that are recorded one after another, and how the instrument changes between them. */
+export function SoundList({
+  refused,
+  ...planned
+}: Plan & {
   /** Start was pressed with something wrong. */
   refused: boolean;
-  onRefused: (refused: boolean) => void;
-  onStart: () => void;
-}
-/** The list of sounds, what will happen with them, and the run while it is going on. */
-export function SeveralSoundsCapture({
-  settings,
-  notes,
-  describeNote,
-  space,
-  settingsProblem,
-  blocked,
-  refused,
-  onRefused,
-  onStart,
-}: Props) {
-  const { list, running, summary } = useSeveralSounds(),
+}) {
+  const { list, running, problems } = useSoundPlan(planned),
+    { settings } = planned,
     { rows, changeBy } = list,
-    plan = planOf(list),
-    problems = soundPlanProblems(plan, settings, space),
-    problem = settingsProblem ?? problems[0]?.message,
-    byHand = changeBy === 'hand',
-    loadingSeconds = plan.changeBy === 'program' ? plan.loadingSeconds : 0,
-    seconds =
-      rows.length *
-      (loadingSeconds +
-        notes.length * (settings.holdSeconds + settings.tailSeconds + settings.settleSeconds));
+    byHand = changeBy === 'hand';
   const sectionRef = useRef<HTMLElement>(null),
     loadingProblemId = useId(),
     /** The row whose name gets the focus once it is there. */
     focusRowRef = useRef<number | undefined>(undefined);
-  const fieldOf = ({ sound, field }: Pick<SoundPlanProblem, 'sound' | 'field'>) =>
-    sectionRef.current?.querySelector<HTMLElement>(
-      `[data-sound-field="${sound === undefined ? '' : `${sound}:`}${field}"] input`,
-    );
   useLayoutEffect(() => {
     const sound = focusRowRef.current;
     focusRowRef.current = undefined;
-    if (sound !== undefined) fieldOf({ sound, field: 'name' })?.focus();
+    if (sound !== undefined)
+      sectionRef.current?.querySelector<HTMLElement>(fieldOf({ sound, field: 'name' }))?.focus();
   });
-  // Behind a dialog nobody hears it, so it is told when that has gone.
-  const inTop = useInTopDialog(sectionRef),
-    [told, setTold] = useState(''),
-    toTell = running
-      ? announcement(running)
-      : // It is not taken away while it may still be read aloud.
-        told && told === summary?.reasonTold
-        ? told
-        : '';
-  if (inTop && told !== toTell) setTold(toTell);
-  const isReasonTold = inTop && !!running?.ending && told === running.ending;
-  useEffect(() => {
-    if (isReasonTold) severalSounds.reasonTold();
-  }, [isReasonTold]);
-  const isRunning = !!running,
-    summaryId = summary?.id,
-    before = useRef({ isRunning, summaryId });
-  useLayoutEffect(() => {
-    const { current } = before;
-    before.current = { isRunning, summaryId };
-    // A run that did not begin leaves no summary, which would take the focus of its Stop button.
-    if (!current.isRunning || isRunning || current.summaryId !== summaryId) return;
-    if (noControlHasFocus() && isInTopDialog(sectionRef.current)) sectionRef.current?.focus();
-  }, [isRunning, summaryId]);
-  useEffect(() => {
-    if (!problem) onRefused(false);
-  }, [onRefused, problem]);
   const at = (sound: number | undefined, field: SoundPlanProblem['field']) => {
     const found = problems.find((one) => one.sound === sound && one.field === field);
     return found && (refused || !isBlank(list, found)) ? found.message : undefined;
   };
-  const begin = () => {
-    if (!problem) {
-      onStart();
-      return;
-    }
-    onRefused(true);
-    if (!settingsProblem) fieldOf(problems[0])?.focus();
-  };
   const loadingProblem = at(undefined, 'loading');
   return (
-    <section ref={sectionRef} tabIndex={-1} className="studio-sounds" aria-label="Several sounds">
+    <section ref={sectionRef} className="studio-sounds" aria-label="Sounds to record">
       <fieldset disabled={!!running}>
         <legend>How does the instrument change to the next sound?</legend>
         <label>
@@ -296,6 +241,82 @@ export function SeveralSoundsCapture({
           Add a sound
         </button>
       </fieldset>
+    </section>
+  );
+}
+
+/** What will happen with these sounds, and the run while it is going on. */
+export function SeveralSoundsRun({
+  notes,
+  describeNote,
+  settingsProblem,
+  blocked,
+  refused,
+  onRefused,
+  onStart,
+  startText,
+  ...planned
+}: Plan & {
+  /** The notes of each sound. Empty when the range is not valid. */
+  notes: readonly number[];
+  describeNote: (note: number) => string;
+  /** What is wrong with one of the numbers that all sounds share. It is told elsewhere. */
+  settingsProblem?: string;
+  blocked: boolean;
+  refused: boolean;
+  onRefused: (refused: boolean) => void;
+  onStart: () => void;
+  startText: string;
+}) {
+  const { list, running, summary, plan, problems } = useSoundPlan(planned),
+    { settings } = planned,
+    { rows, changeBy } = list,
+    problem = settingsProblem ?? problems[0]?.message,
+    byHand = changeBy === 'hand',
+    loadingSeconds = plan.changeBy === 'program' ? plan.loadingSeconds : 0,
+    seconds =
+      rows.length *
+      (loadingSeconds +
+        notes.length * (settings.holdSeconds + settings.tailSeconds + settings.settleSeconds));
+  const sectionRef = useRef<HTMLElement>(null);
+  // Behind a dialog nobody hears it, so it is told when that has gone.
+  const inTop = useInTopDialog(sectionRef),
+    [told, setTold] = useState(''),
+    toTell = running
+      ? announcement(running)
+      : // It is not taken away while it may still be read aloud.
+        told && told === summary?.reasonTold
+        ? told
+        : '';
+  if (inTop && told !== toTell) setTold(toTell);
+  const isReasonTold = inTop && !!running?.ending && told === running.ending;
+  useEffect(() => {
+    if (isReasonTold) severalSounds.reasonTold();
+  }, [isReasonTold]);
+  const isRunning = !!running,
+    summaryId = summary?.id,
+    before = useRef({ isRunning, summaryId });
+  useLayoutEffect(() => {
+    const { current } = before;
+    before.current = { isRunning, summaryId };
+    // A run that did not begin leaves no summary, which would take the focus of its Stop button.
+    if (!current.isRunning || isRunning || current.summaryId !== summaryId) return;
+    if (noControlHasFocus() && isInTopDialog(sectionRef.current)) sectionRef.current?.focus();
+  }, [isRunning, summaryId]);
+  useEffect(() => {
+    if (!problem) onRefused(false);
+  }, [onRefused, problem]);
+  const showProblem = () => openAdvanced(sectionRef.current, fieldOf(problems[0]));
+  const begin = () => {
+    if (!problem) {
+      onStart();
+      return;
+    }
+    onRefused(true);
+    if (!settingsProblem) showProblem();
+  };
+  return (
+    <section ref={sectionRef} tabIndex={-1} className="studio-sounds" aria-label="Several sounds">
       {/* Always there, because only a change in it is told. */}
       <p className="studio-sounds-told" aria-live="polite" data-sounds-announcement>
         {told}
@@ -304,9 +325,12 @@ export function SeveralSoundsCapture({
         <SoundRun running={running} notes={notes} describeNote={describeNote} />
       ) : (
         <>
-          {problem ? (
+          {settingsProblem ? null : problem ? (
             <p role={refused ? 'alert' : undefined} data-sounds-problem>
-              {problem}
+              {problem}{' '}
+              <button type="button" onClick={showProblem}>
+                Open it
+              </button>
             </p>
           ) : (
             <p data-sounds-plan>
@@ -318,8 +342,7 @@ export function SeveralSoundsCapture({
             </p>
           )}
           <p>
-            Each sound becomes a preset of its own in the Library. The open project is not changed,
-            and nothing waits in review.
+            Each sound becomes a preset of its own in the Library. The open project is not changed.
           </p>
           {byHand && (
             <p>
@@ -336,10 +359,11 @@ export function SeveralSoundsCapture({
               type="button"
               className="studio-button-primary"
               disabled={blocked}
+              data-start
               onKeyDown={ignoreHeldEnter}
               onClick={begin}
             >
-              Start automatic recording
+              {startText}
             </button>
           </div>
         </>
@@ -457,7 +481,7 @@ function SoundRun({
         onKeyDown={ignoreHeldEnter}
         onClick={severalSounds.stop}
       >
-        Stop automatic recording
+        Stop recording
       </button>
       <p>
         Stop keeps the sounds that are already saved. A sound that is still being recorded is not

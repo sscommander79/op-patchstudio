@@ -10,10 +10,12 @@ import {
   padConflict,
   padConflictText,
   padList,
+  padSubject,
   planDrumRun,
   planLayoutRun,
   type DrumRunRequest,
 } from '../../utils/drumPads';
+import { atPlace } from '../../utils/drumPlaces';
 import { DRUM_LAYOUT, STANDARD_LAYOUT, type PadLayout } from '../../utils/drumLayout';
 
 const sound = (name: string): DrumSample => ({
@@ -24,7 +26,9 @@ const sound = (name: string): DrumSample => ({
   audioBuffer: new AudioContext().createBuffer(1, 8, 8_000),
 });
 const pads = (loaded: Record<number, DrumSample> = {}) =>
-  initialState.drumSamples.map((empty, index) => loaded[index] ?? empty);
+  initialState.drumSamples.map((empty, index) =>
+    loaded[index] ? atPlace(loaded[index], index) : empty,
+  );
 const layout = (patch: Partial<PadLayout> = {}): PadLayout => ({ ...STANDARD_LAYOUT, ...patch });
 const request = (patch: Partial<DrumRunRequest> = {}): DrumRunRequest => ({
   firstNote: 36,
@@ -49,7 +53,10 @@ describe('the plan of a drum run', () => {
   });
 
   it.each([
-    [{ firstPad: 20, count: 5 }, /past pad 24.*at most 4/],
+    [
+      { firstPad: 20, count: 5 },
+      /^5 pads from pad 21 would go past pad 24, the last one\. Record at most 4/,
+    ],
     [{ firstNote: 120, count: 9 }, /past MIDI 127.*at most 8/],
     [{ count: 25 }, /1 to 24/],
     [{ count: 0 }, /1 to 24/],
@@ -77,7 +84,7 @@ describe('the plan of a drum run', () => {
       kept = planDrumRun(request({ decisions: decidePads([], [1], kit, 'keep') }), kit),
       replaced = planDrumRun(request({ decisions: decidePads([], [1], kit, 'replace') }), kit);
     expect(actions(open)).toEqual(['record', 'undecided', 'record']);
-    expect(drumRunNotes(open).problem).toMatch(/pad 2, kick alt, which already has a sound/);
+    expect(drumRunNotes(open).problem).toMatch(/pad 2, which already has a sound/);
     expect(actions(kept)).toEqual(['record', 'keep', 'record']);
     expect(drumRunNotes(kept).notes?.map(({ note, pad }) => [note, pad.padIndex])).toEqual([
       [36, 0],
@@ -105,6 +112,23 @@ describe('the plan of a drum run', () => {
         expect(actions(planDrumRun(request({ decisions }), changed))).toContain('undecided');
     },
   );
+
+  it('plays nothing for a pad that looks empty and is used by a sound shown elsewhere', () => {
+    const kit = pads({ 5: sound('clap.wav') }).map((sample, index) =>
+        index === 5 ? { ...sample, assignedKey: 1 } : sample,
+      ),
+      plan = planDrumRun(request(), kit);
+    expect(actions(plan)).toEqual(['record', 'unseen', 'record']);
+    expect(drumRunNotes(plan).notes?.map(({ pad }) => pad.padIndex)).toEqual([0, 2]);
+    expect(drumRunNotes(planDrumRun(request({ firstPad: 1, count: 1 }), kit)).problem).toMatch(
+      /used by sounds that are shown elsewhere.*nothing to record/,
+    );
+    // It can come to that after the note was recorded.
+    expect(padConflict(decidePad(1, pads(), false), kit)).toBe('unseen');
+    expect(padConflictText([decidePad(1, pads(), false)], kit)).toBe(
+      'No recordings were added. Pad 2, kick alt, is used by “clap.wav”, which is shown on pad 6, hand clap. Move or swap it; then it goes to the pad that is shown.',
+    );
+  });
 
   it('has nothing to record when every pad is kept', () => {
     const kit = pads({ 0: sound('a'), 1: sound('b'), 2: sound('c') });
@@ -213,8 +237,8 @@ describe('the pad of a take', () => {
         kit,
         [7],
       );
-    expect(text).toMatch(/^No takes were added/);
-    expect(text).toMatch(/meant for pad 8, shaker\. Select only one of them\./);
+    expect(text).toMatch(/^No recordings were added/);
+    expect(text).toMatch(/meant for pad 8, shaker\. Tick only one of them\./);
     expect(text).toMatch(/Pad 5, rim, has changed/);
     expect(text).toMatch(/Pad 1, kick, already has a sound/);
     expect(padConflictText([decidePad(7, kit, false)], kit)).toBeUndefined();
@@ -223,7 +247,20 @@ describe('the pad of a take', () => {
     );
   });
   it('is counted from 1', () => {
-    expect(padList([4])).toBe('pad 5, rim');
-    expect(padList([4, 0, 1, 4])).toBe('pads 1, 2 and 5');
+    const pads = (...indices: number[]) => indices.map((padIndex) => ({ padIndex }));
+    expect(padList(pads(4))).toBe('pad 5, rim');
+    expect(padList(pads(4, 0, 1, 4))).toBe('pads 1, 2 and 5');
+  });
+  it('is not called by a sound that nobody knows, also when only one of its takes was in order', () => {
+    const known = { padIndex: 4 },
+      inOrder = { padIndex: 4, numbered: true };
+    expect(padList([inOrder])).toBe('pad 5');
+    expect(padList([known, inOrder])).toBe('pad 5');
+    expect(padSubject([inOrder])).toBe('Pad 5');
+    expect(padSubject([known])).toBe('Pad 5, rim,');
+    // The answer about its sound does not change what is known about it.
+    expect(asDecided({ ...decidePad(4, [], false), numbered: true }, [], [])).toMatchObject({
+      numbered: true,
+    });
   });
 });

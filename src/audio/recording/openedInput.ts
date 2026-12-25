@@ -17,7 +17,8 @@ type Answer = 'same' | 'other' | 'unknown';
 
 /** Ids of Chrome that stand for an input which can change. */
 const STAND_INS = ['', 'default', 'communications'];
-const isOwnId = (id: string | undefined) => id !== undefined && !STAND_INS.includes(id);
+/** Whether the id is that of one device, and not of whichever the browser takes. */
+export const isOwnId = (id: string | undefined) => id !== undefined && !STAND_INS.includes(id);
 const wordsOf = (text: string) =>
   text
     .normalize('NFKC')
