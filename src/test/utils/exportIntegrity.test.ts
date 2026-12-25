@@ -10,6 +10,7 @@ import {
   mergeImportedMultisampleSettings,
 } from '../../utils/jsonImport';
 import { generateDrumPatch, generateMultisamplePatch } from '../../utils/patchGeneration';
+import type { DrumPresetJson } from '../../utils/presetImport';
 
 const audioMocks = vi.hoisted(() => ({
   convertAudioFormat: vi.fn(),
@@ -391,6 +392,84 @@ describe('real patch export integrity', () => {
     const patch = await readPatch(zip);
 
     expect(patch.fx).toEqual(importedDrumPreset.fx);
+  });
+
+  describe('settings of an imported drum preset', () => {
+    const importDrum = (engine: DrumPresetJson['engine']) => {
+      const asked = appReducer(
+        makeState({ drumSamples: [makeDrumSample('kick.wav', 0)], notifications: [] }),
+        { type: 'BEGIN_PRESET_IMPORT', payload: { operationId: 'zeros' } },
+      );
+      return appReducer(asked, {
+        type: 'COMMIT_PRESET_IMPORT',
+        payload: {
+          operationId: 'zeros',
+          instrument: 'drum',
+          result: { success: true, data: { type: 'drum', engine } },
+        },
+      });
+    };
+
+    it.each([
+      ['volume', 'volume'],
+      ['velocity.sensitivity', 'velocity'],
+      ['width', 'width'],
+    ] as const)('keeps %s 0 in the settings and in patch.json', async (key, setting) => {
+      const state = importDrum({ [key]: 0 });
+      expect(state.drumSettings.presetSettings[setting]).toBe(0);
+      const patch = await readPatch(await loadArchive(await generateDrumPatch(state, 'Zero')));
+      expect(patch.engine?.[key]).toBe(0);
+    });
+
+    it('keeps transpose 0 and the playmode', () => {
+      expect(
+        importDrum({ transpose: 0, playmode: 'mono' }).drumSettings.presetSettings,
+      ).toMatchObject({ transpose: 0, playmode: 'mono' });
+    });
+
+    it.each([undefined, {}])('uses the defaults where a setting is missing (%j)', (engine) => {
+      expect(importDrum(engine).drumSettings.presetSettings).toEqual({
+        playmode: 'poly',
+        transpose: 0,
+        velocity: 20,
+        volume: 69,
+        width: 0,
+      });
+    });
+  });
+
+  it('keeps a multisample setting that is 0 in the settings and in patch.json', async () => {
+    const engine = { volume: 0, 'velocity.sensitivity': 0, width: 0, transpose: 0 };
+    const asked = appReducer(
+      makeState({
+        notifications: [],
+        multisampleFiles: [makeMultisample('C3.wav', 60)],
+        multisampleSettings: {
+          ...makeState().multisampleSettings,
+          volume: 69,
+          velocitySensitivity: 20,
+          width: 7,
+          transpose: 5,
+        },
+      }),
+      { type: 'BEGIN_PRESET_IMPORT', payload: { operationId: 'zeros' } },
+    );
+    const state = appReducer(asked, {
+      type: 'COMMIT_PRESET_IMPORT',
+      payload: {
+        operationId: 'zeros',
+        instrument: 'multisample',
+        result: { success: true, data: { type: 'multisampler', engine } },
+      },
+    });
+    expect(state.multisampleSettings).toMatchObject({
+      volume: 0,
+      velocitySensitivity: 0,
+      width: 0,
+      transpose: 0,
+    });
+    const patch = await readPatch(await loadArchive(await generateMultisamplePatch(state, 'Zero')));
+    expect(patch.engine).toMatchObject(engine);
   });
 
   it('imports drum preset JSON into the AppState importedDrumPreset key', () => {
