@@ -115,6 +115,8 @@ describe('ProjectToolbar', () => {
     expect(dialog).toHaveTextContent('1 sound has no pad and is left out. Your project keeps it.');
     fireEvent.click(within(dialog).getByText('Advanced'));
     expect(within(dialog).getByText('standard settings')).toBeVisible();
+    // It does something only in files that are renamed.
+    expect(screen.queryByLabelText('Between the words of a file name')).not.toBeInTheDocument();
     const include = screen.getByRole('checkbox', { name: 'Include 1 sound without a pad' });
     expect(include).not.toBeChecked();
     fireEvent.click(
@@ -129,6 +131,13 @@ describe('ProjectToolbar', () => {
     expect(within(dialog).getByText('4 changed')).toBeVisible();
     expect(dialog).toHaveTextContent('2 sounds, about 0.1 MB');
     fireEvent.click(include);
+    const rename = screen.getByRole('checkbox', {
+      name: 'Rename the sound files after the preset',
+    });
+    fireEvent.click(rename);
+    expect(screen.queryByLabelText('Between the words of a file name')).not.toBeInTheDocument();
+    expect(within(dialog).getByText('1 changed')).toBeVisible();
+    fireEvent.click(rename);
     const download = within(dialog).getByRole('button', { name: 'Download for OP-XY' });
     fireEvent.click(download);
     await waitFor(() =>
@@ -237,6 +246,78 @@ describe('ProjectToolbar', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('conversion exploded');
     expect(screen.getByRole('dialog', { name: 'Download for OP-XY' })).toBeVisible();
   });
+
+  it('blocks the name, the settings and Fit to size while the files are made', async () => {
+    let finish!: (result: { ok: true; filename: string }) => void;
+    generateDrumPatchFile.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    render(
+      <AppContextProvider>
+        <Harness />
+      </AppContextProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'seed samples' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download for OP-XY' }));
+    const dialog = screen.getByRole('dialog', { name: 'Download for OP-XY' });
+    fireEvent.click(within(dialog).getByText('Advanced'));
+    const controls = [
+      within(dialog).getByLabelText('Name'),
+      within(dialog).getByLabelText('Audio format'),
+      ...within(dialog).getAllByRole('checkbox'),
+      within(dialog).getByRole('button', { name: 'Find fit plan' }),
+    ];
+    expect(controls).toHaveLength(5);
+    for (const control of controls) expect(control).toBeEnabled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Download for OP-XY' }));
+    for (const control of controls) expect(control).toBeDisabled();
+    // The button that was pressed keeps the focus, and the window can be closed.
+    expect(within(dialog).getByRole('button', { name: 'Creating…' })).toBeEnabled();
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeEnabled();
+    await act(async () => finish({ ok: true, filename: 'Drum kit.preset.zip' }));
+    for (const control of controls) expect(control).toBeEnabled();
+  });
+
+  it.each(['another project', 'the other instrument'])(
+    'closes the download window for %s, and its draft is gone',
+    async (change) => {
+      let finish!: (value: RestoredProject) => void;
+      vi.spyOn(projectArchive, 'importProjectArchive').mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+      const page = (instrument: 'drum' | 'multisample') => (
+        <AppContextProvider>
+          <Harness />
+          <section aria-label="page">
+            <ProjectToolbar selectedInstrument={instrument} />
+          </section>
+        </AppContextProvider>
+      );
+      const view = render(page('drum'));
+      const toolbar = within(screen.getByRole('region', { name: 'page' }));
+      fireEvent.change(toolbar.getByLabelText('Project backup file'), {
+        target: { files: [new File(['valid'], 'slow.opstudio')] },
+      });
+      fireEvent.click(toolbar.getByRole('button', { name: 'Download for OP-XY' }));
+      fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('Name'), {
+        target: { value: 'For the old one' },
+      });
+      if (change === 'another project') await act(async () => finish(restored('Arrived')));
+      else view.rerender(page('multisample'));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      // Going back does not bring it back.
+      if (change === 'another project')
+        fireEvent.click(toolbar.getByRole('button', { name: 'Undo' }));
+      else view.rerender(page('drum'));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      fireEvent.click(toolbar.getByRole('button', { name: 'Download for OP-XY' }));
+      expect(within(screen.getByRole('dialog')).getByLabelText('Name')).toHaveValue('Drum kit');
+    },
+  );
 
   it('downloads the click-time snapshot with a deterministic extension', async () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});

@@ -1,6 +1,7 @@
 import { isResampledSource, resampledImportNotice } from './sampleRateStatus';
 import { exportableMultisampleZones, zoneConflictMessages } from './multisampleZones';
 import { midiNoteToString } from './audio';
+import { ownFolderStem } from './presetNames';
 import { isFloatSource } from './floatSource';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import { normalizeSecondRanges } from './loopEditing';
@@ -96,11 +97,13 @@ export function buildDeviceExportPreflight(
   state: AppState,
   instrument: 'drum' | 'multisample',
   includeUnassigned = false,
-  /** The name that the preset would get, which the project may not have yet. */
+  /** The name that was asked for. A new one becomes the name that its folder can have. */
   wantedName?: string,
 ): DeviceExportPreflight {
   const settings = instrument === 'drum' ? state.drumSettings : state.multisampleSettings;
-  const name = (wantedName ?? settings.presetName).trim(),
+  const ownName = settings.presetName.trim(),
+    wanted = (wantedName ?? ownName).trim(),
+    name = wanted === ownName ? ownName : (ownFolderStem(wanted) ?? ''),
     errors: string[] = [],
     warnings: string[] = [];
   const indexed =
@@ -128,7 +131,12 @@ export function buildDeviceExportPreflight(
   const unassigned =
     instrument === 'drum' ? loaded.filter((sample) => !mapped.includes(sample)) : [];
   const included = instrument === 'drum' && includeUnassigned ? [...mapped, ...unassigned] : mapped;
-  if (!name) errors.push('Give the preset a name.');
+  if (!name)
+    errors.push(
+      wanted
+        ? 'A folder on the OP-XY cannot have this name. Choose another one.'
+        : 'Give the preset a name.',
+    );
   if (mapped.length === 0)
     errors.push(
       instrument === 'drum' ? 'Put at least one sound on a pad.' : 'Add at least one sound.',
@@ -137,6 +145,7 @@ export function buildDeviceExportPreflight(
     if (!validSample(sample))
       errors.push(`${sample.name || 'Unnamed sample'} has missing or invalid audio data.`);
   errors.push(...channelRefusals(included));
+  const floats: { name: string; bits?: number; depth: number; loud: number; broken: number }[] = [];
   for (const sample of included) {
     if (!validSample(sample)) continue;
     const notice = resampledImportNotice(sample);
@@ -150,16 +159,20 @@ export function buildDeviceExportPreflight(
     const format = effectiveFormat(sample, state, instrument);
     const exportsFloat = settings.audioFormat === 'aiff' && settings.bitDepth === 32;
     if (isFloatSource(sample) && !exportsFloat) {
-      let sanitised = 0;
-      let clipped = 0;
+      let broken = 0;
+      let loud = 0;
       for (let ch = 0; ch < sample.audioBuffer.numberOfChannels; ch++) {
         const counts = countPcm24Hazards(sample.audioBuffer.getChannelData(ch));
-        sanitised += counts.sanitisedSamples;
-        clipped += counts.clippedSamples;
+        broken += counts.sanitisedSamples;
+        loud += counts.clippedSamples;
       }
-      warnings.push(
-        `${sample.name || sample.file.name}: float audio will be converted to ${format.depth}-bit PCM. Source samples before export processing: ${sanitised} sanitised, ${clipped} clipped.`,
-      );
+      floats.push({
+        name: sample.name || sample.file.name,
+        bits: sample.originalBitDepth,
+        depth: format.depth,
+        loud,
+        broken,
+      });
     }
     const sourceDepth = sample.originalBitDepth ?? 0;
     if (!isFloatSource(sample) && sourceDepth > 24 && format.depth < sourceDepth) {
@@ -179,6 +192,22 @@ export function buildDeviceExportPreflight(
       warnings.push(
         `${sample.name || sample.file.name} plays for ${playableSeconds.toFixed(1)} seconds. The OP-XY plays at most 20 seconds of a sound, so trim or slice it first.`,
       );
+  }
+  if (floats.length) {
+    const told = (text: string, key: 'loud' | 'broken') => {
+      const names = floats
+        .filter((sound) => sound[key])
+        .map((sound) => `${sound.name} (${sound[key]} ${sound[key] === 1 ? 'value' : 'values'})`);
+      return names.length ? ` ${text}: ${names.join(', ')}.` : '';
+    };
+    // Every float sound gets the same depth.
+    warnings.push(
+      `${floats.length} ${floats.length === 1 ? 'sound is' : 'sounds are'} ${
+        floats.every(({ bits }) => bits === 32) ? '32-bit float' : 'float'
+      } and ${floats.length === 1 ? 'is' : 'are'} changed to ${floats[0].depth}-bit.` +
+        told('Too loud in places, which can distort', 'loud') +
+        told('Broken values, which become silence', 'broken'),
+    );
   }
   const displaced = instrument === 'drum' ? displacedDrumText(state.drumSamples) : undefined;
   if (displaced) warnings.push(displaced);
