@@ -166,6 +166,7 @@ describe('automatic recording check and plan', () => {
     return (
       <AutoSamplingPanel
         audioDeviceId="synthetic"
+        audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
         retainedBytes={0}
@@ -233,6 +234,7 @@ describe('automatic recording check and plan', () => {
     render(
       <AutoSamplingPanel
         audioDeviceId="synthetic"
+        audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
         retainedBytes={0}
@@ -278,6 +280,7 @@ describe('automatic recording check and plan', () => {
         <AutoSamplingPanel
           noteLabel={(note) => `N${note}`}
           audioDeviceId="synthetic"
+          audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
           disabled={false}
           retainedCount={0}
           retainedBytes={0}

@@ -15,6 +15,7 @@ import {
 } from '../../audio/recording/autoSampler';
 import { autoSampleRefusal, type ProjectAudioUse } from '../../audio/recording/autoSampleCapacity';
 import { LISTENING } from '../../audio/recording/listening';
+import { presentRoute, type WantedRoute } from '../../audio/recording/recordingRoute';
 import type { EndUse } from '../../audio/recording/recordingLease';
 import { midiRoutes, type RouteLease } from '../../midi/routeLease';
 import type { DrumSample } from '../../context/AppContext';
@@ -62,6 +63,8 @@ import { StrictNumberField, type FieldProblem } from './StrictNumberField';
 interface AudioDevice {
   deviceId: string;
   label: string;
+  /** Inputs with the same one belong to one device. */
+  groupId?: string;
 }
 /** Records the note of a recording once more, to take its place. */
 export type RecordAgain = { onAgain: () => void; disabled: boolean };
@@ -125,6 +128,7 @@ interface Props {
   children?: (again: (takeId: string) => RecordAgain | undefined) => ReactNode;
   audioDeviceId: string;
   audioDevices?: AudioDevice[];
+  /** How often an input was chosen by hand, which counts more than a saved one. */
   audioSelectionVersion?: number;
   onAudioDeviceChange?: (id: string) => void;
   onExplicitAudioDeviceChange?: (id: string) => void;
@@ -346,6 +350,12 @@ const joined = (missing: RunNote[], more: RunNote[]) => [
   ...missing,
   ...more.filter((note) => !missing.some((other) => sameRequest(other, note))),
 ];
+const connectedOutputs = () =>
+  WebMidi.enabled
+    ? WebMidi.outputs
+        .filter((output) => output.state === 'connected')
+        .map((output) => ({ id: output.id, name: output.name || 'Unnamed MIDI output' }))
+    : [];
 // Reading the property never asks for permission; only Connect does.
 function midiApiAvailable() {
   return typeof navigator !== 'undefined' && typeof navigator.requestMIDIAccess === 'function';
@@ -432,9 +442,15 @@ export function AutoSamplingPanel(props: Props) {
   const [saved] = useState(() => loadPreferences(!!drums)),
     initial = saved.routes[saved.profile],
     [profile, setProfile] = useState<Profile>(saved.profile),
-    [outputId, setOutputId] = useState(initial.outputId),
+    /** What the user wants. What of it is connected follows from it. */
+    [wanted, setWanted] = useState<WantedRoute>({
+      // This panel can be opened later, when an input may have been chosen already.
+      input: audioDeviceId || audioSelectionVersion ? audioDeviceId : initial.audioDeviceId,
+      output: initial.outputId,
+    }),
+    [chosenByHand, setChosenByHand] = useState(audioSelectionVersion),
     [settings, setSettings] = useState(initial.settings);
-  const [outputs, setOutputs] = useState<Array<{ id: string; name: string }>>([]),
+  const [outputs, setOutputs] = useState(connectedOutputs),
     [midiEnabled, setMidiEnabled] = useState(WebMidi.enabled),
     [soundAsked, setSoundAsked] = useState<Connection>({ state: 'idle' }),
     [midiAsked, setMidiAsked] = useState<Connection>({ state: 'idle' }),
@@ -470,11 +486,6 @@ export function AutoSamplingPanel(props: Props) {
      */
     [typedProblems, setTypedProblems] = useState<FieldProblems>({}),
     [checked, setChecked] = useState<{ note: number; padIndex: number } | undefined>(),
-    /** The saved input, until it is there or another one was chosen. */
-    [desiredAudio, setDesiredAudio] = useState(
-      // For drums this panel is opened later, when an input may have been chosen or be in use.
-      drums && (audioDeviceId || audioSelectionVersion || disabled) ? '' : initial.audioDeviceId,
-    ),
     [checkEvidence, setCheckEvidence] = useState<CheckEvidence | undefined>(),
     /** The test recording that was listened to. Only the present one opens Start. */
     [heardAudio, setHeardAudio] = useState<AudioBuffer | undefined>(),
@@ -494,6 +505,17 @@ export function AutoSamplingPanel(props: Props) {
     soundIsBack = soundBackAt === soundChanges,
     /** Whether a note was recorded, or was to be, before the last change of the sound. */
     isFromBefore = ({ run }: RunNote) => changesAtRun.get(run) !== soundChanges;
+  if (chosenByHand !== audioSelectionVersion) {
+    setChosenByHand(audioSelectionVersion);
+    setWanted((current) => ({ ...current, input: audioDeviceId }));
+  }
+  const route = presentRoute(wanted, {
+      inputs: audioDevices,
+      outputs: midiEnabled ? outputs : undefined,
+    }),
+    outputId = route.output,
+    inputMissing = route.inputState === 'missing',
+    outputMissing = route.outputState === 'missing';
   const pendingNotesRef = useRef<RunNote[]>([]);
   const routesRef = useRef(saved.routes),
     samplerRef = useRef<AutoSampler | undefined>(undefined),
@@ -511,7 +533,6 @@ export function AutoSamplingPanel(props: Props) {
     soundBackRef = useRef<HTMLInputElement>(null),
     /** The button that began what is running, for the time after it. */
     pressedRef = useRef<Element | null>(null),
-    audioSelectionVersionRef = useRef(audioSelectionVersion),
     routeKeyRef = useRef(''),
     unseenStuckNoteRef = useRef<string | undefined>(undefined),
     coveredRef = useRef(covered),
@@ -534,68 +555,17 @@ export function AutoSamplingPanel(props: Props) {
     setCheckEvidence(undefined);
     onStopAudition();
   }, [onCheckBytesChange, onStopAudition]);
-  const connectedOutputs = useCallback(
-    () =>
-      WebMidi.outputs
-        .filter((output) => output.state === 'connected')
-        .map((output) => ({ id: output.id, name: output.name || 'Unnamed MIDI output' })),
-    [],
-  );
-  const refreshOutputs = useCallback(() => {
-    if (!WebMidi.enabled) return;
-    const next = connectedOutputs();
-    setOutputs(next);
-    if (outputId && !next.some((output) => output.id === outputId)) {
-      setOutputId('');
-      setError('The saved MIDI output is unavailable. Choose a connected output.');
-    }
-  }, [connectedOutputs, outputId]);
-  useEffect(() => {
-    if (midiEnabled) refreshOutputs();
-  }, [midiEnabled, refreshOutputs]);
-  useEffect(() => {
-    if (audioSelectionVersion !== audioSelectionVersionRef.current) {
-      audioSelectionVersionRef.current = audioSelectionVersion;
-      setDesiredAudio('');
-      invalidateCheck();
-    }
-  }, [audioSelectionVersion, invalidateCheck]);
-  /** Before the browser was asked it tells that there are inputs, but not which. */
-  const inputsTold = audioDevices.some(({ deviceId }) => deviceId),
-    inputIsBack = audioDevices.some(({ deviceId }) => deviceId === desiredAudio),
-    /** The saved input is not connected. It is selected as soon as it is. */
-    inputMissing = !!desiredAudio && inputsTold && !inputIsBack;
   useEffect(() => {
     // An input that is open is not changed behind its back.
-    if (!desiredAudio || disabled) return;
-    if (!inputIsBack) {
-      if (audioDeviceId) onAudioDeviceChange('');
-    } else if (audioDeviceId === desiredAudio) setDesiredAudio('');
-    else onAudioDeviceChange(desiredAudio);
-  }, [audioDeviceId, desiredAudio, disabled, inputIsBack, onAudioDeviceChange]);
-  // An input that was unplugged is waited for like a saved one. With the default input nobody knows
-  // which one it was, so the sound has to be checked again.
-  const inputIds = audioDevices
-      .map(({ deviceId }) => deviceId)
-      .filter(Boolean)
-      .join('\n'),
-    knownInputsRef = useRef(inputIds);
+    if (!disabled && audioDeviceId !== route.input) onAudioDeviceChange(route.input);
+  }, [audioDeviceId, disabled, onAudioDeviceChange, route.input]);
   useEffect(() => {
-    const known = knownInputsRef.current.split('\n').filter(Boolean),
-      there = inputIds.split('\n');
-    knownInputsRef.current = inputIds;
-    if (known.every((id) => there.includes(id))) return;
-    if (audioDeviceId && !there.includes(audioDeviceId)) setDesiredAudio(audioDeviceId);
-    else if (!audioDeviceId) invalidateCheck();
-  }, [audioDeviceId, inputIds, invalidateCheck]);
-  useEffect(() => {
-    // The saved input may be missing now. It is kept until it is back or another one is chosen, and
-    // so is the saved output, which is often on the same interface. Nothing else writes a setup.
+    // What is wanted is kept, whether it is connected or not. Nothing else writes a setup.
     routesRef.current = {
       ...routesRef.current,
       [profile]: {
-        audioDeviceId: desiredAudio || audioDeviceId,
-        outputId: outputId || (desiredAudio ? routesRef.current[profile].outputId : ''),
+        audioDeviceId: wanted.input,
+        outputId: wanted.output,
         settings,
         ...(forDrums && { pads: kitSize.saved, layout }),
       },
@@ -608,7 +578,7 @@ export function AutoSamplingPanel(props: Props) {
     } catch {
       /* capture remains available */
     }
-  }, [audioDeviceId, desiredAudio, forDrums, kitSize.saved, layout, outputId, profile, settings]);
+  }, [forDrums, kitSize.saved, layout, profile, settings, wanted]);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -677,12 +647,7 @@ export function AutoSamplingPanel(props: Props) {
       if (!WebMidi.enabled) await WebMidi.enable();
       if (!mountedRef.current) return;
       setMidiEnabled(true);
-      const next = connectedOutputs();
-      setOutputs(next);
-      if (outputId && !next.some((output) => output.id === outputId)) {
-        setOutputId('');
-        setError('The saved MIDI output is unavailable. Choose a connected output.');
-      }
+      setOutputs(connectedOutputs());
     } catch (reason) {
       if (mountedRef.current)
         setMidiAsked({
@@ -737,8 +702,8 @@ export function AutoSamplingPanel(props: Props) {
   // The highest note and the step only choose the range. All else belongs to the sound that was checked.
   const routeKey = [
     profile,
-    audioDeviceId,
-    outputId,
+    audioSelectionVersion,
+    route.identity,
     settings.channel,
     settings.velocity,
     // Any pad of a kit can be checked, whichever note comes first.
@@ -752,7 +717,8 @@ export function AutoSamplingPanel(props: Props) {
   routeKeyRef.current = routeKey;
   useEffect(() => {
     invalidateCheck();
-    setProgress('');
+    // Only the devices can be other ones during a recording, which tells of itself.
+    if (!samplerRef.current) setProgress('');
   }, [invalidateCheck, routeKey]);
   useEffect(() => {
     if (!soundChanged) return;
@@ -860,7 +826,8 @@ export function AutoSamplingPanel(props: Props) {
   const connectedOutput = () => {
     if (inputMissing)
       throw new Error('Choose where the sound comes from. The saved input is not connected.');
-    if (desiredAudio) throw new Error('Press Connect first, so that the saved input can be found.');
+    if (route.inputState === 'unknown')
+      throw new Error('Press Connect first, so that the saved input can be found.');
     if (!midiEnabled) throw new Error('Press Connect first. Notes are sent over MIDI.');
     const output = WebMidi.getOutputById(outputId);
     if (!output || output.state !== 'connected')
@@ -884,7 +851,7 @@ export function AutoSamplingPanel(props: Props) {
         {
           ...recorder,
           settings,
-          audioDeviceId,
+          audioDeviceId: route.input,
           outputId,
           midi: {
             isConnected,
@@ -1242,7 +1209,7 @@ export function AutoSamplingPanel(props: Props) {
         },
       });
       samplerRef.current = sampler;
-      await sampler.run(runSettings, audioDeviceId, kitNotes ? notes : onlyNote);
+      await sampler.run(runSettings, route.input, kitNotes ? notes : onlyNote);
       if (
         checkSound &&
         pendingCheck &&
@@ -1322,7 +1289,7 @@ export function AutoSamplingPanel(props: Props) {
     const changed = () => {
       invalidateCheck();
       setProgress('');
-      refreshOutputs();
+      setOutputs(connectedOutputs());
       // A run of several sounds notices it itself, and tells it in its summary.
       if (outputId && !soundsRunning && WebMidi.getOutputById(outputId)?.state !== 'connected') {
         // The output is gone, so its note-off is refused as well. This message covers both.
@@ -1336,7 +1303,7 @@ export function AutoSamplingPanel(props: Props) {
     return () => {
       if (WebMidi.enabled) WebMidi.removeListener('portschanged', changed);
     };
-  }, [invalidateCheck, midiEnabled, outputId, refreshOutputs, soundsRunning, stop]);
+  }, [invalidateCheck, midiEnabled, outputId, soundsRunning, stop]);
   useEffect(() => {
     const visibility = () => {
       if (document.hidden && samplerRef.current) {
@@ -1348,15 +1315,13 @@ export function AutoSamplingPanel(props: Props) {
     return () => document.removeEventListener('visibilitychange', visibility);
   }, [stop]);
   const applyProfile = (next: Profile) => {
-    const route = routesRef.current[next];
+    const setup = routesRef.current[next];
     setProfile(next);
-    setOutputId(route.outputId);
-    setSettings(route.settings);
-    setKitSize(fittingSize(route, firstPad));
-    setLayout(route.layout ?? STANDARD_LAYOUT);
+    setWanted({ input: setup.audioDeviceId, output: setup.outputId });
+    setSettings(setup.settings);
+    setKitSize(fittingSize(setup, firstPad));
+    setLayout(setup.layout ?? STANDARD_LAYOUT);
     setTypedProblems({});
-    setDesiredAudio(route.audioDeviceId);
-    if (!route.audioDeviceId) onAudioDeviceChange('');
   };
   const notes = useMemo(() => {
     try {
@@ -1590,7 +1555,7 @@ export function AutoSamplingPanel(props: Props) {
           <div className="studio-guided-fields">
             <SoundSource
               devices={audioDevices}
-              value={audioDeviceId}
+              value={route.input}
               missing={inputMissing}
               disabled={running}
               onChange={onExplicitAudioDeviceChange}
@@ -1600,11 +1565,19 @@ export function AutoSamplingPanel(props: Props) {
               <select
                 aria-label="Notes go to (MIDI)"
                 data-connected-first={outputId ? undefined : ''}
-                value={outputId}
+                value={outputMissing ? 'missing' : outputId}
                 disabled={!midiEnabled || running}
-                onChange={(event) => setOutputId(event.target.value)}
+                onChange={(event) => {
+                  const output = event.target.value;
+                  setWanted((current) => ({ ...current, output }));
+                }}
                 style={{ ...button, width: '100%' }}
               >
+                {outputMissing && (
+                  <option value="missing" disabled>
+                    Saved output, not connected
+                  </option>
+                )}
                 <option value="">{midiEnabled ? 'Choose output' : 'Connect first'}</option>
                 {outputs.map((output) => (
                   <option key={output.id} value={output.id}>
@@ -1665,6 +1638,12 @@ export function AutoSamplingPanel(props: Props) {
             <p role="alert">
               The saved input is not connected. Connect it again, or choose where the sound comes
               from.
+            </p>
+          )}
+          {outputMissing && (
+            <p role="alert">
+              The saved MIDI output is not connected. Connect it again, or choose where the notes go
+              to.
             </p>
           )}
           {!midiEnabled && !midiApi && (

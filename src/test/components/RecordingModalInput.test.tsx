@@ -400,6 +400,23 @@ describe('a saved setup', () => {
     await user.click(button('Stop'));
   });
 
+  it('gives way to an input that was chosen before the app plays the notes', async () => {
+    stored = JSON.stringify({
+      profile: 'custom',
+      routes: { custom: { audioDeviceId: 'interface', outputId: 'synth', settings } },
+    });
+    vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue([
+      input('built-in'),
+      input('interface'),
+    ]);
+    const user = open('one');
+    await screen.findByRole('option', { name: 'Input built-in' });
+    await user.selectOptions(screen.getByLabelText('Sound comes from'), 'built-in');
+    await user.click(button('Let the app play the notes'));
+    expect(screen.getByLabelText('Sound comes from')).toHaveValue('built-in');
+    expect(saved().routes.custom).toMatchObject({ audioDeviceId: 'built-in' });
+  });
+
   it('keeps the output of an interface that is unplugged when another setup is chosen', async () => {
     const routes = {
       custom: { audioDeviceId: 'interface', outputId: 'interface', settings },
@@ -411,7 +428,7 @@ describe('a saved setup', () => {
     vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue([input('built-in')]);
     const user = open('instrument'),
       choose = (value: string) => user.selectOptions(screen.getByLabelText('Saved setup'), value);
-    await screen.findByText(/saved MIDI output is unavailable/);
+    await screen.findByText(/saved MIDI output is not connected/);
     await choose('nina-digitakt');
     await waitFor(() => expect(screen.getByLabelText('Sound comes from')).toHaveValue('built-in'));
     await choose('ableton');

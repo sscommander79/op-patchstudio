@@ -1867,6 +1867,175 @@ describe('a take that needs a retry', () => {
   });
 });
 
+describe('the input and output that are wanted, and those that are there', () => {
+  type Input = { deviceId: string; label: string; groupId?: string };
+  const mic: Input = { deviceId: 'mic', label: 'Microphone' },
+    line: Input = { deviceId: 'line', label: 'Line in' },
+    drums = midi.outputs[0],
+    synth = { ...drums, id: 'synth', name: 'Synth', send: vi.fn() },
+    list = (...inputs: Input[]) =>
+      vi
+        .mocked(navigator.mediaDevices.enumerateDevices)
+        .mockResolvedValue(
+          inputs.map((input) => ({ kind: 'audioinput', ...input }) as MediaDeviceInfo),
+        ),
+    /** The browser tells that inputs were connected or unplugged. */
+    inputsChange = async (...inputs: Input[]) => {
+      list(...inputs);
+      const [, changed] = vi
+        .mocked(navigator.mediaDevices.addEventListener)
+        .mock.calls.filter(([type]) => type === 'devicechange')
+        .at(-1)!;
+      await act(async () => (changed as () => void)());
+    },
+    outputsChange = (...outputs: typeof midi.outputs) => {
+      midi.outputs = outputs;
+      act(() => (midi.addListener.mock.calls.at(-1)![1] as () => void)());
+    },
+    input = () => field('Sound comes from').value,
+    output = () => field('Notes go to (MIDI)').value;
+  afterEach(() => {
+    midi.outputs = [drums];
+  });
+
+  it('are the input that is chosen now, also when the saved one is missing', async () => {
+    remember({ audioDeviceId: 'line' });
+    const other = { deviceId: 'other', label: 'Other' };
+    list(mic, other);
+    const { user } = open();
+    await choose(user);
+    await screen.findByText(/saved input is not connected/);
+    await user.selectOptions(field('Sound comes from'), 'other');
+    expect(input()).toBe('other');
+    expect(screen.queryByText(/saved input is not connected/)).toBeNull();
+    expect(saved().audioDeviceId).toBe('other');
+    // The one from before is no longer waited for either.
+    await inputsChange(mic, other, line);
+    expect(input()).toBe('other');
+    set('Number of pads', 1);
+    await run(user, 1);
+    expect(devicesUsed).toEqual(['other']);
+  });
+
+  it('are the default input when that is chosen while the saved one is missing', async () => {
+    remember({ audioDeviceId: 'line' });
+    list(mic);
+    const { user } = open();
+    await choose(user);
+    await screen.findByText(/saved input is not connected/);
+    await user.selectOptions(field('Sound comes from'), '');
+    expect(input()).toBe('');
+    expect(saved().audioDeviceId).toBe('');
+    await inputsChange(mic, line);
+    expect(input()).toBe('');
+  });
+
+  it.each(['', 'default', 'communications'])(
+    'need another check when another device is behind “%s”',
+    async (alias) => {
+      remember({ audioDeviceId: alias });
+      const behind = (name: string, groupId: string): Input[] => [
+        { deviceId: 'default', label: `Default - ${name}`, groupId },
+        { deviceId: 'communications', label: `Communications - ${name}`, groupId },
+        { ...mic, groupId: 'computer' },
+        { ...line, groupId: 'interface' },
+      ];
+      list(...behind('Line in', 'interface'));
+      const { user } = open();
+      await choose(user);
+      await screen.findByRole('option', { name: 'Default - Line in' });
+      await hear(user);
+      expect(start()).toBeEnabled();
+      // Told once more, but nothing is different.
+      await inputsChange(...behind('Line in', 'interface'));
+      expect(start()).toBeEnabled();
+      await inputsChange(...behind('Microphone', 'computer'));
+      expect(input()).toBe(alias);
+      expect(start()).toBeDisabled();
+      expect(screen.queryByRole('button', { name: 'Listen to it' })).toBeNull();
+      await inputsChange(...behind('Line in', 'interface'));
+      expect(start()).toBeDisabled();
+      await hear(user);
+      // The same name, and another device.
+      await inputsChange(...behind('Line in', 'second interface'));
+      expect(start()).toBeDisabled();
+    },
+  );
+
+  it('need no other check for a chosen input when something else is connected', async () => {
+    remember({ audioDeviceId: 'line' });
+    const { user } = open();
+    await choose(user);
+    await waitFor(() => expect(input()).toBe('line'));
+    await hear(user);
+    await inputsChange(mic, line, { deviceId: 'other', label: 'Other' });
+    expect(start()).toBeEnabled();
+  });
+
+  it('wait for an output that was unplugged alone, and a new check follows', async () => {
+    midi.outputs = [drums, synth];
+    remember({ audioDeviceId: 'line' });
+    const { user } = open();
+    await choose(user);
+    await hear(user);
+    outputsChange(synth);
+    expect(field('Notes go to (MIDI)')).toHaveDisplayValue('Saved output, not connected');
+    expect(screen.getByText(/saved MIDI output is not connected/)).toHaveAttribute('role', 'alert');
+    expect(saved()).toMatchObject({ audioDeviceId: 'line', outputId: 'virtual' });
+    expect(start()).toBeDisabled();
+    outputsChange(drums, synth);
+    expect(output()).toBe('virtual');
+    expect(screen.queryByText(/saved MIDI output is not connected/)).toBeNull();
+    expect(start()).toBeDisabled();
+    await hear(user);
+    expect(start()).toBeEnabled();
+  });
+
+  it('both come back when the MIDI of an interface returns before its sound', async () => {
+    midi.outputs = [drums, synth];
+    remember({ audioDeviceId: 'line' });
+    const { user } = open();
+    await choose(user);
+    await waitFor(() => expect(input()).toBe('line'));
+    outputsChange(synth);
+    await inputsChange(mic);
+    outputsChange(drums, synth);
+    expect(output()).toBe('virtual');
+    expect(saved()).toMatchObject({ audioDeviceId: 'line', outputId: 'virtual' });
+    await inputsChange(mic, line);
+    expect(input()).toBe('line');
+    expect(output()).toBe('virtual');
+    expect(saved()).toMatchObject({ audioDeviceId: 'line', outputId: 'virtual' });
+  });
+
+  it('are kept when the recorder is closed while the chosen input is unplugged', async () => {
+    const { user, show } = open();
+    await choose(user);
+    await screen.findByRole('option', { name: 'Line in' });
+    await user.selectOptions(field('Sound comes from'), 'line');
+    await inputsChange(mic);
+    await screen.findByText(/saved input is not connected/);
+    show(false);
+    stored[KEY] = vi.mocked(localStorage.setItem).mock.calls.filter(([key]) => key === KEY).at(-1)![1]; // prettier-ignore
+    show(true);
+    await choose(user);
+    await screen.findByText(/saved input is not connected/);
+    await inputsChange(mic, line);
+    expect(input()).toBe('line');
+  });
+
+  it('are another output once that was chosen, whatever comes back', async () => {
+    midi.outputs = [drums, synth];
+    const { user } = open();
+    await choose(user);
+    outputsChange(synth);
+    await user.selectOptions(field('Notes go to (MIDI)'), 'synth');
+    outputsChange(drums, synth);
+    expect(output()).toBe('synth');
+    expect(saved().outputId).toBe('synth');
+  });
+});
+
 describe('beside recording by hand', () => {
   it('changes nothing until it is chosen, not even the input', async () => {
     remember({ audioDeviceId: 'line' });
@@ -1960,7 +2129,7 @@ describe('beside recording by hand', () => {
     remember({ audioDeviceId: 'line', outputId: 'unplugged' });
     const { user } = open();
     await choose(user);
-    await screen.findByText(/saved MIDI output is unavailable/);
+    await screen.findByText(/saved MIDI output is not connected/);
     set('Velocity', 90);
     expect(saved()).toMatchObject({
       audioDeviceId: 'line',

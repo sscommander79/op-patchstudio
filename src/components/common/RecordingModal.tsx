@@ -242,9 +242,10 @@ export function RecordingModal({
 }: Props) {
   const { state, dispatch } = useAppContext();
   const [devices, setDevices] = useState<
-      Array<{ deviceId: string; label: string; named?: boolean }>
+      Array<{ deviceId: string; label: string; groupId?: string; named?: boolean }>
     >([]),
     [deviceId, setDeviceId] = useState(''),
+    /** How often an input was chosen by hand since the recorder was opened. */
     [audioSelectionVersion, setAudioSelectionVersion] = useState(0);
   const [mode, setMode] = useState<'manual' | 'sound'>('manual'),
     [thresholdDb, setThresholdDb] = useState(usualTrigger.thresholdDb),
@@ -559,6 +560,7 @@ export function RecordingModal({
       setAutomaticActive(false);
       setWay(undefined);
       setAutoSeen(false);
+      setAudioSelectionVersion(0);
       void dispose();
       void stopPreview();
       return;
@@ -602,6 +604,7 @@ export function RecordingModal({
                 .map((item, index) => ({
                   deviceId: item.deviceId,
                   label: item.label || 'Input ' + (index + 1),
+                  groupId: item.groupId,
                   named: !!item.label,
                 })),
             );
