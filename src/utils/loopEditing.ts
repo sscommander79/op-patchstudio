@@ -92,6 +92,18 @@ export function normalizeSecondRanges(
   );
 }
 
+/** The frames between the in and out point of a drum sound, as the export writes them. */
+export function trimmedFrames(
+  audioBuffer: Pick<AudioBuffer, 'length' | 'sampleRate'>,
+  { inPoint, outPoint }: { inPoint?: number; outPoint?: number },
+): { inFrame: number; outFrame: number } {
+  const { sample } = normalizeSecondRanges(audioBuffer.length, audioBuffer.sampleRate, {
+    start: inPoint,
+    end: outPoint,
+  });
+  return { inFrame: sample.start, outFrame: sample.end };
+}
+
 /**
  * Length of the preview's crossfade. It only uses real audio between the in and out point, so it is
  * at most as long as what leads into the loop, and at most half the loop.

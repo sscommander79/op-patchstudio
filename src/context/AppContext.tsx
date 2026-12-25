@@ -28,7 +28,7 @@ import {
   loadDrumImportedPreset,
   loadMultisampleImportedPreset,
 } from '../utils/defaultSettings';
-import { applyZeroCrossingToMarkers } from '../utils/audio';
+import { applyZeroCrossingToMarkers, snapMarkersToZeroCrossings } from '../utils/audio';
 import { hydrateMultisampleSettings } from '../utils/jsonImport';
 import type { ImportedPresetJson } from '../utils/jsonImport';
 import type { RestoredProject } from '../utils/projectSerialization';
@@ -45,6 +45,7 @@ import {
   importPresetFromFile,
   type ImportResult,
 } from '../utils/presetImport';
+import { leftDuringOP1Import } from '../utils/op1ImportNotice';
 import { atPlace, displacedDrumNotice } from '../utils/drumPlaces';
 import { validateProjectArchiveMetadata } from '../utils/projectArchive';
 import { finalizeStudioSeedOperation, type PreparedStudioSeedOperation } from '../utils/studioDemo';
@@ -379,6 +380,10 @@ export type AppAction =
   | {
       type: 'IMPORT_OP1_DRUM_PRESET';
       payload: {
+        operationId: string;
+        filename: string;
+        /** The drum kit that the import was started for; any other kit is left alone. */
+        expected: Pick<AppState, 'drumSamples' | 'drumSettings' | 'importedDrumPreset'>;
         samples: Array<{
           keyIndex: number;
           file: File;
@@ -959,17 +964,15 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     case 'APPLY_ZERO_CROSSING_TO_ALL_DRUM_SAMPLES': {
       const updatedDrumSamples = state.drumSamples.map((sample) => {
         if (!sample.isLoaded || !sample.audioBuffer) return sample;
-        const initialInPoint = 0;
-        const initialOutPoint = sample.audioBuffer.duration;
-        const result = applyZeroCrossingToMarkers(
-          sample.audioBuffer,
-          initialInPoint,
-          initialOutPoint,
-        );
+        const { sampleRate } = sample.audioBuffer;
+        const snapped = snapMarkersToZeroCrossings(sample.audioBuffer, {
+          inPoint: sample.inPoint,
+          outPoint: sample.outPoint,
+        });
         return {
           ...sample,
-          inPoint: result.inPoint,
-          outPoint: result.outPoint,
+          inPoint: framesToSeconds(snapped.sample.start, sampleRate),
+          outPoint: framesToSeconds(snapped.sample.end, sampleRate),
           hasBeenEdited: true,
         };
       });
@@ -978,23 +981,14 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     case 'APPLY_ZERO_CROSSING_TO_ALL_MULTISAMPLE_FILES': {
       const updatedMultisampleFiles = state.multisampleFiles.map((file) => {
         if (!file.isLoaded || !file.audioBuffer) return file;
-        const initialInPoint = 0;
-        const initialOutPoint = file.audioBuffer.duration;
-        const initialLoopStart = file.loopStart;
-        const initialLoopEnd = file.loopEnd;
-        const result = applyZeroCrossingToMarkers(
-          file.audioBuffer,
-          initialInPoint,
-          initialOutPoint,
-          initialLoopStart,
-          initialLoopEnd,
-        );
+        const { sampleRate } = file.audioBuffer;
+        const snapped = snapMarkersToZeroCrossings(file.audioBuffer, file);
         return {
           ...file,
-          inPoint: result.inPoint,
-          outPoint: result.outPoint,
-          loopStart: result.loopStart ?? initialLoopStart,
-          loopEnd: result.loopEnd ?? initialLoopEnd,
+          inPoint: framesToSeconds(snapped.sample.start, sampleRate),
+          outPoint: framesToSeconds(snapped.sample.end, sampleRate),
+          loopStart: framesToSeconds(snapped.loop.start, sampleRate),
+          loopEnd: framesToSeconds(snapped.loop.end, sampleRate),
         };
       });
       return { ...state, multisampleFiles: updatedMultisampleFiles };
@@ -1425,6 +1419,30 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     }
 
     case 'IMPORT_OP1_DRUM_PRESET': {
+      const { operationId, filename, expected } = action.payload;
+      // The tool can be left just before this, with its clean-up still to come.
+      if (state.currentTab !== 'drum')
+        return {
+          ...state,
+          notifications: [
+            ...state.notifications,
+            { id: `op1-import-${operationId}`, ...leftDuringOP1Import(filename) },
+          ],
+        };
+      if (!matchesProject(state, expected))
+        return {
+          ...state,
+          notifications: [
+            ...state.notifications,
+            {
+              id: `op1-import-${operationId}`,
+              type: 'error',
+              title: 'OP-1 preset not imported',
+              message: `The drum kit changed while “${filename}” was being read. Nothing was added. Import the file again to add it to this kit.`,
+            },
+          ],
+        };
+
       // Start with existing drum samples
       const newDrumSamples = [...state.drumSamples];
 
@@ -1507,6 +1525,15 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         ...state,
         drumSamples: newDrumSamples,
         drumSettings: updatedDrumSettings,
+        notifications: [
+          ...state.notifications,
+          {
+            id: `op1-import-${operationId}`,
+            type: 'success',
+            title: 'OP-1 preset imported',
+            message: `"${action.payload.presetName}" loaded with ${action.payload.samples.length} samples`,
+          },
+        ],
       };
     }
 
@@ -2314,12 +2341,19 @@ interface AppContextValue {
 }
 const AppContext = createContext<AppContextValue | null>(null);
 
+/** A project starts with the drum pads pinned as they were last, whenever that is. */
+const startProject = (state: AppState) =>
+  createHistory({
+    ...state,
+    isDrumKeyboardPinned: getInitialPinState(COOKIE_KEYS.DRUM_KEYBOARD_PINNED),
+  });
+
 // Provider component
 export function AppContextProvider({ children }: { children: ReactNode }) {
   const [history, dispatch] = useReducer(
     (h: ReturnType<typeof createHistory>, a: AppAction) => reduceHistory(h, a, appReducer),
     initialState,
-    createHistory,
+    startProject,
   );
   const state = history.present;
   const beginEdit = useCallback(

@@ -678,43 +678,20 @@ describe('useAudioPlayer', () => {
     });
 
     // Test pattern matching for note release
-    it('should release notes using pattern matching', async () => {
-      // We need to access the internal activeNotesRef to simulate notes
-      // Since we can't directly access it, we'll test the pattern matching logic
-      // by creating a simple test that verifies the pattern matching behavior
-
-      // Test pattern matching with wildcard
-      const patternWithWildcard = 'multisample-60-*';
-      const patternWithoutWildcard = 'multisample-60-';
-
-      // These patterns should be detected as pattern matches
-      expect(patternWithWildcard.includes('*')).toBe(true);
-      expect(patternWithoutWildcard.endsWith('-')).toBe(true);
-
-      // Test pattern extraction
-      const extractedPattern1 = patternWithWildcard.replace('*', '').replace(/-$/, '');
-      const extractedPattern2 = patternWithoutWildcard.replace('*', '').replace(/-$/, '');
-
-      expect(extractedPattern1).toBe('multisample-60');
-      expect(extractedPattern2).toBe('multisample-60');
-
-      // Test that the pattern would match actual noteIds
-      const actualNoteId1 = 'multisample-60-1234567890';
-      const actualNoteId2 = 'multisample-60-9876543210';
-
-      expect(actualNoteId1.startsWith(extractedPattern1)).toBe(true);
-      expect(actualNoteId2.startsWith(extractedPattern2)).toBe(true);
-
-      // Test that it wouldn't match different patterns
-      const differentNoteId = 'multisample-61-1234567890';
-      expect(differentNoteId.startsWith(extractedPattern1)).toBe(false);
-
-      // Test that the fallback pattern from MultisampleTool would work
-      const fallbackPattern = 'multisample-60-';
-      const extractedFallbackPattern = fallbackPattern.replace('*', '').replace(/-$/, '');
-      expect(extractedFallbackPattern).toBe('multisample-60');
-      expect(actualNoteId1.startsWith(extractedFallbackPattern)).toBe(true);
-    });
+    it.each(['multisample-60-', 'multisample-60-*'])(
+      'should release notes using pattern matching (%s)',
+      async (pattern) => {
+        const { result } = renderHook(() => useAudioPlayer());
+        for (const id of ['multisample-60-1', 'multisample-60-2', 'multisample-61-3'])
+          await act(async () => {
+            await result.current.playWithADSR(mockBuffer, id);
+          });
+        act(() => result.current.releaseNote(pattern, true));
+        expect(result.current.getActiveNotesCount()).toBe(1);
+        act(() => result.current.releaseNote('multisample-61-3', true));
+        expect(result.current.getActiveNotesCount()).toBe(0);
+      },
+    );
 
     // Test instant release behavior
     it('should handle instant release (0% release time) correctly', () => {
@@ -731,15 +708,6 @@ describe('useAudioPlayer', () => {
       const expectedReleaseTime = Math.pow(releasePercent, 2) * 30;
 
       expect(expectedReleaseTime).toBe(0);
-
-      // Test that the pattern matching would work for instant release
-      const instantReleasePattern = 'multisample-60-';
-      const extractedPattern = instantReleasePattern.replace('*', '').replace(/-$/, '');
-      expect(extractedPattern).toBe('multisample-60');
-
-      // This pattern should match actual noteIds
-      const actualNoteId = 'multisample-60-1234567890';
-      expect(actualNoteId.startsWith(extractedPattern)).toBe(true);
     });
 
     it('should handle loop on release correctly with proper cleanup', async () => {

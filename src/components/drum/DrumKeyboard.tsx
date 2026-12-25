@@ -1,6 +1,7 @@
 import { physicalKeyRows, bankKeys, drumComputerKeyHint } from './drumKeyboardBindings';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAppContext } from '../../context/AppContext';
+import { trimmedFrames } from '../../utils/loopEditing';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 import { useWebMidi } from '../../hooks/useWebMidi';
 import type { MidiEvent } from '../../utils/midi';
@@ -245,14 +246,7 @@ export function DrumKeyboard({
       }
       try {
         const started = await play(sample.audioBuffer, {
-          inFrame:
-            sample.inPoint !== undefined
-              ? Math.floor(sample.inPoint * sample.audioBuffer.sampleRate)
-              : 0,
-          outFrame:
-            sample.outPoint !== undefined
-              ? Math.floor(sample.outPoint * sample.audioBuffer.sampleRate)
-              : sample.audioBuffer.length,
+          ...trimmedFrames(sample.audioBuffer, sample),
           playbackRate: Math.pow(2, (sample.transpose || 0) / 12),
           gain: sample.gain || 0,
           pan: sample.pan || 0,

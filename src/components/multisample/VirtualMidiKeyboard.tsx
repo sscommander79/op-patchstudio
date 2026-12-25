@@ -58,6 +58,7 @@ export function VirtualMidiKeyboard({
   isActive = true,
 }: VirtualMidiKeyboardProps) {
   const { state } = useAppContext();
+  const playMode = state.multisampleSettings.playmode;
   const containerRef = useRef<HTMLDivElement>(null);
   const placeholderRef = useRef<HTMLDivElement>(null);
   const keyboardScrollRef = useRef<HTMLDivElement>(null);
@@ -73,10 +74,14 @@ export function VirtualMidiKeyboard({
   // Keyboard control state
   const [activeOctave, setActiveOctave] = useState(4); // Default to middle C (C4)
   const [pressedKeys, setPressedKeys] = useState<Set<string>>(new Set());
-  const physicalNotesRef = useRef(new Map<string, number>());
+  /** What each held computer key has started. The letter of a key can change while it is held. */
+  const physicalNotesRef = useRef(new Map<string, { note: number; key: string }>());
   const [focusedNote, setFocusedNote] = useState(72);
   const focusedHeldNote = useRef<number | null>(null);
-  const pointerHeldNote = useRef<number | null>(null);
+  /** One for the mouse, and one for each finger. */
+  const pointerHeldNotes = useRef(new Set<number>());
+  /** The notes that each input device holds. */
+  const midiHeldNotes = useRef(new Map<string, Set<number>>());
 
   const [mousePressedKey, setMousePressedKey] = useState<number | null>(null);
   const { onMidiEvent, state: midiState, refreshDevices } = useWebMidi();
@@ -92,15 +97,52 @@ export function VirtualMidiKeyboard({
     releaseCallback.current = onKeyRelease;
   }, [onKeyRelease]);
 
+  /** Ends the notes of the computer keys and of a focused key: all that wait for a key-up. */
+  const releaseKeyboardNotes = useCallback(() => {
+    const held = [...physicalNotesRef.current.values()];
+    physicalNotesRef.current.clear();
+    held.forEach(({ note }) => releaseCallback.current?.(note));
+    const focused = focusedHeldNote.current;
+    if (focused !== null) {
+      focusedHeldNote.current = null;
+      setMousePressedKey((pressed) => (pressed === focused ? null : pressed));
+      releaseCallback.current?.(focused);
+    }
+    setPressedKeys((prev) => new Set([...prev].filter((key) => held.every((h) => h.key !== key))));
+  }, []);
+  const isMidiHeld = useCallback(
+    (note: number) => [...midiHeldNotes.current.values()].some((notes) => notes.has(note)),
+    [],
+  );
+  /** A note that several devices hold sounds until the last of them lets go. */
+  const releaseMidiNote = useCallback(
+    (inputId: string, note: number) => {
+      if (!midiHeldNotes.current.get(inputId)?.delete(note)) return;
+      if (!isMidiHeld(note)) releaseCallback.current?.(note);
+    },
+    [isMidiHeld],
+  );
+  const releaseMidiInput = useCallback(
+    (inputId: string) => {
+      midiHeldNotes.current.get(inputId)?.forEach((note) => releaseMidiNote(inputId, note));
+      midiHeldNotes.current.delete(inputId);
+    },
+    [releaseMidiNote],
+  );
+  const releaseMidiNotes = useCallback(
+    () => [...midiHeldNotes.current.keys()].forEach(releaseMidiInput),
+    [releaseMidiInput],
+  );
+
   // Key-up may never arrive after leaving the window or this workspace.
   useEffect(() => {
     const releaseHeldNotes = () => {
-      const notes = new Set(physicalNotesRef.current.values());
+      const notes = new Set([...physicalNotesRef.current.values()].map(({ note }) => note));
       physicalNotesRef.current.clear();
       if (focusedHeldNote.current !== null) notes.add(focusedHeldNote.current);
       focusedHeldNote.current = null;
-      if (pointerHeldNote.current !== null) notes.add(pointerHeldNote.current);
-      pointerHeldNote.current = null;
+      pointerHeldNotes.current.forEach((note) => notes.add(note));
+      pointerHeldNotes.current.clear();
       notes.forEach((note) => releaseCallback.current?.(note));
       setPressedKeys(new Set());
       setMousePressedKey(null);
@@ -136,6 +178,21 @@ export function VirtualMidiKeyboard({
     (device) => device.type === 'input' && device.state === 'connected',
   );
   const isMidiConnected = midiState.isInitialized && inputDevices.length > 0;
+
+  // The note-off of a held MIDI note is not heard any more on another channel, without a listener,
+  // or from a device that is gone. A change of the zones, or of other devices, is none of these.
+  useEffect(
+    () => releaseMidiNotes,
+    [isActive, isMidiConnected, localSelectedMidiChannel, releaseMidiNotes],
+  );
+  /** Changes only when a device comes or goes. */
+  const connectedInputs = JSON.stringify(inputDevices.map(({ id }) => id).sort());
+  useEffect(() => {
+    const connected: string[] = JSON.parse(connectedInputs);
+    [...midiHeldNotes.current.keys()]
+      .filter((inputId) => !connected.includes(inputId))
+      .forEach(releaseMidiInput);
+  }, [connectedInputs, releaseMidiInput]);
 
   // Mouse drag scrolling state
   const [isDragging, setIsDragging] = useState(false);
@@ -224,7 +281,7 @@ export function VirtualMidiKeyboard({
         if (midiNote >= 0 && midiNote <= 127) {
           // Only trigger actions AND visual feedback if there's a sample assigned to this MIDI note
           if (assignedNotes.includes(midiNote)) {
-            physicalNotesRef.current.set(physicalKey, midiNote);
+            physicalNotesRef.current.set(physicalKey, { note: midiNote, key });
             setPressedKeys((prev) => new Set([...prev, key]));
             onKeyClick?.(midiNote);
           }
@@ -237,18 +294,20 @@ export function VirtualMidiKeyboard({
     const handleKeyUp = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
       const physicalKey = e.code || `key:${key}`;
-      if (key in keyboardMapping || key === 'z' || key === 'x') {
+      // macOS does not report a key that is let go while Command is down.
+      if (e.key === 'Meta') releaseKeyboardNotes();
+      const started = physicalNotesRef.current.get(physicalKey);
+      const shownKey = started?.key ?? key;
+      if (shownKey in keyboardMapping || key === 'z' || key === 'x') {
         setPressedKeys((prev) => {
           const newSet = new Set(prev);
-          newSet.delete(key);
+          newSet.delete(shownKey);
           return newSet;
         });
-
-        if (key in keyboardMapping) {
-          const startedNote = physicalNotesRef.current.get(physicalKey);
-          physicalNotesRef.current.delete(physicalKey);
-          if (startedNote !== undefined) onKeyRelease?.(startedNote);
-        }
+      }
+      if (started) {
+        physicalNotesRef.current.delete(physicalKey);
+        onKeyRelease?.(started.note);
       }
     };
 
@@ -267,6 +326,7 @@ export function VirtualMidiKeyboard({
     midiTriggeredKeys,
     onKeyClick,
     onKeyRelease,
+    releaseKeyboardNotes,
   ]);
 
   // Helper function to get computer key for a MIDI note in the active octave
@@ -309,6 +369,10 @@ export function VirtualMidiKeyboard({
         if (event.type === 'noteon' && event.velocity > 0) {
           // Note on - only trigger playback for assigned notes, not file browser for unassigned
           if (assignedNotes.includes(midiNote)) {
+            // Never two held voices for a note: the old one ends. In legato the player keeps it.
+            if (playMode !== 'legato' && isMidiHeld(midiNote)) releaseCallback.current?.(midiNote);
+            const held = midiHeldNotes.current.get(event.inputId) ?? new Set<number>();
+            midiHeldNotes.current.set(event.inputId, held.add(midiNote));
             onKeyClick?.(midiNote);
           }
           // Don't call onUnassignedKeyClick for MIDI - only mouse clicks should trigger file browser
@@ -359,10 +423,8 @@ export function VirtualMidiKeyboard({
             return newSet;
           });
 
-          // Trigger release for assigned notes on MIDI note off
-          if (assignedNotes.includes(midiNote)) {
-            onKeyRelease?.(midiNote);
-          }
+          // Release what the note-on has started, also when its zone is gone by now
+          releaseMidiNote(event.inputId, midiNote);
 
           // Also clear computer keyboard mapping
           const computerKey = getComputerKeyForNote(midiNote);
@@ -382,10 +444,11 @@ export function VirtualMidiKeyboard({
         }
       }
     },
-    [assignedNotes, getComputerKeyForNote, onKeyClick, onKeyRelease],
+    [assignedNotes, getComputerKeyForNote, isMidiHeld, onKeyClick, playMode, releaseMidiNote],
   );
 
-  // MIDI event handling for multisample keyboard - only when active
+  // MIDI event handling for multisample keyboard - only when active. Listens again when a device
+  // comes or goes, because a listener only hears the devices that were there when it began.
   useEffect(() => {
     if (!midiState.isInitialized) {
       return;
@@ -405,6 +468,7 @@ export function VirtualMidiKeyboard({
       };
     }
   }, [
+    connectedInputs,
     handleMidiEvent,
     isActive,
     isMidiConnected,
@@ -572,9 +636,8 @@ export function VirtualMidiKeyboard({
       const isAssigned = assignedNotes.includes(midiNote);
 
       const releasePointer = () => {
-        if (pointerHeldNote.current !== midiNote) return;
-        pointerHeldNote.current = null;
-        setMousePressedKey(null);
+        if (!pointerHeldNotes.current.delete(midiNote)) return;
+        setMousePressedKey((pressed) => (pressed === midiNote ? null : pressed));
         onKeyRelease?.(midiNote);
       };
       const releaseFocused = () => {
@@ -637,7 +700,7 @@ export function VirtualMidiKeyboard({
             setMousePressedKey(midiNote);
             // Trigger note on mouse down for immediate response
             if (isAssigned) {
-              pointerHeldNote.current = midiNote;
+              pointerHeldNotes.current.add(midiNote);
               onKeyClick?.(midiNote);
             } else {
               onUnassignedKeyClick?.(midiNote);
@@ -652,7 +715,7 @@ export function VirtualMidiKeyboard({
         onTouchStart: () => {
           if (!isActive) return;
           if (isAssigned) {
-            pointerHeldNote.current = midiNote;
+            pointerHeldNotes.current.add(midiNote);
             setMousePressedKey(midiNote);
             onKeyClick?.(midiNote);
           } else onUnassignedKeyClick?.(midiNote);

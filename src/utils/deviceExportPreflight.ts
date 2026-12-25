@@ -4,8 +4,9 @@ import { midiNoteToString } from './audio';
 import { isFloatSource } from './floatSource';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import { normalizeSecondRanges } from './loopEditing';
+import { exportedAudioBytes } from './audioExport';
 import { countPcm24Hazards } from './pcmQuantisation';
-import { planAudioConversion } from './exportPlanning';
+import { channelRefusals, planAudioConversion } from './exportPlanning';
 import { displacedDrumText, drumPadClashes, exportedPad } from './drumPlaces';
 
 export interface DeviceExportPreflight {
@@ -131,6 +132,7 @@ export function buildDeviceExportPreflight(
   for (const sample of loaded)
     if (!validSample(sample))
       errors.push(`${sample.name || 'Unnamed sample'} has missing or invalid audio data.`);
+  errors.push(...channelRefusals(included));
   for (const sample of included) {
     if (!validSample(sample)) continue;
     const notice = resampledImportNotice(sample);
@@ -208,8 +210,18 @@ export function buildDeviceExportPreflight(
   const estimatedBytes = included.reduce((total, sample) => {
     if (!validSample(sample)) return total;
     const format = effectiveFormat(sample, state, instrument);
-    const bytesPerSample = Math.ceil(format.depth / 8);
-    return total + 44 + format.frames * format.channels * bytesPerSample;
+    const looped = instrument === 'multisample' && state.multisampleSettings.loopEnabled;
+    return (
+      total +
+      exportedAudioBytes(format.frames, format.channels, {
+        format: settings.audioFormat,
+        bitDepth: format.depth,
+        isFloat: settings.audioFormat === 'aiff' && targetDepth === 32,
+        // Every file says its root note; which note or loop it is makes no difference in size.
+        rootNote: 60,
+        ...(looped ? { loopStart: 0, loopEnd: format.frames } : {}),
+      })
+    );
   }, 0);
   const sizeBasis =
     instrument === 'multisample' && state.multisampleSettings.cutAtLoopEnd

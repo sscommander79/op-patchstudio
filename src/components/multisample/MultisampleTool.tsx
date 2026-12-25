@@ -21,6 +21,7 @@ import { MultisampleZoneMap } from './MultisampleZoneMap';
 import { useFileUpload } from '../../hooks/useFileUpload';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 import { midiNoteToString } from '../../utils/audio';
+import { framesToSeconds, normalizeSecondRanges } from '../../utils/loopEditing';
 import { cookieUtils, COOKIE_KEYS } from '../../utils/cookies';
 import { sessionStorageIndexedDB } from '../../utils/sessionStorageIndexedDB';
 import { ToggleSwitch } from '../common/ToggleSwitch';
@@ -46,6 +47,8 @@ export function MultisampleTool({
   const consumedRecorderRequest = useRef<number | null>(null);
   const { handleMultisampleUpload, clearMultisampleFile, resampleConsentDialog } = useFileUpload();
   const { playWithADSR, releaseNote, stopAllNotes } = useAudioPlayer();
+  /** Counts the voices of the keys, so that no two of them share a name. */
+  const startedVoices = useRef(0);
   const pendingNoteStarts = useRef(new Map<number, Set<AbortController>>());
   useEffect(() => {
     const pending = pendingNoteStarts.current;
@@ -397,7 +400,15 @@ export function MultisampleTool({
           const playMode = state.multisampleSettings.playmode;
 
           // Use the ADSR-enabled audio player
-          const noteId = `multisample-${midiNote}-${Date.now()}`;
+          const noteId = `multisample-${midiNote}-${++startedVoices.current}`;
+          const { sampleRate } = rootSample.audioBuffer;
+          // The same frames that Focus plays and the export writes.
+          const { sample, loop } = normalizeSecondRanges(
+            rootSample.audioBuffer.length,
+            sampleRate,
+            { start: rootSample.inPoint, end: rootSample.outPoint },
+            { start: rootSample.loopStart, end: rootSample.loopEnd },
+          );
           await playWithADSR(rootSample.audioBuffer, noteId, {
             signal: controller.signal,
             playbackRate,
@@ -409,8 +420,10 @@ export function MultisampleTool({
             // Loop settings
             loopEnabled: state.multisampleSettings.loopEnabled,
             loopOnRelease: state.multisampleSettings.loopOnRelease,
-            loopStart: rootSample.loopStart,
-            loopEnd: rootSample.loopEnd,
+            loopStart: framesToSeconds(loop.start, sampleRate),
+            loopEnd: framesToSeconds(loop.end, sampleRate),
+            inFrame: sample.start,
+            outFrame: sample.end,
           });
         } catch (error) {
           console.error('Error playing pitched sample:', error);
@@ -442,12 +455,12 @@ export function MultisampleTool({
       // Release all notes that match this MIDI note (could be multiple if same note played multiple times)
       // The audio player will handle finding and releasing the correct note(s)
       // We'll try all possible noteIds for this midiNote
-      // (e.g., multisample-60, multisample-60-<timestamp>)
-      // For robust release, release all notes that start with `multisample-${midiNote}`
+      // (multisample-60-<count>)
+      // With the dash: note 6 is not the start of notes 60 to 69.
       const activeNotes = window.opPatchstudioActiveNotes || [];
       if (Array.isArray(activeNotes)) {
         activeNotes
-          .filter((id: string) => id.startsWith(`multisample-${midiNote}`))
+          .filter((id: string) => id.startsWith(`multisample-${midiNote}-`))
           .forEach((id: string) => releaseNote(id));
       } else {
         // Fallback: try to release any note that starts with the correct pattern

@@ -270,16 +270,17 @@ export function internalToPercent(internal: number): number {
 // Extract settings from imported preset for UI
 export function extractDrumSettings(preset: DrumPresetJson) {
   const engine = preset.engine ?? {};
+  // Zero is a setting like any other; only one that is missing gets its default.
+  const percent = (value: number | undefined, missing: number) =>
+    value === undefined ? missing : internalToPercent(value);
 
   return {
     presetSettings: {
-      playmode: engine.playmode || 'poly',
-      transpose: engine.transpose || 0,
-      velocity: engine['velocity.sensitivity']
-        ? internalToPercent(engine['velocity.sensitivity'])
-        : 20,
-      volume: engine.volume ? internalToPercent(engine.volume) : 69,
-      width: engine.width ? internalToPercent(engine.width) : 0,
+      playmode: engine.playmode ?? 'poly',
+      transpose: engine.transpose ?? 0,
+      velocity: percent(engine['velocity.sensitivity'], 20),
+      volume: percent(engine.volume, 69),
+      width: percent(engine.width, 0),
     },
   };
 }

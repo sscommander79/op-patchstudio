@@ -135,20 +135,11 @@ function writeID(dataView: DataView, offset: number, id: string): void {
   }
 }
 
-/** Complete AIFF (or AIFC for float) file bytes, with loop markers and instrument data. */
-export function encodeAiff(audio: PcmAudio, options: AiffEncoding): ArrayBuffer {
+/** The sizes of an AIFF file: what the encoder allocates and what an estimate counts. */
+function aiffLayout(numSampleFrames: number, nChannels: number, options: AiffEncoding) {
   const { bitDepth, isFloat, rootNote, loopStart, loopEnd } = options;
-  const nChannels = audio.channels.length;
-  const numSampleFrames = audio.channels[0].length;
-  const sampleRate = audio.sampleRate;
-
-  if (nChannels !== 1 && nChannels !== 2) {
-    throw new Error('AIFF export supports only mono or stereo audio');
-  }
-
   const compressionInfo = getCompressionInfo(bitDepth, isFloat);
   const isAIFC = compressionInfo.type !== 'NONE';
-  const formType = isAIFC ? 'AIFC' : 'AIFF';
 
   // Calculate chunk sizes
   const hasMarkers = loopStart !== undefined && loopEnd !== undefined;
@@ -187,10 +178,51 @@ export function encodeAiff(audio: PcmAudio, options: AiffEncoding): ArrayBuffer 
   // Calculate total file size
   const totalDataSize =
     fverChunkSize + commChunkSize + markChunkSize + instChunkSize + ssndChunkSize;
-  const totalFileSize = 12 + totalDataSize; // FORM header + data
+  return {
+    compressionInfo,
+    isAIFC,
+    hasMarkers,
+    loop,
+    hasInstrument,
+    compressionNameLength,
+    markChunkSize,
+    audioDataSize,
+    totalDataSize,
+    fileSize: 12 + totalDataSize, // FORM header + data
+  };
+}
+
+/** How many bytes `encodeAiff` returns for this much audio. */
+export const aiffFileSize = (frames: number, nChannels: number, options: AiffEncoding): number =>
+  aiffLayout(frames, nChannels, options).fileSize;
+
+/** Complete AIFF (or AIFC for float) file bytes, with loop markers and instrument data. */
+export function encodeAiff(audio: PcmAudio, options: AiffEncoding): ArrayBuffer {
+  const { bitDepth, rootNote } = options;
+  const nChannels = audio.channels.length;
+  const numSampleFrames = audio.channels[0].length;
+  const sampleRate = audio.sampleRate;
+
+  if (nChannels !== 1 && nChannels !== 2) {
+    throw new Error('AIFF export supports only mono or stereo audio');
+  }
+
+  const {
+    compressionInfo,
+    isAIFC,
+    hasMarkers,
+    loop,
+    hasInstrument,
+    compressionNameLength,
+    markChunkSize,
+    audioDataSize,
+    totalDataSize,
+    fileSize,
+  } = aiffLayout(numSampleFrames, nChannels, options);
+  const formType = isAIFC ? 'AIFC' : 'AIFF';
 
   // Create buffer
-  const arrayBuffer = new ArrayBuffer(totalFileSize);
+  const arrayBuffer = new ArrayBuffer(fileSize);
   const dataView = new DataView(arrayBuffer);
   const uint8 = new Uint8Array(arrayBuffer);
 

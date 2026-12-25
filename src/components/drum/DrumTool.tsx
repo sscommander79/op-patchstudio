@@ -1,9 +1,10 @@
 import { ProcessingButton } from '../common/ProcessingDialog';
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import { DrumFunctionButton, DrumMachine, DrumIcon } from './DrumDesignPrimitives';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 import './DrumDesign.css';
 import { useAppContext } from '../../context/AppContext';
+import { trimmedFrames } from '../../utils/loopEditing';
 import { ConfirmationModal } from '../common/ConfirmationModal';
 import { RecordingModal, type RecordingTarget } from '../common/RecordingModal';
 import { AudioProcessingSection } from '../common/AudioProcessingSection';
@@ -18,6 +19,7 @@ import { nativeRateFailure } from '../../utils/nativeAudioDecoder';
 import { DrumKeyboardContainer } from './DrumKeyboardContainer';
 import { sessionStorageIndexedDB } from '../../utils/sessionStorageIndexedDB';
 import { parseOP1DrumPreset, isOP1DrumPreset } from '../../utils/op1DrumPresetParser';
+import { leftDuringOP1Import } from '../../utils/op1ImportNotice';
 import { AUDIO_CONSTANTS } from '../../utils/constants';
 import { drumInstrumentResetActions } from '../../utils/instrumentReset';
 import { SliceAudioModal, type SliceSourceRequest } from './SliceAudioModal';
@@ -26,6 +28,7 @@ import { useAudioImport } from '../common/AudioImportContext';
 import { DrumFocusWorkspace } from './DrumFocusWorkspace';
 import { FirstPresetGuide, KitSetupGuide, StudioDemoLoader } from './StudioDemoLoader';
 import type { DrumSample } from '../../context/AppContext';
+import type { Notification } from '../common/NotificationSystem';
 import type { RecorderRequest } from '../common/MainTabs';
 
 export function DrumTool({
@@ -93,7 +96,7 @@ export function DrumTool({
   const sliceSourceInputRef = useRef<HTMLInputElement>(null);
   const directoryInputRef = useRef<HTMLInputElement>(null);
   const currentStateRef = useRef(state);
-  const op1OperationRef = useRef(0);
+  const op1ImportRef = useRef<{ filename: string; controller: AbortController } | null>(null);
   currentStateRef.current = state;
 
   const selectSample = (index: number, expectedAsset?: DrumSample) => {
@@ -233,15 +236,43 @@ export function DrumTool({
     for (const [offset, file] of files.entries()) await handleFileUpload(startIndex + offset, file);
   };
 
+  // Ends an OP-1 import that is still being read. Its result is dropped when it comes.
+  const stopOP1Import = useCallback(
+    (notice: (filename: string) => Omit<Notification, 'id'>) => {
+      const running = op1ImportRef.current;
+      if (!running) return;
+      op1ImportRef.current = null;
+      running.controller.abort();
+      dispatch({ type: 'SET_LOADING', payload: false });
+      dispatch({
+        type: 'ADD_NOTIFICATION',
+        payload: {
+          id: `op1-import-stopped-${crypto.randomUUID()}`,
+          ...notice(running.filename),
+        },
+      });
+    },
+    [dispatch],
+  );
+  useEffect(() => () => stopOP1Import(leftDuringOP1Import), [stopOP1Import]);
+
   const handleOP1PresetImport = async (file: File) => {
-    const expectedProjectGeneration = state.projectGeneration ?? 0;
-    const operation = ++op1OperationRef.current;
+    stopOP1Import((filename) => ({
+      type: 'info',
+      title: 'OP-1 import stopped',
+      message: `Another OP-1 import was started while “${filename}” was being read. Nothing was added from “${filename}”.`,
+    }));
+    const operation = { filename: file.name, controller: new AbortController() };
+    const { signal } = operation.controller;
+    op1ImportRef.current = operation;
+    const { drumSamples, drumSettings, importedDrumPreset } = currentStateRef.current;
     try {
       dispatch({ type: 'SET_LOADING', payload: true });
       dispatch({ type: 'SET_ERROR', payload: null });
 
       // Read file as ArrayBuffer
       const arrayBuffer = await file.arrayBuffer();
+      if (signal.aborted) return;
 
       // Check if this is an OP-1 drum preset
       if (!isOP1DrumPreset(arrayBuffer)) {
@@ -250,12 +281,13 @@ export function DrumTool({
 
       // Parse the OP-1 drum preset
       const preset = await parseOP1DrumPreset(arrayBuffer, file.name);
+      if (signal.aborted) return;
 
       // Convert samples to the format expected by the app context
       const samples = await Promise.all(
         preset.samples.map(async (sample) => {
           // Convert AudioBuffer to WAV blob for file creation
-          const wavBlob = await audioBufferToWav(sample.audioBuffer);
+          const wavBlob = await audioBufferToWav(sample.audioBuffer, 16, { signal });
           const file = new File([wavBlob], `${sample.name}.wav`, { type: 'audio/wav' });
 
           return {
@@ -268,34 +300,23 @@ export function DrumTool({
         }),
       );
 
-      if (
-        operation !== op1OperationRef.current ||
-        (currentStateRef.current.projectGeneration ?? 0) !== expectedProjectGeneration
-      )
-        throw new Error(
-          'The project was replaced or another OP-1 import started while this preset was preparing. Start the import again.',
-        );
+      if (signal.aborted) return;
+      if (!samples.length)
+        throw new Error(`No sound could be read from “${file.name}”. Nothing was changed.`);
 
-      // Import the preset into the app state
+      // The project decides whether this is still the kit of the import, and tells the result.
       dispatch({
         type: 'IMPORT_OP1_DRUM_PRESET',
         payload: {
+          operationId: crypto.randomUUID(),
+          filename: file.name,
+          expected: { drumSamples, drumSettings, importedDrumPreset },
           samples,
           presetName: preset.name,
         },
       });
-
-      // Show success notification
-      dispatch({
-        type: 'ADD_NOTIFICATION',
-        payload: {
-          id: Date.now().toString(),
-          type: 'success',
-          title: 'OP-1 preset imported',
-          message: `"${preset.name}" loaded with ${preset.samples.length} samples`,
-        },
-      });
     } catch (error) {
+      if (signal.aborted) return;
       console.error('Error importing OP-1 preset:', error);
       dispatch({
         type: 'ADD_NOTIFICATION',
@@ -307,7 +328,10 @@ export function DrumTool({
         },
       });
     } finally {
-      if (operation === op1OperationRef.current) dispatch({ type: 'SET_LOADING', payload: false });
+      if (operation === op1ImportRef.current) {
+        op1ImportRef.current = null;
+        dispatch({ type: 'SET_LOADING', payload: false });
+      }
     }
   };
 
@@ -514,8 +538,7 @@ export function DrumTool({
     }
     setPreviewStatus('');
     const started = await play(selected.audioBuffer, {
-      inFrame: Math.round(selected.inPoint * selected.audioBuffer.sampleRate),
-      outFrame: Math.round(selected.outPoint * selected.audioBuffer.sampleRate),
+      ...trimmedFrames(selected.audioBuffer, selected),
       playbackRate: 2 ** (selected.transpose / 12),
       gain: selected.gain,
       pan: selected.pan,

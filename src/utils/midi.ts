@@ -7,6 +7,8 @@ export interface MidiNoteEvent {
   note: number;
   velocity: number;
   channel: number;
+  /** The id of the input device that it comes from. */
+  inputId: string;
   timestamp: number;
 }
 

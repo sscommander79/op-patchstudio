@@ -208,7 +208,7 @@ describe('reviewed source classification and output planning', () => {
       ).toBe(audioFormat === 'wav');
       if (audioFormat === 'wav') {
         expect(preflight.formatSummary).toContain('24-bit');
-        expect(preflight.estimatedBytes).toBe(44 + 4 * 3);
+        expect(preflight.estimatedBytes).toBe(88 + 4 * 3);
       }
       const zip = await JSZip.loadAsync(
         await generateDrumPatch(state, 'Integer', undefined, undefined, undefined, audioFormat),
@@ -673,8 +673,6 @@ describe('round-3 depth routing and retained-source regressions', () => {
       const preflight = buildDeviceExportPreflight(state, kind);
       expect(preflight.errors).toEqual([]);
       expect(preflight.formatSummary).toContain('24-bit');
-      // Preflight estimates a 44-byte header for both formats; PCM payload must be 3 bytes/frame.
-      expect(preflight.estimatedBytes).toBe(44 + integers.length * 3);
       const blob =
         kind === 'drum'
           ? await generateDrumPatch(state, 'Valid20', undefined, undefined, undefined, format)
@@ -691,6 +689,7 @@ describe('round-3 depth routing and retained-source regressions', () => {
       const member = Object.values(zip.files).find((file) => /\.(wav|aif|aiff)$/.test(file.name))!;
       const output = await member.async('arraybuffer');
       const result = new DataView(output);
+      expect(preflight.estimatedBytes).toBe(output.byteLength);
       if (format === 'wav') {
         expect(parseWavHeader(result)).toMatchObject({
           format: 'PCM',
