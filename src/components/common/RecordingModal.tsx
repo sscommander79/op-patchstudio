@@ -52,7 +52,7 @@ import { planProjectAudioCapacity } from '../../utils/audioSlicing';
 import { chosenZoneText, fullInstrument, locateChosenZone } from '../../utils/multisampleZones';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { midiNoteToString } from '../../utils/audio';
-import { capital, DRUM_LAYOUT, namedPad } from '../../utils/drumLayout';
+import { capital, DRUM_LAYOUT, namedPad, padName } from '../../utils/drumLayout';
 import { usedUnseenText } from '../../utils/drumPlaces';
 import {
   DRUM_PADS,
@@ -387,7 +387,7 @@ export function RecordingModal({
   /** The pad looks empty, but it is the place in the export of a sound that is shown elsewhere. */
   const targetUnseen =
     target.kind === 'drum' && target.padIndex !== undefined
-      ? usedUnseenText(state.drumSamples, target.padIndex)
+      ? usedUnseenText(state.drumSamples, { padIndex: target.padIndex })
       : undefined;
   const occupied = useMemo(
     () =>
@@ -421,7 +421,10 @@ export function RecordingModal({
     updateTakes((current) =>
       current.map((take) =>
         take.pad && indices.includes(take.pad.padIndex) && padSound(pads, take.pad.padIndex)
-          ? { ...take, pad: decidePad(take.pad.padIndex, pads, choice === 'replace') }
+          ? {
+              ...take,
+              pad: { ...take.pad, ...decidePad(take.pad.padIndex, pads, choice === 'replace') },
+            }
           : take,
       ),
     );
@@ -868,10 +871,7 @@ export function RecordingModal({
     [usage],
   );
   const retainAutomaticTake = useCallback(
-    (
-      result: AutoSampleResult & { run: number; pad?: PadDestination; inOrder?: boolean },
-      replaces?: string,
-    ) => {
+    (result: AutoSampleResult & { run: number; pad?: PadDestination }, replaces?: string) => {
       if (generationRef.current < 1) return;
       if (result.pad) {
         const others = takesRef.current.filter((take) => take.id !== replaces),
@@ -886,7 +886,7 @@ export function RecordingModal({
         const review: ReviewTake = {
           ...result.take,
           ...namedByApp(
-            result.inOrder ? noteLabel(result.rootNote) : capital(DRUM_LAYOUT[padIndex].name),
+            pad.numbered ? noteLabel(result.rootNote) : capital(DRUM_LAYOUT[padIndex].name),
           ),
           ...(replaced && { name: replaced.name, nameGiven: replaced.nameGiven }),
           rootNote: 60,
@@ -1836,7 +1836,7 @@ export function RecordingModal({
                 <strong>{take.name}</strong>
                 <small>
                   {take.pad
-                    ? capital(namedPad(take.pad.padIndex))
+                    ? capital(padName(take.pad))
                     : instrument === 'multisample' && take.noteConfirmed
                       ? `on ${noteLabel(take.rootNote)}`
                       : ''}

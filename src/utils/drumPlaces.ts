@@ -4,7 +4,7 @@
  * the export goes by its key, so both have to say the same.
  */
 import type { DrumSample } from '../context/AppContext';
-import { capital, DRUM_PADS, namedPad } from './drumLayout';
+import { capital, DRUM_PADS, padName, padNameAnd, type KnownPad } from './drumLayout';
 
 /** The sound with the key that belongs to its place. */
 export const atPlace = (sample: DrumSample, index: number): DrumSample => ({
@@ -34,11 +34,14 @@ const hiddenUser = (samples: Places, padIndex: number) =>
 export const isUsedUnseen = (samples: Places, padIndex: number) =>
   hiddenUser(samples, padIndex) >= 0;
 /** Why nothing can be put on such a pad, naming its sound and what to do. Otherwise nothing. */
-export function usedUnseenText(samples: Places, padIndex: number): string | undefined {
-  const place = hiddenUser(samples, padIndex);
+export function usedUnseenText(samples: Places, pad: KnownPad): string | undefined {
+  const place = hiddenUser(samples, pad.padIndex);
   if (place < 0) return undefined;
-  const shown = place < DRUM_PADS ? `on ${namedPad(place)}` : 'with the sounds without a pad';
-  return `${capital(namedPad(padIndex))}, is used by “${samples[place]!.name}”, which is shown ${shown}. Move or swap it; then it goes to the pad that is shown.`;
+  const shown =
+    place < DRUM_PADS
+      ? `on ${padName({ ...pad, padIndex: place })}`
+      : 'with the sounds without a pad';
+  return `${capital(padNameAnd(pad))} is used by “${samples[place]!.name}”, which is shown ${shown}. Move or swap it; then it goes to the pad that is shown.`;
 }
 /**
  * The pads that new sounds can go to without a question: no sound is shown on them, and none is

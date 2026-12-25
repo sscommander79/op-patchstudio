@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { KitLayoutFields, KitOrderChoice } from './KitLayoutFields';
 import { StrictNumberField, type FieldProblem } from './StrictNumberField';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
-import { capital, namedPad, type PadLayout } from '../../utils/drumLayout';
+import { capital, padName, type PadLayout } from '../../utils/drumLayout';
 import { DRUM_PADS, padList, type DrumRunRow, type PadDecision } from '../../utils/drumPads';
 
 const actionText: Record<DrumRunRow['action'], (name: string) => string> = {
@@ -88,8 +88,7 @@ export function KitSettings({
             <ul className="studio-kit-map" aria-label="Notes and pads">
               {rows.map((row) => (
                 <li key={row.padIndex} data-kit-action={row.action}>
-                  <strong>{capital(namedPad(row.padIndex))}</strong>, {describeNote(row.note)}:{' '}
-                  {told(row)}
+                  <strong>{capital(padName(row))}</strong>, {describeNote(row.note)}: {told(row)}
                 </li>
               ))}
             </ul>
@@ -129,8 +128,7 @@ export function TakenPads({
     <fieldset className="studio-kit-occupied" disabled={disabled}>
       <legend>{one ? 'A pad already has a sound' : 'Some pads already have sounds'}</legend>
       <p>
-        What happens to the sound{one ? '' : 's'} on{' '}
-        {padList(taken.map(({ padIndex }) => padIndex))}?
+        What happens to the sound{one ? '' : 's'} on {padList(taken)}?
       </p>
       {(['keep', 'replace'] as const).map((choice) => (
         <label key={choice}>

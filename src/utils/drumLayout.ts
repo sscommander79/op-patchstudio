@@ -33,6 +33,20 @@ export const DRUM_PADS = DRUM_LAYOUT.length;
 
 /** "pad 9, closed hi-hat", counted as the user sees it. */
 export const namedPad = (padIndex: number) => `pad ${padIndex + 1}, ${DRUM_LAYOUT[padIndex].name}`;
+/** A pad as the user knows it. */
+export interface KnownPad {
+  /** Counted from 0, as everywhere in the project. */
+  padIndex: number;
+  /**
+   * The notes of a kit went to the pads in order. Nobody knows which sound that gives a pad, so it
+   * is not called by the one that it has in the layout of the OP-XY.
+   */
+  numbered?: boolean;
+}
+export const padName = ({ padIndex, numbered }: KnownPad) =>
+  numbered ? `pad ${padIndex + 1}` : namedPad(padIndex);
+/** The same where the sentence goes on: "pad 3, snare, is", "pad 3 is". */
+export const padNameAnd = (pad: KnownPad) => `${padName(pad)}${pad.numbered ? '' : ','}`;
 export const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 /** The field for the note of a pad. Its name also says which number is wrong. */
 export const padNoteField = (padIndex: number) => `Note for ${namedPad(padIndex)}`;

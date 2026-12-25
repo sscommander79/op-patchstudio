@@ -213,7 +213,7 @@ function assertPads(
     byHand = own.length < takes.length && first !== undefined ? [first] : [],
     conflict = own.length
       ? padConflictText(own, pads, byHand)
-      : byHand.map((padIndex) => usedUnseenText(pads, padIndex)).find(Boolean);
+      : byHand.map((padIndex) => usedUnseenText(pads, { padIndex })).find(Boolean);
   if (conflict) throw new Error(conflict);
 }
 

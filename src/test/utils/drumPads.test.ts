@@ -10,6 +10,7 @@ import {
   padConflict,
   padConflictText,
   padList,
+  padSubject,
   planDrumRun,
   planLayoutRun,
   type DrumRunRequest,
@@ -54,7 +55,7 @@ describe('the plan of a drum run', () => {
   it.each([
     [
       { firstPad: 20, count: 5 },
-      /^5 pads from pad 21, low conga, would go past pad 24, guiro, the last one\. Record at most 4/,
+      /^5 pads from pad 21 would go past pad 24, the last one\. Record at most 4/,
     ],
     [{ firstNote: 120, count: 9 }, /past MIDI 127.*at most 8/],
     [{ count: 25 }, /1 to 24/],
@@ -83,7 +84,7 @@ describe('the plan of a drum run', () => {
       kept = planDrumRun(request({ decisions: decidePads([], [1], kit, 'keep') }), kit),
       replaced = planDrumRun(request({ decisions: decidePads([], [1], kit, 'replace') }), kit);
     expect(actions(open)).toEqual(['record', 'undecided', 'record']);
-    expect(drumRunNotes(open).problem).toMatch(/pad 2, kick alt, which already has a sound/);
+    expect(drumRunNotes(open).problem).toMatch(/pad 2, which already has a sound/);
     expect(actions(kept)).toEqual(['record', 'keep', 'record']);
     expect(drumRunNotes(kept).notes?.map(({ note, pad }) => [note, pad.padIndex])).toEqual([
       [36, 0],
@@ -246,7 +247,20 @@ describe('the pad of a take', () => {
     );
   });
   it('is counted from 1', () => {
-    expect(padList([4])).toBe('pad 5, rim');
-    expect(padList([4, 0, 1, 4])).toBe('pads 1, 2 and 5');
+    const pads = (...indices: number[]) => indices.map((padIndex) => ({ padIndex }));
+    expect(padList(pads(4))).toBe('pad 5, rim');
+    expect(padList(pads(4, 0, 1, 4))).toBe('pads 1, 2 and 5');
+  });
+  it('is not called by a sound that nobody knows, also when only one of its takes was in order', () => {
+    const known = { padIndex: 4 },
+      inOrder = { padIndex: 4, numbered: true };
+    expect(padList([inOrder])).toBe('pad 5');
+    expect(padList([known, inOrder])).toBe('pad 5');
+    expect(padSubject([inOrder])).toBe('Pad 5');
+    expect(padSubject([known])).toBe('Pad 5, rim,');
+    // The answer about its sound does not change what is known about it.
+    expect(asDecided({ ...decidePad(4, [], false), numbered: true }, [], [])).toMatchObject({
+      numbered: true,
+    });
   });
 });

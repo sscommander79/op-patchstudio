@@ -26,6 +26,7 @@ import {
   DRUM_LAYOUT,
   leavePadOut,
   namedPad,
+  padName,
   padNoteField,
   readPadLayout,
   STANDARD_LAYOUT,
@@ -84,8 +85,6 @@ interface RunNote {
   run: number;
   /** The drum pad it is for. A multisample has none. */
   pad?: PadDestination;
-  /** The notes of its kit went to the pads in order, so its sound is not known by the pad. */
-  inOrder?: boolean;
 }
 /** Two runs of a drum kit can play one note for different pads, or different notes for one pad. */
 const sameNote = (a: RunNote, b: RunNote) =>
@@ -183,7 +182,7 @@ interface Props {
    * was interrupted.
    */
   onTake: (
-    result: AutoSampleResult & { run: number; pad?: PadDestination; inOrder?: boolean },
+    result: AutoSampleResult & { run: number; pad?: PadDestination },
     replaces?: string,
   ) => void;
   onRunningChange: (running: boolean) => void;
@@ -487,7 +486,7 @@ export function AutoSamplingPanel(props: Props) {
     matched = forDrums && !layout.inOrder,
     [startRefused, setStartRefused] = useState(false),
     /** Pads of earlier notes that could not be recorded again without an answer about them. */
-    [askedPads, setAskedPads] = useState<number[]>([]),
+    [askedPads, setAskedPads] = useState<PadDestination[]>([]),
     /**
      * Numbers that were typed for a kit or for several sounds and cannot be used, by the label of
      * their field. The settings lack them.
@@ -768,7 +767,7 @@ export function AutoSamplingPanel(props: Props) {
     missingNotes = byPad(unfinishedNotes.filter(isWanted)),
     silentAgain = byPad(silentNotes.filter(isWanted)),
     openPads = askedPads.filter(
-      (padIndex) => drums && padAction(padIndex, drums.pads, drums.decisions) === 'undecided',
+      ({ padIndex }) => drums && padAction(padIndex, drums.pads, drums.decisions) === 'undecided',
     );
   useEffect(() => {
     if (askedPads.length && !openPads.length) setAskedPads([]);
@@ -778,7 +777,7 @@ export function AutoSamplingPanel(props: Props) {
     return name ? `${name} (MIDI ${note})` : `MIDI note ${note}`;
   };
   const describe = ({ note, pad }: Pick<RunNote, 'note' | 'pad'>) =>
-    `${pad ? `${namedPad(pad.padIndex)}, ` : ''}${describeNote(note)}`;
+    `${pad ? `${padName(pad)}, ` : ''}${describeNote(note)}`;
   // A retry belongs to one take and sends its note again, whatever key the take is on by now. While
   // that take is in review, only that take is replaced. Once it was removed, the note is recorded as
   // a new take, unless another take of it is there already. Adding that one, or a take of the same
@@ -941,7 +940,7 @@ export function AutoSamplingPanel(props: Props) {
       return;
     }
     const undecided = (again ?? []).filter((note) => actionNow(note) === 'undecided');
-    setAskedPads(undecided.map(({ pad }) => pad!.padIndex));
+    setAskedPads(undecided.map(({ pad }) => pad!));
     if (undecided.length) {
       setError('');
       return;
@@ -973,10 +972,15 @@ export function AutoSamplingPanel(props: Props) {
       : checkSound
         ? checkRows
             .filter(({ note }) => note === onlyNote)
-            .map(({ note, padIndex }) => ({
+            .map(({ note, padIndex, numbered }) => ({
               note,
               run,
-              pad: { padIndex, expected: { audioBuffer: null, file: null }, replace: false },
+              pad: {
+                padIndex,
+                numbered,
+                expected: { audioBuffer: null, file: null },
+                replace: false,
+              },
             }))
         : (again ??
           (retry
@@ -985,7 +989,6 @@ export function AutoSamplingPanel(props: Props) {
                 note,
                 run,
                 pad,
-                inOrder: !matched,
               }))));
     // A kit has no last note or step, and one that matches the layout no first note either: it
     // plays exactly the notes above.
@@ -1137,7 +1140,7 @@ export function AutoSamplingPanel(props: Props) {
             return;
           }
           const recording = current(),
-            { pad, inOrder } = recording;
+            { pad } = recording;
           runTakeCountRef.current += 1;
           failedAgain = !!retry && !result.selected;
           if (replacing && failedAgain) {
@@ -1154,10 +1157,7 @@ export function AutoSamplingPanel(props: Props) {
           setUnfinishedNotes((current) => current.filter(others));
           if (!result.selected) warnedCount += 1;
           if (failedAgain) setKeptRetry({ ...recording, takeId: result.take.id });
-          onTake(
-            { ...result, run, ...(pad && { pad, inOrder }) },
-            replacing ? retry.takeId : undefined,
-          );
+          onTake({ ...result, run, ...(pad && { pad }) }, replacing ? retry.takeId : undefined);
           setRecorded((current) => [...current, { ...recording, takeId: result.take.id }]);
           setWarnedTakes((current) => [
             ...current.filter(({ takeId }) => takeId !== retry?.takeId),
@@ -1246,7 +1246,7 @@ export function AutoSamplingPanel(props: Props) {
         onCheckBytesChange(bytes);
         const [checked] = planned,
           told =
-            `Sound received${checked.pad ? ` from ${namedPad(checked.pad.padIndex)}` : ''}, ${describeNote(checked.note)}. ${pendingCheck.notices.join(' ')}`.trim();
+            `Sound received${checked.pad ? ` from ${padName(checked.pad)}` : ''}, ${describeNote(checked.note)}. ${pendingCheck.notices.join(' ')}`.trim();
         setCheckEvidence({ ...pendingCheck, told });
         // The input was open for it, so there is nothing to ask for any more.
         setSoundAsked({ state: 'ready' });
@@ -1506,7 +1506,7 @@ export function AutoSamplingPanel(props: Props) {
       nameOf = (note: number) => noteLabel?.(note) ?? `MIDI ${note}`,
       [first] = rows,
       last = rows.at(-1),
-      kept = rows.filter(({ action }) => action === 'keep').map(({ padIndex }) => padIndex);
+      kept = rows.filter(({ action }) => action === 'keep');
     return [
       first &&
         last &&
@@ -1519,7 +1519,7 @@ export function AutoSamplingPanel(props: Props) {
         `${padSubject(kept)} ${kept.length === 1 ? 'keeps its sound and is' : 'keep their sounds and are'} not recorded.`,
       matched &&
         layout.leftOut.length &&
-        `${padSubject(layout.leftOut)} ${layout.leftOut.length === 1 ? 'is' : 'are'} left out.`,
+        `${padSubject(layout.leftOut.map((padIndex) => ({ padIndex })))} ${layout.leftOut.length === 1 ? 'is' : 'are'} left out.`,
       duration(played),
     ]
       .filter(Boolean)
@@ -1808,11 +1808,11 @@ export function AutoSamplingPanel(props: Props) {
             !recording && (
               <>
                 {!problem && <p data-studio-range-summary>{drums ? kitPlan() : rangePlan()}</p>}
-                {kit?.rows.map(({ padIndex }) => {
-                  const text = drums && usedUnseenText(drums.pads, padIndex);
+                {kit?.rows.map((row) => {
+                  const text = drums && usedUnseenText(drums.pads, row);
                   return (
                     text && (
-                      <p key={padIndex} data-kit-unseen>
+                      <p key={row.padIndex} data-kit-unseen>
                         {text}
                       </p>
                     )
@@ -1924,7 +1924,9 @@ export function AutoSamplingPanel(props: Props) {
           {openPads.length > 0 && (
             <p role="alert">
               {undecidedText(openPads)}
-              {openPads.some((open) => !kit?.rows.some(({ padIndex }) => padIndex === open)) &&
+              {openPads.some(
+                (open) => !kit?.rows.some(({ padIndex }) => padIndex === open.padIndex),
+              ) &&
                 (matched
                   ? ' Tick the box of each of these pads under Advanced, so that the question is about it.'
                   : ' Set First pad and Number of pads under Advanced so that the question is about it.')}
@@ -2005,7 +2007,7 @@ export function AutoSamplingPanel(props: Props) {
                 >
                   {checkRows.map((row) => (
                     <option key={row.padIndex} value={checkValue(row)}>
-                      {capital(namedPad(row.padIndex))}, {describeNote(row.note)}
+                      {capital(padName(row))}, {describeNote(row.note)}
                     </option>
                   ))}
                 </select>
