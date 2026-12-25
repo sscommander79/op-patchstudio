@@ -109,6 +109,78 @@ test('multisample patch settings chooser imports atomically and supports Undo', 
     .click();
   await expect(slider).toHaveAttribute('aria-valuenow', before!);
 });
+/** An OP-1 kit of two sounds in an AIFC file. */
+function op1Kit(name: string, type: 'sowt' | 'fl32', bits: 24 | 32) {
+  const frames = 4410,
+    width = bits / 8;
+  const chunk = (id: string, data: Buffer) => {
+    const head = Buffer.alloc(8);
+    head.write(id, 'latin1');
+    head.writeUInt32BE(data.length, 4);
+    return Buffer.concat([head, data, Buffer.alloc(data.length % 2)]);
+  };
+  const comm = Buffer.alloc(24);
+  comm.writeUInt16BE(1, 0);
+  comm.writeUInt32BE(frames, 2);
+  comm.writeUInt16BE(bits, 6);
+  Buffer.from([0x40, 0x0e, 0xac, 0x44]).copy(comm, 8);
+  comm.write(type, 18, 'latin1');
+  const audio = Buffer.alloc(8 + frames * width);
+  for (let i = 0; i < frames; i++) {
+    const value = 0.5 * Math.sin(i / 20);
+    if (type === 'fl32') audio.writeFloatBE(value, 8 + i * width);
+    else audio.writeIntLE(Math.round(value * 0x7fffff), 8 + i * width, 3);
+  }
+  const places = { type: 'drum', drum_version: 2, start: [0, 2205], end: [2205, 4410] };
+  const body = Buffer.concat([
+    Buffer.from('AIFC'),
+    chunk('COMM', comm),
+    chunk('APPL', Buffer.from(`op-1${JSON.stringify(places)}`)),
+    chunk('SSND', audio),
+  ]);
+  return { name, mimeType: 'audio/aiff', buffer: chunk('FORM', body) };
+}
+test('an OP-1 kit is read, refused with a way out, or dropped when the tool is left', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    // Holds the reading of one file until the test lets it go on.
+    const read = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = async function () {
+      if (this instanceof File && this.name === 'slow.aif')
+        await new Promise<void>((resolve) => Reflect.set(window, '__letGo', resolve));
+      return read.call(this);
+    };
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await gotoWorkspace(page, 'drum');
+  const input = page.getByLabel('choose OP-1 preset');
+  const savedName = async () => (await readCurrentSession(page))?.drumSettings?.presetName;
+  await input.setInputFiles(op1Kit('float.aif', 'fl32', 32));
+  const refusal = page.getByText(/“float\.aif” holds 32-bit float sound\./);
+  await expect(refusal).toBeVisible();
+  await expect(refusal).toContainText('You can add the file as ordinary audio with Add sounds.');
+  // It slides in from the right.
+  await expect
+    .poll(async () => {
+      const box = (await refusal.boundingBox())!;
+      return box.x >= 0 && box.x + box.width <= 390;
+    })
+    .toBe(true);
+
+  await input.setInputFiles(op1Kit('slow.aif', 'sowt', 24));
+  await expect.poll(() => page.evaluate(() => Reflect.has(window, '__letGo'))).toBe(true);
+  await openWorkspace(page, 'multisample');
+  await expect(page.getByText(/You left the drum tool while “slow\.aif”/)).toBeVisible();
+  await page.evaluate(() => Reflect.get(window, '__letGo')());
+  await openWorkspace(page, 'drum');
+  await expect(page.getByText('OP-1 preset imported', { exact: true })).toHaveCount(0);
+  expect(await savedName()).not.toBe('slow');
+
+  await input.setInputFiles(op1Kit('kit.aif', 'sowt', 24));
+  await expect(page.getByText('"kit" loaded with 2 samples', { exact: true })).toBeVisible();
+  await expect.poll(savedName).toBe('kit');
+});
 test('drum import rejects malformed OP-1 files, auditions unassigned audio, and opens setup help', async ({
   page,
 }) => {
