@@ -41,6 +41,7 @@ function Page({ instrument, open }: { instrument: Instrument; open: RestoredProj
       <button onClick={() => dispatch({ type: 'IMPORT_PROJECT', payload: open })}>open it</button>
       <ProjectToolbar selectedInstrument={instrument} />
       <output aria-label="project name">{JSON.stringify(presetName)}</output>
+      <output aria-label="project error">{state.error}</output>
     </>
   );
 }
@@ -262,9 +263,38 @@ describe('the one name of a download', () => {
     fireEvent.change(field, { target: { value: 'A/' } });
     fireEvent.change(field, { target: { value: 'A/B' } });
     expect((await download(dialog)).filename).toBe('A/B.preset.zip');
+    // Nobody finds a folder with that name, so the steps do not promise one.
+    const steps = within(dialog).getByRole('region', { name: 'Copy to OP-XY' });
+    expect(steps).toHaveTextContent('It becomes a folder whose name ends in .preset.');
+    expect(steps).not.toHaveTextContent('A/B');
     expect(projectName()).toBe('A/B');
   });
 });
+
+it.each(['drum', 'multisample'] as const)(
+  'a download that fails late says nothing in the next project (%s)',
+  async (instrument) => {
+    const fails = () => {
+      throw new Error('disk full');
+    };
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const dialog = await openWindow(instrument, { presetName: 'Old' });
+    vi.mocked(downloadBlob).mockImplementationOnce(fails);
+    fireEvent.click(within(dialog).getByRole('button', { name: LABEL }));
+    // The window tells it, as long as it is there.
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'The preset could not be made: disk full',
+    );
+    vi.mocked(downloadBlob).mockClear();
+    vi.mocked(downloadBlob).mockImplementationOnce(fails);
+    fireEvent.click(within(dialog).getByRole('button', { name: LABEL }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'open it' }));
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledOnce());
+    await act(async () => {});
+    expect(screen.getByLabelText('project error')).toBeEmptyDOMElement();
+  },
+);
 
 // Taken from the window of 03f26d3, before the name became a draft, with these same projects:
 // SHA-256 of [ZIP name, [path, SHA-256 of its bytes] of each file].

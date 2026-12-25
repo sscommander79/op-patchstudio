@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useAppContext } from '../../context/AppContext';
 import { usePatchGeneration } from '../../hooks/usePatchGeneration';
 import { AUDIO_CONSTANTS } from '../../utils/constants';
 import { buildDeviceExportPreflight, friendlySize } from '../../utils/deviceExportPreflight';
 import { indexedDB } from '../../utils/indexedDB';
-import { freePresetName } from '../../utils/presetNames';
+import { freePresetName, ownFolderStem } from '../../utils/presetNames';
 import { AccessibleDialog } from './AccessibleDialog';
 import { AdvancedSection } from './AdvancedSection';
 import { CopyToOpxy } from './CopyToOpxy';
@@ -40,7 +40,9 @@ export function ExportPreflight({ instrument, onClose, returnFocus }: ExportPref
   const [includeUnassigned, setIncludeUnassigned] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [downloaded, setDownloaded] = useState<string | null>(null);
+  const [downloaded, setDownloaded] = useState<{ filename: string; outdated: boolean } | null>(
+    null,
+  );
   const drum = instrument === 'drum';
   const settings = drum ? state.drumSettings : state.multisampleSettings;
   const projectName = settings.presetName;
@@ -62,6 +64,8 @@ export function ExportPreflight({ instrument, onClose, returnFocus }: ExportPref
     [state, instrument, includeUnassigned, name],
   );
   const samples = drum ? state.drumSamples : state.multisampleFiles;
+  const current = useRef({ samples, settings });
+  current.current = { samples, settings };
   useEffect(() => setDownloaded(null), [instrument, samples, settings, includeUnassigned, draft]);
 
   const overLimit = plan.estimatedBytes > AUDIO_CONSTANTS.PATCH_SIZE_LIMIT;
@@ -96,13 +100,22 @@ export function ExportPreflight({ instrument, onClose, returnFocus }: ExportPref
           payload: plan.name,
         });
     });
+    // With the name of this download, which is no change.
+    const start = current.current;
     const result = drum
       ? await generateDrumPatchFile(plan.name, { includeUnassigned })
       : await generateMultisamplePatchFile(plan.name);
     setBusy(false);
-    if (result.ok) setDownloaded(result.filename);
+    if (result.ok)
+      setDownloaded({
+        filename: result.filename,
+        outdated:
+          start.samples !== current.current.samples || start.settings !== current.current.settings,
+      });
     else setError(result.error);
   };
+
+  const folderName = downloaded?.filename.replace(/\.preset\.zip$/i, '') ?? '';
 
   return (
     <AccessibleDialog
@@ -249,15 +262,24 @@ export function ExportPreflight({ instrument, onClose, returnFocus }: ExportPref
           <div
             role="status"
             aria-label="Preset download status"
-            className="studio-message studio-message-success"
+            className={`studio-message studio-message-${downloaded.outdated ? 'warning' : 'success'}`}
           >
-            The browser was asked to save {downloaded}. Look in your downloads folder. Nothing is on
-            the OP-XY yet.
+            The browser was asked to save {downloaded.filename}.{' '}
+            {downloaded.outdated
+              ? 'The project changed meanwhile, and the ZIP file holds what was there before. Download again.'
+              : 'Look in your downloads folder. Nothing is on the OP-XY yet.'}
           </div>
-          <section aria-labelledby="device-export-copy-title">
-            <h3 id="device-export-copy-title">Copy to OP-XY</h3>
-            <CopyToOpxy folder={downloaded.replace(/\.zip$/i, '')} />
-          </section>
+          {!downloaded.outdated && (
+            <section aria-labelledby="device-export-copy-title">
+              <h3 id="device-export-copy-title">Copy to OP-XY</h3>
+              {/* An old name can be one that no folder has. */}
+              <CopyToOpxy
+                folder={
+                  ownFolderStem(folderName) === folderName ? `${folderName}.preset` : undefined
+                }
+              />
+            </section>
+          )}
         </>
       )}
       <div className="studio-dialog-actions">

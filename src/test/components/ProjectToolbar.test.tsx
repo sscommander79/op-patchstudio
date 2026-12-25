@@ -280,6 +280,52 @@ describe('ProjectToolbar', () => {
     for (const control of controls) expect(control).toBeEnabled();
   });
 
+  it.each([
+    ['sounds', 'seed samples'],
+    ['settings', 'edit'],
+  ])('says so when the %s change while the files are made', async (_what, change) => {
+    let finish!: (result: { ok: true; filename: string }) => void;
+    const slow = () =>
+      generateDrumPatchFile.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+    render(
+      <AppContextProvider>
+        <Harness />
+      </AppContextProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'seed a kit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download for OP-XY' }));
+    const dialog = screen.getByRole('dialog', { name: 'Download for OP-XY' }),
+      press = () =>
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Download for OP-XY' })),
+      told = () => within(dialog).queryByRole('status', { name: 'Preset download status' }),
+      steps = () => within(dialog).queryByRole('region', { name: 'Copy to OP-XY' });
+
+    // The change comes first: the ZIP file is older than what stands here.
+    slow();
+    press();
+    fireEvent.click(screen.getByRole('button', { name: change }));
+    await act(async () => finish({ ok: true, filename: 'Drum kit.preset.zip' }));
+    expect(told()).toHaveTextContent(
+      'The browser was asked to save Drum kit.preset.zip. The project changed meanwhile, and the ZIP file holds what was there before. Download again.',
+    );
+    expect(steps()).not.toBeInTheDocument();
+
+    // The file comes first, and the name that the download gave is no change.
+    slow();
+    press();
+    expect(told()).not.toBeInTheDocument();
+    await act(async () => finish({ ok: true, filename: 'Drum kit.preset.zip' }));
+    expect(told()).toHaveTextContent('Nothing is on the OP-XY yet.');
+    expect(steps()).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: change }));
+    expect(told()).not.toBeInTheDocument();
+    expect(steps()).not.toBeInTheDocument();
+  });
+
   it.each(['another project', 'the other instrument'])(
     'closes the download window for %s, and its draft is gone',
     async (change) => {
