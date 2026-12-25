@@ -246,7 +246,7 @@ const helpTopics = [
   { title: 'Software synth connections', says: 'The browser does not host the plugin.' },
   {
     title: 'Recording and review',
-    says: 'Captured takes stay in review until you add them to the project.',
+    says: 'What was recorded stays in the window until you add it.',
   },
   { title: 'Library', says: 'The library is stored in this browser.' },
   { title: 'Back up or transfer', says: 'Full-library backup and restore is not available yet.' },
