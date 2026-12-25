@@ -31,7 +31,6 @@ export function DrumSampleSettingsModal({
   const { state, dispatch } = useAppContext();
   const { play, stopCurrentPlayback } = useAudioPlayer();
   const dialogRef = useRef<HTMLDivElement>(null);
-  const { sound: sample, save } = useOpenedSound(isOpen, sampleIndex);
 
   const [settings, setSettings] = useState<SampleSettings>({
     playmode: 'oneshot',
@@ -48,9 +47,22 @@ export function DrumSampleSettingsModal({
   // Add local state for showZoomModal
   const [showZoomModal, setShowZoomModal] = useState(false);
 
-  // Initialize settings and markers from sample data when modal opens
+  // Discard local marker changes on cancel
+  const handleCancel = () => {
+    setLocalInPoint(null);
+    setLocalOutPoint(null);
+    setShowZoomModal(false);
+    onClose();
+  };
+  const { sound: sample, save } = useOpenedSound(isOpen, sampleIndex, handleCancel);
+
+  // Settings and markers are read from the sound once for each opening. What is set after that stays
+  // until it is saved, also when the sound is moved meanwhile.
+  const filled = useRef(false);
   useEffect(() => {
-    if (isOpen && sample?.isLoaded) {
+    if (!isOpen) filled.current = false;
+    else if (!filled.current && sample?.isLoaded) {
+      filled.current = true;
       setSettings({
         playmode: sample.playmode || 'oneshot',
         reverse: sample.reverse || false,
@@ -129,13 +141,6 @@ export function DrumSampleSettingsModal({
     onClose();
   };
 
-  // Discard local marker changes on cancel
-  const handleCancel = () => {
-    setLocalInPoint(null);
-    setLocalOutPoint(null);
-    onClose();
-  };
-
   // Matches the reducer: only loaded samples with audio receive the shared markers.
   const loadedSamplesCount = state.drumSamples.filter(
     (item) => item?.isLoaded && item.audioBuffer,
@@ -146,6 +151,9 @@ export function DrumSampleSettingsModal({
       type: 'UPDATE_ALL_DRUM_SAMPLES',
       payload,
     });
+    // This sound has them now too, and what else is set here is not saved yet.
+    setLocalInPoint(payload.inPoint ?? localInPoint);
+    setLocalOutPoint(payload.outPoint ?? localOutPoint);
   };
 
   const handlePlaySample = async () => {

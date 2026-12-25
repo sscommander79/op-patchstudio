@@ -35,7 +35,7 @@ export function DrumFocusWorkspace({
   useEffect(() => stopCurrentPlayback, [stopCurrentPlayback]);
   const input = useRef<HTMLInputElement>(null);
   const [trimOpen, setTrimOpen] = useState(false);
-  const trimmed = useOpenedSound(trimOpen, selectedIndex);
+  const trimmed = useOpenedSound(trimOpen, selectedIndex, () => setTrimOpen(false));
   const sample = state.drumSamples[selectedIndex];
   const audioBuffer = sample?.isLoaded ? sample.audioBuffer : null;
   // By its place, as everything here shows and plays it.

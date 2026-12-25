@@ -62,7 +62,12 @@ export function DrumSampleTable({
   };
   const [isZoomModalOpen, setIsZoomModalOpen] = useState(false);
   const [zoomIndex, setZoomIndex] = useState(0);
-  const { sound: zoomed, save: saveZoomed } = useOpenedSound(isZoomModalOpen, zoomIndex);
+  const closeZoomModal = () => setIsZoomModalOpen(false);
+  const { sound: zoomed, save: saveZoomed } = useOpenedSound(
+    isZoomModalOpen,
+    zoomIndex,
+    closeZoomModal,
+  );
 
   // Drag and drop state for sample swapping (desktop only)
   const [draggedItem, setDraggedItem] = useState<number | null>(null);
@@ -221,8 +226,6 @@ export function DrumSampleTable({
     setZoomIndex(index);
     setIsZoomModalOpen(true);
   };
-
-  const closeZoomModal = () => setIsZoomModalOpen(false);
 
   const handleZoomSave = (inPoint: number, outPoint: number) => {
     saveZoomed({ inPoint, outPoint, hasBeenEdited: true });

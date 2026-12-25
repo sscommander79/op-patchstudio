@@ -100,7 +100,8 @@ export function DrumTool({
 
   // When sounds come, go or change places and nobody chose anew, the view follows them. A pad that a
   // person chose is meant for the next file until then: as long as it is the one in view, with what was
-  // on it, in the same project. An open window comes first; what arrives meanwhile is shown after it.
+  // on it, in the same project. An open window comes first; what arrives meanwhile is shown after it,
+  // also when something else was refused later.
   const {
     drumSamples,
     projectGeneration,
@@ -108,20 +109,25 @@ export function DrumTool({
     sliceCommitResult,
     recordingCommitResult,
   } = state;
-  const seen = useRef({ selection, drumSamples, projectGeneration, results: [] as unknown[] });
+  const seen = useRef({ selection, drumSamples, projectGeneration });
+  const receipts = useRef<unknown[]>([]);
+  const arrived = useRef(false);
   const headingInTop = useInTopDialog(headingRef);
   useEffect(() => {
+    const results = [importCommitResult, sliceCommitResult, recordingCommitResult];
+    if (results.some((it, i) => it?.status === 'committed' && it !== receipts.current[i]))
+      arrived.current = true;
+    receipts.current = results;
     if (!headingInTop) return;
     const before = seen.current,
-      results = [importCommitResult, sliceCommitResult, recordingCommitResult];
-    seen.current = { selection, drumSamples, projectGeneration, results };
+      hasArrived = arrived.current;
+    seen.current = { selection, drumSamples, projectGeneration };
+    arrived.current = false;
     const { index } = selection,
       gone = index >= DRUM_PADS && !drumSamples[index]?.isLoaded;
     if (!gone && selection !== before.selection) return;
     const loaded = drumSamples.flatMap((sample, place) => (sample?.isLoaded ? [place] : [])),
-      added = results.some(
-        (result, i) => result?.status === 'committed' && result !== before.results[i],
-      )
+      added = hasArrived
         ? loaded.find((place) => placeOf(before.drumSamples, drumSamples[place], place) < 0)
         : undefined,
       moved = placeOf(drumSamples, before.drumSamples[index], index),
