@@ -114,22 +114,23 @@ async function replaceLarge(user: ReturnType<typeof userEvent.setup>, place: Pla
   const { file, audioBuffer } = large(place);
   if (place === 'zone') {
     begin({ instrument: 'multisample', multisampleRoot: 60 });
-    await user.click(await screen.findByRole('button', { name: /^Yes, assign to / }));
     await user.selectOptions(
-      screen.getByRole('combobox', { name: 'Assignment for small.wav' }),
+      await screen.findByRole('combobox', { name: 'Assignment for small.wav' }),
       'replace',
     );
   } else {
     begin({
       instrument: 'drum',
-      ...(place === 'tray' ? { drumReplacement: { file, audioBuffer } } : {}),
+      ...(place === 'tray'
+        ? { drumReplacement: { file, audioBuffer } }
+        : { drumPadReplacement: { padIndex: 0, expected: { file, audioBuffer } } }),
     });
     await user.selectOptions(
       await screen.findByRole('combobox', { name: 'Destination for small.wav' }),
       place === 'tray' ? 'replace-selected' : 'replace:0',
     );
   }
-  await user.click(screen.getByRole('button', { name: 'Add selected sounds' }));
+  await user.click(screen.getByRole('button', { name: /^Add (\d+ )?sounds?$/ }));
 }
 const dialog = () => screen.queryByRole('dialog', { name: 'Import audio' });
 const confirmButton = () => screen.queryByRole('button', { name: 'Apply without Undo' });
@@ -144,7 +145,7 @@ describe('an import too large to keep in Undo', () => {
       expect(confirmButton()).toHaveAccessibleDescription(WARNING);
       expect(samples(place)).toBe(before);
       expect(context.canUndo).toBe(true);
-      expect(screen.getByRole('button', { name: 'Add selected sounds' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: /^Add (\d+ )?sounds?$/ })).toBeDisabled();
       expect(context.state.notifications.filter(({ type }) => type === 'error')).toEqual([]);
 
       await applyWithoutUndo(user);
@@ -159,7 +160,7 @@ describe('an import too large to keep in Undo', () => {
       await replaceLarge(user, place);
       await user.click(await screen.findByRole('button', { name: 'Back to import' }));
       expect(confirmButton()).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Add selected sounds' })).toHaveFocus();
+      expect(screen.getByRole('button', { name: /^Add (\d+ )?sounds?$/ })).toHaveFocus();
       expect(samples(place)).toBe(before);
       expect(context.canUndo).toBe(true);
     });
@@ -196,12 +197,11 @@ describe('an import too large to keep in Undo', () => {
       }),
     );
     begin({ instrument: 'multisample', multisampleRoot: 60 });
-    await user.click(await screen.findByRole('button', { name: /^Yes, assign to / }));
     await user.selectOptions(
-      screen.getByRole('combobox', { name: 'Assignment for small.wav' }),
+      await screen.findByRole('combobox', { name: 'Assignment for small.wav' }),
       'replace',
     );
-    const add = screen.getByRole('button', { name: 'Add selected sounds' });
+    const add = screen.getByRole('button', { name: /^Add (\d+ )?sounds?$/ });
     act(() => {
       context.dispatch({ type: 'CLEAR_DRUM_SAMPLE', payload: 0 });
       add.click();
@@ -266,9 +266,9 @@ describe('a yes to the question', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'The project changed while this question was open. Nothing was added.',
     );
-    expect(screen.getByRole('button', { name: 'Add selected sounds' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: /^Add (\d+ )?sounds?$/ })).toHaveFocus();
 
-    await user.click(screen.getByRole('button', { name: 'Add selected sounds' }));
+    await user.click(screen.getByRole('button', { name: /^Add (\d+ )?sounds?$/ }));
     expect(undoWarning()).toHaveFocus();
     expect(undoAgreement()).not.toBeChecked();
     expect(screen.queryByText(/The project changed/)).not.toBeInTheDocument();
@@ -281,13 +281,10 @@ describe('a yes to the question', () => {
 describe('cancelling an import', () => {
   const told = () => context.state.notifications.filter(({ title }) => title === 'import stopped');
 
-  const ways: [string, (user: ReturnType<typeof userEvent.setup>) => Promise<void>, RegExp][] = [
-    [
-      'Cancel',
-      (user) => user.click(screen.getByRole('button', { name: 'Cancel import' })),
-      /^Nothing (more )?was added\.$/,
-    ],
-    ['Escape', (user) => user.keyboard('{Escape}'), /^Nothing (more )?was added\.$/],
+  const ways: [string, (user: ReturnType<typeof userEvent.setup>) => Promise<void>, RegExp?][] = [
+    // Whoever presses Cancel knows it, so these two say nothing.
+    ['Cancel', (user) => user.click(screen.getByRole('button', { name: 'Cancel import' }))],
+    ['Escape', (user) => user.keyboard('{Escape}')],
     [
       'a newer import',
       async () => begin({ instrument: 'drum' }),
@@ -299,17 +296,22 @@ describe('cancelling an import', () => {
       /^The project was replaced or reset\. Files still waiting/,
     ],
   ];
-  it.each(ways)('says once that an open question is dropped by %s', async (_way, stop, message) => {
-    const user = setup('zone', 48);
-    await replaceLarge(user, 'zone');
-    await screen.findByRole('button', { name: 'Apply without Undo' });
-    const { undoQuestions } = context.state;
-    expect(undoQuestions).toHaveLength(1);
-    await stop(user);
-    expect(told()).toEqual([expect.objectContaining({ message: expect.stringMatching(message) })]);
-    expect(context.state.undoQuestions).toEqual([]);
-    expect(confirmButton()).not.toBeInTheDocument();
-  });
+  const toldOnce = (message?: RegExp) =>
+    message ? [expect.objectContaining({ message: expect.stringMatching(message) })] : [];
+  it.each(ways)(
+    'drops an open question, and says so unless it was the person (%s)',
+    async (_way, stop, message) => {
+      const user = setup('zone', 48);
+      await replaceLarge(user, 'zone');
+      await screen.findByRole('button', { name: 'Apply without Undo' });
+      const { undoQuestions } = context.state;
+      expect(undoQuestions).toHaveLength(1);
+      await stop(user);
+      expect(told()).toEqual(toldOnce(message));
+      expect(context.state.undoQuestions).toEqual([]);
+      expect(confirmButton()).not.toBeInTheDocument();
+    },
+  );
 
   it.each(ways)('also after a part was added (%s)', async (_way, stop, message) => {
     mocked.prepare.mockImplementationOnce(async (records: { id: string; path: string }[]) => ({
@@ -327,7 +329,7 @@ describe('cancelling an import', () => {
       intake!.beginFiles([new File(['a'], 'first.wav'), small.file], { instrument: 'multisample' }),
     );
     await user.click((await screen.findAllByRole('button', { name: /^Yes, assign to / }))[0]);
-    await user.click(screen.getByRole('button', { name: 'Add selected sounds' }));
+    await user.click(screen.getByRole('button', { name: /^Add (\d+ )?sounds?$/ }));
     expect(await screen.findByText(/^1 added; 1 not added/)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Done' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: /^Yes, assign to / }));
@@ -335,10 +337,10 @@ describe('cancelling an import', () => {
       screen.getByRole('combobox', { name: 'Assignment for small.wav' }),
       'replace',
     );
-    await user.click(screen.getByRole('button', { name: 'Add selected sounds' }));
+    await user.click(screen.getByRole('button', { name: /^Add (\d+ )?sounds?$/ }));
     expect(undoWarning()).toHaveFocus();
     await stop(user);
-    expect(told()).toEqual([expect.objectContaining({ message: expect.stringMatching(message) })]);
+    expect(told()).toEqual(toldOnce(message));
   });
 
   it('withdraws a question that opens in the very moment of a cancel', async () => {
@@ -346,12 +348,13 @@ describe('cancelling an import', () => {
     await replaceLarge(user, 'zone');
     await user.click(await screen.findByRole('button', { name: 'Back to import' }));
     act(() => {
-      screen.getByRole('button', { name: 'Add selected sounds' }).click();
+      screen.getByRole('button', { name: /^Add (\d+ )?sounds?$/ }).click();
       screen.getByRole('button', { name: 'Cancel import' }).click();
     });
     expect(dialog()).not.toBeInTheDocument();
     expect(context.state.undoQuestions).toEqual([]);
-    expect(told()).toMatchObject([{ message: 'Nothing was added.' }]);
+    // The person ended it, so nothing has to tell them.
+    expect(told()).toEqual([]);
   });
 
   it('keeps the focus in the dialog when a yes leaves sounds that cannot be added yet', async () => {
@@ -374,13 +377,13 @@ describe('cancelling an import', () => {
       screen.getByRole('combobox', { name: 'Assignment for small.wav' }),
       'replace',
     );
-    await user.click(screen.getByRole('button', { name: 'Add selected sounds' }));
+    await user.click(screen.getByRole('button', { name: /^Add (\d+ )?sounds?$/ }));
     await applyWithoutUndo(user);
     expect(await screen.findByText(/^1 added; 1 not added/)).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Add selected sounds' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Add (\d+ )?sounds?$/ })).toBeDisabled();
     const done = screen.getByRole('button', { name: 'Done' });
     expect(done).toBeEnabled();
-    expect(done).toHaveFocus();
+    expect(screen.getByText(/^1 added; 1 not added/)).toHaveFocus();
     // The Enter that said yes may still be down, and must not close the dialog.
     expect(fireEvent.keyDown(done, { key: 'Enter', repeat: true })).toBe(false);
   });
@@ -390,7 +393,7 @@ describe('cancelling an import', () => {
     await replaceLarge(user, 'zone');
     await user.click(await screen.findByRole('button', { name: 'Back to import' }));
     expect(context.state.undoQuestions).toEqual([]);
-    await user.click(screen.getByRole('button', { name: 'Add selected sounds' }));
+    await user.click(screen.getByRole('button', { name: /^Add (\d+ )?sounds?$/ }));
     await applyWithoutUndo(user);
     await waitFor(() => expect(dialog()).not.toBeInTheDocument());
     expect(told()).toEqual([]);
@@ -448,7 +451,7 @@ describe('cancelling an import', () => {
     expect(told()).toEqual([]);
   });
 
-  it.each(['button', 'Escape'])('says once that nothing was added (%s)', async (how) => {
+  it.each(['button', 'Escape'])('says nothing to the person who ended it (%s)', async (how) => {
     mocked.prepare.mockReturnValue(new Promise(() => {}));
     const user = setup('pad', 1);
     begin({ instrument: 'drum' });
@@ -456,7 +459,7 @@ describe('cancelling an import', () => {
     if (how === 'button') await user.click(screen.getByRole('button', { name: 'Cancel import' }));
     else await user.keyboard('{Escape}');
     expect(dialog()).not.toBeInTheDocument();
-    expect(told()).toEqual([expect.objectContaining({ message: 'Nothing was added.' })]);
+    expect(told()).toEqual([]);
   });
 
   it('says nothing after success, or when the provider only mounts twice in StrictMode', async () => {

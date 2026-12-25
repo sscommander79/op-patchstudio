@@ -57,6 +57,12 @@ export function usedUnseenText(samples: Places, pad: KnownPad): string | undefin
       : 'with the sounds without a pad';
   return `${capital(padNameAnd(pad))} is used by “${samples[place]!.name}”, which is shown ${shown}. Move or swap it; then it goes to the pad that is shown.`;
 }
+/** The same for a new sound that takes the place of the one that is shown on the pad, if one is. */
+export const replaceBlockedText = (samples: Places, pad: KnownPad) =>
+  usedUnseenText(
+    samples.map((sample, index) => (index === pad.padIndex ? undefined : sample)),
+    pad,
+  );
 /**
  * Why a sound cannot be moved to a pad, or swapped with the one on it: another sound, shown elsewhere,
  * is exported to one of the pads that would be filled. Otherwise nothing.
@@ -79,6 +85,20 @@ export const freePads = (samples: Places): number[] =>
   Array.from({ length: DRUM_PADS }, (_, padIndex) => padIndex).filter(
     (padIndex) => !samples[padIndex]?.isLoaded && !isUsedUnseen(samples, padIndex),
   );
+
+/** What the slicer says of a pad: a slice, the sound that is on it, one that is only exported to it, or nothing. */
+export function slicePadText(
+  keyIndex: number,
+  samples: Places,
+  ranges: readonly { id: string }[],
+  mapping: Readonly<Record<string, number>>,
+) {
+  const slice = ranges.findIndex(({ id }) => mapping[id] === keyIndex);
+  if (slice >= 0) return `Sound ${slice + 1}`;
+  if (samples[keyIndex]?.isLoaded) return samples[keyIndex]!.name || 'Loaded';
+  const unseen = samples[hiddenUser(samples, keyIndex)];
+  return unseen ? `used by ${unseen.name}` : 'Empty';
+}
 
 /**
  * Sounds that are exported to another pad than the one they are shown on, or to none. Projects have

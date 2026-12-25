@@ -74,7 +74,6 @@ test('approved desktop journey preserves edits and exports a real OP-XY kit', as
   const choosing = page.waitForEvent('filechooser');
   await drumSource(page, 'Audio files').click();
   await (await choosing).setFiles([wav('kick-approved.wav'), wav('snare-approved.wav', -1)]);
-  await applyAudioImport(page);
   await expectDrumLoaded(page, 2);
   const keyboard = page.getByRole('group', { name: 'Drum keyboard', exact: true });
   await expect(keyboard.locator('.studio-drum-pad')).toHaveCount(24);
