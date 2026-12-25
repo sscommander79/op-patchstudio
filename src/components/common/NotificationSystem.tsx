@@ -39,12 +39,13 @@ export function NotificationSystem({ notifications, onDismiss }: NotificationSys
   // One timer for each notification object: a replacement starts its own expiry, and
   // nothing else (another notification, a render, a new callback) restarts one.
   const timers = useRef(new Map<Notification, number>());
+  const region = useRef<HTMLDivElement>(null);
 
   // Auto-dismiss notifications after their duration. An error without an explicit duration
   // gets no timer, so it cannot disappear before it has been read; nor does a pinned card,
   // which stays for as long as what it says is true.
-  // While a window is open the cards are hidden behind it (studio.css), so no time runs. They
-  // are announced all the same, and have their full time once the window is closed.
+  // While a window is open the cards wait: they are not seen, so no time runs. They are
+  // announced all the same, and have their full time once the window is closed.
   useEffect(() => {
     const running = timers.current;
     const stop = (timer: number, notification: Notification) => {
@@ -57,7 +58,9 @@ export function NotificationSystem({ notifications, onDismiss }: NotificationSys
     });
     if (!notifications.length) return;
     const keepTime = () => {
-      if (hasBlockingModal()) {
+      const wait = hasBlockingModal();
+      region.current?.setAttribute('data-notices-wait', String(wait));
+      if (wait) {
         running.forEach(stop);
         return;
       }
@@ -210,7 +213,7 @@ export function NotificationSystem({ notifications, onDismiss }: NotificationSys
   return (
     <div
       role="region"
-      className="studio-notices"
+      ref={region}
       aria-label="Notifications"
       aria-live="polite"
       aria-relevant="additions text"
@@ -248,6 +251,14 @@ export function NotificationSystem({ notifications, onDismiss }: NotificationSys
       </div>
 
       <style>{`
+        /* Hidden for the eye only: hidden content is not announced, and it has to be at once. */
+        [data-notices-wait='true'] {
+          opacity: 0;
+          pointer-events: none;
+        }
+        [data-notices-wait='true'] button {
+          visibility: hidden;
+        }
         @keyframes slideInRight {
           from {
             transform: translateX(100%);
