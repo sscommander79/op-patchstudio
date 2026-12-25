@@ -41,6 +41,7 @@ describe('what the closed line counts', () => {
         normalizeLevel: -3,
         presetSettings: { ...presetSettings, playmode: 'mono', volume: 50 },
       }),
-    ).toBe(4);
+    ).toBe(5);
+    expect(changedKitSettings({ ...defaultDrumSettings, normalize: true })).toBe(1);
   });
 });

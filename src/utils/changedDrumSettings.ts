@@ -25,6 +25,8 @@ export function changedKitSettings(settings: AppState['drumSettings']) {
     ...formats.map((key) => settings[key] !== 0 && settings[key] !== standard[key]),
     ...presets.map((key) => settings.presetSettings[key] !== standard.presetSettings[key]),
     settings.normalize,
+    // The level does something only while normalising is on.
+    settings.normalize && settings.normalizeLevel !== standard.normalizeLevel,
     settings.autoZeroCrossing,
   ]);
 }
