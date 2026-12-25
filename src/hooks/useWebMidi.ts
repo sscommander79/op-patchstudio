@@ -241,7 +241,7 @@ export function useWebMidi(): WebMidiHookReturn {
 
   // MIDI event handlers
   const onMidiEvent = useCallback((callback: (event: MidiEvent) => void, channel?: number) => {
-    const handler = (event: NoteMessageEvent) => {
+    const handlerFor = (inputId: string) => (event: NoteMessageEvent) => {
       // Derive the MIDI channel as reliably as possible.
       // Priority:
       // 1. Explicit channel passed to onMidiEvent()
@@ -257,6 +257,7 @@ export function useWebMidi(): WebMidiHookReturn {
         note: event.note.number,
         velocity: event.rawValue || 0,
         channel: derivedChannel, // 1-16 (may be undefined for non-channel messages)
+        inputId,
         timestamp: event.timestamp,
       };
 
@@ -265,8 +266,8 @@ export function useWebMidi(): WebMidiHookReturn {
 
     // A copy, for the cleanup: an input that was unplugged by then is not in the list any more, but it
     // comes back with its listeners when it is plugged in again.
-    const inputs = [...WebMidi.inputs];
-    inputs.forEach((input: Input) => {
+    const inputs = WebMidi.inputs.map((input: Input) => ({ input, handler: handlerFor(input.id) }));
+    inputs.forEach(({ input, handler }) => {
       // If a specific channel (1-16) is provided, listen on that channel.
       // Otherwise, listen on the entire input (all channels).
       if (channel && channel >= 1 && channel <= 16) {
@@ -281,7 +282,7 @@ export function useWebMidi(): WebMidiHookReturn {
 
     // Return a cleanup function
     return () => {
-      inputs.forEach((input: Input) => {
+      inputs.forEach(({ input, handler }) => {
         if (channel && channel >= 1 && channel <= 16) {
           const inputChannel = input.channels[channel];
           inputChannel.removeListener('noteon', handler);

@@ -62,4 +62,30 @@ describe('the listeners of a MIDI device', () => {
       unmount();
     },
   );
+
+  it.each([undefined, 3])('name the device that an event comes from (channel %s)', (channel) => {
+    const listeners = new Map<string, (event: unknown) => void>();
+    midi.inputs = ['keys', 'pads'].map((id) => {
+      const source = {
+        addListener: (type: string, listener: (event: unknown) => void) =>
+          listeners.set(`${id} ${type}`, listener),
+        removeListener: (type: string) => listeners.delete(`${id} ${type}`),
+      };
+      return { ...source, id, channels: { 3: source } };
+    });
+    const { result, unmount } = renderHook(() => useWebMidi());
+    const heard = vi.fn();
+    const stop = result.current.onMidiEvent(heard, channel);
+    const event = { note: { number: 60 }, rawValue: 9, timestamp: 0, message: { channel: 3 } };
+    listeners.get('pads noteon')!({ ...event, type: 'noteon' });
+    listeners.get('keys noteoff')!({ ...event, type: 'noteoff' });
+    expect(heard.mock.calls.map(([{ type, inputId }]) => [type, inputId])).toEqual([
+      ['noteon', 'pads'],
+      ['noteoff', 'keys'],
+    ]);
+    stop();
+    expect(listeners.size).toBe(0);
+    unmount();
+    midi.inputs = [];
+  });
 });

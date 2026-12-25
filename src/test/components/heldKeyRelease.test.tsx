@@ -4,12 +4,14 @@ import { VirtualMidiKeyboard } from '../../components/multisample/VirtualMidiKey
 import { AppContextProvider } from '../../context/AppContext';
 import type { MidiDevice, MidiEvent } from '../../utils/midi';
 
-type Listener = { callback: (event: MidiEvent) => void; channel?: number };
+type Listener = { callback: (event: MidiEvent) => void; channel?: number; inputs: string[] };
 const midi = vi.hoisted(() => ({
   listeners: new Set<Listener>(),
   state: {} as { devices: MidiDevice[]; isInitialized: boolean; isSupported: boolean },
   onMidiEvent: (callback: Listener['callback'], channel?: number) => {
-    const listener = { callback, channel };
+    // As the library does it: only the inputs of this moment are listened to.
+    const inputs = midi.state.devices.map(({ id }) => id);
+    const listener = { callback, channel, inputs };
     midi.listeners.add(listener);
     return () => void midi.listeners.delete(listener);
   },
@@ -35,23 +37,33 @@ const device = (id: string): MidiDevice => ({
 const connect = (...ids: string[]) => {
   midi.state = { isSupported: true, isInitialized: true, devices: ids.map(device) };
 };
-const send = (type: 'noteon' | 'noteoff', note: number, velocity = 100, channel = 1) =>
+const send = (
+  type: 'noteon' | 'noteoff',
+  note: number,
+  velocity = 100,
+  channel = 1,
+  inputId = 'keys',
+) =>
   act(() => {
     for (const listener of [...midi.listeners])
-      if (listener.channel === channel)
-        listener.callback({ type, note, velocity, channel, timestamp: 0 });
+      if (listener.channel === channel && listener.inputs.includes(inputId))
+        listener.callback({ type, note, velocity, channel, inputId, timestamp: 0 });
   });
 
 const play = vi.fn();
 const release = vi.fn();
 const released = () => release.mock.calls.map(([note]) => note);
-const keyboard = (assignedNotes: number[], isActive = true) => (
+const keyboard = (
+  assignedNotes: number[],
+  isActive = true,
+  // A new function at every render, as when the zones change.
+  onKeyRelease: (note: number) => void = (note) => release(note),
+) => (
   <AppContextProvider>
     <VirtualMidiKeyboard
       assignedNotes={assignedNotes}
       onKeyClick={play}
-      // A new function at every render, as when the zones change.
-      onKeyRelease={(note) => release(note)}
+      onKeyRelease={onKeyRelease}
       isActive={isActive}
       isPinned={false}
       onTogglePin={() => {}}
@@ -122,6 +134,58 @@ describe('a note that a MIDI device holds', () => {
     expect(released()).toEqual([60]);
   });
 
+  const from = (inputId: string, type: 'noteon' | 'noteoff', note: number) =>
+    send(type, note, 100, 1, inputId);
+
+  it('is left alone when another device is unplugged', () => {
+    connect('keys', 'pads');
+    const view = render(keyboard([60, 62]));
+    from('keys', 'noteon', 60);
+    from('pads', 'noteon', 62);
+    connect('keys');
+    view.rerender(keyboard([60, 62]));
+    expect(released()).toEqual([62]);
+    from('keys', 'noteoff', 60);
+    expect(released()).toEqual([62, 60]);
+  });
+
+  it.each(['lets go', 'is unplugged'])(
+    'sounds until the last device that holds it %s',
+    (ending) => {
+      connect('keys', 'pads');
+      const view = render(keyboard([60]));
+      from('keys', 'noteon', 60);
+      from('pads', 'noteon', 60);
+      from('pads', 'noteoff', 60);
+      expect(released()).toEqual([]);
+      from('pads', 'noteon', 60);
+      connect('keys');
+      view.rerender(keyboard([60]));
+      expect(released()).toEqual([]);
+      if (ending === 'lets go') from('keys', 'noteoff', 60);
+      else {
+        connect();
+        view.rerender(keyboard([60]));
+      }
+      expect(released()).toEqual([60]);
+    },
+  );
+
+  it('can come from a device that is plugged in later, while another one holds a note', () => {
+    // Nothing but the devices changes.
+    const zones = [60, 62];
+    const view = render(keyboard(zones, true, release));
+    from('keys', 'noteon', 60);
+    connect('keys', 'pads');
+    view.rerender(keyboard(zones, true, release));
+    from('pads', 'noteon', 62);
+    expect(play.mock.calls).toEqual([[60], [62]]);
+    from('pads', 'noteoff', 62);
+    expect(released()).toEqual([62]);
+    from('keys', 'noteoff', 60);
+    expect(released()).toEqual([62, 60]);
+  });
+
   it.each(['deactivate', 'unmount'])('is released on %s', (reason) => {
     const view = render(keyboard([60]));
     send('noteon', 60);
@@ -156,6 +220,20 @@ describe('a note that a computer key holds', () => {
     expect(released()).toEqual([]);
     fireEvent.keyUp(document, { key: 'Meta', code: 'MetaLeft' });
     expect(released()).toEqual([72]);
+  });
+
+  it.each(['Enter', ' '])('is released with Command on a focused key that %j holds', (name) => {
+    render(keyboard([72, 74]));
+    const key = screen.getByRole('button', { name: 'MIDI note 72, loaded' });
+    fireEvent.keyDown(key, { key: name });
+    fireEvent.keyDown(key, { key: 'Meta', code: 'MetaLeft', metaKey: true });
+    expect(released()).toEqual([]);
+    fireEvent.keyUp(key, { key: 'Meta', code: 'MetaLeft' });
+    expect(released()).toEqual([72]);
+    fireEvent.keyDown(key, { key: name });
+    fireEvent.keyUp(key, { key: name });
+    expect(play.mock.calls).toEqual([[72], [72]]);
+    expect(released()).toEqual([72, 72]);
   });
 
   it('is released when its zone is gone', () => {
