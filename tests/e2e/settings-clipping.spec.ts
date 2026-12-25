@@ -182,8 +182,6 @@ for (const instrument of ['drum', 'multisample'] as const)
             await applyAudioImport(page);
             await expectMultisampleLoaded(page, 1);
           }
-          const offlineNotice = page.getByRole('button', { name: 'Got it', exact: true });
-          if (await offlineNotice.isVisible()) await offlineNotice.click();
           await page.evaluate((size) => {
             document.documentElement.style.fontSize = `${size}px`;
           }, fontSize);

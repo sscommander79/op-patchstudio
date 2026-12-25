@@ -177,7 +177,7 @@ async function clearTransientOverlays(page: Page) {
   if (await page.locator('[role="dialog"]').count()) return;
   for (const control of [
     page.getByRole('button', { name: /^Dismiss .+ notification$/ }),
-    page.getByRole('button', { name: /^(Later|Got it)$/ }),
+    page.getByRole('button', { name: 'Later', exact: true }),
     page.getByRole('button', { name: 'Dismiss', exact: true }),
   ])
     for (const item of await control.all()) if (await item.isVisible()) await item.click();
