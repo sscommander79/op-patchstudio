@@ -1,10 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { useAppContext, type DrumSample } from '../context/AppContext';
 import { placeOf } from '../utils/drumPlaces';
+import { windowClosedNotice } from '../utils/windowClosedNotice';
 
 /**
  * The drum sound that a window was opened for, until the window closes. Files can arrive meanwhile, so
- * the sound is looked for again each time: `save` changes it where it is now, or tells that it is gone.
+ * the sound is looked for again each time: `save` changes it where it is when that is reduced, or the
+ * project tells that it is gone.
  * Another project closes the window, since nothing that is set in it was meant for the new sounds.
  */
 export function useOpenedSound(isOpen: boolean, index: number, onClose: () => void) {
@@ -22,29 +24,19 @@ export function useOpenedSound(isOpen: boolean, index: number, onClose: () => vo
   useEffect(() => {
     if (!replaced) return;
     close.current();
-    dispatch({
-      type: 'ADD_NOTIFICATION',
-      payload: {
-        id: crypto.randomUUID(),
-        type: 'info',
-        title: 'window closed',
-        message: 'Another project was opened. Nothing from the open window was saved.',
-      },
-    });
+    dispatch({ type: 'ADD_NOTIFICATION', payload: windowClosedNotice() });
   }, [replaced, dispatch]);
   const save = (updates: Partial<DrumSample>) =>
-    dispatch(
-      place >= 0
-        ? { type: 'UPDATE_DRUM_SAMPLE', payload: { index: place, updates } }
-        : {
-            type: 'ADD_NOTIFICATION',
-            payload: {
-              id: crypto.randomUUID(),
-              type: 'error',
-              title: 'changes not saved',
-              message: `“${sound?.name}” is no longer in the kit. Nothing was changed.`,
-            },
-          },
-    );
-  return { sound: place >= 0 ? drumSamples[place] : sound, save };
+    dispatch({
+      type: 'UPDATE_DRUM_SAMPLE',
+      payload: { index: was, updates, expected: sound },
+      projectGeneration: project,
+    });
+  const saveForAll = (updates: Partial<DrumSample>) =>
+    dispatch({
+      type: 'UPDATE_ALL_DRUM_SAMPLES',
+      payload: updates,
+      projectGeneration: project,
+    });
+  return { sound: place >= 0 ? drumSamples[place] : sound, save, saveForAll };
 }

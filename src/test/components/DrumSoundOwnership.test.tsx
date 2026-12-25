@@ -41,6 +41,15 @@ function sound(name: string, exportedTo?: number): Partial<DrumSample> {
     assignedKey: exportedTo,
   };
 }
+const project = (sounds: Record<number, Partial<DrumSample>>) =>
+  ({
+    ...initialState,
+    drumSamples: Object.entries(sounds).map(([index, item]) => ({
+      ...initialState.drumSamples[0],
+      ...item,
+      originalIndex: Number(index),
+    })),
+  }) as unknown as Extract<AppAction, { type: 'IMPORT_PROJECT' }>['payload'];
 /** Opens a project, as a saved one is opened. Its places are given by their index. */
 function open(sounds: Record<number, Partial<DrumSample>>) {
   render(
@@ -48,19 +57,7 @@ function open(sounds: Record<number, Partial<DrumSample>>) {
       <Project />
     </AppContextProvider>,
   );
-  act(() =>
-    dispatch({
-      type: 'RESTORE_SESSION',
-      payload: {
-        ...initialState,
-        drumSamples: Object.entries(sounds).map(([index, item]) => ({
-          ...initialState.drumSamples[0],
-          ...item,
-          originalIndex: Number(index),
-        })),
-      } as unknown as Extract<AppAction, { type: 'RESTORE_SESSION' }>['payload'],
-    }),
-  );
+  act(() => dispatch({ type: 'RESTORE_SESSION', payload: project(sounds) }));
 }
 const press = (index: number) =>
   fireEvent.click(document.querySelector(`button[data-drum-pad="${index}"]`)!);
@@ -202,6 +199,59 @@ describe('Trim is for the sound it was opened for', () => {
     expect(state.notifications.at(-1)?.message).toBe(
       '“kick.wav” is no longer in the kit. Nothing was changed.',
     );
+  });
+});
+
+describe('what is saved before the screen shows what changed under the window', () => {
+  const kick = sound('kick.wav', 0),
+    trim = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Trim' }));
+      fireEvent.change(screen.getByLabelText('Playback start frames'), {
+        target: { value: '800' },
+      });
+    },
+    press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name })),
+    starts = () => [0, 3].map((index) => state.drumSamples[index].inPoint);
+
+  // The same sound can be in the other project too. What was set was not meant for that one.
+  it.each([
+    ['another sound', () => sound('other.wav', 0)],
+    ['the same sound', () => kick],
+  ])('goes to no other project, with %s on that pad', (_, there) => {
+    open({ 0: kick, 3: sound('snare.wav', 3) });
+    trim();
+    act(() => {
+      dispatch({ type: 'IMPORT_PROJECT', payload: project({ 0: there(), 3: sound('b.wav', 3) }) });
+      press('Save markers');
+    });
+    expect(starts()).toEqual([0, 0]);
+    expect(state.notifications.at(-1)?.message).toBe(
+      'Another project was opened. Nothing from the open window was saved.',
+    );
+  });
+
+  it('goes to no other project for all sounds either', () => {
+    open({ 0: kick, 3: sound('snare.wav', 3) });
+    trim();
+    press('Save for all…');
+    act(() => {
+      dispatch({ type: 'IMPORT_PROJECT', payload: project({ 0: sound('a.wav', 0), 3: kick }) });
+      press('Replace markers on 2 samples');
+    });
+    expect(starts()).toEqual([0, 0]);
+    expect(state.notifications.at(-1)?.message).toBe(
+      'Another project was opened. Nothing from the open window was saved.',
+    );
+  });
+
+  it('goes with its sound to another pad', () => {
+    open({ 0: kick, 3: sound('snare.wav', 3) });
+    trim();
+    act(() => {
+      dispatch({ type: 'SWAP_DRUM_SAMPLES', payload: { fromIndex: 0, toIndex: 3 } });
+      press('Save markers');
+    });
+    expect(starts()).toEqual([0, 0.1]);
   });
 });
 
