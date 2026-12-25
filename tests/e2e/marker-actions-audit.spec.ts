@@ -62,8 +62,9 @@ for (const workspace of ['drum', 'multisample'] as const)
     await expect
       .poll(async () => [await start.inputValue(), await end.inputValue()])
       .not.toEqual(before);
-    expect(Number(await start.inputValue())).toBeGreaterThanOrEqual(0);
-    expect(Number(await end.inputValue())).toBeLessThanOrEqual(0.1);
+    // It starts from the trim: the sound only gets shorter.
+    expect(Number(await start.inputValue())).toBeGreaterThanOrEqual(Number(before[0]));
+    expect(Number(await end.inputValue())).toBeLessThanOrEqual(Number(before[1]));
     expect(Number(await end.inputValue())).toBeGreaterThan(Number(await start.inputValue()));
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await expect

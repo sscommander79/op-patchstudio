@@ -9,6 +9,12 @@ import { AUDIO_CONSTANTS } from './constants';
 import type { FilenameSeparator } from './constants';
 import { audioBufferToWav } from './wavExport';
 import { convertedFrameCount } from './exportPlanning';
+import {
+  normalizeSampleAndLoop,
+  normalizeSecondRanges,
+  type FrameRange,
+  type NormalizedSampleAndLoop,
+} from './loopEditing';
 import { copyPcm, toAudioBuffer } from '../audio/processing/pcm';
 import { runPcmJob } from '../audio/processing/pcmWorkerClient';
 
@@ -549,6 +555,9 @@ export function findNearestZeroCrossing(
   return bestPosition;
 }
 
+/** How far from a marker a zero crossing is looked for, in frames. */
+const ZERO_CROSSING_REACH = 500;
+
 // Apply zero-crossing detection to sample markers
 export function applyZeroCrossingToMarkers(
   audioBuffer: AudioBuffer,
@@ -556,7 +565,7 @@ export function applyZeroCrossingToMarkers(
   outPoint: number,
   loopStart?: number,
   loopEnd?: number,
-  maxSearchDistance: number = 500,
+  maxSearchDistance: number = ZERO_CROSSING_REACH,
 ): {
   inPoint: number;
   outPoint: number;
@@ -661,6 +670,55 @@ export function applyZeroCrossingToMarkers(
   };
 
   return result;
+}
+
+/**
+ * Moves the present markers of a sound to zero crossings near them. The sound only gets shorter,
+ * never empty, and the loop stays inside it. A marker of a trimmed sound that is on a crossing
+ * stays there, so that doing this again does not cut more.
+ */
+export function snapMarkersToZeroCrossings(
+  audioBuffer: AudioBuffer,
+  markers: { inPoint: number; outPoint: number; loopStart?: number; loopEnd?: number },
+): NormalizedSampleAndLoop {
+  const { length, sampleRate } = audioBuffer;
+  const data = audioBuffer.getChannelData(0);
+  const before = normalizeSecondRanges(
+    length,
+    sampleRate,
+    { start: markers.inPoint, end: markers.outPoint },
+    { start: markers.loopStart, end: markers.loopEnd },
+  );
+  const trimmed = before.sample.start > 0 || before.sample.end < length;
+  const snap = (
+    frame: number,
+    direction: 'forward' | 'backward' | 'both',
+    distance: number,
+    within?: FrameRange,
+  ) =>
+    trimmed && Math.abs(data[Math.min(frame, length - 1)]) < AUDIO_CONSTANTS.ZERO_CROSSING_THRESHOLD
+      ? frame
+      : findNearestZeroCrossing(
+          audioBuffer,
+          frame,
+          direction,
+          distance,
+          within && { min: within.start, max: within.end },
+        );
+  const snapSample = (distance: number): FrameRange => ({
+    start: snap(before.sample.start, 'forward', distance),
+    end: snap(before.sample.end, 'backward', distance),
+  });
+  // In a short sound each end keeps to its own half, or the two could meet.
+  const half = Math.floor((before.sample.end - before.sample.start - 1) / 2);
+  let sample = snapSample(trimmed ? Math.min(ZERO_CROSSING_REACH, half) : ZERO_CROSSING_REACH);
+  if (sample.end <= sample.start) sample = snapSample(Math.min(ZERO_CROSSING_REACH, half));
+  const within = trimmed ? sample : before.sample;
+  const loop = {
+    start: snap(before.loop.start, 'both', ZERO_CROSSING_REACH, within),
+    end: snap(before.loop.end, 'both', ZERO_CROSSING_REACH, within),
+  };
+  return normalizeSampleAndLoop(length, sample, loop.end > loop.start ? loop : before.loop);
 }
 
 // Enhanced resample audio with better quality

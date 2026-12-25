@@ -28,7 +28,7 @@ import {
   loadDrumImportedPreset,
   loadMultisampleImportedPreset,
 } from '../utils/defaultSettings';
-import { applyZeroCrossingToMarkers } from '../utils/audio';
+import { applyZeroCrossingToMarkers, snapMarkersToZeroCrossings } from '../utils/audio';
 import { hydrateMultisampleSettings } from '../utils/jsonImport';
 import type { ImportedPresetJson } from '../utils/jsonImport';
 import type { RestoredProject } from '../utils/projectSerialization';
@@ -959,17 +959,15 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     case 'APPLY_ZERO_CROSSING_TO_ALL_DRUM_SAMPLES': {
       const updatedDrumSamples = state.drumSamples.map((sample) => {
         if (!sample.isLoaded || !sample.audioBuffer) return sample;
-        const initialInPoint = 0;
-        const initialOutPoint = sample.audioBuffer.duration;
-        const result = applyZeroCrossingToMarkers(
-          sample.audioBuffer,
-          initialInPoint,
-          initialOutPoint,
-        );
+        const { sampleRate } = sample.audioBuffer;
+        const snapped = snapMarkersToZeroCrossings(sample.audioBuffer, {
+          inPoint: sample.inPoint,
+          outPoint: sample.outPoint,
+        });
         return {
           ...sample,
-          inPoint: result.inPoint,
-          outPoint: result.outPoint,
+          inPoint: framesToSeconds(snapped.sample.start, sampleRate),
+          outPoint: framesToSeconds(snapped.sample.end, sampleRate),
           hasBeenEdited: true,
         };
       });
@@ -978,23 +976,14 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     case 'APPLY_ZERO_CROSSING_TO_ALL_MULTISAMPLE_FILES': {
       const updatedMultisampleFiles = state.multisampleFiles.map((file) => {
         if (!file.isLoaded || !file.audioBuffer) return file;
-        const initialInPoint = 0;
-        const initialOutPoint = file.audioBuffer.duration;
-        const initialLoopStart = file.loopStart;
-        const initialLoopEnd = file.loopEnd;
-        const result = applyZeroCrossingToMarkers(
-          file.audioBuffer,
-          initialInPoint,
-          initialOutPoint,
-          initialLoopStart,
-          initialLoopEnd,
-        );
+        const { sampleRate } = file.audioBuffer;
+        const snapped = snapMarkersToZeroCrossings(file.audioBuffer, file);
         return {
           ...file,
-          inPoint: result.inPoint,
-          outPoint: result.outPoint,
-          loopStart: result.loopStart ?? initialLoopStart,
-          loopEnd: result.loopEnd ?? initialLoopEnd,
+          inPoint: framesToSeconds(snapped.sample.start, sampleRate),
+          outPoint: framesToSeconds(snapped.sample.end, sampleRate),
+          loopStart: framesToSeconds(snapped.loop.start, sampleRate),
+          loopEnd: framesToSeconds(snapped.loop.end, sampleRate),
         };
       });
       return { ...state, multisampleFiles: updatedMultisampleFiles };
