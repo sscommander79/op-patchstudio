@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { NotificationSystem, type Notification } from '../../components/common/NotificationSystem';
+import { useOwnedDialog } from '../../hooks/useOwnedDialog';
 import { ProcessingButton } from '../../components/common/ProcessingDialog';
 import { AppContextProvider, initialState, useAppContext } from '../../context/AppContext';
 import * as projectHistory from '../../utils/projectHistory';
@@ -238,4 +239,74 @@ it('is already there, empty, when the first message comes: one, after its dialog
   expect(heard[0].text).toContain('Your samples were not changed.');
   expect(heard[0].dialogGone).toBe(true);
   expect(screen.getByRole('region', { name: 'Notifications' })).toBe(region);
+});
+
+function OpenWindow() {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useOwnedDialog({ active: true, dialogRef, onClose: () => {} });
+  return <div role="dialog" aria-modal="true" ref={dialogRef} tabIndex={-1} />;
+}
+function openWindow() {
+  const { unmount } = render(<OpenWindow />);
+  return { remove: unmount };
+}
+const settled = () => act(async () => vi.advanceTimersByTimeAsync(0));
+
+it('waits while a window is open, and then has its full time', async () => {
+  const window = openWindow(),
+    { dismissed } = timed([info('late')]);
+  await act(async () => vi.advanceTimersByTimeAsync(60_000));
+  expect(dismissed).toEqual([]);
+  // Announced at once all the same: it is in the live region, and not hidden from it.
+  expect(screen.getByRole('region', { name: 'Notifications' })).toHaveTextContent('Message late');
+  window.remove();
+  await settled();
+  await act(async () => vi.advanceTimersByTimeAsync(999));
+  expect(dismissed).toEqual([]);
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(dismissed).toEqual(['late']);
+});
+
+it('looks at nothing while the page changes and no window comes or goes', async () => {
+  const query = vi.spyOn(document, 'querySelectorAll'),
+    { dismissed } = timed([info('calm'), info('failed', { type: 'error', duration: undefined })]);
+  query.mockClear();
+  for (let change = 0; change < 20; change++) {
+    document.body.append(document.createElement('p'));
+    await settled();
+  }
+  expect(query).not.toHaveBeenCalled();
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(dismissed).toEqual(['calm']);
+  document.querySelectorAll('body > p').forEach((added) => added.remove());
+});
+
+it('has its full time again when a window covered it before it was read', async () => {
+  const { dismissed } = timed([info('early')]);
+  await act(async () => vi.advanceTimersByTimeAsync(900));
+  const window = openWindow();
+  await settled();
+  await act(async () => vi.advanceTimersByTimeAsync(5_000));
+  expect(dismissed).toEqual([]);
+  window.remove();
+  await settled();
+  await act(async () => vi.advanceTimersByTimeAsync(999));
+  expect(dismissed).toEqual([]);
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(dismissed).toEqual(['early']);
+});
+
+it('never loses an error or a pinned notice that came while a window was open', async () => {
+  const window = openWindow(),
+    { dismissed } = timed([
+      info('failed', { type: 'error', duration: undefined }),
+      info('kept', { pinned: true, duration: undefined }),
+    ]);
+  await settled();
+  window.remove();
+  await settled();
+  await act(async () => vi.advanceTimersByTimeAsync(600_000));
+  expect(dismissed).toEqual([]);
+  expect(screen.getByText('Message failed')).toBeInTheDocument();
+  expect(screen.getByText('Message kept')).toBeInTheDocument();
 });

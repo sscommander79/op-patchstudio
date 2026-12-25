@@ -52,7 +52,11 @@ vi.mock('../../context/AppContext', async (importOriginal) => {
 
 const dispatch = vi.fn();
 function provideState(state: AppState) {
-  vi.mocked(useAppContext).mockReturnValue({ importPresetFile: vi.fn(async () => {}), state, dispatch } as ReturnType<typeof useAppContext>);
+  vi.mocked(useAppContext).mockReturnValue({
+    importPresetFile: vi.fn(async () => {}),
+    state,
+    dispatch,
+  } as ReturnType<typeof useAppContext>);
 }
 function buffer(frames = 1000, sampleRate = 10_000) {
   const value = new AudioContext().createBuffer(1, frames, sampleRate);
@@ -315,17 +319,18 @@ describe('slicer draft guard', () => {
     const input = props();
     render(<SliceAudioModal {...input} />);
     await ready();
-    await userEvent.click(screen.getByRole('button', { name: 'Auto-fill empty keys' }));
+    await userEvent.selectOptions(screen.getByLabelText('Destination pad'), '8');
+    await userEvent.click(screen.getByRole('button', { name: 'Assign selected sound' }));
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(input.onClose).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert')).toHaveTextContent(/2 pad assignments/);
+    expect(screen.getByRole('alert')).toHaveTextContent(/1 pad assignment/);
   });
 
   it('treats changed detection settings as work worth keeping', async () => {
     const input = props();
     render(<SliceAudioModal {...input} />);
     await ready();
-    await userEvent.click(screen.getByText('Detection settings', { exact: true }));
+    await userEvent.click(screen.getByText('Advanced', { exact: true }));
     fireEvent.change(screen.getByLabelText('Minimum spacing milliseconds'), {
       target: { value: '45' },
     });

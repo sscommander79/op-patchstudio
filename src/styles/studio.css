@@ -34,9 +34,11 @@ button, summary, input, select { min-height: 44px; }
   --cds-text-primary: var(--studio-text); --cds-text-secondary: var(--studio-muted); --cds-text-helper: var(--studio-muted); --cds-border-subtle: var(--studio-border); --cds-border-subtle-01: var(--studio-border); --cds-focus: var(--studio-text); --cds-interactive: var(--studio-accent);
 }
 .studio-content { padding: 2rem; max-width: 1120px; margin: 0 auto; width: 100%; box-sizing: border-box; background: var(--studio-page); color: var(--studio-text); }
+.studio-look-at-files { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
+.studio-look-at-files input { flex: none; margin: 0; }
 .studio-pwa-notice { position: fixed; right: 1rem; bottom: 1rem; z-index: 9000; max-width: 24rem; padding: 1rem; border: 1px solid var(--studio-border); border-radius: 8px; background: var(--studio-panel); color: var(--studio-text); box-shadow: 0 8px 24px var(--color-shadow-primary); }
 /* Nonurgent update notices wait until modal work is closed. */
-body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hidden; }
+body:has([role="dialog"][aria-modal="true"]) :is(.studio-pwa-notice, .studio-reading-note) { visibility: hidden; }
 .studio-pwa-notice p { margin: 0 0 .75rem; }
 .studio-build-notice { position: fixed; left: 1rem; bottom: 1rem; z-index: 9000; display: flex; align-items: center; gap: .75rem; max-width: min(40rem, calc(100vw - 2rem)); box-sizing: border-box; padding: .75rem 1rem; border: 1px solid var(--studio-text); border-left: 4px solid var(--studio-system-orange); background: var(--studio-panel); color: var(--studio-text); box-shadow: 0 8px 24px var(--color-shadow-primary); }
 .studio-build-notice p { margin: 0; font-size: .85rem; line-height: 1.45; }
@@ -904,10 +906,6 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-slicer-selection { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
 .studio-slicer-selection .studio-slicer-actions { margin-top: 0; }
 .studio-slicer-sounds { margin-bottom: .75rem; }
-.studio-slicer-disclosure { margin-top: .75rem; border: 1px solid var(--color-border-medium); }
-.studio-slicer-disclosure > summary { display: list-item; min-height: 44px; box-sizing: border-box; padding: .7rem .85rem; cursor: pointer; background: var(--color-bg-secondary); font-weight: 600; }
-.studio-slicer-disclosure[open] > summary { border-bottom: 1px solid var(--color-border-medium); }
-.studio-slicer-disclosure > .studio-slicer-fields { padding: .85rem; margin-top: 0; }
 .studio-slicer-confirmation { border: 1px solid var(--color-border-medium); padding: .75rem; margin-top: .75rem; background: var(--color-bg-secondary); }
 .studio-slicer-confirmation p { margin-top: 0; }
 .studio-slicer-overflow { display: flex; align-items: start; gap: .5rem; }
@@ -1274,6 +1272,12 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 
 /* X1: replace an excluded zone or add a new one. Safari ignores min-height on a styled select, but not height. */
 .studio-import-zone-choice { height: max(44px, 2.2em); max-width: 100%; box-sizing: border-box; padding: 0 .5rem; border: 1px solid var(--studio-border); background: var(--studio-panel); color: var(--studio-text); }
+/* One file in the check: its name, the reason, the place, and the rest behind the disclosure. */
+.studio-import-row { padding: .75rem; border-bottom: 1px solid var(--color-border-subtle); overflow-wrap: anywhere; }
+.studio-import-row > label:first-child { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
+.studio-import-row p { margin-block: 0 .5rem; }
+.studio-import-row select { max-width: 100%; }
+.studio-import-row .studio-technical-details { padding: 0; margin: 0; }
 /* A recorder button that waits while takes are being added. It keeps the focus, so it is not disabled. */
 [data-recording-modal] button[data-paused] { opacity: .5; cursor: default; }
 /* End X1. */

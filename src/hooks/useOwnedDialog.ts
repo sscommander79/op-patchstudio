@@ -9,6 +9,12 @@ const dialogStack: OpenDialog[] = [];
 /** Those who want to know when a dialog opened, or closed and gave the focus back. */
 const watching = new Set<() => void>();
 const tellWatching = () => watching.forEach((look) => look());
+/** Calls it whenever a dialog has opened or closed, until what it returns is called. */
+export const watchDialogs = (look: () => void) => {
+  watching.add(look);
+  return () => void watching.delete(look);
+};
+export const isDialogOpen = () => dialogStack.length > 0;
 
 /** Whether focus may be moved to a control, which must not happen behind a dialog above it. */
 export const isInTopDialog = (control: Element | null | undefined) => {
@@ -22,8 +28,7 @@ export function useInTopDialog(ref: RefObject<Element | null>) {
   useEffect(() => {
     const look = () => setInTop(isInTopDialog(ref.current));
     look();
-    watching.add(look);
-    return () => void watching.delete(look);
+    return watchDialogs(look);
   }, [ref]);
   return inTop;
 }
@@ -53,11 +58,14 @@ export function useOwnedDialog({
   dialogRef,
   onClose,
   returnFocus,
+  focusAfter,
 }: {
   active: boolean;
   dialogRef: RefObject<HTMLElement | null>;
   onClose: () => void;
   returnFocus?: HTMLElement | null;
+  /** Set while the dialog is open, just before it closes: where the focus goes this time instead of back. */
+  focusAfter?: RefObject<HTMLElement | null>;
 }) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -70,6 +78,7 @@ export function useOwnedDialog({
         returnRef.current ??
         (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     const previousId = previous?.id;
+    if (focusAfter) focusAfter.current = null;
     dialogStack.push(token);
     tellWatching();
     const dialog = dialogRef.current;
@@ -121,19 +130,18 @@ export function useOwnedDialog({
     return () => {
       document.removeEventListener('keydown', key, true);
       const index = dialogStack.lastIndexOf(token),
-        wasTop = index === dialogStack.length - 1;
+        wasTop = index === dialogStack.length - 1,
+        after = focusAfter?.current;
       if (index >= 0) dialogStack.splice(index, 1);
       queueMicrotask(() => {
         if (wasTop) {
-          const target = previous?.isConnected
-            ? previous
-            : previousId
-              ? document.getElementById(previousId)
-              : null;
+          const target =
+            [after, previous].find((control) => control?.isConnected) ??
+            (previousId ? document.getElementById(previousId) : null);
           target?.focus();
         }
         tellWatching();
       });
     };
-  }, [active, dialogRef]);
+  }, [active, dialogRef, focusAfter]);
 }

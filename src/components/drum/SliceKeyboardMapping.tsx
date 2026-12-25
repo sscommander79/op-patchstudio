@@ -1,5 +1,6 @@
 import type { DragEvent } from 'react';
 import type { DrumSample } from '../../context/AppContext';
+import { slicePadText } from '../../utils/drumPlaces';
 
 export const SLICE_DRAG_TYPE = 'application/x-op-patchstudio-slice-id';
 
@@ -87,7 +88,7 @@ export function SliceKeyboardMapping({
     const rangeId = assignedByKey.get(index),
       soundNumber = rangeId ? rangeNumber.get(rangeId) : undefined,
       existing = existingSamples[index]?.isLoaded ? existingSamples[index] : null;
-    const detail = soundNumber ? `Sound ${soundNumber}` : existing?.name || 'Empty';
+    const detail = slicePadText(index, existingSamples, ranges, mapping);
     return (
       <button
         key={index}
@@ -138,8 +139,10 @@ export function SliceKeyboardMapping({
             </>
           ) : existing ? (
             'Loaded'
+          ) : detail === 'Empty' ? (
+            detail
           ) : (
-            'Empty'
+            'In use'
           )}
         </small>
       </button>
@@ -148,7 +151,7 @@ export function SliceKeyboardMapping({
   return (
     <section aria-label="OP-XY slice destinations" style={{ marginTop: '1rem' }}>
       <strong>OP-XY destinations</strong>
-      <small style={{ display: 'block' }}>Scroll horizontally to see all destination keys.</small>
+      <small style={{ display: 'block' }}>Scroll horizontally to see all pads.</small>
       <div
         role="region"
         aria-label="OP-XY destination scroll area"

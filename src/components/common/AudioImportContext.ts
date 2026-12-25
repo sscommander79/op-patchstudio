@@ -4,6 +4,10 @@ import type { ExpectedAssetIdentity } from '../../utils/recordingApplication';
 
 export interface AudioImportIntent {
   instrument: 'drum' | 'multisample';
+  /**
+   * The pads that the person chose: one place for each file, as on a keyboard row. Files beyond the
+   * last place are asked about. One pad is not a row; what comes with its file goes to free pads.
+   */
   drumPads?: number[];
   drumReplacement?: ExpectedAssetIdentity;
   drumPadReplacement?: { padIndex: number; expected: ExpectedAssetIdentity };
