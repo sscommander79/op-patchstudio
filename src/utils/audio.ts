@@ -690,6 +690,25 @@ export function snapMarkersToZeroCrossings(
     { start: markers.loopStart, end: markers.loopEnd },
   );
   const trimmed = before.sample.start > 0 || before.sample.end < length;
+  if (!trimmed) {
+    // As it has always been for a sound without a trim, unless its ends would meet.
+    const { loopStart, loopEnd } = markers;
+    const whole = applyZeroCrossingToMarkers(
+      audioBuffer,
+      0,
+      audioBuffer.duration,
+      loopStart,
+      loopEnd,
+    );
+    const toRange = (start: number, end: number): FrameRange => ({
+      start: Math.round(start * sampleRate),
+      end: Math.round(end * sampleRate),
+    });
+    const sample = toRange(whole.inPoint, whole.outPoint);
+    const loop = toRange(whole.loopStart ?? 0, whole.loopEnd ?? 0);
+    if (sample.end > sample.start)
+      return normalizeSampleAndLoop(length, sample, loop.end > loop.start ? loop : before.loop);
+  }
   const snap = (
     frame: number,
     direction: 'forward' | 'backward' | 'both',

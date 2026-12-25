@@ -132,4 +132,21 @@ describe('zero crossing for all', () => {
       loopEnd: before.loopEnd,
     });
   });
+
+  // What the action did before it knew of a trim. The default loop of 10,003 frames lies between
+  // two frames at both ends.
+  it.each([10_003, 10_001, 20_000, 44_099])(
+    'gives a sound of %i frames with the default loop exactly what it gave before',
+    (length) => {
+      for (const period of [7, 33, 100, 340]) {
+        const audio = sine(length, period);
+        const loop = [audio.duration * 0.2, audio.duration * 0.8] as const;
+        const before = applyZeroCrossingToMarkers(audio, 0, audio.duration, ...loop);
+        const file = zone(audio, [0, 0, 0, length]);
+        const result = snapZone({ ...file, loopStart: loop[0], loopEnd: loop[1] });
+        const { inPoint, outPoint, loopStart, loopEnd } = before;
+        expect(result).toMatchObject({ inPoint, outPoint, loopStart, loopEnd });
+      }
+    },
+  );
 });
