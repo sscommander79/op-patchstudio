@@ -683,3 +683,25 @@ for (const workspace of ['drum', 'multisample'] as const) {
     });
   }
 }
+
+for (const width of [390, 320]) {
+  for (const fileActions of [false, true]) {
+    test(`the open project menu lies within a screen of ${width}px (${fileActions ? 'file actions' : 'editor'})`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 720 });
+      await page.goto(`/#/studio/${fileActions ? 'transfer' : 'drum'}`, {
+        waitUntil: 'domcontentloaded',
+      });
+      const menu = page.locator('details.studio-project-menu');
+      await menu.locator('summary').click();
+      const actions = menu.getByRole('button');
+      await expect(actions).toHaveCount(3);
+      for (const action of await actions.all()) {
+        const box = (await action.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+      }
+    });
+  }
+}

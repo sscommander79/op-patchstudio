@@ -1251,6 +1251,7 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 @container studio-toolbar (min-width: 20rem) and (max-width: 640px) {
   .studio-toolbar:not(.studio-toolbar--file-actions) .studio-toolbar-actions { grid-template-columns: repeat(3,minmax(0,1fr)); }
   .studio-toolbar:not(.studio-toolbar--file-actions) .studio-toolbar-actions > .studio-button-primary { grid-column: span 2; }
+  .studio-toolbar:not(.studio-toolbar--file-actions) .studio-project-menu-popover { left: auto; right: 0; }
 }
 
 /* X2: library downloads waiting behind a running export. */
