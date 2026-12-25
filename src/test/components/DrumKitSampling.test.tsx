@@ -541,7 +541,7 @@ describe('pads that already have a sound', () => {
     const { user } = await openKit(3, [snare]);
     expect([keep().checked, replace().checked]).toEqual([false, false]);
     await user.click(start());
-    expect(alerts()).toEqual([expect.stringMatching(/pad 2, which already has a sound/)]);
+    expect(alerts()).toEqual([expect.stringMatching(/pad 2, kick alt, which already has a sound/)]);
     expect(midi.outputs[0].send).not.toHaveBeenCalled();
     await user.click(keep());
     expect(alerts()).toEqual([]);
@@ -557,7 +557,7 @@ describe('pads that already have a sound', () => {
     const { user } = await openKit(3, [snare]);
     await user.click(keep());
     expect(mapping()[1]).toMatch(/snare\.wav.*kept/);
-    expect(screen.getByText(/not recorded/).textContent).toMatch(/Pad 2 keeps/);
+    expect(screen.getByText(/not recorded/).textContent).toMatch(/Pad 2, kick alt, keeps/);
     await run(user, 2);
     expect(notesOn()).toEqual([36, 38]);
     await add(user);
@@ -588,7 +588,7 @@ describe('pads that already have a sound', () => {
     await run(user, 3);
     await user.click(row(37).getByRole('checkbox', { name: /^Replace/ }));
     await user.click(button('Add selected takes'));
-    expect(alerts()).toEqual([expect.stringMatching(/Pad 2 already has a sound/)]);
+    expect(alerts()).toEqual([expect.stringMatching(/Pad 2, kick alt, already has a sound/)]);
     expect(context.state.drumSamples.filter((pad) => pad?.isLoaded)).toHaveLength(1);
     await user.click(row(37).getByRole('checkbox', { name: /^Select take/ }));
     expect(alerts()).toEqual([]);
@@ -625,7 +625,7 @@ describe('pads that already have a sound', () => {
     ]);
     expect(rows()).toHaveLength(3);
     await user.click(row(37).getByRole('checkbox', { name: /^Replace “late\.wav”/ }));
-    expect(alerts()).toEqual([expect.stringMatching(/Pad 3 has changed/)]);
+    expect(alerts()).toEqual([expect.stringMatching(/Pad 3, snare, has changed/)]);
     // The sound on pad 3 is taken away again, so nothing is left to decide about it.
     dispatch({ type: 'CLEAR_DRUM_SAMPLE', payload: 2 });
     expect(alerts()).toEqual([]);
@@ -648,7 +648,9 @@ describe('pads that already have a sound', () => {
     await run(user, 2);
     fireEvent.click(button('Add selected takes'));
     load(2, 'late.wav', 902);
-    expect(await screen.findByText(/No takes were added.*Pad 2 has changed/)).toBeVisible();
+    expect(
+      await screen.findByText(/No takes were added.*Pad 2, kick alt, has changed/),
+    ).toBeVisible();
     expect(await exported()).toEqual([[2, 902]]);
     await user.click(row(37).getByRole('checkbox', { name: /^Replace/ }));
     expect(screen.queryByText(/No takes were added/)).toBeNull();
@@ -688,7 +690,7 @@ describe('the latest answer about the sound on a pad', () => {
     if (!(row(37).getByRole('checkbox', { name: /^Select take/ }) as HTMLInputElement).checked)
       await user.click(row(37).getByRole('checkbox', { name: /^Select take/ }));
     await user.click(button('Add selected takes'));
-    expect(alerts()).toEqual([expect.stringMatching(/Pad 2 already has a sound/)]);
+    expect(alerts()).toEqual([expect.stringMatching(/Pad 2, kick alt, already has a sound/)]);
     expect(context.state.drumSamples[1]).toMatchObject({ name: 'snare.wav' });
   }
 
@@ -729,7 +731,7 @@ describe('the latest answer about the sound on a pad', () => {
     }
     await user.click(row(37).getByRole('checkbox', { name: /^Select take/ }));
     await user.click(button('Add selected takes'));
-    expect(alerts().at(-1)).toMatch(/Pad 2 already has a sound/);
+    expect(alerts().at(-1)).toMatch(/Pad 2, kick alt, already has a sound/);
     expect(await exported()).toEqual([[2, 900]]);
     // Its note is skipped, as the answer says, until something else is chosen in either place.
     expect(screen.queryByRole('button', { name: /^Retry/ })).toBeNull();
@@ -785,7 +787,9 @@ describe('the latest answer about the sound on a pad', () => {
     midi.outputs[0].send.mockClear();
     await user.click(button('Record the silent note again'));
     expect(alerts()).toEqual([
-      expect.stringMatching(/pad 2, which already has a sound.*Set First pad and Number of pads/),
+      expect.stringMatching(
+        /pad 2, kick alt, which already has a sound.*Set First pad and Number of pads/,
+      ),
     ]);
     expect(notesOn()).toEqual([]);
     set('First pad', 1);
@@ -832,7 +836,7 @@ describe('the latest answer about the sound on a pad', () => {
     expect(tick()).toBeChecked();
     await user.click(radio(/^Keep/));
     await user.click(button('Add selected takes'));
-    expect(alerts()).toEqual([expect.stringMatching(/Pad 2 already has a sound/)]);
+    expect(alerts()).toEqual([expect.stringMatching(/Pad 2, kick alt, already has a sound/)]);
     await user.click(tick());
     await add(user);
     expect(await exported()).toEqual(kit([1, 36], [2, 37]));
@@ -933,7 +937,7 @@ describe('the latest answer about the sound on a pad', () => {
     lost = new Set();
     midi.outputs[0].send.mockClear();
     await user.click(button(again));
-    expect(alerts()).toEqual([expect.stringMatching(/pad 2, which already has a sound/)]);
+    expect(alerts()).toEqual([expect.stringMatching(/pad 2, kick alt, which already has a sound/)]);
     expect(notesOn()).toEqual([]);
     await user.click(radio(/^Replace/));
     expect(alerts()).toEqual([]);
@@ -949,7 +953,7 @@ describe('the latest answer about the sound on a pad', () => {
     expect([radio(/^Keep/).checked, radio(/^Replace/).checked]).toEqual([false, false]);
     midi.outputs[0].send.mockClear();
     await user.click(start());
-    expect(alerts()).toEqual([expect.stringMatching(/pad 2, which already has a sound/)]);
+    expect(alerts()).toEqual([expect.stringMatching(/pad 2, kick alt, which already has a sound/)]);
     expect(notesOn()).toEqual([]);
   });
 
@@ -962,11 +966,11 @@ describe('the latest answer about the sound on a pad', () => {
     dispatch({ type: 'UNDO' });
     expect(context.state.drumSamples[1]).toMatchObject({ name: 'snare.wav' });
     await user.click(start());
-    expect(alerts()).toEqual([expect.stringMatching(/pad 2, which already has a sound/)]);
+    expect(alerts()).toEqual([expect.stringMatching(/pad 2, kick alt, which already has a sound/)]);
     silent = new Set();
     midi.outputs[0].send.mockClear();
     await user.click(button('Record the silent note again'));
-    expect(alerts().join()).toMatch(/pad 2, which already has a sound/);
+    expect(alerts().join()).toMatch(/pad 2, kick alt, which already has a sound/);
     expect(notesOn()).toEqual([]);
   });
 
@@ -988,7 +992,9 @@ describe('the latest answer about the sound on a pad', () => {
     expect(mapping()[3]).toMatch(/hat\.wav.*there now/);
     expect(radio(/^Keep/).checked).toBe(false);
     await user.click(start());
-    expect(alerts()).toEqual([expect.stringMatching(/pad 4, which already has a sound/)]);
+    expect(alerts()).toEqual([
+      expect.stringMatching(/pad 4, snare alt, which already has a sound/),
+    ]);
     expect(midi.outputs[0].send).not.toHaveBeenCalled();
     await user.click(radio(/^Keep/));
     load(2, 'other.wav', 903);
@@ -1018,10 +1024,12 @@ describe('what happened to the takes', () => {
     await run(user, 2);
     onPrepared = () => load(2, 'late.wav', 902);
     fireEvent.click(button('Add selected takes'));
-    expect(await screen.findByText(/No takes were added.*Pad 2 has changed/)).toBeVisible();
-    expect(announced(/Pad 2 has changed/)).toEqual([0, 1]);
+    expect(
+      await screen.findByText(/No takes were added.*Pad 2, kick alt, has changed/),
+    ).toBeVisible();
+    expect(announced(/Pad 2, kick alt, has changed/)).toEqual([0, 1]);
     await user.click(button('Add selected takes'));
-    expect(announced(/Pad 2 has changed/)).toEqual([1, 1]);
+    expect(announced(/Pad 2, kick alt, has changed/)).toEqual([1, 1]);
   });
 });
 
@@ -1421,7 +1429,7 @@ describe('a take recorded by hand for a pad with a sound', () => {
       expect(inKit.replace()).not.toBeChecked();
       expect(inKit.keep()).not.toBeChecked();
       await user.click(start());
-      expect(alerts()).toEqual([expect.stringMatching(/pad 1, which already has a sound/)]);
+      expect(alerts()).toEqual([expect.stringMatching(/pad 1, kick, which already has a sound/)]);
       expect(notesOn()).toEqual([]);
     },
   );
@@ -1445,7 +1453,7 @@ describe('takes for the same pad', () => {
     expect(row(50).getByText(/another take.*this pad/i)).toBeVisible();
     await user.click(row(50).getByRole('checkbox', { name: /^Select take/ }));
     await user.click(button('Add selected takes'));
-    expect(alerts()).toEqual([expect.stringMatching(/meant for pad 1\. Select only one/)]);
+    expect(alerts()).toEqual([expect.stringMatching(/meant for pad 1, kick\. Select only one/)]);
     expect(context.state.drumSamples.some((pad) => pad?.isLoaded)).toBe(false);
     await user.click(row(36).getByRole('checkbox', { name: /^Select take/ }));
     expect(alerts()).toEqual([]);
@@ -1461,7 +1469,7 @@ describe('takes for the same pad', () => {
     await add(user);
     await user.click(row(50).getByRole('checkbox', { name: /^Select take/ }));
     await user.click(button('Add selected takes'));
-    expect(alerts()).toEqual([expect.stringMatching(/Pad 1 has changed/)]);
+    expect(alerts()).toEqual([expect.stringMatching(/Pad 1, kick, has changed/)]);
     expect(await exported()).toEqual(kit([1, 36]));
     await user.click(row(50).getByRole('checkbox', { name: /^Replace/ }));
     await add(user);
@@ -1765,12 +1773,12 @@ describe('a kit recorded onto the layout of the OP-XY', () => {
     expect(mapping()[4]).toMatch(/left out.*“rim.wav” stays/);
     await user.click(start());
     // Nothing is asked about a pad that is left out.
-    expect(alerts()).toEqual([expect.stringMatching(/pad 2, which already has a sound/)]);
+    expect(alerts()).toEqual([expect.stringMatching(/pad 2, kick alt, which already has a sound/)]);
     expect(notesOn()).toEqual([]);
     await user.click(screen.getByRole('radio', { name: /^Keep/ }));
     expect(mapping()[1]).toMatch(/“old.wav” is kept/);
     expect(screen.getByText(/Records 22 notes/).textContent).toMatch(
-      /Pad 2 keeps its sound.*Pad 5 is left out/,
+      /Pad 2, kick alt, keeps its sound.*Pad 5, rim, is left out/,
     );
     await run(user, 21);
     expect(notesOn()).toEqual(
@@ -1924,6 +1932,27 @@ describe('a kit recorded onto the layout of the OP-XY', () => {
     expect(await exported()).toEqual(kit([1, 36], [9, 42]));
   });
 
+  it('names one pad with its sound, and several with their numbers', async () => {
+    const { user } = await openLayout([[9, 'hat.wav', 300]]);
+    only(1, 2, 9);
+    const summary = () => screen.getByText(/^Records \d/).textContent;
+    expect(screen.getByText('What happens to the sound on pad 9, closed hi-hat?')).toBeVisible();
+    await user.click(screen.getByRole('radio', { name: /^Keep/ }));
+    fireEvent.click(pad(24));
+    expect(summary()).toMatch(
+      /Pad 9, closed hi-hat, keeps its sound and is not recorded\. Pads 3,/,
+    );
+    for (let number = 3; number <= 23; number += 1) if (number !== 9) fireEvent.click(pad(number));
+    fireEvent.click(pad(24));
+    expect(summary()).toMatch(/Pad 24, guiro, is left out\./);
+    await user.click(screen.getByRole('radio', { name: /^Replace/ }));
+    for (let number = 1; number <= 23; number += 1) if (number !== 9) fireEvent.click(pad(number));
+    await run(user, 1);
+    expect(
+      screen.getByRole('checkbox', { name: 'Replace “hat.wav” on pad 9, closed hi-hat' }),
+    ).toBeChecked();
+  });
+
   it('asks about a pad that is left out by now, and says how to answer', async () => {
     silent = new Set([42]);
     const { user } = await openLayout();
@@ -1933,7 +1962,7 @@ describe('a kit recorded onto the layout of the OP-XY', () => {
     await user.click(pad(9));
     await user.click(button('Record the silent note again'));
     expect(alerts()).toEqual([
-      expect.stringMatching(/pad 9, which already has a sound.*Tick the box/),
+      expect.stringMatching(/pad 9, closed hi-hat, which already has a sound.*Tick the box/),
     ]);
     expect(notesOn()).toEqual([36, 42]);
   });

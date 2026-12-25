@@ -38,7 +38,7 @@ export function PadTake({
               checked={!conflict}
               onChange={(event) => onDecide(event.target.checked)}
             />{' '}
-            Replace “{sound.name}” on pad {padIndex + 1}
+            Replace “{sound.name}” on {namedPad(padIndex)}
           </label>
           <p>
             {conflict === 'changed'

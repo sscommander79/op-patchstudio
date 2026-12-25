@@ -77,7 +77,7 @@ describe('the plan of a drum run', () => {
       kept = planDrumRun(request({ decisions: decidePads([], [1], kit, 'keep') }), kit),
       replaced = planDrumRun(request({ decisions: decidePads([], [1], kit, 'replace') }), kit);
     expect(actions(open)).toEqual(['record', 'undecided', 'record']);
-    expect(drumRunNotes(open).problem).toMatch(/pad 2, which already has a sound/);
+    expect(drumRunNotes(open).problem).toMatch(/pad 2, kick alt, which already has a sound/);
     expect(actions(kept)).toEqual(['record', 'keep', 'record']);
     expect(drumRunNotes(kept).notes?.map(({ note, pad }) => [note, pad.padIndex])).toEqual([
       [36, 0],
@@ -165,7 +165,7 @@ describe('the plan of a run that matches the layout of the OP-XY', () => {
     const kit = pads({ 1: sound('kick.wav'), 4: sound('rim.wav') }),
       open = planLayoutRun({ layout: layout({ leftOut: [4] }) }, kit),
       decisions = decidePads([], [1], kit, 'keep');
-    expect(drumRunNotes(open).problem).toMatch(/pad 2, which already has a sound/);
+    expect(drumRunNotes(open).problem).toMatch(/pad 2, kick alt, which already has a sound/);
     expect(
       planned(planLayoutRun({ layout: layout({ leftOut: [4] }), decisions }, kit))?.slice(0, 3),
     ).toEqual([
@@ -214,13 +214,16 @@ describe('the pad of a take', () => {
         [7],
       );
     expect(text).toMatch(/^No takes were added/);
-    expect(text).toMatch(/meant for pad 8\. Select only one of them\./);
-    expect(text).toMatch(/Pad 5 has changed/);
-    expect(text).toMatch(/Pad 1 already has a sound/);
+    expect(text).toMatch(/meant for pad 8, shaker\. Select only one of them\./);
+    expect(text).toMatch(/Pad 5, rim, has changed/);
+    expect(text).toMatch(/Pad 1, kick, already has a sound/);
     expect(padConflictText([decidePad(7, kit, false)], kit)).toBeUndefined();
+    expect(padConflictText([decidePad(0, kit, false), decidePad(4, kit, false)], kit)).toMatch(
+      /Pads 1 and 5 already have sounds/,
+    );
   });
   it('is counted from 1', () => {
-    expect(padList([4])).toBe('pad 5');
+    expect(padList([4])).toBe('pad 5, rim');
     expect(padList([4, 0, 1, 4])).toBe('pads 1, 2 and 5');
   });
 });

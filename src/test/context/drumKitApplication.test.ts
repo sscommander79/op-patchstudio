@@ -150,7 +150,7 @@ describe('takes of a drum kit, each with a pad of its own', () => {
     it('the sound to replace is another one now', async () => {
       dispatch(load(4, 90));
       expect(await afterwards([take(4, 101, true), take(5, 102)], [load(4, 91)])).toMatch(
-        /Pad 5 has changed/,
+        /Pad 5, rim, has changed/,
       );
     });
     it('two pads were swapped', async () => {
@@ -167,11 +167,13 @@ describe('takes of a drum kit, each with a pad of its own', () => {
       dispatch(load(4, 90));
       expect(
         await afterwards([take(4, 101, true)], [{ type: 'CLEAR_DRUM_SAMPLE', payload: 4 }]),
-      ).toMatch(/Pad 5 has changed/);
+      ).toMatch(/Pad 5, rim, has changed/);
     });
     it('nobody chose to replace', async () => {
       dispatch(load(4, 90));
-      await expect(prepare([take(4, 101), take(5, 102)])).rejects.toThrow(/Pad 5 already has/);
+      await expect(prepare([take(4, 101), take(5, 102)])).rejects.toThrow(
+        /Pad 5, rim, already has/,
+      );
     });
     it('two takes are meant for one pad', async () => {
       await expect(prepare([take(4, 101), take(4, 102), take(5, 103)])).rejects.toThrow(

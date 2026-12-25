@@ -3,7 +3,13 @@ import { KitLayoutFields, KitOrderChoice } from './KitLayoutFields';
 import { StrictNumberField, type FieldProblem } from './StrictNumberField';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { capital, namedPad, type PadLayout } from '../../utils/drumLayout';
-import { DRUM_PADS, padList, type DrumRunRow, type PadDecision } from '../../utils/drumPads';
+import {
+  DRUM_PADS,
+  padList,
+  padSubject,
+  type DrumRunRow,
+  type PadDecision,
+} from '../../utils/drumPads';
 
 /** What was asked of one note and pad, told as "pad 3, D2 (MIDI 38)". */
 interface Told {
@@ -82,7 +88,7 @@ export function DrumKitCapture({
     kept = rows.filter(({ action }) => action === 'keep'),
     played = rows.length - kept.length,
     all = (choice: PadDecision['choice']) => taken.every(({ action }) => action === choice),
-    pads = (some: readonly DrumRunRow[]) => padList(some.map(({ padIndex }) => padIndex)),
+    indices = (some: readonly DrumRunRow[]) => some.map(({ padIndex }) => padIndex),
     { layout } = props,
     { inOrder } = layout,
     told = ({ action, sound }: DrumRunRow) => actionText[action](sound?.name ?? ''),
@@ -165,7 +171,7 @@ export function DrumKitCapture({
             {taken.length === 1 ? 'A pad already has a sound' : 'Some pads already have sounds'}
           </legend>
           <p>
-            What happens to the sound{taken.length === 1 ? '' : 's'} on {pads(taken)}?
+            What happens to the sound{taken.length === 1 ? '' : 's'} on {padList(indices(taken))}?
           </p>
           <label>
             <input
@@ -204,10 +210,10 @@ export function DrumKitCapture({
         <p data-studio-range-summary>
           Records {played} {played === 1 ? 'note' : 'notes'}.{' '}
           {kept.length > 0 &&
-            `${capital(pads(kept))} ${kept.length === 1 ? 'keeps its sound and is' : 'keep their sounds and are'} not recorded. `}
+            `${padSubject(indices(kept))} ${kept.length === 1 ? 'keeps its sound and is' : 'keep their sounds and are'} not recorded. `}
           {!inOrder &&
             layout.leftOut.length > 0 &&
-            `${capital(padList(layout.leftOut))} ${layout.leftOut.length === 1 ? 'is' : 'are'} left out. `}
+            `${padSubject(layout.leftOut)} ${layout.leftOut.length === 1 ? 'is' : 'are'} left out. `}
           {props.timing}
         </p>
       )}

@@ -4,7 +4,7 @@
  * says nothing about the key that plays a pad: that depends on the pad alone.
  */
 import type { DrumSample } from '../context/AppContext';
-import { capital, DRUM_LAYOUT, padNote, type PadLayout } from './drumLayout';
+import { capital, DRUM_LAYOUT, namedPad, padNote, type PadLayout } from './drumLayout';
 import { hasSameAudio } from './multisampleZones';
 import type { ExpectedAssetIdentity } from './recordingApplication';
 
@@ -27,13 +27,17 @@ export const padSound = (pads: Pads, padIndex: number) =>
 const identity = (sound: DrumSample | undefined): ExpectedAssetIdentity =>
   sound ? { audioBuffer: sound.audioBuffer, file: sound.file } : NOTHING;
 
-/** "pad 3", "pads 1, 2 and 5", counted as the user sees them. */
+/** "pad 3, snare", "pads 1, 2 and 5", counted as the user sees them. */
 export function padList(indices: readonly number[]) {
-  const shown = [...new Set(indices)].sort((a, b) => a - b).map((index) => index + 1);
-  return shown.length < 2
-    ? `pad ${shown[0]}`
+  const pads = [...new Set(indices)].sort((a, b) => a - b),
+    shown = pads.map((index) => index + 1);
+  return pads.length < 2
+    ? namedPad(pads[0])
     : `pads ${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}`;
 }
+/** The same at the start of a sentence that says something about them: "Pad 3, snare, is left out". */
+export const padSubject = (indices: readonly number[]) =>
+  `${capital(padList(indices))}${new Set(indices).size === 1 ? ',' : ''}`;
 
 type PadConflictReason =
   /** Another selected take is meant for the same pad. */
@@ -88,12 +92,12 @@ export function padConflictText(
       : []),
     ...(changed.length
       ? [
-          `${capital(padList(changed))} ${one(changed) ? 'has' : 'have'} changed since you decided what happens there. Look at ${one(changed) ? 'its take' : 'their takes'} again.`,
+          `${padSubject(changed)} ${one(changed) ? 'has' : 'have'} changed since you decided what happens there. Look at ${one(changed) ? 'its take' : 'their takes'} again.`,
         ]
       : []),
     ...(undecided.length
       ? [
-          `${capital(padList(undecided))} already ${one(undecided) ? 'has a sound' : 'have sounds'}. Choose to replace ${one(undecided) ? 'it' : 'them'}, or do not select ${one(undecided) ? 'its take' : 'their takes'}.`,
+          `${padSubject(undecided)} already ${one(undecided) ? 'has a sound' : 'have sounds'}. Choose to replace ${one(undecided) ? 'it' : 'them'}, or do not select ${one(undecided) ? 'its take' : 'their takes'}.`,
         ]
       : []),
   ];
