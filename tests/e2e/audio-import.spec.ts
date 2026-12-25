@@ -98,6 +98,10 @@ test('actual codec files stay truthful through chooser review, one Apply, and Un
   await dialog.getByRole('button', { name: ADD_SOUNDS }).click();
   await expect(dialog).not.toBeVisible();
   await expectDrumLoaded(page, expectedPrepared);
+  await page.getByRole('button', { name: 'Organize →', exact: true }).click();
+  const withoutPad = page.getByRole('region', {
+    name: /^(unassigned sounds|sounds without a pad)$/i,
+  });
 
   const backupEvent = page.waitForEvent('download');
   await projectAction(page, 'Back up project');
@@ -119,6 +123,8 @@ test('actual codec files stay truthful through chooser review, one Apply, and Un
     .getByRole('button', { name: 'Undo', exact: true })
     .click();
   await expectDrumLoaded(page, 0);
+  await expect(withoutPad).toBeVisible();
+  await expect(withoutPad.getByRole('listitem')).toHaveCount(0);
   const chooser = page.waitForEvent('filechooser');
   await projectAction(page, 'Open project');
   await (
@@ -455,4 +461,72 @@ test('four files with a clear pitch become an instrument with one click', async 
     .click({ timeout: 30_000 });
   await expect(dialog).toBeHidden();
   await expectMultisampleLoaded(page, 4);
+});
+
+test('files that arrive while a slider is held are a step of Undo by themselves', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name.startsWith('Mobile'), 'the slider is held with a mouse');
+  await gotoWorkspace(page, 'drum');
+  const files = page.getByLabel('choose drum audio files'),
+    wave = async (name: string) => ({
+      name,
+      mimeType: 'audio/wav',
+      buffer: await readFile(fixture('original.wav')),
+    });
+  await files.setInputFiles([await wave('Kick.wav')]);
+  await expectDrumLoaded(page, 1);
+  await page.getByText('Advanced settings +', { exact: true }).click();
+  await page.getByText('Preset and performance settings').click();
+  // A click beside the slider chooses its place, so it need not be held exactly on its handle.
+  const volume = page.getByText(/^volume: \d+%$/),
+    slider = page.locator('#preset-volume').locator('xpath=ancestor::*[@role="presentation"][1]');
+  await slider.scrollIntoViewIfNeeded();
+  const box = (await slider.boundingBox())!,
+    moveTo = (part: number) =>
+      page.mouse.move(box.x + box.width * part, box.y + box.height / 2, { steps: 3 }),
+    before = await volume.innerText();
+  await moveTo(0.2);
+  await page.mouse.down();
+  await moveTo(0.3);
+  await expect(volume).not.toHaveText(before);
+  const held = await volume.innerText();
+  await files.setInputFiles([await wave('Snare.wav')]);
+  await expectDrumLoaded(page, 2);
+  // The window of the import took the focus, but the mouse never let go.
+  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height / 2, { steps: 12 });
+  await expect(volume).not.toHaveText(held);
+  await page.mouse.up();
+  await undo(page).click();
+  await expect(volume).toHaveText(held);
+  await expectDrumLoaded(page, 2);
+  await undo(page).click();
+  await expectDrumLoaded(page, 1);
+  await expect(volume).toHaveText(held);
+  await undo(page).click();
+  await expectDrumLoaded(page, 1);
+  await expect(volume).toHaveText(before);
+});
+
+test('no notice covers an open window, and it shows itself afterwards', async ({ page }) => {
+  await gotoWorkspace(page, 'drum');
+  const files = page.getByLabel('choose drum audio files'),
+    buffer = await readFile(fixture('original.wav')),
+    kick = { name: 'Kick.wav', mimeType: 'audio/wav', buffer },
+    notices = page.getByRole('region', { name: 'Notifications' });
+  await files.setInputFiles([kick]);
+  await expect(notices.getByText('1 sound is on a pad.', { exact: true })).toBeVisible();
+  await expect(notices).toHaveCSS('opacity', '1');
+  await files.setInputFiles([kick]);
+  const dialog = page.getByRole('dialog', { name: 'Import audio' });
+  await expect(dialog.getByRole('heading', { name: 'Add sounds to your kit' })).toBeVisible();
+  await expect(notices).toHaveCSS('opacity', '0');
+  await expect(notices).toHaveCSS('pointer-events', 'none');
+  // Longer than the notice lasts: it waits, and still has its time afterwards.
+  await page.waitForTimeout(5_500);
+  await dialog.getByRole('button', { name: 'Cancel import' }).click();
+  await expect(notices).toHaveCSS('opacity', '1');
+  await expect(notices.getByText('1 sound is on a pad.', { exact: true })).toBeVisible();
+  // And nobody is told what they just did.
+  await expect(notices.getByText('import stopped')).toHaveCount(0);
 });
