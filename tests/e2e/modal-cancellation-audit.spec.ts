@@ -1,5 +1,11 @@
 import { test, expect } from './control-audit-test';
-import { drumAdvanced, gotoWorkspace, projectAction, openWorkspace } from './workspace-actions';
+import {
+  drumAdvanced,
+  gotoWorkspace,
+  projectAction,
+  openWorkspace,
+  chooseView,
+} from './workspace-actions';
 
 test('Escape discards demo and library dialog drafts without changing saved content', async ({
   page,
@@ -93,8 +99,7 @@ test('instrument and library help tooltips reveal explanations and dismiss on po
   await gotoWorkspace(page, 'drum');
   for (const workspace of ['drum', 'multisample', 'library'] as const) {
     await openWorkspace(page, workspace);
-    if (workspace === 'multisample')
-      await page.getByRole('button', { name: 'Table', exact: true }).click();
+    if (workspace === 'multisample') await chooseView(page, 'Table');
     const icons = page.locator('.fa-question-circle');
     expect(await icons.count()).toBeGreaterThan(0);
     for (let i = 0; i < (await icons.count()); i++) {

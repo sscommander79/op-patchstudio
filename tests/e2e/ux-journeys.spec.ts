@@ -115,17 +115,19 @@ for (const width of [390, 768, 1024, 1440])
         await page.getByLabel('Instrument audio files').setInputFiles(fixture);
         await assignImportKey(page, 'original-44100.wav', 60);
         await page.getByRole('button', { name: 'Add selected sounds' }).click();
-        const editor = page.getByRole('region', { name: 'Focused multisample editor' });
+        const editor = page.getByRole('region', { name: 'Chosen recording' });
         await expect(editor).toContainText('original-44100.wav');
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
           true,
         );
         await expect(page.getByRole('main')).toHaveCount(1);
         const editorBox = await editor.boundingBox(),
-          guideBox = await page
-            .getByRole('complementary', { name: 'Multisampling guide' })
-            .boundingBox();
-        expect(editorBox!.y).toBeLessThan(guideBox!.y + 120);
+          line = page.locator('.studio-editor-root > details[data-advanced]');
+        // Everything else stands behind one closed line, below what is needed first.
+        await expect(line).toHaveCount(1);
+        await expect(line).toHaveJSProperty('open', false);
+        await expect(line.locator('summary')).toHaveText('Advanced standard settings');
+        expect((await line.boundingBox())!.y).toBeGreaterThan(editorBox!.y + editorBox!.height - 1);
         const original = page.locator('[data-multisample-root="60"]');
         await expect(original).toHaveClass(/studio-original-note/);
         await expect

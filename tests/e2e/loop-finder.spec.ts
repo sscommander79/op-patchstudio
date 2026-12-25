@@ -66,7 +66,7 @@ async function openEditorWith(page: Page, file: ReturnType<typeof wav>, looping:
 }
 
 async function openEditor(page: Page) {
-  await page.getByRole('button', { name: 'Edit section', exact: true }).click();
+  await page.getByRole('button', { name: 'Trim', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Zoom and edit', exact: true });
   await expect(dialog).toBeVisible();
   return dialog;

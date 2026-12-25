@@ -115,12 +115,42 @@ export async function chooseDrumPadFile(page: Page, padName: string) {
   return chooser;
 }
 
+/** The one closed line of the editor in view, be it a kit or an instrument. */
+export async function openEditorAdvanced(page: Page) {
+  const summary = page
+    .locator(':is(.drum-design, .studio-editor-root) > details[data-advanced] > summary')
+    .filter({ visible: true });
+  await expect(summary).toHaveCount(1);
+  if (!(await summary.evaluate((element) => element.closest('details')!.open)))
+    await summary.click();
+  expect(await summary.evaluate((element) => element.closest('details')!.open)).toBe(true);
+}
+
+/** Focus and Table stand behind that line. */
+export async function chooseView(page: Page, view: 'Focus' | 'Table') {
+  await openEditorAdvanced(page);
+  await page.getByRole('button', { name: view, exact: true }).click();
+}
+
+/** The settings of the chosen recording of an instrument, behind that line. */
+export async function openRecordingSettings(page: Page) {
+  await openEditorAdvanced(page);
+  const settings = page.getByRole('region', { name: 'This recording', exact: true });
+  await expect(settings).toBeVisible();
+  return settings;
+}
+
+/** An instrument shows these settings at once behind its closed line, a kit has fold-outs for them. */
 export async function openAdvanced(page: Page, name: RegExp) {
+  if (!(await page.locator('.drum-design').count())) {
+    await openEditorAdvanced(page);
+    return page.getByRole('region', { name: 'All recordings', exact: true });
+  }
   const details = page
     .locator('details.studio-advanced-disclosure')
     .filter({ hasText: name })
     .first();
-  if (await page.locator('.drum-design').count()) await openDrumAdvanced(page);
+  await openDrumAdvanced(page);
   if ((await details.getAttribute('open')) === null) await details.locator('summary').click();
   return details;
 }
@@ -167,9 +197,9 @@ export async function expectMultisampleLoaded(page: Page, count: number) {
 }
 
 export async function multisampleAssignmentPicker(page: Page) {
-  const editor = page.getByRole('region', { name: 'Focused multisample editor', exact: true });
-  await editor.getByRole('button', { name: 'Change assignment', exact: true }).click();
-  return editor.getByRole('combobox', { name: 'Assign to key', exact: true });
+  const editor = page.getByRole('region', { name: 'Chosen recording', exact: true });
+  await editor.getByRole('button', { name: 'Change key', exact: true }).click();
+  return editor.getByRole('combobox', { name: 'Key of this recording', exact: true });
 }
 
 /** Open the drum disclosure from its settled native open state, never transient visibility. */

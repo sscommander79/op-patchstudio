@@ -1,7 +1,12 @@
 import { expect, test } from './control-audit-test';
 import { applyAudioImport, assignImportKey } from './import-helpers';
 import { addButton, recorder, recordings } from './recorder-actions';
-import { expectDrumLoaded, gotoWorkspace, multisampleAssignmentPicker } from './workspace-actions';
+import {
+  expectDrumLoaded,
+  gotoWorkspace,
+  multisampleAssignmentPicker,
+  openRecordingSettings,
+} from './workspace-actions';
 
 test('Chromium real getUserMedia reads only the explicit deterministic fake audio device', async ({
   page,
@@ -110,7 +115,7 @@ test('a recording replaces the excluded zone it was started for, on a key it sha
   await assignImportKey(page, 'kept.wav', 60);
   await assignImportKey(page, 'old.wav', 72);
   await applyAudioImport(page);
-  const picker = page.getByRole('combobox', { name: 'Selected multisample zone' });
+  const picker = page.getByRole('combobox', { name: 'Selected recording' });
   const zones = async () =>
     (await picker.getByRole('option').allTextContents()).map((text) =>
       text.replace(/\s+/g, ' ').trim(),
@@ -118,15 +123,16 @@ test('a recording replaces the excluded zone it was started for, on a key it sha
   const select = async (name: string) =>
     picker.selectOption(String((await zones()).findIndex((text) => text.includes(name))));
   await select('old.wav');
-  await page.getByRole('checkbox', { name: 'Include this zone in device export' }).uncheck();
+  await openRecordingSettings(page);
+  await page.getByRole('checkbox', { name: 'Include this recording in the preset' }).uncheck();
   await (await multisampleAssignmentPicker(page)).selectOption('60');
   await expect
     .poll(async () => (await zones()).sort())
-    .toEqual(['Excluded · old.wav · assigned to C3', 'kept.wav · assigned to C3']);
+    .toEqual(['Not in the preset · old.wav · C3', 'kept.wav · C3']);
   const before = await zones();
   await select('old.wav');
 
-  const record = page.getByRole('button', { name: 'Record at assigned key', exact: true });
+  const record = page.getByRole('button', { name: 'Record at this key', exact: true });
   await record.click();
   const dialog = recorder(page, 'one sound');
   await dialog.locator('[data-one-sound]').getByRole('button', { name: 'Connect' }).click();
@@ -146,7 +152,7 @@ test('a recording replaces the excluded zone it was started for, on a key it sha
   await expect
     .poll(async () => (await zones()).map((text) => text.replace(/C3\.\S*/, 'old.wav')))
     .toEqual(before);
-  expect((await zones()).join()).toContain('Excluded · C3');
+  expect((await zones()).join()).toContain('Not in the preset · C3');
   // Nothing is left to do, so the window has closed and the reader is at the recordings.
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('heading', { name: 'Edit your recordings' })).toBeFocused();
@@ -168,8 +174,9 @@ test('a sound that is still being recorded is not added with the others', async 
   await page.getByLabel('choose multisample audio files').setInputFiles(tone('old.wav'));
   await assignImportKey(page, 'old.wav', 60);
   await applyAudioImport(page);
-  await page.getByRole('checkbox', { name: 'Include this zone in device export' }).uncheck();
-  await page.getByRole('button', { name: 'Record at assigned key', exact: true }).click();
+  await openRecordingSettings(page);
+  await page.getByRole('checkbox', { name: 'Include this recording in the preset' }).uncheck();
+  await page.getByRole('button', { name: 'Record at this key', exact: true }).click();
   const dialog = recorder(page, 'one sound');
   const start = dialog.getByRole('button', { name: 'Start recording' });
   await start.click();
@@ -192,6 +199,6 @@ test('a sound that is still being recorded is not added with the others', async 
   await expect(names).toHaveValue('Recording 2');
   await expect(dialog.getByRole('checkbox', { name: /^Select / })).not.toBeChecked();
   await expect(
-    page.getByRole('combobox', { name: 'Selected multisample zone' }).getByRole('option'),
-  ).toHaveText([/Excluded.*C3.*assigned to C3/]);
+    page.getByRole('combobox', { name: 'Selected recording' }).getByRole('option'),
+  ).toHaveText([/Not in the preset.*C3.*C3/]);
 });

@@ -5,7 +5,9 @@ for (const workspace of ['drum', 'multisample'] as const)
     page,
   }) => {
     await gotoWorkspace(page, workspace);
-    const settings = await openAdvanced(page, /Audio output and processing/);
+    const settings = (await openAdvanced(page, /Audio output and processing/)).locator(
+      '.studio-audio-processing',
+    );
     const selects = settings.locator('select');
     expect(await selects.count()).toBeGreaterThan(0);
     for (let i = 0; i < (await selects.count()); i++) {

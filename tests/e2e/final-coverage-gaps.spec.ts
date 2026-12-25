@@ -274,10 +274,10 @@ test('multisample focus: Zoom and edit waveform opens the loop editor, and Cance
   await page.getByLabel('choose multisample audio files').setInputFiles(tone('gap-C4.wav'));
   await applyAudioImport(page);
   await expectMultisampleLoaded(page, 1);
-  const editor = page.getByRole('region', { name: 'Focused multisample editor' });
+  const editor = page.getByRole('region', { name: 'Chosen recording' });
   const open = editor
     .locator('.studio-action-row')
-    .getByRole('button', { name: 'Edit section', exact: true });
+    .getByRole('button', { name: 'Trim', exact: true });
   const zoom = page.getByRole('dialog', { name: 'Zoom and edit', exact: true });
 
   await open.click();
@@ -428,9 +428,7 @@ test('an empty keyboard note targets the adjacent Add sounds chooser and imports
   await expect(review).toBeHidden();
   await expectMultisampleLoaded(page, 1);
   await expect(
-    page
-      .getByRole('region', { name: 'Focused multisample editor' })
-      .getByText('Assigned to C#4', { exact: true }),
+    page.getByRole('region', { name: 'Chosen recording' }).getByText('Key C#4', { exact: true }),
   ).toBeVisible();
 });
 

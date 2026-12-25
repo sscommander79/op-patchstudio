@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './control-audit-test';
 import { applyAudioImport, assignImportKey } from './import-helpers';
-import { gotoWorkspace } from './workspace-actions';
+import { gotoWorkspace, chooseView } from './workspace-actions';
 
 const RATE = 48_000;
 /** A tone that is known by its length, and long enough not to end by itself. */
@@ -71,7 +71,7 @@ async function twoZones(page: Page, width: number) {
   await assignImportKey(page, 'first-C4.wav', 72);
   await assignImportKey(page, 'second-C5.wav', 84);
   await applyAudioImport(page);
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await chooseView(page, 'Table');
   // Without it a sound goes on into its release, and what was ended looks like what plays.
   const release = page.locator('#multisample-loop-onrelease');
   await release.evaluate((element: HTMLElement) => element.click());

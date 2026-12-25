@@ -5,6 +5,7 @@ import {
   expectDrumLoaded,
   expectMultisampleLoaded,
   gotoWorkspace,
+  chooseView,
 } from './workspace-actions';
 import { applyAudioImport } from './import-helpers';
 import { nativeControlKeys } from './keyboard-policy';
@@ -335,7 +336,7 @@ test.describe('studio appearance', () => {
     await gotoWorkspace(page, 'drum');
     await drumAdvanced(page).click();
     await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
-    await page.getByRole('button', { name: 'Table', exact: true }).click();
+    await chooseView(page, 'Table');
     const canvas = page.locator('.drum-design canvas').filter({ visible: true }).first();
     await expect(canvas).toBeVisible();
     const cornerPixel = () =>
@@ -446,7 +447,7 @@ test.describe('studio appearance', () => {
       .setInputFiles(toneWav('appearance-C4.wav'));
     await applyAudioImport(page);
     await expectMultisampleLoaded(page, 1);
-    await page.getByRole('button', { name: 'Table', exact: true }).click();
+    await chooseView(page, 'Table');
     const root = page.getByPlaceholder('C4 or 60').first();
     await expect(root).toBeVisible();
     const original = await root.inputValue();

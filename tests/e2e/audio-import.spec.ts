@@ -10,6 +10,7 @@ import {
   gotoWorkspace,
   openWorkspace,
   projectAction,
+  chooseView,
 } from './workspace-actions';
 
 const fixture = (name: string) => path.join(process.cwd(), 'tests/fixtures/task7-audio', name);
@@ -134,7 +135,7 @@ test('desktop row multi-chooser is one reviewed batch with collision-free explic
   test.skip(testInfo.project.name.startsWith('Mobile'), 'desktop row chooser acceptance');
   await gotoWorkspace(page, 'drum');
   await drumAdvanced(page).click();
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await chooseView(page, 'Table');
   await page.getByLabel('choose drum row 1 audio files').setInputFiles([
     { name: 'texture.wav', mimeType: 'audio/wav', buffer: await readFile(fixture('original.wav')) },
     { name: 'kick.wav', mimeType: 'audio/wav', buffer: await readFile(fixture('original.wav')) },

@@ -8,6 +8,8 @@ import {
   openDrumSources,
   chooseDrumPadFile,
   openWorkspace,
+  chooseView,
+  openEditorAdvanced,
 } from './workspace-actions';
 import { test, expect } from './control-audit-test';
 import { gotoWorkspace, openAdvanced, multisampleAssignmentPicker } from './workspace-actions';
@@ -64,6 +66,7 @@ for (const workspace of ['drum', 'multisample'] as const)
         await writeFile(path.join(folder, name), tone(name, index).buffer);
       await gotoWorkspace(page, workspace);
       if (workspace === 'drum') await openDrumSources(page);
+      else await openEditorAdvanced(page);
       const choosing = page.waitForEvent('filechooser');
       await page
         .getByRole('button', {
@@ -233,7 +236,7 @@ test('mobile empty drum table browse loads the chosen pad', async ({ page }) => 
   await page.setViewportSize({ width: 390, height: 1000 });
   await gotoWorkspace(page, 'drum');
   await drumAdvanced(page).click();
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await chooseView(page, 'Table');
   const choosing = page.waitForEvent('filechooser');
   await page
     .getByRole('button', { name: 'tap to browse for audio file', exact: true })
@@ -249,7 +252,7 @@ test('mobile empty drum table browse loads the chosen pad', async ({ page }) => 
 test('multisample import inclusion and root edits commit together and Undo', async ({ page }) => {
   await gotoWorkspace(page, 'multisample');
   const choosing = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Add samples', exact: true }).click();
+  await page.getByRole('button', { name: 'Add sounds', exact: true }).click();
   await (await choosing).setFiles([tone('chosen.wav'), tone('excluded.wav', 2)]);
   const review = page.getByRole('dialog', { name: 'Import audio', exact: true });
   await assignImportKey(page, 'chosen.wav', 65);
@@ -264,7 +267,7 @@ test('multisample import inclusion and root edits commit together and Undo', asy
   await expect(
     page.getByRole('region', { name: 'Multisample instrument, 1 of 24 loaded', exact: true }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await chooseView(page, 'Table');
   await expect(page.getByPlaceholder('C4 or 60').first()).toHaveValue('F3');
   await page
     .getByRole('region', { name: 'Instrument project controls', exact: true })
@@ -330,14 +333,15 @@ test('export preflight edits name and includes unassigned sound only when reques
 test('multisample zone selection and note naming do not change roots', async ({ page }) => {
   await gotoWorkspace(page, 'multisample');
   const choosing = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Add samples', exact: true }).click();
+  await page.getByRole('button', { name: 'Add sounds', exact: true }).click();
   await (await choosing).setFiles([tone('first-C4.wav'), tone('second-D4.wav', 2)]);
   await applyAudioImport(page);
-  const editor = page.getByRole('region', { name: 'Focused multisample editor' });
-  await editor.getByRole('combobox', { name: 'Selected multisample zone' }).selectOption('1');
+  const editor = page.getByRole('region', { name: 'Chosen recording' });
+  await editor.getByRole('combobox', { name: 'Selected recording' }).selectOption('1');
   await expect(editor.getByRole('heading', { level: 3 })).toHaveText('first-C4.wav');
   const root = await (await multisampleAssignmentPicker(page)).inputValue();
   await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await openEditorAdvanced(page);
   const naming = page.getByRole('switch', { name: 'c4=60', exact: true });
   const before = await naming.getAttribute('aria-checked');
   await naming.focus();
@@ -355,7 +359,7 @@ for (const width of [1440, 390])
   }) => {
     await page.setViewportSize({ width, height: 1000 });
     await gotoWorkspace(page, 'multisample');
-    await page.getByRole('button', { name: 'Table', exact: true }).click();
+    await chooseView(page, 'Table');
     const choosing = page.waitForEvent('filechooser');
     await page.getByText('No recordings added yet', { exact: true }).click();
     await (await choosing).setFiles(tone('table-C4.wav'));
@@ -461,7 +465,7 @@ for (const target of [60, 73])
         }),
       ).toBeVisible();
       await applyAudioImport(page);
-      const editor = page.getByRole('region', { name: 'Focused multisample editor' });
+      const editor = page.getByRole('region', { name: 'Chosen recording' });
       await expect(await multisampleAssignmentPicker(page)).toHaveValue(String(target));
       await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
       await expect(editor.getByRole('heading', { level: 3 })).toHaveText('target.wav');
@@ -472,7 +476,7 @@ test('sample settings waveform drag is saved once and Undo restores markers', as
   await gotoWorkspace(page, 'drum');
   await drumAdvanced(page).click();
   await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await chooseView(page, 'Table');
   await page.getByTitle('settings', { exact: true }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Sample options', exact: true });
   const canvas = dialog.locator('canvas').first(),
@@ -483,7 +487,7 @@ test('sample settings waveform drag is saved once and Undo restores markers', as
   await page.mouse.move(box!.x + box!.width * 0.2, box!.y + box!.height / 2, { steps: 3 });
   await page.mouse.up();
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-  await page.getByRole('button', { name: 'Focus', exact: true }).click();
+  await chooseView(page, 'Focus');
   await page.getByRole('button', { name: 'Trim', exact: true }).click();
   const zoom = page.getByRole('dialog', { name: 'Zoom and edit', exact: true });
   const marker = zoom.getByLabel('Playback start frames', { exact: true });
@@ -501,6 +505,7 @@ test('filename note suggestion is accepted without replacing it with the helper 
   page,
 }) => {
   await gotoWorkspace(page, 'multisample');
+  await openEditorAdvanced(page);
   await page.getByRole('switch', { name: 'c4=60', exact: true }).check();
   const file = tone('piano-D4.wav');
   file.buffer.fill(0, 44);
@@ -589,7 +594,7 @@ for (const mode of ['native', 'fallback'] as const) {
       await expect(focus.getByText(notice)).toBeVisible();
       await openAdvanced(page, /Audio output and processing/);
       await expect(page.locator('#sample-rate option[value="0"]')).toBeDisabled();
-      await page.getByRole('button', { name: 'Table', exact: true }).click();
+      await chooseView(page, 'Table');
       await expect(
         page.locator('.sample-rate-notice').filter({ hasText: notice }).first(),
       ).toBeVisible();

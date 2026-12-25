@@ -177,7 +177,8 @@ test('F2: an over-budget multisample fit matches the real downloaded audio byte 
   const status = dialog.getByRole('status', { name: 'Fit plan' });
   await expect(status).toContainText('22.05 kHz', { timeout: 60_000 });
   const measured = measuredBytes((await status.textContent())!);
-  expect(measured).toBe(4_400_112);
+  // The file brings no loop, so the WAV has no loop entry (24 bytes) either.
+  expect(measured).toBe(4_400_088);
   expect(measured).toBeLessThanOrEqual(8_388_608);
   await dialog.getByRole('button', { name: 'Apply fit plan', exact: true }).click();
   await expect(dialog.getByText(/Fit plan applied/)).toBeVisible();

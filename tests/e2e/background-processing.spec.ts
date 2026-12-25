@@ -7,6 +7,7 @@ import {
   expectMultisampleLoaded,
   gotoWorkspace,
   openAdvanced,
+  openRecordingSettings,
   openWorkspace,
 } from './workspace-actions';
 
@@ -541,7 +542,8 @@ test('nor does it in the recorder', async ({ page }) => {
   expect(shrunk()).toBe(1);
   await importFile(page, stereoWav('first-C4.wav', 19));
   await expectMultisampleLoaded(page, 1);
-  await page.getByRole('button', { name: 'Record at assigned key', exact: true }).click();
+  await openRecordingSettings(page);
+  await page.getByRole('button', { name: 'Record at this key', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Record takes' });
   await dialog.getByRole('button', { name: 'Start recording' }).click();
   await expect(dialog.locator('[data-capture-state="recording"]')).toBeVisible();

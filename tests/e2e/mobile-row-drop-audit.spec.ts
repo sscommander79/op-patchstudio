@@ -1,5 +1,5 @@
 import { test, expect } from './control-audit-test';
-import { gotoWorkspace } from './workspace-actions';
+import { gotoWorkspace, chooseView } from './workspace-actions';
 import { applyAudioImport, assignImportKey } from './import-helpers';
 function wav(name: string, value: number) {
   const b = Buffer.alloc(2044);
@@ -27,7 +27,7 @@ test('dropping onto an occupied mobile multisample row requires review and Cance
     .getByLabel('choose multisample audio files')
     .setInputFiles(wav('original-C4.wav', 1000));
   await applyAudioImport(page);
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await chooseView(page, 'Table');
   await expect(page.getByPlaceholder('C4 or 60')).toHaveValue('C4');
   await expect(page.getByText('midi 72', { exact: true })).toBeVisible();
   const row = page
