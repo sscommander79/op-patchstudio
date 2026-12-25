@@ -1285,7 +1285,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
               id: crypto.randomUUID(),
               type: 'success',
               title: 'slices applied',
-              message: `${committed.assignedCount} assigned to keys${committed.overflowCount ? `; ${committed.overflowCount} kept unassigned` : ''}`,
+              message: `${committed.assignedCount} assigned to keys${committed.overflowCount ? `; ${committed.overflowCount} kept without a pad` : ''}`,
             },
           ],
         };
