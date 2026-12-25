@@ -23,13 +23,7 @@ export interface SoundCorrections {
 const store = createStore<SoundCorrections>({ busy: false, last: {} });
 
 /** Corrects a sound in the summary `run`, at the place `index`. Does nothing while one is saved. */
-async function correct(
-  run: number,
-  index: number,
-  sound: SavedSound,
-  of: Correction,
-  noteLabel: (note: number) => string,
-) {
+async function correct(run: number, index: number, sound: SavedSound, of: Correction) {
   if (store.get().busy) return;
   const { presetId, takes } = sound,
     shared =
@@ -40,7 +34,7 @@ async function correct(
       store.set(({ last }) => ({ busy: false, last: { ...last, [presetId]: result } }));
   store.set((now) => ({ ...now, busy: true }));
   try {
-    const outcome = await correctSavedSound(sound, of, noteLabel);
+    const outcome = await correctSavedSound(sound, of);
     if (outcome.status === 'refused') {
       const { reason, message } = outcome;
       end({ of, refused: message, final: reason === 'changed' || reason === 'deleted' });

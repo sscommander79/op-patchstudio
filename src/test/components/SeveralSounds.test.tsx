@@ -1510,6 +1510,24 @@ describe('correcting a saved sound', () => {
     ).toBeEnabled();
   });
 
+  it('keeps to the note names that the preset was saved with', async () => {
+    const user = await openList(['Bass', 'Lead']);
+    await user.click(start());
+    await finished();
+    const before = results()[0];
+    expect(before).toMatch(/C2/);
+    act(() => context.dispatch({ type: 'SET_MIDI_NOTE_MAPPING', payload: 'C4' }));
+    expect(results()[0]).toBe(before);
+    await user.click(saved(0).getByRole('button', { name: /^Move 2/ }));
+    await screen.findByText('2 recordings were moved 1 octave lower.');
+    const preset = (await database.getAllPresets()).find(({ name }) => name === 'Bass')!,
+      { multisampleFiles } = preset.data as { multisampleFiles: { name: string; note: string }[] };
+    expect(multisampleFiles.map(({ name, note }) => [name, note])).toEqual([
+      ['C2.opfloat', 'C2'],
+      ['C1.opfloat', 'C1'],
+    ]);
+  });
+
   it('moves one take after another, also after the recorder was closed in between', async () => {
     // Different distances, so there is nothing to correct for all at once.
     heard = (note) => (note === 48 ? 50 : 72);

@@ -630,6 +630,7 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
           presetId: saved.presetId,
           name: saved.name,
           revision: saved.revision,
+          midiNoteMapping,
           takes: held.map(({ take, rootNote, diagnostics }) => {
             const comparison = believedComparison(kindsOf(diagnostics), undefined);
             return {

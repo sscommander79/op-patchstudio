@@ -259,6 +259,7 @@ describe('recording several sounds', () => {
           presetId: `id Sound ${program}`,
           name: `Sound ${program}`,
           revision: 'first',
+          midiNoteMapping: 'C3',
           takes: [48, 60].map((note) => ({
             id: `${program}:${note}`,
             name: midiNoteToString(note, 'C3'),

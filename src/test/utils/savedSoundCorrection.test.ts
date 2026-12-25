@@ -19,7 +19,6 @@ const heard = (sent: number, semitones: number | null): NoteComparison =>
     : semitones
       ? { kind: 'different', heardNote: sent + semitones, semitones, cents: 0 }
       : { kind: 'same', heardNote: sent, cents: 0 };
-const noteLabel = (note: number) => midiNoteToString(note, 'C3');
 const stored = async (id: string) => (await database.getPreset(id)) as LibraryPreset;
 
 /** Saves takes on the notes that were sent, of which the levels tell them apart. */
@@ -43,6 +42,7 @@ async function save(
     presetId: outcome.presetId,
     name: outcome.name,
     revision: outcome.revision,
+    midiNoteMapping,
     takes: sent.map(([note, semitones], index) => ({
       id: `take ${index}`,
       name: midiNoteToString(note, midiNoteMapping),
@@ -55,13 +55,12 @@ async function save(
   };
 }
 const correct = (sound: SavedSound, of: Parameters<typeof correctSavedSound>[1] = { run: 3 }) =>
-  correctSavedSound(sound, of, noteLabel);
+  correctSavedSound(sound, of);
 async function corrected(
   sound: SavedSound,
   of: Parameters<typeof correctSavedSound>[1] = { run: 3 },
-  mapping: 'C3' | 'C4' = 'C3',
 ) {
-  const outcome = await correctSavedSound(sound, of, (note) => midiNoteToString(note, mapping));
+  const outcome = await correctSavedSound(sound, of);
   if (outcome.status !== 'corrected') throw new Error(outcome.message);
   return outcome.sound;
 }
@@ -117,7 +116,7 @@ describe('correcting a saved sound', () => {
           undefined,
           mapping,
         ),
-        moved = await corrected(sound, undefined, mapping),
+        moved = await corrected(sound),
         after = await content(sound.presetId);
       expect(moved).toMatchObject({ presetId: sound.presetId, name: 'Bass' });
       expect(moved.revision).not.toBe(sound.revision);
@@ -152,6 +151,17 @@ describe('correcting a saved sound', () => {
       ]);
     },
   );
+
+  it('tells a conflict in the notes that the preset was saved with', async () => {
+    const taken: Parameters<typeof save>[0] = [
+      [48, 12],
+      [60, 0],
+    ];
+    expect(await correct(await save(taken, undefined, 'C4'), { take: 'take 0' })).toMatchObject({
+      status: 'refused',
+      message: expect.stringMatching(/^Nothing was changed\. “C3” would go to C4, and “C4” in/),
+    });
+  });
 
   it('corrects one take after another, each time from the last revision', async () => {
     const first = await save([

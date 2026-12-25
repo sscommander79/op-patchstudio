@@ -28,9 +28,16 @@ export interface SavedSound {
   name: string;
   /** What the preset has to be for these takes to be right. */
   revision: string;
+  /** Which C is the middle one in the names and notes of the preset, whatever the app shows now. */
+  midiNoteMapping: AppState['midiNoteMapping'];
   /** All zones of the preset. They belong to one run, so `sharedDifferences` finds what to offer. */
   takes: SentTake[];
 }
+/** A key as the preset has it. All that is said and saved about a saved sound uses this. */
+export const savedNoteLabel =
+  ({ midiNoteMapping }: Pick<SavedSound, 'midiNoteMapping'>) =>
+  (note: number) =>
+    midiNoteToString(note, midiNoteMapping);
 export type SoundCorrectionOutcome =
   | { status: 'corrected'; sound: SavedSound }
   /** The preset is as it was. `message` tells why, in words for the user. */
@@ -55,13 +62,13 @@ function failureText(name: string, error: unknown): string {
 function onKey(
   zone: StoredMultisampleFile,
   { rootNote, name }: SentTake,
-  mapping: AppState['midiNoteMapping'] | undefined,
+  noteLabel: (note: number) => string,
 ): StoredMultisampleFile {
   const fileName = recordingFileName(name);
   return {
     ...zone,
     rootNote,
-    note: midiNoteToString(rootNote, mapping),
+    note: noteLabel(rootNote),
     name: fileName,
     // Exported files are named after it.
     file: renamedStoredFile(zone.file, fileName),
@@ -72,14 +79,13 @@ function moveZones(
   stored: PresetData,
   from: readonly SentTake[],
   to: readonly SentTake[],
+  noteLabel: (note: number) => string,
 ): PresetData {
   const data = stored.data as LibraryPresetData,
     zones = data.multisampleFiles.map((zone) => {
       const index = from.findIndex(({ rootNote }) => rootNote === zone.rootNote);
       if (index < 0) throw new Error('Its recordings are not the ones that were saved.');
-      return from[index].rootNote === to[index].rootNote
-        ? zone
-        : onKey(zone, to[index], data.midiNoteMapping);
+      return from[index].rootNote === to[index].rootNote ? zone : onKey(zone, to[index], noteLabel);
     });
   // From high to low, as every multisample is kept.
   zones.sort((a, b) => b.rootNote! - a.rootNote!);
@@ -90,20 +96,20 @@ function moveZones(
 export async function correctSavedSound(
   sound: SavedSound,
   of: Correction,
-  noteLabel: (note: number) => string,
 ): Promise<SoundCorrectionOutcome> {
   const { presetId, name, revision, takes } = sound,
     refused = (
       reason: Extract<SoundCorrectionOutcome, { status: 'refused' }>['reason'],
       message: string,
     ): SoundCorrectionOutcome => ({ status: 'refused', reason, message }),
+    noteLabel = savedNoteLabel(sound),
     keys = correctionKeys(takes, of);
   if (!keys) return refused('nothing', 'There is nothing left to correct.');
   // The preset has no zones but these.
   const moved = moveToKeys(takes, keys, [], noteLabel);
   if ('conflict' in moved) return refused('conflict', conflictText(moved.conflict, noteLabel));
   const outcome = await indexedDB.changePresetAtRevision(presetId, revision, (stored) =>
-    moveZones(stored, takes, moved.takes),
+    moveZones(stored, takes, moved.takes, noteLabel),
   );
   switch (outcome.status) {
     case 'saved':
