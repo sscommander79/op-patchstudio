@@ -2314,12 +2314,19 @@ interface AppContextValue {
 }
 const AppContext = createContext<AppContextValue | null>(null);
 
+/** A project starts with the drum pads pinned as they were last, whenever that is. */
+const startProject = (state: AppState) =>
+  createHistory({
+    ...state,
+    isDrumKeyboardPinned: getInitialPinState(COOKIE_KEYS.DRUM_KEYBOARD_PINNED),
+  });
+
 // Provider component
 export function AppContextProvider({ children }: { children: ReactNode }) {
   const [history, dispatch] = useReducer(
     (h: ReturnType<typeof createHistory>, a: AppAction) => reduceHistory(h, a, appReducer),
     initialState,
-    createHistory,
+    startProject,
   );
   const state = history.present;
   const beginEdit = useCallback(

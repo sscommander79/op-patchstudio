@@ -33,7 +33,7 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({
   onSelectSample,
   onPlaySample,
 }) => {
-  const { state } = useAppContext();
+  const { state, dispatch } = useAppContext();
   const [isTooltipVisible, setIsTooltipVisible] = useState(false);
   const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
   const [selectedMidiChannel, setSelectedMidiChannel] = useState(() => {
@@ -50,11 +50,8 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({
     }
   }, [selectedMidiChannel]);
 
-  // Pin state with cookie persistence
-  const [isDrumKeyboardPinned, setIsDrumKeyboardPinned] = useState(() => {
-    const saved = cookieUtils.getCookie(COOKIE_KEYS.DRUM_KEYBOARD_PINNED);
-    return saved === 'true';
-  });
+  // The project owns the pin; the cookie only says how the next one starts.
+  const { isDrumKeyboardPinned } = state;
 
   // MIDI event handling
   const { onMidiEvent, state: midiState, refreshDevices } = useWebMidi();
@@ -102,7 +99,7 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({
     .filter((sample) => sample && sample.isLoaded).length;
 
   const togglePin = () => {
-    setIsDrumKeyboardPinned((pinned) => !pinned);
+    dispatch({ type: 'TOGGLE_DRUM_KEYBOARD_PIN' });
   };
 
   // Save pin state to cookie
