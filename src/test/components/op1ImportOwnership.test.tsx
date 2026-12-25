@@ -12,6 +12,8 @@ import {
 import type { OP1DrumPreset } from '../../utils/op1DrumPresetParser';
 
 const parser = vi.hoisted(() => ({ parse: vi.fn() }));
+const wav = vi.hoisted(() => ({ encode: vi.fn() }));
+vi.mock('../../utils/wavExport', () => ({ audioBufferToWav: wav.encode }));
 vi.mock('../../utils/op1DrumPresetParser', () => ({
   isOP1DrumPreset: () => true,
   parseOP1DrumPreset: parser.parse,
@@ -119,6 +121,7 @@ const load = (index: number, name: string): AppAction => {
 describe('an OP-1 import belongs to the drum project that it was started for', () => {
   beforeEach(() => {
     parser.parse.mockReset();
+    wav.encode.mockReset().mockImplementation(async () => new Blob(['wav']));
     vi.spyOn(console, 'error').mockImplementation(() => {});
     render(
       <StrictMode>
@@ -216,6 +219,64 @@ describe('an OP-1 import belongs to the drum project that it was started for', (
     await job.finish();
     expect(state.drumSamples).toBe(samples);
     expect(told()).toEqual(stopped);
+  });
+
+  it('does no more work after the tool was left while the file was opened', async () => {
+    let open!: (bytes: ArrayBuffer) => void;
+    const file = new File(['op-1'], 'kit.aif');
+    file.arrayBuffer = () => new Promise((resolve) => (open = resolve));
+    fireEvent.change(screen.getByLabelText('choose OP-1 preset'), { target: { files: [file] } });
+    act(() => dispatch({ type: 'SET_TAB', payload: 'multisample' }));
+    await act(async () => open(new ArrayBuffer(4)));
+    expect(parser.parse).not.toHaveBeenCalled();
+  });
+
+  it('encodes nothing after the tool was left while the file was read', async () => {
+    const job = await choose('kit');
+    act(() => dispatch({ type: 'SET_TAB', payload: 'multisample' }));
+    await job.finish();
+    expect(wav.encode).not.toHaveBeenCalled();
+  });
+
+  it('stops the encoding when the tool is left', async () => {
+    const job = await choose('kit');
+    wav.encode.mockImplementation(
+      (_audio: AudioBuffer, _bits: number, { signal }: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) =>
+          signal.addEventListener('abort', () => reject(signal.reason)),
+        ),
+    );
+    await job.finish();
+    const signals = wav.encode.mock.calls.map(([, , options]) => options.signal as AbortSignal);
+    expect(signals.map((signal) => signal.aborted)).toEqual([false, false]);
+    act(() => dispatch({ type: 'SET_TAB', payload: 'multisample' }));
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
+    await act(async () => {});
+    expect(told()).toHaveLength(1);
+  });
+
+  it('applies nothing when the tool is left and the import ends in one go', () => {
+    const { drumSamples, drumSettings, importedDrumPreset } = state;
+    act(() => {
+      dispatch({ type: 'SET_TAB', payload: 'multisample' });
+      dispatch({
+        type: 'IMPORT_OP1_DRUM_PRESET',
+        payload: {
+          operationId: 'one',
+          filename: 'kit.aif',
+          expected: { drumSamples, drumSettings, importedDrumPreset },
+          samples: preset('kit').samples.map((sample) => ({
+            ...sample,
+            file: new File(['wav'], `${sample.name}.wav`),
+          })),
+          presetName: 'kit',
+        },
+      });
+    });
+    expect(state.drumSamples).toBe(drumSamples);
+    expect(told()).toEqual([
+      'info: OP-1 import stopped – You left the drum tool while “kit.aif” was being read. Nothing was added.',
+    ]);
   });
 
   it('says nothing about leaving when no import is running', async () => {

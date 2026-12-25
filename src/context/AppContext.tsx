@@ -45,6 +45,7 @@ import {
   importPresetFromFile,
   type ImportResult,
 } from '../utils/presetImport';
+import { leftDuringOP1Import } from '../utils/op1ImportNotice';
 import { atPlace, displacedDrumNotice } from '../utils/drumPlaces';
 import { validateProjectArchiveMetadata } from '../utils/projectArchive';
 import { finalizeStudioSeedOperation, type PreparedStudioSeedOperation } from '../utils/studioDemo';
@@ -1419,6 +1420,15 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
 
     case 'IMPORT_OP1_DRUM_PRESET': {
       const { operationId, filename, expected } = action.payload;
+      // The tool can be left just before this, with its clean-up still to come.
+      if (state.currentTab !== 'drum')
+        return {
+          ...state,
+          notifications: [
+            ...state.notifications,
+            { id: `op1-import-${operationId}`, ...leftDuringOP1Import(filename) },
+          ],
+        };
       if (!matchesProject(state, expected))
         return {
           ...state,
