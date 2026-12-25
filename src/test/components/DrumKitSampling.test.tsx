@@ -1691,6 +1691,51 @@ describe('a take recorded by hand for a pad with a sound', () => {
   });
 });
 
+describe('a pad that only an exported sound uses', () => {
+  /** Shown on pad 5, but the export puts it on this pad. */
+  const exportTo = (pad: number) =>
+      dispatch({
+        type: 'UPDATE_DRUM_SAMPLE',
+        payload: { index: 4, updates: { isAssigned: true, assignedKey: pad - 1 } },
+      }),
+    elsewhere: Array<[number, string, number]> = [[5, 'elsewhere.wav', 900]],
+    reason = /Pad 2, kick alt, is used by “elsewhere\.wav”, which is shown on pad 5, rim\./;
+
+  it('is not played, and the reason stands beside Start', async () => {
+    const { user } = open(elsewhere, undefined, () => exportTo(2));
+    await choose(user);
+    await hear(user);
+    set('Number of pads', 3);
+    expect(document.querySelector('[data-kit-unseen]')?.textContent).toMatch(reason);
+    expect(mapping()[1]).toMatch(/used by a sound that is shown elsewhere/);
+    await run(user, 2);
+    expect(notesOn()).toEqual([36, 38]);
+  });
+
+  it('is refused by name when that happens between the recording and Add', async () => {
+    const { user } = await openKit(3, elsewhere);
+    await run(user, 3);
+    exportTo(2);
+    await user.click(addButton());
+    expect(alerts()).toEqual([expect.stringMatching(reason)]);
+    expect(rows()).toHaveLength(3);
+    expect(context.state.drumSamples.filter((sample) => sample?.isLoaded)).toHaveLength(1);
+    // The others go on their pads once it is not ticked any more.
+    await user.click(row(37).getByRole('checkbox', { name: /^Select / }));
+    await add(user);
+    expect((await exported()).map(([pad]) => pad)).toEqual([1, 2, 3]);
+  });
+
+  it('cannot be chosen for one sound either, which goes to an empty pad instead', async () => {
+    const { user } = open(elsewhere, { kind: 'drum', padIndex: 1 }, () => exportTo(2));
+    const question = screen.getByRole('group', { name: 'This pad cannot be used' });
+    expect(question.textContent).toMatch(reason);
+    expect(within(question).queryByRole('radio', { name: 'Replace' })).toBeNull();
+    await user.click(within(question).getByRole('radio', { name: 'Choose empty pad' }));
+    expect(within(question).getByRole('radio', { name: 'Choose empty pad' })).toBeChecked();
+  });
+});
+
 describe('takes for the same pad', () => {
   it('from two runs: the later one waits unselected, and both together are refused', async () => {
     const { user } = await openKit(2);
@@ -1944,6 +1989,51 @@ describe('beside recording by hand', () => {
       [1, 900],
       [5, framesOf(36)],
     ]);
+  });
+
+  it('brings all three setups back whole', async () => {
+    const setups = {
+      custom: ['mic', 'virtual', 6, { startNote: 40, velocity: 80 }, true],
+      'nina-digitakt': ['line', '', 7, { startNote: 41, tailSeconds: 3 }, true],
+      ableton: ['', 'virtual', 8, { startNote: 42, channel: 5, stopWhenFaded: false }, false],
+    } as const;
+    remember();
+    const usual = JSON.parse(stored[KEY]).routes.custom.settings;
+    stored[KEY] = JSON.stringify({
+      profile: 'ableton',
+      routes: Object.fromEntries(
+        Object.entries(setups).map(([name, [audioDeviceId, outputId, pads, settings, inOrder]]) => [
+          name,
+          { audioDeviceId, outputId, pads, layout: { inOrder }, settings: { ...usual, ...settings } }, // prettier-ignore
+        ]),
+      ),
+    });
+    const { user } = open();
+    await choose(user);
+    expect(field('Saved setup').value).toBe('ableton');
+    for (const name of ['custom', 'nina-digitakt', 'ableton', 'custom'] as const) {
+      await user.selectOptions(field('Saved setup'), name);
+      const [input, output, pads, settings, inOrder] = setups[name];
+      expect(field('Sound comes from').value).toBe(input);
+      expect(field('Notes go to (MIDI)').value).toBe(output);
+      const ordered = screen.getByRole('radio', { name: /^In order/ }) as HTMLInputElement;
+      expect(ordered.checked).toBe(inOrder);
+      if (inOrder) {
+        expect(field('First note').value).toBe(String(settings.startNote));
+        expect(field('Number of pads').value).toBe(String(pads));
+      }
+    }
+    const { routes } = JSON.parse(vi.mocked(localStorage.setItem).mock.calls.filter(([key]) => key === KEY).at(-1)![1]); // prettier-ignore
+    for (const [name, [audioDeviceId, outputId, pads, settings, inOrder]] of Object.entries(setups))
+      expect(routes[name]).toMatchObject({
+        audioDeviceId,
+        outputId,
+        pads,
+        layout: { inOrder },
+        settings,
+      });
+    // Those for instruments are another matter.
+    expect(vi.mocked(localStorage.setItem).mock.calls.every(([key]) => key === KEY)).toBe(true);
   });
 
   it('remembers its settings apart from those for multisamples', async () => {
