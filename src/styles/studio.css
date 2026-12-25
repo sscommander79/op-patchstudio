@@ -1319,6 +1319,8 @@ p.studio-heard-note { margin: 0; font-size: .85rem; }
 .studio-kit-open p { margin: .4rem 0 0; }
 .studio-kit-capture, .studio-kit-check, .studio-pad-take, .studio-pad-refusal { min-width: 0; box-sizing: border-box; overflow-wrap: anywhere; }
 .studio-kit-capture button:not(.studio-button-primary) { padding: .5rem .75rem; border: 1px solid var(--studio-border); border-radius: 4px; background: var(--studio-panel); color: inherit; }
+/* The drum editor lets its buttons inherit their ink, which is that of the main button's surface. */
+[data-studio-automatic-panel] button.studio-button-primary { color: var(--studio-panel); }
 .studio-kit-capture button { min-height: 44px; height: auto; max-width: 100%; white-space: normal; }
 .studio-kit-capture button:disabled { opacity: .5; }
 .studio-kit-capture input[type="number"] { width: 100%; min-height: 44px; box-sizing: border-box; padding: .5rem .75rem; border: 1px solid var(--studio-border); border-radius: 4px; background: var(--studio-panel); color: inherit; }
