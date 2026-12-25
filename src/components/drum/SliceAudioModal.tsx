@@ -21,7 +21,7 @@ import { useResampleConsent } from '../../hooks/useResampleConsent';
 import { nativeRateFailure, parseNativeAudioHeader } from '../../utils/nativeAudioDecoder';
 import { MINIMUM_SOURCE_SAMPLE_RATE } from '../../utils/sampleRate';
 import { resampledImportNotice } from '../../utils/sampleRateStatus';
-import { freePads, usedUnseenText } from '../../utils/drumPlaces';
+import { freePads, slicePadText, usedUnseenText } from '../../utils/drumPlaces';
 import { AdvancedSection } from '../common/AdvancedSection';
 import { SliceKeyboardMapping, SLICE_DRAG_TYPE, SLICE_PAD_GROUPS } from './SliceKeyboardMapping';
 
@@ -143,6 +143,8 @@ export function SliceAudioModal({
       rangeId: string;
       keyIndex: number;
       stagedRangeId?: string;
+      /** The sound that the question names. A yes says nothing about any other one. */
+      sound?: DrumSample;
     } | null>(null);
   const [replacementApprovals, setReplacementApprovals] = useState<Record<number, DrumSample>>({});
   const [unassignments, setUnassignments] = useState<Record<number, DrumSample>>({});
@@ -884,6 +886,18 @@ export function SliceAudioModal({
     setEdited(true);
     setOverflowAccepted(false);
   };
+  /** The sound on a pad, as long as nobody has agreed that a slice takes its place. */
+  const soundToAskAbout = useCallback(
+    (keyIndex: number) => {
+      const sound = existingSamples[keyIndex];
+      return sound?.isLoaded &&
+        replacementApprovals[keyIndex] !== sound &&
+        unassignments[keyIndex] !== sound
+        ? sound
+        : undefined;
+    },
+    [existingSamples, replacementApprovals, unassignments],
+  );
   const stageAssignment = useCallback(
     (rangeId: string, keyIndex: number, approved = false) => {
       if (
@@ -911,14 +925,9 @@ export function SliceAudioModal({
       const oldTarget = mapping[rangeId],
         staged = Object.entries(mapping).find(([id, key]) => id !== rangeId && key === keyIndex);
       const occupied = existingSamples[keyIndex]?.isLoaded ? existingSamples[keyIndex] : null;
-      if (
-        !approved &&
-        (staged ||
-          (occupied &&
-            replacementApprovals[keyIndex] !== occupied &&
-            unassignments[keyIndex] !== occupied))
-      ) {
-        setReplacement({ rangeId, keyIndex, stagedRangeId: staged?.[0] });
+      const sound = soundToAskAbout(keyIndex);
+      if ((staged && !approved) || (sound && !(approved && replacement?.sound === sound))) {
+        setReplacement({ rangeId, keyIndex, stagedRangeId: staged?.[0], sound });
         return;
       }
       setMapping((current) => {
@@ -943,13 +952,20 @@ export function SliceAudioModal({
       decisionPending,
       existingSamples,
       mapping,
-      replacementApprovals,
-      unassignments,
+      soundToAskAbout,
       replacement,
       confirmAction,
       visibleSamples,
     ],
   );
+  const keepPad = () => {
+    // A slice that was there first gives way to a sound that came later.
+    if (replacement && mapping[replacement.rangeId] === replacement.keyIndex)
+      setMapping((current) =>
+        Object.fromEntries(Object.entries(current).filter(([id]) => id !== replacement.rangeId)),
+      );
+    setReplacement(null);
+  };
   const unassignPad = () => {
     if (mutationsDisabled) return;
     const occupied = existingSamples[destination]?.isLoaded ? existingSamples[destination] : null;
@@ -989,6 +1005,12 @@ export function SliceAudioModal({
       (overflowCount > 0 && !overflowAccepted)
     )
       return;
+    const late = ranges.find(({ id }) => mapping[id] !== undefined && soundToAskAbout(mapping[id]));
+    if (late) {
+      const keyIndex = mapping[late.id];
+      setReplacement({ rangeId: late.id, keyIndex, sound: soundToAskAbout(keyIndex) });
+      return;
+    }
     abortRef.current?.abort();
     editGenerationRef.current += 1;
     stop();
@@ -1203,7 +1225,7 @@ export function SliceAudioModal({
                 </h4>
                 <p>
                   Click a numbered sound to hear it, or drag it directly onto a pad below. Replacing
-                  a loaded pad keeps its old sound in Unassigned sounds.
+                  a loaded pad keeps its old sound with the sounds without a pad.
                 </p>
 
                 <div className="studio-slicer-actions">
@@ -1319,7 +1341,7 @@ export function SliceAudioModal({
                             event.dataTransfer.effectAllowed = 'move';
                           }}
                           aria-label={`Select sound ${index + 1}`}
-                          title={`Select and play sound ${index + 1}${mapping[range.id] !== undefined ? `, assigned to pad ${mapping[range.id] + 1}` : ', unassigned'}`}
+                          title={`Select and play sound ${index + 1}${mapping[range.id] !== undefined ? `, assigned to pad ${mapping[range.id] + 1}` : ', without a pad'}`}
                           aria-pressed={range.id === selectedId}
                           onClick={() => auditionSound(range)}
                           style={{
@@ -1375,9 +1397,7 @@ export function SliceAudioModal({
                         .map((key) => (
                           <option key={key.index} value={key.index}>
                             {key.label} (Pad {key.index + 1})
-                            {visibleSamples[key.index]?.isLoaded
-                              ? ` - ${visibleSamples[key.index].name}`
-                              : ' - Empty'}
+                            {` - ${slicePadText(key.index, visibleSamples, ranges, mapping)}`}
                           </option>
                         ))}
                     </select>
@@ -1415,9 +1435,11 @@ export function SliceAudioModal({
                 {replacement && (
                   <div role="alert" className="studio-slicer-confirmation" ref={focusReplacement}>
                     <p>
-                      {replacement.stagedRangeId
-                        ? `Sound ${ranges.findIndex((range) => range.id === replacement.stagedRangeId) + 1} is already assigned to Pad ${replacement.keyIndex + 1}. Replace it and move that sound to Unassigned?`
-                        : `Pad ${replacement.keyIndex + 1} contains ${existingSamples[replacement.keyIndex]?.name}. Replace it and preserve the existing sound in Unassigned sounds?`}
+                      {replacement.stagedRangeId &&
+                        `Sound ${ranges.findIndex((range) => range.id === replacement.stagedRangeId) + 1} is already assigned to Pad ${replacement.keyIndex + 1}. `}
+                      {replacement.sound &&
+                        `Pad ${replacement.keyIndex + 1} contains ${replacement.sound.name}. `}
+                      Replace it and preserve the existing sound without a pad?
                     </p>
                     <div className="studio-slicer-actions">
                       <button
@@ -1433,7 +1455,7 @@ export function SliceAudioModal({
                       <button
                         type="button"
                         disabled={Boolean(busy) || confirmAction !== null}
-                        onClick={() => setReplacement(null)}
+                        onClick={keepPad}
                         style={buttonStyle}
                       >
                         Keep
@@ -1444,10 +1466,10 @@ export function SliceAudioModal({
                 <p role="status">
                   {assignedCount} {assignedCount === 1 ? 'sound is' : 'sounds are'} assigned.{' '}
                   {overflowCount > 0 &&
-                    `${overflowCount} ${overflowCount === 1 ? 'remains' : 'remain'} in Unassigned sounds. `}
+                    `${overflowCount} ${overflowCount === 1 ? 'remains' : 'remain'} without a pad. `}
                   The original loop is preserved.{' '}
                   {Object.keys(unassignments).length > 0
-                    ? `${Object.keys(unassignments).length} existing pad sound(s) will be moved to Unassigned sounds when you add sounds to the kit.`
+                    ? `${Object.keys(unassignments).length} existing pad sound(s) will be kept without a pad when you add sounds to the kit.`
                     : null}
                 </p>
                 {overflowCount > 0 && (
@@ -1459,7 +1481,7 @@ export function SliceAudioModal({
                       onChange={(event) => setOverflowAccepted(event.target.checked)}
                     />
                     I understand that {overflowCount} {overflowCount === 1 ? 'sound' : 'sounds'}{' '}
-                    will remain unassigned.
+                    will be added without a pad.
                   </label>
                 )}
                 {longCount > 0 && (

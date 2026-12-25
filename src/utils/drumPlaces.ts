@@ -49,6 +49,20 @@ export const freePads = (samples: Places): number[] =>
     (padIndex) => !samples[padIndex]?.isLoaded && !isUsedUnseen(samples, padIndex),
   );
 
+/** What the slicer says of a pad: a slice, the sound that is on it, one that is only exported to it, or nothing. */
+export function slicePadText(
+  keyIndex: number,
+  samples: Places,
+  ranges: readonly { id: string }[],
+  mapping: Readonly<Record<string, number>>,
+) {
+  const slice = ranges.findIndex(({ id }) => mapping[id] === keyIndex);
+  if (slice >= 0) return `Sound ${slice + 1}`;
+  if (samples[keyIndex]?.isLoaded) return samples[keyIndex]!.name || 'Loaded';
+  const unseen = samples[hiddenUser(samples, keyIndex)];
+  return unseen ? `used by ${unseen.name}` : 'Empty';
+}
+
 /**
  * Sounds that are exported to another pad than the one they are shown on, or to none. Projects have
  * them that were saved after a pad was dragged to the unassigned sounds in an earlier version.
