@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { ConfirmationModal } from '../common/ConfirmationModal';
 import { AccessibleDialog } from '../common/AccessibleDialog';
-import type { Notification } from '../common/NotificationSystem';
 import { LibraryTable } from './LibraryTable';
 import { LibraryFilters } from './LibraryFilters';
 import { LibraryTableContent } from './LibraryTableContent';
@@ -414,10 +413,6 @@ export function LibraryPage() {
     }
   };
 
-  /** A notice may come up over the button that is being pressed. */
-  const notify = (payload: Notification) =>
-    queue.whenFree(() => dispatch({ type: 'ADD_NOTIFICATION', payload }));
-
   const downloadPreset = async (run: ExportRun, summary: Identity) => {
     let read = false;
     let missing = false;
@@ -456,29 +451,35 @@ export function LibraryPage() {
       downloadBlob(patchBlob, `${libraryPresetFolderNames([preset])[0]}.zip`);
       // Not the label from before the render: a namesake may have appeared meanwhile.
       const published = queue.label(target);
-      notify({
-        id: noticeId(),
-        type: 'success',
-        title: 'Download requested',
-        message: `The browser was asked to download "${preset.name}"${published.slice(preset.name.length)}. This does not copy it to your OP-XY.`,
-        // The status line, or the hand-over notice, announces it.
-        silent: true,
+      dispatch({
+        type: 'ADD_NOTIFICATION',
+        payload: {
+          id: noticeId(),
+          type: 'success',
+          title: 'Download requested',
+          message: `The browser was asked to download "${preset.name}"${published.slice(preset.name.length)}. This does not copy it to your OP-XY.`,
+          // The status line, or the hand-over notice, announces it.
+          silent: true,
+        },
       });
       return `Download requested for ${published}. Check your downloads; nothing has been copied to the OP-XY.`;
     } catch (error) {
       if (run.signal.aborted) throw error;
       console.error('Failed to download preset:', error);
-      notify({
-        id: noticeId(),
-        type: 'error',
-        title: 'Download failed',
-        message: missing
-          ? `${queue.quoted(target)} is no longer in the library. Nothing was downloaded.`
-          : read
-            ? `Could not prepare ${queue.quoted(target)} for download. Nothing was downloaded.`
-            : `Could not read ${queue.quoted(target)} from the library. Nothing was downloaded.`,
-        // The alert on the page announces the failure.
-        silent: true,
+      dispatch({
+        type: 'ADD_NOTIFICATION',
+        payload: {
+          id: noticeId(),
+          type: 'error',
+          title: 'Download failed',
+          message: missing
+            ? `${queue.quoted(target)} is no longer in the library. Nothing was downloaded.`
+            : read
+              ? `Could not prepare ${queue.quoted(target)} for download. Nothing was downloaded.`
+              : `Could not read ${queue.quoted(target)} from the library. Nothing was downloaded.`,
+          // The alert on the page announces the failure.
+          silent: true,
+        },
       });
       throw error;
     }
