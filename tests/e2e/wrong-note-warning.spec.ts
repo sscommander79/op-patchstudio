@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { expect, test, type Locator, type Page } from './control-audit-test';
-import { heardNotes, tapInputs } from './sound-gaps';
 import { downloadDevicePreset, expectMultisampleLoaded, gotoWorkspace } from './workspace-actions';
 
 /**
@@ -116,8 +115,7 @@ async function installLowInstrument(page: Page) {
     });
   }, isWebkit);
 }
-/** Records the range and waits for the end of the run, whatever came of it. */
-async function runRange(page: Page, start: number, end: number, hold = 0.9) {
+async function recordRange(page: Page, start: number, end: number, hold = 0.9) {
   await gotoWorkspace(page, 'multisample');
   await page.getByRole('button', { name: 'Record takes', exact: true }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Record takes' });
@@ -134,16 +132,10 @@ async function runRange(page: Page, start: number, end: number, hold = 0.9) {
   ] as const)
     await dialog.getByLabel(label, { exact: true }).fill(String(value));
   await dialog.getByRole('button', { name: 'Start automatic recording' }).click();
-  const stop = dialog.getByRole('button', { name: 'Stop automatic recording' });
-  await expect(stop).toBeEnabled();
-  await expect(stop).toBeDisabled({ timeout: 60_000 });
-  return dialog;
-}
-const expectTakes = (dialog: Locator, count: number) =>
-  expect(dialog.locator('input[aria-label^="Root note for take"]')).toHaveCount(count);
-async function recordRange(page: Page, start: number, end: number, hold?: number) {
-  const dialog = await runRange(page, start, end, hold);
-  await expectTakes(dialog, (end - start) / 12 + 1);
+  await expect(dialog.locator('input[aria-label^="Root note for take"]')).toHaveCount(
+    (end - start) / 12 + 1,
+    { timeout: 60_000 },
+  );
   return dialog;
 }
 const keys = (dialog: Locator) =>
@@ -151,38 +143,13 @@ const keys = (dialog: Locator) =>
     .locator('input[aria-label^="Root note for take"]')
     .evaluateAll((nodes) => nodes.map((node) => Number((node as HTMLInputElement).value)));
 
-/** What this instrument plays for a key. */
-const frequencyOf = (key: number) => 440 * 2 ** ((key - 12 - 69) / 12);
-
-/**
- * Records C2 to C4, and again if the browser damaged the sound on its way in, three times at most.
- * Whether it did is measured on the input itself, and does not depend on what the application
- * answered: a run that failed with a whole sound is not repeated.
- */
-async function recordWholeSound(page: Page) {
-  const taps = await tapInputs(page),
-    held = 0.9;
-  for (let times = 1; ; times += 1) {
-    const dialog = await runRange(page, 48, 72, held),
-      { notes, stoodStill } = heardNotes(await taps(), [48, 60, 72].map(frequencyOf), held),
-      isDamaged = stoodStill > 0.05 || notes.some(({ gaps }) => gaps);
-    test.info().annotations.push({
-      type: 'measured',
-      description: `recording ${times}: ${notes.map(({ worst, gaps }) => `${gaps} gaps (${worst.toFixed(3)})`).join(', ')}, stood still ${stoodStill.toFixed(3)} s`,
-    });
-    if (isDamaged && times < 3) continue;
-    await expectTakes(dialog, 3);
-    return dialog;
-  }
-}
-
 test.setTimeout(120_000);
 
 test('a run that sounds an octave low is told, corrected together, and exported on the right keys', async ({
   page,
 }) => {
   await installLowInstrument(page);
-  const dialog = await recordWholeSound(page),
+  const dialog = await recordRange(page, 48, 72),
     warnings = dialog.locator('[data-wrong-note]'),
     all = dialog.getByRole('group', { name: 'Notes that differ' });
   await expect(warnings).toHaveCount(3, { timeout: 30_000 });
