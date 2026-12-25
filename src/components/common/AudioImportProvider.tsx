@@ -45,7 +45,7 @@ import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { cookieUtils, COOKIE_KEYS } from '../../utils/cookies';
 import { capital, DRUM_PADS, namedPad } from '../../utils/drumLayout';
 import type { SampleSection } from '../../utils/sampleSection';
-import { usedUnseenText } from '../../utils/drumPlaces';
+import { replaceBlockedText } from '../../utils/drumPlaces';
 
 type ReviewRow = {
   asset: PreparedImportAsset;
@@ -479,15 +479,18 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                   current?.isLoaded &&
                   current.file === expected.file &&
                   current.audioBuffer === expected.audioBuffer;
+                const blocked = same && replaceBlockedText(occupiedDrums, { padIndex });
                 return {
                   asset,
-                  reason: same
-                    ? `This replaces the sound on ${namedPad(padIndex)}.`
-                    : 'The sound on this pad has changed since you chose to replace it. Choose a pad again.',
-                  destination: same ? `replace:${padIndex}` : 'unassigned',
+                  reason:
+                    blocked ||
+                    (same
+                      ? `This replaces the sound on ${namedPad(padIndex)}.`
+                      : 'The sound on this pad has changed since you chose to replace it. Choose a pad again.'),
+                  destination: same && !blocked ? `replace:${padIndex}` : 'unassigned',
                   rootNote: 60,
                   include: true,
-                  expected: same ? expected : undefined,
+                  expected: same && !blocked ? expected : undefined,
                 };
               }
               const place = places.get(asset.id);
@@ -802,8 +805,10 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
     const [kind, padIndex] = destination.split(':'),
       { drumSamples } = stateRef.current,
       current = drumSamples[Number(padIndex)],
-      usedUnseen = kind === 'pad' && usedUnseenText(drumSamples, { padIndex: Number(padIndex) });
-    if (usedUnseen) return update(row.asset.id, { reason: usedUnseen });
+      blocked =
+        (kind === 'pad' || kind === 'replace') &&
+        replaceBlockedText(drumSamples, { padIndex: Number(padIndex) });
+    if (blocked) return update(row.asset.id, { reason: blocked });
     update(row.asset.id, {
       destination,
       byOrder: false,
@@ -1142,7 +1147,18 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                                           audioBuffer: current?.audioBuffer ?? null,
                                         },
                                       });
-                                    } else
+                                    } else if (destination === 'root')
+                                      // If another file still has the key, this one waits for it.
+                                      changeRows((rows) =>
+                                        withKey(
+                                          rows,
+                                          row.asset.id,
+                                          row.rootNote,
+                                          stateRef.current.multisampleFiles,
+                                          true,
+                                        ),
+                                      );
+                                    else
                                       update(row.asset.id, {
                                         destination,
                                         byHand: true,

@@ -1039,8 +1039,9 @@ export function finalizeSliceApplication(
     const snapshots = new Map(
       prepared.destinationSnapshots.map((snapshot) => [snapshot.targetKeyIndex, snapshot]),
     );
+    // Without the sounds that make room, because they are exported to no pad any more.
     const remaining = currentDrumSamples.map((sample, index) =>
-      movedKeys.has(index) ? undefined : sample,
+      movedKeys.has(index) || targets.includes(index) ? undefined : sample,
     );
     for (const target of prepared.mapping) {
       if (target === null) continue;

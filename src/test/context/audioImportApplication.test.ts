@@ -226,6 +226,10 @@ describe('reviewed audio import application', () => {
     ['Low Tom + Low Tom Alt.wav', undefined],
     ['Snare Alt and Snare.wav', undefined],
     ['Kick Kick.wav', 0],
+    // The long name twice is no short name.
+    ['Kick Alt + Kick Alt.wav', 1],
+    ['Low Tom Alt + Low Tom Alt.wav', 19],
+    ['Kick Alt + Kick Alt + Kick.wav', undefined],
   ])('the name %s means pad index %s', (name, padIndex) => {
     expect(padMeantByName(name)).toBe(padIndex);
   });
@@ -505,6 +509,47 @@ describe('reviewed audio import application', () => {
         before,
       ),
     ).toThrow(/occupied/i);
+  });
+
+  it('replaces no sound on a pad that another one is exported to, and names that one', () => {
+    // Shown on pad 1 and exported to 2, and the other way round.
+    const crossed = [
+        { ...occupied(0), name: 'one.wav', assignedKey: 1 },
+        { ...occupied(1), name: 'two.wav', assignedKey: 0 },
+      ],
+      before = state({
+        drumSamples: initialState.drumSamples.map((sample, index) => crossed[index] ?? sample),
+      }),
+      { file, audioBuffer } = crossed[0],
+      result = appReducer(before, {
+        type: 'COMMIT_PREPARED_IMPORTS',
+        payload: {
+          operationId: 'crossed',
+          prepared: {
+            instrument: 'drum',
+            expectedProjectGeneration: before.projectGeneration ?? 0,
+            assets: [imported('new', 'snare.wav')],
+            selections: [
+              {
+                id: 'new',
+                destination: {
+                  kind: 'drum-pad',
+                  padIndex: 0,
+                  decision: 'replace',
+                  expected: { file, audioBuffer },
+                },
+              },
+            ],
+          },
+        },
+      });
+    expect(result.importCommitResult).toMatchObject({
+      status: 'rejected',
+      error: expect.stringMatching(/^Pad 1, kick, is used by “two.wav”, which is shown on pad 2/),
+    });
+    expect(result.drumSamples).toBe(before.drumSamples);
+    // The window that is open says it.
+    expect(result.notifications).toEqual(before.notifications);
   });
 
   it('replaces an unassigned sound of an old project that still has the key of a pad', () => {

@@ -1296,15 +1296,12 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
             : 'The project changed while slicing. No slices were added; retry.';
         return {
           ...state,
+          // The slicer is still open and says it.
           sliceCommitResult: {
             operationId: action.payload.operationId,
             status: 'rejected',
             error: message,
           },
-          notifications: [
-            ...state.notifications,
-            { id: crypto.randomUUID(), type: 'error', title: 'slices not applied', message },
-          ],
         };
       }
     }
@@ -2316,15 +2313,12 @@ function commitImports(state: AppState, action: PreparedImports, agreed = false)
         : 'The project changed while importing. No files were added.';
     return {
       ...state,
+      // The check of the files is open then and says it, also when it was not before.
       importCommitResult: {
         operationId: action.payload.operationId,
         status: 'rejected',
         error: message,
       },
-      notifications: [
-        ...state.notifications,
-        { id: crypto.randomUUID(), type: 'error', title: 'audio not imported', message },
-      ],
     };
   }
 }

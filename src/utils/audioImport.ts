@@ -18,7 +18,7 @@ import { validateProjectArchiveMetadata } from './projectArchive';
 import { preflightAudioImport } from './audioImportPreflight';
 import { audioContextManager } from './audioContext';
 import { capital, DRUM_LAYOUT, namedPad } from './drumLayout';
-import { freePads, usedUnseenText } from './drumPlaces';
+import { freePads, replaceBlockedText } from './drumPlaces';
 
 export interface PreparedImportAsset {
   section?: SampleSection;
@@ -210,12 +210,17 @@ const PAD_NAMES = [
 ];
 const isIn = (name: readonly string[], words: readonly string[]) =>
   name.every((word) => words.includes(word));
-/** What is left of a file name without the words of a pad, each taken once. */
-const wordsBeside = (name: readonly string[], words: readonly string[]) =>
-  name.reduce((left, word) => {
-    const taken = left.indexOf(word);
-    return left.filter((_, index) => index !== taken);
-  }, words);
+/** What is left of a file name without the name of a pad, however often that whole name is in it. */
+const wordsBeside = (name: readonly string[], words: readonly string[]): readonly string[] =>
+  !isIn(name, words)
+    ? words
+    : wordsBeside(
+        name,
+        name.reduce((left, word) => {
+          const taken = left.indexOf(word);
+          return left.filter((_, index) => index !== taken);
+        }, words),
+      );
 /**
  * The one pad that a file name means without doubt. The longest match wins: "Kick alt" is not "kick".
  * But "Kick + Kick alt" has the short name as well, in words of its own, so it is in doubt.
@@ -258,7 +263,7 @@ export function placeDrumFiles(
   const free = new Set(freePads(drums)),
     places = new Map<string, DrumPlace>(),
     taken = (padIndex: number) =>
-      usedUnseenText(drums, { padIndex }) ??
+      replaceBlockedText(drums, { padIndex }) ??
       (padIndex < DRUM_LAYOUT.length && drums[padIndex]?.isLoaded
         ? `${capital(namedPad(padIndex))}, already has the sound “${drums[padIndex].name}”.`
         : undefined);
@@ -453,19 +458,18 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
           destination.padIndex >= 24
         )
           throw new Error('Drum pad destination is invalid');
-        const current = trial[destination.padIndex];
+        const current = trial[destination.padIndex],
+          blocked = replaceBlockedText(trial, destination);
         if (destination.decision === 'replace') {
           identity(current, destination.expected, 'The drum replacement target');
+          if (blocked) throw new Error(blocked);
           if (current.isLoaded)
             trial.push({ ...current, isAssigned: false, assignedKey: undefined });
         } else if (current?.isLoaded)
           throw new Error(
             'The target pad is occupied. Choose Replace, another empty pad, or Unassigned.',
           );
-        else {
-          const usedUnseen = usedUnseenText(trial, destination);
-          if (usedUnseen) throw new Error(usedUnseen);
-        }
+        else if (blocked) throw new Error(blocked);
         trial[destination.padIndex] = drumSample(asset, true, destination.padIndex);
       }
       try {

@@ -7,6 +7,7 @@ import { useAudioImport, type AudioImportIntent } from '../../components/common/
 import { LookAtFiles } from '../../components/common/LookAtFiles';
 import { AudioImportProvider } from '../../components/common/AudioImportProvider';
 import { cookieUtils, COOKIE_KEYS } from '../../utils/cookies';
+import { drumPadClashes } from '../../utils/drumPlaces';
 import { findOpenDialog } from '../fixtures/openDialog';
 
 const mocked = vi.hoisted(() => ({ prepare: vi.fn(), hear: vi.fn() }));
@@ -960,7 +961,14 @@ function kit() {
   function Probe() {
     context = useAppContext();
     intake = useAudioImport();
-    return <LookAtFiles />;
+    return (
+      <>
+        <h1 tabIndex={-1} data-editor-heading>
+          Kit
+        </h1>
+        <LookAtFiles />
+      </>
+    );
   }
   render(
     <AppContextProvider>
@@ -1170,6 +1178,36 @@ describe('files for a kit', () => {
     expect(screen.getAllByText(reason.textContent!)).toHaveLength(2);
   });
 
+  it('refuses by name to replace a sound on a pad that another one is exported to', async () => {
+    const project = kit();
+    // Shown on pad 1 and exported to 2, and the other way round.
+    for (const [index, name, assignedKey] of [
+      [0, 'one', 1],
+      [1, 'two', 0],
+    ] as const) {
+      project.load(index, name);
+      project.dispatch({
+        type: 'UPDATE_DRUM_SAMPLE',
+        payload: { index, updates: { assignedKey } },
+      });
+    }
+    const { file, audioBuffer } = project.state().drumSamples[0],
+      why = /^Pad 1, kick, is used by “two.wav”, which is shown on pad 2, kick alt\./;
+    project.add(['Snare'], {
+      drumPadReplacement: { padIndex: 0, expected: { file, audioBuffer } },
+    });
+    expect(await screen.findByText(why)).toBeInTheDocument();
+    expect(place('Snare')).toHaveValue('unassigned');
+    fireEvent.change(place('Snare'), { target: { value: 'pad:2' } });
+    expect(screen.queryByText(why)).toBeNull();
+    fireEvent.change(place('Snare'), { target: { value: 'replace:0' } });
+    expect(screen.getByText(why)).toBeInTheDocument();
+    expect(place('Snare')).toHaveValue('pad:2');
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 sound' }));
+    await waitFor(() => expect(project.pads()).toEqual({ 1: 'one', 2: 'two', 3: 'Snare' }));
+    expect(drumPadClashes(project.state().drumSamples)).toEqual([]);
+  });
+
   it('opens the check for 15 files on the lower row, and none goes to the other row', async () => {
     const project = kit(),
       names = Array.from({ length: 15 }, (_, index) => `Loop ${index + 1}`);
@@ -1232,6 +1270,11 @@ describe('files for a kit', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add 1 sound' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/occupied/);
     expect(project.pads()).toEqual({ 1: 'late' });
+    // The window says it, so nothing is left of it beside the good news that follows.
+    fireEvent.change(place('Kick'), { target: { value: 'pad:1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 sound' }));
+    await waitFor(() => expect(project.pads()).toEqual({ 1: 'late', 2: 'Kick' }));
+    expect(project.state().notifications.map(({ title }) => title)).toEqual(['audio imported']);
   });
 });
 
@@ -1405,6 +1448,32 @@ describe('files for an instrument', () => {
     await waitFor(() => expect(project.keys()).toMatchObject({ 60: 'two' }));
     // Now it is a sound of the instrument that has the key, so it can be replaced.
     expect(row('three').getByText(/already has a sound assigned/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['gets it when that one is left out', false],
+    ['stays left out if its own tick was taken off', true],
+  ])('a file that is assigned to the key of another one %s', async (_, unticked) => {
+    const project = kit();
+    hear({ one: 60, two: 60, three: 62 });
+    project.add(['one', 'two', 'three'], multi);
+    await screen.findByRole('button', { name: 'Add 2 sounds' });
+    if (unticked) {
+      // It has the key for a while, so that there is a tick to take off.
+      fireEvent.click(include('one'));
+      fireEvent.click(include('two'));
+      fireEvent.click(include('one'));
+      fireEvent.change(assignment('two'), { target: { value: 'unassigned' } });
+    }
+    fireEvent.change(assignment('two'), { target: { value: 'root' } });
+    expect(row('two').getByText(/Another file in this import/)).toBeInTheDocument();
+    expect(include('two')).not.toBeChecked();
+    fireEvent.click(include('one'));
+    if (unticked) return expect(include('two')).not.toBeChecked();
+    expect(include('two')).toBeChecked();
+    expect(row('two').queryByText(/Another file in this import/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add 2 sounds' }));
+    await waitFor(() => expect(project.keys()).toEqual({ 60: 'two', 62: 'three' }));
   });
 
   it('does not give a key away while the file that has it is heard again', async () => {

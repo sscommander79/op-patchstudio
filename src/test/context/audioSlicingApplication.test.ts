@@ -8,6 +8,7 @@ import {
   type AppAction,
 } from '../../context/AppContext';
 import { prepareSliceApplication, SLICE_LIMITS } from '../../utils/audioSlicing';
+import { drumPadClashes } from '../../utils/drumPlaces';
 import { generateDrumPatch } from '../../utils/patchGeneration';
 
 function sourceAudio(frames = 30) {
@@ -565,8 +566,60 @@ describe('atomic slice application through project history', () => {
       error: expect.stringMatching(/^Pad 1, kick, is used by “source.wav”/),
     });
     expect(result.current.state.drumSamples).toBe(before);
+    // The slicer is still open and says it.
+    expect(result.current.state.notifications).toEqual([]);
     // Without a choice, the slice goes to the next pad that is really free.
     expect((await prepare()).targetKeys).toEqual([1]);
+  });
+
+  it('refuses to replace a sound on a pad that another one is exported to, unless both go', async () => {
+    const { result } = renderHook(() => useAppContext(), { wrapper: AppContextProvider }),
+      source = sourceAudio(12),
+      file = new File(['source'], 'source.wav', { type: 'audio/wav' });
+    // Shown on pad 1 and exported to 2, and the other way round.
+    for (const index of [0, 1])
+      act(() => {
+        const audioBuffer = sourceAudio(12);
+        result.current.dispatch({
+          type: 'LOAD_DRUM_SAMPLE',
+          payload: {
+            index,
+            file: new File(['old'], `${index}.wav`),
+            audioBuffer,
+            metadata: metadata(audioBuffer),
+          },
+        });
+        result.current.dispatch({
+          type: 'UPDATE_DRUM_SAMPLE',
+          payload: { index, updates: { assignedKey: 1 - index } },
+        });
+      });
+    const before = result.current.state.drumSamples;
+    const commit = async (mapping: number[]) => {
+      const prepared = await prepareSliceApplication({
+        source: { audioBuffer: source, file, metadata: metadata(source), existingIndex: null },
+        ranges: mapping.map((_, index) => ({ start: index * 4, end: index * 4 + 4 })),
+        mapping,
+        replacementApprovals: mapping.map((key) => ({ targetKeyIndex: key, sample: before[key] })),
+        existingSamples: before,
+        allocator: (c, f, r) => new AudioContext().createBuffer(c, f, r),
+      });
+      act(() =>
+        result.current.dispatch({
+          type: 'COMMIT_PREPARED_SLICES',
+          payload: { operationId: mapping.join(), prepared },
+        }),
+      );
+      return result.current.state;
+    };
+    const refused = await commit([0]);
+    expect(refused.sliceCommitResult?.error).toMatch(
+      /^Pad 1, kick, is used by “1.wav”, which is shown on pad 2/,
+    );
+    expect(refused.drumSamples).toBe(before);
+    const both = await commit([0, 1]);
+    expect(both.sliceCommitResult).toMatchObject({ status: 'committed' });
+    expect(drumPadClashes(both.drumSamples)).toEqual([]);
   });
 
   it('requires explicit replacement approval even for the source pad', async () => {

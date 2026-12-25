@@ -57,6 +57,12 @@ export function usedUnseenText(samples: Places, pad: KnownPad): string | undefin
       : 'with the sounds without a pad';
   return `${capital(padNameAnd(pad))} is used by “${samples[place]!.name}”, which is shown ${shown}. Move or swap it; then it goes to the pad that is shown.`;
 }
+/** The same for a new sound that takes the place of the one that is shown on the pad, if one is. */
+export const replaceBlockedText = (samples: Places, pad: KnownPad) =>
+  usedUnseenText(
+    samples.map((sample, index) => (index === pad.padIndex ? undefined : sample)),
+    pad,
+  );
 /**
  * Why a sound cannot be moved to a pad, or swapped with the one on it: another sound, shown elsewhere,
  * is exported to one of the pads that would be filled. Otherwise nothing.

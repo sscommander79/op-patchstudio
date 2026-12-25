@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AppState, DrumSample } from '../../context/AppContext';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 import { readAudioMetadataFromArrayBuffer } from '../../utils/audioFormats';
@@ -21,7 +21,8 @@ import { useResampleConsent } from '../../hooks/useResampleConsent';
 import { nativeRateFailure, parseNativeAudioHeader } from '../../utils/nativeAudioDecoder';
 import { MINIMUM_SOURCE_SAMPLE_RATE } from '../../utils/sampleRate';
 import { resampledImportNotice } from '../../utils/sampleRateStatus';
-import { freePads, slicePadText, usedUnseenText } from '../../utils/drumPlaces';
+import { freePads, replaceBlockedText, slicePadText } from '../../utils/drumPlaces';
+import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { AdvancedSection } from '../common/AdvancedSection';
 import { SliceKeyboardMapping, SLICE_DRAG_TYPE, SLICE_PAD_GROUPS } from './SliceKeyboardMapping';
 
@@ -160,12 +161,13 @@ export function SliceAudioModal({
   const focusKeepEditing = useCallback((node: HTMLButtonElement | null) => {
     node?.focus();
   }, []);
-  const focusReplacement = useCallback((node: HTMLDivElement | null) => {
-    if (node) {
-      node.scrollIntoView?.({ block: 'nearest' });
-      node.querySelector<HTMLButtonElement>('button:last-child')?.focus();
-    }
-  }, []);
+  // Also when the question that is open names another sound: Keep is the answer that changes nothing.
+  const keepButton = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!replacement) return;
+    keepButton.current?.closest('[role="alert"]')?.scrollIntoView?.({ block: 'nearest' });
+    keepButton.current?.focus();
+  }, [replacement]);
   useEffect(() => {
     const stale = Object.keys(unassignments).filter(
       (key) => unassignments[Number(key)] !== existingSamples[Number(key)],
@@ -916,9 +918,15 @@ export function SliceAudioModal({
       )
         return;
       setDestination(keyIndex);
-      const usedUnseen = usedUnseenText(visibleSamples, { padIndex: keyIndex });
-      if (usedUnseen) {
-        setError(usedUnseen);
+      // A sound that another slice replaces is exported to no pad any more.
+      const blocked = replaceBlockedText(
+        visibleSamples.map((sample, index) =>
+          replacementApprovals[index] === sample ? undefined : sample,
+        ),
+        { padIndex: keyIndex },
+      );
+      if (blocked) {
+        setError(blocked);
         return;
       }
       setError('');
@@ -954,16 +962,20 @@ export function SliceAudioModal({
       mapping,
       soundToAskAbout,
       replacement,
+      replacementApprovals,
       confirmAction,
       visibleSamples,
     ],
   );
   const keepPad = () => {
     // A slice that was there first gives way to a sound that came later.
-    if (replacement && mapping[replacement.rangeId] === replacement.keyIndex)
+    if (replacement && mapping[replacement.rangeId] === replacement.keyIndex) {
       setMapping((current) =>
         Object.fromEntries(Object.entries(current).filter(([id]) => id !== replacement.rangeId)),
       );
+      // Nobody has agreed yet that this one is without a pad as well.
+      setOverflowAccepted(false);
+    }
     setReplacement(null);
   };
   const unassignPad = () => {
@@ -1433,7 +1445,7 @@ export function SliceAudioModal({
                   )}
                 </div>
                 {replacement && (
-                  <div role="alert" className="studio-slicer-confirmation" ref={focusReplacement}>
+                  <div role="alert" className="studio-slicer-confirmation">
                     <p>
                       {replacement.stagedRangeId &&
                         `Sound ${ranges.findIndex((range) => range.id === replacement.stagedRangeId) + 1} is already assigned to Pad ${replacement.keyIndex + 1}. `}
@@ -1445,6 +1457,7 @@ export function SliceAudioModal({
                       <button
                         type="button"
                         disabled={Boolean(busy) || confirmAction !== null}
+                        onKeyDown={ignoreHeldEnter}
                         onClick={() =>
                           stageAssignment(replacement.rangeId, replacement.keyIndex, true)
                         }
@@ -1455,6 +1468,8 @@ export function SliceAudioModal({
                       <button
                         type="button"
                         disabled={Boolean(busy) || confirmAction !== null}
+                        ref={keepButton}
+                        onKeyDown={ignoreHeldEnter}
                         onClick={keepPad}
                         style={buttonStyle}
                       >

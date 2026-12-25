@@ -770,6 +770,78 @@ describe('slicer organization and decision safety', () => {
     expect(screen.getByRole('button', { name: 'Pad 3, SD1, Sound 1' })).toBeInTheDocument();
   });
 
+  it('takes no held Enter for a yes to another sound than the one that was asked about', async () => {
+    const input = props(1),
+      other = { ...sample(audio()), name: 'other.wav', assignedKey: 2 },
+      { rerender } = render(<SliceAudioModal {...input} />);
+    await ready();
+    await userEvent.click(screen.getByRole('button', { name: 'Pad 3, SD1, break.wav' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Assign selected sound' }));
+    rerender(
+      <SliceAudioModal
+        {...input}
+        existingSamples={input.existingSamples.map((existing, index) =>
+          index === 2 ? other : existing,
+        )}
+      />,
+    );
+    act(() => screen.getByRole('button', { name: 'Replace' }).focus());
+    // One press that is held: it goes down again and again, and presses what has the focus.
+    await userEvent.keyboard('{Enter>4/}');
+    expect(screen.getByRole('alert')).toHaveTextContent('Pad 3 contains other.wav.');
+    expect(screen.getByRole('button', { name: 'Keep' })).toHaveFocus();
+    expect(screen.queryByRole('button', { name: /^Pad 3, SD1, Sound/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(screen.getByRole('button', { name: 'Pad 3, SD1, Sound 1' })).toBeInTheDocument();
+  });
+
+  it('counts the yes to a sound without a pad for no other one that Keep takes off its pad', async () => {
+    const input = props(1),
+      late = { ...sample(audio()), name: 'late.wav', assignedKey: 1 },
+      { rerender } = render(<SliceAudioModal {...input} />);
+    await ready();
+    const yes = () => screen.getByRole('checkbox', { name: /will be added without a pad/ }),
+      add = screen.getByRole('button', { name: 'Add sounds to kit' });
+    await userEvent.click(yes());
+    expect(yes()).toBeChecked();
+    rerender(
+      <SliceAudioModal
+        {...input}
+        existingSamples={input.existingSamples.map((existing, index) =>
+          index === 1 ? late : existing,
+        )}
+      />,
+    );
+    await userEvent.click(add);
+    await userEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    expect(screen.getByText(/2 remain without a pad/)).toBeInTheDocument();
+    expect(yes()).not.toBeChecked();
+    expect(add).toBeDisabled();
+    expect(input.onApply).not.toHaveBeenCalled();
+  });
+
+  it('refuses by name to replace a sound on a pad that another one is exported to', async () => {
+    const input = props();
+    // Shown on pad 1 and exported to 2, and the other way round.
+    input.existingSamples[0] = { ...input.existingSamples[0], assignedKey: 1 };
+    input.existingSamples[1] = { ...sample(audio()), name: 'crossed.wav', assignedKey: 0 };
+    render(<SliceAudioModal {...input} />);
+    await ready();
+    await userEvent.selectOptions(screen.getByLabelText('Destination pad'), '0');
+    await userEvent.click(screen.getByRole('button', { name: 'Assign selected sound' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /^Pad 1, kick, is used by “crossed.wav”, which is shown on pad 2, kick alt\./,
+    );
+    expect(screen.queryByRole('button', { name: 'Replace' })).toBeNull();
+    // Without the other one there is nothing in the way.
+    await userEvent.selectOptions(screen.getByLabelText('Destination pad'), '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Unassign pad sound' }));
+    await userEvent.selectOptions(screen.getByLabelText('Destination pad'), '0');
+    await userEvent.click(screen.getByRole('button', { name: 'Assign selected sound' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(screen.getByRole('button', { name: 'Pad 1, KD1, Sound 1' })).toBeInTheDocument();
+  });
+
   it('asks at Add about a sound that came onto a pad after the pad was chosen', async () => {
     const input = props(),
       late = { ...sample(audio()), name: 'late.wav', assignedKey: 1 },
@@ -782,6 +854,8 @@ describe('slicer organization and decision safety', () => {
     const add = () => userEvent.click(screen.getByRole('button', { name: 'Add sounds to kit' }));
     await add();
     expect(screen.getByRole('alert')).toHaveTextContent('Pad 2 contains late.wav.');
+    // The answer that changes nothing has the focus, not the one that replaces a sound.
+    expect(screen.getByRole('button', { name: 'Keep' })).toHaveFocus();
     // Keep keeps the sound that is there, so the slice has no pad any more.
     await userEvent.click(screen.getByRole('button', { name: 'Keep' }));
     expect(screen.getByRole('button', { name: 'Pad 2, KD2, late.wav' })).toBeInTheDocument();
