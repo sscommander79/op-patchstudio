@@ -382,7 +382,7 @@ test.describe('studio appearance', () => {
     // Entry from the preceding control lands on the checked radio only.
     await page
       .getByRole('navigation', { name: 'Workspace' })
-      .getByRole('button', { name: 'Transfer', exact: true })
+      .getByRole('button', { name: 'Copy to OP-XY', exact: true })
       .focus();
     await page.keyboard.press(forward);
     await expect(radio(page, 'OP-1 Field')).toBeFocused();

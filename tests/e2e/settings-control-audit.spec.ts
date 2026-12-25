@@ -1,5 +1,5 @@
 import { expect, test } from './control-audit-test';
-import { gotoWorkspace, openAdvanced, openWorkspace } from './workspace-actions';
+import { gotoWorkspace, openAdvanced, openWorkspace, instrumentSource } from './workspace-actions';
 
 // Disposable browser projects only. Exercise the public controls and the shared
 // undo/redo contract; no physical MIDI/audio devices or saved user projects.
@@ -81,8 +81,7 @@ test('Library synchronizes the route and survives reload', async ({ page }) => {
 test('repeated Back while recording does not grow browser history', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'Choose a source', exact: true }).click();
-  await page.getByRole('button', { name: /A hardware instrument/ }).click();
-  await page.getByRole('button', { name: 'Connect and check sound', exact: true }).click();
+  await instrumentSource(page, 'Record an instrument').click();
   const recorder = page.getByRole('dialog', { name: 'Record an instrument', exact: true });
   await expect(recorder).toBeVisible({ timeout: 20_000 });
   const length = await page.evaluate(() => history.length);

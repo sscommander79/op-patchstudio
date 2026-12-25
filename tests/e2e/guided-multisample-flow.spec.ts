@@ -8,7 +8,12 @@ import {
   recordings,
   startButton,
 } from './recorder-actions';
-import { expectMultisampleLoaded, gotoWorkspace, saveToLibrary } from './workspace-actions';
+import {
+  expectMultisampleLoaded,
+  gotoWorkspace,
+  saveToLibrary,
+  instrumentSource,
+} from './workspace-actions';
 
 // Run only with the isolated fake-device configuration; never touches physical devices.
 for (const next of ['Save', 'Download for OP-XY'])
@@ -69,8 +74,7 @@ for (const next of ['Save', 'Download for OP-XY'])
       .getByRole('button', { name: 'Overview', exact: true })
       .click();
     await page.getByRole('button', { name: 'Choose a source', exact: true }).click();
-    await page.getByRole('button', { name: /A hardware instrument/ }).click();
-    await page.getByRole('button', { name: 'Connect and check sound', exact: true }).click();
+    await instrumentSource(page, 'Record an instrument').click();
     const recorder = recorderOf(page, 'an instrument');
     // Everything is on one page, in the order in which it is done.
     await expect(recorder.getByRole('heading', { level: 3 })).toHaveText(

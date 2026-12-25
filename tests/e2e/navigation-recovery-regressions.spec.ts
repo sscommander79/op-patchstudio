@@ -10,6 +10,8 @@ import {
   expectMultisampleLoaded,
   gotoWorkspace,
   openWorkspace,
+  instrumentSource,
+  recordDrumSound,
 } from './workspace-actions';
 
 const fixture = path.resolve('tests/fixtures/task7-audio/original-44100.wav');
@@ -26,10 +28,8 @@ const footerLink = (page: Page, name: 'Feedback' | 'Support the project') =>
     .getByRole('link', { name, exact: true });
 const sourceHeading = (page: Page) =>
   page.getByRole('heading', { level: 1, name: 'Where will your sound come from?', exact: true });
-const setupHeading = (page: Page) =>
-  page.getByRole('heading', { level: 1, name: 'Build your kit', exact: true });
-const createHeading = (page: Page) =>
-  page.getByRole('heading', { level: 1, name: 'What would you like to make?', exact: true });
+const overviewHeading = (page: Page) =>
+  page.getByRole('heading', { level: 1, name: 'What are you working on?', exact: true });
 // A real address-bar or link hash change; the footer links are covered by the modal backdrop.
 const changeHash = (page: Page, hash: string) =>
   page.evaluate((next) => {
@@ -38,14 +38,14 @@ const changeHash = (page: Page, hash: string) =>
 
 async function openDrumRecorder(page: Page) {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Record a sound', exact: true }).click();
+  await recordDrumSound(page);
   const recorder = page.getByRole('dialog', { name: 'Record one sound', exact: true });
   await expect(recorder).toBeVisible({ timeout: 20_000 });
   await expect(page).toHaveURL(/#\/studio\/drum$/);
   return recorder;
 }
 
-test('source and setup deep links survive reload as distinct pages and the legacy create route still works', async ({
+test('the source address survives a reload, and the addresses of pages that are gone open Overview', async ({
   page,
 }) => {
   await page.goto('/#/studio/source');
@@ -53,79 +53,57 @@ test('source and setup deep links survive reload as distinct pages and the legac
   await expect(location(page)).toHaveText('Choose source');
   await page.reload();
   await expect(sourceHeading(page)).toBeVisible();
-  await expect(setupHeading(page)).toHaveCount(0);
   await expect(page).toHaveURL(/#\/studio\/source$/);
 
-  await page.goto('/#/studio/setup');
-  await expect(setupHeading(page)).toBeVisible();
-  await expect(location(page)).toHaveText('Set up');
-  await page.reload();
-  await expect(setupHeading(page)).toBeVisible();
-  await expect(sourceHeading(page)).toHaveCount(0);
-  await expect(page).toHaveURL(/#\/studio\/setup$/);
+  for (const gone of ['setup', 'create', 'create/', 'setup?from=drum']) {
+    await page.goto('about:blank');
+    await page.goto(`/#/studio/${gone}`);
+    await expect(overviewHeading(page)).toBeVisible();
+    await expect(page).toHaveURL(/#\/studio\/overview$/);
+    await page.reload();
+    await expect(overviewHeading(page)).toBeVisible();
+  }
 
-  await page.goto('/#/studio/create');
-  await expect(createHeading(page)).toBeVisible();
-  await expect(location(page)).toHaveText('Create');
-  await page.reload();
-  await expect(createHeading(page)).toBeVisible();
-  await page.getByRole('button', { name: /^Make a playable instrument/ }).click();
-  await expect(page).toHaveURL(/#\/studio\/source$/);
-  await page.reload();
-  await expect(sourceHeading(page)).toBeVisible();
-
-  await page.goto('/#/studio/overview');
-  await expect(
-    page.getByRole('heading', { level: 1, name: 'What are you working on?', exact: true }),
-  ).toBeVisible();
-  await page.goto('/#/studio/create');
-  await expect(createHeading(page)).toBeVisible();
-  await page.getByRole('button', { name: /^Build a drum kit/ }).click();
-  await expect(page).toHaveURL(/#\/studio\/setup$/);
-  await page.reload();
-  await expect(setupHeading(page)).toBeVisible();
-  await page.getByRole('button', { name: '← Back', exact: true }).click();
-  await expect(createHeading(page)).toBeVisible();
-  await expect(page).toHaveURL(/#\/studio\/create$/);
+  // Also as a link within the open page, and Back goes to where it was followed.
+  await changeHash(page, '#/studio/transfer');
+  const copy = page.getByRole('heading', { level: 1, name: 'Copy to OP-XY', exact: true });
+  await expect(copy).toBeVisible();
+  await expect(location(page)).toHaveText('Copy to OP-XY');
+  await changeHash(page, '#/studio/create');
+  await expect(overviewHeading(page)).toBeVisible();
+  await expect(page).toHaveURL(/#\/studio\/overview$/);
+  await page.goBack();
+  await expect(copy).toBeVisible();
+  await expect(page).toHaveURL(/#\/studio\/transfer$/);
 });
 
-test('the chosen source is retained across Help and carried into the recorder', async ({
+test('the sources stay below Help, and the recorder tells both ways to connect', async ({
   page,
 }) => {
   await page.goto('/#/studio/source');
-  const software = page.getByRole('button', { name: /A software instrument/ });
-  await software.click();
-  await expect(software).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: '← Back to Overview', exact: true }).click();
-  await page.getByRole('button', { name: 'Choose a source', exact: true }).click();
-  await expect(software).toHaveAttribute('aria-pressed', 'true');
-
+  await expect(instrumentSource(page, 'Record an instrument')).toBeVisible();
   await page.getByRole('button', { name: 'Help', exact: true }).click();
   const help = page.getByRole('dialog', { name: 'Help', exact: true });
   await expect(help).toBeVisible();
   await help.getByRole('button', { name: 'Close Help', exact: true }).click();
   await expect(help).toBeHidden();
-  await expect(software).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('region', { name: 'A software instrument steps' })).toBeVisible();
+  await expect(sourceHeading(page)).toBeVisible();
   await expect(page).toHaveURL(/#\/studio\/source$/);
 
-  await page.getByRole('button', { name: 'Connect and check sound', exact: true }).click();
-  const recorder = page.getByRole('dialog', { name: 'Record an instrument', exact: true });
+  await instrumentSource(page, 'Record an instrument').click();
+  const recorder = page.getByRole('dialog', { name: 'Record an instrument', exact: true }),
+    both =
+      'Choose the sound on your instrument, or open it in your music software. Then play a test note.';
   await expect(recorder).toBeVisible({ timeout: 20_000 });
   await expect(page).toHaveURL(/#\/studio\/multisample$/);
-  await expect(recorder).toContainText(
-    'Open the instrument in your music software, then play a test note.',
-  );
+  await expect(recorder).toContainText(both);
 
   await recorder.getByRole('button', { name: 'Recording help', exact: true }).click();
   await expect(help).toBeVisible();
   await help.getByRole('button', { name: 'Close Help', exact: true }).click();
   await expect(help).toBeHidden();
   await expect(recorder).toBeVisible();
-  await expect(recorder).toContainText(
-    'Open the instrument in your music software, then play a test note.',
-  );
-  await expect(recorder).not.toContainText('Choose the sound on your instrument');
+  await expect(recorder).toContainText(both);
 });
 
 test('footer Feedback and Support pages are reachable and returning preserves both instruments and edits', async ({
@@ -160,7 +138,7 @@ test('footer Feedback and Support pages are reachable and returning preserves bo
     page.getByRole('heading', { level: 1, name: 'What are you working on?', exact: true }),
   ).toBeVisible();
   await expect(page.getByText('10 / 24 pads loaded', { exact: true })).toBeVisible();
-  await expect(page.getByText('1 / 24 zones loaded', { exact: true })).toBeVisible();
+  await expect(page.getByText('1 / 24 recordings', { exact: true })).toBeVisible();
 
   await footerLink(page, 'Support the project').click();
   await expect(page).toHaveURL(/#\/donate$/);

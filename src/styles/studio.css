@@ -96,6 +96,7 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-copy-steps ol { margin: .5rem 0; padding-left: 1.4rem; list-style: decimal; }
 .studio-copy-steps a { color: inherit; text-decoration: underline; }
 .studio-copy-steps li + li { margin-top: .5rem; }
+.studio-copy-steps + .studio-setup-panel { margin-top: 1.8rem; }
 
 /* Library: a quiet index around the existing playable preset rows. */
 .studio-library-page { min-height: 75vh; width: 100%; max-width: 1440px; box-sizing: border-box; margin: .75rem auto; padding: 1.25rem; color: var(--studio-text); }
@@ -439,6 +440,7 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 .studio-help-results article { margin-top: 1.1rem; padding: 1rem; border: 1px solid var(--studio-border); border-radius: 9px; }
 .studio-help-results h3 { margin: 0 0 .5rem; }
 .studio-help-results p { margin: 0; line-height: 1.5; }
+.studio-help-results article > section + button { margin-top: .8rem; }
 .studio-help-results h4 { margin: .8rem 0 .2rem; }
 .studio-help-results .studio-copy-steps { margin-bottom: .8rem; }
 .studio-guided-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap: .65rem; }
@@ -920,7 +922,7 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 
 /* A shared visual language for the source journeys and working surfaces. */
 .studio-instrument-journey { max-width: 1280px; margin-inline: auto; }
-.studio-source-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.studio-source-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1rem; }
 .studio-source-card { display: flex; flex-direction: column; align-items: start; gap: .65rem; min-width: 0; padding: 1.25rem; border: 1px solid var(--studio-border); background: var(--studio-panel); color: var(--studio-text); text-align: left; cursor: pointer; }
 .studio-source-card:hover { background: var(--studio-system-recess); box-shadow: inset 0 4px 0 var(--studio-system-orange); }
 .studio-source-card strong { font-size: 1.25rem; font-weight: 550; line-height: 1.25; }

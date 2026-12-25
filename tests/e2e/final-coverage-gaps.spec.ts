@@ -7,6 +7,9 @@ import {
   gotoWorkspace,
   openDrumAdvanced,
   saveToLibrary,
+  instrumentSource,
+  openWorkspace,
+  recordDrumSound,
 } from './workspace-actions';
 
 // Final coverage gaps. Each test reaches a control the current source inventory shows with no recorded
@@ -111,65 +114,44 @@ async function drumKitWithPadThree(page: Page, kit: string, file: string) {
   await instrumentName(page).blur();
 }
 
-/** In-app navigation, so the project in memory is the one the transfer page shows. */
-async function openTransfer(page: Page) {
+/** In-app navigation, so the project in memory is the one the copy page shows. */
+async function openCopyPage(page: Page) {
   await page
     .getByRole('navigation', { name: 'Workspace' })
-    .getByRole('button', { name: 'Overview', exact: true })
+    .getByRole('button', { name: 'Copy to OP-XY', exact: true })
     .click();
-  await page.getByRole('button', { name: /^Back up or transfer/ }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Back up and transfer' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Copy to OP-XY' })).toBeVisible();
 }
 
-test('transfer instrument choice retargets the file actions without losing either project, and Save saves the chosen one', async ({
+test('the copy page changes neither instrument, and Save in the editor saves the one that is open', async ({
   page,
 }) => {
   await drumKitWithPadThree(page, 'Gap transfer kit', 'gap-kick.wav');
-  await openTransfer(page);
-  const choice = page.getByRole('combobox', { name: 'Instrument to save or download' });
-  const selected = toolbar(page).locator('.studio-toolbar-instrument');
-  // Arriving from the drum editor preselects the drum kit.
-  await expect(choice).toHaveValue('drum');
-  await expect(selected).toHaveText(
-    'Selected for saving and download: Drum kit — Gap transfer kit',
-  );
-  await expect(
-    page.getByRole('button', { name: 'Return to drum kit editor', exact: true }),
-  ).toBeVisible();
-
-  await choice.selectOption('multisample');
-  await expect(selected).toContainText('Playable instrument — ');
-  await expect(selected).not.toContainText('Gap transfer kit');
+  await openWorkspace(page, 'multisample');
   await expect(instrumentName(page)).not.toHaveValue('Gap transfer kit');
-  await expect(
-    page.getByRole('button', { name: 'Return to multisample editor', exact: true }),
-  ).toBeVisible();
+  await openCopyPage(page);
+  // It asks for no instrument, because nothing on it saves or downloads one.
+  await expect(toolbar(page)).toHaveCount(0);
+  await expect(page.getByRole('main').getByRole('combobox')).toHaveCount(0);
 
-  // Switching back shows the drum kit unchanged: choosing an instrument edits neither.
-  await choice.selectOption('drum');
-  await expect(selected).toHaveText(
-    'Selected for saving and download: Drum kit — Gap transfer kit',
-  );
+  await openWorkspace(page, 'drum');
+  await expectDrumLoaded(page, 1);
   await expect(instrumentName(page)).toHaveValue('Gap transfer kit');
-
   await saveToLibrary(page);
   await expect(
     page.getByText('Saved drum kit “Gap transfer kit” to the library in this browser.', {
       exact: true,
     }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Return to drum kit editor', exact: true }).click();
-  await expectDrumLoaded(page, 1);
-  await expect(instrumentName(page)).toHaveValue('Gap transfer kit');
 });
 
-test('transfer Back up project downloads an archive that Open project restores over a later edit', async ({
+test('Back up project on the copy page downloads an archive that Open project restores over a later edit', async ({
   page,
 }, testInfo) => {
   await drumKitWithPadThree(page, 'Gap backup kit', 'gap-snare.wav');
-  await openTransfer(page);
+  await openCopyPage(page);
   const downloading = page.waitForEvent('download');
-  await toolbar(page).getByRole('button', { name: 'Back up project', exact: true }).click();
+  await page.getByRole('button', { name: 'Back up project', exact: true }).click();
   const download = await downloading,
     filename = download.suggestedFilename();
   await expect(
@@ -182,45 +164,32 @@ test('transfer Back up project downloads an archive that Open project restores o
   await download.saveAs(saved);
 
   // Edit after the backup so restoring it has something visible to undo.
+  await openWorkspace(page, 'drum');
   await instrumentName(page).fill('Edited after backup');
   await instrumentName(page).blur();
-  await expect(toolbar(page).locator('.studio-toolbar-instrument')).toContainText(
-    'Edited after backup',
-  );
+  await openCopyPage(page);
 
   const choosing = page.waitForEvent('filechooser');
-  await toolbar(page).getByRole('button', { name: 'Open project', exact: true }).click();
+  await page.getByRole('button', { name: 'Open project', exact: true }).click();
   await (await choosing).setFiles(saved);
-  await expect(instrumentName(page)).toHaveValue('Gap backup kit', { timeout: 15_000 });
+  await expect(page.getByText(/^Opened project backup /)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText(/^Could not open project:/)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Return to drum kit editor', exact: true }).click();
+  await openWorkspace(page, 'drum');
+  await expect(instrumentName(page)).toHaveValue('Gap backup kit');
   await expectDrumLoaded(page, 1);
   await expect(page.getByRole('button', { name: /^(SD1 drum key|Pad 3, SD1,)/ })).toBeVisible();
 });
 
-test('drum-recording entries: the overview setup guide opens the kit steps and the guided card opens the editor with the recorder', async ({
+test('drum-recording entries: the old address of the setup guide opens Overview, and the kit has the recorder among its sources', async ({
   page,
   guard,
 }) => {
-  await page.goto('/');
+  await page.goto('/#/studio/setup');
   await expect(overviewHeading(page)).toBeVisible();
-  await page.getByRole('button', { name: 'Setup guide: record a drum sound', exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Build your kit' })).toBeVisible();
-  expect(new URL(page.url()).hash).toBe('#/studio/setup');
-  await expect(
-    page.getByRole('button', { name: 'Open the editor and record', exact: true }),
-  ).toBeVisible();
-
-  await page.getByRole('button', { name: '← Back', exact: true }).click();
-  await expect(
-    page.getByRole('heading', { level: 1, name: 'What would you like to make?' }),
-  ).toBeVisible();
-  expect(new URL(page.url()).hash).toBe('#/studio/create');
-  await page.getByRole('button', { name: /^Record a drum sound/ }).click();
-  // The card goes straight to the drum editor with the recorder open, not to the setup steps.
+  expect(new URL(page.url()).hash).toBe('#/studio/overview');
+  await recordDrumSound(page);
   await expectDrumLoaded(page, 0);
   await expect(page.getByRole('dialog', { name: 'Record one sound', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { level: 1, name: 'Build your kit' })).toHaveCount(0);
   expect(
     guard.deviceRequests.filter((kind) => kind === 'midi'),
     'opening the recorder never asks for MIDI',
@@ -351,8 +320,7 @@ test('the instrument recorder: Advanced keeps separate settings for each saved s
 }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Choose a source', exact: true }).click();
-  await page.getByRole('button', { name: /A hardware instrument/ }).click();
-  await page.getByRole('button', { name: 'Connect and check sound', exact: true }).click();
+  await instrumentSource(page, 'Record an instrument').click();
   const recorder = page.getByRole('dialog', { name: 'Record an instrument', exact: true });
   await expect(recorder.getByRole('heading', { name: '1. Connect', exact: true })).toBeVisible({
     timeout: 20_000,
@@ -439,7 +407,6 @@ test('a search miss in Favorites can switch to all presets and clear the query w
   page,
 }) => {
   await drumKitWithPadThree(page, 'Gap favorite kit', 'gap-favorite.wav');
-  await openTransfer(page);
   await saveToLibrary(page);
   await expect(
     page.getByText('Saved drum kit “Gap favorite kit” to the library in this browser.', {

@@ -1,6 +1,6 @@
 import { nativeControlKeys } from './keyboard-policy';
 import { expect, test, type Locator, type Page } from './control-audit-test';
-import { drumAdvanced, showDrumPads } from './workspace-actions';
+import { drumAdvanced, showDrumPads, instrumentSource, recordDrumSound } from './workspace-actions';
 
 // Semantic and layout contract for the unified launch surface and the drum workbench.
 // These assertions are independent of the pixel baselines in tests/visual, so a re-recorded
@@ -77,9 +77,7 @@ test.describe('unified launch surface', () => {
     'Desktop contract; the narrow contract below covers small screens.',
   );
 
-  test('desktop: one horizontal header, one launch row, then secondary shortcuts', async ({
-    page,
-  }) => {
+  test('desktop: one horizontal header, one launch row, and nothing below it', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
     const launch = await openLaunch(page);
 
@@ -87,7 +85,7 @@ test.describe('unified launch surface', () => {
     await expect(page.locator('.studio-shell-sidebar, .studio-app-header')).toHaveCount(0);
     await expect(page.getByRole('navigation', { name: 'Workspace' })).toHaveCount(1);
     const primary = page.getByRole('navigation', { name: 'Workspace' }).getByRole('button');
-    await expect(primary).toHaveText(['Overview', 'Library', 'Transfer']);
+    await expect(primary).toHaveText(['Overview', 'Library', 'Copy to OP-XY']);
     const primaryTops = await primary.evaluateAll((buttons) =>
       buttons.map((button) => Math.round(button.getBoundingClientRect().top)),
     );
@@ -96,20 +94,19 @@ test.describe('unified launch surface', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(['What are you working on?']);
 
     const modules = launch.getByRole('article');
-    await expect(modules).toHaveCount(4);
+    await expect(modules).toHaveCount(3);
     await expect(modules.getByRole('heading', { level: 2 })).toHaveText([
-      'Make a playable instrument',
-      'Record a drum sound',
-      'Build a drum kit',
-      'Record OP-XY tracks',
+      'Drum kit',
+      'Playable instrument',
+      'OP-XY tracks',
     ]);
-    const moduleBoxes = await Promise.all([0, 1, 2, 3].map((index) => box(modules.nth(index))));
+    const moduleBoxes = await Promise.all([0, 1, 2].map((index) => box(modules.nth(index))));
     for (const bounds of moduleBoxes) {
       expect(Math.abs(bounds.y - moduleBoxes[0].y)).toBeLessThanOrEqual(2);
       expect(Math.abs(bounds.width - moduleBoxes[0].width)).toBeLessThanOrEqual(4);
       expect(Math.abs(bounds.height - moduleBoxes[0].height)).toBeLessThanOrEqual(2);
     }
-    for (const [index, kind] of ['note-range', 'capture', 'pad-map', 'tracks'].entries()) {
+    for (const [index, kind] of ['pad-map', 'note-range', 'tracks'].entries()) {
       const diagram = modules.nth(index).locator(`[data-launch-diagram="${kind}"]`);
       await expect(diagram).toHaveAttribute('role', 'img');
       const bounds = await box(diagram);
@@ -123,45 +120,25 @@ test.describe('unified launch surface', () => {
         `${kind} diagram width`,
       ).toBeGreaterThanOrEqual(0.85);
     }
-    await expect(modules.nth(0).locator('[data-zone]')).toHaveCount(24);
-    await expect(modules.nth(2).locator('[data-pad-illustration]')).toHaveCount(6);
+    await expect(modules.nth(1).locator('[data-zone]')).toHaveCount(24);
+    await expect(modules.nth(0).locator('[data-pad-illustration]')).toHaveCount(6);
     const padPositions = await modules
-      .nth(2)
+      .nth(0)
       .locator('.studio-launch-pad')
       .evaluateAll((pads) =>
         pads.map((pad) => ({ x: pad.getAttribute('x'), y: pad.getAttribute('y') })),
       );
     expect(new Set(padPositions.map((pad) => pad.x)).size).toBe(3);
     expect(new Set(padPositions.map((pad) => pad.y)).size).toBe(2);
-    const padDiagram = await box(modules.nth(2).locator('[data-launch-diagram="pad-map"]'));
-    const firstPad = await box(modules.nth(2).locator('.studio-launch-pad').first());
-    const lastPad = await box(modules.nth(2).locator('.studio-launch-pad').last());
+    const padDiagram = await box(modules.nth(0).locator('[data-launch-diagram="pad-map"]'));
+    const firstPad = await box(modules.nth(0).locator('.studio-launch-pad').first());
+    const lastPad = await box(modules.nth(0).locator('.studio-launch-pad').last());
     expect(Math.abs(firstPad.x - padDiagram.x)).toBeLessThan(1);
     expect((lastPad.x + lastPad.width - firstPad.x) / padDiagram.width).toBeGreaterThan(0.95);
-    const padHeading = await box(modules.nth(2).locator('.studio-launch-module-heading'));
+    const padHeading = await box(modules.nth(0).locator('.studio-launch-module-heading'));
     expect(Math.abs(firstPad.x - padHeading.x)).toBeLessThan(1);
-    await expect(modules.nth(2).locator('[data-percussion]')).toHaveCount(6);
-    const capture = modules.nth(1);
-    const marker = await box(capture.locator('.studio-launch-diagram-marker'));
-    const bars = capture.locator('.studio-launch-diagram-wave rect');
-    const tail = await box(bars.nth(12));
-    expect(marker.x).toBeGreaterThanOrEqual(tail.x);
-    expect(marker.x).toBeLessThanOrEqual(tail.x + tail.width);
-
-    const row = {
-      left: moduleBoxes[0].x,
-      right: moduleBoxes[3].x + moduleBoxes[3].width,
-      bottom: moduleBoxes[0].y + moduleBoxes[0].height,
-    };
-    const library = launch.getByRole('button', { name: 'Open library Browse saved instruments' });
-    const transfer = launch.getByRole('button', {
-      name: 'Back up or transfer Keep an editable project copy',
-    });
-    const [libraryBox, transferBox] = [await box(library), await box(transfer)];
-    expect(libraryBox.y).toBeGreaterThan(row.bottom);
-    expect(Math.abs(libraryBox.y - transferBox.y)).toBeLessThanOrEqual(2);
-    // Launch contract: secondary shortcuts stay under 96px tall at 1440px.
-    expect(libraryBox.height).toBeLessThan(96);
+    await expect(modules.nth(0).locator('[data-percussion]')).toHaveCount(6);
+    await expect(launch.getByRole('button')).toHaveCount(3);
 
     // Compact: the whole launch surface fits in one 1440×1000 desktop viewport.
     const launchBox = await box(launch);
@@ -179,17 +156,7 @@ test.describe('unified launch surface', () => {
       page.getByRole('heading', { level: 1, name: 'What are you working on?' }),
     ).toBeFocused();
     const launch = page.getByRole('region', { name: 'What are you working on?' });
-    const order = [
-      'Guide: make a playable instrument',
-      'Choose a source',
-      'Setup guide: record a drum sound',
-      'Record a sound',
-      'Setup guide: build a drum kit',
-      'Open kit',
-      'Record OP-XY tracks',
-      'Open library Browse saved instruments',
-      'Back up or transfer Keep an editable project copy',
-    ];
+    const order = ['Open kit', 'Choose a source', 'Record OP-XY tracks'];
     for (const name of order) {
       await page.keyboard.press(forward);
       await expect(launch.getByRole('button', { name, exact: true })).toBeFocused();
@@ -200,7 +167,6 @@ test.describe('unified launch surface', () => {
     }
     await page.keyboard.press(backward);
     await page.keyboard.press(backward);
-    await page.keyboard.press(backward);
     await expect(page.getByRole('button', { name: 'Open kit', exact: true })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/#\/studio\/drum$/);
@@ -209,7 +175,7 @@ test.describe('unified launch surface', () => {
     ).toBeVisible();
   });
 
-  test('task calls to action open their tools directly; setup guidance stays optional', async ({
+  test('task calls to action open their tools directly, without a page in between', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -220,7 +186,6 @@ test.describe('unified launch surface', () => {
     await expect(
       page.getByRole('heading', { level: 1, name: 'where are your drum sounds?' }),
     ).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Build your kit' })).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
     await page
@@ -228,12 +193,11 @@ test.describe('unified launch surface', () => {
       .getByRole('button', { name: 'Overview' })
       .click();
     await launch.getByRole('button', { name: 'Choose a source', exact: true }).click();
-    await page.getByRole('button', { name: /A software instrument/ }).click();
-    await page.getByRole('button', { name: 'Connect and check sound' }).click();
+    await instrumentSource(page, 'Record an instrument').click();
     const recorder = page.getByRole('dialog', { name: 'Record an instrument', exact: true });
     await expect(recorder).toBeVisible({ timeout: 20_000 });
     await expect(recorder).toContainText(
-      'Open the instrument in your music software, then play a test note.',
+      'Choose the sound on your instrument, or open it in your music software. Then play a test note.',
     );
     await recorder.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(page).toHaveURL(/#\/studio\/multisample$/);
@@ -242,7 +206,7 @@ test.describe('unified launch surface', () => {
       .getByRole('navigation', { name: 'Workspace' })
       .getByRole('button', { name: 'Overview' })
       .click();
-    await launch.getByRole('button', { name: 'Record a sound', exact: true }).click();
+    await recordDrumSound(page);
     const one = page.getByRole('dialog', { name: 'Record one sound', exact: true });
     await expect(one).toBeVisible({ timeout: 20_000 });
     await expect(one.getByLabel('Sound comes from')).toBeFocused();
@@ -253,23 +217,13 @@ test.describe('unified launch surface', () => {
       .getByRole('navigation', { name: 'Workspace' })
       .getByRole('button', { name: 'Overview' })
       .click();
-    await launch.getByRole('button', { name: 'Setup guide: build a drum kit' }).click();
-    await expect(page).toHaveURL(/#\/studio\/setup$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Build your kit' })).toBeVisible();
-
-    await page
-      .getByRole('navigation', { name: 'Workspace' })
-      .getByRole('button', { name: 'Overview' })
-      .click();
     await expect(
       page.getByRole('heading', { name: 'What are you working on?', exact: true }),
     ).toBeVisible();
-
-    await page.goto('/#/studio/create', { waitUntil: 'domcontentloaded' });
+    await launch.getByRole('button', { name: 'Record OP-XY tracks', exact: true }).click();
     await expect(
-      page.getByRole('heading', { level: 1, name: 'What would you like to make?' }),
-    ).toBeVisible();
-    await expect(page.locator('[data-launch-diagram]')).toHaveCount(0);
+      page.getByRole('dialog', { name: 'Record OP-XY tracks', exact: true }),
+    ).toBeVisible({ timeout: 20_000 });
   });
 
   test('semantic colour: neutral actions, cyan loaded, orange selected, red destructive', async ({
@@ -282,7 +236,7 @@ test.describe('unified launch surface', () => {
     const background = (locator: Locator) =>
       locator.evaluate((element) => getComputedStyle(element).backgroundColor);
 
-    for (const name of ['Choose a source', 'Record a sound', 'Open kit']) {
+    for (const name of ['Choose a source', 'Record OP-XY tracks', 'Open kit']) {
       expect(await background(launch.getByRole('button', { name, exact: true }))).not.toBe(cyan);
     }
     await launch.getByRole('button', { name: 'Open kit', exact: true }).click();
@@ -360,20 +314,19 @@ test.describe('unified launch surface', () => {
 });
 
 test.describe('narrow launch and drum workbench', () => {
-  test('medium launch uses two equal rows with aligned actions', async ({ page }) => {
+  test('medium launch keeps one row with aligned actions', async ({ page }) => {
     await page.setViewportSize({ width: 900, height: 1100 });
     const launch = await openLaunch(page);
     const modules = launch.getByRole('article');
-    const bounds = await Promise.all([0, 1, 2, 3].map((index) => box(modules.nth(index))));
+    const bounds = await Promise.all([0, 1, 2].map((index) => box(modules.nth(index))));
     expect(Math.abs(bounds[0].y - bounds[1].y)).toBeLessThan(2);
-    expect(Math.abs(bounds[2].y - bounds[3].y)).toBeLessThan(2);
-    expect(bounds[2].y).toBeGreaterThanOrEqual(bounds[0].y + bounds[0].height);
-    expect(Math.abs(bounds[0].x - bounds[2].x)).toBeLessThan(2);
+    expect(Math.abs(bounds[0].y - bounds[2].y)).toBeLessThan(2);
+    expect(Math.abs(bounds[0].width - bounds[2].width)).toBeLessThan(2);
     const actions = await Promise.all(
-      [0, 1, 2, 3].map((index) => box(modules.nth(index).locator('.studio-launch-cta'))),
+      [0, 1, 2].map((index) => box(modules.nth(index).locator('.studio-launch-cta'))),
     );
     expect(Math.abs(actions[0].y - actions[1].y)).toBeLessThan(2);
-    expect(Math.abs(actions[2].y - actions[3].y)).toBeLessThan(2);
+    expect(Math.abs(actions[0].y - actions[2].y)).toBeLessThan(2);
     await noHorizontalOverflow(page);
   });
 
@@ -381,10 +334,9 @@ test.describe('narrow launch and drum workbench', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     const launch = await openLaunch(page);
     const modules = launch.getByRole('article');
-    const boxes = await Promise.all([0, 1, 2, 3].map((index) => box(modules.nth(index))));
+    const boxes = await Promise.all([0, 1, 2].map((index) => box(modules.nth(index))));
     expect(boxes[1].y).toBeGreaterThanOrEqual(boxes[0].y + boxes[0].height);
     expect(boxes[2].y).toBeGreaterThanOrEqual(boxes[1].y + boxes[1].height);
-    expect(boxes[3].y).toBeGreaterThanOrEqual(boxes[2].y + boxes[2].height);
     for (const bounds of boxes) expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
     for (const target of await launch.getByRole('button').all()) {
       const bounds = await box(target);
@@ -541,15 +493,17 @@ test.describe('narrow launch and drum workbench', () => {
 });
 
 // Real history events, rather than a manually dispatched jsdom event. Kept in the workflow functional list.
-test('legacy Devices URLs normalize to Overview and Back returns to Transfer', async ({ page }) => {
+test('legacy Devices URLs normalize to Overview and Back returns to the copy page', async ({
+  page,
+}) => {
   await page.goto('/#/studio/devices');
   await expect(
     page.getByRole('heading', { name: 'What are you working on?', exact: true }),
   ).toBeVisible();
   await expect(page).toHaveURL(/#\/studio\/overview$/);
-  await page.getByRole('button', { name: 'Transfer', exact: true }).click();
+  await page.getByRole('button', { name: 'Copy to OP-XY', exact: true }).click();
   await expect(
-    page.getByRole('heading', { name: 'Back up and transfer', exact: true }),
+    page.getByRole('heading', { level: 1, name: 'Copy to OP-XY', exact: true }),
   ).toBeVisible();
   await expect(page).toHaveURL(/#\/studio\/transfer$/);
   await page.evaluate(() => {
@@ -562,7 +516,7 @@ test('legacy Devices URLs normalize to Overview and Back returns to Transfer', a
   await page.goBack();
   await expect(page).toHaveURL(/#\/studio\/transfer$/);
   await expect(
-    page.getByRole('heading', { name: 'Back up and transfer', exact: true }),
+    page.getByRole('heading', { level: 1, name: 'Copy to OP-XY', exact: true }),
   ).toBeVisible();
 
   // pushState emits no route event: Back must normalize an unseen stale entry.
