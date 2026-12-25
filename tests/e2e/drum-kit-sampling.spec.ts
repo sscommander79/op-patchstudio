@@ -146,11 +146,14 @@ function sounding(wav: Buffer) {
     }
   return (last - first) / wav.readUInt32LE(24);
 }
-/** The pitch of the only sound in a 16-bit WAV file, in hertz. */
+/**
+ * The pitch of the only sound in a 16-bit WAV file, in hertz. It is that of most of its waves: a busy
+ * machine can lose a few milliseconds of the simulated input, which changes only the wave around it.
+ */
 function pitch(wav: Buffer) {
   const channels = wav.readUInt16LE(22),
     rises: number[] = [];
-  let low = false;
+  let before = 0;
   for (
     let at = wav.indexOf('data') + 8, frame = 0;
     at + 1 < wav.length;
@@ -158,13 +161,13 @@ function pitch(wav: Buffer) {
   ) {
     // prettier-ignore
     const level = wav.readInt16LE(at);
-    if (level < -1_000) low = true;
-    else if (low && level > 1_000) {
-      low = false;
-      rises.push(frame);
-    }
+    if (before < 0 && level >= 0 && level - before > 100)
+      rises.push(frame - level / (level - before));
+    before = level;
   }
-  return ((rises.length - 1) * wav.readUInt32LE(24)) / (rises.at(-1)! - rises[0]);
+  const waves = rises.slice(1).map((rise, index) => rise - rises[index]);
+  waves.sort((one, other) => one - other);
+  return wav.readUInt32LE(24) / waves[Math.floor(waves.length / 2)];
 }
 /** The pads of the exported preset, and how long each of them sounds, or what else is measured. */
 async function exportedPads(page: Page, name: string, measure = sounding) {
