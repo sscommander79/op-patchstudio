@@ -70,6 +70,7 @@ test('a kit is recorded from a real browser input, and its takes stay with their
   await dialog.getByRole('button', { name: 'Record notes automatically' }).click();
   await dialog.getByRole('button', { name: 'Enable MIDI' }).click();
   await dialog.getByLabel('MIDI output').selectOption('kit-midi-output');
+  await dialog.getByRole('radio', { name: /^In order/ }).check();
   await dialog.getByText('Optional timing details', { exact: true }).click();
   // The input does not answer MIDI. Its bursts come once a second, with a longer break after four.
   for (const [label, value] of [

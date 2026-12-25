@@ -8,93 +8,103 @@ const SILENT = [37];
 /** The length of a sound follows its note, so an exported pad tells which note is on it. */
 const seconds = (note: number) => 0.15 + (note - 36) * 0.15;
 
-/** A drum machine inside the page, which answers MIDI on its own input. */
-async function installDrumMachine(page: Page) {
-  await page.addInitScript((silent) => {
-    let play: ((note: number) => void) | undefined;
-    const sent: number[] = [];
-    Object.defineProperty(window, 'machineNotes', { value: sent });
-    const getUserMedia = async () => {
-      const context = new AudioContext({ sampleRate: 48_000 });
-      await context.resume();
-      const destination = context.createMediaStreamDestination(),
-        // Keeps the input running, with nothing but zeros.
-        nothing = new ConstantSourceNode(context, { offset: 0 });
-      nothing.connect(destination);
-      nothing.start();
-      play = (note) => {
-        if (silent.includes(note)) return;
-        const now = context.currentTime,
-          end = now + 0.15 + (note - 36) * 0.15,
-          level = new GainNode(context, { gain: 0 }),
-          voice = new OscillatorNode(context, { frequency: 200 + (note - 36) * 40 });
-        level.gain.setValueAtTime(0, now);
-        level.gain.linearRampToValueAtTime(0.5, now + 0.005);
-        level.gain.setValueAtTime(0.5, end - 0.005);
-        level.gain.linearRampToValueAtTime(0, end);
-        voice.connect(level).connect(destination);
-        voice.start();
-        voice.stop(end);
+/** The pitch of a sound follows its note as well, for kits with more notes than lengths. */
+const hertz = (note: number) => 200 + (note - 36) * 40;
+
+/**
+ * A drum machine inside the page, which answers MIDI on its own input. With `length`, all its sounds
+ * are that long, in seconds.
+ */
+async function installDrumMachine(page: Page, silentNotes = SILENT, sameLength?: number) {
+  await page.addInitScript(
+    ({ silent, length }) => {
+      let play: ((note: number) => void) | undefined;
+      const sent: number[] = [];
+      Object.defineProperty(window, 'machineNotes', { value: sent });
+      const getUserMedia = async () => {
+        const context = new AudioContext({ sampleRate: 48_000 });
+        await context.resume();
+        const destination = context.createMediaStreamDestination(),
+          // Keeps the input running, with nothing but zeros.
+          nothing = new ConstantSourceNode(context, { offset: 0 });
+        nothing.connect(destination);
+        nothing.start();
+        play = (note) => {
+          if (silent.includes(note)) return;
+          const now = context.currentTime,
+            end = now + (length ?? 0.15 + (note - 36) * 0.15),
+            level = new GainNode(context, { gain: 0 }),
+            voice = new OscillatorNode(context, { frequency: 200 + (note - 36) * 40 });
+          level.gain.setValueAtTime(0, now);
+          level.gain.linearRampToValueAtTime(0.5, now + 0.005);
+          level.gain.setValueAtTime(0.5, end - 0.005);
+          level.gain.linearRampToValueAtTime(0, end);
+          voice.connect(level).connect(destination);
+          voice.start();
+          voice.stop(end);
+        };
+        const track = destination.stream.getAudioTracks()[0],
+          stop = track.stop.bind(track);
+        track.stop = () => {
+          stop();
+          void context.close();
+        };
+        return destination.stream;
       };
-      const track = destination.stream.getAudioTracks()[0],
-        stop = track.stop.bind(track);
-      track.stop = () => {
-        stop();
-        void context.close();
-      };
-      return destination.stream;
-    };
-    const events = new EventTarget();
-    Object.defineProperty(navigator, 'mediaDevices', {
-      configurable: true,
-      value: {
-        getUserMedia,
-        enumerateDevices: async () => [
-          { deviceId: 'machine', groupId: 'machine', kind: 'audioinput', label: 'Drum machine' },
-        ],
-        getSupportedConstraints: () => ({}),
-        addEventListener: events.addEventListener.bind(events),
-        removeEventListener: events.removeEventListener.bind(events),
-      },
-    });
-    class Output extends EventTarget {
-      id = 'machine-midi';
-      name = 'Drum machine';
-      manufacturer = 'Test';
-      type = 'output';
-      state = 'connected';
-      connection = 'open';
-      onstatechange = null;
-      send(data: Uint8Array | number[]) {
-        const [status, note, velocity] = Array.from(data);
-        if ((status & 0xf0) !== 0x90 || !velocity) return;
-        sent.push(note);
-        play?.(note);
-      }
-      clear() {}
-      async open() {
-        return this;
-      }
-      async close() {
-        return this;
-      }
-    }
-    const output = new Output(),
-      access = Object.assign(new EventTarget(), {
-        inputs: new Map(),
-        outputs: new Map([[output.id, output]]),
-        sysexEnabled: false,
-        onstatechange: null,
+      const events = new EventTarget();
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: {
+          getUserMedia,
+          enumerateDevices: async () => [
+            { deviceId: 'machine', groupId: 'machine', kind: 'audioinput', label: 'Drum machine' },
+          ],
+          getSupportedConstraints: () => ({}),
+          addEventListener: events.addEventListener.bind(events),
+          removeEventListener: events.removeEventListener.bind(events),
+        },
       });
-    Object.defineProperty(navigator, 'requestMIDIAccess', {
-      configurable: true,
-      value: async () => access,
-    });
-  }, SILENT);
+      class Output extends EventTarget {
+        id = 'machine-midi';
+        name = 'Drum machine';
+        manufacturer = 'Test';
+        type = 'output';
+        state = 'connected';
+        connection = 'open';
+        onstatechange = null;
+        send(data: Uint8Array | number[]) {
+          const [status, note, velocity] = Array.from(data);
+          if ((status & 0xf0) !== 0x90 || !velocity) return;
+          sent.push(note);
+          play?.(note);
+        }
+        clear() {}
+        async open() {
+          return this;
+        }
+        async close() {
+          return this;
+        }
+      }
+      const output = new Output(),
+        access = Object.assign(new EventTarget(), {
+          inputs: new Map(),
+          outputs: new Map([[output.id, output]]),
+          sysexEnabled: false,
+          onstatechange: null,
+        });
+      Object.defineProperty(navigator, 'requestMIDIAccess', {
+        configurable: true,
+        value: async () => access,
+      });
+    },
+    { silent: silentNotes, length: sameLength },
+  );
 }
 const notes = (page: Page) =>
   page.evaluate(() => [...(Reflect.get(window, 'machineNotes') as number[])]);
-async function openKit(page: Page, pads: number) {
+/** Opens the recorder of a kit, for this many notes in order or for the layout of the OP-XY. */
+async function openKit(page: Page, pads: number | 'layout') {
   await page
     .getByRole('navigation', { name: 'Drum workflow', exact: true })
     .getByRole('button', { name: /Add sounds$/ })
@@ -104,9 +114,10 @@ async function openKit(page: Page, pads: number) {
   await dialog.getByRole('button', { name: 'Record notes automatically' }).click();
   await dialog.getByRole('button', { name: 'Enable MIDI' }).click();
   await dialog.getByLabel('MIDI output').selectOption('machine-midi');
+  if (pads !== 'layout') await dialog.getByRole('radio', { name: /^In order/ }).check();
   await dialog.getByText('Optional timing details', { exact: true }).click();
   for (const [label, value] of [
-    ['Number of pads', pads],
+    ...(pads === 'layout' ? [] : [['Number of pads', pads] as const]),
     ['Hold duration', 0.1],
     ['Release tail', 1.5],
     ['Between-note settling', 0],
@@ -116,9 +127,9 @@ async function openKit(page: Page, pads: number) {
 }
 const startButton = (dialog: Locator) =>
   dialog.getByRole('button', { name: 'Start automatic recording' });
-async function record(dialog: Locator) {
+async function record(dialog: Locator, timeout = 60_000) {
   await startButton(dialog).click();
-  await expect(dialog.getByText(/^Finished\./)).toBeVisible({ timeout: 60_000 });
+  await expect(dialog.getByText(/^Finished\./)).toBeVisible({ timeout });
   await expect(startButton(dialog)).toBeEnabled();
 }
 /** For how long a 16-bit WAV file sounds, in seconds, without the quiet around it. */
@@ -135,8 +146,31 @@ function sounding(wav: Buffer) {
     }
   return (last - first) / wav.readUInt32LE(24);
 }
-/** The pads of the exported preset, and how long each of them sounds. */
-async function exportedPads(page: Page, name: string) {
+/**
+ * The pitch of the only sound in a 16-bit WAV file, in hertz. It is that of most of its waves: a busy
+ * machine can lose a few milliseconds of the simulated input, which changes only the wave around it.
+ */
+function pitch(wav: Buffer) {
+  const channels = wav.readUInt16LE(22),
+    rises: number[] = [];
+  let before = 0;
+  for (
+    let at = wav.indexOf('data') + 8, frame = 0;
+    at + 1 < wav.length;
+    at += 2 * channels, frame += 1
+  ) {
+    // prettier-ignore
+    const level = wav.readInt16LE(at);
+    if (before < 0 && level >= 0 && level - before > 100)
+      rises.push(frame - level / (level - before));
+    before = level;
+  }
+  const waves = rises.slice(1).map((rise, index) => rise - rises[index]);
+  waves.sort((one, other) => one - other);
+  return wav.readUInt32LE(24) / waves[Math.floor(waves.length / 2)];
+}
+/** The pads of the exported preset, and how long each of them sounds, or what else is measured. */
+async function exportedPads(page: Page, name: string, measure = sounding) {
   const field = page.getByRole('textbox', { name: 'Instrument name', exact: true });
   await field.fill(name);
   await field.blur();
@@ -152,7 +186,7 @@ async function exportedPads(page: Page, name: string) {
     const wav = await Object.values(zip.files)
       .find((file) => file.name.endsWith(sample))!
       .async('nodebuffer');
-    result.push([lokey - 52, sounding(wav)]);
+    result.push([lokey - 52, measure(wav)]);
   }
   return result.sort(([a], [b]) => a - b);
 }
@@ -289,6 +323,172 @@ test('the fields next to each other are level, also below a label of two lines',
         }),
       );
       expect(slanted, `at ${width} px, ${percent}%`).toEqual([]);
+    }
+  }
+});
+
+/** The note of each pad of the OP-XY in a General MIDI kit, by pad. */
+const LAYOUT = [36, 35, 38, 40, 37, 39, 54, 70, 42, 75, 46, 69, 45, 51, 47, 49, 50, 56, 81, 41, 64, 76, 63, 73]; // prettier-ignore
+const padBox = (dialog: Locator, pad: number) =>
+    dialog.getByRole('checkbox', { name: new RegExp(`^Record pad ${pad}, `) }),
+  padNote = (dialog: Locator, pad: number) =>
+    dialog.getByRole('spinbutton', { name: new RegExp(`^Note for pad ${pad}, `) });
+/** The pads of the exported preset, each with the note that is heard on it. */
+async function exportedNotes(page: Page, name: string) {
+  return (await exportedPads(page, name, pitch)).map(([pad, measured]) => {
+    const note = Math.round((measured - 200) / 40) + 36;
+    expect(Math.abs(measured - hertz(note)), `the pitch on pad ${pad}`).toBeLessThan(10);
+    return [pad, note];
+  });
+}
+
+test('a General MIDI kit is recorded onto the layout of the OP-XY, each sound on its own key', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await installDrumMachine(page, [], 0.2);
+  await gotoWorkspace(page, 'drum');
+  const dialog = await openKit(page, 'layout');
+  await expect(dialog.getByRole('radio', { name: /^Match the OP-XY layout/ })).toBeChecked();
+  await record(dialog, 180_000);
+  expect(await notes(page)).toEqual(LAYOUT);
+  await expect(dialog.getByText('Finished. 24 notes of 24 recorded.')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Add selected takes' }).click();
+  await expect(dialog.getByRole('status').filter({ hasText: '24 takes added' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  expect(await exportedNotes(page, 'Layout')).toEqual(
+    LAYOUT.map((note, index) => [index + 1, note]),
+  );
+});
+
+test('a changed note, a pad left out, a silent note and a pad that is kept go where they belong', async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  await installDrumMachine(page, [70], 0.2);
+  await gotoWorkspace(page, 'drum');
+  const dialog = await openKit(page, 1);
+  // A sound that is on pad 2 before, from another note than that of the pad.
+  await dialog.getByLabel('First note', { exact: true }).fill('60');
+  await dialog.getByLabel('First pad', { exact: true }).fill('2');
+  await record(dialog);
+  await dialog.getByRole('button', { name: 'Add selected takes' }).click();
+  await expect(dialog.getByRole('status').filter({ hasText: '1 take added' })).toBeVisible();
+
+  await dialog.getByRole('radio', { name: /^Match the OP-XY layout/ }).check();
+  await dialog.getByRole('radio', { name: /^Keep/ }).check();
+  for (const pad of [5, ...Array.from({ length: 14 }, (_, index) => index + 11)])
+    await padBox(dialog, pad).uncheck();
+  // The same note twice is refused, and nothing is played.
+  await padNote(dialog, 9).fill('36');
+  await startButton(dialog).click();
+  await expect(dialog.getByRole('alert')).toContainText('MIDI note 36 is chosen for pads 1 and 9');
+  expect(await notes(page)).toEqual([60]);
+  await padNote(dialog, 9).fill('44');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await record(dialog);
+  expect(await notes(page)).toEqual([60, 36, 38, 40, 39, 54, 70, 44, 75]);
+  await expect(dialog.getByRole('region', { name: 'Silent notes' })).toContainText(
+    'pad 8, shaker, ',
+  );
+  await expect(dialog.locator('[data-pad-take="9"]')).toContainText('Pad 9, closed hi-hat');
+  await dialog.getByRole('button', { name: 'Add selected takes' }).click();
+  await expect(dialog.getByRole('status').filter({ hasText: '7 takes added' })).toBeVisible();
+
+  // It is still chosen when the recorder is opened again.
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  expect(await exportedNotes(page, 'Changed')).toEqual([
+    [1, 36],
+    [2, 60],
+    [3, 38],
+    [4, 40],
+    [6, 39],
+    [7, 54],
+    [9, 44],
+    [10, 75],
+  ]);
+  await page
+    .getByRole('navigation', { name: 'Drum workflow', exact: true })
+    .getByRole('button', { name: /Add sounds$/ })
+    .click();
+  await page.getByRole('button', { name: 'Record', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Record notes automatically' }).click();
+  await expect(padNote(dialog, 9)).toHaveValue('44');
+  await expect(padBox(dialog, 5)).not.toBeChecked();
+  await dialog.getByRole('button', { name: 'Put the standard notes back' }).click();
+  await expect(padNote(dialog, 9)).toHaveValue('42');
+});
+
+test('the pads of the layout fit small screens and large text, and work with the keyboard', async ({
+  page,
+}) => {
+  await installDrumMachine(page, [], 0.2);
+  await gotoWorkspace(page, 'drum');
+  const dialog = await openKit(page, 'layout'),
+    rows = dialog.getByRole('list', { name: 'Notes and pads' }).getByRole('listitem');
+  await expect(rows).toHaveCount(24);
+  // The main button is a light surface in the dark recorder, and its name can be read on it.
+  const [ink, surface] = await startButton(dialog).evaluate((button) => {
+    const { color, backgroundColor } = getComputedStyle(button);
+    return [color, backgroundColor].map((value) => Number(/\d+/.exec(value)![0]));
+  });
+  expect(surface - ink).toBeGreaterThan(100);
+  await padBox(dialog, 9).focus();
+  await page.keyboard.press('Space');
+  await expect(padBox(dialog, 9)).not.toBeChecked();
+  await expect(padNote(dialog, 9)).toBeDisabled();
+  await page.keyboard.press('Space');
+  await expect(padBox(dialog, 9)).toBeFocused();
+  await padNote(dialog, 9).focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(padNote(dialog, 9)).toHaveValue('43');
+  // Two pads with one note show the longest hint.
+  await padNote(dialog, 9).fill('41');
+  for (const [width, percent] of [
+    [1280, 100],
+    [390, 100],
+    [320, 100],
+    [390, 200],
+    [320, 200],
+  ]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.addStyleTag({ content: `html{font-size:${percent}% !important}` });
+    const where = `at ${width} px, ${percent}%`,
+      all = await rows.evaluateAll((items) =>
+        items.map((item) => {
+          const outer = item.getBoundingClientRect();
+          return {
+            left: outer.left,
+            right: outer.right,
+            height: outer.height,
+            spills: [...item.querySelectorAll('*')]
+              .filter((inner) => {
+                const { left, right } = inner.getBoundingClientRect();
+                return (
+                  left < outer.left - 1 ||
+                  right > outer.right + 1 ||
+                  (inner.matches('div, label') && inner.scrollWidth > inner.clientWidth + 1)
+                );
+              })
+              .map((inner) => inner.outerHTML.slice(0, 120)),
+            targets: [...item.querySelectorAll('input[type="number"], div > label')].map(
+              (target) => {
+                const box = target.getBoundingClientRect();
+                return Math.min(box.width, box.height);
+              },
+            ),
+          };
+        }),
+      );
+    for (const [index, row] of all.entries()) {
+      expect(row.left, `left of pad ${index + 1} ${where}`).toBeGreaterThanOrEqual(0);
+      expect(row.right, `right of pad ${index + 1} ${where}`).toBeLessThanOrEqual(width);
+      expect(row.spills, `pad ${index + 1} ${where}`).toEqual([]);
+      expect(row.targets).toHaveLength(2);
+      for (const smallest of row.targets)
+        expect(smallest, `pad ${index + 1} ${where}`).toBeGreaterThanOrEqual(44);
+      // On a phone the box, the name and the note of a pad are next to each other.
+      if (width === 390 && percent === 100) expect(row.height).toBeLessThan(110);
     }
   }
 });

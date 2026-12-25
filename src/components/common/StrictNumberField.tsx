@@ -11,6 +11,8 @@ export interface FieldProblem {
 }
 interface Props extends FieldProblem, NumberRange {
   label: string;
+  /** What is shown for it where the rest of the label is next to it already. */
+  shownLabel?: string;
   inputLabel?: string;
   hint?: string;
   /** The last number that could be used. */
@@ -26,6 +28,7 @@ interface Props extends FieldProblem, NumberRange {
  */
 export function StrictNumberField({
   label,
+  shownLabel = label,
   inputLabel = label,
   hint,
   value,
@@ -53,7 +56,7 @@ export function StrictNumberField({
   };
   return (
     <label>
-      {label}
+      {shownLabel}
       <input
         type="number"
         aria-label={inputLabel}

@@ -1,7 +1,15 @@
 import type { ReactNode } from 'react';
+import { KitLayoutFields, KitOrderChoice } from './KitLayoutFields';
 import { StrictNumberField, type FieldProblem } from './StrictNumberField';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
-import { DRUM_PADS, padList, type DrumRunRow, type PadDecision } from '../../utils/drumPads';
+import { capital, namedPad, type PadLayout } from '../../utils/drumLayout';
+import {
+  DRUM_PADS,
+  padList,
+  padSubject,
+  type DrumRunRow,
+  type PadDecision,
+} from '../../utils/drumPads';
 
 /** What was asked of one note and pad, told as "pad 3, D2 (MIDI 38)". */
 interface Told {
@@ -9,6 +17,15 @@ interface Told {
   text: string;
 }
 interface Props {
+  /** Whether each pad gets the note of its sound, and which note that is. */
+  layout: PadLayout;
+  onInOrder: (inOrder: boolean) => void;
+  onPadNote: (padIndex: number, note: number) => void;
+  onLeaveOut: (padIndex: number, out: boolean) => void;
+  onStandardNotes: () => void;
+  /** The name of the sound that is on a pad now. */
+  soundOn: (padIndex: number) => string | undefined;
+  noteName?: (note: number) => string;
   firstNote: number;
   firstPad: number;
   count: number;
@@ -71,7 +88,10 @@ export function DrumKitCapture({
     kept = rows.filter(({ action }) => action === 'keep'),
     played = rows.length - kept.length,
     all = (choice: PadDecision['choice']) => taken.every(({ action }) => action === choice),
-    pads = (some: readonly DrumRunRow[]) => padList(some.map(({ padIndex }) => padIndex)),
+    indices = (some: readonly DrumRunRow[]) => some.map(({ padIndex }) => padIndex),
+    { layout } = props,
+    { inOrder } = layout,
+    told = ({ action, sound }: DrumRunRow) => actionText[action](sound?.name ?? ''),
     unavailable = running || blocked;
   return (
     <section className="studio-kit-capture" aria-label="Record the kit">
@@ -80,48 +100,67 @@ export function DrumKitCapture({
         Each note is played on your instrument in turn and recorded for its own pad. A note that
         stays silent leaves its pad as it is, and the recording goes on with the next one.
       </p>
+      <KitOrderChoice inOrder={inOrder} disabled={running} onChange={props.onInOrder} />
       <div className="studio-guided-fields">
-        <StrictNumberField
-          label="First note"
-          {...props.field('First note')}
-          step={1}
-          hint={describeNote(props.firstNote)}
-          value={props.firstNote}
-          min={0}
-          max={127}
-          disabled={running}
-          set={props.onFirstNote}
-        />
-        <StrictNumberField
-          label="Number of pads"
-          {...props.field('Number of pads')}
-          step={1}
-          hint="one note for each pad"
-          value={props.count}
-          min={1}
-          max={DRUM_PADS}
-          disabled={running}
-          set={props.onCount}
-        />
-        <StrictNumberField
-          label="First pad"
-          {...props.field('First pad')}
-          step={1}
-          hint="the pad for the first note"
-          value={props.firstPad + 1}
-          min={1}
-          max={DRUM_PADS}
-          disabled={running}
-          set={(pad) => props.onFirstPad(pad - 1)}
-        />
+        {inOrder && (
+          <>
+            <StrictNumberField
+              label="First note"
+              {...props.field('First note')}
+              step={1}
+              hint={describeNote(props.firstNote)}
+              value={props.firstNote}
+              min={0}
+              max={127}
+              disabled={running}
+              set={props.onFirstNote}
+            />
+            <StrictNumberField
+              label="Number of pads"
+              {...props.field('Number of pads')}
+              step={1}
+              hint="one note for each pad"
+              value={props.count}
+              min={1}
+              max={DRUM_PADS}
+              disabled={running}
+              set={props.onCount}
+            />
+            <StrictNumberField
+              label="First pad"
+              {...props.field('First pad')}
+              step={1}
+              hint="the pad for the first note"
+              value={props.firstPad + 1}
+              min={1}
+              max={DRUM_PADS}
+              disabled={running}
+              set={(pad) => props.onFirstPad(pad - 1)}
+            />
+          </>
+        )}
         {props.holdField}
       </div>
-      {rows.length > 0 && (
+      {!inOrder && (
+        <KitLayoutFields
+          layout={layout}
+          rows={rows}
+          soundOn={props.soundOn}
+          noteName={props.noteName}
+          actionText={told}
+          field={props.field}
+          disabled={running}
+          onNote={props.onPadNote}
+          onLeaveOut={props.onLeaveOut}
+          onStandardNotes={props.onStandardNotes}
+        />
+      )}
+      {inOrder && rows.length > 0 && (
         <ul className="studio-kit-map" aria-label="Notes and pads">
-          {rows.map(({ note, padIndex, sound, action }) => (
-            <li key={padIndex} data-kit-action={action}>
-              <strong>Pad {padIndex + 1}</strong>, {describeNote(note)}:{' '}
-              {actionText[action](sound?.name ?? '')}
+          {rows.map((row) => (
+            <li key={row.padIndex} data-kit-action={row.action}>
+              <strong>{capital(namedPad(row.padIndex))}</strong>, {describeNote(row.note)}:{' '}
+              {told(row)}
             </li>
           ))}
         </ul>
@@ -132,7 +171,7 @@ export function DrumKitCapture({
             {taken.length === 1 ? 'A pad already has a sound' : 'Some pads already have sounds'}
           </legend>
           <p>
-            What happens to the sound{taken.length === 1 ? '' : 's'} on {pads(taken)}?
+            What happens to the sound{taken.length === 1 ? '' : 's'} on {padList(indices(taken))}?
           </p>
           <label>
             <input
@@ -171,7 +210,10 @@ export function DrumKitCapture({
         <p data-studio-range-summary>
           Records {played} {played === 1 ? 'note' : 'notes'}.{' '}
           {kept.length > 0 &&
-            `${pads(kept)[0].toUpperCase()}${pads(kept).slice(1)} ${kept.length === 1 ? 'keeps its sound and is' : 'keep their sounds and are'} not recorded. `}
+            `${padSubject(indices(kept))} ${kept.length === 1 ? 'keeps its sound and is' : 'keep their sounds and are'} not recorded. `}
+          {!inOrder &&
+            layout.leftOut.length > 0 &&
+            `${padSubject(layout.leftOut)} ${layout.leftOut.length === 1 ? 'is' : 'are'} left out. `}
           {props.timing}
         </p>
       )}
@@ -247,8 +289,9 @@ export function DrumKitCapture({
           </p>
           {props.allSilent && (
             <p>
-              No note was heard at all. Check the MIDI channel, the first note and the audio input,
-              and play a test note.
+              No note was heard at all. Check the MIDI channel,{' '}
+              {inOrder ? 'the first note' : 'the notes of the pads'} and the audio input, and play a
+              test note.
             </p>
           )}
           <div className="studio-action-row">
