@@ -12,10 +12,13 @@ type Kit = {
   littleEndian?: boolean;
   start: number[];
   end: number[];
-  frames?: number;
+  /** Chunks after the sound. */
+  after?: number[];
+  /** What the file says of its sound, when that is not the plain truth. */
+  claim?: { frames?: number; soundBytes?: number; soundOffset?: number };
+  soundless?: boolean;
+  nameless?: boolean;
 };
-
-const FRAMES = 6;
 
 function kit({
   type,
@@ -24,7 +27,10 @@ function kit({
   littleEndian = false,
   start,
   end,
-  frames = FRAMES,
+  after = [],
+  claim = {},
+  soundless = false,
+  nameless = false,
 }: Kit): ArrayBuffer {
   const text = (value: string) => Array.from(value, (letter) => letter.charCodeAt(0));
   const u32 = (value: number) => [24, 16, 8, 0].map((shift) => (value >>> shift) & 255);
@@ -46,12 +52,26 @@ function kit({
     }),
   );
   const rate = [0x40, 0x0e, 0xac, 0x44, 0, 0, 0, 0, 0, 0];
-  const comm = [...u16(values.length), ...u32(frames), ...u16(bits), ...rate];
+  const comm = [
+    ...u16(values.length),
+    ...u32(claim.frames ?? values[0].length),
+    ...u16(bits),
+    ...rate,
+  ];
+  const gap = claim.soundOffset ?? 0;
+  const sound = chunk('SSND', [
+    ...u32(gap),
+    ...u32(0),
+    ...Array.from({ length: gap }, () => 99),
+    ...audio,
+  ]);
+  if (claim.soundBytes !== undefined) sound.splice(4, 4, ...u32(claim.soundBytes + 8));
   const chunks = [
     ...text(type ? 'AIFC' : 'AIFF'),
-    ...chunk('COMM', type ? [...comm, ...text(type), 0, 0] : comm),
+    ...chunk('COMM', type && !nameless ? [...comm, ...text(type), 0, 0] : comm),
     ...chunk('APPL', text(`op-1${JSON.stringify({ type: 'drum', drum_version: 2, start, end })}`)),
-    ...chunk('SSND', [...u32(0), ...u32(0), ...audio]),
+    ...(soundless ? [] : sound),
+    ...after,
   ];
   return new Uint8Array([...text('FORM'), ...u32(chunks.length), ...chunks]).buffer;
 }
@@ -118,8 +138,6 @@ describe('the encodings that the OP-1 import reads', () => {
         bits,
         littleEndian: true,
         values,
-        // A small count of frames makes the parser read the positions as bytes.
-        frames: 1,
         start: [0, 10 * width - 1],
         end: [10 * width - 1, 40 * width],
       });
@@ -134,6 +152,114 @@ describe('the encodings that the OP-1 import reads', () => {
       ]);
     },
   );
+
+  /** Frames 1 to `count`, so that a cut says where it lies. */
+  const counted = (count: number) => Array.from({ length: count }, (_, frame) => frame + 1);
+  const cuts = async (file: ArrayBuffer) =>
+    (await parseOP1DrumPreset(file, 'kit.aif')).samples.map((sample) =>
+      [...sample.audioBuffer.getChannelData(0)].map((value) => Math.round(value * 2 ** 15)),
+    );
+
+  it.each([4, 40, 400])(
+    'takes positions for bytes as soon as one lies past the %i frames of the sound',
+    async (frames) => {
+      const half = frames / 2;
+      const file = kit({
+        bits: 16,
+        values: [counted(frames)],
+        // Only the end of the last sound tells.
+        start: [0, frames],
+        end: [frames, 2 * frames],
+      });
+      expect(await cuts(file)).toEqual([
+        counted(frames).slice(0, half),
+        counted(frames).slice(half),
+      ]);
+    },
+  );
+
+  it.each([4, 40, 400])(
+    'takes positions up to the %i frames of the sound for frames',
+    async (n) => {
+      const file = kit({ bits: 16, values: [counted(n)], start: [0, 1], end: [1, n] });
+      expect(await cuts(file)).toEqual([[1], counted(n).slice(1)]);
+    },
+  );
+
+  it('spreads the large positions of a real OP-1 over the sound', async () => {
+    const unit = 4096;
+    const file = kit({
+      type: 'sowt',
+      bits: 16,
+      littleEndian: true,
+      values: [counted(400)],
+      start: [0, 100 * unit, 250 * unit],
+      end: [100 * unit, 250 * unit, 400 * unit],
+    });
+    expect(await cuts(file)).toEqual([
+      counted(400).slice(0, 100),
+      counted(400).slice(100, 250),
+      counted(400).slice(250),
+    ]);
+  });
+
+  // A chunk of 40 bytes behind the sound.
+  const after = [...'JUNK'].map((letter) => letter.charCodeAt(0)).concat(0, 0, 0, 32);
+  after.push(...Array.from({ length: 32 }, () => 77));
+
+  it.each([
+    ['frames', 1],
+    ['bytes', 2],
+    ['the unit of the OP-1', 4096],
+  ])('reads no chunk behind the sound, with positions in %s', async (_name, unit) => {
+    const places = { start: [0, 20 * unit], end: [20 * unit, 40 * unit] };
+    const file = kit({ bits: 16, values: [counted(40)], after, ...places });
+    expect(await cuts(file)).toEqual([counted(40).slice(0, 20), counted(40).slice(20)]);
+  });
+
+  it('ends with the sound when the file claims more frames than it holds', async () => {
+    const places = { start: [0, 20], end: [20, 50] };
+    const claim = { frames: 50 };
+    expect(await cuts(kit({ bits: 16, values: [counted(40)], after, claim, ...places }))).toEqual([
+      counted(40).slice(0, 20),
+      counted(40).slice(20),
+    ]);
+  });
+
+  it.each([1, 4096])('keeps to the file when it is cut short (unit %i)', async (unit) => {
+    const file = kit({
+      bits: 16,
+      values: [counted(40)],
+      claim: { soundBytes: 4_000_000 },
+      start: [0, 20 * unit],
+      end: [20 * unit, 40 * unit],
+    });
+    expect(await cuts(file)).toEqual([counted(40).slice(0, 20), counted(40).slice(20)]);
+  });
+
+  it('begins where SSND says that the sound begins', async () => {
+    const claim = { soundOffset: 6 };
+    const file = kit({ bits: 16, values: [counted(8)], after, claim, start: [0, 4], end: [4, 8] });
+    expect(await cuts(file)).toEqual([
+      [1, 2, 3, 4],
+      [5, 6, 7, 8],
+    ]);
+  });
+
+  it('refuses a file without sound', async () => {
+    const file = kit({ bits: 16, values: [counted(8)], soundless: true, start: [0], end: [8] });
+    await expect(parseOP1DrumPreset(file, 'kit.aif')).rejects.toThrow(
+      /^“kit\.aif” holds no sound data\. It may be damaged\. Nothing was changed\. Choose another file\.$/,
+    );
+  });
+
+  it('refuses an AIFC file that does not name the type of its sound', async () => {
+    const values = [[1, 2, 3, 4, 5, 6]];
+    const file = kit({ type: 'sowt', nameless: true, bits: 16, values, start: [0], end: [6] });
+    await expect(parseOP1DrumPreset(file, 'kit.aif')).rejects.toThrow(
+      /^“kit\.aif” holds sound without the name of its type\. The OP-1 import only reads .* Add sounds\.$/,
+    );
+  });
 
   it.each([
     ['8-bit', undefined, 8, '8-bit'],

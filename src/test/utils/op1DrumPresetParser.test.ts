@@ -48,7 +48,8 @@ function createMockAIFFDrumV1(): ArrayBuffer {
   };
 
   const metadataJson = JSON.stringify(metadata);
-  const applText = 'op-1' + metadataJson;
+  // A chunk has an even length, or the next one is not found.
+  const applText = `op-1${metadataJson}${metadataJson.length % 2 ? ' ' : ''}`;
   const applBytes = textEncoder.encode(applText);
   const applChunk = textEncoder.encode('APPL');
   const applSize = new ArrayBuffer(4);
@@ -170,7 +171,8 @@ function createMockAIFCDrumV2(): ArrayBuffer {
   };
 
   const metadataJson = JSON.stringify(metadata);
-  const applText = 'op-1' + metadataJson;
+  // A chunk has an even length, or the next one is not found.
+  const applText = `op-1${metadataJson}${metadataJson.length % 2 ? ' ' : ''}`;
   const applBytes = textEncoder.encode(applText);
   const applChunk = textEncoder.encode('APPL');
   const applSize = new ArrayBuffer(4);

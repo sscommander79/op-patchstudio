@@ -28,7 +28,7 @@ export interface OP1DrumPreset {
 }
 
 /** The sound in the file is stored in a way that this import cannot read. The text is for the user. */
-class UnreadableEncodingError extends Error {}
+class UnreadableSoundError extends Error {}
 
 type SoundEncoding = Pick<
   ReturnType<typeof parseCommChunk>,
@@ -36,9 +36,14 @@ type SoundEncoding = Pick<
 >;
 
 /** Only whole numbers of 16 or 24 bits without compression pass; the byte order may be either. */
-function requireReadableEncoding(encoding: SoundEncoding | null, filename: string) {
+function requireReadableEncoding(
+  encoding: SoundEncoding | null,
+  formatId: string,
+  filename: string,
+) {
   const type = encoding?.compressionType;
-  const uncompressed = type === undefined || ['NONE', 'twos', 'sowt'].includes(type);
+  const nameless = type === undefined && formatId === 'AIFC';
+  const uncompressed = type === undefined ? !nameless : ['NONE', 'twos', 'sowt'].includes(type);
   if (encoding && uncompressed && (encoding.bitDepth === 16 || encoding.bitDepth === 24)) return;
   const found = !encoding
     ? 'no description of its sound'
@@ -46,12 +51,14 @@ function requireReadableEncoding(encoding: SoundEncoding | null, filename: strin
       ? `${encoding.bitDepth}-bit float sound`
       : uncompressed
         ? `${encoding.bitDepth}-bit sound`
-        : type === 'ulaw'
-          ? 'µ-law sound'
-          : type === 'alaw'
-            ? 'A-law sound'
-            : `sound of the type “${type}”`;
-  throw new UnreadableEncodingError(
+        : nameless
+          ? 'sound without the name of its type'
+          : type === 'ulaw'
+            ? 'µ-law sound'
+            : type === 'alaw'
+              ? 'A-law sound'
+              : `sound of the type “${type}”`;
+  throw new UnreadableSoundError(
     `“${filename}” holds ${found}. The OP-1 import only reads 16-bit and 24-bit sound without compression. Nothing was changed. You can add the file as ordinary audio with Add sounds.`,
   );
 }
@@ -89,6 +96,7 @@ export async function parseOP1DrumPreset(
     let bitDepth = 16;
     let sampleRate = 44100;
     let ssndOffset = 0;
+    let ssndSize = 0;
     let isLittleEndian = false; // Track byte order for audio data
     let encoding: SoundEncoding | null = null;
 
@@ -127,6 +135,7 @@ export async function parseOP1DrumPreset(
       if (chunkId === 'SSND') {
         // SSND chunk structure: offset (4 bytes) + blockSize (4 bytes) + audio data
         ssndOffset = chunkDataOffset; // Store the SSND chunk start for reference
+        ssndSize = chunkSize;
       }
 
       // Parse custom OP-1 metadata chunks
@@ -286,33 +295,35 @@ export async function parseOP1DrumPreset(
       offset += 8 + chunkSize + (chunkSize % 2 === 1 ? 1 : 0); // Account for padding
     }
 
-    requireReadableEncoding(encoding, filename);
+    requireReadableEncoding(encoding, formatId, filename);
+    // The offset and block size take the first 8 bytes of the chunk; then comes the sound.
+    if (ssndOffset === 0 || ssndOffset + 8 > arrayBuffer.byteLength)
+      throw new UnreadableSoundError(
+        `“${filename}” holds no sound data. It may be damaged. Nothing was changed. Choose another file.`,
+      );
+    const soundOffset = 8 + dataView.getUint32(ssndOffset, false);
+    const ssndDataStart = ssndOffset + soundOffset;
+    // Neither a chunk behind it nor more than the file has.
+    const ssndDataLength = Math.max(
+      0,
+      Math.min(ssndSize - soundOffset, arrayBuffer.byteLength - ssndDataStart),
+    );
 
     if (sampleMetadata.length === 0) {
       throw new Error('No sample metadata found in OP-1 drum preset file');
     }
 
-    // After parsing all chunks and before extracting samples:
-    // Determine if APPL chunk start/end are byte offsets or sample frames
-    let isByteOffsets = false;
-    if (sampleMetadata.length > 0 && numSampleFrames > 0) {
-      // If the first start/end is much larger than numSampleFrames, treat as bytes
-      const threshold = 10 * numSampleFrames; // heuristic: 10x sample frames
-      if (sampleMetadata[0].startSample > threshold || sampleMetadata[0].endSample > threshold) {
-        isByteOffsets = true;
-      }
-    }
+    // Positions are sample frames, unless one of them lies past the last frame. Then they are bytes,
+    // or the larger unit of the OP-1, which is scaled below.
+    const isByteOffsets =
+      numSampleFrames > 0 &&
+      sampleMetadata.some(
+        ({ startSample, endSample }) =>
+          startSample > numSampleFrames || endSample > numSampleFrames,
+      );
 
-    // Find SSND chunk's actual audio data start
-    let ssndDataStart = 0;
-    let ssndDataLength = 0;
-    if (ssndOffset > 0) {
-      // SSND chunk: offset (4 bytes) + blockSize (4 bytes) + audio data
-      const ssndOffsetField = dataView.getUint32(ssndOffset, false);
-      ssndDataStart = ssndOffset + 8 + ssndOffsetField;
-      ssndDataLength = arrayBuffer.byteLength - ssndDataStart;
-    }
     const bytesPerSample = channels * (bitDepth / 8);
+    const lastWholeFrame = Math.floor(ssndDataLength / bytesPerSample) * bytesPerSample;
 
     // If using byte offsets and the largest end offset is greater than the actual SSND data, scale all offsets
     if (isByteOffsets && sampleMetadata.length > 0 && ssndDataLength > 0) {
@@ -332,26 +343,22 @@ export async function parseOP1DrumPreset(
     for (const [sampleIdx, metadata] of sampleMetadata.entries()) {
       if (metadata.keyIndex >= 0 && metadata.keyIndex < 24) {
         let sampleStartByte = 0;
-        let sampleByteLength = 0;
         let sampleEndByte = 0;
         if (isByteOffsets) {
           // start/end are byte offsets from ssndDataStart
           // Round up to a whole frame, so that no byte of another sample or channel is read
           const wholeFrame = (bytes: number) => Math.ceil(bytes / bytesPerSample) * bytesPerSample;
-          const lastWholeFrame = Math.floor(ssndDataLength / bytesPerSample) * bytesPerSample;
 
           sampleStartByte = ssndDataStart + wholeFrame(metadata.startSample);
           sampleEndByte = ssndDataStart + Math.min(wholeFrame(metadata.endSample), lastWholeFrame);
-          sampleByteLength = sampleEndByte - sampleStartByte;
         } else {
           // start/end are sample frames
           sampleStartByte = ssndDataStart + metadata.startSample * bytesPerSample;
-          sampleEndByte = ssndDataStart + metadata.endSample * bytesPerSample;
-          sampleByteLength = (metadata.endSample - metadata.startSample) * bytesPerSample;
+          sampleEndByte =
+            ssndDataStart + Math.min(metadata.endSample * bytesPerSample, lastWholeFrame);
         }
-        const sampleLength = isByteOffsets
-          ? Math.floor(sampleByteLength / bytesPerSample)
-          : metadata.endSample - metadata.startSample;
+        const sampleByteLength = sampleEndByte - sampleStartByte;
+        const sampleLength = Math.floor(sampleByteLength / bytesPerSample);
         // Only proceed if all values are valid
         if (
           sampleLength > 0 &&
@@ -459,7 +466,7 @@ export async function parseOP1DrumPreset(
       bitDepth,
     };
   } catch (error) {
-    if (error instanceof UnreadableEncodingError) throw error;
+    if (error instanceof UnreadableSoundError) throw error;
     console.error('Error parsing OP-1 drum preset:', error);
     throw new Error(
       `Failed to parse OP-1 drum preset: ${error instanceof Error ? error.message : 'Unknown error'}`,
