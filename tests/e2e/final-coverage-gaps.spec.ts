@@ -1,5 +1,5 @@
 import { test as base, expect, type Page } from './control-audit-test';
-import { applyAudioImport } from './import-helpers';
+import { ADD_SOUNDS, applyAudioImport } from './import-helpers';
 import { expectDrumLoaded, expectMultisampleLoaded, gotoWorkspace } from './workspace-actions';
 
 // Final coverage gaps. Each test reaches a control the current source inventory shows with no recorded
@@ -252,7 +252,7 @@ test('drum focus: Zoom and edit waveform saves a shorter playback end, and Repla
   await (await choosing).setFiles(tone('gap-new.wav', 440));
   const review = page.getByRole('dialog', { name: 'Import audio' });
   await expect(review.getByLabel('Destination for gap-new.wav')).toHaveValue('replace:2');
-  await review.getByRole('button', { name: 'Add selected sounds' }).click();
+  await review.getByRole('button', { name: ADD_SOUNDS }).click();
   await expect(review).toBeHidden();
   await expect(page.getByRole('heading', { name: 'Pad 3 · gap-new.wav' })).toBeVisible();
   await expect(
@@ -417,11 +417,9 @@ test('an empty keyboard note targets the adjacent Add sounds chooser and imports
   await page.getByRole('button', { name: 'Add sounds to MIDI 73', exact: true }).click();
   await (await choosing).setFiles(tone('no-pitch-in-name.wav'));
   const review = page.getByRole('dialog', { name: 'Import audio' });
-  await expect(
-    review.getByRole('button', { name: 'Yes, assign to C#4', exact: true }),
-  ).toBeVisible();
-  await review.getByRole('button', { name: 'Yes, assign to C#4', exact: true }).click();
-  await review.getByRole('button', { name: 'Add selected sounds' }).click();
+  // The key that was chosen counts, whatever is heard in the file.
+  await expect(review.getByText('Assigned to C#4', { exact: true })).toBeVisible();
+  await review.getByRole('button', { name: ADD_SOUNDS }).click();
   await expect(review).toBeHidden();
   await expectMultisampleLoaded(page, 1);
   await expect(

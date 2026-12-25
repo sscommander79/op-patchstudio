@@ -2,7 +2,7 @@ import { test, expect, type BrowserContext, type Locator, type Page } from './co
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import JSZip from 'jszip';
-import { applyAudioImport } from './import-helpers';
+import { ADD_SOUNDS, applyAudioImport, assignImportKey } from './import-helpers';
 import {
   expectMultisampleLoaded,
   gotoWorkspace,
@@ -315,9 +315,9 @@ test('replacing a zone too large for Undo asks first, on a phone-sized screen', 
 
   await input.setInputFiles(stereoWav('small-C4.wav', 23));
   const dialog = page.getByRole('dialog', { name: 'Import audio' });
-  await dialog.getByRole('button', { name: /^Yes, assign to / }).click();
+  await assignImportKey(page, 'small-C4.wav', 72);
   await dialog.getByLabel('Assignment for small-C4.wav').selectOption('replace');
-  const add = dialog.getByRole('button', { name: 'Add selected sounds' });
+  const add = dialog.getByRole('button', { name: ADD_SOUNDS });
   const back = dialog.getByRole('button', { name: 'Back to import', exact: true });
   const confirm = question(dialog);
   const box = agreement(dialog);
@@ -495,13 +495,9 @@ test('the question about Undo puts no answer where the button that opened it was
     .getByLabel('choose multisample audio files')
     .setInputFiles(stereoWav('second-C4.wav', 23));
   const adding = page.getByRole('dialog', { name: 'Import audio' });
-  await adding.getByRole('button', { name: /^Yes, assign to / }).click();
+  await assignImportKey(page, 'second-C4.wav', 72);
   await adding.getByLabel('Assignment for second-C4.wav').selectOption('replace');
-  await lookAt(
-    adding,
-    adding.getByRole('button', { name: 'Add selected sounds' }),
-    'Back to import',
-  );
+  await lookAt(adding, adding.getByRole('button', { name: ADD_SOUNDS }), 'Back to import');
   await adding.getByRole('button', { name: 'Cancel import' }).click();
 
   await openAdvanced(page, /Audio output and processing/);

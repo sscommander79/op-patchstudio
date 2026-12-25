@@ -385,8 +385,7 @@ test('slice source, live clock mark, apply, export, undo, and portable provenanc
   );
 
   dialog = await openExternalSlicer(page);
-  await dialog.getByText('Detection settings', { exact: true }).click();
-  await dialog.getByText('Detailed timing', { exact: true }).click();
+  await dialog.locator('details[data-advanced] > summary').click();
   await dialog.getByRole('button', { name: 'Reset to full source' }).click();
   const sourceFrames = Number(await dialog.getByLabel('Sound 1 End frame').inputValue());
   // Source dimensions come from the file header, not a device-rate browser decode.
@@ -571,12 +570,12 @@ test('edited slicing session survives browser Back until explicitly discarded', 
 }) => {
   await gotoWorkspace(page, 'drum');
   const dialog = await openExternalSlicer(page);
-  await dialog.getByLabel('Destination pad').selectOption('2');
+  await dialog.getByLabel('Destination pad').selectOption('8');
   await dialog.getByRole('button', { name: 'Assign selected sound', exact: true }).click();
   await page.goBack();
   await expect(dialog).toBeVisible();
   await expect(page).toHaveURL(/#\/studio\/drum$/);
-  await expect(dialog.locator('[data-slice-pad="2"]')).toHaveAttribute('aria-label', /Sound 1/);
+  await expect(dialog.locator('[data-slice-pad="8"]')).toHaveAttribute('aria-label', /Sound 1/);
   // Escape asks before discarding; a second Escape answers the question with Keep editing.
   await page.keyboard.press('Escape');
   const discardPrompt = dialog
@@ -587,7 +586,7 @@ test('edited slicing session survives browser Back until explicitly discarded', 
   await page.keyboard.press('Escape');
   await expect(discardPrompt).toHaveCount(0);
   await expect(dialog).toBeVisible();
-  await expect(dialog.locator('[data-slice-pad="2"]')).toHaveAttribute('aria-label', /Sound 1/);
+  await expect(dialog.locator('[data-slice-pad="8"]')).toHaveAttribute('aria-label', /Sound 1/);
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(discardPrompt).toBeVisible();
   await dialog.getByRole('button', { name: 'Discard changes and close', exact: true }).click();
@@ -619,21 +618,19 @@ for (const viewport of [
     const body = dialog.getByRole('main', { name: 'Slicing controls' });
     await body.focus();
     await body.press('Home');
-    const detection = dialog.getByText('Detection settings', { exact: true });
-    await detection.focus();
-    await detection.press('Enter');
+    const advanced = dialog.locator('details[data-advanced] > summary');
+    await advanced.focus();
+    await advanced.press('Enter');
     await expect(dialog.getByLabel('Detection sensitivity')).toBeVisible();
-    await expect(detection).toBeFocused();
-    await detection.press('Enter');
+    await expect(dialog.getByLabel('Sound 1 Start frame')).toBeVisible();
+    await expect(advanced).toBeFocused();
+    await advanced.press('Enter');
     await expect(dialog.getByLabel('Detection sensitivity')).not.toBeVisible();
     await dialog.getByRole('button', { name: 'Split sound', exact: true }).scrollIntoViewIfNeeded();
     await expect(dialog.getByRole('button', { name: 'Split sound', exact: true })).toBeVisible();
-    const timing = dialog.getByText('Detailed timing', { exact: true });
-    await timing.focus();
-    await timing.press('Enter');
-    await expect(dialog.getByLabel('Sound 1 Start frame')).toBeVisible();
+    await advanced.press('Enter');
     await dialog.getByLabel('Destination pad').scrollIntoViewIfNeeded();
-    await expect(dialog.getByRole('region', { name: 'Assign to keys' })).toBeVisible();
+    await expect(dialog.getByRole('region', { name: 'Assign to pads' })).toBeVisible();
     const footerAfter = await cancel.boundingBox();
     expect(footerAfter!.y).toBeCloseTo(footerBefore!.y, 1);
     const geometry = await body.evaluate((el) => ({

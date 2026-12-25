@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './control-audit-test';
-import { applyAudioImport, assignImportKey } from './import-helpers';
+import { ADD_SOUNDS, applyAudioImport, assignImportKey } from './import-helpers';
 import { readCurrentSession } from './indexeddb-helpers';
 import { gotoWorkspace, multisampleAssignmentPicker, openWorkspace } from './workspace-actions';
 
@@ -71,7 +71,7 @@ test('a file replaces the excluded zone that was chosen, on a key it shares, on 
   expect(area.x).toBeGreaterThanOrEqual(0);
   expect(area.x + area.width).toBeLessThanOrEqual(390);
   await dialog.screenshot({ path: testInfo.outputPath('replace-excluded-zone.png') });
-  await dialog.getByRole('button', { name: 'Add selected sounds' }).click();
+  await dialog.getByRole('button', { name: ADD_SOUNDS }).click();
   await expect(dialog).toBeHidden();
   await expect(replace).toBeFocused();
   const after = before.map((text) => text.replace('old.wav', 'new.wav'));
@@ -99,13 +99,13 @@ test('a file replaces the excluded zone that was chosen, on a key it shares, on 
   await replace.click();
   await (await again).setFiles(tone('newer.wav', 37));
   await expect(dialog.getByText(/^This replaces “new\.wav” at C3/)).toBeVisible();
-  await dialog.getByRole('button', { name: 'Add selected sounds' }).click();
+  await dialog.getByRole('button', { name: ADD_SOUNDS }).click();
   await expect
     .poll(() => zoneList(page))
     .toEqual(after.map((text) => text.replace('new.wav', 'newer.wav')));
 });
 
-for (const end of ['Add selected sounds', 'Cancel import'])
+for (const end of [ADD_SOUNDS, 'Cancel import'])
   test(`keyboard focus moves to the page heading after “${end}” in the guided setup`, async ({
     page,
   }) => {
@@ -148,7 +148,7 @@ test('keyboard focus moves to the page heading after a replacement in the guided
   const dialog = page.getByRole('dialog', { name: 'Import audio' });
   await assignImportKey(page, 'new.wav', 60);
   await dialog.getByRole('combobox', { name: 'Assignment for new.wav' }).selectOption('replace');
-  await dialog.getByRole('button', { name: 'Add selected sounds' }).press('Enter');
+  await dialog.getByRole('button', { name: ADD_SOUNDS }).press('Enter');
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
   await expect.poll(() => zoneList(page)).toEqual(['new.wav · assigned to C3']);

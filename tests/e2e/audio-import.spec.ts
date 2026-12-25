@@ -1,3 +1,5 @@
+import { ADD_SOUNDS, lookAtFiles } from './import-helpers';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test, type Download } from './audio-context-fixture';
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
@@ -10,6 +12,29 @@ import {
   projectAction,
 } from './workspace-actions';
 
+/** One second of a plain tone, in which the app hears a clear pitch. */
+function sine(hertz: number) {
+  const rate = 48_000,
+    bytes = Buffer.alloc(44 + rate * 2);
+  bytes.write('RIFF', 0);
+  bytes.writeUInt32LE(bytes.length - 8, 4);
+  bytes.write('WAVEfmt ', 8);
+  bytes.writeUInt32LE(16, 16);
+  bytes.writeUInt16LE(1, 20);
+  bytes.writeUInt16LE(1, 22);
+  bytes.writeUInt32LE(rate, 24);
+  bytes.writeUInt32LE(rate * 2, 28);
+  bytes.writeUInt16LE(2, 32);
+  bytes.writeUInt16LE(16, 34);
+  bytes.write('data', 36);
+  bytes.writeUInt32LE(rate * 2, 40);
+  for (let frame = 0; frame < rate; frame++)
+    bytes.writeInt16LE(
+      Math.round(12_000 * Math.sin((2 * Math.PI * hertz * frame) / rate)),
+      44 + frame * 2,
+    );
+  return bytes;
+}
 const fixture = (name: string) => path.join(process.cwd(), 'tests/fixtures/task7-audio', name);
 async function downloadedBytes(download: Download) {
   expect(await download.failure()).toBeNull();
@@ -37,6 +62,7 @@ async function inspectProject(bytes: Buffer) {
 test('actual codec files stay truthful through chooser review, one Apply, and Undo', async ({
   page,
 }) => {
+  await lookAtFiles(page);
   await gotoWorkspace(page, 'drum');
   const decodedRate = await page.evaluate(async () => {
     const context = new AudioContext();
@@ -69,13 +95,9 @@ test('actual codec files stay truthful through chooser review, one Apply, and Un
   await expect(compressed).toContainText(`decoded ${decodedRate} Hz`);
   const wave = dialog.getByLabel('Include original-44100.wav').locator('xpath=ancestor::li');
   await expect(wave).toContainText('source rate 44100 Hz');
-  await dialog.getByRole('button', { name: 'Add selected sounds' }).click();
+  await dialog.getByRole('button', { name: ADD_SOUNDS }).click();
   await expect(dialog).not.toBeVisible();
-  await expectDrumLoaded(page, 0);
-  await page.getByRole('button', { name: 'Organize →', exact: true }).click();
-  await expect(
-    page.getByRole('region', { name: 'Unassigned sounds' }).getByRole('listitem'),
-  ).toHaveCount(expectedPrepared);
+  await expectDrumLoaded(page, expectedPrepared);
 
   const backupEvent = page.waitForEvent('download');
   await projectAction(page, 'Back up project');
@@ -97,9 +119,6 @@ test('actual codec files stay truthful through chooser review, one Apply, and Un
     .getByRole('button', { name: 'Undo', exact: true })
     .click();
   await expectDrumLoaded(page, 0);
-  await expect(
-    page.getByRole('region', { name: 'Unassigned sounds' }).getByRole('listitem'),
-  ).toHaveCount(0);
   const chooser = page.waitForEvent('filechooser');
   await projectAction(page, 'Open project');
   await (
@@ -109,10 +128,7 @@ test('actual codec files stay truthful through chooser review, one Apply, and Un
     mimeType: 'application/zip',
     buffer: backupBytes,
   });
-  await expectDrumLoaded(page, 0);
-  await expect(
-    page.getByRole('region', { name: 'Unassigned sounds' }).getByRole('listitem'),
-  ).toHaveCount(expectedPrepared);
+  await expectDrumLoaded(page, expectedPrepared);
   const restoredEvent = page.waitForEvent('download');
   await projectAction(page, 'Back up project');
   const restored = await inspectProject(await downloadedBytes(await restoredEvent));
@@ -129,6 +145,7 @@ test('desktop row multi-chooser is one reviewed batch with collision-free explic
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name.startsWith('Mobile'), 'desktop row chooser acceptance');
+  await lookAtFiles(page);
   await gotoWorkspace(page, 'drum');
   await page.getByText('Advanced settings +', { exact: true }).click();
   await page.getByRole('button', { name: 'Table', exact: true }).click();
@@ -140,7 +157,7 @@ test('desktop row multi-chooser is one reviewed batch with collision-free explic
   await expect(dialog.getByLabel(/^Include /)).toHaveCount(2);
   await expect(dialog.getByLabel('Destination for texture.wav')).toHaveValue('pad:0');
   await expect(dialog.getByLabel('Destination for kick.wav')).toHaveValue('pad:1');
-  await dialog.getByRole('button', { name: 'Add selected sounds' }).click();
+  await dialog.getByRole('button', { name: ADD_SOUNDS }).click();
   await expectDrumLoaded(page, 2);
   await page
     .getByRole('region', { name: 'Instrument project controls', exact: true })
@@ -210,7 +227,7 @@ test('Replace on a loaded pad proposes that pad and applies the replacement', as
   });
   const dialog = page.getByRole('dialog', { name: 'Import audio' });
   await expect(dialog.getByLabel('Destination for new-snare.wav')).toHaveValue('replace:2');
-  await dialog.getByRole('button', { name: 'Add selected sounds' }).click();
+  await dialog.getByRole('button', { name: ADD_SOUNDS }).click();
   await expect(dialog).not.toBeVisible();
   await expect(
     page
@@ -310,4 +327,132 @@ test('a captured nested drop keeps a valid sibling and reports the blocked child
   await expect(dialog).toContainText('permission denied');
   await dialog.getByRole('button', { name: 'Cancel import' }).click();
   await expectDrumLoaded(page, 0);
+});
+
+/** Drops files on the element, as a person does from a folder. */
+async function dropFiles(target: Locator, names: string[]) {
+  const bytes = Array.from(await readFile(fixture('original.wav')));
+  await target.evaluate(
+    (element, { names, bytes }) => {
+      const data = new DataTransfer();
+      for (const name of names)
+        data.items.add(new File([new Uint8Array(bytes)], name, { type: 'audio/wav' }));
+      for (const type of ['dragover', 'drop'])
+        element.dispatchEvent(
+          new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }),
+        );
+    },
+    { names, bytes },
+  );
+}
+const undo = (page: Page) =>
+  page
+    .getByRole('region', { name: 'Instrument project controls', exact: true })
+    .getByRole('button', { name: 'Undo', exact: true });
+
+test('files with nothing to decide go to an empty kit without a click, and Undo takes all back', async ({
+  page,
+}) => {
+  await gotoWorkspace(page, 'drum');
+  const buffer = await readFile(fixture('original.wav'));
+  await page.getByLabel('choose drum audio files').setInputFiles(
+    ['Loop A', 'Kick', 'Snare', 'Kick 2', 'Low Tom Alt'].map((name) => ({
+      name: `${name}.wav`,
+      mimeType: 'audio/wav',
+      buffer,
+    })),
+  );
+  await expectDrumLoaded(page, 5);
+  await expect(
+    page.getByText('5 sounds are on pads. 2 by order only: Loop A, Kick 2.', { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Import audio' })).toHaveCount(0);
+  await undo(page).click();
+  await expectDrumLoaded(page, 0);
+  await expect(undo(page)).toBeDisabled();
+});
+
+test('Look at files before they are added is off at first, opens the check, and is remembered', async ({
+  page,
+}) => {
+  await gotoWorkspace(page, 'drum');
+  const setting = page.getByRole('checkbox', { name: 'Look at files before they are added' });
+  await page.getByText('Advanced settings +', { exact: true }).click();
+  await expect(setting).not.toBeChecked();
+  await setting.check();
+  await page.reload();
+  await openWorkspace(page, 'drum');
+  await page.getByText('Advanced settings +', { exact: true }).click();
+  await expect(setting).toBeChecked();
+  const buffer = await readFile(fixture('original.wav'));
+  await page
+    .getByLabel('choose drum audio files')
+    .setInputFiles(
+      ['Kick', 'Loop'].map((name) => ({ name: `${name}.wav`, mimeType: 'audio/wav', buffer })),
+    );
+  const dialog = page.getByRole('dialog', { name: 'Import audio' });
+  await expect(dialog.getByLabel('Destination for Kick.wav')).toHaveValue('pad:0');
+  await dialog.getByLabel('Include Loop.wav').uncheck();
+  await dialog.getByRole('button', { name: 'Add 1 sound', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await expectDrumLoaded(page, 1);
+});
+
+test('the check does not run off the side of a narrow window with a long file name', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await gotoWorkspace(page, 'drum');
+  const buffer = await readFile(fixture('original.wav'));
+  const kick = {
+    name: 'Kick from the long tape with a very long name.wav',
+    mimeType: 'audio/wav',
+    buffer,
+  };
+  await page.getByLabel('choose drum audio files').setInputFiles([kick]);
+  await expectDrumLoaded(page, 1);
+  await page.getByLabel('choose drum audio files').setInputFiles([kick]);
+  const dialog = page.getByRole('dialog', { name: 'Import audio' });
+  await expect(dialog.getByLabel(`Destination for ${kick.name}`)).toBeVisible();
+  expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+});
+
+test('15 files on the lower keyboard row are asked about, and none goes to the upper row', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name.startsWith('Mobile'), 'the rows take files on a computer');
+  await gotoWorkspace(page, 'drum');
+  await page.getByText('Advanced settings +', { exact: true }).click();
+  await page.getByRole('button', { name: 'Organize', exact: true }).click();
+  await dropFiles(
+    page.getByRole('region', { name: /Drop zone for lower row/ }),
+    Array.from({ length: 15 }, (_, index) => `Take ${index + 1}.wav`),
+  );
+  const dialog = page.getByRole('dialog', { name: 'Import audio' });
+  await expect(dialog.getByText(/There are more files than places/)).toBeVisible();
+  await expect(dialog.getByLabel('Destination for Take 14.wav')).toHaveValue('pad:23');
+  await expect(dialog.getByLabel('Destination for Take 15.wav')).toHaveValue('unassigned');
+  await expectDrumLoaded(page, 0);
+  await dialog.getByLabel('Include Take 15.wav').uncheck();
+  await dialog.getByRole('button', { name: 'Add 14 sounds', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await expectDrumLoaded(page, 14);
+  await expect(page.locator('.studio-pad-row--upper [data-pad-state="loaded"]')).toHaveCount(0);
+});
+
+test('four files with a clear pitch become an instrument with one click', async ({ page }) => {
+  await gotoWorkspace(page, 'multisample');
+  await page.getByLabel('choose multisample audio files').setInputFiles(
+    [130.81, 261.63, 523.25, 1046.5].map((hertz, index) => ({
+      name: `Part ${index + 1}.wav`,
+      mimeType: 'audio/wav',
+      buffer: sine(hertz),
+    })),
+  );
+  const dialog = page.getByRole('dialog', { name: 'Import audio' });
+  await dialog
+    .getByRole('button', { name: 'Add 4 sounds', exact: true })
+    .click({ timeout: 30_000 });
+  await expect(dialog).toBeHidden();
+  await expectMultisampleLoaded(page, 4);
 });
