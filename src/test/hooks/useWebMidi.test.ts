@@ -5,7 +5,7 @@ import { useWebMidi } from '../../hooks/useWebMidi';
 const midi = vi.hoisted(() => ({
   supported: true,
   enabled: false,
-  inputs: [],
+  inputs: [] as unknown[],
   outputs: [],
   enable: vi.fn(async () => {
     throw new DOMException('permission denied', 'NotAllowedError');
@@ -40,4 +40,26 @@ describe('useWebMidi initialization ownership', () => {
     first.unmount();
     second.unmount();
   });
+});
+
+describe('the listeners of a MIDI device', () => {
+  it.each([undefined, 3])(
+    'are taken off a device that was unplugged in between (channel %s)',
+    (channel) => {
+      const listeners = new Set<unknown>();
+      const source = {
+        addListener: (_type: string, listener: unknown) => listeners.add(listener),
+        removeListener: (_type: string, listener: unknown) => listeners.delete(listener),
+      };
+      midi.inputs = [{ ...source, channels: { 3: source } }];
+      const { result, unmount } = renderHook(() => useWebMidi());
+      const stop = result.current.onMidiEvent(vi.fn(), channel);
+      expect(listeners.size).toBe(1);
+      // As the library does it, in the same list.
+      midi.inputs.pop();
+      stop();
+      expect(listeners.size).toBe(0);
+      unmount();
+    },
+  );
 });

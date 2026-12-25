@@ -1,0 +1,193 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { VirtualMidiKeyboard } from '../../components/multisample/VirtualMidiKeyboard';
+import { AppContextProvider } from '../../context/AppContext';
+import type { MidiDevice, MidiEvent } from '../../utils/midi';
+
+type Listener = { callback: (event: MidiEvent) => void; channel?: number };
+const midi = vi.hoisted(() => ({
+  listeners: new Set<Listener>(),
+  state: {} as { devices: MidiDevice[]; isInitialized: boolean; isSupported: boolean },
+  onMidiEvent: (callback: Listener['callback'], channel?: number) => {
+    const listener = { callback, channel };
+    midi.listeners.add(listener);
+    return () => void midi.listeners.delete(listener);
+  },
+  refreshDevices: () => {},
+}));
+vi.mock('../../hooks/useWebMidi', () => ({
+  useWebMidi: () => ({
+    onMidiEvent: midi.onMidiEvent,
+    refreshDevices: midi.refreshDevices,
+    initialize: vi.fn(),
+    state: midi.state,
+  }),
+}));
+Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() });
+
+const device = (id: string): MidiDevice => ({
+  id,
+  name: id,
+  manufacturer: 'test',
+  type: 'input',
+  state: 'connected',
+});
+const connect = (...ids: string[]) => {
+  midi.state = { isSupported: true, isInitialized: true, devices: ids.map(device) };
+};
+const send = (type: 'noteon' | 'noteoff', note: number, velocity = 100, channel = 1) =>
+  act(() => {
+    for (const listener of [...midi.listeners])
+      if (listener.channel === channel)
+        listener.callback({ type, note, velocity, channel, timestamp: 0 });
+  });
+
+const play = vi.fn();
+const release = vi.fn();
+const released = () => release.mock.calls.map(([note]) => note);
+const keyboard = (assignedNotes: number[], isActive = true) => (
+  <AppContextProvider>
+    <VirtualMidiKeyboard
+      assignedNotes={assignedNotes}
+      onKeyClick={play}
+      // A new function at every render, as when the zones change.
+      onKeyRelease={(note) => release(note)}
+      isActive={isActive}
+      isPinned={false}
+      onTogglePin={() => {}}
+    />
+  </AppContextProvider>
+);
+
+beforeEach(() => {
+  midi.listeners.clear();
+  connect('keys');
+  play.mockClear();
+  release.mockClear();
+});
+afterEach(() => vi.useRealTimers());
+
+describe('a note that a MIDI device holds', () => {
+  it('is released by its note-off when its zone is gone', () => {
+    const view = render(keyboard([60, 62]));
+    send('noteon', 60);
+    view.rerender(keyboard([62]));
+    expect(released()).toEqual([]);
+    send('noteoff', 60);
+    expect(play.mock.calls).toEqual([[60]]);
+    expect(released()).toEqual([60]);
+  });
+
+  it('is released by a note-on without velocity as well', () => {
+    const view = render(keyboard([60]));
+    send('noteon', 60);
+    view.rerender(keyboard([]));
+    send('noteon', 60, 0);
+    expect(released()).toEqual([60]);
+  });
+
+  it('is released when another channel is chosen, for its note-off is not heard there', () => {
+    render(keyboard([60, 62]));
+    send('noteon', 60);
+    fireEvent.click(screen.getByTitle('connect midi devices'));
+    fireEvent.change(screen.getByRole('combobox', { name: 'MIDI audition channel' }), {
+      target: { value: '2' },
+    });
+    expect(released()).toEqual([60]);
+    send('noteoff', 60);
+    send('noteon', 62, 100, 2);
+    send('noteoff', 62, 0, 2);
+    expect(released()).toEqual([60, 62]);
+  });
+
+  it.each([
+    ['its only device', ['keys'], []],
+    ['one of two devices', ['keys', 'pads'], ['pads']],
+  ])('is released when %s is unplugged', (_name, before, after) => {
+    connect(...before);
+    const view = render(keyboard([60]));
+    send('noteon', 60);
+    connect(...after);
+    view.rerender(keyboard([60]));
+    expect(released()).toEqual([60]);
+  });
+
+  it('goes on when another device is plugged in', () => {
+    const view = render(keyboard([60]));
+    send('noteon', 60);
+    connect('keys', 'pads');
+    view.rerender(keyboard([60]));
+    expect(released()).toEqual([]);
+    send('noteoff', 60);
+    expect(released()).toEqual([60]);
+  });
+
+  it.each(['deactivate', 'unmount'])('is released on %s', (reason) => {
+    const view = render(keyboard([60]));
+    send('noteon', 60);
+    if (reason === 'unmount') view.unmount();
+    else view.rerender(keyboard([60], false));
+    expect(released()).toEqual([60]);
+  });
+
+  it('is left alone by the note-off of a key that started nothing', () => {
+    const view = render(keyboard([60]));
+    send('noteon', 62);
+    view.rerender(keyboard([60, 62]));
+    send('noteoff', 62);
+    expect(released()).toEqual([]);
+  });
+});
+
+describe('a note that a computer key holds', () => {
+  it('is released when Option has turned the key into another letter', () => {
+    render(keyboard([72, 74]));
+    fireEvent.keyDown(document, { key: 'a', code: 'KeyA' });
+    fireEvent.keyUp(document, { key: 'å', code: 'KeyA', altKey: true });
+    expect(released()).toEqual([72]);
+    fireEvent.keyDown(document, { key: 'a', code: 'KeyA' });
+    expect(play).toHaveBeenCalledTimes(2);
+  });
+
+  it('is released with Command, which keeps the key-up of other keys to itself', () => {
+    render(keyboard([72, 74]));
+    fireEvent.keyDown(document, { key: 'a', code: 'KeyA' });
+    fireEvent.keyDown(document, { key: 'Meta', code: 'MetaLeft', metaKey: true });
+    expect(released()).toEqual([]);
+    fireEvent.keyUp(document, { key: 'Meta', code: 'MetaLeft' });
+    expect(released()).toEqual([72]);
+  });
+
+  it('is released when its zone is gone', () => {
+    const view = render(keyboard([72]));
+    fireEvent.keyDown(document, { key: 'a', code: 'KeyA' });
+    view.rerender(keyboard([]));
+    fireEvent.keyUp(document, { key: 'a', code: 'KeyA' });
+    expect(released()).toEqual([72]);
+  });
+});
+
+describe('notes that fingers hold', () => {
+  const key = (note: number) => screen.getByRole('button', { name: new RegExp(`note ${note},`) });
+
+  it('are each released by their own finger', () => {
+    render(keyboard([60, 64, 67]));
+    for (const note of [60, 64, 67]) fireEvent.touchStart(key(note));
+    expect(play.mock.calls).toEqual([[60], [64], [67]]);
+    fireEvent.touchEnd(key(60));
+    expect(released()).toEqual([60]);
+    fireEvent.touchCancel(key(67));
+    fireEvent.touchEnd(key(64));
+    expect(released()).toEqual([60, 67, 64]);
+  });
+
+  it('are released when the zone is gone, and all of them when the window is left', () => {
+    const view = render(keyboard([60, 64, 67]));
+    for (const note of [60, 64, 67]) fireEvent.touchStart(key(note));
+    view.rerender(keyboard([64, 67]));
+    fireEvent.touchEnd(key(60));
+    expect(released()).toEqual([60]);
+    fireEvent.blur(window);
+    expect(released()).toEqual([60, 64, 67]);
+  });
+});

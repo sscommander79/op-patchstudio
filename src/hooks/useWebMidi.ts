@@ -263,7 +263,10 @@ export function useWebMidi(): WebMidiHookReturn {
       callback(midiEvent);
     };
 
-    WebMidi.inputs.forEach((input: Input) => {
+    // A copy, for the cleanup: an input that was unplugged by then is not in the list any more, but it
+    // comes back with its listeners when it is plugged in again.
+    const inputs = [...WebMidi.inputs];
+    inputs.forEach((input: Input) => {
       // If a specific channel (1-16) is provided, listen on that channel.
       // Otherwise, listen on the entire input (all channels).
       if (channel && channel >= 1 && channel <= 16) {
@@ -278,7 +281,7 @@ export function useWebMidi(): WebMidiHookReturn {
 
     // Return a cleanup function
     return () => {
-      WebMidi.inputs.forEach((input: Input) => {
+      inputs.forEach((input: Input) => {
         if (channel && channel >= 1 && channel <= 16) {
           const inputChannel = input.channels[channel];
           inputChannel.removeListener('noteon', handler);
