@@ -150,8 +150,8 @@ test('production Chromium captures an exact synthetic MIDI range through only ex
     [0x80, 66, 0],
   ]);
   await dialog.getByRole('button', { name: 'Add selected takes' }).click();
+  await expect(dialog).toBeHidden();
   await expectMultisampleLoaded(page, 2);
-  await dialog.getByRole('button', { name: 'Close' }).click();
   await page
     .getByRole('textbox', { name: 'Instrument name', exact: true })
     .fill('Synthetic automatic multisample');
@@ -292,8 +292,8 @@ test('ends each note when its sound fades, long before the release tail is used 
     [0x80, 66, 0],
   ]);
   await dialog.getByRole('button', { name: 'Add selected takes' }).click();
+  await expect(dialog).toBeHidden();
   await expectMultisampleLoaded(page, 2);
-  await dialog.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('textbox', { name: 'Instrument name', exact: true }).fill('Faded notes');
   const path = await (await downloadDevicePreset(page)).path();
   const zip = await JSZip.loadAsync(await readFile(path)),

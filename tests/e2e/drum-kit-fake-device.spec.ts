@@ -109,8 +109,7 @@ test('a kit is recorded from a real browser input, and its takes stay with their
   for (const box of await dialog.getByRole('checkbox', { name: /^Select take/ }).all())
     await box.check();
   await dialog.getByRole('button', { name: 'Add selected takes' }).click();
-  await expect(takes).toHaveCount(0);
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dialog).toBeHidden();
   const name = page.getByRole('textbox', { name: 'Instrument name', exact: true });
   await name.fill('Fake kit');
   await name.blur();

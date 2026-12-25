@@ -334,8 +334,7 @@ test('Undo and Redo of the open project stay as they were, whatever comes of a r
     timeout: 20_000,
   });
   await button(dialog, 'Add selected takes').click({ timeout: 20_000 });
-  await expect(dialog.getByRole('status').filter({ hasText: '1 take added' })).toBeVisible();
-  await button(dialog, 'Close').first().click();
+  await expect(dialog).toBeHidden();
   const undo = page.getByRole('button', { name: 'Undo', exact: true }),
     redo = page.getByRole('button', { name: 'Redo', exact: true }),
     back = async () => {

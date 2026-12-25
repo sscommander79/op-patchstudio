@@ -112,7 +112,9 @@ async function openKit(page: Page, pads: number | 'layout') {
   await page.getByRole('button', { name: 'Record', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Record takes' });
   await dialog.getByRole('button', { name: 'Record notes automatically' }).click();
-  await dialog.getByRole('button', { name: 'Enable MIDI' }).click();
+  // MIDI stays on when the recorder is opened again.
+  const midi = dialog.getByRole('button', { name: /^(Enable MIDI|MIDI enabled)$/ });
+  if (await midi.isEnabled()) await midi.click();
   await dialog.getByLabel('MIDI output').selectOption('machine-midi');
   if (pads !== 'layout') await dialog.getByRole('radio', { name: /^In order/ }).check();
   await dialog.getByText('Optional timing details', { exact: true }).click();
@@ -217,8 +219,11 @@ test('a kit with an empty note is recorded, checked, added and exported on the r
   await expect(dialog.getByRole('region', { name: 'Silent notes' })).toContainText('pad 2, ');
   await expect(dialog.locator('[data-pad-take]')).toHaveCount(3);
   await dialog.getByRole('button', { name: 'Add selected takes' }).click();
-  await expect(dialog.getByRole('status').filter({ hasText: '3 takes added' })).toBeVisible();
+  // A pad without a sound is normal, so the window closes and the message names it.
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText(/^3 sounds added\. Pad 2, .*stayed silent\.$/)).toBeVisible();
   // The pads are taken now, so the next run asks about them.
+  await openKit(page, 4);
   await expect(dialog.getByRole('radio', { name: /^Keep/ })).not.toBeChecked();
   await expect(dialog.getByRole('radio', { name: /^Replace/ })).not.toBeChecked();
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
@@ -238,7 +243,8 @@ test('it fits small screens and large text, and works with the keyboard', async 
   await expect(dialog.getByText(/^Finished\./)).toBeVisible({ timeout: 60_000 });
   await expect(startButton(dialog)).toBeFocused();
   await dialog.getByRole('button', { name: 'Add selected takes' }).click();
-  await expect(dialog.getByRole('status').filter({ hasText: '1 take added' })).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await openKit(page, 1);
   await dialog.getByRole('radio', { name: /^Replace/ }).check();
   await record(dialog);
   // Both boxes that a take can have: a sound to replace, and another take for the pad.
@@ -354,8 +360,7 @@ test('a General MIDI kit is recorded onto the layout of the OP-XY, each sound on
   expect(await notes(page)).toEqual(LAYOUT);
   await expect(dialog.getByText('Finished. 24 notes of 24 recorded.')).toBeVisible();
   await dialog.getByRole('button', { name: 'Add selected takes' }).click();
-  await expect(dialog.getByRole('status').filter({ hasText: '24 takes added' })).toBeVisible();
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dialog).toBeHidden();
   expect(await exportedNotes(page, 'Layout')).toEqual(
     LAYOUT.map((note, index) => [index + 1, note]),
   );
@@ -373,8 +378,9 @@ test('a changed note, a pad left out, a silent note and a pad that is kept go wh
   await dialog.getByLabel('First pad', { exact: true }).fill('2');
   await record(dialog);
   await dialog.getByRole('button', { name: 'Add selected takes' }).click();
-  await expect(dialog.getByRole('status').filter({ hasText: '1 take added' })).toBeVisible();
+  await expect(dialog).toBeHidden();
 
+  await openKit(page, 1);
   await dialog.getByRole('radio', { name: /^Match the OP-XY layout/ }).check();
   await dialog.getByRole('radio', { name: /^Keep/ }).check();
   for (const pad of [5, ...Array.from({ length: 14 }, (_, index) => index + 11)])
@@ -393,10 +399,9 @@ test('a changed note, a pad left out, a silent note and a pad that is kept go wh
   );
   await expect(dialog.locator('[data-pad-take="9"]')).toContainText('Pad 9, closed hi-hat');
   await dialog.getByRole('button', { name: 'Add selected takes' }).click();
-  await expect(dialog.getByRole('status').filter({ hasText: '7 takes added' })).toBeVisible();
+  await expect(dialog).toBeHidden();
 
   // It is still chosen when the recorder is opened again.
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   expect(await exportedNotes(page, 'Changed')).toEqual([
     [1, 36],
     [2, 60],

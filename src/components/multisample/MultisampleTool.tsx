@@ -45,6 +45,7 @@ export function MultisampleTool({
   const audioImport = useAudioImport();
   const zoneValidation = validateMultisampleZones(state.multisampleFiles);
   const consumedRecorderRequest = useRef<number | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const { handleMultisampleUpload, clearMultisampleFile, resampleConsentDialog } = useFileUpload();
   const { playWithADSR, releaseNote, stopAllNotes } = useAudioPlayer();
   /** Counts the voices of the keys, so that no two of them share a name. */
@@ -596,7 +597,9 @@ export function MultisampleTool({
             {/* Header */}
             <div className="studio-section-heading">
               <div className="studio-section-heading-title">
-                <h3>Edit your recordings</h3>
+                <h3 ref={headingRef} tabIndex={-1}>
+                  Edit your recordings
+                </h3>
               </div>
               <div className="studio-section-heading-actions">
                 <div className="studio-view-switch" aria-label="Multisample workspace view">
@@ -781,6 +784,7 @@ export function MultisampleTool({
         instrument="multisample"
         target={recordingModal.target}
         guidedIntent={recordingModal.guidedIntent}
+        returnRef={headingRef}
         maxDuration={20}
       />
     </div>

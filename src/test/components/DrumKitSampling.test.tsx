@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import { StrictMode } from 'react';
+import { StrictMode, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -167,19 +167,31 @@ function open(
   target: RecordingTarget = { kind: 'drum' },
   onLoaded?: () => void,
 ) {
-  const page = (isOpen: boolean) => (
+  let show!: (isOpen: boolean) => void;
+  function Recorder() {
+    const [isOpen, setOpen] = useState(false);
+    show = (next) => act(() => setOpen(next));
+    return (
+      <RecordingModal
+        isOpen={isOpen}
+        onClose={() => setOpen(false)}
+        instrument="drum"
+        target={target}
+      />
+    );
+  }
+  render(
     <StrictMode>
       <AppContextProvider>
         <Probe />
-        <RecordingModal isOpen={isOpen} onClose={vi.fn()} instrument="drum" target={target} />
+        <Recorder />
       </AppContextProvider>
-    </StrictMode>
+    </StrictMode>,
   );
-  const view = render(page(false));
   for (const sound of loaded) load(...sound);
   onLoaded?.();
-  view.rerender(page(true));
-  return { user: userEvent.setup(), show: (isOpen: boolean) => view.rerender(page(isOpen)) };
+  show(true);
+  return { user: userEvent.setup(), show: (isOpen: boolean) => show(isOpen) };
 }
 const choose = (user: User) => user.click(button('Record notes automatically'));
 async function openKit(
@@ -1041,8 +1053,8 @@ describe('what happened to the takes', () => {
     const { user } = await openKit(2);
     await run(user, 2);
     await add(user);
-    expect(screen.getByText(/2 takes added/)).toBeVisible();
-    expect(announced(/2 takes added|2 assigned/)).toEqual([0, 1]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(announced(/2 sounds added|2 assigned/)).toEqual([0, 1]);
   });
 
   it('is announced once when they were refused, here or by the project', async () => {
@@ -1056,6 +1068,71 @@ describe('what happened to the takes', () => {
     expect(announced(/Pad 2, kick alt, has changed/)).toEqual([0, 1]);
     await user.click(button('Add selected takes'));
     expect(announced(/Pad 2, kick alt, has changed/)).toEqual([1, 1]);
+  });
+});
+
+describe('after Add', () => {
+  const left = () => screen.queryByRole('group', { name: 'What is left' });
+  const told = () => context.state.notifications.at(-1)?.message;
+
+  it('closes although a pad stayed silent, which is named before and after', async () => {
+    silent = new Set([37]);
+    const { user } = await openKit(2);
+    await run(user, 1);
+    expect(silentPads()).toMatch(/pad 2, kick alt/);
+    await add(user);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(told()).toMatch(/^1 sound added\. Pad 2, kick alt, .*MIDI 37\) stayed silent\.$/);
+  });
+
+  it('stays and names a note that failed, until that is recorded or the user leaves', async () => {
+    lost = new Set([37]);
+    const { user } = await openKit(2);
+    await run(user, 1);
+    await add(user);
+    expect(left()).toHaveTextContent(
+      /^1 sound added\. Still to be recorded: pad 2, kick alt, .*MIDI 37\)\./,
+    );
+    expect(left()).toHaveFocus();
+    lost = new Set();
+    await user.click(button('Record the missing note'));
+    await finished(1);
+    expect(left()).toBeNull();
+    await add(user);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await exported()).toEqual(kit([1, 36], [2, 37]));
+  });
+
+  it('stays when a take needs another try, also after it was removed', async () => {
+    clipped = new Set([37]);
+    const { user } = await openKit(2);
+    await run(user, 2);
+    await user.click(row(37).getByRole('button', { name: /^Remove take/ }));
+    await add(user);
+    expect(left()).toHaveTextContent(/Still to be recorded: pad 2, kick alt/);
+    // Nothing would be lost, so nothing is asked.
+    await user.click(button('Leave'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('stays when the last kit gave nothing at all to hear', async () => {
+    const { user } = await openKit(2);
+    await run(user, 2);
+    silent = new Set([36, 37]);
+    await run(user, 2);
+    await add(user);
+    expect(left()).toHaveTextContent(/^2 sounds added\. Still to be recorded: pad 1, .*pad 2, /);
+    expect(silentPads()).toMatch(/No note was heard at all/);
+  });
+
+  it('stays for a recording that was not selected, and asks before that is lost', async () => {
+    const { user } = await openKit(2);
+    await run(user, 2);
+    await user.click(row(37).getByRole('checkbox', { name: /^Select take/ }));
+    await add(user);
+    expect(left()).toHaveTextContent('1 sound added. 1 recording is still here.');
+    await user.click(button('Leave'));
+    expect(screen.getByRole('alertdialog')).toBeVisible();
   });
 });
 

@@ -143,11 +143,9 @@ test('a recorded take replaces the excluded zone it was started for, on a key it
     .poll(async () => (await zones()).map((text) => text.replace(/C3\.\S*/, 'old.wav')))
     .toEqual(before);
   expect((await zones()).join()).toContain('Excluded · C3');
-  await expect(dialog.getByRole('group', { name: /already has a sound/ })).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
-  await page.keyboard.press('Enter');
+  // Nothing is left to do, so the window has closed and the reader is at the recordings.
   await expect(dialog).toBeHidden();
-  await expect(record).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Edit your recordings' })).toBeFocused();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect.poll(zones).toEqual(before);
 });

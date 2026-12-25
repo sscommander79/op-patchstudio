@@ -5,6 +5,7 @@ import { useState, type ComponentProps } from 'react';
 import {
   AutoSamplingPanel,
   type GuidedSamplingStep,
+  type OpenNotes,
 } from '../../components/common/AutoSamplingPanel';
 import type {
   AutoCapture,
@@ -535,7 +536,7 @@ describe('Stop when the sound fades', () => {
       save({ endNote: 71, step: 1 });
       const user = userEvent.setup(),
         capture = listeningCapture({ rate: 96_000 }),
-        onUnfinishedCountChange = vi.fn(),
+        onOpenNotesChange = vi.fn<(open: OpenNotes) => void>(),
         steps: string[] = [];
       function Guided() {
         const [step, setStep] = useState<GuidedSamplingStep>('connect');
@@ -550,7 +551,7 @@ describe('Stop when the sound fades', () => {
             onTake={vi.fn()}
             onRunningChange={vi.fn()}
             onAuditionCheck={vi.fn()}
-            onUnfinishedCountChange={onUnfinishedCountChange}
+            onOpenNotesChange={onOpenNotesChange}
             guidedStep={step}
             onGuidedStepChange={setStep}
             onCaptureReview={() => {
@@ -572,7 +573,7 @@ describe('Stop when the sound fades', () => {
       await waitFor(() => expect(midiRoutes.current('virtual')).toBeUndefined());
       expect(screen.queryByRole('button', { name: /^Record missing/ })).not.toBeInTheDocument();
       expect(screen.queryByText(/^Preparing/)).not.toBeInTheDocument();
-      expect(onUnfinishedCountChange.mock.calls.every(([count]) => count === 0)).toBe(true);
+      expect(onOpenNotesChange.mock.calls.every(([{ missing }]) => !missing.length)).toBe(true);
       expect(steps).toEqual([]);
       expect(start()).toBeEnabled();
     });

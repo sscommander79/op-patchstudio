@@ -1,9 +1,9 @@
 import { expect, test } from './control-audit-test';
-import { gotoWorkspace } from './workspace-actions';
+import { expectMultisampleLoaded, gotoWorkspace, projectAction } from './workspace-actions';
 
 // Run only with the isolated fake-device configuration; never touches physical devices.
-for (const finishAction of ['Continue editing', 'Save to library', 'Review OP-XY export'])
-  test(`guided hardware flow checks captures and finishes with ${finishAction}`, async ({
+for (const next of ['Save to library', 'Download OP-XY preset'])
+  test(`guided hardware flow checks, captures and adds, and goes on with ${next}`, async ({
     page,
     context,
     baseURL,
@@ -123,25 +123,22 @@ for (const finishAction of ['Continue editing', 'Save to library', 'Review OP-XY
     await page.keyboard.press('Escape');
     await expect(recorder.locator('input[aria-label^="Root note for take"]')).toHaveCount(2);
     await recorder.getByRole('button', { name: 'Add selected takes' }).click();
-    await expect(
-      recorder.getByRole('heading', { name: '2 takes added to this multisample instrument' }),
-    ).toBeVisible();
-    await expect(recorder.getByRole('heading', { name: 'Review tray' })).toBeHidden();
-    await expect(
-      recorder.getByRole('button', { name: 'Save to library', exact: true }),
-    ).toBeVisible();
-    await expect(recorder.getByRole('button', { name: 'Review OP-XY export' })).toBeVisible();
-    await recorder.getByRole('button', { name: finishAction, exact: true }).click();
+    // Nothing is left to do, so the one press also closes the window.
     await expect(recorder).toBeHidden();
-    if (finishAction === 'Save to library')
+    await expect(page.getByRole('heading', { name: 'Edit your recordings' })).toBeFocused();
+    await expectMultisampleLoaded(page, 2);
+    if (next === 'Save to library') {
+      await projectAction(page, next);
       await expect(
         page.getByText(
           'Saved playable instrument “Guided audit capture” to the library in this browser.',
           { exact: true },
         ),
       ).toBeVisible();
-    if (finishAction === 'Review OP-XY export')
+    } else {
+      await page.getByRole('button', { name: next, exact: true }).click();
       await expect(
         page.getByRole('dialog', { name: 'Export OP-XY preset', exact: true }),
       ).toBeVisible();
+    }
   });

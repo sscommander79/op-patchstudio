@@ -1421,10 +1421,8 @@ describe('the question about closing', () => {
     if (way === 'Resume') await user.click(button('Resume recording'));
     else await user.keyboard('{Escape}');
     await user.click(button('Add selected takes'));
-    await screen.findByText('Capture committed');
     // This closes the recorder without a question.
-    await user.click(button('Continue editing'));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await new Promise((resolve) => requestAnimationFrame(resolve));
     expect(opened).not.toHaveBeenCalled();
     window.removeEventListener('opstudio-open-workspace', opened);
@@ -1433,16 +1431,19 @@ describe('the question about closing', () => {
   it('says what becomes of the sound that is being saved', async () => {
     const user = await openList(['Bass', 'Lead']),
       saving = gate(),
+      onStored = vi.fn(),
       add = database.addNamedPreset.bind(database),
       promise = /A sound that is being saved may still be finished.*summary/;
     // The browser has stored it, but has not said so yet.
     vi.spyOn(database, 'addNamedPreset').mockImplementation(async (...request) => {
       const answer = await add(...request);
+      onStored();
       await saving.closed;
       return answer;
     });
     await user.click(start());
     await waitFor(() => expect(text('[data-sounds-step]')).toBe('Saving “Bass” in the Library…'));
+    await waitFor(() => expect(onStored).toHaveBeenCalled());
     expect(screen.getByRole('group', { name: 'Recording several sounds' })).toHaveTextContent(promise); // prettier-ignore
     await user.click(button('Close'));
     expect(screen.getByRole('alertdialog')).toHaveTextContent(promise);

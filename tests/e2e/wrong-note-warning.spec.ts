@@ -149,8 +149,7 @@ test('a run that sounds an octave low is told, corrected together, and exported 
   await expect.poll(() => keys(dialog)).toEqual([36, 48, 60]);
   await expect(dialog.getByRole('heading', { name: 'Review tray' })).toBeFocused();
   await dialog.getByRole('button', { name: 'Add selected takes' }).click();
-  await expect(dialog.getByRole('status').filter({ hasText: '3 takes added' })).toBeVisible();
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dialog).toBeHidden();
   await expectMultisampleLoaded(page, 3);
   const name = page.getByRole('textbox', { name: 'Instrument name', exact: true });
   await name.fill('Low instrument');

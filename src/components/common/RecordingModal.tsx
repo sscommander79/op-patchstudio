@@ -6,7 +6,15 @@ import { HeardNote, SharedNotes } from './HeardNotes';
 import { PadTake } from './PadTake';
 import { DraftNumberInput } from './DraftNumberInput';
 import { UndoLossWarning } from './UndoLossWarning';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import captureWorkletUrl from '../../audio/recording/captureProcessor.ts?worker&url';
 import {
   CaptureSession,
@@ -27,7 +35,7 @@ import { RecorderReservation, type EndUse } from '../../audio/recording/recordin
 import { severalSounds } from '../../audio/recording/severalSounds';
 import { useSeveralSounds } from '../../hooks/useSeveralSounds';
 import { SoundRunSummary } from './SoundRunSummary';
-import { AutoSamplingPanel, type GuidedSamplingStep } from './AutoSamplingPanel';
+import { AutoSamplingPanel, type GuidedSamplingStep, type OpenNotes } from './AutoSamplingPanel';
 import type {
   AutoCaptureCallbacks,
   AutoCaptureRequest,
@@ -84,6 +92,8 @@ interface Props {
   target: RecordingTarget;
   maxDuration?: number;
   guidedIntent?: GuidedRecordingIntent;
+  /** What gets the focus once the recordings were added and the window has closed. */
+  returnRef?: RefObject<HTMLElement | null>;
 }
 interface ReviewTake extends SessionTake {
   section?: SampleSection;
@@ -203,6 +213,23 @@ function padProblem(
   );
 }
 const isUnheard = (take: ReviewTake) => take.sentNote !== undefined && !heardIn(take);
+const NO_OPEN_NOTES: OpenNotes = { retries: [], missing: [], silent: [], allSilent: false };
+const counted = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+/** Pads without a sound are normal, but they are named, so that nobody looks for them later. */
+const silentText = ({ silent, allSilent }: OpenNotes) =>
+  silent.length && !allSilent ? `${capital(silent.join(', '))} stayed silent.` : '';
+/** Why the window stays after recordings were added. */
+function leftText(takes: number, { retries, missing, silent, allSilent }: OpenNotes) {
+  const again = [...missing, ...retries.map(({ text }) => text), ...(allSilent ? silent : [])];
+  return (
+    [
+      takes && `${counted(takes, 'recording')} ${takes === 1 ? 'is' : 'are'} still here.`,
+      again.length && `Still to be recorded: ${[...new Set(again)].join('; ')}.`,
+    ]
+      .filter(Boolean)
+      .join(' ') || 'Nothing is left to do here.'
+  );
+}
 const guidedPhases = [
   ['connect', 'Connect'],
   ['check', 'Check'],
@@ -217,6 +244,7 @@ export function RecordingModal({
   target,
   maxDuration = 20,
   guidedIntent,
+  returnRef,
 }: Props) {
   const { state, dispatch } = useAppContext();
   const [devices, setDevices] = useState<Array<{ deviceId: string; label: string }>>([]),
@@ -261,10 +289,12 @@ export function RecordingModal({
     [lateTakeIds, setLateTakeIds] = useState<string[]>([]),
     busy = applying || question;
   const [guidedStep, setGuidedStep] = useState<GuidedSamplingStep>('connect'),
-    [committedCount, setCommittedCount] = useState(0),
+    /** Recordings were added, but not everything is done, so the window has stayed. */
+    [added, setAdded] = useState(false),
+    /** What the automatic recording still has to do. */
+    [openNotes, setOpenNotesState] = useState<OpenNotes>(NO_OPEN_NOTES),
     [guidedAudioVersion, setGuidedAudioVersion] = useState(0),
-    [connectionReady, setConnectionReady] = useState(false),
-    [unfinishedCount, setUnfinishedCount] = useState(0);
+    [connectionReady, setConnectionReady] = useState(false);
   /** Drums are recorded automatically only once that is chosen. It selects the remembered input. */
   const [kitOpen, setKitOpen] = useState(false),
     /** The latest answer for each pad. It outlives the take or run that it was given for. */
@@ -278,12 +308,11 @@ export function RecordingModal({
       checkBytesRef.current = bytes;
       setCheckBytesState(bytes);
     }, []),
-    openRetriesRef = useRef<string[]>([]),
-    setOpenRetries = useCallback((takeIds: string[]) => {
-      openRetriesRef.current = takeIds;
-    }, []),
-    guidedIntentRef = useRef(guidedIntent);
-  guidedIntentRef.current = guidedIntent;
+    openNotesRef = useRef(NO_OPEN_NOTES),
+    setOpenNotes = useCallback((open: OpenNotes) => {
+      openNotesRef.current = open;
+      setOpenNotesState(open);
+    }, []);
   const [reservation] = useState(() => new RecorderReservation()),
     reserveInput = useCallback(() => reservation.use(), [reservation]),
     /** For the input of the session. */
@@ -319,7 +348,7 @@ export function RecordingModal({
     /** Where the focus goes once a correction has taken its button away. */
     correctedRef = useRef<Correction | undefined>(undefined),
     announcedHeardRef = useRef({ audio: new WeakSet<AudioBuffer>(), takes: 0 }),
-    finishRef = useRef<HTMLButtonElement>(null),
+    leftRef = useRef<HTMLDivElement>(null),
     wasBusy = useRef(false),
     wasAsked = useRef(false);
   stateRef.current = state;
@@ -553,7 +582,8 @@ export function RecordingModal({
     setHeardAnnouncement('');
     announcedHeardRef.current = { audio: new WeakSet(), takes: 0 };
     setGuidedStep('connect');
-    setCommittedCount(0);
+    setAdded(false);
+    setOpenNotes(NO_OPEN_NOTES);
     setGuidedAudioVersion(0);
     const refresh = () => {
       void navigator.mediaDevices
@@ -592,7 +622,7 @@ export function RecordingModal({
       void dispose();
       void stopPreview();
     };
-  }, [dispatch, dispose, isOpen, stopPreview]);
+  }, [dispatch, dispose, isOpen, setOpenNotes, stopPreview]);
   useEffect(() => {
     const receipt = state.recordingCommitResult;
     if (!operationRef.current || receipt?.operationId !== operationRef.current) return;
@@ -618,18 +648,26 @@ export function RecordingModal({
     const appliedIds = new Set(receipt.appliedIds || []);
     updateTakes((current) => current.filter((take) => !appliedIds.has(take.id)));
     setAppliedTakeIds((current) => [...current, ...appliedIds]);
-    const appliedCount = receipt.appliedIds?.length || 0,
-      overflow = receipt.overflowCount || 0,
-      retained = receipt.retainedIds?.length || 0;
-    const added = `${appliedCount} take${appliedCount === 1 ? '' : 's'} added${instrument === 'drum' && overflow ? `; ${overflow} kept unassigned` : ''}${retained ? `; ${retained} retained in review` : ''}.`;
-    setFeedback(added);
-    setAnnouncedElsewhere(added);
-    if (guidedIntentRef.current && appliedCount > 0) {
-      setCommittedCount((count) => count + appliedCount);
-      const open = [...takesRef.current.map(({ id }) => id), ...openRetriesRef.current];
-      setGuidedStep(open.some((id) => !appliedIds.has(id)) ? 'review' : 'finish');
+    const { retries, missing, allSilent } = openNotesRef.current;
+    if (
+      !takesRef.current.length &&
+      // Help can be open above it. Its reader comes back to where it was opened.
+      isInTopDialog(closeRef.current) &&
+      !missing.length &&
+      !allSilent &&
+      retries.every(({ takeId }) => appliedIds.has(takeId))
+    ) {
+      close();
+      requestAnimationFrame(() => returnRef?.current?.focus());
+      return;
     }
-  }, [instrument, showRefusal, state.recordingCommitResult, updateTakes]);
+    const overflow = receipt.overflowCount || 0;
+    setFeedback(
+      `${counted(appliedIds.size, 'sound')} added${instrument === 'drum' && overflow ? `; ${overflow} kept without a pad` : ''}.`,
+    );
+    setAdded(true);
+    setGuidedStep('review');
+  }, [close, instrument, returnRef, showRefusal, state.recordingCommitResult, updateTakes]);
   useLayoutEffect(() => {
     if (question) wasAsked.current = true;
     if (busy) {
@@ -648,7 +686,7 @@ export function RecordingModal({
         focused.matches(':disabled') ||
         !dialogRef.current?.contains(focused))
     )
-      [addRef, finishRef, closeRef]
+      [leftRef, addRef, closeRef]
         .find(({ current }) => current && !current.matches(':disabled'))
         ?.current?.focus();
     wasBusy.current = wasAsked.current = false;
@@ -911,6 +949,7 @@ export function RecordingModal({
     (running: boolean) => {
       setAutomaticActive(running);
       if (!running) return;
+      setAdded(false);
       inputRequestRef.current += 1;
       // Manual recording can only have left a failed input behind. It is not part of this run.
       setError('');
@@ -1013,6 +1052,7 @@ export function RecordingModal({
     if (busy) return;
     // Known from the start, so that Stop ends it also while a take that played still closes.
     const request = ++inputRequestRef.current;
+    setAdded(false);
     setStartingRequest(request);
     try {
       await begin(kind, request);
@@ -1375,7 +1415,10 @@ export function RecordingModal({
       applyAbortRef.current = undefined;
       const operationId = crypto.randomUUID();
       operationRef.current = operationId;
-      dispatch({ type: 'COMMIT_PREPARED_RECORDINGS', payload: { operationId, prepared } });
+      dispatch({
+        type: 'COMMIT_PREPARED_RECORDINGS',
+        payload: { operationId, prepared, remark: silentText(openNotesRef.current) },
+      });
     } catch (reason) {
       if (generation === generationRef.current && applyGeneration === applyGenerationRef.current) {
         applyAbortRef.current = undefined;
@@ -1814,8 +1857,7 @@ export function RecordingModal({
             )}
             {instrument === 'multisample' && (
               <AutoSamplingPanel
-                onUnfinishedCountChange={setUnfinishedCount}
-                onOpenRetriesChange={setOpenRetries}
+                onOpenNotesChange={setOpenNotes}
                 source={guided ? guidedIntent?.source : undefined}
                 noteLabel={noteLabel}
                 onConnectionReadyChange={setConnectionReady}
@@ -1915,6 +1957,7 @@ export function RecordingModal({
                   onAuditionCheck={(buffer) => void auditionBuffer(buffer, 'kit-check')}
                   onStopAudition={stopPreview}
                   onCheckBytesChange={setCheckBytes}
+                  onOpenNotesChange={setOpenNotes}
                   previewActive={previewActive}
                 />
               ) : (
@@ -1928,10 +1971,19 @@ export function RecordingModal({
                 </div>
               ))}
             {error && <p role={error === announcedElsewhere ? undefined : 'alert'}>{error}</p>}
-            {feedback && (
-              <p role="status" aria-live={feedback === announcedElsewhere ? 'off' : undefined}>
-                {feedback}
-              </p>
+            {added ? (
+              // It gets the focus, which reads it out.
+              <div ref={leftRef} tabIndex={-1} role="group" aria-label="What is left">
+                <p>
+                  {feedback} {silentText(openNotes)}
+                </p>
+                <p data-left>{leftText(takes.length, openNotes)}</p>
+                <button type="button" onClick={requestClose} style={button}>
+                  Leave
+                </button>
+              </div>
+            ) : (
+              feedback && <p role="status">{feedback}</p>
             )}
             <p aria-live="polite" data-takes-without-key>
               {withoutKey}
@@ -2322,67 +2374,6 @@ export function RecordingModal({
                 />
               )}
             </section>
-            {guided && guidedStep === 'finish' && (
-              <section className="studio-guided-finish">
-                <p className="studio-eyebrow">Capture committed</p>
-                <h3>
-                  {committedCount} take{committedCount === 1 ? '' : 's'} added to this multisample
-                  instrument
-                </h3>
-                <p>
-                  Your project now contains the committed takes. Saving to the library and exporting
-                  an OP-XY preset remain separate actions.
-                </p>
-                <div>
-                  {unfinishedCount > 0 && (
-                    <>
-                      <p>
-                        {unfinishedCount} planned note{unfinishedCount === 1 ? ' was' : 's were'}{' '}
-                        not recorded. Completed takes are already in your instrument.
-                      </p>
-                      <button type="button" onClick={() => setGuidedStep('review')}>
-                        Record missing notes
-                      </button>
-                    </>
-                  )}
-                </div>
-                <div className="studio-action-row">
-                  <button
-                    ref={finishRef}
-                    type="button"
-                    className="studio-button-primary"
-                    onKeyDown={ignoreHeldEnter}
-                    onClick={close}
-                  >
-                    Continue editing
-                  </button>
-                  <button
-                    type="button"
-                    className="studio-button-secondary"
-                    onClick={() => {
-                      close();
-                      requestAnimationFrame(() =>
-                        window.dispatchEvent(new Event('opstudio-save-library')),
-                      );
-                    }}
-                  >
-                    Save to library
-                  </button>
-                  <button
-                    type="button"
-                    className="studio-button-secondary"
-                    onClick={() => {
-                      close();
-                      requestAnimationFrame(() =>
-                        window.dispatchEvent(new Event('opstudio-open-export')),
-                      );
-                    }}
-                  >
-                    Review OP-XY export
-                  </button>
-                </div>
-              </section>
-            )}
           </fieldset>
         </div>
         {(!guided || guidedStep === 'review') && (

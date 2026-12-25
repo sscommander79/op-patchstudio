@@ -892,7 +892,7 @@ describe('AutoSamplingPanel', () => {
       dispose: vi.fn(async () => {}),
     });
     function Harness() {
-      const [step, setStep] = useState<'connect' | 'capture' | 'review' | 'finish'>('connect');
+      const [step, setStep] = useState<'connect' | 'capture' | 'review'>('connect');
       return (
         <AutoSamplingPanel
           guidedStep={step}
@@ -1115,7 +1115,7 @@ describe('AutoSamplingPanel', () => {
       steps: string[] = [],
       user = userEvent.setup();
     function Harness() {
-      const [step, setStep] = useState<'connect' | 'capture' | 'review' | 'finish'>('review');
+      const [step, setStep] = useState<'connect' | 'capture' | 'review'>('review');
       return (
         <AutoSamplingPanel
           guidedStep={step}
@@ -1196,7 +1196,7 @@ describe('AutoSamplingPanel', () => {
       };
     };
     function Harness() {
-      const [step, setStep] = useState<'connect' | 'capture' | 'review' | 'finish'>('connect');
+      const [step, setStep] = useState<'connect' | 'capture' | 'review'>('connect');
       return (
         <AutoSamplingPanel
           guidedStep={step}

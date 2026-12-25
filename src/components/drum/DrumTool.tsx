@@ -77,6 +77,7 @@ export function DrumTool({
   const { handleDrumSampleUpload, clearDrumSample, resampleConsentDialog } = useFileUpload();
   const audioImport = useAudioImport();
   const consumedRecorderRequest = useRef<number | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const [confirmDialog, setConfirmDialog] = useState<{
     isOpen: boolean;
     message: string;
@@ -574,7 +575,9 @@ export function DrumTool({
         <span>{loadedCount} / 24 keys assigned</span>
       </div>
       <header className="drum-design-heading">
-        <h1>{titles[phase]}</h1>
+        <h1 ref={headingRef} tabIndex={-1}>
+          {titles[phase]}
+        </h1>
         <span>
           0{step} / {phase === 'export' ? 'FINISH' : phase.toUpperCase()}
         </span>
@@ -1095,6 +1098,7 @@ export function DrumTool({
         onClose={handleCloseRecording}
         instrument="drum"
         target={recordingModal.target}
+        returnRef={headingRef}
         maxDuration={20}
       />
 

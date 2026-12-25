@@ -145,20 +145,13 @@ test('guided hardware flow keeps the finished take, reports the missing note and
   });
 
   await recorder.getByRole('button', { name: 'Add selected takes' }).click();
-  await expect(heading('1 take added to this multisample instrument')).toBeVisible();
-  await expect(heading('Review tray')).toBeHidden();
-  await expect(
-    recorder.getByText(
-      '1 planned note was not recorded. Completed takes are already in your instrument.',
-      { exact: true },
-    ),
-  ).toBeVisible();
-
-  // Record missing notes returns to review, where the committed take has left the tray.
-  await recorder.getByRole('button', { name: 'Record missing notes', exact: true }).click();
+  // The window stays, because a note is missing. It names that note, and the added take is gone.
+  await expect(recorder.getByRole('group', { name: 'What is left' })).toContainText(
+    /1 sound added\..*Still to be recorded: .*MIDI 54\)\./,
+  );
+  await expect(recorder.getByRole('button', { name: 'Leave', exact: true })).toBeEnabled();
   await expect(heading('Review and retry')).toBeVisible();
   await expect(heading('Review tray')).toBeVisible();
-  await expect(heading('1 take added to this multisample instrument')).toBeHidden();
   await expect(heading('Record')).toBeHidden();
   await expect(heading('Connect and check')).toBeHidden();
   await expect(currentStep).toHaveText('4. Review');

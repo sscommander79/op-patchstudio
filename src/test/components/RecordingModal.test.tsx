@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ComponentProps } from 'react';
 import {
   AppContextProvider,
   initialState,
@@ -169,6 +169,11 @@ function ProjectCount() {
     </>
   );
 }
+/** The recorder as the app shows it: it is gone once it has asked to be closed. */
+function Recorder(props: Omit<ComponentProps<typeof RecordingModal>, 'isOpen' | 'onClose'>) {
+  const [open, setOpen] = useState(true);
+  return <RecordingModal {...props} isOpen={open} onClose={() => setOpen(false)} />;
+}
 function Harness({
   instrument = 'drum',
   target = instrument === 'drum'
@@ -181,7 +186,7 @@ function Harness({
   return (
     <AppContextProvider>
       <ProjectCount />
-      <RecordingModal isOpen onClose={vi.fn()} instrument={instrument} target={target} />
+      <Recorder instrument={instrument} target={target} />
     </AppContextProvider>
   );
 }
@@ -212,9 +217,7 @@ function GuidedHarness() {
   return (
     <AppContextProvider>
       <ProjectCount />
-      <RecordingModal
-        isOpen
-        onClose={vi.fn()}
+      <Recorder
         instrument="multisample"
         target={{ kind: 'multisample' }}
         guidedIntent={{ source: 'hardware', requestId: 1 }}
@@ -261,9 +264,7 @@ function GuidedConflictHarness() {
     <AppContextProvider>
       <ProjectCount />
       <InjectRoot />
-      <RecordingModal
-        isOpen
-        onClose={vi.fn()}
+      <Recorder
         instrument="multisample"
         target={{ kind: 'multisample' }}
         guidedIntent={{ source: 'hardware', requestId: 3 }}
@@ -290,7 +291,7 @@ function ShellHelpHarness() {
     <AppContextProvider>
       <StudioShell />
       <ProjectCount />
-      <RecordingModal isOpen onClose={vi.fn()} instrument="drum" target={{ kind: 'drum' }} />
+      <Recorder instrument="drum" target={{ kind: 'drum' }} />
     </AppContextProvider>
   );
 }
@@ -400,12 +401,7 @@ function OccupiedMultisampleHarness() {
     <AppContextProvider>
       <SeedMultisample rootNote={64} />
       <ProjectCount />
-      <RecordingModal
-        isOpen
-        onClose={vi.fn()}
-        instrument="multisample"
-        target={{ kind: 'multisample', rootNote: 64 }}
-      />
+      <Recorder instrument="multisample" target={{ kind: 'multisample', rootNote: 64 }} />
     </AppContextProvider>
   );
 }
@@ -414,9 +410,7 @@ function GuidedCapacityHarness() {
     <AppContextProvider>
       <SeedMultisamples count={23} />
       <ProjectCount />
-      <RecordingModal
-        isOpen
-        onClose={vi.fn()}
+      <Recorder
         instrument="multisample"
         target={{ kind: 'multisample' }}
         guidedIntent={{ source: 'hardware', requestId: 2 }}
@@ -429,7 +423,7 @@ function FullDrumHarness() {
     <AppContextProvider>
       <SeedFullDrums />
       <ProjectCount />
-      <RecordingModal isOpen onClose={vi.fn()} instrument="drum" target={{ kind: 'drum' }} />
+      <Recorder instrument="drum" target={{ kind: 'drum' }} />
     </AppContextProvider>
   );
 }
@@ -480,12 +474,7 @@ function LegacyRootsHarness({ instrument }: { instrument: 'drum' | 'multisample'
     <AppContextProvider>
       <SeedLegacyRoots />
       <ProjectCount />
-      <RecordingModal
-        isOpen
-        onClose={vi.fn()}
-        instrument={instrument}
-        target={{ kind: instrument }}
-      />
+      <Recorder instrument={instrument} target={{ kind: instrument }} />
     </AppContextProvider>
   );
 }
@@ -591,8 +580,8 @@ describe('RecordingModal review workflow', () => {
     expect(screen.getByRole('group', { name: /Take Kick take-1/ })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Add selected takes' }));
     await waitFor(() => expect(screen.getByLabelText('Loaded drum count')).toHaveTextContent('1'));
-    expect(screen.getByText(/1 take added/)).toBeInTheDocument();
-    expect(screen.getByText(/No takes yet/)).toBeInTheDocument();
+    // Nothing is left to do, so that one press ends it.
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('creates a fresh owned input session for each manual Start after Stop', async () => {
@@ -986,7 +975,7 @@ describe('RecordingModal review workflow', () => {
     await waitFor(() => expect(screen.getByLabelText('Loaded drum count')).toHaveTextContent('1'));
     release();
     await Promise.resolve();
-    expect(screen.getByText('1 take added.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByLabelText('Loaded drum count')).toHaveTextContent('1');
   });
 
@@ -1471,7 +1460,7 @@ describe('RecordingModal review workflow', () => {
     expect(midi.outputs[0].send).not.toHaveBeenCalled();
   });
 
-  it('finishes guided capture only after a checked take is committed', async () => {
+  it('closes with the one press on Add after a checked take, when nothing is left', async () => {
     const settings = {
       startNote: 48,
       endNote: 48,
@@ -1529,11 +1518,7 @@ describe('RecordingModal review workflow', () => {
     await waitFor(() =>
       expect(screen.getByLabelText('Loaded multisample count')).toHaveTextContent('1'),
     );
-    expect(
-      screen.getByRole('heading', { name: '1 take added to this multisample instrument' }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save to library' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Review OP-XY export' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   describe('the way back to guided review', () => {
@@ -1671,7 +1656,7 @@ describe('RecordingModal review workflow', () => {
       expect(sessions.at(-1)!.deps.addsTake).toBe(false);
     }, 180_000);
 
-    it('leads to review, not Finish, while the retry of a removed take is open', async () => {
+    it('stays and names the retry of a removed take, until that is done as well', async () => {
       const user = await open({ endNote: 49 });
       nextLevels = [0.3, 0.0005];
       await user.click(button('Start automatic recording'));
@@ -1684,20 +1669,18 @@ describe('RecordingModal review workflow', () => {
       await waitFor(() =>
         expect(screen.getByLabelText('Loaded multisample count')).toHaveTextContent('1'),
       );
-      expect(screen.queryByText(/Capture committed/)).not.toBeInTheDocument();
-      const added = screen.getByText('1 take added.');
-      expect(added).toHaveAttribute('aria-live', 'off');
+      const left = screen.getByRole('group', { name: 'What is left' });
+      expect(left).toHaveTextContent(/^1 sound added\..*Still to be recorded: .*MIDI 49\)\./);
+      expect(within(left).getByRole('button', { name: 'Leave' })).toBeEnabled();
+      expect(left).toHaveFocus();
       const retry = button(/^Retry .*49/);
       await waitFor(() => expect(retry).toBeEnabled());
       await user.click(retry);
       await waitFor(() => expect(takes()).toHaveLength(1));
       await buttonEnabled('Add selected takes');
       await user.click(button('Add selected takes'));
-      expect(
-        await screen.findByRole('heading', {
-          name: '2 takes added to this multisample instrument',
-        }),
-      ).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(screen.getByLabelText('Loaded multisample count')).toHaveTextContent('2');
     });
   });
 
@@ -1814,13 +1797,13 @@ describe('RecordingModal review workflow', () => {
       // The app's notification announces it, so this copy only shows it.
       expect(reason.closest('[role="alert"]')).toBeNull();
       expect(screen.getByLabelText(/Root note for take/)).toHaveValue(48);
-      expect(screen.queryByText(/Capture committed/)).not.toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: 'What is left' })).toBeNull();
     } finally {
       prepareSpy.mockRestore();
     }
   });
 
-  it('keeps a partial guided commit in Review with exact retained count', async () => {
+  it('stays after a partial add and says how many recordings are still here', async () => {
     const settings = {
       startNote: 48,
       endNote: 54,
@@ -1859,11 +1842,12 @@ describe('RecordingModal review workflow', () => {
     await waitFor(() => expect(screen.getAllByLabelText(/Root note for take/)).toHaveLength(2));
     await user.click(screen.getByRole('button', { name: 'Add selected takes' }));
     await waitFor(() =>
-      expect(screen.getByText(/1 take added; 1 retained in review/)).toBeInTheDocument(),
+      expect(screen.getByRole('group', { name: 'What is left' })).toHaveTextContent(
+        '1 sound added. 1 recording is still here.',
+      ),
     );
     expect(screen.getByLabelText('Loaded multisample count')).toHaveTextContent('24');
     expect(screen.getAllByLabelText(/Root note for take/)).toHaveLength(1);
-    expect(screen.queryByText(/Capture committed/)).not.toBeInTheDocument();
   });
 
   it('proposes roots from the explicit anchor using current project and retained tray reservations', async () => {
@@ -1906,7 +1890,7 @@ describe('RecordingModal review workflow', () => {
     expect(screen.getByLabelText('Loaded multisample count')).toHaveTextContent('1');
   });
 
-  it('reports full-kit recorded takes as added and kept unassigned', async () => {
+  it('adds the recordings of a full kit without a pad and closes', async () => {
     const user = userEvent.setup();
     render(<FullDrumHarness />);
     await waitFor(() => expect(screen.getByLabelText('Loaded drum count')).toHaveTextContent('24'));
@@ -1914,7 +1898,7 @@ describe('RecordingModal review workflow', () => {
     await user.click(screen.getByRole('button', { name: 'Start recording' }));
     await user.click(screen.getByRole('button', { name: 'Add selected takes' }));
     await waitFor(() => expect(screen.getByLabelText('Loaded drum count')).toHaveTextContent('26'));
-    expect(screen.getByText('2 takes added; 2 kept unassigned.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('accepts a drum take when every MIDI root is occupied and preserves all legacy multisamples', async () => {

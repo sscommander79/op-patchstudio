@@ -58,7 +58,16 @@ interface AudioDevice {
   deviceId: string;
   label: string;
 }
-export type GuidedSamplingStep = 'connect' | 'capture' | 'review' | 'finish';
+export type GuidedSamplingStep = 'connect' | 'capture' | 'review';
+/** What is still to be recorded, told as the user knows it. */
+export interface OpenNotes {
+  /** Recordings that need another try, also when they were removed from review. */
+  retries: readonly { takeId: string; text: string }[];
+  missing: readonly string[];
+  silent: readonly string[];
+  /** Nothing at all was heard, which is hardly what the user wanted. */
+  allSilent: boolean;
+}
 /** A note of a run. */
 interface RunNote {
   note: number;
@@ -164,9 +173,7 @@ interface Props {
   source?: 'hardware' | 'software';
   noteLabel?: (note: number) => string;
   onConnectionReadyChange?: (ready: boolean) => void;
-  onUnfinishedCountChange?: (count: number) => void;
-  /** The takes that still ask for a retry, also when they were removed from review. */
-  onOpenRetriesChange?: (takeIds: string[]) => void;
+  onOpenNotesChange?: (open: OpenNotes) => void;
   /** Something covers this panel, so what it says now is not seen until that is gone. */
   covered?: boolean;
   /** A note could not be released, and this panel closed before it could say so itself. */
@@ -436,8 +443,7 @@ export function AutoSamplingPanel(props: Props) {
     source,
     noteLabel,
     onConnectionReadyChange,
-    onUnfinishedCountChange,
-    onOpenRetriesChange,
+    onOpenNotesChange,
     covered = false,
     onStuckNote,
   } = props;
@@ -773,9 +779,6 @@ export function AutoSamplingPanel(props: Props) {
   useEffect(() => {
     if (askedPads.length && !openPads.length) setAskedPads([]);
   }, [askedPads.length, openPads.length]);
-  useEffect(() => {
-    onUnfinishedCountChange?.(missingNotes.length);
-  }, [onUnfinishedCountChange, missingNotes.length]);
   const describeNote = (note: number) => {
     const name = noteLabel?.(note);
     return name ? `${name} (MIDI ${note})` : `MIDI note ${note}`;
@@ -824,10 +827,22 @@ export function AutoSamplingPanel(props: Props) {
       keptRetry && (!reviewTakes || (kept && !kept.selected))
         ? `The new attempt for ${describe(keptRetry)} needs another retry. It waits in review and is not selected.`
         : '';
-  const openRetries = retries.map(({ takeId }) => takeId).join('|');
+  /** The last kit gave nothing at all to hear. */
+  const allSilent =
+    !running &&
+    silentAgain.length > 0 &&
+    !missingNotes.length &&
+    !recorded.some(({ run }) => run === silentNotes[0]?.run);
+  // As text, so that it is only told when something in it is different.
+  const openNotes = JSON.stringify({
+    retries: retries.map((retry) => ({ takeId: retry.takeId, text: describe(retry) })),
+    missing: missingNotes.map(describe),
+    silent: silentAgain.map(describe),
+    allSilent,
+  } satisfies OpenNotes);
   useEffect(() => {
-    onOpenRetriesChange?.(openRetries ? openRetries.split('|') : []);
-  }, [onOpenRetriesChange, openRetries]);
+    onOpenNotesChange?.(JSON.parse(openNotes) as OpenNotes);
+  }, [onOpenNotesChange, openNotes]);
   /** What every recording needs. Throws what is missing. */
   const connectedOutput = () => {
     if (inputResolutionRequired || desiredAudioRef.current)
@@ -1502,7 +1517,6 @@ export function AutoSamplingPanel(props: Props) {
       data-studio-automatic-panel
       data-initial-focus={props.initialFocus ? 'true' : undefined}
       tabIndex={-1}
-      hidden={guidedStep === 'finish'}
       disabled={disabled && !running}
       className={guided ? 'studio-guided-panel' : undefined}
       style={{
@@ -2053,11 +2067,7 @@ export function AutoSamplingPanel(props: Props) {
             onRetry: () => void begin(retry.note, { retry }),
           }))}
           silent={toldNotes(silentAgain)}
-          allSilent={
-            !running &&
-            !missingNotes.length &&
-            !recorded.some(({ run }) => run === silentNotes[0]?.run)
-          }
+          allSilent={allSilent}
           onSilentAgain={() => void begin(undefined, { again: silentAgain })}
           missing={toldNotes(missingNotes)}
           onMissing={() => void begin(undefined, { again: missingNotes })}

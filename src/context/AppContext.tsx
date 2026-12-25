@@ -368,7 +368,12 @@ export type AppAction =
     }
   | {
       type: 'COMMIT_PREPARED_RECORDINGS';
-      payload: { operationId: string; prepared: PreparedRecordingApplication };
+      payload: {
+        operationId: string;
+        prepared: PreparedRecordingApplication;
+        /** Something else that is worth telling once they are added. */
+        remark?: string;
+      };
     }
   | {
       type: 'COMMIT_PREPARED_IMPORTS';
@@ -2246,8 +2251,8 @@ function commitRecordings(state: AppState, action: PreparedRecordings, agreed = 
         {
           id: crypto.randomUUID(),
           type: 'success',
-          title: 'recorded takes added',
-          message: `${committed.appliedIds.length} take${committed.appliedIds.length === 1 ? '' : 's'} added${action.payload.prepared.instrument === 'drum' && committed.overflowCount ? `; ${committed.overflowCount} kept unassigned` : ''}${committed.retainedIds.length ? `; ${committed.retainedIds.length} retained in review` : ''}`,
+          title: 'recordings added',
+          message: `${committed.appliedIds.length} sound${committed.appliedIds.length === 1 ? '' : 's'} added${action.payload.prepared.instrument === 'drum' && committed.overflowCount ? `; ${committed.overflowCount} kept without a pad` : ''}${committed.retainedIds.length ? `; ${committed.retainedIds.length} not added` : ''}${action.payload.remark ? `. ${action.payload.remark}` : ''}`,
         },
       ],
     };
@@ -2265,7 +2270,7 @@ function commitRecordings(state: AppState, action: PreparedRecordings, agreed = 
       },
       notifications: [
         ...state.notifications,
-        { id: crypto.randomUUID(), type: 'error', title: 'recorded takes not added', message },
+        { id: crypto.randomUUID(), type: 'error', title: 'recordings not added', message },
       ],
     };
   }

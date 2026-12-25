@@ -212,7 +212,9 @@ test('records two sound-triggered PCM takes, applies one, preserves one, and arc
   await names.first().fill('Browser burst');
   await selections.nth(1).uncheck();
   await dialog.getByRole('button', { name: 'Add selected takes' }).click();
-  await expect(dialog.getByRole('status')).toContainText('1 take added');
+  await expect(dialog.getByRole('group', { name: 'What is left' })).toContainText(
+    '1 sound added. 1 recording is still here.',
+  );
   await expect(rows).toHaveCount(1);
   await expect(names.first()).toHaveValue('Recording 2');
   await dialog.getByRole('button', { name: 'Close' }).click();
