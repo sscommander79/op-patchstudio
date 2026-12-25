@@ -190,8 +190,7 @@ describe('Library rows and filters', () => {
     'names visible Load and Download actions after the preset (mobile=%s, %s)',
     (...[isMobile]) => {
       const onLoadPreset = vi.fn(),
-        onDownloadPreset = vi.fn(),
-        onSort = vi.fn();
+        onDownloadPreset = vi.fn();
       const preset = summary();
       render(
         <LibraryTableContent
@@ -203,7 +202,6 @@ describe('Library rows and filters', () => {
           isMobile={isMobile}
           onLoadPreset={onLoadPreset}
           onDownloadPreset={onDownloadPreset}
-          onSort={onSort}
         />,
       );
 
@@ -224,8 +222,7 @@ describe('Library rows and filters', () => {
     },
   );
 
-  it('sorts by name from a keyboard-reachable column button', () => {
-    const onSort = vi.fn();
+  it('tells the order in the name column, which the sorting list alone changes', () => {
     render(
       <LibraryTableContent
         {...rowProps}
@@ -233,17 +230,13 @@ describe('Library rows and filters', () => {
         isMobile={false}
         onLoadPreset={vi.fn()}
         onDownloadPreset={vi.fn()}
-        onSort={onSort}
         sortBy="name"
         sortOrder="asc"
       />,
     );
-    fireEvent.click(within(screen.getByRole('columnheader', { name: /Name/ })).getByRole('button'));
-    expect(onSort).toHaveBeenCalledWith('name');
-    expect(screen.getByRole('columnheader', { name: /Name/ })).toHaveAttribute(
-      'aria-sort',
-      'ascending',
-    );
+    const column = screen.getByRole('columnheader', { name: 'Name' });
+    expect(column).toHaveAttribute('aria-sort', 'ascending');
+    expect(within(column).queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('keeps sort option labels short and offers manual order only inside a collection', () => {

@@ -512,13 +512,9 @@ describe('LibraryPage', () => {
         expect(screen.queryByText('loading...')).not.toBeInTheDocument();
       });
 
-      // Wait for the table headers to be rendered
-      await waitFor(() => {
-        expect(screen.getByRole('button', { name: 'Name' })).toBeInTheDocument();
+      fireEvent.change(screen.getByRole('combobox', { name: 'Sort presets' }), {
+        target: { value: 'name' },
       });
-
-      const nameHeader = screen.getByRole('button', { name: 'Name' });
-      fireEvent.click(nameHeader);
 
       await waitFor(() => {
         expect(screen.getByRole('columnheader', { name: 'Name' })).toHaveAttribute(
@@ -532,6 +528,12 @@ describe('LibraryPage', () => {
         expect(presetNames[1]).toHaveTextContent('Drum Kit 2');
         expect(presetNames[2]).toHaveTextContent('Multisample 1');
       });
+      fireEvent.click(screen.getByRole('button', { name: 'Sort descending' }));
+      expect(screen.getByRole('columnheader', { name: 'Name' })).toHaveAttribute(
+        'aria-sort',
+        'descending',
+      );
+      expect(screen.queryByRole('button', { name: 'Name' })).not.toBeInTheDocument();
     });
 
     it('should sort presets by type', async () => {
@@ -646,9 +648,16 @@ describe('LibraryPage', () => {
         screen.getByRole('searchbox', { name: 'Search presets, descriptions, and tags' }),
         { target: { value: 'Preset 1' } },
       );
-      expect(screen.getByText('Page 1 of 1')).toBeInTheDocument();
+      // One page needs no pager. It is back as soon as there are two.
+      expect(screen.queryByText(/^Page /)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument();
       expect(screen.getByText('Preset 1')).toBeInTheDocument();
       expect(screen.queryByText('Preset 25')).not.toBeInTheDocument();
+      fireEvent.change(
+        screen.getByRole('searchbox', { name: 'Search presets, descriptions, and tags' }),
+        { target: { value: '' } },
+      );
+      expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
     });
   });
 

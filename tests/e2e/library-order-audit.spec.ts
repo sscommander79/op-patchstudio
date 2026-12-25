@@ -17,6 +17,15 @@ for (const width of [1440, 390])
       ).toBeVisible();
     }
     await openWorkspace(page, 'library');
+    // One page has no pager, and the sorting list with its direction is the one way to sort by name.
+    const saved = page.getByRole('checkbox', { name: /^Select .*audit kit$/ });
+    await expect(saved).toHaveCount(2);
+    await expect(page.getByRole('button', { name: /^(Previous|Next)$/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Name', exact: true })).toHaveCount(0);
+    await page.getByRole('combobox', { name: 'Sort presets' }).selectOption('name');
+    await expect(saved.first()).toHaveAttribute('aria-label', 'Select First audit kit');
+    await page.getByRole('button', { name: 'Sort descending', exact: true }).click();
+    await expect(saved.first()).toHaveAttribute('aria-label', 'Select Second audit kit');
     await page
       .getByRole('button', { name: /^Add (First|Second) audit kit to favorites$/ })
       .first()
