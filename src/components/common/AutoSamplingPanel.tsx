@@ -1110,7 +1110,7 @@ export function AutoSamplingPanel(props: Props) {
         // The note of another sound is not that note. When several earlier sounds wait, nobody knows
         // which of them is back.
         const earlierSounds = new Set(
-            [...unfinishedNotes, ...silentNotes]
+            [...unfinishedNotes, ...silentNotes, ...retries]
               .filter(isFromBefore)
               .map(({ run }) => changesAtRun.get(run)),
           ),

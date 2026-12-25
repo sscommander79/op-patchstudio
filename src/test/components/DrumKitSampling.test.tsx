@@ -2254,19 +2254,28 @@ describe('the input and output that are wanted, and those that are there', () =>
     it.each([
       ['fails', '', false],
       ['fails', 'line', true],
+      ['is empty', '', false],
+      ['is empty', 'default', false],
+      ['is empty', 'line', true],
       ['never comes', '', false],
     ])('its answer %s: the check of “%s” is kept: %s', async (how, wanted, isKept) => {
       remember({ audioDeviceId: wanted });
+      list({ deviceId: 'default', label: 'Default - Line in' }, mic, line);
       const { user } = open();
       await choose(user);
       await waitFor(() => expect(input()).toBe(wanted));
+      const options = () =>
+          within(field('Sound comes from')).getAllByRole('option').map((one) => one.textContent), // prettier-ignore
+        before = options();
       await hear(user);
       const held = hold();
       changes();
       expect(start()).toBeDisabled();
       if (how === 'fails') await held[0].fail();
+      if (how === 'is empty') await held[0].tell();
       await waitFor(() => expect(reason()).not.toMatch(waiting), { timeout: 15_000 });
       expect(input()).toBe(wanted);
+      expect(options()).toEqual(before);
       if (isKept) expect(start()).toBeEnabled();
       else {
         expect(start()).toBeDisabled();
