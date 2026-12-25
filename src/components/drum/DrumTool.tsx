@@ -562,6 +562,7 @@ export function DrumTool({
   const hasMultipleLoadedSamples = state.drumSamples.filter((s) => s && s.isLoaded).length > 1;
   const selected = state.drumSamples[selectedSampleIndex];
   const loadedCount = state.drumSamples.slice(0, 24).filter((item) => item?.isLoaded).length;
+  const withoutPad = state.drumSamples.slice(24).filter((item) => item?.isLoaded).length;
   const showSound = !showSources && workspaceView === 'focus';
   const changed =
     changedKitSettings(state.drumSettings) + (showSound ? changedSoundSettings(selected) : 0);
@@ -569,7 +570,7 @@ export function DrumTool({
   const sources = [
     ['Audio files', 'one or many', () => filesInputRef.current?.click()],
     ['Record a whole kit', 'all pads in one go', () => handleOpenRecording(null, 'kit')],
-    ['Record one sound', 'from any input', () => handleOpenRecording()],
+    ['Record one sound', 'microphone or input', () => handleOpenRecording()],
     ['Slice a recording', 'finds the hits', () => sliceSourceInputRef.current?.click()],
   ] as const;
   const links = [
@@ -653,6 +654,13 @@ export function DrumTool({
             ? 'Your kit stays as it is until you add sounds.'
             : 'Choose one. You can add more later.'
           : 'Press a pad to hear it. Its sound and edits stay together.'}
+        {!showSources && withoutPad > 0 && (
+          <strong>
+            {' '}
+            {withoutPad === 1 ? '1 sound has' : `${withoutPad} sounds have`} no pad yet. Look under
+            Advanced.
+          </strong>
+        )}
       </p>
       {showSources && (
         <div className="drum-design-split">

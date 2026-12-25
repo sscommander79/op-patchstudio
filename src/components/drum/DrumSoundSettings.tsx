@@ -212,9 +212,11 @@ export function DrumSoundSettings({
               </select>
             </label>
             <p>
-              {occupant?.isLoaded
-                ? `Pad ${target + 1} contains ${occupant.name}. ${mapped ? 'The sounds will swap.' : 'That sound will then be without a pad.'}`
-                : `Pad ${target + 1} is empty. The selected sound will move there.`}
+              {target === selectedIndex
+                ? 'The selected sound is on this pad now.'
+                : occupant?.isLoaded
+                  ? `Pad ${target + 1} contains ${occupant.name}. ${mapped ? 'The sounds will swap.' : 'That sound will then be without a pad.'}`
+                  : `Pad ${target + 1} is empty. The selected sound will move there.`}
             </p>
             <button
               type="button"

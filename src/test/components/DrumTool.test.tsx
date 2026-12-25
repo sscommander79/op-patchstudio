@@ -638,6 +638,15 @@ describe('DrumTool', () => {
       expect(button('Record here')).toBeEnabled();
     });
 
+    it('says in view how many sounds have no pad', () => {
+      given({ drumSamples: kit(0, 24, 25) });
+      const { rerender } = render(<DrumTool />);
+      expect(screen.getByText('2 sounds have no pad yet. Look under Advanced.')).toBeVisible();
+      given({ drumSamples: kit(0) });
+      rerender(<DrumTool />);
+      expect(screen.queryByText(/no pad yet/)).toBeNull();
+    });
+
     it('goes to the sources when all sounds are cleared', () => {
       given({ drumSamples: kit(0) });
       const { rerender } = render(<DrumTool />);
