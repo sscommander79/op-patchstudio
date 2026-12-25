@@ -140,6 +140,13 @@ function applySnapshot(state: AppState, snapshot: EditableProjectSnapshot): AppS
     sessionSaveStatus: state.sessionSaveStatus === 'saved' ? 'idle' : state.sessionSaveStatus,
   };
 }
+/** What adds sounds. It is one step of Undo by itself, whatever is being moved at that moment. */
+const ADDS_SOUNDS: ReadonlySet<AppAction['type']> = new Set<AppAction['type']>([
+  'COMMIT_PREPARED_IMPORTS',
+  'COMMIT_PREPARED_SLICES',
+  'COMMIT_PREPARED_RECORDINGS',
+  'APPLY_WITHOUT_UNDO',
+]);
 export function reduceHistory(
   h: ProjectHistory,
   action: AppAction,
@@ -199,6 +206,17 @@ export function reduceHistory(
   if (action.type === 'RESTORE_SESSION') return createHistory(next);
   if (sameProject(h.present, next)) return { ...h, present: next };
   const before = selectEditableProject(h.present);
+  if (h.group && ADDS_SOUNDS.has(action.type)) {
+    const settled = finishGroup(h);
+    return boundHistory({
+      ...settled,
+      present: applySnapshot(next, next),
+      past: [...settled.past, before],
+      future: [],
+      // The slider may still be held. What it moves from now on is a change of its own.
+      group: { token: h.group.token, before: selectEditableProject(next) },
+    });
+  }
   if (h.group) return boundHistory({ ...h, present: applySnapshot(next, next) });
   return boundHistory({
     ...h,

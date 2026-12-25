@@ -1,0 +1,169 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { appReducer, initialState, type AppAction } from '../../context/AppContext';
+import { createHistory, reduceHistory } from '../../utils/projectHistory';
+import { decidePad } from '../../utils/drumPads';
+import { prepareRecordingApplication } from '../../utils/recordingApplication';
+import { prepareSliceApplication } from '../../utils/audioSlicing';
+
+const RATE = 48_000;
+function audio(frames: number) {
+  const result = new AudioContext().createBuffer(1, frames, RATE);
+  result.copyToChannel(new Float32Array(frames).fill(0.25), 0);
+  return result;
+}
+const metadata = (audioBuffer: AudioBuffer) => ({
+  format: 'wav' as const,
+  sampleRate: RATE,
+  bitDepth: 16,
+  channels: 1,
+  duration: audioBuffer.duration,
+  audioBuffer,
+  fileSize: 1,
+  midiNote: -1,
+  loopStart: 0,
+  loopEnd: 0,
+  hasLoopData: false,
+});
+let history: ReturnType<typeof createHistory>;
+const dispatch = (action: AppAction) => {
+  history = reduceHistory(history, action, appReducer);
+};
+const moveSlider = (gain: number) =>
+  dispatch({ type: 'UPDATE_DRUM_SAMPLE', payload: { index: 0, updates: { gain } } });
+/** How far the slider is, and how many sounds are in the kit. */
+const now = () => [
+  history.present.drumSamples[0].gain,
+  history.present.drumSamples.filter(({ isLoaded }) => isLoaded).length,
+];
+const undo = () => {
+  dispatch({ type: 'UNDO' });
+  return now();
+};
+
+/** What adds a sound to pad 2, prepared as the app does it. */
+const additions: Record<string, () => Promise<AppAction>> = {
+  files: async () => {
+    const audioBuffer = audio(8);
+    return {
+      type: 'COMMIT_PREPARED_IMPORTS',
+      payload: {
+        operationId: 'files',
+        prepared: {
+          instrument: 'drum',
+          expectedProjectGeneration: history.present.projectGeneration ?? 0,
+          assets: [
+            {
+              id: 'new',
+              path: 'new.wav',
+              sourceIdentity: 'new',
+              file: new File(['new'], 'new.wav'),
+              audioBuffer,
+              metadata: metadata(audioBuffer),
+            },
+          ],
+          selections: [
+            { id: 'new', destination: { kind: 'drum-pad', padIndex: 1, decision: 'choose-empty' } },
+          ],
+        },
+      },
+    };
+  },
+  recordings: async () => ({
+    type: 'COMMIT_PREPARED_RECORDINGS',
+    payload: {
+      operationId: 'recordings',
+      prepared: await prepareRecordingApplication({
+        instrument: 'drum',
+        takes: [
+          {
+            id: 'take',
+            name: 'Take',
+            audioBuffer: audio(9),
+            rootNote: 60,
+            pad: decidePad(1, history.present.drumSamples, false),
+          },
+        ],
+        state: history.present,
+        target: { kind: 'drum' },
+      }),
+    },
+  }),
+  slices: async () => {
+    const [source] = history.present.drumSamples;
+    return {
+      type: 'COMMIT_PREPARED_SLICES',
+      payload: {
+        operationId: 'slices',
+        prepared: await prepareSliceApplication({
+          source: {
+            audioBuffer: source.audioBuffer!,
+            file: source.file!,
+            metadata: metadata(source.audioBuffer!),
+            existingIndex: 0,
+          },
+          ranges: [{ start: 0, end: 4 }],
+          mapping: [1],
+          existingSamples: history.present.drumSamples,
+          projectAssets: history.present.drumSamples,
+        }),
+      },
+    };
+  },
+};
+
+describe.each(Object.keys(additions))('added %s, while a slider is held', (kind) => {
+  beforeEach(() => {
+    history = createHistory({ ...initialState });
+    const audioBuffer = audio(12);
+    dispatch({
+      type: 'LOAD_DRUM_SAMPLE',
+      payload: {
+        index: 0,
+        file: new File(['kick'], 'kick.wav'),
+        audioBuffer,
+        metadata: metadata(audioBuffer),
+      },
+    });
+  });
+
+  it('are a step of their own, between what was moved before and after them', async () => {
+    dispatch({ type: 'BEGIN_EDIT', payload: 'slider' });
+    moveSlider(2);
+    moveSlider(4);
+    dispatch(await additions[kind]());
+    expect(now()).toEqual([4, 2]);
+    moveSlider(6);
+    moveSlider(8);
+    dispatch({ type: 'END_EDIT', payload: 'slider' });
+    expect(now()).toEqual([8, 2]);
+    expect(undo()).toEqual([4, 2]);
+    expect(undo()).toEqual([4, 1]);
+    expect(undo()).toEqual([0, 1]);
+    for (const step of [
+      [4, 1],
+      [4, 2],
+      [8, 2],
+    ]) {
+      dispatch({ type: 'REDO' });
+      expect(now()).toEqual(step);
+    }
+  });
+
+  it('leave no empty step when nothing was moved', async () => {
+    dispatch({ type: 'BEGIN_EDIT', payload: 'slider' });
+    dispatch(await additions[kind]());
+    dispatch({ type: 'END_EDIT', payload: 'slider' });
+    expect(undo()).toEqual([0, 1]);
+    expect(undo()).toEqual([0, 0]);
+  });
+
+  it('stay when the change that was open is given up afterwards', async () => {
+    dispatch({ type: 'BEGIN_EDIT', payload: 'slider' });
+    moveSlider(4);
+    dispatch(await additions[kind]());
+    moveSlider(8);
+    dispatch({ type: 'CANCEL_EDIT', payload: 'slider' });
+    expect(now()).toEqual([4, 2]);
+    expect(undo()).toEqual([4, 1]);
+  });
+});
