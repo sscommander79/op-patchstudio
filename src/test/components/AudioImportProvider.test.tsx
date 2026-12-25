@@ -1050,7 +1050,8 @@ function hear(notes: Record<string, number | null | Promise<{ midiNote: number }
     }),
   );
   mocked.hear.mockImplementation(async (audioBuffer: AudioBuffer) => {
-    const note = notes[names.get(audioBuffer) ?? ''];
+    // A section is a recording of its own, so nobody has given it a name.
+    const note = notes[names.get(audioBuffer) ?? 'section'];
     return typeof note === 'number' ? { midiNote: note, cents: 0 } : note;
   });
 }
@@ -1316,4 +1317,138 @@ describe('files for an instrument', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add 2 sounds' }));
     await waitFor(() => expect(project.keys()).toEqual({ 41: 'slow', 72: 'quick' }));
   });
+
+  const include = (name: string) => screen.getByLabelText(`Include ${name}.wav`);
+  const assignment = (name: string) =>
+    row(name).getByRole('combobox', { name: `Assignment for ${name}.wav` });
+  async function chooseSection(name: string) {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    fireEvent.click(row(name).getByRole('button', { name: `Choose a section of ${name}.wav` }));
+    fireEvent.change(row(name).getByLabelText('Playback start seconds'), {
+      target: { value: String(2 / 8000) },
+    });
+    fireEvent.change(row(name).getByLabelText('Playback end seconds'), {
+      target: { value: String(6 / 8000) },
+    });
+    fireEvent.click(row(name).getByRole('button', { name: 'Use this section' }));
+    await act(async () => {});
+  }
+
+  it('keeps Replace on a key when a section with another note is chosen after it', async () => {
+    const project = kit();
+    project.loadZone(60, 'old');
+    hear({ new: 60, section: 62 });
+    project.add(['new'], multi);
+    await screen.findByRole('combobox', { name: 'Assignment for new.wav' });
+    fireEvent.change(assignment('new'), { target: { value: 'replace' } });
+    await chooseSection('new');
+    expect(assignment('new')).toHaveValue('replace');
+    expect(include('new')).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 sound' }));
+    await waitFor(() => expect(project.keys()).toEqual({ 60: 'new' }));
+  });
+
+  it('leaves a file out that was unticked, also when a section gives it another key', async () => {
+    const project = kit();
+    hear({ one: 60, two: 64, section: 67 });
+    project.add(['one', 'two'], multi);
+    await screen.findByRole('button', { name: 'Add 2 sounds' });
+    fireEvent.click(include('one'));
+    await chooseSection('one');
+    expect(await row('one').findByText('Assigned to G3')).toBeInTheDocument();
+    expect(include('one')).not.toBeChecked();
+    // Choosing a key by hand is a new decision about the file.
+    fireEvent.click(row('one').getByRole('button', { name: 'Change' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Assign key for one.wav' }), {
+      target: { value: '70' },
+    });
+    expect(include('one')).toBeChecked();
+  });
+
+  it('keeps a key that was chosen while the app still listened', async () => {
+    const project = kit();
+    let answer!: (note: { midiNote: number }) => void;
+    hear({ slow: new Promise((resolve) => (answer = resolve)) });
+    project.add(['slow'], multi);
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose a key' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Assign key for slow.wav' }), {
+      target: { value: '41' },
+    });
+    await act(async () => answer({ midiNote: 60 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 sound' }));
+    await waitFor(() => expect(project.keys()).toEqual({ 41: 'slow' }));
+  });
+
+  it.each([
+    ['is left out', () => fireEvent.click(include('one'))],
+    [
+      'gets another key',
+      () => {
+        fireEvent.click(row('one').getByRole('button', { name: 'Change' }));
+        fireEvent.change(screen.getByRole('combobox', { name: 'Assign key for one.wav' }), {
+          target: { value: '62' },
+        });
+      },
+    ],
+  ])('gives the second of two files on one key that key when the first %s', async (_, change) => {
+    const project = kit();
+    hear({ one: 60, two: 60, three: 60 });
+    project.add(['one', 'two', 'three'], multi);
+    await screen.findByRole('button', { name: 'Add 1 sound' });
+    change();
+    expect(include('two')).toBeChecked();
+    expect(row('two').queryByText(/Another file in this import/)).toBeNull();
+    // The key is free only once.
+    expect(include('three')).not.toBeChecked();
+    expect(row('three').getByText(/Another file in this import/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Add \d sounds?$/ }));
+    await waitFor(() => expect(project.keys()).toMatchObject({ 60: 'two' }));
+    // Now it is a sound of the instrument that has the key, so it can be replaced.
+    expect(row('three').getByText(/already has a sound assigned/)).toBeInTheDocument();
+  });
+
+  it('does not give a key away while the file that has it is heard again', async () => {
+    const project = kit();
+    let answer!: (note: { midiNote: number }) => void;
+    hear({ one: 60, two: 60, section: new Promise((resolve) => (answer = resolve)) });
+    project.add(['one', 'two'], multi);
+    await screen.findByRole('button', { name: 'Add 1 sound' });
+    await chooseSection('one');
+    expect(include('two')).not.toBeChecked();
+    await act(async () => answer({ midiNote: 60 }));
+    expect(include('one')).toBeChecked();
+    expect(include('two')).not.toBeChecked();
+  });
+
+  it('puts the focus on the line that says what is left after Add', async () => {
+    const project = kit();
+    hear({ low: 48, noise: null });
+    project.add(['low', 'noise'], multi);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add 1 sound' }));
+    expect(await screen.findByText(/^1 added; 1 not added\./)).toHaveFocus();
+  });
+});
+
+describe('the window', () => {
+  it.each([
+    ['Add sounds to your kit', { instrument: 'drum' as const }],
+    ['Add audio to your instrument', { instrument: 'multisample' as const }],
+  ])('is called “%s” from the first moment', async (name, intent) => {
+    const project = kit();
+    mocked.prepare.mockReturnValue(new Promise(() => {}));
+    project.add(['one', 'two'], intent);
+    expect(await screen.findByRole('heading', { name })).toBeInTheDocument();
+  });
+
+  it.each(['drum', 'multisample'] as const)(
+    'says nothing after Cancel, because the person knows it (%s)',
+    async (instrument) => {
+      const project = kit();
+      mocked.prepare.mockReturnValue(new Promise(() => {}));
+      project.add(['one', 'two'], { instrument });
+      fireEvent.click(await screen.findByRole('button', { name: 'Cancel import' }));
+      expect(check()).toBeNull();
+      expect(project.state().notifications).toEqual([]);
+    },
+  );
 });

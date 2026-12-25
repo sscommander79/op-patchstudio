@@ -208,16 +208,28 @@ const PAD_NAMES = [
   { padIndex: 13, words: ['ride'] },
   { padIndex: 15, words: ['crash'] },
 ];
-/** The one pad that a file name means without doubt. The longest match wins: "Kick alt" is not "kick". */
+const isIn = (name: readonly string[], words: readonly string[]) =>
+  name.every((word) => words.includes(word));
+/** What is left of a file name without the words of a pad, each taken once. */
+const wordsBeside = (name: readonly string[], words: readonly string[]) =>
+  name.reduce((left, word) => {
+    const taken = left.indexOf(word);
+    return left.filter((_, index) => index !== taken);
+  }, words);
+/**
+ * The one pad that a file name means without doubt. The longest match wins: "Kick alt" is not "kick".
+ * But "Kick + Kick alt" has the short name as well, in words of its own, so it is in doubt.
+ */
 export function padMeantByName(fileName: string): number | undefined {
   const words = nameWords(withoutExtension(fileName)),
-    found = PAD_NAMES.filter((pad) => pad.words.every((word) => words.includes(word))),
+    found = PAD_NAMES.filter((pad) => isIn(pad.words, words)),
     longest = found.filter(
       (pad) =>
         !found.some(
           (other) =>
             other.words.length > pad.words.length &&
-            pad.words.every((word) => other.words.includes(word)),
+            isIn(pad.words, other.words) &&
+            !isIn(pad.words, wordsBeside(other.words, words)),
         ),
     ),
     pads = new Set(longest.map(({ padIndex }) => padIndex));

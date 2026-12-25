@@ -281,13 +281,10 @@ describe('a yes to the question', () => {
 describe('cancelling an import', () => {
   const told = () => context.state.notifications.filter(({ title }) => title === 'import stopped');
 
-  const ways: [string, (user: ReturnType<typeof userEvent.setup>) => Promise<void>, RegExp][] = [
-    [
-      'Cancel',
-      (user) => user.click(screen.getByRole('button', { name: 'Cancel import' })),
-      /^Nothing (more )?was added\.$/,
-    ],
-    ['Escape', (user) => user.keyboard('{Escape}'), /^Nothing (more )?was added\.$/],
+  const ways: [string, (user: ReturnType<typeof userEvent.setup>) => Promise<void>, RegExp?][] = [
+    // Whoever presses Cancel knows it, so these two say nothing.
+    ['Cancel', (user) => user.click(screen.getByRole('button', { name: 'Cancel import' }))],
+    ['Escape', (user) => user.keyboard('{Escape}')],
     [
       'a newer import',
       async () => begin({ instrument: 'drum' }),
@@ -299,17 +296,22 @@ describe('cancelling an import', () => {
       /^The project was replaced or reset\. Files still waiting/,
     ],
   ];
-  it.each(ways)('says once that an open question is dropped by %s', async (_way, stop, message) => {
-    const user = setup('zone', 48);
-    await replaceLarge(user, 'zone');
-    await screen.findByRole('button', { name: 'Apply without Undo' });
-    const { undoQuestions } = context.state;
-    expect(undoQuestions).toHaveLength(1);
-    await stop(user);
-    expect(told()).toEqual([expect.objectContaining({ message: expect.stringMatching(message) })]);
-    expect(context.state.undoQuestions).toEqual([]);
-    expect(confirmButton()).not.toBeInTheDocument();
-  });
+  const toldOnce = (message?: RegExp) =>
+    message ? [expect.objectContaining({ message: expect.stringMatching(message) })] : [];
+  it.each(ways)(
+    'drops an open question, and says so unless it was the person (%s)',
+    async (_way, stop, message) => {
+      const user = setup('zone', 48);
+      await replaceLarge(user, 'zone');
+      await screen.findByRole('button', { name: 'Apply without Undo' });
+      const { undoQuestions } = context.state;
+      expect(undoQuestions).toHaveLength(1);
+      await stop(user);
+      expect(told()).toEqual(toldOnce(message));
+      expect(context.state.undoQuestions).toEqual([]);
+      expect(confirmButton()).not.toBeInTheDocument();
+    },
+  );
 
   it.each(ways)('also after a part was added (%s)', async (_way, stop, message) => {
     mocked.prepare.mockImplementationOnce(async (records: { id: string; path: string }[]) => ({
@@ -338,7 +340,7 @@ describe('cancelling an import', () => {
     await user.click(screen.getByRole('button', { name: /^Add (\d+ )?sounds?$/ }));
     expect(undoWarning()).toHaveFocus();
     await stop(user);
-    expect(told()).toEqual([expect.objectContaining({ message: expect.stringMatching(message) })]);
+    expect(told()).toEqual(toldOnce(message));
   });
 
   it('withdraws a question that opens in the very moment of a cancel', async () => {
@@ -351,7 +353,8 @@ describe('cancelling an import', () => {
     });
     expect(dialog()).not.toBeInTheDocument();
     expect(context.state.undoQuestions).toEqual([]);
-    expect(told()).toMatchObject([{ message: 'Nothing was added.' }]);
+    // The person ended it, so nothing has to tell them.
+    expect(told()).toEqual([]);
   });
 
   it('keeps the focus in the dialog when a yes leaves sounds that cannot be added yet', async () => {
@@ -380,7 +383,7 @@ describe('cancelling an import', () => {
     expect(screen.getByRole('button', { name: /^Add (\d+ )?sounds?$/ })).toBeDisabled();
     const done = screen.getByRole('button', { name: 'Done' });
     expect(done).toBeEnabled();
-    expect(done).toHaveFocus();
+    expect(screen.getByText(/^1 added; 1 not added/)).toHaveFocus();
     // The Enter that said yes may still be down, and must not close the dialog.
     expect(fireEvent.keyDown(done, { key: 'Enter', repeat: true })).toBe(false);
   });
@@ -448,7 +451,7 @@ describe('cancelling an import', () => {
     expect(told()).toEqual([]);
   });
 
-  it.each(['button', 'Escape'])('says once that nothing was added (%s)', async (how) => {
+  it.each(['button', 'Escape'])('says nothing to the person who ended it (%s)', async (how) => {
     mocked.prepare.mockReturnValue(new Promise(() => {}));
     const user = setup('pad', 1);
     begin({ instrument: 'drum' });
@@ -456,7 +459,7 @@ describe('cancelling an import', () => {
     if (how === 'button') await user.click(screen.getByRole('button', { name: 'Cancel import' }));
     else await user.keyboard('{Escape}');
     expect(dialog()).not.toBeInTheDocument();
-    expect(told()).toEqual([expect.objectContaining({ message: 'Nothing was added.' })]);
+    expect(told()).toEqual([]);
   });
 
   it('says nothing after success, or when the provider only mounts twice in StrictMode', async () => {

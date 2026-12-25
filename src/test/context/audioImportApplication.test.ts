@@ -221,6 +221,11 @@ describe('reviewed audio import application', () => {
     ['snare_clap.wav', undefined],
     ['open_closed_hat.wav', undefined],
     ['Kick alt snare.wav', undefined],
+    // The short name stands there as well, beside the long one.
+    ['Kick + Kick Alt.wav', undefined],
+    ['Low Tom + Low Tom Alt.wav', undefined],
+    ['Snare Alt and Snare.wav', undefined],
+    ['Kick Kick.wav', 0],
   ])('the name %s means pad index %s', (name, padIndex) => {
     expect(padMeantByName(name)).toBe(padIndex);
   });
