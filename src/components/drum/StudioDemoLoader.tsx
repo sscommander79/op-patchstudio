@@ -6,6 +6,7 @@ import {
   studioSeedAdmissionError,
   type PreparedStudioSeedOperation,
 } from '../../utils/studioDemo';
+import { freePads } from '../../utils/drumPlaces';
 import { AccessibleDialog } from '../common/AccessibleDialog';
 
 export function StudioDemoLoader({ onSelected }: { onSelected: (index: number) => void }) {
@@ -19,9 +20,8 @@ export function StudioDemoLoader({ onSelected }: { onSelected: (index: number) =
   const abort = useRef<AbortController | null>(null);
   const generation = useRef(0);
   const loaded = state.drumSamples.some((sample) => sample?.isLoaded);
-  const occupiedDestinations = STUDIO_SEED_SLOTS.filter(
-    (index) => state.drumSamples[index]?.isLoaded,
-  );
+  const free = freePads(state.drumSamples);
+  const occupiedDestinations = STUDIO_SEED_SLOTS.filter((index) => !free.includes(index));
   const addAdmission = studioSeedAdmissionError(state, 'add');
   const replaceAdmission = studioSeedAdmissionError(state, 'replace');
 
@@ -149,7 +149,7 @@ export function StudioDemoLoader({ onSelected }: { onSelected: (index: number) =
             it fits the protected history limit.
           </p>
           <p>
-            {occupiedDestinations.length} of 10 preferred pads are occupied:{' '}
+            {occupiedDestinations.length} of 10 preferred pads are in use:{' '}
             {occupiedDestinations.length
               ? occupiedDestinations.map((index) => `Pad ${index + 1}`).join(', ')
               : 'none'}

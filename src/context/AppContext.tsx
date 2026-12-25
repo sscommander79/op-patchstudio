@@ -46,7 +46,7 @@ import {
   type ImportResult,
 } from '../utils/presetImport';
 import { leftDuringOP1Import } from '../utils/op1ImportNotice';
-import { atPlace, displacedDrumNotice } from '../utils/drumPlaces';
+import { atPlace, displacedDrumNotice, freePads } from '../utils/drumPlaces';
 import { validateProjectArchiveMetadata } from '../utils/projectArchive';
 import { finalizeStudioSeedOperation, type PreparedStudioSeedOperation } from '../utils/studioDemo';
 
@@ -1333,7 +1333,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
               id: crypto.randomUUID(),
               type: 'success',
               title: 'Studio Seed loaded',
-              message: `${committed.assignedCount} sounds assigned${committed.unassignedCount ? `; ${committed.unassignedCount} kept unassigned` : ''}`,
+              message: `${committed.assignedCount} sound${committed.assignedCount === 1 ? '' : 's'} assigned${committed.unassignedCount ? `; ${committed.unassignedCount} kept without a pad` : ''}`,
             },
           ],
         };
@@ -1451,19 +1451,6 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
       // Start with existing drum samples
       const newDrumSamples = [...state.drumSamples];
 
-      // Find the first available empty slot in the 0-23 range
-      const findFirstEmptySlot = (samples: DrumSample[]): number | null => {
-        for (let i = 0; i < 24; i++) {
-          const sample = samples[i];
-          // Only consider slot empty if no sample exists or sample is not loaded
-          // Preserve unassigned samples (they should not be overwritten)
-          if (!sample || !sample.isLoaded) {
-            return i;
-          }
-        }
-        return null; // No empty slots found
-      };
-
       // Load samples from OP-1 preset
       for (const sample of action.payload.samples) {
         // Calculate initial marker positions
@@ -1474,10 +1461,10 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         const finalInPoint = initialInPoint;
         const finalOutPoint = initialOutPoint;
 
-        // Try to find an empty slot in the 0-23 range
-        const emptySlotIndex = findFirstEmptySlot(newDrumSamples);
+        // The first pad that no sound has, be it shown there or only exported to it
+        const [emptySlotIndex] = freePads(newDrumSamples);
 
-        if (emptySlotIndex !== null) {
+        if (emptySlotIndex !== undefined) {
           // Found an empty slot, assign the sample there
           newDrumSamples[emptySlotIndex] = {
             ...createDrumSample(emptySlotIndex, true),
@@ -1520,6 +1507,8 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         }
       }
 
+      const waiting = newDrumSamples.length - state.drumSamples.length;
+
       // Update preset name
       const updatedDrumSettings = {
         ...state.drumSettings,
@@ -1530,13 +1519,14 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         ...state,
         drumSamples: newDrumSamples,
         drumSettings: updatedDrumSettings,
+        importCommitResult: { operationId, status: 'committed', overflowCount: waiting },
         notifications: [
           ...state.notifications,
           {
             id: `op1-import-${operationId}`,
             type: 'success',
             title: 'OP-1 preset imported',
-            message: `"${action.payload.presetName}" loaded with ${action.payload.samples.length} samples`,
+            message: `"${action.payload.presetName}" loaded with ${action.payload.samples.length} samples${waiting ? `; ${waiting} kept without a pad` : ''}`,
           },
         ],
       };

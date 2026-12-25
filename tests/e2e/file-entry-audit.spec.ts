@@ -184,6 +184,14 @@ test('an OP-1 kit is read, refused with a way out, or dropped when the tool is l
   await input.setInputFiles(op1Kit('kit.aif', 'sowt', 24));
   await expect(page.getByText('"kit" loaded with 2 samples', { exact: true })).toBeVisible();
   await expect.poll(savedName).toBe('kit');
+  // The first pad that got a sound is shown, as after files.
+  await input.setInputFiles(op1Kit('more.aif', 'sowt', 24));
+  await expect(page.getByText('"more" loaded with 2 samples', { exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole('region', { name: 'Focused sample editor', exact: true })
+      .getByText('Pad 3, snare', { exact: true }),
+  ).toBeVisible();
 });
 test('drum import rejects malformed OP-1 files and auditions audio without a pad', async ({
   page,
@@ -194,8 +202,8 @@ test('drum import rejects malformed OP-1 files and auditions audio without a pad
     AudioBufferSourceNode.prototype.start = function (
       ...args: Parameters<AudioBufferSourceNode['start']>
     ) {
+      start.apply(this, args);
       Reflect.set(window, '__fileEntryPlays', Reflect.get(window, '__fileEntryPlays') + 1);
-      return start.apply(this, args);
     };
   });
   await gotoWorkspace(page, 'drum');
