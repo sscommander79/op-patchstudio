@@ -31,16 +31,23 @@ import {
 } from '../../utils/externalFileIntake';
 import {
   prepareAudioImportFiles,
-  proposeDrumDestinations,
+  placeDrumFiles,
   type ImportDestination,
   type PreparedAudioImport,
   type PreparedImportAsset,
 } from '../../utils/audioImport';
 import type { ExpectedAssetIdentity } from '../../utils/recordingApplication';
-import { AudioImportContext, type AudioImportIntent } from './AudioImportContext';
+import {
+  AudioImportContext,
+  LookAtFilesContext,
+  type AudioImportIntent,
+} from './AudioImportContext';
 import { midiNoteToString } from '../../utils/audio';
 import { useOwnedDialog } from '../../hooks/useOwnedDialog';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
+import { cookieUtils, COOKIE_KEYS } from '../../utils/cookies';
+import { capital, DRUM_PADS, namedPad } from '../../utils/drumLayout';
+import { usedUnseenText } from '../../utils/drumPlaces';
 
 type ReviewRow = {
   asset: PreparedImportAsset;
@@ -48,6 +55,8 @@ type ReviewRow = {
   destination: string;
   rootNote: number;
   include: boolean;
+  /** The next free pad, because neither the person nor the file name chose one. */
+  byOrder?: boolean;
   noteConfirmed?: boolean;
   suggestedNote?: number;
   targetNote?: number;
@@ -126,7 +135,18 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
   const applyButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const wasAsked = useRef(false);
-  const [directPad, setDirectPad] = useState(false);
+  /** Files that need no decision are added without the check: on one chosen pad, or on several. */
+  const [quiet, setQuiet] = useState<'pad' | 'kit' | null>(null);
+  const directPad = quiet === 'pad';
+  const [lookAtFiles, setLookAtFiles] = useState(
+    () => cookieUtils.getCookie(COOKIE_KEYS.LOOK_AT_FILES) === 'true',
+  );
+  const lookRef = useRef(lookAtFiles);
+  const rememberLook = useCallback((look: boolean) => {
+    lookRef.current = look;
+    setLookAtFiles(look);
+    cookieUtils.setCookie(COOKIE_KEYS.LOOK_AT_FILES, String(look), 365);
+  }, []);
   /** Someone who did not press Cancel must still learn that their import ended. */
   const tellStopped = useCallback(
     (message: string) => {
@@ -159,7 +179,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
     setQuestion(false);
     setError(null);
     setReviewNotice('');
-    setDirectPad(false);
+    setQuiet(null);
     setProgress({ discovered: 0, prepared: 0, rejected: 0, capacityExcess: 0 });
   }, [cancelConsent]);
   /** For Cancel and Escape. After a partial import, closing means done unless a question is open. */
@@ -194,7 +214,8 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
         intent.instrument === 'drum' &&
         intent.drumPads?.length === 1 &&
         !intent.drumReplacement &&
-        !intent.drumPadReplacement;
+        !intent.drumPadReplacement &&
+        !lookRef.current;
       const expectedProjectGeneration = stateRef.current.projectGeneration ?? 0;
       ownedProjectGeneration.current = expectedProjectGeneration;
       pendingCommit.current = null;
@@ -202,7 +223,16 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
       setQuestion(false);
       setError(null);
       setReviewNotice('');
-      setDirectPad(Boolean(directCandidate));
+      setQuiet(
+        directCandidate
+          ? 'pad'
+          : intent.instrument === 'drum' &&
+              !intent.drumReplacement &&
+              !intent.drumPadReplacement &&
+              !lookRef.current
+            ? 'kit'
+            : null,
+      );
       setPhase('resolving');
       void (async () => {
         try {
@@ -276,7 +306,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
             return;
           const neededConsent = Boolean(prepared.resampleOffers?.length);
           if (neededConsent) {
-            setDirectPad(false);
+            setQuiet(null);
             const accepted = await requestConsent(
               prepared.rejected.map((item) => `${item.path}: ${item.reason}`).join(' '),
             );
@@ -313,9 +343,13 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
             )
               return;
             const offeredIds = new Set(offers.map((item) => item.id));
+            // A sound with another rate keeps its turn, because the free pads go by the order.
+            const order = new Map(resolved.files.map(({ id }, index) => [id, index]));
             prepared = {
               ...prepared,
-              assets: [...prepared.assets, ...fallback.assets],
+              assets: [...prepared.assets, ...fallback.assets].sort(
+                (a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0),
+              ),
               rejected: [
                 ...prepared.rejected.filter((item) => !offeredIds.has(item.id)),
                 ...fallback.rejected,
@@ -324,37 +358,31 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
             };
           }
           const occupiedDrums = stateRef.current.drumSamples;
-          const requestedPads = new Map<string, number>();
-          resolved.files.forEach((record, index) => {
-            const pad = intent.drumPads?.[record.sourceOrdinal ?? index];
-            if (pad !== undefined) requestedPads.set(record.id, pad);
-          });
-          const explicitPads = new Map<string, number>(),
-            reservedPads = new Set<number>();
-          if (intent.instrument === 'drum')
-            for (const asset of prepared.assets) {
-              const pad = requestedPads.get(asset.id);
-              if (
-                pad !== undefined &&
-                Number.isInteger(pad) &&
-                pad >= 0 &&
-                pad < 24 &&
-                !occupiedDrums[pad]?.isLoaded &&
-                !reservedPads.has(pad)
-              ) {
-                explicitPads.set(asset.id, pad);
-                reservedPads.add(pad);
-              }
-            }
-          const suggestedAssets = prepared.assets.filter((asset) => !requestedPads.has(asset.id));
-          const suggested = proposeDrumDestinations(suggestedAssets, occupiedDrums, reservedPads);
-          const proposals = new Map(suggested.map((item) => [item.id, item]));
+          const chosenPads = new Map<string, number | null>(),
+            pads = intent.drumPads;
+          if (pads)
+            resolved.files.forEach((record, index) => {
+              const place = record.sourceOrdinal ?? index;
+              if (place < pads.length) chosenPads.set(record.id, pads[place]);
+              else if (pads.length > 1) chosenPads.set(record.id, null);
+            });
+          const places = new Map(
+            intent.instrument === 'drum'
+              ? placeDrumFiles(
+                  prepared.assets
+                    .slice(replacement || padReplacement ? 1 : 0)
+                    .map(({ id, file }) => ({ id, name: file.name })),
+                  occupiedDrums,
+                  chosenPads,
+                ).map((place) => [place.id, place])
+              : [],
+          );
           const rows = prepared.assets.map((asset, index): ReviewRow => {
             if (intent.instrument === 'drum') {
               if (index === 0 && replacement)
                 return {
                   asset,
-                  reason: 'replace the selected unassigned sound after review',
+                  reason: 'This replaces the sound without a pad that you chose.',
                   destination: 'replace-selected',
                   rootNote: 60,
                   include: true,
@@ -374,28 +402,21 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                 return {
                   asset,
                   reason: same
-                    ? 'replace the selected pad after review'
-                    : 'selected pad changed while import was preparing; choose a destination',
+                    ? `This replaces the sound on ${namedPad(padIndex)}.`
+                    : 'The sound on this pad has changed since you chose to replace it. Choose a pad again.',
                   destination: same ? `replace:${padIndex}` : 'unassigned',
                   rootNote: 60,
                   include: true,
                   expected: same ? expected : undefined,
                 };
               }
-              const requested = requestedPads.get(asset.id),
-                explicit = explicitPads.get(asset.id),
-                proposal = proposals.get(asset.id);
-              const proposed = explicit ?? proposal?.destination ?? null;
-              const available = proposed !== null && !occupiedDrums[proposed]?.isLoaded;
+              const place = places.get(asset.id);
               return {
                 asset,
-                reason:
-                  requested !== undefined
-                    ? explicit !== undefined
-                      ? 'chosen drop pad'
-                      : 'chosen drop pad is occupied or already reserved; kept unassigned'
-                    : (proposal?.reason ?? 'no confident filename match'),
-                destination: available ? `pad:${proposed}` : 'unassigned',
+                reason: place?.question ?? '',
+                destination:
+                  typeof place?.padIndex === 'number' ? `pad:${place.padIndex}` : 'unassigned',
+                byOrder: place?.byOrder,
                 rootNote: 60,
                 include: true,
               };
@@ -448,38 +469,37 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
             issues,
           };
           setReview(nextReview);
-          const onlyRow = rows[0];
           if (
-            directCandidate &&
+            intent.instrument === 'drum' &&
+            rows.length > 0 &&
             !neededConsent &&
-            resolved.files.length === 1 &&
-            rows.length === 1 &&
-            issues.length === 0 &&
-            onlyRow.destination === `pad:${intent.drumPads![0]}`
+            !issues.length &&
+            !lookRef.current &&
+            // A replacement always has a reason, and so has everything else that is to be decided.
+            rows.every(({ reason }) => !reason)
           ) {
             commit(captured.operationId, {
               instrument: 'drum',
               expectedProjectGeneration,
-              assets: [onlyRow.asset],
-              selections: [
-                {
-                  id: onlyRow.asset.id,
-                  destination: {
-                    kind: 'drum-pad',
-                    padIndex: intent.drumPads![0],
-                    decision: 'choose-empty',
-                  },
+              assets: rows.map(({ asset }) => asset),
+              selections: rows.map(({ asset, destination, byOrder }) => ({
+                id: asset.id,
+                byOrder,
+                destination: {
+                  kind: 'drum-pad',
+                  padIndex: Number(destination.split(':')[1]),
+                  decision: 'choose-empty',
                 },
-              ],
+              })),
             });
           } else {
-            setDirectPad(false);
+            setQuiet(null);
             setPhase('review');
           }
         } catch (reason) {
           if (owned !== generation.current || controller.signal.aborted) return;
           abort.current = null;
-          setDirectPad(false);
+          setQuiet(null);
           setError(reason instanceof Error ? reason.message : 'Import preparation failed');
           setPhase('review');
         }
@@ -531,14 +551,14 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
     pendingCommit.current = null;
     if (receipt.status === 'undo-loss') {
       openQuestion.current = receipt.operationId;
-      setDirectPad(false);
+      setQuiet(null);
       setPhase('review');
       setQuestion(true);
       return;
     }
     setQuestion(false);
     if (receipt.status === 'rejected') {
-      setDirectPad(false);
+      setQuiet(null);
       setPhase('review');
       setError(receipt.error ?? 'Import was rejected');
       return;
@@ -548,7 +568,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
       if (!current) return current;
       const remaining = current.rows.filter((row) => !applied.has(row.asset.id));
       if (remaining.length) {
-        setDirectPad(false);
+        setQuiet(null);
         setPhase('review');
         setReviewNotice(`${applied.size} added; ${remaining.length} not added.`);
         return { ...current, rows: remaining };
@@ -600,6 +620,10 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
   };
   const zoneCount = state.multisampleFiles.length;
   const isFull = review?.instrument === 'multisample' && zoneCount >= 24;
+  const adding =
+    review?.rows.filter(
+      (row) => row.include && (review.instrument === 'drum' || row.destination !== 'unassigned'),
+    ).length ?? 0;
   /** Why no sound can be added yet. */
   const nothingToAdd = (rows: ReviewRow[]) => {
     if (rows.some((row) => row.include && row.destination !== 'unassigned')) return '';
@@ -648,7 +672,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                   }
                 : { kind: 'multisample-root', rootNote: row.rootNote, decision: 'choose-free' };
         }
-        return { id: row.asset.id, destination };
+        return { id: row.asset.id, destination, byOrder: row.byOrder };
       })
       .filter((item): item is NonNullable<typeof item> => Boolean(item));
     if (review.instrument === 'multisample') {
@@ -688,6 +712,25 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
           }
         : current,
     );
+  /** A place that is chosen in the check of files for a kit. It answers what was in doubt. */
+  const choosePlace = (row: ReviewRow, destination: string) => {
+    const [kind, padIndex] = destination.split(':'),
+      { drumSamples } = stateRef.current,
+      current = drumSamples[Number(padIndex)],
+      usedUnseen = kind === 'pad' && usedUnseenText(drumSamples, Number(padIndex));
+    if (usedUnseen) return update(row.asset.id, { reason: usedUnseen });
+    update(row.asset.id, {
+      destination,
+      byOrder: false,
+      reason: '',
+      expected:
+        destination === 'replace-selected'
+          ? row.replacementTarget
+          : kind === 'replace'
+            ? { file: current?.file ?? null, audioBuffer: current?.audioBuffer ?? null }
+            : undefined,
+    });
+  };
   const confirmNote = (id: string, rootNote: number) => {
     if (!review) return;
     if (!Number.isInteger(rootNote) || rootNote < 0 || rootNote > 127) {
@@ -722,6 +765,10 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
   };
 
   const value = useMemo(() => ({ beginFiles, beginDrop }), [beginDrop, beginFiles]);
+  const look = useMemo<[boolean, (look: boolean) => void]>(
+    () => [lookAtFiles, rememberLook],
+    [lookAtFiles, rememberLook],
+  );
   useOwnedDialog({
     active: phase !== 'idle' && !directPad && !awaitingConsent,
     dialogRef,
@@ -732,7 +779,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
   });
   return (
     <AudioImportContext.Provider value={value}>
-      {children}
+      <LookAtFilesContext.Provider value={look}>{children}</LookAtFilesContext.Provider>
       {consentDialog}
       {phase !== 'idle' && directPad && (
         <div
@@ -779,7 +826,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
             {phase !== 'review' && (
               <p role="status">
                 {phase === 'applying'
-                  ? 'Adding selected sounds…'
+                  ? 'Adding sounds…'
                   : phase === 'resolving'
                     ? 'Reading dropped files and folders…'
                     : `Preparing ${progress.prepared + progress.rejected + progress.capacityExcess} of ${progress.discovered} files…`}
@@ -791,10 +838,10 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                 {reviewNotice}{' '}
                 {isFull
                   ? 'Replace recordings to add them, or close this review without adding the remaining files.'
-                  : 'Choose their notes to add them, or close this review without adding the remaining files.'}
+                  : `Choose their ${review?.instrument === 'drum' ? 'pads' : 'keys'} to add them, or close this review without adding the remaining files.`}
               </p>
             )}
-            {review && (
+            {review && !quiet && (
               <>
                 <p>
                   {review.rows.length} audio file{review.rows.length === 1 ? '' : 's'} ready. Check
@@ -850,7 +897,11 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                           />{' '}
                           {row.asset.file.name}
                         </label>
-                        {row.reason && <p className="studio-import-reason">{row.reason}</p>}
+                        {(row.reason || row.byOrder) && (
+                          <p className="studio-import-reason">
+                            {row.reason || 'By order only: its name does not mean one pad.'}
+                          </p>
+                        )}
                         {row.zone && (
                           <>
                             {row.destination === 'replace' && row.include && (
@@ -986,38 +1037,22 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                           <select
                             aria-label={`Destination for ${row.asset.file.name}`}
                             value={row.destination}
-                            onChange={(event) => {
-                              const destination = event.target.value;
-                              if (destination === 'replace-selected')
-                                update(row.asset.id, {
-                                  destination,
-                                  expected: row.replacementTarget,
-                                });
-                              else if (destination.startsWith('replace:')) {
-                                const current =
-                                  stateRef.current.drumSamples[Number(destination.split(':')[1])];
-                                update(row.asset.id, {
-                                  destination,
-                                  expected: {
-                                    file: current?.file ?? null,
-                                    audioBuffer: current?.audioBuffer ?? null,
-                                  },
-                                });
-                              } else update(row.asset.id, { destination, expected: undefined });
-                            }}
+                            onChange={(event) => choosePlace(row, event.target.value)}
                           >
-                            <option value="unassigned">Keep unassigned</option>
+                            <option value="unassigned">Keep without a pad</option>
                             {row.replacementTarget && (
                               <option value="replace-selected">
-                                Replace selected unassigned sound
+                                Replace the sound without a pad that you chose
                               </option>
                             )}
-                            {state.drumSamples.slice(0, 24).map((sample, index) => (
+                            {state.drumSamples.slice(0, DRUM_PADS).map((sample, index) => (
                               <option
                                 key={index}
                                 value={sample?.isLoaded ? `replace:${index}` : `pad:${index}`}
                               >
-                                {sample?.isLoaded ? `Replace pad ${index + 1}` : `Pad ${index + 1}`}
+                                {sample?.isLoaded
+                                  ? `Replace ${namedPad(index)} (${sample.name})`
+                                  : capital(namedPad(index))}
                               </option>
                             ))}
                           </select>
@@ -1135,18 +1170,15 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                     ref={applyButton}
                     type="button"
                     className="studio-button-primary"
-                    disabled={
-                      phase !== 'review' ||
-                      !review.rows.some(
-                        (row) =>
-                          row.include &&
-                          (review.instrument === 'drum' || row.destination !== 'unassigned'),
-                      )
-                    }
+                    disabled={phase !== 'review' || !adding}
                     onKeyDown={ignoreHeldEnter}
                     onClick={apply}
                   >
-                    {phase === 'applying' ? 'Adding sounds…' : 'Add selected sounds'}
+                    {phase === 'applying'
+                      ? 'Adding sounds…'
+                      : adding
+                        ? `Add ${adding} sound${adding === 1 ? '' : 's'}`
+                        : 'Add sounds'}
                   </button>
                 </fieldset>
               </>

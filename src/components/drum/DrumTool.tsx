@@ -28,6 +28,7 @@ import { AUDIO_CONSTANTS } from '../../utils/constants';
 import { drumInstrumentResetActions } from '../../utils/instrumentReset';
 import { SliceAudioModal, type SliceSourceRequest } from './SliceAudioModal';
 import type { PreparedSliceApplication } from '../../utils/audioSlicing';
+import { LookAtFiles } from '../common/LookAtFiles';
 import { useAudioImport } from '../common/AudioImportContext';
 import { DrumFocusWorkspace } from './DrumFocusWorkspace';
 import { FirstPresetGuide, KitSetupGuide, StudioDemoLoader } from './StudioDemoLoader';
@@ -896,6 +897,7 @@ export function DrumTool({
               Table
             </button>
           </div>
+          <LookAtFiles />
           <div className="studio-utility-actions" aria-label="Drum instrument actions">
             {/* Hidden file input for OP-1 preset import */}
             <input

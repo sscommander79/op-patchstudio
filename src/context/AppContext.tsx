@@ -39,7 +39,11 @@ import {
   finalizeRecordingApplication,
   type PreparedRecordingApplication,
 } from '../utils/recordingApplication';
-import { finalizeAudioImport, type PreparedAudioImport } from '../utils/audioImport';
+import {
+  drumImportText,
+  finalizeAudioImport,
+  type PreparedAudioImport,
+} from '../utils/audioImport';
 import {
   extractDrumSettings,
   importPresetFromFile,
@@ -2278,7 +2282,8 @@ function commitRecordings(state: AppState, action: PreparedRecordings, agreed = 
 
 function commitImports(state: AppState, action: PreparedImports, agreed = false): AppState {
   try {
-    const committed = finalizeAudioImport(action.payload.prepared, state);
+    const { prepared } = action.payload,
+      committed = finalizeAudioImport(prepared, state);
     if (!committed.appliedIds.length)
       throw new Error(
         committed.noRoom ?? 'No reviewed files could be added; the import review is unchanged.',
@@ -2305,7 +2310,12 @@ function commitImports(state: AppState, action: PreparedImports, agreed = false)
           id: crypto.randomUUID(),
           type: 'success',
           title: 'audio imported',
-          message: `${committed.appliedIds.length} file${committed.appliedIds.length === 1 ? '' : 's'} added${committed.retainedIds.length ? `; ${committed.retainedIds.length} retained in review` : ''}`,
+          message:
+            prepared.instrument === 'drum'
+              ? drumImportText(prepared, committed)
+              : `${committed.appliedIds.length} sound${committed.appliedIds.length === 1 ? '' : 's'} added${committed.retainedIds.length ? `; ${committed.retainedIds.length} not added` : ''}`,
+          // Names of sounds to look at need more time than a plain confirmation.
+          duration: prepared.selections.some(({ byOrder }) => byOrder) ? 15_000 : undefined,
         },
       ],
     };
