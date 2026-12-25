@@ -1,13 +1,38 @@
-import { useCallback, useEffect, useRef } from 'react';
-import type { KeyboardEvent } from 'react';
+import { useCallback, useLayoutEffect, useRef } from 'react';
+import type { KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { useProjectHistory } from '../context/AppContext';
 
+/** The pointer that pressed the control, from then until its step has ended. */
+interface Held {
+  pointerId: number;
+  control: Element;
+  /** It was let go or taken away, so another pointer can press the control now. */
+  leaving: boolean;
+  forget: () => void;
+}
+
+/** What can end the holding of a control, wherever it happens. */
+const LET_GO = ['pointerup', 'pointercancel', 'touchend', 'touchcancel', 'blur'];
+
+/** Makes one step of Undo out of everything that a control changes while it is held. */
 export function useProjectEditGesture(token: string) {
-  const { beginEdit, endEdit, cancelEdit } = useProjectHistory();
+  const { beginEdit, endEdit } = useProjectHistory();
   const activeRef = useRef(false);
-  // Set while a pointer holds the control. Takes the listeners away again.
-  const letGoRef = useRef<(() => void) | null>(null);
-  const endWaitsRef = useRef(false);
+  const heldRef = useRef<Held | null>(null);
+
+  const finish = useCallback(() => {
+    heldRef.current?.forget();
+    heldRef.current = null;
+    if (!activeRef.current) return;
+    activeRef.current = false;
+    endEdit(token);
+  }, [endEdit, token]);
+
+  // The control went away, alone or with everything here. What it changed stays, as a step.
+  useLayoutEffect(() => finish, [finish]);
+  useLayoutEffect(() => {
+    if (heldRef.current && !heldRef.current.control.isConnected) finish();
+  });
 
   const begin = useCallback(() => {
     // A field that is still typed in stores its number when it is left. That comes before this step.
@@ -17,47 +42,53 @@ export function useProjectEditGesture(token: string) {
     beginEdit(token);
   }, [beginEdit, token]);
 
-  const end = useCallback(
-    (cause?: object) => {
-      if (!activeRef.current) return;
-      // A window that opens takes the focus, but a held control goes on moving.
-      if (letGoRef.current && cause && 'type' in cause && cause.type === 'blur') {
-        endWaitsRef.current = true;
-        return;
-      }
-      letGoRef.current?.();
-      activeRef.current = false;
-      endEdit(token);
+  /**
+   * For a key that goes up and for the focus. While a pointer holds the control only that pointer
+   * ends the step: a window that opens takes the focus, but the control goes on moving.
+   */
+  const end = useCallback(() => {
+    if (!heldRef.current) finish();
+  }, [finish]);
+
+  const beginForPointer = useCallback(
+    ({ pointerId, pointerType, target }: ReactPointerEvent<HTMLElement>) => {
+      const before = heldRef.current;
+      if (before && before.pointerId !== pointerId && !before.leaving) return;
+      finish();
+      let last: number | undefined;
+      const hear = (event: Event) => {
+        if (event.type === 'blur') {
+          // Of the window itself. A control that loses the focus is still held.
+          if (!(event.target instanceof Node)) leave();
+        } else if ('touches' in event) {
+          if (held.leaving && !(event as TouchEvent).touches.length) leave();
+        } else if ((event as PointerEvent).pointerId === pointerId) {
+          held.leaving = true;
+          // The browser scrolls with this finger, and a slider goes on following it until it is lifted.
+          if (event.type === 'pointerup' || pointerType !== 'touch') leave();
+        }
+      };
+      const held: Held = {
+        pointerId,
+        control: target as Element,
+        leaving: false,
+        forget: () => {
+          LET_GO.forEach((type) => window.removeEventListener(type, hear, true));
+          window.clearTimeout(last);
+        },
+      };
+      // The control hears of the same movement after this, and can change once more.
+      const leave = () => {
+        held.leaving = true;
+        window.clearTimeout(last);
+        last = window.setTimeout(finish);
+      };
+      LET_GO.forEach((type) => window.addEventListener(type, hear, true));
+      heldRef.current = held;
+      begin();
     },
-    [endEdit, token],
+    [begin, finish],
   );
-
-  const cancel = useCallback(() => {
-    letGoRef.current?.();
-    if (!activeRef.current) return;
-    activeRef.current = false;
-    cancelEdit(token);
-  }, [cancelEdit, token]);
-
-  useEffect(() => cancel, [cancel]);
-
-  const beginForPointer = useCallback(() => {
-    letGoRef.current?.();
-    const letGo = () => {
-      window.removeEventListener('pointerup', letGo, true);
-      window.removeEventListener('pointercancel', taken, true);
-      letGoRef.current = null;
-    };
-    const taken = () => {
-      letGo();
-      if (endWaitsRef.current) end();
-    };
-    window.addEventListener('pointerup', letGo, true);
-    window.addEventListener('pointercancel', taken, true);
-    letGoRef.current = letGo;
-    endWaitsRef.current = false;
-    begin();
-  }, [begin, end]);
 
   const beginForSliderKey = useCallback(
     (event: KeyboardEvent<HTMLElement>) => {
@@ -73,9 +104,7 @@ export function useProjectEditGesture(token: string) {
   );
 
   return {
-    begin,
     end,
-    cancel,
     sliderProps: {
       onPointerDownCapture: beginForPointer,
       onKeyDownCapture: beginForSliderKey,

@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DrumPresetSettings } from '../../components/drum/DrumPresetSettings';
 import { DrumBulkEditModal } from '../../components/drum/DrumBulkEditModal';
@@ -69,6 +69,13 @@ vi.mock('@carbon/react', async () => {
     Toggle: () => <ReactModule.Fragment />,
   };
 });
+
+/** The step of Undo ends when the browser is done with the movement. */
+const letGo = (slider: HTMLElement) => {
+  fireEvent.pointerUp(slider);
+  fireEvent.mouseUp(slider);
+  return act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+};
 
 function HistoryControls() {
   const { state, dispatch } = useAppContext();
@@ -209,22 +216,22 @@ describe('production compound edit history', () => {
     );
   });
 
-  it('coalesces one slider drag and keeps two completed gestures separate', () => {
+  it('coalesces one slider drag and keeps two completed gestures separate', async () => {
     render(<Setup />);
     const slider = screen.getByLabelText('preset-transpose');
     fireEvent.pointerDown(slider);
     fireEvent.change(slider, { target: { value: '2' } });
     fireEvent.change(slider, { target: { value: '4' } });
-    fireEvent.mouseUp(slider);
+    await letGo(slider);
     fireEvent.click(screen.getByRole('button', { name: 'undo test' }));
     expect(screen.getByLabelText('preset-state')).toHaveTextContent('"transpose":0');
 
     fireEvent.pointerDown(slider);
     fireEvent.change(slider, { target: { value: '5' } });
-    fireEvent.mouseUp(slider);
+    await letGo(slider);
     fireEvent.pointerDown(slider);
     fireEvent.change(slider, { target: { value: '8' } });
-    fireEvent.mouseUp(slider);
+    await letGo(slider);
     fireEvent.click(screen.getByRole('button', { name: 'undo test' }));
     expect(screen.getByLabelText('preset-state')).toHaveTextContent('"transpose":5');
     fireEvent.click(screen.getByRole('button', { name: 'undo test' }));
