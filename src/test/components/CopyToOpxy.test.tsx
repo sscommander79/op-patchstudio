@@ -9,6 +9,9 @@ describe('CopyToOpxy', () => {
     expect(steps).toHaveLength(4);
     expect(steps[0]).toHaveTextContent('a folder whose name ends in .preset.');
     expect(steps[0]).toHaveTextContent('patch.json');
+    expect(steps[0]).toHaveTextContent(
+      'If your program unpacks the files loose, put them all into a new folder with that name.',
+    );
     expect(steps[1]).toHaveTextContent(/COM → M4.*Field Kit/);
     expect(steps[2]).toHaveTextContent('into the folder presets on the OP-XY');
     expect(steps[3]).toHaveTextContent(/Eject the OP-XY safely.*play each pad or note/);

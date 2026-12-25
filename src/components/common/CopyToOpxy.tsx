@@ -24,7 +24,8 @@ export function CopyToOpxy({
               whose name ends in <code>.preset</code>
             </>
           )}
-          . Leave everything in it as it is, patch.json too.
+          . Leave everything in it as it is, patch.json too. If your program unpacks the files
+          loose, put them all into a new folder with that name.
         </li>
         <li>
           Connect the OP-XY to this computer with a USB cable. On the OP-XY, choose COM → M4. A Mac
