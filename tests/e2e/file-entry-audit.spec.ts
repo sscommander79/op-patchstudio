@@ -386,7 +386,7 @@ for (const width of [1440, 390])
     await expect(zoom.getByLabel('Playback start frames')).toHaveValue('0');
   });
 
-test('organize row drops choose the intended empty pads', async ({ page }) => {
+test('organize row drops choose the intended empty pads', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await gotoWorkspace(page, 'drum');
   await page.getByText('Advanced settings +', { exact: true }).click();
@@ -409,6 +409,8 @@ test('organize row drops choose the intended empty pads', async ({ page }) => {
     await zone.dispatchEvent('dragleave', { dataTransfer: transfer });
     await zone.dispatchEvent('drop', { dataTransfer: transfer });
     await transfer.dispose();
+    // WebKit cannot read the entry of a file that a test made, so a damaged item opens the check.
+    if (browserName === 'webkit') await applyAudioImport(page);
     await expect(
       page.getByRole('region', { name: `Drum pad instrument, ${pad + 1} of 24 loaded` }),
     ).toBeVisible();

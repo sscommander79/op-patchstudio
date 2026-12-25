@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from './control-audit-test';
+import { lookAtFiles } from './import-helpers';
 import { gotoWorkspace, openAdvanced } from './workspace-actions';
 
 // Regression for the 2026-10-07 visual review (high 1-3): multisample envelope/filter settings and the
@@ -234,6 +235,7 @@ for (const appearance of ['field', 'opxy'] as const) {
         ['import', 'Choose files', 'Import audio', /^1 audio file ready\./],
       ] as const)
         test(`drum ${name}: every text and field can be read`, async ({ page }) => {
+          if (name === 'import') await lookAtFiles(page);
           await gotoWorkspace(page, 'drum');
           await uiReady(page, appearance, theme);
           await page
