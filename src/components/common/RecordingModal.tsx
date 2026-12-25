@@ -38,6 +38,7 @@ import { planProjectAudioCapacity } from '../../utils/audioSlicing';
 import { chosenZoneText, fullInstrument, locateChosenZone } from '../../utils/multisampleZones';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { midiNoteToString } from '../../utils/audio';
+import { capital, DRUM_LAYOUT } from '../../utils/drumLayout';
 import { usedUnseenText } from '../../utils/drumPlaces';
 import {
   DRUM_PADS,
@@ -58,11 +59,11 @@ import {
   heardCause,
   heardAndSent,
   keyConflictText,
-  keyName,
   makeRoom,
   movedText,
   moveToKeys,
   notesText,
+  onKey,
   runsOf,
   sharedDifferences,
   wrongKey,
@@ -87,6 +88,7 @@ interface Props {
 interface ReviewTake extends SessionTake {
   section?: SampleSection;
   name: string;
+  nameGiven: SentTake['nameGiven'];
   selected: boolean;
   rootNote: number;
   noteConfirmed?: boolean;
@@ -163,6 +165,7 @@ function heardIn(take: ReviewTake): NoteComparison | undefined {
 const asSent = (take: ReviewTake): SentTake => ({
   id: take.id,
   name: take.name,
+  nameGiven: take.nameGiven,
   rootNote: take.rootNote,
   sentNote: take.sentNote,
   comparison: heardIn(take),
@@ -173,6 +176,7 @@ const asSent = (take: ReviewTake): SentTake => ({
 });
 /** A key that the user gave by hand. */
 const byHand = { noteConfirmed: true, keyChosen: 'now', provisional: false } as const;
+const namedByApp = (name: string) => ({ name, nameGiven: 'app' }) as const;
 /** A provisional key is held by nobody, and neither is that of a zone that is not exported. */
 const isKeyTaken = (
   note: number,
@@ -325,6 +329,12 @@ export function RecordingModal({
     takesRef.current = next;
     setTakes(next);
   }, []);
+  const noteLabel = useCallback(
+    (note: number) => midiNoteToString(note, state.midiNoteMapping),
+    [state.midiNoteMapping],
+  );
+  const noteLabelRef = useRef(noteLabel);
+  noteLabelRef.current = noteLabel;
   const zoneCount = state.multisampleFiles.length;
   /** The one zone to replace, when that is not simply whatever is exported on the target's key. */
   const chosenZone = target.kind === 'multisample' && !targetUsed ? target.zone : undefined,
@@ -725,7 +735,10 @@ export function RecordingModal({
         const existing = takesRef.current;
         if (existing.length >= 32) throw new Error('The review tray is full.');
         let rootNote = 60,
-          hasKey = true;
+          hasKey = true,
+          name = `Recording ${existing.length + 1}`;
+        if (!existing.length && openedForPadRef.current !== undefined)
+          name = capital(DRUM_LAYOUT[openedForPadRef.current]?.name ?? name);
         if (instrument === 'multisample') {
           const explicitRoot =
               existing.length === 0 &&
@@ -745,6 +758,7 @@ export function RecordingModal({
           // A finished recording is never thrown away. Without a key it only waits in review.
           hasKey = proposed !== undefined;
           rootNote = proposed ?? start;
+          if (explicitRoot !== undefined) name = noteLabelRef.current(rootNote);
           if (!hasKey && generation === generationRef.current)
             setError(
               'All MIDI root notes are already reserved. The take is kept in review without a key, and is not selected.',
@@ -758,7 +772,7 @@ export function RecordingModal({
             ...current,
             {
               ...take,
-              name: 'Take ' + (current.length + 1),
+              ...namedByApp(name),
               selected: !late && hasKey,
               rootNote,
               noteConfirmed:
@@ -804,12 +818,11 @@ export function RecordingModal({
     },
     [usage],
   );
-  const noteLabel = useCallback(
-    (note: number) => midiNoteToString(note, state.midiNoteMapping),
-    [state.midiNoteMapping],
-  );
   const retainAutomaticTake = useCallback(
-    (result: AutoSampleResult & { run: number; pad?: PadDestination }, replaces?: string) => {
+    (
+      result: AutoSampleResult & { run: number; pad?: PadDestination; inOrder?: boolean },
+      replaces?: string,
+    ) => {
       if (generationRef.current < 1) return;
       if (result.pad) {
         const others = takesRef.current.filter((take) => take.id !== replaces),
@@ -823,7 +836,10 @@ export function RecordingModal({
           { padIndex } = pad;
         const review: ReviewTake = {
           ...result.take,
-          name: replaced?.name ?? keyName(result.rootNote),
+          ...namedByApp(
+            result.inOrder ? noteLabel(result.rootNote) : capital(DRUM_LAYOUT[padIndex].name),
+          ),
+          ...(replaced && { name: replaced.name, nameGiven: replaced.nameGiven }),
           rootNote: 60,
           noteConfirmed: true,
           playedNote: result.rootNote,
@@ -862,6 +878,7 @@ export function RecordingModal({
         ...(replaced
           ? {
               name: replaced.name,
+              nameGiven: replaced.nameGiven,
               rootNote: replaced.rootNote,
               noteConfirmed:
                 replaced.noteConfirmed || (replaced.rootNote === sentNote && !replaced.provisional),
@@ -869,7 +886,7 @@ export function RecordingModal({
               provisional: replaced.provisional,
             }
           : {
-              name: keyName(sentNote),
+              ...namedByApp(noteLabel(sentNote)),
               rootNote: sentNote,
               noteConfirmed: !provisional,
               provisional,
@@ -888,7 +905,7 @@ export function RecordingModal({
           'The take to replace has changed, so the new recording was added as a separate take.',
         );
     },
-    [updateTakes],
+    [noteLabel, updateTakes],
   );
   const changeAutomatic = useCallback(
     (running: boolean) => {
@@ -1140,7 +1157,8 @@ export function RecordingModal({
       own = takes.find(({ id }) => id === refused);
     if (own && !own.noteConfirmed && typeof ownProposal(own) === 'string') return undefined;
     const keys = refusedKeys && correctionKeys(sentTakes, refusedKeys),
-      result = keys && moveToKeys(sentTakes, keys, state.multisampleFiles, intoExcluded(takes));
+      result =
+        keys && moveToKeys(sentTakes, keys, state.multisampleFiles, noteLabel, intoExcluded(takes));
     return result && 'conflict' in result ? keyConflictText(result.conflict, noteLabel) : undefined;
   })();
   useEffect(() => {
@@ -1154,7 +1172,7 @@ export function RecordingModal({
       keys = correctionKeys(among, of);
     if (!keys) return;
     const zones = stateRef.current.multisampleFiles,
-      result = moveToKeys(current, keys, zones, intoExcluded(current));
+      result = moveToKeys(current, keys, zones, noteLabel, intoExcluded(current));
     if ('conflict' in result) {
       setRefusedKeys(of);
       return;
@@ -1219,7 +1237,9 @@ export function RecordingModal({
     if (!Number.isInteger(rootNote) || rootNote < 0 || rootNote > 127) return;
     updateTakes((current) =>
       makeRoom(
-        current.map((take) => (take.id === id ? { ...take, rootNote, ...byHand } : take)),
+        current.map((take) =>
+          take.id === id ? { ...onKey(take, rootNote, noteLabel), ...byHand } : take,
+        ),
         stateRef.current.multisampleFiles,
       ),
     );
@@ -2019,7 +2039,9 @@ export function RecordingModal({
                         onChange={(e) =>
                           updateTakes((current) =>
                             current.map((item) =>
-                              item.id === take.id ? { ...item, name: e.target.value } : item,
+                              item.id === take.id
+                                ? { ...item, name: e.target.value, nameGiven: 'user' }
+                                : item,
                             ),
                           )
                         }
@@ -2198,7 +2220,7 @@ export function RecordingModal({
                             return first
                               ? current.map((take) =>
                                   take.id === first.id
-                                    ? { ...take, rootNote: targetRoot, ...byHand }
+                                    ? { ...onKey(take, targetRoot, noteLabel), ...byHand }
                                     : take,
                                 )
                               : current;

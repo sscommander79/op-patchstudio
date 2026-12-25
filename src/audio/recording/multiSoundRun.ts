@@ -10,7 +10,8 @@
 import type { AppState } from '../../context/AppContext';
 import { midiRoutes, type RouteLeaseRegistry } from '../../midi/routeLease';
 import { compareWithSentNote, type NoteComparison } from '../../utils/heardNote';
-import { believedComparison, keyName, mayBeAnotherSound } from '../../utils/heardNoteCorrection';
+import { midiNoteToString } from '../../utils/audio';
+import { believedComparison, mayBeAnotherSound } from '../../utils/heardNoteCorrection';
 import type { SavedSound } from '../../utils/savedSoundCorrection';
 import { saveSoundPreset } from '../../utils/soundPreset';
 import { autoSampleTakeSeconds } from './autoSampleCapacity';
@@ -633,7 +634,8 @@ export function startMultiSoundRun(options: MultiSoundRunOptions): MultiSoundRun
             const comparison = believedComparison(kindsOf(diagnostics), undefined);
             return {
               id: take.id,
-              name: keyName(rootNote),
+              name: midiNoteToString(rootNote, midiNoteMapping),
+              nameGiven: 'app',
               rootNote,
               sentNote: rootNote,
               run: sound,

@@ -153,10 +153,8 @@ const button = (name: string | RegExp) => screen.getByRole('button', { name }),
       .map((item) => item.textContent),
   alerts = () => screen.queryAllByRole('alert').map((alert) => alert.textContent),
   rows = () => screen.queryAllByRole('group', { name: /^Take / }),
-  row = (note: number, nth = 0) =>
-    within(
-      rows().filter((group) => within(group).queryByDisplayValue(`MIDI ${note}`) !== null)[nth],
-    ),
+  isFrom = (group: HTMLElement, note: number) => !!group.textContent?.includes(`(MIDI ${note}).`),
+  row = (note: number, nth = 0) => within(rows().filter((group) => isFrom(group, note))[nth]),
   selected = () =>
     screen
       .queryAllByLabelText(/^Select take/)
@@ -672,6 +670,34 @@ describe('pads that already have a sound', () => {
   });
 });
 
+describe('the name of a recording for a pad', () => {
+  const names = () =>
+    screen.queryAllByLabelText(/^Name for take/).map((input) => (input as HTMLInputElement).value);
+  it('is that of the pad, and a retry keeps what the user wrote', async () => {
+    remember({ layout: { inOrder: false, leftOut: [...Array(24).keys()].filter((pad) => ![2, 8].includes(pad)) } }); // prettier-ignore
+    clipped = new Set([42]);
+    const { user } = open();
+    await choose(user);
+    await run(user, 2);
+    expect(names()).toEqual(['Snare', 'Closed hi-hat']);
+    fireEvent.change(row(42).getByLabelText(/^Name for take/), { target: { value: 'Tss' } });
+    clipped = new Set();
+    await user.click(button(/^Retry pad 9, /));
+    await finished(2);
+    expect(names()).toEqual(['Snare', 'Tss']);
+    await add(user);
+    expect(context.state.drumSamples.map((sound) => sound?.name).filter(Boolean)).toEqual([
+      'Snare.opfloat',
+      'Tss.opfloat',
+    ]);
+  });
+  it('is that of the note when the notes go to the pads in order', async () => {
+    const { user } = await openKit(2);
+    await run(user, 2);
+    expect(names()).toEqual(['C1', 'C#1']);
+  });
+});
+
 describe('the latest answer about the sound on a pad', () => {
   const snare: [number, string, number] = [2, 'snare.wav', 900];
   const radio = (name: RegExp) => screen.getByRole('radio', { name }) as HTMLInputElement,
@@ -736,11 +762,11 @@ describe('the latest answer about the sound on a pad', () => {
     // Its note is skipped, as the answer says, until something else is chosen in either place.
     expect(screen.queryByRole('button', { name: /^Retry/ })).toBeNull();
     await user.click(tick());
-    const place = rows().findIndex((group) => within(group).queryByDisplayValue('MIDI 37'));
+    const place = rows().findIndex((group) => isFrom(group, 37));
     clipped = new Set();
     await user.click(button(/^Retry pad 2, /));
     await finished(2);
-    expect(within(rows()[place]).queryByDisplayValue('MIDI 37')).not.toBeNull();
+    expect(isFrom(rows()[place], 37)).toBe(true);
     expect(tick()).toBeChecked();
   });
 

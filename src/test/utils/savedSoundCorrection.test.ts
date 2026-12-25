@@ -45,7 +45,8 @@ async function save(
     revision: outcome.revision,
     takes: sent.map(([note, semitones], index) => ({
       id: `take ${index}`,
-      name: `MIDI ${note}`,
+      name: midiNoteToString(note, midiNoteMapping),
+      nameGiven: 'app',
       rootNote: note,
       sentNote: note,
       comparison: heard(note, semitones),
@@ -55,8 +56,12 @@ async function save(
 }
 const correct = (sound: SavedSound, of: Parameters<typeof correctSavedSound>[1] = { run: 3 }) =>
   correctSavedSound(sound, of, noteLabel);
-async function corrected(sound: SavedSound, of?: Parameters<typeof correctSavedSound>[1]) {
-  const outcome = await correct(sound, of);
+async function corrected(
+  sound: SavedSound,
+  of: Parameters<typeof correctSavedSound>[1] = { run: 3 },
+  mapping: 'C3' | 'C4' = 'C3',
+) {
+  const outcome = await correctSavedSound(sound, of, (note) => midiNoteToString(note, mapping));
   if (outcome.status !== 'corrected') throw new Error(outcome.message);
   return outcome.sound;
 }
@@ -112,16 +117,22 @@ describe('correcting a saved sound', () => {
           undefined,
           mapping,
         ),
-        moved = await corrected(sound),
+        moved = await corrected(sound, undefined, mapping),
         after = await content(sound.presetId);
       expect(moved).toMatchObject({ presetId: sound.presetId, name: 'Bass' });
       expect(moved.revision).not.toBe(sound.revision);
       expect(moved.takes.map(({ name, rootNote, sentNote }) => [name, rootNote, sentNote])).toEqual(
-        [
-          ['MIDI 36', 36, 48],
-          ['MIDI 48', 48, 60],
-          ['MIDI 60', 60, 72],
-        ],
+        mapping === 'C3'
+          ? [
+              ['C1', 36, 48],
+              ['C2', 48, 60],
+              ['C3', 60, 72],
+            ]
+          : [
+              ['C2', 36, 48],
+              ['C3', 48, 60],
+              ['C4', 60, 72],
+            ],
       );
       await database.clearAll();
       const fresh = await save(
@@ -210,7 +221,7 @@ describe('correcting a saved sound', () => {
       ],
       { take: 'take 0' },
       'conflict',
-      /^Nothing was changed\. “MIDI 48” would go to C3, and “MIDI 60” in this preset already/,
+      /^Nothing was changed\. “C2” would go to C3, and “C3” in this preset already/,
     ],
     [
       'one take would leave the range',
@@ -220,7 +231,7 @@ describe('correcting a saved sound', () => {
       ],
       { run: 3 },
       'conflict',
-      /^Nothing was changed\. “MIDI 6” .*0 to 127/,
+      /^Nothing was changed\. “F#-2” .*0 to 127/,
     ],
     [
       'the takes do not differ alike',

@@ -18,6 +18,7 @@ import type { SoundPlan } from '../../../audio/recording/soundPlan';
 import { RecordingLeaseRegistry } from '../../../audio/recording/recordingLease';
 import { RouteLeaseRegistry } from '../../../midi/routeLease';
 import { collectGarbage } from '../../fixtures/garbage';
+import { midiNoteToString } from '../../../utils/audio';
 import { sharedDifferences, wrongKey } from '../../../utils/heardNoteCorrection';
 import type { SoundPresetRequest, SoundSaveOutcome } from '../../../utils/soundPreset';
 
@@ -260,7 +261,8 @@ describe('recording several sounds', () => {
           revision: 'first',
           takes: [48, 60].map((note) => ({
             id: `${program}:${note}`,
-            name: `MIDI ${note}`,
+            name: midiNoteToString(note, 'C3'),
+            nameGiven: 'app',
             rootNote: note,
             sentNote: note,
             run: program === 1 ? 0 : 1,

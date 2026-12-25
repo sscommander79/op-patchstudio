@@ -366,7 +366,7 @@ describe('recording dialog presentation', () => {
     await user.selectOptions(screen.getByLabelText('Recording starts'), 'sound');
     expect(screen.queryByRole('button', { name: 'Start recording' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Wait for sound' }));
-    expect(await screen.findByLabelText('Name for take take-1')).toHaveValue('Take 1');
+    expect(await screen.findByLabelText('Name for take take-1')).toHaveValue('Recording 1');
   });
 
   it('reports the input state in the status row and keeps technical settings in a closed disclosure', async () => {

@@ -14,6 +14,11 @@ import {
 export interface SentTake {
   id: string;
   name: string;
+  /**
+   * Who gave the name. One of the app follows the key, one of the user never changes. It is only
+   * known while the recorder is open, and absent for a recording from before there was this mark.
+   */
+  nameGiven?: 'app' | 'user';
   /** The key that plays the take. The user can change it. */
   rootNote: number;
   /** The note that was sent for it. Never changes, and is absent when nothing was sent. */
@@ -157,14 +162,13 @@ export function moveToKeys<T extends SentTake>(
   takes: readonly T[],
   keys: ReadonlyMap<string, number>,
   zones: readonly MultisampleZone[],
+  noteLabel: (note: number) => string,
   replacing?: string,
 ): { takes: T[] } | { conflict: KeyConflict } {
   const moved = takes.map((take) => {
     const rootNote = keys.get(take.id);
     if (rootNote === undefined) return take;
-    // A name that only told the key would now tell the wrong one.
-    const plain = [take.rootNote, take.sentNote].some((note) => note !== undefined && take.name === keyName(note)); // prettier-ignore
-    return { ...take, rootNote, provisional: false, name: plain ? keyName(rootNote) : take.name };
+    return { ...onKey(take, rootNote, noteLabel), provisional: false };
   });
   const used = [
     ...moved.map(({ id, rootNote, name, provisional }, index) => ({
@@ -208,8 +212,19 @@ export function makeRoom<T extends SentTake>(
   });
   return placed;
 }
-/** The name that an automatic take starts with. */
-export const keyName = (note: number) => `MIDI ${note}`;
+/** The take on another key. A name that only told the key would now tell the wrong one. */
+export function onKey<T extends SentTake>(
+  take: T,
+  rootNote: number,
+  noteLabel: (note: number) => string,
+): T {
+  const { name, nameGiven, sentNote } = take,
+    // What the app called a recording before it named notes.
+    unmarked = !nameGiven && [take.rootNote, sentNote].some((note) => name === `MIDI ${note}`);
+  return nameGiven === 'app' || unmarked
+    ? { ...take, rootNote, name: noteLabel(rootNote), nameGiven: 'app' }
+    : { ...take, rootNote };
+}
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 /** "1 octave lower", "2 semitones higher". */

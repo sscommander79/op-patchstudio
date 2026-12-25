@@ -100,7 +100,7 @@ export async function correctSavedSound(
     keys = correctionKeys(takes, of);
   if (!keys) return refused('nothing', 'There is nothing left to correct.');
   // The preset has no zones but these.
-  const moved = moveToKeys(takes, keys, []);
+  const moved = moveToKeys(takes, keys, [], noteLabel);
   if ('conflict' in moved) return refused('conflict', conflictText(moved.conflict, noteLabel));
   const outcome = await indexedDB.changePresetAtRevision(presetId, revision, (stored) =>
     moveZones(stored, takes, moved.takes),

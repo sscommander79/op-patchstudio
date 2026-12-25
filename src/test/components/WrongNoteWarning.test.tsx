@@ -8,6 +8,7 @@ import { RecordingModal, type RecordingTarget } from '../../components/common/Re
 import { buttonEnabled } from '../buttonEnabled';
 import type { SessionTake } from '../../audio/recording/captureSession';
 import type { QuietResult } from '../../audio/recording/listening';
+import { midiNoteToString } from '../../utils/audio';
 import { generateMultisamplePatch } from '../../utils/patchGeneration';
 
 const midi = vi.hoisted(() => ({
@@ -366,7 +367,7 @@ describe(
       expect(document.activeElement).toHaveTextContent(
         'This take is on C2, the note it sounds like. C3 was sent.',
       );
-      expect(screen.getByLabelText(/^Name for take/)).toHaveValue('MIDI 48');
+      expect(screen.getByLabelText(/^Name for take/)).toHaveValue('C2');
       await apply(user, 1);
       expect(await exported()).toEqual([[48, 0, 127]]);
     });
@@ -403,7 +404,7 @@ describe(
       // One at a time, the second has nowhere to go while the first is still there.
       await user.click(move('C2'));
       expect(refusals()).toEqual([
-        'Nothing was changed. “MIDI 60” would go to C2, and “MIDI 48” in review already uses that key.',
+        'Nothing was changed. “C3” would go to C2, and “C2” in review already uses that key.',
       ]);
       expect(keys()).toEqual([48, 60, 72]);
       act(() => {
@@ -464,7 +465,7 @@ describe(
       await settled(3);
       await user.click(moveAll());
       const refusal =
-        'Nothing was changed. “MIDI 48” would go to C1, and “Piano.wav” in your instrument already uses that key.';
+        'Nothing was changed. “C2” would go to C1, and “Piano.wav” in your instrument already uses that key.';
       expect(refusals()).toEqual([refusal]);
       expect(keys()).toEqual([48, 60, 72]);
       expect(moveAll()).toHaveFocus();
@@ -514,6 +515,57 @@ describe(
     });
   },
 );
+
+describe('the name of a recording', { timeout: 120_000 }, () => {
+  const name = (take: string) => screen.getByLabelText(`Name for take ${take}`);
+  it.each([
+    ['C3', 'C3', 'C2'],
+    ['C4', 'C4', 'C3'],
+  ] as const)(
+    'is its note where %s is the middle one, and follows a correction',
+    async (mapping, sent, heard) => {
+      range(60, 60);
+      sounds = (note) => note - 12;
+      const { user } = open();
+      dispatch({ type: 'SET_MIDI_NOTE_MAPPING', payload: mapping });
+      await user.click(start());
+      await settled(1);
+      expect(name('take-1')).toHaveValue(sent);
+      await user.click(move(heard));
+      expect(name('take-1')).toHaveValue(heard);
+      choose('take-1', 72);
+      expect(name('take-1')).toHaveValue(midiNoteToString(72, mapping));
+    },
+  );
+  it.each(['Bass', 'MIDI 60', 'C3'])(
+    'stays %s once the user wrote that, through a correction and a retry',
+    async (written) => {
+      range(60, 60);
+      sounds = (note) => note - 12;
+      levels = [1.2];
+      const { user } = await record(1);
+      fireEvent.change(name('take-1'), { target: { value: 'x' } });
+      fireEvent.change(name('take-1'), { target: { value: written } });
+      await user.click(button(/^Retry C3/));
+      await screen.findByLabelText('Name for take take-2');
+      await settled(1);
+      expect(name('take-2')).toHaveValue(written);
+      await user.click(move('C2'));
+      expect(name('take-2')).toHaveValue(written);
+    },
+  );
+  it('of the app still follows a correction after a retry', async () => {
+    range(60, 60);
+    sounds = (note) => note - 12;
+    levels = [1.2];
+    const { user } = await record(1);
+    await user.click(button(/^Retry C3/));
+    await screen.findByLabelText('Name for take take-2');
+    await settled(1);
+    await user.click(move('C2'));
+    expect(name('take-2')).toHaveValue('C2');
+  });
+});
 
 describe('the identity of a take', { timeout: 120_000 }, () => {
   it('keeps the corrected key through a retry, sends the same note, and listens again', async () => {
@@ -799,7 +851,7 @@ describe('takes of different runs', { timeout: 120_000 }, () => {
     // The reason is at the run that it is about.
     expect(refusals()).toHaveLength(1);
     expect(within(second.parentElement!).getByRole('alert')).toHaveTextContent(
-      '“MIDI 84” would go to C6, and “Bell.wav” in your instrument already uses that key.',
+      '“C5” would go to C6, and “Bell.wav” in your instrument already uses that key.',
     );
     expect(keys()).toEqual([48, 60, 72, 84]);
     await user.click(button('Move 2 takes for C2 and C3 1 octave lower'));
@@ -856,7 +908,7 @@ describe('a key that the app proposes', { timeout: 120_000 }, () => {
     await trim(user, 'take-1');
     await user.click(accept('take-1'));
     expect(refusals()).toEqual([
-      'Nothing was changed. “MIDI 60” would go to C2, and “Old.wav” in your instrument already uses that key.',
+      'Nothing was changed. “C3” would go to C2, and “Old.wav” in your instrument already uses that key.',
     ]);
     expect(keys()).toEqual([60]);
     // Still without a key, so it cannot be added, and the question is still there.
@@ -880,7 +932,7 @@ describe('a key that the app proposes', { timeout: 120_000 }, () => {
     await trim(user, 'take-2');
     await user.click(accept('take-2'));
     expect(refusals()).toEqual([
-      'Nothing was changed. “MIDI 60” would go to C2, and “MIDI 48” in review already uses that key.',
+      'Nothing was changed. “C3” would go to C2, and “C2” in review already uses that key.',
     ]);
     expect(keys()).toEqual([48, 60]);
     choose('take-1', 36);
@@ -947,7 +999,7 @@ describe('a key that the app proposes', { timeout: 120_000 }, () => {
     const late = 'take-3';
     await user.click(accept(late));
     expect(refusals()).toEqual([
-      'Nothing was changed. “MIDI 60” would go to C4, and “MIDI 72” in review already uses that key.',
+      'Nothing was changed. “C3” would go to C4, and “C4” in review already uses that key.',
     ]);
     expect(withoutKey()).toMatch(/^The new take for C3 has no key yet/);
     choose('take-2', 84);
@@ -1091,7 +1143,7 @@ describe('a run that is finished after a correction', { timeout: 120_000 }, () =
     expect(withoutKey()).toBe('');
     expect(warnings()).toEqual([]);
     expect(rows().map((take) => within(take).getByLabelText(/^Name for take/))).toMatchObject(
-      [60, 72, 84].map((key) => ({ value: `MIDI ${key}` })),
+      [60, 72, 84].map((key) => ({ value: midiNoteToString(key, 'C3') })),
     );
     await apply(user, 3);
     expect(await exported()).toEqual(raised);
@@ -1115,7 +1167,7 @@ describe('a run that is finished after a correction', { timeout: 120_000 }, () =
     const before = keys();
     await user.click(moveAll());
     expect(refusals()).toEqual([
-      'Nothing was changed. “MIDI 72” would go to C5, and “Bell.wav” in your instrument already uses that key.',
+      'Nothing was changed. “C4” would go to C5, and “Bell.wav” in your instrument already uses that key.',
     ]);
     expect(keys()).toEqual(before);
     expect(withoutKey()).toMatch(/^The new take for C3 has no key yet/);

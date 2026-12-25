@@ -524,7 +524,7 @@ describe('RecordingModal review workflow', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Start recording' })).toBeEnabled();
       await user.click(screen.getByRole('button', { name: 'Start recording' }));
-      expect(await screen.findByLabelText('Name for take take-1')).toHaveValue('Take 1');
+      expect(await screen.findByLabelText('Name for take take-1')).toHaveValue('Recording 1');
     },
   );
 
@@ -1059,7 +1059,7 @@ describe('RecordingModal review workflow', () => {
       await user.type(screen.getByLabelText(label), '0');
     }
     await user.click(screen.getByRole('button', { name: 'Record first note only' }));
-    const take = await screen.findByRole('group', { name: /^Take MIDI 48/ });
+    const take = await screen.findByRole('group', { name: /^Take C2/ });
     const notes = within(take).getAllByText(/^Good to know:/);
     expect(notes.map((note) => note.dataset.takeAdvisory)).toEqual(['previous-sound', 'tail-cut']);
     notes.forEach((note) => expect(note).not.toHaveTextContent(/Retry/));

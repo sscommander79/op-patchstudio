@@ -214,7 +214,7 @@ test('records two sound-triggered PCM takes, applies one, preserves one, and arc
   await dialog.getByRole('button', { name: 'Add selected takes' }).click();
   await expect(dialog.getByRole('status')).toContainText('1 take added');
   await expect(rows).toHaveCount(1);
-  await expect(names.first()).toHaveValue('Take 2');
+  await expect(names.first()).toHaveValue('Recording 2');
   await dialog.getByRole('button', { name: 'Close' }).click();
   await dialog
     .getByRole('alertdialog', { name: 'Discard recording work' })

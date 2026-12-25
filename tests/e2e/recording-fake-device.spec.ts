@@ -133,16 +133,16 @@ test('a recorded take replaces the excluded zone it was started for, on a key it
   await expect(dialog.locator('input[aria-label^="Name for take"]')).toHaveCount(1);
   await expect(
     dialog.getByText(
-      'Replace puts “Take 1” in place of “old.wav” at C3. That zone stays excluded from device export. Other recordings on the same key are not changed.',
+      'Replace puts “C3” in place of “old.wav” at C3. That zone stays excluded from device export. Other recordings on the same key are not changed.',
     ),
   ).toBeVisible();
   await dialog.getByRole('radio', { name: 'Replace', exact: true }).check();
   await dialog.screenshot({ path: testInfo.outputPath('record-excluded-zone.png') });
   await dialog.getByRole('button', { name: 'Add selected takes' }).click();
   await expect
-    .poll(async () => (await zones()).map((text) => text.replace(/Take 1\S*/, 'old.wav')))
+    .poll(async () => (await zones()).map((text) => text.replace(/C3\.\S*/, 'old.wav')))
     .toEqual(before);
-  expect((await zones()).join()).toContain('Excluded · Take 1');
+  expect((await zones()).join()).toContain('Excluded · C3');
   await expect(dialog.getByRole('group', { name: /already has a sound/ })).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
@@ -183,13 +183,13 @@ test('a take that is still being recorded is not added with the reviewed one', a
   await dialog.getByRole('button', { name: 'Add selected takes' }).click();
   await expect(
     dialog.getByText(
-      '“Take 2” was still being recorded when you chose Add selected takes. It was not added and stays in review.',
+      '“Recording 2” was still being recorded when you chose Add selected takes. It was not added and stays in review.',
     ),
   ).toBeVisible();
   await expect(names).toHaveCount(1);
-  await expect(names).toHaveValue('Take 2');
+  await expect(names).toHaveValue('Recording 2');
   await expect(dialog.getByRole('checkbox', { name: /^Select take/ })).not.toBeChecked();
   await expect(
     page.getByRole('combobox', { name: 'Selected multisample zone' }).getByRole('option'),
-  ).toHaveText([/Excluded.*Take 1.*assigned to C3/]);
+  ).toHaveText([/Excluded.*C3.*assigned to C3/]);
 });

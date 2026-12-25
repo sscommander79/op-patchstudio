@@ -15,7 +15,8 @@ const saveLowSound = (page: Page) =>
       revision: outcome.revision,
       takes: [48, 60].map((note) => ({
         id: `take ${note}`,
-        name: `MIDI ${note}`,
+        name: `note ${note}`,
+        nameGiven: 'app',
         rootNote: note,
         sentNote: note,
         run: 0,
@@ -62,8 +63,8 @@ test('a corrected sound opens and exports on its new roots, with its own audio',
     await page.evaluate(() => window.lab.exported()),
   );
   expect(regions).toEqual([
-    [36, 'MIDI 36.wav', expect.closeTo(0.25, 1)],
-    [48, 'MIDI 48.wav', expect.closeTo(0.5, 1)],
+    [36, 'note 36.wav', expect.closeTo(0.25, 1)],
+    [48, 'note 48.wav', expect.closeTo(0.5, 1)],
   ]);
   expect(await correct(page, { run: 0 })).toEqual({ status: 'refused', reason: 'nothing' });
 });

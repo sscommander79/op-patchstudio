@@ -509,13 +509,13 @@ describe('recording onto an excluded zone', () => {
     expect(dialog.getByRole('group', { name: 'This zone already has a sound' })).toBeVisible();
     expect(
       dialog.getByText(
-        'Replace puts “Take 1” in place of “old.wav” at C3. That zone stays excluded from device export. Other recordings on the same key are not changed.',
+        'Replace puts “C3” in place of “old.wav” at C3. That zone stays excluded from device export. Other recordings on the same key are not changed.',
       ),
     ).toBeVisible();
     expect(dialog.queryByText(/kept\.wav/)).toBeNull();
     await user.click(dialog.getByRole('radio', { name: 'Replace' }));
     await user.click(add(RECORD));
-    await waitFor(() => expect(zones()[2].name).toMatch(/^Take 1/));
+    await waitFor(() => expect(zones()[2].name).toMatch(/^C3/));
     expect(zones()).toHaveLength(3);
     expect(zones()[2]).toMatchObject({ rootNote: 60, included: false });
     expect(zones().slice(0, 2)).toEqual(before.slice(0, 2));
@@ -525,7 +525,7 @@ describe('recording onto an excluded zone', () => {
     act(() => context.dispatch({ type: 'UNDO' }));
     expect(names()).toEqual(['kept.wav', 'spare.wav', 'old.wav']);
     act(() => context.dispatch({ type: 'REDO' }));
-    expect(zones()[2].name).toMatch(/^Take 1/);
+    expect(zones()[2].name).toMatch(/^C3/);
   });
 
   it('refuses when its key changes between the press and the change', async () => {
@@ -590,7 +590,7 @@ describe('recording onto an excluded zone', () => {
       expect(names()).toEqual(['kept.wav', 'spare.wav', 'old.wav']);
       expect(add(RECORD)).toBeDisabled();
       await applyWithoutUndo(user);
-      await waitFor(() => expect(zones()[2].name).toMatch(/^Take 1/));
+      await waitFor(() => expect(zones()[2].name).toMatch(/^C3/));
       expect(names().slice(0, 2)).toEqual(['kept.wav', 'spare.wav']);
       expect(context.canUndo).toBe(false);
       await waitFor(() => expect(document.activeElement).not.toBe(document.body));
@@ -623,7 +623,7 @@ describe('recording onto an excluded zone', () => {
       expect(press).toHaveFocus();
       expect(mocked.starts).toBe(starts);
       expect(dialog.getAllByRole('textbox', { name: /^Name for take/ })).toHaveLength(1);
-      expect(dialog.getByText(/^Replace puts “Take 1”/)).not.toHaveTextContent(/other selected/);
+      expect(dialog.getByText(/^Replace puts “C3”/)).not.toHaveTextContent(/other selected/);
       expect(undoWarning()).toBeVisible();
     });
     it('lets go of the replaced audio once the recorder is closed', async () => {
@@ -631,7 +631,7 @@ describe('recording onto an excluded zone', () => {
       const user = setup([zone('kept.wav'), zone('spare.wav', 60, false), old]);
       const dialog = await ask(user);
       await applyWithoutUndo(user);
-      await waitFor(() => expect(zones()[2].name).toMatch(/^Take 1/));
+      await waitFor(() => expect(zones()[2].name).toMatch(/^C3/));
       // Undo has let go of it, so only the open recorder still knows what it was opened for.
       expect(context.canUndo).toBe(false);
       expect(isHeld(old.audioBuffer)).toBe(true);
@@ -683,14 +683,12 @@ describe('recording onto an excluded zone', () => {
     const dialog = await record(user, 'old.wav', 2);
     await user.click(dialog.getByRole('radio', { name: 'Replace' }));
     expect(
-      dialog.getByText(
-        /“Take 1” in place of “old\.wav”.*other selected take becomes a new zone\.$/,
-      ),
+      dialog.getByText(/“C3” in place of “old\.wav”.*other selected take becomes a new zone\.$/),
     ).toBeVisible();
     confirmKey('take-2', 64);
     await user.click(add(RECORD));
     await waitFor(() => expect(zones()).toHaveLength(4));
-    const [first] = zones().filter(({ name }) => name.startsWith('Take 1'));
+    const [first] = zones().filter(({ name }) => name.startsWith('C3'));
     expect(first).toMatchObject({ rootNote: 60, included: false });
     expect(zones().filter(({ included }) => included === false)).toHaveLength(2);
     expect(names()).not.toContain('old.wav');
@@ -726,7 +724,7 @@ describe('recording onto an excluded zone', () => {
     await user.click(add(RECORD));
     await waitFor(() => expect(names()).not.toContain('old.wav'));
     expect(zones()).toHaveLength(24);
-    expect(dialog.getByRole('textbox', { name: /^Name for take/ })).toHaveValue('Take 2');
+    expect(dialog.getByRole('textbox', { name: /^Name for take/ })).toHaveValue('E3');
   });
 
   describe.each([0, 1])('with %i free places', (free) => {
@@ -771,7 +769,7 @@ describe('recording onto an excluded zone', () => {
       await waitFor(() => expect(names()).not.toContain('old.wav'));
       expect(zones()).toHaveLength(24);
       expect(dialog.getByRole('textbox', { name: /^Name for take/ })).toHaveValue(
-        `Take ${2 + free}`,
+        `Recording ${2 + free}`,
       );
       // The place is free now for a take whose key is confirmed, and only then.
       act(() => context.dispatch({ type: 'CLEAR_MULTISAMPLE_FILE', payload: 0 }));
@@ -807,9 +805,7 @@ describe('recording onto an excluded zone', () => {
         const freeNote = () => dialog.getByRole('radio', { name: 'Choose free note' });
         for (let round = 0; round < 2; round++) {
           await user.click(replacement(dialog));
-          expect(dialog.getByText(/^Replace puts “Take 1” in place of/)).toHaveTextContent(
-            replacing,
-          );
+          expect(dialog.getByText(/^Replace puts “C3” in place of/)).toHaveTextContent(replacing);
           expect(dialog.queryByText(adding)).toBeNull();
           expect(dialog.queryAllByText(FULL)).toHaveLength(free ? 0 : 1);
           expect(add(RECORD)).toBeEnabled();
@@ -871,7 +867,7 @@ describe('recording onto an excluded zone', () => {
     const dialog = await twoTakes(user);
     await user.click(replacement(dialog));
     await user.click(add(RECORD));
-    await waitFor(() => expect(names()[0]).toMatch(/^Take 2/));
+    await waitFor(() => expect(names()[0]).toMatch(/^E3/));
     await user.click(dialog.getByRole('button', { name: 'Close' }));
     const shown = () =>
       names()[
@@ -880,11 +876,11 @@ describe('recording onto an excluded zone', () => {
             .value,
         )
       ];
-    expect(shown()).toMatch(/^Take 1/);
+    expect(shown()).toMatch(/^C3/);
     act(() => context.dispatch({ type: 'UNDO' }));
     expect(shown()).toBe('old.wav');
     act(() => context.dispatch({ type: 'REDO' }));
-    expect(shown()).toMatch(/^Take 1/);
+    expect(shown()).toMatch(/^C3/);
   });
 
   it('keeps a finished take for which there is no key, also when it ends with Apply', async () => {
@@ -929,7 +925,7 @@ describe('recording onto an excluded zone', () => {
       expect(dialog.queryByText(dropped)).toBeNull();
       expect(dialog.queryByText('Assigned to E3')).toBeNull();
       await user.click(add(RECORD));
-      await waitFor(() => expect(zones()[2].name).toMatch(/^Take 2/));
+      await waitFor(() => expect(zones()[2].name).toMatch(/^C3/));
       expect(zones()[2]).toMatchObject({ rootNote: 60, included: false });
     });
     it('ends the search for another key, because the take gets that of the zone', async () => {
@@ -943,7 +939,7 @@ describe('recording onto an excluded zone', () => {
       expect(dialog.queryByLabelText('Assign key for take take-1')).toBeNull();
       expect(dialog.getByText('Assigned to C3')).toBeVisible();
       await user.click(add(RECORD));
-      await waitFor(() => expect(zones()[2].name).toMatch(/^Take 1/));
+      await waitFor(() => expect(zones()[2].name).toMatch(/^C3/));
     });
     it('is dropped when that take is removed or given another key', async () => {
       const user = setup();
@@ -982,7 +978,7 @@ describe('recording onto an excluded zone', () => {
       expect(dialog.queryByText(dropped)).toBeNull();
       await user.click(add(RECORD));
       await waitFor(() => expect(names()).not.toContain('old.wav'));
-      expect(zones().find(({ name }) => name.startsWith('Take 1'))).toMatchObject({
+      expect(zones().find(({ name }) => name.startsWith('C2'))).toMatchObject({
         rootNote: 48,
         included: false,
       });
@@ -1015,7 +1011,7 @@ describe('recording onto an excluded zone', () => {
         await user.click(add(RECORD));
         await waitFor(() => expect(zones()).toHaveLength(4));
         expect(names()).toEqual(expect.arrayContaining(['kept.wav', 'spare.wav', 'old.wav']));
-        expect(zones().find((item) => item.name.startsWith('Take 1'))?.rootNote).toBe(64);
+        expect(zones().find((item) => item.name.startsWith('E3'))?.rootNote).toBe(64);
       },
     );
     it.each(['Replace', 'Cancel'])(
@@ -1039,7 +1035,7 @@ describe('recording onto an excluded zone', () => {
         expect(names()).toContain('kept.wav');
         // The take is on that key now, and nothing was chosen for it.
         expect(dialog.queryByText(/chose to replace|chose Replace/)).toBeNull();
-        expect(zones().find(({ name }) => name.startsWith('Take 1'))).toMatchObject({
+        expect(zones().find(({ name }) => name.startsWith('C3'))).toMatchObject({
           rootNote: 60,
         });
       },
@@ -1070,10 +1066,10 @@ describe('recording onto an excluded zone', () => {
       expect(zones()).toHaveLength(3);
       expect(
         dialog.getByText(
-          '“Take 2” was still being recorded when you chose Add selected takes. It was not added and stays in review.',
+          '“Recording 2” was still being recorded when you chose Add selected takes. It was not added and stays in review.',
         ),
       ).toBeVisible();
-      expect(dialog.getByRole('textbox', { name: /^Name for take/ })).toHaveValue('Take 2');
+      expect(dialog.getByRole('textbox', { name: /^Name for take/ })).toHaveValue('Recording 2');
       expect(dialog.getByRole('checkbox', { name: 'Select take take-2' })).not.toBeChecked();
       await user.click(dialog.getByRole('button', { name: 'Remove take take-2' }));
       expect(dialog.queryByText(/was still being recorded/)).toBeNull();
@@ -1095,10 +1091,10 @@ describe('recording onto an excluded zone', () => {
     mocked.untilStop = true;
     await user.click(dialog.getByRole('button', { name: 'Start recording' }));
     await user.click(add(RECORD));
-    await dialog.findByText(/^“Take 2” was still being recorded/);
+    await dialog.findByText(/^“Recording 2” was still being recorded/);
     const loaded = () => context.state.drumSamples.filter(({ isLoaded }) => isLoaded);
-    await waitFor(() => expect(loaded().map(({ name }) => name)).toEqual(['Take 1.opfloat']));
-    expect(dialog.getByRole('textbox', { name: /^Name for take/ })).toHaveValue('Take 2');
+    await waitFor(() => expect(loaded().map(({ name }) => name)).toEqual(['Recording 1.opfloat']));
+    expect(dialog.getByRole('textbox', { name: /^Name for take/ })).toHaveValue('Recording 2');
   });
 
   it('records nothing while the takes are being prepared, and keeps the focus', async () => {

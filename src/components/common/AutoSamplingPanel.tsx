@@ -65,6 +65,8 @@ interface RunNote {
   run: number;
   /** The drum pad it is for. A multisample has none. */
   pad?: PadDestination;
+  /** The notes of its kit went to the pads in order, so its sound is not known by the pad. */
+  inOrder?: boolean;
 }
 /** Two runs of a drum kit can play one note for different pads, or different notes for one pad. */
 const sameNote = (a: RunNote, b: RunNote) =>
@@ -147,7 +149,7 @@ interface Props {
    * was interrupted.
    */
   onTake: (
-    result: AutoSampleResult & { run: number; pad?: PadDestination },
+    result: AutoSampleResult & { run: number; pad?: PadDestination; inOrder?: boolean },
     replaces?: string,
   ) => void;
   onRunningChange: (running: boolean) => void;
@@ -967,7 +969,12 @@ export function AutoSamplingPanel(props: Props) {
         : (again ??
           (retry
             ? [retry]
-            : drumRunNotes(kit).notes?.map(({ note, pad }) => ({ note, run, pad }))));
+            : drumRunNotes(kit).notes?.map(({ note, pad }) => ({
+                note,
+                run,
+                pad,
+                inOrder: !matched,
+              }))));
     // A kit has no last note or step, and one that matches the layout no first note either: it
     // plays exactly the notes above.
     const firstNote = (matched ? kitNotes?.[0]?.note : undefined) ?? settings.startNote,
@@ -1120,7 +1127,7 @@ export function AutoSamplingPanel(props: Props) {
             return;
           }
           const planned = asPlanned(result.rootNote),
-            { pad } = planned;
+            { pad, inOrder } = planned;
           runTakeCountRef.current += 1;
           failedAgain = !!retry && !result.selected;
           if (replacing && failedAgain) {
@@ -1137,7 +1144,10 @@ export function AutoSamplingPanel(props: Props) {
           setUnfinishedNotes((current) => current.filter(others));
           if (!result.selected) warnedCount += 1;
           if (failedAgain) setKeptRetry({ ...planned, takeId: result.take.id });
-          onTake({ ...result, run, ...(pad && { pad }) }, replacing ? retry.takeId : undefined);
+          onTake(
+            { ...result, run, ...(pad && { pad, inOrder }) },
+            replacing ? retry.takeId : undefined,
+          );
           setRecorded((current) => [...current, { ...planned, takeId: result.take.id }]);
           setWarnedTakes((current) => [
             ...current.filter(({ takeId }) => takeId !== retry?.takeId),
