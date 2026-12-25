@@ -39,6 +39,7 @@ import {
   AutoSamplingPanel,
   SoundSource,
   type OpenNotes,
+  type AudioDevice,
   type RecordAgain,
 } from './AutoSamplingPanel';
 import { AdvancedSection } from './AdvancedSection';
@@ -210,14 +211,14 @@ function padProblem(
   );
 }
 const isUnheard = (take: ReviewTake) => take.sentNote !== undefined && !heardIn(take);
-const NO_OPEN_NOTES: OpenNotes = { retries: [], missing: [], silent: [], allSilent: false };
+const NO_OPEN_NOTES: OpenNotes = { retries: [], missing: [], silent: [], unheard: [] };
 const counted = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 /** Pads without a sound are normal, but they are named, so that nobody looks for them later. */
-const silentText = ({ silent, allSilent }: OpenNotes) =>
-  silent.length && !allSilent ? `${capital(silent.join(', '))} stayed silent.` : '';
+const silentText = ({ silent }: OpenNotes) =>
+  silent.length ? `${capital(silent.join(', '))} stayed silent.` : '';
 /** Why the window stays after recordings were added. */
-function leftText(takes: number, { retries, missing, silent, allSilent }: OpenNotes) {
-  const again = [...missing, ...retries.map(({ text }) => text), ...(allSilent ? silent : [])];
+function leftText(takes: number, { retries, missing, unheard }: OpenNotes) {
+  const again = [...missing, ...retries.map(({ text }) => text), ...unheard];
   return (
     [
       takes && `${counted(takes, 'recording')} ${takes === 1 ? 'is' : 'are'} still here.`,
@@ -227,8 +228,17 @@ function leftText(takes: number, { retries, missing, silent, allSilent }: OpenNo
       .join(' ') || 'Nothing is left to do here.'
   );
 }
-/** The browser has the permission by then, so its answer needs no one. */
+/** How long the browser gets to tell which inputs there are, for which it needs no one. */
 const LIST_WAIT_MS = 4_000;
+const inputsOfBrowser = async (): Promise<AudioDevice[] | undefined> =>
+  (await navigator.mediaDevices?.enumerateDevices?.())
+    ?.filter((item) => item.kind === 'audioinput')
+    .map((item, index) => ({
+      deviceId: item.deviceId,
+      label: item.label || 'Input ' + (index + 1),
+      groupId: item.groupId,
+      named: !!item.label,
+    }));
 /** The longest recording by hand, in seconds. */
 const LONGEST = 20,
   usualTrigger = { thresholdDb: -30, hysteresisDb: 6, preRoll: 0.25, silenceStop: 0.5 };
@@ -243,12 +253,14 @@ export function RecordingModal({
   returnRef,
 }: Props) {
   const { state, dispatch } = useAppContext();
-  const [devices, setDevices] = useState<
-      Array<{ deviceId: string; label: string; groupId?: string; named?: boolean }>
-    >([]),
+  const [devices, setDevices] = useState<AudioDevice[]>([]),
     [deviceId, setDeviceId] = useState(''),
     /** How often an input was chosen by hand since the recorder was opened. */
-    [audioSelectionVersion, setAudioSelectionVersion] = useState(0);
+    [audioSelectionVersion, setAudioSelectionVersion] = useState(0),
+    /** Inputs were connected or unplugged, and the browser has not told yet which there are. */
+    [inputsChanging, setInputsChanging] = useState(false),
+    /** How often it did not tell in time. “Default input” may be another one since then. */
+    [inputsUntold, setInputsUntold] = useState(0);
   const [mode, setMode] = useState<'manual' | 'sound'>('manual'),
     [thresholdDb, setThresholdDb] = useState(usualTrigger.thresholdDb),
     [hysteresisDb, setHysteresisDb] = useState(usualTrigger.hysteresisDb);
@@ -337,6 +349,8 @@ export function RecordingModal({
     /** The key that Replace was chosen for. */
     replacingRootRef = useRef<number | undefined>(undefined),
     generationRef = useRef(0),
+    /** Counts how often the browser was asked for the inputs, because only the last answer counts. */
+    listRequestRef = useRef(0),
     applyGenerationRef = useRef(0),
     applyAbortRef = useRef<AbortController | undefined>(undefined),
     previewGenerationRef = useRef(0),
@@ -554,6 +568,34 @@ export function RecordingModal({
     dialogRef: discardRef,
     onClose: resume,
   });
+  /**
+   * Asks the browser which inputs there are, and tells whether it has answered in time. An answer
+   * that comes later still counts, unless it was asked again since.
+   */
+  const readInputs = useCallback(async (ask: () => Promise<AudioDevice[] | undefined>) => {
+    const generation = generationRef.current,
+      request = ++listRequestRef.current,
+      isLast = () => generation === generationRef.current && request === listRequestRef.current;
+    let timer: number | undefined;
+    const answered = await Promise.race([
+      ask().then(
+        (found) => {
+          if (found && isLast()) setDevices(found);
+          return true;
+        },
+        () => false,
+      ),
+      new Promise<boolean>((resolve) => {
+        timer = window.setTimeout(() => resolve(false), LIST_WAIT_MS);
+      }),
+    ]);
+    window.clearTimeout(timer);
+    if (isLast()) {
+      setInputsChanging(false);
+      if (!answered) setInputsUntold((times) => times + 1);
+    }
+    return answered;
+  }, []);
   useEffect(() => {
     if (!isOpen) {
       applyGenerationRef.current += 1;
@@ -598,35 +640,23 @@ export function RecordingModal({
     setAdded(false);
     setOpenNotes(NO_OPEN_NOTES);
     setConnecting(false);
-    const refresh = () => {
-      void navigator.mediaDevices
-        ?.enumerateDevices?.()
-        .then((items) => {
-          if (generation === generationRef.current)
-            setDevices(
-              items
-                .filter((item) => item.kind === 'audioinput')
-                .map((item, index) => ({
-                  deviceId: item.deviceId,
-                  label: item.label || 'Input ' + (index + 1),
-                  groupId: item.groupId,
-                  named: !!item.label,
-                })),
-            );
-        })
-        .catch(() => {
-          if (generation === generationRef.current) setDevices([]);
-        });
+    setInputsChanging(false);
+    const changed = () => {
+      setInputsChanging(true);
+      void readInputs(inputsOfBrowser);
     };
-    refresh();
-    navigator.mediaDevices?.addEventListener?.('devicechange', refresh);
+    void readInputs(inputsOfBrowser).then((answered) => {
+      // Those of an earlier visit may not be there any more.
+      if (!answered && generation === generationRef.current) setDevices([]);
+    });
+    navigator.mediaDevices?.addEventListener?.('devicechange', changed);
     return () => {
       generationRef.current += 1;
       applyGenerationRef.current += 1;
       applyAbortRef.current?.abort();
       applyAbortRef.current = undefined;
       operationRef.current = undefined;
-      navigator.mediaDevices?.removeEventListener?.('devicechange', refresh);
+      navigator.mediaDevices?.removeEventListener?.('devicechange', changed);
       // However the recorder goes, nobody is left to answer its question.
       if (openQuestionRef.current)
         dispatch({
@@ -637,7 +667,7 @@ export function RecordingModal({
       void dispose();
       void stopPreview();
     };
-  }, [dispatch, dispose, isOpen, setOpenNotes, stopPreview]);
+  }, [dispatch, dispose, isOpen, readInputs, setOpenNotes, stopPreview]);
   useEffect(() => {
     const receipt = state.recordingCommitResult;
     if (!operationRef.current || receipt?.operationId !== operationRef.current) return;
@@ -663,13 +693,13 @@ export function RecordingModal({
     const appliedIds = new Set(receipt.appliedIds || []);
     updateTakes((current) => current.filter((take) => !appliedIds.has(take.id)));
     setAppliedTakeIds((current) => [...current, ...appliedIds]);
-    const { retries, missing, allSilent } = openNotesRef.current;
+    const { retries, missing, unheard } = openNotesRef.current;
     if (
       !takesRef.current.length &&
       // Help can be open above it. Its reader comes back to where it was opened.
       isInTopDialog(closeRef.current) &&
       !missing.length &&
-      !allSilent &&
+      !unheard.length &&
       retries.every(({ takeId }) => appliedIds.has(takeId))
     ) {
       close();
@@ -991,20 +1021,12 @@ export function RecordingModal({
     const stuckNote = severalSounds.takeStuckNote();
     if (stuckNote) tellStuckNote(stuckNote);
   }, [instrument, isOpen, soundsSummary, tellStuckNote]);
-  /** Tells whether the browser has said which inputs there are. It is not waited for for long. */
-  const listInputs = async (session: CaptureSession) => {
-    const generation = generationRef.current;
-    let timer: number | undefined;
-    const found = await Promise.race([
-      session.enumerateInputs().catch(() => undefined),
-      new Promise<undefined>((resolve) => {
-        timer = window.setTimeout(() => resolve(undefined), LIST_WAIT_MS);
-      }),
-    ]);
-    window.clearTimeout(timer);
-    if (generation === generationRef.current && found?.length) setDevices(found);
-    return !!found;
-  };
+  /** The same from an input that is open. It names none when it was closed meanwhile. */
+  const listInputs = (session: CaptureSession) =>
+    readInputs(async () => {
+      const found = await session.enumerateInputs();
+      return found.length ? found : inputsOfBrowser();
+    });
   /** Opens the input. Gives the session when it is open and nothing else was asked for since. */
   const openInput = async (request: number, onProblem: (reason: string) => void) => {
     if (busy) return;
@@ -2335,6 +2357,8 @@ export function RecordingModal({
                 audioDeviceId={deviceId}
                 audioDevices={devices}
                 audioSelectionVersion={audioSelectionVersion}
+                inputsChanging={inputsChanging}
+                inputsUntold={inputsUntold}
                 onAudioDeviceChange={setDeviceId}
                 onExplicitAudioDeviceChange={chooseInput}
                 disabled={!supported || ((active || configured) && !connecting) || busy}

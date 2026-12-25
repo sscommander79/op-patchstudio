@@ -1236,6 +1236,23 @@ describe('after Add', () => {
     expect(silentPads()).toMatch(/No note was heard at all/);
   });
 
+  it('tells a kit without any sound apart from a pad that stayed silent in another run', async () => {
+    silent = new Set([36, 37, 39]);
+    const { user } = await openKit(2);
+    await run(user, 0);
+    expect(silentPads()).toMatch(/No note was heard at all/);
+    set('First pad', 3);
+    set('First note', 38);
+    await run(user, 1);
+    expect(silentPads()).toMatch(/pad 1, .*pad 2, .*pad 4, /);
+    expect(silentPads()).not.toMatch(/No note was heard at all/);
+    await add(user);
+    expect(left()).toHaveTextContent(/^1 sound added\. Pad 4, D#1 \(MIDI 39\) stayed silent\./);
+    expect(left()).toHaveTextContent(
+      'Still to be recorded: pad 1, C1 (MIDI 36); pad 2, C#1 (MIDI 37).',
+    );
+  });
+
   it('stays for a recording that was not selected, and asks before that is lost', async () => {
     const { user } = await openKit(2);
     await run(user, 2);
@@ -1649,6 +1666,40 @@ describe('the sound check of a kit', () => {
     expect(start()).toBeDisabled();
     await hear(user);
     expect(start()).toBeEnabled();
+  });
+
+  it('stays with the pad that was heard when another one comes before it', async () => {
+    const { user } = await openKit(4),
+      pad = () => field('Pad for the test note').value;
+    const changed = () => Number(/(\d+) changed$/.exec(closedLine()!)?.[1]),
+      before = changed();
+    set('First note', 35);
+    expect(pad()).toBe('36');
+    expect(start()).toBeEnabled();
+    // Another one than the first is a choice too, which the closed line counts.
+    expect(changed()).toBe(before + 2);
+    await user.selectOptions(field('Pad for the test note'), '35');
+    expect(start()).toBeDisabled();
+    expect(changed()).toBe(before + 1);
+    await hear(user);
+    set('First note', 36);
+    expect(pad()).toBe('36');
+    expect(start()).toBeDisabled();
+  });
+
+  it('stays with the pad that was heard when one before it is recorded after all', async () => {
+    remember({ layout: { inOrder: false, leftOut: [0] } });
+    const { user } = open(),
+      pad = () => field('Pad for the test note').value;
+    await choose(user);
+    expect(pad()).toBe('1');
+    await hear(user);
+    await user.click(screen.getByRole('checkbox', { name: /^Record pad 1, / }));
+    expect(pad()).toBe('1');
+    expect(start()).toBeEnabled();
+    await user.click(screen.getByRole('checkbox', { name: /^Record pad 2, / }));
+    expect(pad()).toBe('0');
+    expect(start()).toBeDisabled();
   });
 
   it('is not heard when the browser has no way to play it, and can be tried again', async () => {
@@ -2136,6 +2187,115 @@ describe('the input and output that are wanted, and those that are there', () =>
       expect(start()).toBeDisabled();
     },
   );
+
+  it('are those of the setup again in a new visit, not an input that was chosen in the last', async () => {
+    remember({ audioDeviceId: 'line' });
+    const { user, show } = open();
+    await screen.findByRole('option', { name: 'Microphone' });
+    await user.selectOptions(field('Sound comes from'), 'mic');
+    show(false);
+    show(true);
+    await choose(user);
+    await waitFor(() => expect(input()).toBe('line'));
+    expect(saved().audioDeviceId).toBe('line');
+    set('Number of pads', 1);
+    await run(user, 1);
+    expect(devicesUsed).toEqual(['line']);
+  });
+
+  describe('while the browser has not told which inputs there are after a change', () => {
+    const answers = () => vi.mocked(navigator.mediaDevices.enumerateDevices),
+      reason = () => document.querySelector('[data-starts-after]')!.textContent,
+      waiting = /^The inputs of this computer have changed\. /,
+      told = (...inputs: Input[]) =>
+        inputs.map((one) => ({ kind: 'audioinput', ...one }) as MediaDeviceInfo),
+      changes = () => {
+        const [, changed] = vi
+          .mocked(navigator.mediaDevices.addEventListener)
+          .mock.calls.filter(([type]) => type === 'devicechange')
+          .at(-1)!;
+        act(() => (changed as () => void)());
+      },
+      /** The next answers of the browser come when a test gives them. */
+      hold = () => {
+        const held: Array<{ tell: (...inputs: Input[]) => Promise<void>; fail: () => Promise<void> }> = []; // prettier-ignore
+        answers().mockImplementation(
+          () =>
+            new Promise((resolve, reject) =>
+              held.push({
+                tell: (...inputs) => act(async () => resolve(told(...inputs))),
+                fail: () => act(async () => reject(new Error('No list.'))),
+              }),
+            ),
+        );
+        return held;
+      };
+
+    it('nothing starts, neither a test note nor a retry, and the check stays when all is as it was', async () => {
+      clipped = new Set([36]);
+      const { user } = await openKit(1);
+      await run(user, 1);
+      const again = () => button(/^Record (?!the ).* again$/);
+      expect(again()).toBeEnabled();
+      midi.outputs[0].send.mockClear();
+      const held = hold();
+      changes();
+      expect(reason()).toMatch(waiting);
+      for (const closed of [start(), again(), button('Play a test note')]) {
+        expect(closed).toBeDisabled();
+        await user.click(closed);
+      }
+      expect(notesOn()).toEqual([]);
+      await held[0].tell(mic, line);
+      expect(reason()).toBe('You can start now.');
+      for (const opened of [start(), again()]) expect(opened).toBeEnabled();
+    });
+
+    it.each([
+      ['fails', '', false],
+      ['fails', 'line', true],
+      ['never comes', '', false],
+    ])('its answer %s: the check of “%s” is kept: %s', async (how, wanted, isKept) => {
+      remember({ audioDeviceId: wanted });
+      const { user } = open();
+      await choose(user);
+      await waitFor(() => expect(input()).toBe(wanted));
+      await hear(user);
+      const held = hold();
+      changes();
+      expect(start()).toBeDisabled();
+      if (how === 'fails') await held[0].fail();
+      await waitFor(() => expect(reason()).not.toMatch(waiting), { timeout: 15_000 });
+      expect(input()).toBe(wanted);
+      if (isKept) expect(start()).toBeEnabled();
+      else {
+        expect(start()).toBeDisabled();
+        expect(screen.queryByRole('button', { name: 'Listen to it' })).toBeNull();
+      }
+      expect(button('Play a test note')).toBeEnabled();
+    });
+
+    it('an answer from before the last change takes the place of no newer one', async () => {
+      const { user } = open(),
+        other = { deviceId: 'other', label: 'Other' },
+        options = () => within(field('Sound comes from')).getAllByRole('option').map((one) => one.textContent); // prettier-ignore
+      await choose(user);
+      await hear(user);
+      const held = hold();
+      changes();
+      changes();
+      await held[0].tell(mic, line);
+      expect(reason()).toMatch(waiting);
+      await held[1].tell(mic, other);
+      expect(options()).toEqual(['Default input', 'Microphone', 'Other']);
+      expect(start()).toBeDisabled();
+      changes();
+      changes();
+      await held[3].tell(mic, other);
+      await held[2].tell(mic, line);
+      expect(options()).toEqual(['Default input', 'Microphone', 'Other']);
+    });
+  });
 
   it('need no other check for a chosen input when something else is connected', async () => {
     remember({ audioDeviceId: 'line' });

@@ -166,6 +166,7 @@ describe('automatic recording check and plan', () => {
     return (
       <AutoSamplingPanel
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
         audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
@@ -234,6 +235,7 @@ describe('automatic recording check and plan', () => {
     render(
       <AutoSamplingPanel
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
         audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
@@ -280,6 +282,7 @@ describe('automatic recording check and plan', () => {
         <AutoSamplingPanel
           noteLabel={(note) => `N${note}`}
           audioDeviceId="synthetic"
+          audioSelectionVersion={1}
           audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
           disabled={false}
           retainedCount={0}
@@ -295,7 +298,15 @@ describe('automatic recording check and plan', () => {
     expect(range).not.toHaveTextContent(/at most 24 notes/);
     await user.clear(screen.getByLabelText('Note step'));
     await user.type(screen.getByLabelText('Note step'), '1');
-    expect(range).toHaveTextContent(/One recording can have at most 24 notes/);
+    // The reason stands beside Start, and leads to the step.
+    const problem = () => container.querySelector('[data-start-problem]');
+    expect(problem()).toHaveTextContent(/^One recording can have at most 24 notes/);
+    expect(problem()).not.toHaveAttribute('role');
+    await user.click(screen.getByRole('button', { name: 'Open it' }));
+    expect(screen.getByLabelText('Note step')).toHaveFocus();
+    await user.clear(screen.getByLabelText('Note step'));
+    await user.type(screen.getByLabelText('Note step'), '6');
+    expect(problem()).toBeNull();
     expect(midi.outputs[0].send).not.toHaveBeenCalled();
   });
 });

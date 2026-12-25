@@ -144,6 +144,7 @@ describe('AutoSamplingPanel', () => {
       <AutoSamplingPanel
         onAuditionCheck={async () => true}
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
         audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
@@ -193,6 +194,7 @@ describe('AutoSamplingPanel', () => {
       <AutoSamplingPanel
         onAuditionCheck={async () => true}
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
         audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
@@ -222,6 +224,7 @@ describe('AutoSamplingPanel', () => {
         <AutoSamplingPanel
           onAuditionCheck={async () => true}
           audioDeviceId="synthetic"
+          audioSelectionVersion={1}
           audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
           disabled={false}
           retainedCount={0}
@@ -266,6 +269,7 @@ describe('AutoSamplingPanel', () => {
       <AutoSamplingPanel
         onAuditionCheck={async () => true}
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
         audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
@@ -317,6 +321,7 @@ describe('AutoSamplingPanel', () => {
       <AutoSamplingPanel
         onAuditionCheck={async () => true}
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
         audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
@@ -353,6 +358,7 @@ describe('AutoSamplingPanel', () => {
       <AutoSamplingPanel
         onAuditionCheck={async () => true}
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
         audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
@@ -406,6 +412,7 @@ describe('AutoSamplingPanel', () => {
       <AutoSamplingPanel
         onAuditionCheck={async () => true}
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
         audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
@@ -460,6 +467,7 @@ describe('AutoSamplingPanel', () => {
       <AutoSamplingPanel
         onAuditionCheck={async () => true}
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
         audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
@@ -508,6 +516,7 @@ describe('AutoSamplingPanel', () => {
       <AutoSamplingPanel
         onAuditionCheck={async () => true}
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
         audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
@@ -929,6 +938,7 @@ describe('AutoSamplingPanel', () => {
       return (
         <AutoSamplingPanel
           audioDeviceId={audio}
+          audioSelectionVersion={chosen ? 1 : 0}
           audioDevices={devices}
           onAudioDeviceChange={setAudio}
           disabled={false}
@@ -1087,6 +1097,7 @@ describe('AutoSamplingPanel', () => {
       <AutoSamplingPanel
         onAuditionCheck={async () => true}
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
         audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
@@ -1159,6 +1170,7 @@ describe('AutoSamplingPanel', () => {
       <AutoSamplingPanel
         onAuditionCheck={async () => true}
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
         audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
@@ -1187,6 +1199,7 @@ describe('AutoSamplingPanel', () => {
       <AutoSamplingPanel
         onAuditionCheck={async () => true}
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
         audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={0}
@@ -1214,6 +1227,7 @@ describe('AutoSamplingPanel', () => {
     render(
       <AutoSamplingPanel
         audioDeviceId="synthetic"
+        audioSelectionVersion={1}
         audioDevices={[{ deviceId: 'synthetic', label: 'Synthetic input' }]}
         disabled={false}
         retainedCount={1}

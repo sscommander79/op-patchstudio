@@ -1198,6 +1198,43 @@ describe('an earlier recording after several sounds', () => {
     expect(notesOn()).toEqual([48, 60]);
   });
 
+  it('is not settled by the same note of another sound, only by one of its own', async () => {
+    const user = open();
+    await stopRange(user);
+    await chooseSeveral(user);
+    await recordSeveral(user);
+    await finished();
+    await chooseOne(user);
+    type('Lowest note', 60);
+    await check(user);
+    await user.click(start());
+    await row();
+    await waitFor(() => expect(start()).toBeEnabled());
+    expect(notesOn()).toEqual([60]);
+    expect(missing().map((one) => one.textContent)).toEqual([
+      expect.stringMatching(/48/),
+      expect.stringMatching(/60/),
+    ]);
+    await user.click(confirm());
+    await user.click(missing()[1]);
+    await waitFor(() => expect(missing()).toHaveLength(1));
+    expect(notesOn()).toEqual([60, 60]);
+  });
+
+  it('is settled by a new range once the user says that its sound is back', async () => {
+    const user = open();
+    await stopRange(user);
+    await chooseSeveral(user);
+    await recordSeveral(user);
+    await finished();
+    await chooseOne(user);
+    await check(user);
+    await user.click(confirm());
+    await user.click(start());
+    await waitFor(() => expect(missing()).toHaveLength(0));
+    await waitFor(() => expect(start()).toBeEnabled());
+  });
+
   it('is not played either when the confirmation is there without a test note', async () => {
     const user = open();
     await stopRange(user);

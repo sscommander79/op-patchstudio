@@ -449,6 +449,49 @@ describe('a saved setup', () => {
     await user.click(button('Stop'));
   });
 
+  it('is looked for again as long as the browser names no input, or gives way to the default', async () => {
+    stored = JSON.stringify({
+      profile: 'custom',
+      routes: { custom: { audioDeviceId: 'interface', outputId: 'synth', settings } },
+    });
+    midi.enabled = true;
+    const user = open('instrument'),
+      source = () => screen.getByLabelText('Sound comes from'),
+      reason = () => document.querySelector('[data-starts-after]')!.textContent,
+      connect = async (times: number) => {
+        await user.click(connectRoute());
+        await waitFor(() => expect(tracks).toHaveLength(times));
+        await waitFor(() => expect(live()).toEqual([]));
+        await settle();
+      };
+    await connect(1);
+    expect(connectRoute()).toBeEnabled();
+    expect(reason()).toBe('Connect first.');
+    expect(source()).toHaveDisplayValue('Saved input, not found yet');
+    expect(alerts()).toEqual([expect.stringMatching(/^The browser names no inputs, /)]);
+    const list = vi.mocked(navigator.mediaDevices.enumerateDevices);
+    list.mockResolvedValue([input('interface')]);
+    await connect(2);
+    expect(source()).toHaveValue('interface');
+    expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
+    expect(alerts()).toEqual([]);
+  });
+
+  it('gives way to the default input when that is chosen while the browser names none', async () => {
+    stored = JSON.stringify({
+      profile: 'custom',
+      routes: { custom: { audioDeviceId: 'interface', outputId: 'synth', settings } },
+    });
+    midi.enabled = true;
+    const user = open('instrument');
+    await user.click(connectRoute());
+    await screen.findByText(/^The browser names no inputs, /);
+    await user.selectOptions(screen.getByLabelText('Sound comes from'), '');
+    expect(screen.getByText('Sound: connected')).toBeVisible();
+    expect(saved().routes.custom).toMatchObject({ audioDeviceId: '' });
+    expect(document.querySelector('[data-starts-after]')).toHaveTextContent(/^Play the test note/);
+  });
+
   it('gives way to an input that was chosen before the app plays the notes', async () => {
     stored = JSON.stringify({
       profile: 'custom',
