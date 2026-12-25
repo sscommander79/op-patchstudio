@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { test, expect, type Page } from './control-audit-test';
 import { applyAudioImport, importKeyPicker } from './import-helpers';
+import { openAdvanced } from './recorder-actions';
 import {
   expectDrumLoaded,
   expectMultisampleLoaded,
@@ -35,7 +36,7 @@ const changeHash = (page: Page, hash: string) =>
 async function openDrumRecorder(page: Page) {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'Record a sound', exact: true }).click();
-  const recorder = page.getByRole('dialog', { name: 'Record takes', exact: true });
+  const recorder = page.getByRole('dialog', { name: 'Record one sound', exact: true });
   await expect(recorder).toBeVisible({ timeout: 20_000 });
   await expect(page).toHaveURL(/#\/studio\/drum$/);
   return recorder;
@@ -106,18 +107,22 @@ test('the chosen source is retained across Help and carried into the recorder', 
   await expect(page).toHaveURL(/#\/studio\/source$/);
 
   await page.getByRole('button', { name: 'Connect and check sound', exact: true }).click();
-  const recorder = page.getByRole('dialog', { name: 'Record takes', exact: true });
+  const recorder = page.getByRole('dialog', { name: 'Record an instrument', exact: true });
   await expect(recorder).toBeVisible({ timeout: 20_000 });
   await expect(page).toHaveURL(/#\/studio\/multisample$/);
-  await expect(recorder).toContainText('Record a sound from your music software');
+  await expect(recorder).toContainText(
+    'Open the instrument in your music software, then play a test note.',
+  );
 
   await recorder.getByRole('button', { name: 'Recording help', exact: true }).click();
   await expect(help).toBeVisible();
   await help.getByRole('button', { name: 'Close Help', exact: true }).click();
   await expect(help).toBeHidden();
   await expect(recorder).toBeVisible();
-  await expect(recorder).toContainText('Record a sound from your music software');
-  await expect(recorder).not.toContainText('Record a sound from your synth');
+  await expect(recorder).toContainText(
+    'Open the instrument in your music software, then play a test note.',
+  );
+  await expect(recorder).not.toContainText('Choose the sound on your instrument');
 });
 
 test('footer Feedback and Support pages are reachable and returning preserves both instruments and edits', async ({
@@ -181,9 +186,9 @@ test('a feedback or support hash cannot bypass an open recorder or lose its pend
 }) => {
   const recorder = await openDrumRecorder(page);
   const starts = recorder.getByRole('combobox', { name: 'Recording starts', exact: true });
+  await openAdvanced(recorder);
   await starts.selectOption('sound');
-  await recorder.locator('summary', { hasText: 'Technical details' }).click();
-  const length = recorder.getByLabel('Maximum take length', { exact: true });
+  const length = recorder.getByLabel('Longest recording', { exact: true });
   await length.fill('7');
   await length.blur();
   await expect(length).toHaveValue('7');

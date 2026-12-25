@@ -25,7 +25,7 @@ for (const width of [1440, 390])
     await page.getByTitle('play', { exact: true }).first().click();
     await expect.poll(plays).toBeGreaterThan(before);
     await page.getByTitle('record', { exact: true }).first().click();
-    const recorder = page.getByRole('dialog', { name: 'Record takes', exact: true });
+    const recorder = page.getByRole('dialog', { name: 'Record one sound', exact: true });
     await expect(recorder).toBeVisible({ timeout: 20_000 });
     await recorder.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(recorder).toBeHidden();

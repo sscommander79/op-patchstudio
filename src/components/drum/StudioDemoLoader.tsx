@@ -211,8 +211,8 @@ export function KitSetupGuide() {
       <div className="studio-guide-body">
         <ol>
           <li>Choose a pad, then move to the next pad as you build the kit.</li>
-          <li>Select a browser audio input in Record takes.</li>
-          <li>Review your take before adding it to the kit.</li>
+          <li>Choose where the sound comes from in the recorder.</li>
+          <li>Listen to your recording before you add it to the kit.</li>
         </ol>
         <div className="studio-action-row">
           <button

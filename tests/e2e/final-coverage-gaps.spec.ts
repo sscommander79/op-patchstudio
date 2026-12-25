@@ -200,7 +200,7 @@ test('drum-recording entries: the overview setup guide opens the kit steps and t
   await expect(page.getByRole('heading', { level: 1, name: 'Build your kit' })).toBeVisible();
   expect(new URL(page.url()).hash).toBe('#/studio/setup');
   await expect(
-    page.getByRole('button', { name: 'Open editor and Record takes', exact: true }),
+    page.getByRole('button', { name: 'Open the editor and record', exact: true }),
   ).toBeVisible();
 
   await page.getByRole('button', { name: '← Back', exact: true }).click();
@@ -211,7 +211,7 @@ test('drum-recording entries: the overview setup guide opens the kit steps and t
   await page.getByRole('button', { name: /^Record a drum sound/ }).click();
   // The card goes straight to the drum editor with the recorder open, not to the setup steps.
   await expectDrumLoaded(page, 0);
-  await expect(page.getByRole('dialog', { name: 'Record takes' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Record one sound', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { level: 1, name: 'Build your kit' })).toHaveCount(0);
   expect(
     guard.deviceRequests.filter((kind) => kind === 'midi'),
@@ -341,7 +341,7 @@ test('Support: failed post loading offers the direct Patreon link, and the back 
   expect(new URL(page.url()).hash).toBe('#/studio/overview');
 });
 
-test('guided automatic recording: Optional MIDI details keeps separate settings per routing example without asking for a device', async ({
+test('the instrument recorder: Advanced keeps separate settings for each saved setup without asking for a device', async ({
   page,
   guard,
 }) => {
@@ -349,44 +349,35 @@ test('guided automatic recording: Optional MIDI details keeps separate settings 
   await page.getByRole('button', { name: 'Choose a source', exact: true }).click();
   await page.getByRole('button', { name: /A hardware instrument/ }).click();
   await page.getByRole('button', { name: 'Connect and check sound', exact: true }).click();
-  const recorder = page.getByRole('dialog', { name: 'Record takes' });
-  await expect(
-    recorder.getByRole('heading', { name: 'Connect and check', exact: true }),
-  ).toBeVisible();
-  const details = recorder
-    .locator('details')
-    .filter({ has: page.locator('summary', { hasText: 'Optional MIDI details' }) });
-  const checklist = recorder
-    .locator('details')
-    .filter({ has: page.locator('summary', { hasText: 'Connection checklist' }) });
-  const profile = details.getByLabel('Routing profile'),
+  const recorder = page.getByRole('dialog', { name: 'Record an instrument', exact: true });
+  await expect(recorder.getByRole('heading', { name: '1. Connect', exact: true })).toBeVisible({
+    timeout: 20_000,
+  });
+  const details = recorder.locator('details[data-advanced]'),
+    line = details.locator('summary');
+  const profile = details.getByLabel('Saved setup'),
     channel = details.getByLabel('MIDI channel', { exact: true });
   await expect(details).toHaveJSProperty('open', false);
+  await expect(line).toHaveText('Advanced standard settings');
   await expect(profile).toBeHidden();
 
-  await details.locator('summary').click();
+  await line.click();
   await expect(details).toHaveJSProperty('open', true);
   await expect(profile).toHaveValue('custom');
   await expect(channel).toHaveValue('1');
-  await checklist.locator('summary').click();
-  await expect(checklist.getByRole('listitem')).toHaveCount(2);
+  // The help with the connection is for every way to connect.
+  await expect(details.getByRole('listitem')).toHaveCount(3);
 
   await profile.selectOption('nina-digitakt');
-  await expect(details).toContainText(
-    'Example: connect MIDI to the synth and choose the audio input that carries the synth’s sound back.',
-  );
-  await expect(
-    checklist.getByRole('listitem'),
-    'the checklist follows the chosen example',
-  ).toHaveCount(3);
   await channel.fill('5');
   await channel.blur();
   await expect(channel).toHaveValue('5');
+  // The closed line tells it: another setup, and the channel in it.
+  await expect(line).toHaveText('Advanced 2 changed');
 
-  // Each routing example remembers its own settings.
+  // Each setup remembers its own settings.
   await profile.selectOption('custom');
   await expect(channel).toHaveValue('1');
-  await expect(checklist.getByRole('listitem')).toHaveCount(2);
   await profile.selectOption('nina-digitakt');
   await expect(channel).toHaveValue('5');
   await expect
@@ -409,8 +400,8 @@ test('guided automatic recording: Optional MIDI details keeps separate settings 
     )
     .toEqual({ profile: 'nina-digitakt', hardware: 5, custom: 1 });
 
-  // Nothing here is a sound check, so recording stays locked and no MIDI permission was requested.
-  await expect(recorder.getByRole('button', { name: 'Continue to record' })).toBeDisabled();
+  // Nothing here is a test note, so Start stays closed and no MIDI permission was requested.
+  await expect(recorder.getByRole('button', { name: 'Start recording' })).toBeDisabled();
   expect(
     guard.deviceRequests.filter((kind) => kind === 'midi'),
     'these details never ask for MIDI',

@@ -16,6 +16,7 @@ import { isInTopDialog, useInTopDialog } from '../../hooks/useOwnedDialog';
 import { useSeveralSounds } from '../../hooks/useSeveralSounds';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { noControlHasFocus } from '../../utils/noControlHasFocus';
+import { openAdvanced } from '../../utils/openAdvanced';
 import { SavedSoundNotes } from './SavedSoundNotes';
 
 const count = (number: number, word: string) => `${number} ${word}${number === 1 ? '' : 's'}`;
@@ -116,9 +117,6 @@ function SoundResult({
       );
   }
 }
-
-const focusIn = (within: Element, selector: string) =>
-  within.closest('[role="dialog"]')?.querySelector<HTMLElement>(selector)?.focus();
 
 interface Props {
   noteLabel: (note: number) => string;
@@ -235,7 +233,7 @@ function ShownSummary({
           The list can hold at most {mostSounds} sounds, and with the {count(missing, 'sound')} of
           this recording it would have {mostSounds + over}. Nothing was changed. Remove{' '}
           {count(over, 'sound')} that you have added or changed since then, and try again.
-          {!now.chosen && ' The list is there when you choose “Several sounds”.'}
+          {!now.chosen && ' The list is under Advanced when you choose “Several sounds”.'}
         </p>
       )}
       <div className="studio-action-row">
@@ -247,7 +245,7 @@ function ShownSummary({
             onClick={({ currentTarget }) => {
               const done = flushSync(severalSounds.listUnsaved);
               setRefused(!done);
-              if (done) focusIn(currentTarget, '[data-sound-field="0:name"] input');
+              if (done) openAdvanced(currentTarget, '[data-sound-field="0:name"] input');
             }}
           >
             Put {count(missing, 'sound')} that {missing === 1 ? 'was' : 'were'} not saved back into
@@ -268,7 +266,10 @@ function ShownSummary({
           onKeyDown={ignoreHeldEnter}
           onClick={({ currentTarget }) => {
             // This button goes as well.
-            focusIn(currentTarget, '[data-studio-automatic-panel]');
+            currentTarget
+              .closest('[role="dialog"]')
+              ?.querySelector<HTMLElement>('[data-studio-automatic-panel]')
+              ?.focus();
             severalSounds.closeSummary();
           }}
         >

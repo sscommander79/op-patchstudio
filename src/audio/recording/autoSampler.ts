@@ -159,8 +159,8 @@ function seconds(name: string, value: number, min = 0) {
     throw new Error(`${name} must be at least ${min} seconds.`);
 }
 export function noteSequence(settings: Pick<AutoSampleSettings, 'startNote' | 'endNote' | 'step'>) {
-  integer('Start note', settings.startNote, 0, 127);
-  integer('End note', settings.endNote, 0, 127);
+  integer('Lowest note', settings.startNote, 0, 127);
+  integer('Highest note', settings.endNote, 0, 127);
   integer('Step', settings.step, 1, 127);
   if (settings.startNote > settings.endNote)
     throw new Error('The note range must run from a lower note to a higher note.');
@@ -174,8 +174,8 @@ export function noteSequence(settings: Pick<AutoSampleSettings, 'startNote' | 'e
   return notes;
 }
 export function validateAutoSampleSettings(settings: AutoSampleSettings) {
-  integer('Start note', settings.startNote, 0, 127);
-  integer('End note', settings.endNote, 0, 127);
+  integer('Lowest note', settings.startNote, 0, 127);
+  integer('Highest note', settings.endNote, 0, 127);
   integer('Step', settings.step, 1, 127);
   integer('Velocity', settings.velocity, 1, 127);
   integer('Channel', settings.channel, 1, 16);
@@ -421,7 +421,7 @@ export class AutoSampler {
           if (!this.deps.onSilent)
             throw new AutoSampleError(
               'silent',
-              `MIDI note ${note} did not produce a complete take.`,
+              `MIDI note ${note} did not produce a complete recording.`,
             );
           this.deps.onSilent(note, index + 1, notes.length);
         } else {
@@ -542,12 +542,12 @@ export class AutoSampler {
         if (isAnother)
           throw new AutoSampleError(
             'input',
-            'The browser took another audio input than at the start of the run, so this note was not played. The finished takes are kept. Reconnect the input or choose the one you want, then record the remaining notes.',
+            'The browser took another audio input than at the start of the run, so this note was not played. What was recorded is kept. Reconnect the input or choose the one you want, then record the remaining notes.',
           );
         if (changedRate !== undefined)
           throw new AutoSampleError(
             'input',
-            `The audio input changed from ${kHz(input.sampleRate!)} to ${kHz(changedRate)} during the run. The finished takes are kept. Set the input back to ${kHz(input.sampleRate!)} or keep the new rate, then record the remaining notes.`,
+            `The audio input changed from ${kHz(input.sampleRate!)} to ${kHz(changedRate)} during the run. What was recorded is kept. Set the input back to ${kHz(input.sampleRate!)} or keep the new rate, then record the remaining notes.`,
           );
         throw new AutoSampleError(
           'input',
@@ -597,7 +597,7 @@ export class AutoSampler {
         await this.withTimeout(
           sealed,
           (settings.tailSeconds + LISTENING.takeOverheadSeconds) * 1000,
-          `MIDI note ${note} did not produce a complete take.`,
+          `MIDI note ${note} did not produce a complete recording.`,
           generation,
           'incomplete',
         );
@@ -623,7 +623,7 @@ export class AutoSampler {
       if (!candidate)
         throw new AutoSampleError(
           'incomplete',
-          `MIDI note ${note} did not produce a complete take.`,
+          `MIDI note ${note} did not produce a complete recording.`,
         );
       if (candidate.completionReason === 'length')
         throw new AutoSampleError(

@@ -27,14 +27,14 @@ export function SharedNotes({
     <div>
       <p>
         <strong>
-          The takes
+          The recordings
           {of && ` for ${of}`} sound {distanceText(shared.semitones)} than the notes that were sent.
         </strong>{' '}
-        This was heard clearly in {shared.sure} takes.{' '}
+        This was heard clearly in {shared.sure} recordings.{' '}
         {shared.unanswered > 0 &&
-          `${shared.unanswered} other take${shared.unanswered === 1 ? ' has' : 's have'} no clear note. The button moves ${shared.unanswered === 1 ? 'it' : 'them'} too, because the same instrument played ${shared.unanswered === 1 ? 'it' : 'them'}. `}
+          `${shared.unanswered} other recording${shared.unanswered === 1 ? ' has' : 's have'} no clear note. The button moves ${shared.unanswered === 1 ? 'it' : 'them'} too, because the same instrument played ${shared.unanswered === 1 ? 'it' : 'them'}. `}
         {shared.staying > 0 &&
-          `${shared.staying} take${shared.staying === 1 ? ' stays on the key' : 's stay on the keys'} you chose. `}
+          `${shared.staying} recording${shared.staying === 1 ? ' stays on the key' : 's stay on the keys'} you chose. `}
       </p>
       <button
         type="button"
@@ -43,7 +43,7 @@ export function SharedNotes({
         onKeyDown={ignoreHeldEnter}
         onClick={onMove}
       >
-        Move {shared.moving.length} take{shared.moving.length === 1 ? '' : 's'}
+        Move {shared.moving.length} recording{shared.moving.length === 1 ? '' : 's'}
         {of && ` for ${of}`} {distanceText(shared.semitones)}
       </button>
       {refusal && <p role="alert">{refusal}</p>}
@@ -93,7 +93,7 @@ export function HeardNote({
     );
   return heard?.semitones && heard.heardNote === take.rootNote ? (
     <p className="studio-heard-note" tabIndex={-1} data-corrected-take={take.id}>
-      This take is on {noteLabel(heard.heardNote)}, the note it sounds like.{' '}
+      This recording is on {noteLabel(heard.heardNote)}, the note it sounds like.{' '}
       {noteLabel(heard.sentNote)} was sent.
     </p>
   ) : null;

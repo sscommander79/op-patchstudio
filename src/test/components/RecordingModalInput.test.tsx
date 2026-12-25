@@ -3,7 +3,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RecorderReservation, recordingLeases } from '../../audio/recording/recordingLease';
-import { RecordingModal } from '../../components/common/RecordingModal';
+import { RecordingModal, type RecordingStart } from '../../components/common/RecordingModal';
 import { AppContextProvider } from '../../context/AppContext';
 import { audioContextManager } from '../../utils/audioContext';
 import { connectInput, connectRoute } from '../connect';
@@ -108,7 +108,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
-function Recorder() {
+function Recorder({ start }: { start: RecordingStart }) {
   const [isOpen, setOpen] = useState(true);
   return (
     <RecordingModal
@@ -116,17 +116,19 @@ function Recorder() {
       onClose={() => setOpen(false)}
       instrument="multisample"
       target={{ kind: 'multisample' }}
+      start={start}
     />
   );
 }
-function open() {
+function open(start: RecordingStart = 'one') {
   render(
     <StrictMode>
       <AppContextProvider>
-        <Recorder />
+        <Recorder start={start} />
       </AppContextProvider>
     </StrictMode>,
   );
+  document.querySelector<HTMLDetailsElement>('details[data-advanced]')!.open = true;
   return userEvent.setup();
 }
 
@@ -149,7 +151,7 @@ describe('an input that is asked for again while the one before it still closes'
       expect(live()).toHaveLength(1);
       expect(state()).toBe(last === 'Start recording' ? 'recording' : 'monitoring');
       expect(alerts()).toEqual([]);
-      await user.click(button('Stop recording'));
+      await user.click(button(last === 'Connect' ? 'Disconnect' : 'Stop recording'));
       await waitFor(() => expect(live()).toEqual([]));
       // Nothing is left of the requests that were replaced, so another recorder can begin.
       await waitFor(() => expect(recordingLeases.current()).toBeUndefined());
@@ -271,7 +273,7 @@ describe('Connect for notes that the app plays', () => {
     tryAgain = (part: string) => screen.queryByRole('button', { name: `Try again: ${part}` });
 
   it('asks for the sound, closes the input at once, and then asks for MIDI', async () => {
-    const user = open(),
+    const user = open('instrument'),
       question = gate();
     midi.enable.mockImplementation(async () => {
       // Only one of them at a time, and nothing listens while the other question is open.
@@ -287,12 +289,12 @@ describe('Connect for notes that the app plays', () => {
     question.open();
     expect(await screen.findByText('MIDI: connected')).toBeVisible();
     expect(alerts()).toEqual([]);
-    await waitFor(() => expect(screen.getByLabelText('MIDI output')).toHaveFocus());
+    await waitFor(() => expect(screen.getByLabelText('Notes go to (MIDI)')).toHaveFocus());
     await waitFor(() => expect(recordingLeases.current()).toBeUndefined());
   });
 
   it('keeps the sound when MIDI is refused, and asks again for MIDI only', async () => {
-    const user = open();
+    const user = open('instrument');
     midi.enable.mockRejectedValueOnce(new Error('Permission refused.'));
     await user.click(connectRoute());
     expect(await screen.findByText(/^MIDI: Permission refused\./)).toBeVisible();
@@ -306,7 +308,7 @@ describe('Connect for notes that the app plays', () => {
   });
 
   it('keeps MIDI when the sound is refused, and asks again for the sound only', async () => {
-    const user = open();
+    const user = open('instrument');
     refuse('NotAllowedError');
     await user.click(connectRoute());
     expect(await screen.findByText('MIDI: connected')).toBeVisible();
@@ -323,7 +325,7 @@ describe('Connect for notes that the app plays', () => {
     vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue([
       { kind: 'audioinput', deviceId: 'line', label: 'Line in' } as MediaDeviceInfo,
     ]);
-    const user = open();
+    const user = open('instrument');
     expect(await screen.findByText('Sound: connected')).toBeVisible();
     await user.click(connectRoute());
     expect(await screen.findByText('MIDI: connected')).toBeVisible();
@@ -331,7 +333,7 @@ describe('Connect for notes that the app plays', () => {
   });
 
   it('leaves nothing open when the window is closed during the question about the sound', async () => {
-    const user = open(),
+    const user = open('instrument'),
       answer = gate(),
       ask = vi.mocked(navigator.mediaDevices.getUserMedia).getMockImplementation()!;
     vi.mocked(navigator.mediaDevices.getUserMedia).mockImplementation(async (wanted) => {
@@ -374,18 +376,20 @@ describe('a saved setup', () => {
     midi.enabled = true;
     const list = vi.mocked(navigator.mediaDevices.enumerateDevices);
     list.mockResolvedValue([input('built-in')]);
-    const user = open();
-    expect(await screen.findByText(/saved audio input is unavailable/)).toBeVisible();
+    const user = open('instrument');
+    expect(
+      await screen.findByText(/saved input is not connected\. Connect it again/),
+    ).toBeVisible();
     await user.click(button('Play a test note'));
-    expect(alerts().join()).toMatch(/Choose an audio input/);
+    expect(alerts().join()).toMatch(/Choose where the sound comes from/);
     list.mockResolvedValue([input('built-in'), input('interface')]);
     const [, changed] = vi
       .mocked(navigator.mediaDevices.addEventListener)
       .mock.calls.filter(([type]) => type === 'devicechange')
       .at(-1)!;
     act(() => (changed as () => void)());
-    await waitFor(() => expect(screen.getByLabelText('Input device')).toHaveValue('interface'));
-    expect(screen.queryByText(/saved audio input is unavailable/)).toBeNull();
+    await waitFor(() => expect(screen.getByLabelText('Sound comes from')).toHaveValue('interface'));
+    expect(screen.queryByText(/saved input is not connected\. Connect it again/)).toBeNull();
     await user.click(button('Play a test note'));
     await waitFor(() =>
       expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledWith({
@@ -393,7 +397,7 @@ describe('a saved setup', () => {
       }),
     );
     expect(alerts()).toEqual([]);
-    await user.click(button('Stop automatic recording'));
+    await user.click(button('Stop'));
   });
 
   it('keeps the output of an interface that is unplugged when another setup is chosen', async () => {
@@ -405,15 +409,16 @@ describe('a saved setup', () => {
     stored = JSON.stringify({ profile: 'custom', routes });
     midi.enabled = true;
     vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue([input('built-in')]);
-    const user = open(),
-      choose = (value: string) =>
-        user.selectOptions(screen.getByLabelText('Routing profile'), value);
+    const user = open('instrument'),
+      choose = (value: string) => user.selectOptions(screen.getByLabelText('Saved setup'), value);
     await screen.findByText(/saved MIDI output is unavailable/);
     await choose('nina-digitakt');
-    await waitFor(() => expect(screen.getByLabelText('Input device')).toHaveValue('built-in'));
+    await waitFor(() => expect(screen.getByLabelText('Sound comes from')).toHaveValue('built-in'));
     await choose('ableton');
     await choose('custom');
-    expect(await screen.findByText(/saved audio input is unavailable/)).toBeVisible();
+    expect(
+      await screen.findByText(/saved input is not connected\. Connect it again/),
+    ).toBeVisible();
     expect(saved().routes).toMatchObject(routes);
   });
 });

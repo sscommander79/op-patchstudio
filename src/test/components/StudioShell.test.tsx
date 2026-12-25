@@ -180,16 +180,16 @@ describe('StudioShell presentation landmarks', () => {
     expect(window.location.hash).toBe('#/studio/drum');
     expect(
       JSON.parse(screen.getByTestId('main-tabs').getAttribute('data-recorder-request') ?? 'null'),
-    ).toMatchObject({ tab: 'drum', guided: false });
+    ).toMatchObject({ tab: 'drum', start: 'one' });
   });
-  it('passes the chosen source into guided recording', () => {
+  it('passes the chosen source into the recorder', () => {
     render(<StudioShell />);
     fireEvent.click(screen.getByRole('button', { name: 'Choose a source' }));
     fireEvent.click(screen.getByRole('button', { name: /A software instrument/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Connect and check sound' }));
     expect(
       JSON.parse(screen.getByTestId('main-tabs').getAttribute('data-recorder-request') ?? 'null'),
-    ).toMatchObject({ tab: 'multisample', guided: true, source: 'software' });
+    ).toMatchObject({ tab: 'multisample', start: 'instrument', source: 'software' });
   });
 
   it('keeps the optional setup guidance one step away from each launch module', () => {
@@ -199,7 +199,7 @@ describe('StudioShell presentation landmarks', () => {
     expect(window.location.hash).toBe('#/studio/setup');
     expect(screen.getByRole('heading', { level: 1, name: 'Build your kit' })).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Open editor and Record takes' }),
+      screen.getByRole('button', { name: 'Open the editor and record' }),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open editor to import audio' })).toBeInTheDocument();
   });

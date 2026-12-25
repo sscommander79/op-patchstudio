@@ -49,7 +49,7 @@ test('Escape discards demo and library dialog drafts without changing saved cont
   ).toBeVisible();
 });
 
-test('recording connection checklist and official track links are reachable without hardware', async ({
+test('the help with the connection and official track links are reachable without hardware', async ({
   page,
   context,
 }) => {
@@ -57,13 +57,12 @@ test('recording connection checklist and official track links are reachable with
     route.fulfill({ status: 200, body: 'Isolated guide' }),
   );
   await gotoWorkspace(page, 'multisample');
-  await page.getByRole('button', { name: 'Record takes', exact: true }).click();
-  const capture = page.getByRole('dialog', { name: 'Record takes', exact: true });
-  const checklist = capture
-    .locator('details')
-    .filter({ has: page.locator('summary', { hasText: 'Connection checklist' }) });
-  await checklist.locator('summary').click();
-  await expect(checklist).toHaveAttribute('open', '');
+  await page.getByRole('button', { name: 'Record', exact: true }).first().click();
+  const capture = page.getByRole('dialog', { name: 'Record an instrument', exact: true });
+  const help = capture.getByRole('heading', { name: 'Help with the connection' });
+  await expect(help).toBeHidden();
+  await capture.locator('details[data-advanced] > summary').click();
+  await expect(help).toBeVisible();
   await capture.getByRole('button', { name: 'Close', exact: true }).click();
   await page
     .getByRole('navigation', { name: 'Workspace' })

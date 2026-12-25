@@ -1225,7 +1225,7 @@ describe('automatic sampling that listens', () => {
       failure: { code: 'input', note: 62, message: expect.stringMatching(/48 kHz to 44\.1 kHz/) },
     });
     expect(results).toHaveLength(2);
-    expect(errors).toEqual([expect.stringMatching(/finished takes are kept/)]);
+    expect(errors).toEqual([expect.stringMatching(/What was recorded is kept/)]);
     expect(rig.midiLog).toEqual(['on:60', 'off:60', 'on:61', 'off:61']);
   });
 
@@ -1252,7 +1252,7 @@ describe('automatic sampling that listens', () => {
         failure: { code: 'input', note: 62, message: expect.stringMatching(/another audio input/) },
       });
       expect(results).toHaveLength(2);
-      expect(errors).toEqual([expect.stringMatching(/finished takes are kept/)]);
+      expect(errors).toEqual([expect.stringMatching(/What was recorded is kept/)]);
       expect(rig.midiLog).toEqual(['on:60', 'off:60', 'on:61', 'off:61']);
       // The rest is a run of its own, and the input may be another one there.
       expect(

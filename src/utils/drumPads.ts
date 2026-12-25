@@ -92,21 +92,21 @@ export function padConflictText(
     ...new Set(wanted.flatMap((padIndex) => usedUnseenText(pads, padIndex) ?? [])),
     ...(several.length
       ? [
-          `More than one selected take is meant for ${padList(several)}. Select only one of them${one(several) ? '' : ' for each pad'}.`,
+          `More than one recording that is ticked is meant for ${padList(several)}. Tick only one of them${one(several) ? '' : ' for each pad'}.`,
         ]
       : []),
     ...(changed.length
       ? [
-          `${padSubject(changed)} ${one(changed) ? 'has' : 'have'} changed since you decided what happens there. Look at ${one(changed) ? 'its take' : 'their takes'} again.`,
+          `${padSubject(changed)} ${one(changed) ? 'has' : 'have'} changed since you decided what happens there. Look at ${one(changed) ? 'its recording' : 'their recordings'} again.`,
         ]
       : []),
     ...(undecided.length
       ? [
-          `${padSubject(undecided)} already ${one(undecided) ? 'has a sound' : 'have sounds'}. Choose to replace ${one(undecided) ? 'it' : 'them'}, or do not select ${one(undecided) ? 'its take' : 'their takes'}.`,
+          `${padSubject(undecided)} already ${one(undecided) ? 'has a sound' : 'have sounds'}. Choose to replace ${one(undecided) ? 'it' : 'them'}, or take the tick off ${one(undecided) ? 'its recording' : 'their recordings'}.`,
         ]
       : []),
   ];
-  return reasons.length ? `No takes were added. ${reasons.join(' ')}` : undefined;
+  return reasons.length ? `No recordings were added. ${reasons.join(' ')}` : undefined;
 }
 
 /** The user's latest answer about one sound on one pad. It says nothing about any other sound. */
@@ -285,6 +285,6 @@ export function drumRunNotes({ rows, problem }: DrumRunPlan) {
 /** What became of a run, once all its notes were played. Stays true whatever happens to the takes. */
 export function drumRunResult(played: number, silent: number, retries: number) {
   const recorded = played - silent,
-    notes = (count: number) => `${count} ${count === 1 ? 'note' : 'notes'}`;
-  return `Finished. ${notes(recorded)} of ${played} recorded${silent ? `, ${silent} stayed silent` : ''}.${retries ? ` ${notes(retries)} came back with a problem and can be retried.` : ''}`;
+    problems = retries ? ` ${retries} came back with a problem and can be recorded again.` : '';
+  return `${recorded} of ${played} recorded${silent ? `, ${silent} stayed silent` : ''}.${problems}`;
 }

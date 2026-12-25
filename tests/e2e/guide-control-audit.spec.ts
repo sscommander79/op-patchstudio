@@ -10,7 +10,9 @@ for (const source of ['A software instrument', 'A hardware instrument'])
     await expect(page.getByRole('dialog', { name: 'Help', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Close Help', exact: true }).click();
     await page.getByRole('button', { name: 'Connect and check sound', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: 'Record takes', exact: true })).toBeVisible({
+    await expect(
+      page.getByRole('dialog', { name: 'Record an instrument', exact: true }),
+    ).toBeVisible({
       timeout: 20_000,
     });
     await page.getByRole('button', { name: 'Close', exact: true }).click();

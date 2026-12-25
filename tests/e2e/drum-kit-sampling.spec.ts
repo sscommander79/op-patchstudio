@@ -1,6 +1,15 @@
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { expect, test, type Locator, type Page } from './control-audit-test';
+import {
+  addButton,
+  connect,
+  hearTestNote,
+  listenToTestNote,
+  openAdvanced,
+  openDrumRecorder,
+  startButton,
+} from './recorder-actions';
 import { downloadDevicePreset, gotoWorkspace } from './workspace-actions';
 
 /** Notes without a sound. Between sounds the input of this instrument is digitally silent. */
@@ -105,19 +114,12 @@ const notes = (page: Page) =>
   page.evaluate(() => [...(Reflect.get(window, 'machineNotes') as number[])]);
 /** Opens the recorder of a kit, for this many notes in order or for the layout of the OP-XY. */
 async function openKit(page: Page, pads: number | 'layout') {
-  await page
-    .getByRole('navigation', { name: 'Drum workflow', exact: true })
-    .getByRole('button', { name: /Add sounds$/ })
-    .click();
-  await page.getByRole('button', { name: 'Record', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Record takes' });
-  await dialog.getByRole('button', { name: 'Record notes automatically' }).click();
-  // MIDI stays on when the recorder is opened again.
-  const connect = dialog.locator('[data-connection]').getByRole('button', { name: 'Connect' });
-  if (await connect.isVisible()) await connect.click();
-  await dialog.getByLabel('MIDI output').selectOption('machine-midi');
-  if (pads !== 'layout') await dialog.getByRole('radio', { name: /^In order/ }).check();
-  await dialog.getByText('Optional timing details', { exact: true }).click();
+  const dialog = await openDrumRecorder(page, 'a whole kit');
+  await connect(dialog, 'machine-midi');
+  await openAdvanced(dialog);
+  await dialog
+    .getByRole('radio', { name: pads === 'layout' ? /^Match the OP-XY layout/ : /^In order/ })
+    .check();
   for (const [label, value] of [
     ...(pads === 'layout' ? [] : [['Number of pads', pads] as const]),
     ['Hold duration', 0.1],
@@ -127,11 +129,17 @@ async function openKit(page: Page, pads: number | 'layout') {
     await dialog.getByLabel(label, { exact: true }).fill(String(value));
   return dialog;
 }
-const startButton = (dialog: Locator) =>
-  dialog.getByRole('button', { name: 'Start automatic recording' });
-async function record(dialog: Locator, timeout = 60_000) {
+/** The test note, which is not counted with the notes of the run. */
+async function hear(page: Page, dialog: Locator) {
+  await hearTestNote(dialog);
+  await page.evaluate(() => {
+    (Reflect.get(window, 'machineNotes') as number[]).pop();
+  });
+}
+async function record(page: Page, dialog: Locator, timeout = 60_000) {
+  if (await startButton(dialog).isDisabled()) await hear(page, dialog);
   await startButton(dialog).click();
-  await expect(dialog.getByText(/^Finished\./)).toBeVisible({ timeout });
+  await expect(dialog.getByText(/^\d+ of \d+ recorded/)).toBeVisible({ timeout });
   await expect(startButton(dialog)).toBeEnabled();
 }
 /** For how long a 16-bit WAV file sounds, in seconds, without the quiet around it. */
@@ -202,23 +210,25 @@ test('a kit with an empty note is recorded, checked, added and exported on the r
   await gotoWorkspace(page, 'drum');
   const dialog = await openKit(page, 4);
   await expect(dialog.getByRole('list', { name: 'Notes and pads' }).getByRole('listitem')).toHaveText([/^Pad 1, .*36.*empty/, /^Pad 2, .*37/, /^Pad 3, .*38/, /^Pad 4, .*39/]); // prettier-ignore
-  // The sound check may hit the empty note, and goes on from there.
+  // The test note may hit the empty note, and goes on from there.
   await dialog.getByLabel('Pad for the test note').selectOption('37');
   await dialog.getByRole('button', { name: 'Play a test note' }).click();
-  await expect(dialog.getByRole('status')).toContainText(/Pad 2, .*stayed silent/, {
+  await expect(dialog.getByRole('status').first()).toContainText(/Pad 2, .*stayed silent/, {
     timeout: 20_000,
   });
   await expect(dialog.getByRole('alert')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Try the next pad' }).click();
-  await expect(dialog.getByRole('status')).toContainText('Sound check passed on pad 3', {
+  await expect(dialog.getByRole('status').first()).toContainText('Sound received from pad 3', {
     timeout: 20_000,
   });
-  await record(dialog);
+  await expect(startButton(dialog)).toBeDisabled();
+  await listenToTestNote(dialog);
+  await record(page, dialog);
   expect(await notes(page)).toEqual([37, 38, 36, 37, 38, 39]);
-  await expect(dialog.getByText('Finished. 3 notes of 4 recorded, 1 stayed silent.')).toBeVisible();
+  await expect(dialog.getByText('3 of 4 recorded, 1 stayed silent.')).toBeVisible();
   await expect(dialog.getByRole('region', { name: 'Silent notes' })).toContainText('pad 2, ');
   await expect(dialog.locator('[data-pad-take]')).toHaveCount(3);
-  await dialog.getByRole('button', { name: 'Add selected takes' }).click();
+  await addButton(dialog).click();
   // A pad without a sound is normal, so the window closes and the message names it.
   await expect(dialog).toBeHidden();
   await expect(page.getByText(/^3 sounds added\. Pad 2, .*stayed silent\.$/)).toBeVisible();
@@ -237,28 +247,32 @@ test('it fits small screens and large text, and works with the keyboard', async 
   await installDrumMachine(page);
   await gotoWorkspace(page, 'drum');
   const dialog = await openKit(page, 2);
+  await hear(page, dialog);
   await startButton(dialog).focus();
   await page.keyboard.press('Enter');
-  await expect(dialog.getByRole('button', { name: 'Stop automatic recording' })).toBeFocused();
-  await expect(dialog.getByText(/^Finished\./)).toBeVisible({ timeout: 60_000 });
-  await expect(startButton(dialog)).toBeFocused();
-  await dialog.getByRole('button', { name: 'Add selected takes' }).click();
+  await expect(dialog.getByRole('button', { name: 'Stop recording' })).toBeFocused();
+  await expect(dialog.getByText('1 of 2 recorded, 1 stayed silent.')).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(addButton(dialog)).toHaveText('Add 1 sound');
+  await expect(addButton(dialog)).toBeFocused();
+  await addButton(dialog).click();
   await expect(dialog).toBeHidden();
   await openKit(page, 1);
   await dialog.getByRole('radio', { name: /^Replace/ }).check();
-  await record(dialog);
-  // Both boxes that a take can have: a sound to replace, and another take for the pad.
-  await record(dialog);
+  await record(page, dialog);
+  // Both boxes that a recording can have: a sound to replace, and another recording for the pad.
+  await record(page, dialog);
   await expect(dialog.locator('[data-pad-take]')).toHaveCount(2);
   await dialog
-    .getByRole('checkbox', { name: /^Select take/ })
+    .getByRole('checkbox', { name: /^Select / })
     .last()
     .check();
-  await dialog.getByRole('button', { name: 'Add selected takes' }).click();
+  await addButton(dialog).click();
   await expect(dialog.getByRole('alert')).toHaveCount(1);
   await expect(dialog.getByRole('alert')).toContainText('meant for pad 1');
   const parts = dialog.locator(
-    '.studio-kit-capture, .studio-kit-check, .studio-pad-take, .studio-pad-refusal',
+    '[data-studio-automatic-panel], [data-advanced], .studio-pad-take, .studio-pad-refusal',
   );
   await expect(parts).toHaveCount(5);
   for (const [width, percent] of [
@@ -356,10 +370,10 @@ test('a General MIDI kit is recorded onto the layout of the OP-XY, each sound on
   await gotoWorkspace(page, 'drum');
   const dialog = await openKit(page, 'layout');
   await expect(dialog.getByRole('radio', { name: /^Match the OP-XY layout/ })).toBeChecked();
-  await record(dialog, 180_000);
+  await record(page, dialog, 180_000);
   expect(await notes(page)).toEqual(LAYOUT);
-  await expect(dialog.getByText('Finished. 24 notes of 24 recorded.')).toBeVisible();
-  await dialog.getByRole('button', { name: 'Add selected takes' }).click();
+  await expect(dialog.getByText('24 of 24 recorded.')).toBeVisible();
+  await addButton(dialog).click();
   await expect(dialog).toBeHidden();
   expect(await exportedNotes(page, 'Layout')).toEqual(
     LAYOUT.map((note, index) => [index + 1, note]),
@@ -376,8 +390,8 @@ test('a changed note, a pad left out, a silent note and a pad that is kept go wh
   // A sound that is on pad 2 before, from another note than that of the pad.
   await dialog.getByLabel('First note', { exact: true }).fill('60');
   await dialog.getByLabel('First pad', { exact: true }).fill('2');
-  await record(dialog);
-  await dialog.getByRole('button', { name: 'Add selected takes' }).click();
+  await record(page, dialog);
+  await addButton(dialog).click();
   await expect(dialog).toBeHidden();
 
   await openKit(page, 1);
@@ -385,6 +399,7 @@ test('a changed note, a pad left out, a silent note and a pad that is kept go wh
   await dialog.getByRole('radio', { name: /^Keep/ }).check();
   for (const pad of [5, ...Array.from({ length: 14 }, (_, index) => index + 11)])
     await padBox(dialog, pad).uncheck();
+  await hear(page, dialog);
   // The same note twice is refused, and nothing is played.
   await padNote(dialog, 9).fill('36');
   await startButton(dialog).click();
@@ -392,13 +407,13 @@ test('a changed note, a pad left out, a silent note and a pad that is kept go wh
   expect(await notes(page)).toEqual([60]);
   await padNote(dialog, 9).fill('44');
   await expect(dialog.getByRole('alert')).toHaveCount(0);
-  await record(dialog);
+  await record(page, dialog);
   expect(await notes(page)).toEqual([60, 36, 38, 40, 39, 54, 70, 44, 75]);
   await expect(dialog.getByRole('region', { name: 'Silent notes' })).toContainText(
     'pad 8, shaker, ',
   );
   await expect(dialog.locator('[data-pad-take="9"]')).toContainText('Pad 9, closed hi-hat');
-  await dialog.getByRole('button', { name: 'Add selected takes' }).click();
+  await addButton(dialog).click();
   await expect(dialog).toBeHidden();
 
   // It is still chosen when the recorder is opened again.
@@ -412,12 +427,8 @@ test('a changed note, a pad left out, a silent note and a pad that is kept go wh
     [9, 44],
     [10, 75],
   ]);
-  await page
-    .getByRole('navigation', { name: 'Drum workflow', exact: true })
-    .getByRole('button', { name: /Add sounds$/ })
-    .click();
-  await page.getByRole('button', { name: 'Record', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Record notes automatically' }).click();
+  await openDrumRecorder(page, 'a whole kit');
+  await openAdvanced(dialog);
   await expect(padNote(dialog, 9)).toHaveValue('44');
   await expect(padBox(dialog, 5)).not.toBeChecked();
   await dialog.getByRole('button', { name: 'Put the standard notes back' }).click();
@@ -432,6 +443,7 @@ test('the pads of the layout fit small screens and large text, and work with the
   const dialog = await openKit(page, 'layout'),
     rows = dialog.getByRole('list', { name: 'Notes and pads' }).getByRole('listitem');
   await expect(rows).toHaveCount(24);
+  await hear(page, dialog);
   // The main button is a light surface in the dark recorder, and its name can be read on it.
   const [ink, surface] = await startButton(dialog).evaluate((button) => {
     const { color, backgroundColor } = getComputedStyle(button);

@@ -121,7 +121,7 @@ export function SavedSoundNotes({
       ))}
       {unheard > 0 && (
         <p>
-          The recording ended before {unheard === 1 ? '1 take was' : `${unheard} takes were`}{' '}
+          The recording ended before {unheard === 1 ? '1 recording was' : `${unheard} recordings were`}{' '}
           listened to. Play the preset to hear whether {unheard === 1 ? 'it is' : 'they are'} on the
           right {unheard === 1 ? 'key' : 'keys'}.
         </p>

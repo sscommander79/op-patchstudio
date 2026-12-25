@@ -60,11 +60,11 @@ describe('the warning on one take', () => {
   it('comes back when a retry sounds different on the key that was corrected', () => {
     const again = take(60, 0, { rootNote: 48 });
     expect(wrongKeyText(wrongKey(again)!, 48, label)).toBe(
-      'N60 was sent and this take sounds like it, but the take is on N48.',
+      'N60 was sent and this recording sounds like it, but it is on N48.',
     );
     const other = take(60, 12, { rootNote: 48 });
     expect(wrongKeyText(wrongKey(other)!, 48, label)).toBe(
-      'N60 was sent, but this take sounds like N72, 1 octave higher. The take is on N48.',
+      'N60 was sent, but this recording sounds like N72, 1 octave higher. It is on N48.',
     );
   });
   it.each([
@@ -167,7 +167,7 @@ describe('giving takes another key', () => {
       conflict: { reason: 'occupied', take: 'MIDI 48', rootNote: 36, by: 'Kick', where: 'review' },
     });
     expect(keyConflictText((result as { conflict: never }).conflict, label)).toBe(
-      'Nothing was changed. “MIDI 48” would go to N36, and “Kick” in review already uses that key.',
+      'Nothing was changed. “MIDI 48” would go to N36, and “Kick” here already uses that key.',
     );
     // One take of a run cannot go where the next one still is.
     expect(moveToKeys(run, new Map([['t60', 48]]), [], label)).toMatchObject({

@@ -1,5 +1,6 @@
 import { expect, test } from './control-audit-test';
 import { applyAudioImport, assignImportKey } from './import-helpers';
+import { addButton, recorder, recordings } from './recorder-actions';
 import { expectDrumLoaded, gotoWorkspace, multisampleAssignmentPicker } from './workspace-actions';
 
 test('Chromium real getUserMedia reads only the explicit deterministic fake audio device', async ({
@@ -45,7 +46,7 @@ test('Chromium real getUserMedia reads only the explicit deterministic fake audi
     .getByRole('button', { name: 'Overview', exact: true })
     .click();
   await page.getByRole('button', { name: 'Record a sound', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Record takes' });
+  const dialog = recorder(page, 'one sound');
   await expect(dialog).toBeVisible({ timeout: 20_000 });
   await dialog.locator('[data-one-sound]').getByRole('button', { name: 'Connect' }).click();
   await expect(dialog.locator('[data-capture-state="monitoring"]')).toBeVisible();
@@ -54,7 +55,7 @@ test('Chromium real getUserMedia reads only the explicit deterministic fake audi
     .poll(
       async () =>
         Number(
-          (await dialog.locator('[data-studio-recording-status]').textContent())?.match(
+          (await dialog.locator('[data-one-sound]').textContent())?.match(
             /([\d.]+) s of up to/,
           )?.[1] ?? 0,
         ),
@@ -62,8 +63,11 @@ test('Chromium real getUserMedia reads only the explicit deterministic fake audi
     )
     .toBeGreaterThan(0.05);
   await dialog.getByRole('button', { name: 'Stop recording' }).click();
-  await expect(dialog.locator('input[aria-label^="Name for take"]')).toHaveCount(1);
-  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(recordings(dialog)).toHaveCount(1);
+  // It is asked about before it is lost.
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Stop and discard' }).click();
+  await expect(dialog).toBeHidden();
   await expectDrumLoaded(page, 0);
 });
 
@@ -88,7 +92,7 @@ function tone(name: string) {
   return { name, mimeType: 'audio/wav', buffer: bytes };
 }
 
-test('a recorded take replaces the excluded zone it was started for, on a key it shares', async ({
+test('a recording replaces the excluded zone it was started for, on a key it shares', async ({
   page,
   context,
   baseURL,
@@ -124,21 +128,21 @@ test('a recorded take replaces the excluded zone it was started for, on a key it
 
   const record = page.getByRole('button', { name: 'Record at assigned key', exact: true });
   await record.click();
-  const dialog = page.getByRole('dialog', { name: 'Record takes' });
+  const dialog = recorder(page, 'one sound');
   await dialog.locator('[data-one-sound]').getByRole('button', { name: 'Connect' }).click();
   await expect(dialog.locator('[data-capture-state="monitoring"]')).toBeVisible();
   await dialog.getByRole('button', { name: 'Start recording' }).click();
   await page.waitForTimeout(600);
   await dialog.getByRole('button', { name: 'Stop recording' }).click();
-  await expect(dialog.locator('input[aria-label^="Name for take"]')).toHaveCount(1);
+  await expect(recordings(dialog)).toHaveCount(1);
   await expect(
     dialog.getByText(
-      'Replace puts “C3” in place of “old.wav” at C3. That zone stays excluded from device export. Other recordings on the same key are not changed.',
+      'Replace puts “C3” in place of “old.wav” at C3. It stays excluded from device export. Other recordings on the same key are not changed.',
     ),
   ).toBeVisible();
   await dialog.getByRole('radio', { name: 'Replace', exact: true }).check();
   await dialog.screenshot({ path: testInfo.outputPath('record-excluded-zone.png') });
-  await dialog.getByRole('button', { name: 'Add selected takes' }).click();
+  await addButton(dialog).click();
   await expect
     .poll(async () => (await zones()).map((text) => text.replace(/C3\.\S*/, 'old.wav')))
     .toEqual(before);
@@ -150,7 +154,7 @@ test('a recorded take replaces the excluded zone it was started for, on a key it
   await expect.poll(zones).toEqual(before);
 });
 
-test('a take that is still being recorded is not added with the reviewed one', async ({
+test('a sound that is still being recorded is not added with the others', async ({
   page,
   context,
   baseURL,
@@ -166,27 +170,27 @@ test('a take that is still being recorded is not added with the reviewed one', a
   await applyAudioImport(page);
   await page.getByRole('checkbox', { name: 'Include this zone in device export' }).uncheck();
   await page.getByRole('button', { name: 'Record at assigned key', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Record takes' });
+  const dialog = recorder(page, 'one sound');
   const start = dialog.getByRole('button', { name: 'Start recording' });
   await start.click();
   await expect(dialog.locator('[data-capture-state="recording"]')).toBeVisible();
   await page.waitForTimeout(500);
   await dialog.getByRole('button', { name: 'Stop recording' }).click();
-  const names = dialog.locator('input[aria-label^="Name for take"]');
+  const names = dialog.locator('input[aria-label^="Name of"]');
   await expect(names).toHaveCount(1);
   await dialog.getByRole('radio', { name: 'Replace', exact: true }).check();
   await start.click();
   await expect(dialog.locator('[data-capture-state="recording"]')).toBeVisible();
   await page.waitForTimeout(500);
-  await dialog.getByRole('button', { name: 'Add selected takes' }).click();
+  await addButton(dialog).click();
   await expect(
     dialog.getByText(
-      '“Recording 2” was still being recorded when you chose Add selected takes. It was not added and stays in review.',
+      '“Recording 2” was still being recorded when you added the others. It was not added and stays here.',
     ),
   ).toBeVisible();
   await expect(names).toHaveCount(1);
   await expect(names).toHaveValue('Recording 2');
-  await expect(dialog.getByRole('checkbox', { name: /^Select take/ })).not.toBeChecked();
+  await expect(dialog.getByRole('checkbox', { name: /^Select / })).not.toBeChecked();
   await expect(
     page.getByRole('combobox', { name: 'Selected multisample zone' }).getByRole('option'),
   ).toHaveText([/Excluded.*C3.*assigned to C3/]);

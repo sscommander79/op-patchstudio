@@ -125,7 +125,7 @@ describe('the plan of a drum run', () => {
     // It can come to that after the note was recorded.
     expect(padConflict(decidePad(1, pads(), false), kit)).toBe('unseen');
     expect(padConflictText([decidePad(1, pads(), false)], kit)).toBe(
-      'No takes were added. Pad 2, kick alt, is used by “clap.wav”, which is shown on pad 6, hand clap. Move or swap it; then it goes to the pad that is shown.',
+      'No recordings were added. Pad 2, kick alt, is used by “clap.wav”, which is shown on pad 6, hand clap. Move or swap it; then it goes to the pad that is shown.',
     );
   });
 
@@ -236,8 +236,8 @@ describe('the pad of a take', () => {
         kit,
         [7],
       );
-    expect(text).toMatch(/^No takes were added/);
-    expect(text).toMatch(/meant for pad 8, shaker\. Select only one of them\./);
+    expect(text).toMatch(/^No recordings were added/);
+    expect(text).toMatch(/meant for pad 8, shaker\. Tick only one of them\./);
     expect(text).toMatch(/Pad 5, rim, has changed/);
     expect(text).toMatch(/Pad 1, kick, already has a sound/);
     expect(padConflictText([decidePad(7, kit, false)], kit)).toBeUndefined();

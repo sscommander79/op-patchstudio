@@ -123,7 +123,7 @@ describe('capacity of an automatic run', () => {
     expect(tail).toBeGreaterThan(0);
     expect(await applies(takes(tail))).toBe(true);
     expect(await applies(takes(tail + 0.02))).not.toBe(true);
-    expect(autoSampleRefusal({ ...budget, tailSeconds: 10 })).toMatch(/takes in review/);
+    expect(autoSampleRefusal({ ...budget, tailSeconds: 10 })).toMatch(/what was recorded/);
   });
 
   it('counts the audio already in the project', async () => {
@@ -174,7 +174,7 @@ describe('capacity of an automatic run', () => {
     const budget = range({ notes: 1, tailSeconds: 6, retained: { count: 1, bytes: 230 * MiB } });
     expect(autoSampleRefusal({ ...budget, purpose: 'check' })).toBeUndefined();
     expect(autoSampleRefusal({ ...budget, purpose: 'check', checkBytes: 20 * MiB })).toMatch(
-      /sound check/,
+      /test note/,
     );
   });
 
@@ -210,9 +210,9 @@ describe('capacity of an automatic run', () => {
     expect(autoSampleRefusal(nearlyFull)).toBeUndefined();
     const full = { ...unknown, retained: { count: 1, bytes: 256 * MiB } };
     expect(autoSampleRefusal(full)).toMatch(
-      /not enough space.*whatever the input rate\. Remove takes in review first\. /,
+      /not enough space.*whatever the input rate\. Remove what was recorded first\. /,
     );
-    expect(autoSampleRefusal({ ...unknown, notes: 32, retained: full.retained })).toMatch(/tray/);
+    expect(autoSampleRefusal({ ...unknown, notes: 32, retained: full.retained })).toMatch(/no room for/);
   });
 
   it('promises no way out while the rate is unknown', () => {
@@ -226,7 +226,7 @@ describe('capacity of an automatic run', () => {
           project: { decodedBytes: samples * MiB * 0.1, archiveBytes: 0, samples },
         });
         expect(refusal).toMatch(/checked once the audio input is open\.$/);
-        expect(refusal).toContain(`and has ${count} now`);
+        expect(refusal).toContain(`there are ${count} now`);
         expect(refusal).not.toMatch(/at a time|raising|lower|remove/i);
       }
     // The first way out it used to promise, 23 notes, is refused as soon as the rate is known.
@@ -273,7 +273,7 @@ describe('capacity of an automatic run', () => {
         next.holdSeconds = Number(to);
       });
       read(/at most (\d+) at a time/, ([, most]) => (next.notes = Number(most)));
-      read(/remove .*takes in review/i, () => {
+      read(/remove .*what was recorded/i, () => {
         next.retained = none;
         next.replacedBytes = undefined;
       });
@@ -340,7 +340,7 @@ describe('capacity of an automatic run', () => {
       }
       expect(refused).toBeGreaterThan(200);
       expect([...kinds].sort()).toEqual([
-        'add or remove the takes in review',
+        'add or remove what was recorded',
         'lower hold duration from # to # seconds',
         'lower hold duration from # to # seconds and release tail from # to # seconds',
         'lower release tail from # to # seconds',
@@ -349,11 +349,11 @@ describe('capacity of an automatic run', () => {
         'remove audio from the project, and lower hold duration from # to # seconds',
         'remove audio from the project, and lower hold duration from # to # seconds and release tail from # to # seconds',
         'remove audio from the project, and lower release tail from # to # seconds',
-        'remove the takes in review',
-        'remove the takes in review and audio from the project',
-        'remove the takes in review and audio from the project, and lower hold duration from # to # seconds',
-        'remove the takes in review and audio from the project, and lower hold duration from # to # seconds and release tail from # to # seconds',
-        'remove the takes in review and audio from the project, and lower release tail from # to # seconds',
+        'remove what was recorded',
+        'remove what was recorded and audio from the project',
+        'remove what was recorded and audio from the project, and lower hold duration from # to # seconds',
+        'remove what was recorded and audio from the project, and lower hold duration from # to # seconds and release tail from # to # seconds',
+        'remove what was recorded and audio from the project, and lower release tail from # to # seconds',
       ]);
     });
 
@@ -415,7 +415,7 @@ describe('capacity of an automatic run', () => {
           }),
           [step, ...others] = waysOut(budget);
         expect(others).toEqual([]);
-        expect(step).toMatch(/^Remove the takes in review and audio.*, and record at most \d+ at/);
+        expect(step).toMatch(/^Remove what was recorded and audio.*, and record at most \d+ at/);
         expect(autoSampleRefusal(follow(step, budget))).toBeUndefined();
         expect(waysOut({ ...budget, range: undefined })).toEqual([]);
       }
@@ -472,20 +472,20 @@ describe('capacity of an automatic run', () => {
     it.each([
       [0, 127, 127],
       [0, 127, 64],
-    ])('names End note when no step gives few enough notes (%i to %i, step %i)', (...notes) => {
+    ])('names Highest note when no step gives few enough notes (%i to %i, step %i)', (...notes) => {
       const refusal = autoSampleRefusal(tooLong(...notes));
-      expect(refusal).toMatch(/record at most 1 at a time by lowering End note/);
+      expect(refusal).toMatch(/record at most 1 at a time by lowering Highest note/);
       expect(refusal).not.toMatch(/Note step/);
     });
     it('names the number of pads for a drum kit, where that is a setting', () => {
       const refusal = autoSampleRefusal({ ...tooLong(0, 126, 64), range: 'pads' });
       expect(refusal).toMatch(/record at most 1 at a time by lowering Number of pads/);
-      expect(refusal).not.toMatch(/Note step|End note/);
+      expect(refusal).not.toMatch(/Note step|Highest note/);
     });
     it('names the pads that can be left out for a drum kit, where they are chosen', () => {
       const refusal = autoSampleRefusal({ ...tooLong(0, 126, 64), range: 'chosen-pads' });
       expect(refusal).toMatch(/record at most 1 at a time by leaving pads out/);
-      expect(refusal).not.toMatch(/Note step|End note|Number of pads/);
+      expect(refusal).not.toMatch(/Note step|Highest note|Number of pads/);
     });
     it('names Note step when a larger one is enough', () => {
       expect(autoSampleRefusal(tooLong(0, 126, 64))).toMatch(
@@ -517,14 +517,14 @@ describe('capacity of an automatic run', () => {
       ['20 zones and 6 takes', 6, 4],
     ])('is not suggested with %s', (_what, count, freeZones) => {
       const refusal = crowded(count, freeZones);
-      expect(refusal).toMatch(/remove the takes in review/i);
+      expect(refusal).toMatch(/remove what was recorded/i);
       expect(refusal).not.toMatch(/add or remove/i);
     });
     it.each([
       ['17 zones and 6 takes', 6, 7],
       ['an unknown number of zones', 6, undefined],
     ])('is suggested with %s', (_what, count, freeZones) => {
-      expect(crowded(count, freeZones)).toMatch(/add or remove the takes in review/i);
+      expect(crowded(count, freeZones)).toMatch(/add or remove what was recorded/i);
     });
   });
 
@@ -534,13 +534,13 @@ describe('capacity of an automatic run', () => {
         range({ notes: 1, retained: { count: 32, bytes: 32 * 32 }, project, ...value });
     it.each([undefined, 48_000])('has room for the retry of one of its takes at %s Hz', (rate) => {
       expect(autoSampleRefusal(full({ sampleRate: rate, replacedBytes: 32 }))).toBeUndefined();
-      expect(autoSampleRefusal(full({ sampleRate: rate }))).toMatch(/review tray/);
+      expect(autoSampleRefusal(full({ sampleRate: rate }))).toMatch(/no room for/);
       // One take gives its place to one take, not to two.
       expect(autoSampleRefusal(full({ sampleRate: rate, replacedBytes: 32, notes: 2 }))).toMatch(
-        /review tray/,
+        /no room for/,
       );
     });
-    it('has room for a sound check', () => {
+    it('has room for a test note', () => {
       expect(autoSampleRefusal(full({ purpose: 'check' }))).toBeUndefined();
     });
     it('counts a retry once in a full project too', () => {
@@ -575,7 +575,7 @@ describe('capacity of an automatic run', () => {
 
   it('refuses when the tray cannot hold the range', () => {
     expect(autoSampleRefusal(range({ notes: 2, retained: { count: 31, bytes: 31 * 32 } }))).toMatch(
-      /review tray/,
+      /no room for/,
     );
   });
 

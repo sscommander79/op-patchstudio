@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppContextProvider, useAppContext, type AppAction } from '../../context/AppContext';
 import { RecordingModal, type RecordingTarget } from '../../components/common/RecordingModal';
 import { buttonEnabled } from '../buttonEnabled';
+import { hearTestNote, startAutomatic as start } from '../connect';
 import type { SessionTake } from '../../audio/recording/captureSession';
 import type { QuietResult } from '../../audio/recording/listening';
 import { midiNoteToString } from '../../utils/audio';
@@ -174,6 +175,7 @@ function open(target: RecordingTarget = { kind: 'multisample' }) {
           onClose={vi.fn()}
           instrument="multisample"
           target={current}
+          start="instrument"
         />
       </AppContextProvider>
     </StrictMode>
@@ -211,9 +213,11 @@ function range(startNote: number, endNote: number, step = 12) {
   });
 }
 const button = (name: string | RegExp) => screen.getByRole('button', { name }),
-  start = () => button('Start automatic recording'),
+  /** What records a note once more, from its recording or, when that was removed, by its note. */
+  AGAIN = /^Record (?!missing ).* again$/,
+  ADD = /^Add (\d+ )?sounds?$/,
   move = (note: string) => screen.getAllByRole('button', { name: `Move to ${note}` })[0],
-  allButton = /^Move \d+ takes? /,
+  allButton = /^Move \d+ recordings? /,
   moveAll = () => button(allButton),
   offersAll = () => screen.queryByRole('button', { name: allButton }) !== null,
   refusals = () =>
@@ -224,9 +228,9 @@ const button = (name: string | RegExp) => screen.getByRole('button', { name }),
     ),
   keys = () =>
     screen
-      .queryAllByLabelText(/^Root note for take/)
+      .queryAllByLabelText(/^Note number of/)
       .map((input) => Number((input as HTMLInputElement).value)),
-  rows = () => screen.getAllByRole('group', { name: /^Take / }),
+  rows = () => screen.getAllByRole('group', { name: /^Recording .* of \d+$/ }),
   warnings = () => [...document.querySelectorAll('[data-wrong-note]')].map((el) => el.querySelector('p')!.textContent), // prettier-ignore
   announced = () => document.querySelector('.studio-heard-announcement')!.textContent,
   notesOn = () =>
@@ -235,10 +239,28 @@ const button = (name: string | RegExp) => screen.getByRole('button', { name }),
       .filter(([status]) => status === 0x90)
       .map(([, note]) => note);
 const pause = (ms = 50) => act(async () => new Promise((resolve) => setTimeout(resolve, ms)));
+/** Hears a test note when one is needed. Nothing else of the test notices it. */
+async function heard(user: User) {
+  if (!(start() as HTMLButtonElement).disabled) return;
+  const { calls } = midi.outputs[0].send.mock,
+    sent = calls.length,
+    before = { sequence, levels, failing, hold, heardBefore, sounds, count: delivered.length };
+  levels = [];
+  failing = new Set();
+  hold = heardBefore = undefined;
+  await hearTestNote(user);
+  ({ sequence, levels, failing, hold, heardBefore, sounds } = before);
+  delivered.length = before.count;
+  calls.length = sent;
+}
+async function begin(user: User) {
+  await heard(user);
+  await user.click(start());
+}
 /** Until the recorder is idle again with this number of takes. */
 async function recorded(takes: number) {
   await waitFor(() => expect(keys()).toHaveLength(takes), { timeout: 60_000 });
-  await buttonEnabled('Start automatic recording');
+  await buttonEnabled(/Start recording$/);
 }
 /** Until every recording was listened to as well, so that silence means an answer. */
 async function settled(takes: number) {
@@ -251,13 +273,13 @@ async function settled(takes: number) {
 }
 async function record(takes: number, target?: RecordingTarget) {
   const view = open(target);
-  await view.user.click(start());
+  await begin(view.user);
   await settled(takes);
   return view;
 }
 async function apply(user: User, zones: number) {
-  await buttonEnabled('Add selected takes');
-  await user.click(button('Add selected takes'));
+  await buttonEnabled(ADD);
+  await user.click(button(ADD));
   await waitFor(() => expect(context.state.multisampleFiles).toHaveLength(zones), {
     timeout: 60_000,
   });
@@ -269,14 +291,15 @@ async function recordAlso(
   startNote: number,
   endNote: number,
   takes: number,
-  begin = start,
+  press = start,
 ) {
   for (const [label, note] of [
-    ['End note', endNote],
-    ['Start note', startNote],
+    ['Highest note', endNote],
+    ['Lowest note', startNote],
   ] as const)
     fireEvent.change(screen.getByLabelText(label), { target: { value: String(note) } });
-  await user.click(begin());
+  await heard(user);
+  await user.click(press());
   await settled(takes);
 }
 /** Records what a run could not, or the note of a take again. */
@@ -284,17 +307,22 @@ async function continueWith(user: User, name: RegExp, takes: number) {
   await user.click(button(name));
   await settled(takes);
 }
+/** Opens the part of a recording under Change, unless it is open already. */
+async function openSection(user: User, take: string) {
+  const change = row(take).getByRole('button', { name: /^Change .* of \d+$/ });
+  if (change.getAttribute('aria-expanded') !== 'true') await user.click(change);
+  await user.click(row(take).getByRole('button', { name: /^Choose a section of/ }));
+}
 async function trim(user: User, take: string) {
-  await user.click(button(`Choose a section of take ${take}`));
+  await openSection(user, take);
   fireEvent.change(screen.getByLabelText('Playback start seconds'), { target: { value: '.1' } });
   await user.click(button('Use this section'));
   await waitFor(() => expect(screen.queryByText(/^Listening for/)).toBeNull(), { timeout: 60_000 });
 }
-const row = (take: string) =>
-    within(rows().find((group) => group.getAttribute('aria-label')!.endsWith(` ${take}`))!),
+const row = (take: string) => within(rows().find((group) => group.dataset.takeRow === take)!),
   accept = (take: string) => row(take).getByRole('button', { name: /^Yes, assign to / }),
   choose = (take: string, key: number) =>
-    fireEvent.change(screen.getByLabelText(`Root note for take ${take}`), {
+    fireEvent.change(row(take).getByLabelText(/^Note number of/), {
       target: { value: String(key) },
     }),
   differences = () =>
@@ -303,7 +331,7 @@ const row = (take: string) =>
     ),
   moves = () => screen.queryAllByRole('button', { name: allButton }).map((el) => el.textContent),
   withoutKey = () => document.querySelector('[data-takes-without-key]')?.textContent ?? '',
-  retryOffers = () => screen.queryAllByRole('button', { name: /^Retry / }).map((el) => el.textContent), // prettier-ignore
+  retryOffers = () => screen.queryAllByRole('button', { name: AGAIN }).map((el) => el.textContent), // prettier-ignore
   undo = () => dispatch({ type: 'UNDO' });
 /** Key, lowest and highest key of every region in the exported patch. */
 async function exported() {
@@ -356,7 +384,9 @@ describe(
       range(60, 60);
       sounds = (sent) => sent - 12;
       const { user } = await record(1);
-      expect(warnings()).toEqual(['C3 was sent, but this take sounds like C2, 1 octave lower.']);
+      expect(warnings()).toEqual([
+        'C3 was sent, but this recording sounds like C2, 1 octave lower.',
+      ]);
       expect(screen.getByText(/octave or transpose setting of your instrument/)).toBeVisible();
       expect(offersAll()).toBe(false);
       expect(keys()).toEqual([60]);
@@ -365,9 +395,9 @@ describe(
       expect(warnings()).toEqual([]);
       // The button has gone, so the focus is on what took its place.
       expect(document.activeElement).toHaveTextContent(
-        'This take is on C2, the note it sounds like. C3 was sent.',
+        'This recording is on C2, the note it sounds like. C3 was sent.',
       );
-      expect(screen.getByLabelText(/^Name for take/)).toHaveValue('C2');
+      expect(screen.getByLabelText(/^Name of/)).toHaveValue('C2');
       await apply(user, 1);
       expect(await exported()).toEqual([[48, 0, 127]]);
     });
@@ -387,7 +417,7 @@ describe(
       sounds = (sent) => sent - 12;
       heardBefore = { settled: false, level: 0.01 };
       const { user } = open();
-      await user.click(start());
+      await begin(user);
       await recorded(3);
       await pause();
       expect(screen.getAllByText(/^Good to know:/).length).toBeGreaterThan(2);
@@ -404,7 +434,7 @@ describe(
       // One at a time, the second has nowhere to go while the first is still there.
       await user.click(move('C2'));
       expect(refusals()).toEqual([
-        'Nothing was changed. “C3” would go to C2, and “C2” in review already uses that key.',
+        'Nothing was changed. “C3” would go to C2, and “C2” here already uses that key.',
       ]);
       expect(keys()).toEqual([48, 60, 72]);
       act(() => {
@@ -415,8 +445,8 @@ describe(
       expect(keys()).toEqual([36, 48, 60]);
       expect(refusals()).toEqual([]);
       expect(offersAll()).toBe(false);
-      expect(screen.getByRole('heading', { name: 'Review tray' })).toHaveFocus();
-      expect(screen.getByText('3 takes were moved 1 octave lower.')).toBeVisible();
+      expect(screen.getByRole('heading', { name: 'What was recorded' })).toHaveFocus();
+      expect(screen.getByText('3 recordings were moved 1 octave lower.')).toBeVisible();
       await apply(user, 3);
       expect(await exported()).toEqual([
         [36, 0, 36],
@@ -430,15 +460,15 @@ describe(
       sounds = (sent) => (sent === 72 ? 'noise' : sent - 12);
       const { user } = await record(4);
       expect(document.querySelector('.studio-heard-notes')).toHaveTextContent(
-        /heard clearly in 3 takes\. 1 other take has no clear note\. The button moves it too/,
+        /heard clearly in 3 recordings\. 1 other recording has no clear note\. The button moves it too/,
       );
       expect(document.querySelector('.studio-heard-notes')).not.toHaveTextContent(/you chose/);
-      fireEvent.change(screen.getAllByLabelText(/^Root note for take/)[3], { target: { value: '90' } }); // prettier-ignore
+      fireEvent.change(screen.getAllByLabelText(/^Note number of/)[3], { target: { value: '90' } }); // prettier-ignore
       expect(warnings()).toHaveLength(2);
       expect(document.querySelector('.studio-heard-notes')).toHaveTextContent(
-        '1 take stays on the key you chose.',
+        '1 recording stays on the key you chose.',
       );
-      await user.click(button('Move 3 takes 1 octave lower'));
+      await user.click(button('Move 3 recordings 1 octave lower'));
       expect(keys()).toEqual([36, 48, 60, 90]);
       expect(warnings()).toEqual([]);
     });
@@ -448,9 +478,9 @@ describe(
       const { user } = await record(3);
       expect(warnings()).toHaveLength(2);
       expect(offersAll()).toBe(false);
-      expect(announced()).toMatch(/^2 takes do not sound like the keys they are on\./);
+      expect(announced()).toMatch(/^2 recordings do not sound like the keys they are on\./);
       // What was told is no longer true once one of them is on its note.
-      await user.click(button('Remove take take-3'));
+      await user.click(row('take-3').getByRole('button', { name: /^Remove/ }));
       expect(warnings()).toHaveLength(2);
       await user.click(move('C1'));
       expect(warnings()).toHaveLength(1);
@@ -461,7 +491,7 @@ describe(
       sounds = (sent) => sent - 12;
       const { user } = open();
       addZone(36, 'Piano.wav');
-      await user.click(start());
+      await begin(user);
       await settled(3);
       await user.click(moveAll());
       const refusal =
@@ -504,11 +534,13 @@ describe(
         if (text) said.push(text);
       });
       watch.observe(document.querySelector('.studio-heard-announcement')!, { childList: true, characterData: true, subtree: true }); // prettier-ignore
-      await user.click(start());
+      await begin(user);
       await settled(24);
       await waitFor(() => expect(warnings()).toHaveLength(24), { timeout: 60_000 });
       await waitFor(() => expect(said).toHaveLength(1));
-      expect(said[0]).toBe('24 takes do not sound like the keys they are on. See the review tray.');
+      expect(said[0]).toBe(
+        '24 recordings do not sound like the keys they are on. Look at what was recorded.',
+      );
       for (const warning of document.querySelectorAll('[data-wrong-note]'))
         expect(warning.closest('[aria-live], [role="status"], [role="alert"]')).toBeNull();
       watch.disconnect();
@@ -517,7 +549,7 @@ describe(
 );
 
 describe('the name of a recording', { timeout: 120_000 }, () => {
-  const name = (take: string) => screen.getByLabelText(`Name for take ${take}`);
+  const name = (take: string) => row(take).getByLabelText(/^Name of/);
   it.each([
     ['C3', 'C3', 'C2'],
     ['C4', 'C4', 'C3'],
@@ -528,7 +560,7 @@ describe('the name of a recording', { timeout: 120_000 }, () => {
       sounds = (note) => note - 12;
       const { user } = open();
       dispatch({ type: 'SET_MIDI_NOTE_MAPPING', payload: mapping });
-      await user.click(start());
+      await begin(user);
       await settled(1);
       expect(name('take-1')).toHaveValue(sent);
       await user.click(move(heard));
@@ -546,8 +578,8 @@ describe('the name of a recording', { timeout: 120_000 }, () => {
       const { user } = await record(1);
       fireEvent.change(name('take-1'), { target: { value: 'x' } });
       fireEvent.change(name('take-1'), { target: { value: written } });
-      await user.click(button(/^Retry C3/));
-      await screen.findByLabelText('Name for take take-2');
+      await user.click(button(AGAIN));
+      await waitFor(() => row('take-2'));
       await settled(1);
       expect(name('take-2')).toHaveValue(written);
       await user.click(move('C2'));
@@ -559,8 +591,8 @@ describe('the name of a recording', { timeout: 120_000 }, () => {
     sounds = (note) => note - 12;
     levels = [1.2];
     const { user } = await record(1);
-    await user.click(button(/^Retry C3/));
-    await screen.findByLabelText('Name for take take-2');
+    await user.click(button(AGAIN));
+    await waitFor(() => row('take-2'));
     await settled(1);
     await user.click(move('C2'));
     expect(name('take-2')).toHaveValue('C2');
@@ -575,15 +607,15 @@ describe('the identity of a take', { timeout: 120_000 }, () => {
     const { user } = await record(2);
     await user.click(moveAll());
     expect(keys()).toEqual([36, 48]);
-    await user.click(screen.getByRole('checkbox', { name: 'Select take take-1' }));
+    await user.click(row('take-1').getByRole('checkbox', { name: /^Select/ }));
     midi.outputs[0].send.mockClear();
-    await user.click(button(/^Retry C3 \(MIDI 60\) \(take 2 of 2/));
-    await screen.findByLabelText('Root note for take take-3');
+    await user.click(button(/^Record C2, 2 of 2 again$/));
+    await waitFor(() => row('take-3'));
     await settled(2);
     expect(notesOn()).toEqual([60]);
     expect(keys()).toEqual([36, 48]);
     expect(warnings()).toEqual([]);
-    await user.click(screen.getByRole('checkbox', { name: 'Select take take-1' }));
+    await user.click(row('take-1').getByRole('checkbox', { name: /^Select/ }));
     await apply(user, 2);
     expect(await exported()).toEqual([
       [36, 0, 36],
@@ -598,13 +630,11 @@ describe('the identity of a take', { timeout: 120_000 }, () => {
     const { user } = await record(1);
     await user.click(move('C2'));
     sounds = (sent) => sent;
-    await user.click(button(/^Retry C3/));
-    await screen.findByLabelText('Root note for take take-2');
+    await user.click(button(AGAIN));
+    await waitFor(() => row('take-2'));
     await settled(1);
     expect(keys()).toEqual([48]);
-    expect(warnings()).toEqual([
-      'C3 was sent and this take sounds like it, but the take is on C2.',
-    ]);
+    expect(warnings()).toEqual(['C3 was sent and this recording sounds like it, but it is on C2.']);
     await user.click(move('C3'));
     expect(keys()).toEqual([60]);
   });
@@ -615,11 +645,13 @@ describe('the identity of a take', { timeout: 120_000 }, () => {
     levels = [1.2, 1.2];
     const { user } = await record(1);
     await user.click(move('C2'));
-    await user.click(button(/^Retry C3/));
-    expect(await screen.findByText(/^The new attempt for C3/)).toBeVisible();
+    await user.click(button(AGAIN));
+    expect(
+      await screen.findByText(/^The new recording of C3.* was not used, and the first one stays\./),
+    ).toBeVisible();
     await recorded(1);
-    expect(screen.getByLabelText('Root note for take take-1')).toHaveValue(48);
-    expect(screen.getByText(/This take is on C2, the note it sounds like/)).toBeVisible();
+    expect(row('take-1').getByLabelText(/^Note number of/)).toHaveValue(48);
+    expect(screen.getByText(/This recording is on C2, the note it sounds like/)).toBeVisible();
   });
 
   it('still lists a note that was not captured when a corrected take has its key', async () => {
@@ -627,7 +659,7 @@ describe('the identity of a take', { timeout: 120_000 }, () => {
     sounds = (sent) => sent + 12;
     failing = new Set([60]);
     const { user } = open();
-    await user.click(start());
+    await begin(user);
     await settled(1);
     expect(button(/^Record missing C3 \(MIDI 60\)/)).toBeEnabled();
     await user.click(move('C3'));
@@ -642,10 +674,10 @@ describe('the identity of a take', { timeout: 120_000 }, () => {
     expect(screen.queryByRole('button', { name: /^Record missing C3/ })).not.toBeInTheDocument();
     expect(
       screen.getByText(
-        /The new take for C3 has no key yet, because another recording uses that key/,
+        /The new recording of C3 has no key yet, because another recording uses that key/,
       ),
     ).toBeVisible();
-    expect(button('Add selected takes')).toBeDisabled();
+    expect(button(ADD)).toBeDisabled();
     expect(warnings()).toEqual([]);
     await user.click(within(rows()[1]).getByRole('button', { name: 'Yes, assign to C4' }));
     expect(keys()).toEqual([60, 72]);
@@ -661,13 +693,13 @@ describe('the identity of a take', { timeout: 120_000 }, () => {
     sounds = (sent) => sent - 12;
     failing = new Set([72]);
     const { user } = open();
-    await user.click(start());
+    await begin(user);
     await settled(2);
     await user.click(moveAll());
     failing.clear();
     await user.click(button(/^Record missing C4/));
     await settled(3);
-    expect(warnings()).toEqual(['C4 was sent, but this take sounds like C3, 1 octave lower.']);
+    expect(warnings()).toEqual(['C4 was sent, but this recording sounds like C3, 1 octave lower.']);
     await user.click(move('C3'));
     await apply(user, 3);
     expect(await exported()).toEqual([
@@ -681,12 +713,12 @@ describe('the identity of a take', { timeout: 120_000 }, () => {
     sounds = (sent) => (sent === 72 ? sent : sent - 12);
     const { user } = await record(3);
     expect(offersAll()).toBe(false);
-    await user.click(button('Remove take take-3'));
-    expect(moveAll()).toHaveTextContent('Move 2 takes 1 octave lower');
-    await user.click(button('Remove take take-1'));
+    await user.click(row('take-3').getByRole('button', { name: /^Remove/ }));
+    expect(moveAll()).toHaveTextContent('Move 2 recordings 1 octave lower');
+    await user.click(row('take-1').getByRole('button', { name: /^Remove/ }));
     expect(offersAll()).toBe(false);
     expect(warnings()).toHaveLength(1);
-    await user.click(button('Remove take take-2'));
+    await user.click(row('take-2').getByRole('button', { name: /^Remove/ }));
     expect(document.querySelector('.studio-heard-notes')).toBeNull();
     expect(announced()).toBe('');
   });
@@ -699,11 +731,12 @@ describe('what was heard and what the user decides', { timeout: 120_000 }, () =>
     let release!: () => void;
     listening.gate = new Promise((resolve) => (release = resolve));
     const { user } = open();
-    await user.click(start());
+    await begin(user);
     await recorded(1);
     await waitFor(() => expect(listening.calls.length).toBeGreaterThan(0));
     expect(warnings()).toEqual([]);
-    const key = screen.getByLabelText(/^Root note for take/);
+    await user.click(row('take-1').getByRole('button', { name: /^Change/ }));
+    const key = screen.getByLabelText(/^Note number of/);
     await user.clear(key);
     await user.type(key, '55');
     await act(async () => release());
@@ -721,7 +754,7 @@ describe('what was heard and what the user decides', { timeout: 120_000 }, () =>
     sounds = (sent) => sent - 12;
     const { user } = await record(1);
     expect(warnings()).toHaveLength(1);
-    await user.click(button('Choose a section of take take-1'));
+    await openSection(user, 'take-1');
     fireEvent.change(screen.getByLabelText('Playback start seconds'), { target: { value: '.1' } });
     await user.click(button('Use this section'));
     expect(warnings()).toEqual([]);
@@ -741,7 +774,7 @@ describe('what was heard and what the user decides', { timeout: 120_000 }, () =>
     let release!: () => void;
     listening.gate = new Promise((resolve) => (release = resolve));
     const { user, show } = open();
-    await user.click(start());
+    await begin(user);
     await recorded(1);
     await waitFor(() => expect(listening.calls.length).toBeGreaterThan(0));
     const { signal } = listening.calls.at(-1)!;
@@ -752,7 +785,7 @@ describe('what was heard and what the user decides', { timeout: 120_000 }, () =>
     sequence = 0; // The new take even has the same number.
     listening.gate = undefined;
     delivered = [];
-    await user.click(start());
+    await begin(user);
     await settled(1);
     await act(async () => release());
     expect(warnings()).toEqual([]);
@@ -768,17 +801,18 @@ describe('what was heard and what the user decides', { timeout: 120_000 }, () =>
     expect(Math.min(...listening.calls.map(({ notesSent }) => notesSent))).toBe(4);
     let release!: () => void, goOn!: () => void;
     listening.gate = new Promise((resolve) => (release = resolve));
-    await user.click(button('Choose a section of take take-1'));
+    await openSection(user, 'take-1');
     fireEvent.change(screen.getByLabelText('Playback start seconds'), { target: { value: '.1' } });
     await user.click(button('Use this section'));
+    range(72, 72);
+    for (const label of ['Highest note', 'Lowest note'])
+      fireEvent.change(screen.getByLabelText(label), { target: { value: '72' } });
+    await heard(user);
+    await waitFor(() => expect(listening.calls.at(-1)!.signal!.aborted).toBe(false));
     const { signal } = listening.calls.at(-1)!,
       before = listening.calls.length;
-    expect(signal!.aborted).toBe(false);
-    range(72, 72);
-    for (const label of ['End note', 'Start note'])
-      fireEvent.change(screen.getByLabelText(label), { target: { value: '72' } });
     hold = new Promise((resolve) => (goOn = resolve));
-    await user.click(start());
+    await begin(user);
     await waitFor(() => expect(notesOn()).toEqual([48, 60, 72]));
     expect(signal!.aborted).toBe(true);
     await act(async () => release());
@@ -794,7 +828,7 @@ describe('what was heard and what the user decides', { timeout: 120_000 }, () =>
     sounds = (sent) => sent - 12;
     const { user } = open({ kind: 'multisample', rootNote: 55 });
     addZone(55, 'Old.wav');
-    await user.click(start());
+    await begin(user);
     await settled(1);
     await user.click(screen.getByRole('radio', { name: 'Replace' }));
     // The user put the take on the key of the sound that it replaces, so nothing else is proposed.
@@ -817,9 +851,9 @@ describe('takes of different runs', { timeout: 120_000 }, () => {
     await recordAlso(user, 84, 84, 3);
     expect(warnings()).toHaveLength(2);
     expect(differences()).toEqual([
-      'The takes for C2 and C3 sound 1 octave lower than the notes that were sent.',
+      'The recordings for C2 and C3 sound 1 octave lower than the notes that were sent.',
     ]);
-    expect(moves()).toEqual(['Move 2 takes for C2 and C3 1 octave lower']);
+    expect(moves()).toEqual(['Move 2 recordings for C2 and C3 1 octave lower']);
     await user.click(moveAll());
     expect(keys()).toEqual([36, 48, 84]);
     expect(document.querySelector('.studio-heard-notes')).toBeNull();
@@ -836,17 +870,17 @@ describe('takes of different runs', { timeout: 120_000 }, () => {
     sounds = (sent) => sent - 12;
     const { user } = open();
     addZone(96, 'Bell.wav');
-    await user.click(start());
+    await begin(user);
     await settled(2);
-    expect(announced()).toMatch(/^2 takes do not sound like the keys they are on\./);
+    expect(announced()).toMatch(/^2 recordings do not sound like the keys they are on\./);
     sounds = (sent) => sent + 12;
     await recordAlso(user, 72, 84, 4);
     expect(differences()).toEqual([
-      'The takes for C2 and C3 sound 1 octave lower than the notes that were sent.',
-      'The takes for C4 and C5 sound 1 octave higher than the notes that were sent.',
+      'The recordings for C2 and C3 sound 1 octave lower than the notes that were sent.',
+      'The recordings for C4 and C5 sound 1 octave higher than the notes that were sent.',
     ]);
-    expect(announced()).toMatch(/^4 takes do not sound like the keys they are on\./);
-    const second = button('Move 2 takes for C4 and C5 1 octave higher');
+    expect(announced()).toMatch(/^4 recordings do not sound like the keys they are on\./);
+    const second = button('Move 2 recordings for C4 and C5 1 octave higher');
     await user.click(second);
     // The reason is at the run that it is about.
     expect(refusals()).toHaveLength(1);
@@ -854,9 +888,9 @@ describe('takes of different runs', { timeout: 120_000 }, () => {
       '“C5” would go to C6, and “Bell.wav” in your instrument already uses that key.',
     );
     expect(keys()).toEqual([48, 60, 72, 84]);
-    await user.click(button('Move 2 takes for C2 and C3 1 octave lower'));
+    await user.click(button('Move 2 recordings for C2 and C3 1 octave lower'));
     expect(keys()).toEqual([36, 48, 72, 84]);
-    expect(moves()).toEqual(['Move 2 takes for C4 and C5 1 octave higher']);
+    expect(moves()).toEqual(['Move 2 recordings for C4 and C5 1 octave higher']);
     dispatch({ type: 'UPDATE_MULTISAMPLE_FILE', payload: { index: 0, updates: { included: false } } }); // prettier-ignore
     await user.click(moveAll());
     expect(keys()).toEqual([36, 48, 84, 96]);
@@ -876,7 +910,7 @@ describe('takes of different runs', { timeout: 120_000 }, () => {
     failing = new Set([60]);
     levels = [1.2];
     const { user } = open();
-    await user.click(start());
+    await begin(user);
     await settled(1);
     failing.clear();
     // One note with the same settings, but a run of its own: neither says anything about the other.
@@ -884,9 +918,9 @@ describe('takes of different runs', { timeout: 120_000 }, () => {
     expect(warnings()).toHaveLength(2);
     expect(moves()).toEqual([]);
     await continueWith(user, /^Record missing C3/, 3);
-    expect(moves()).toEqual(['Move 2 takes for C2 and C3 1 octave lower']);
-    await continueWith(user, /^Retry C2/, 3);
-    expect(moves()).toEqual(['Move 2 takes for C2 and C3 1 octave lower']);
+    expect(moves()).toEqual(['Move 2 recordings for C2 and C3 1 octave lower']);
+    await continueWith(user, AGAIN, 3);
+    expect(moves()).toEqual(['Move 2 recordings for C2 and C3 1 octave lower']);
     await user.click(moveAll());
     expect(new Set(keys())).toEqual(new Set([36, 48, 84]));
     expect(warnings()).toHaveLength(1);
@@ -903,7 +937,7 @@ describe('a key that the app proposes', { timeout: 120_000 }, () => {
     sounds = (sent) => sent - 12;
     const { user } = open();
     addZone(48, 'Old.wav');
-    await user.click(start());
+    await begin(user);
     await settled(1);
     await trim(user, 'take-1');
     await user.click(accept('take-1'));
@@ -913,7 +947,7 @@ describe('a key that the app proposes', { timeout: 120_000 }, () => {
     expect(keys()).toEqual([60]);
     // Still without a key, so it cannot be added, and the question is still there.
     expect(accept('take-1')).toHaveFocus();
-    expect(button('Add selected takes')).toBeDisabled();
+    expect(button(ADD)).toBeDisabled();
     dispatch({ type: 'UPDATE_MULTISAMPLE_FILE', payload: { index: 0, updates: { included: false } } }); // prettier-ignore
     expect(refusals()).toEqual([]);
     await user.click(accept('take-1'));
@@ -932,7 +966,7 @@ describe('a key that the app proposes', { timeout: 120_000 }, () => {
     await trim(user, 'take-2');
     await user.click(accept('take-2'));
     expect(refusals()).toEqual([
-      'Nothing was changed. “C3” would go to C2, and “C2” in review already uses that key.',
+      'Nothing was changed. “C3” would go to C2, and “C2” here already uses that key.',
     ]);
     expect(keys()).toEqual([48, 60]);
     choose('take-1', 36);
@@ -947,10 +981,10 @@ describe('a key that the app proposes', { timeout: 120_000 }, () => {
     const { user } = await record(2);
     await trim(user, 'take-2');
     const take = row('take-2');
-    expect(moves()).toEqual(['Move 2 takes 1 octave lower']);
+    expect(moves()).toEqual(['Move 2 recordings 1 octave lower']);
     expect(take.queryByRole('button', { name: /^Yes, assign to/ })).toBeNull();
     expect(take.getByText(/sounds like/)).toHaveTextContent(
-      'C3 was sent, but this take sounds like C2, 1 octave lower. Which key should play this recording?',
+      'C3 was sent, but this recording sounds like C2, 1 octave lower. Which key should play this recording?',
     );
     await user.click(moveAll());
     expect(keys()).toEqual([36, 48]);
@@ -968,19 +1002,19 @@ describe('a key that the app proposes', { timeout: 120_000 }, () => {
     failing = new Set([72]);
     const { user } = open();
     addZone(48, 'Old.wav');
-    await user.click(start());
+    await begin(user);
     await settled(1);
     failing.clear();
     await trim(user, 'take-1');
     await user.click(accept('take-1'));
     expect(refusals()).toHaveLength(1);
     await continueWith(user, /^Record missing C4/, 2);
-    expect(moves()).toEqual(['Move 2 takes 1 octave lower']);
+    expect(moves()).toEqual(['Move 2 recordings 1 octave lower']);
     expect(refusals()).toEqual([]);
     // The common one is refused for itself, and only once it was asked for.
     await user.click(moveAll());
     expect(refusals()).toHaveLength(1);
-    await user.click(button('Remove take take-2'));
+    await user.click(row('take-2').getByRole('button', { name: /^Remove/ }));
     expect(accept('take-1')).toBeVisible();
     expect(refusals()).toEqual([]);
   });
@@ -990,7 +1024,7 @@ describe('a key that the app proposes', { timeout: 120_000 }, () => {
     sounds = (sent) => (sent === 72 ? 72 : sent + 12);
     failing = new Set([60]);
     const { user } = open();
-    await user.click(start());
+    await begin(user);
     await settled(1);
     failing.clear();
     await user.click(move('C3'));
@@ -999,9 +1033,9 @@ describe('a key that the app proposes', { timeout: 120_000 }, () => {
     const late = 'take-3';
     await user.click(accept(late));
     expect(refusals()).toEqual([
-      'Nothing was changed. “C3” would go to C4, and “C4” in review already uses that key.',
+      'Nothing was changed. “C3” would go to C4, and “C4” here already uses that key.',
     ]);
-    expect(withoutKey()).toMatch(/^The new take for C3 has no key yet/);
+    expect(withoutKey()).toMatch(/^The new recording of C3 has no key yet/);
     choose('take-2', 84);
     await user.click(accept(late));
     expect(keys()).toEqual([60, 84, 72]);
@@ -1021,7 +1055,7 @@ describe('a key that the app proposes', { timeout: 120_000 }, () => {
     await trim(user, 'take-1');
     const take = row('take-1');
     expect(take.getByText(/sounds like/)).toHaveTextContent(
-      'C3 was sent, but this take sounds like C2, 1 octave lower. Assign it to the C2 key?',
+      'C3 was sent, but this recording sounds like C2, 1 octave lower. Assign it to the C2 key?',
     );
     expect(take.queryByRole('button', { name: /^Move to/ })).toBeNull();
     await user.click(accept('take-1'));
@@ -1041,7 +1075,7 @@ describe('a key that the app proposes', { timeout: 120_000 }, () => {
     // The estimate for imported files would say A3 here.
     expect(last.queryByText(/sounds like|suggests/)).toBeNull();
     expect(last.getByText(/^We couldn’t identify a clear note/)).toBeVisible();
-    expect(moves()).toEqual(['Move 3 takes 1 octave lower']);
+    expect(moves()).toEqual(['Move 3 recordings 1 octave lower']);
     await user.click(moveAll());
     expect(keys()).toEqual([36, 48, 60]);
     await apply(user, 3);
@@ -1056,17 +1090,17 @@ describe('a key that the app proposes', { timeout: 120_000 }, () => {
     sounds = (sent) => (sent === 72 ? 'noise' : sent - 12);
     failing = new Set([60]);
     const { user } = open();
-    await user.click(start());
+    await begin(user);
     await settled(1);
     failing.clear();
     await continueWith(user, /^Record missing C4/, 2);
     await trim(user, 'take-2');
     await waitFor(() => expect(accept('take-2')).toBeVisible());
     await continueWith(user, /^Record missing C3/, 3);
-    expect(moves()).toEqual(['Move 3 takes 1 octave lower']);
+    expect(moves()).toEqual(['Move 3 recordings 1 octave lower']);
     expect(row('take-2').queryByText(/sounds like|suggests/)).toBeNull();
-    await user.click(button('Remove take take-3'));
-    expect(moves()).not.toContain('Move 3 takes 1 octave lower');
+    await user.click(row('take-3').getByRole('button', { name: /^Remove/ }));
+    expect(moves()).not.toContain('Move 3 recordings 1 octave lower');
     await waitFor(() => expect(accept('take-2')).toBeVisible());
   });
 
@@ -1077,7 +1111,7 @@ describe('a key that the app proposes', { timeout: 120_000 }, () => {
     addZone(60, 'Out.wav', false);
     show(false);
     show(true, { kind: 'multisample', rootNote: 60, zone: context.state.multisampleFiles[0] });
-    await user.click(start());
+    await begin(user);
     await settled(2);
     choose('take-1', 60);
     await user.click(move('C3'));
@@ -1098,12 +1132,12 @@ describe('a key that the app proposes', { timeout: 120_000 }, () => {
     range(60, 60);
     const { user } = open();
     addZone(48, 'Old.wav');
-    await user.click(start());
+    await begin(user);
     await settled(1);
     choose('take-1', 48);
     expect(keys()).toEqual([48]);
     expect(refusals()).toEqual([]);
-    await user.click(button('Add selected takes'));
+    await user.click(button(ADD));
     await pause();
     expect(context.state.multisampleFiles).toHaveLength(1);
     expect(keys()).toEqual([48]);
@@ -1116,7 +1150,7 @@ describe('a run that is finished after a correction', { timeout: 120_000 }, () =
     sounds = (sent) => sent + 12;
     failing = new Set([60]);
     const view = open();
-    await view.user.click(start());
+    await begin(view.user);
     await settled(1);
     failing.clear();
     return view;
@@ -1136,13 +1170,13 @@ describe('a run that is finished after a correction', { timeout: 120_000 }, () =
     await user.click(move('C3'));
     await finish(user);
     expect(keys()[0]).toBe(60);
-    expect(withoutKey()).toMatch(/^The new take for C3 has no key yet/);
-    expect(moves()).toEqual(['Move 2 takes 1 octave higher']);
+    expect(withoutKey()).toMatch(/^The new recording of C3 has no key yet/);
+    expect(moves()).toEqual(['Move 2 recordings 1 octave higher']);
     await user.click(moveAll());
     expect(keys()).toEqual([60, 72, 84]);
     expect(withoutKey()).toBe('');
     expect(warnings()).toEqual([]);
-    expect(rows().map((take) => within(take).getByLabelText(/^Name for take/))).toMatchObject(
+    expect(rows().map((take) => within(take).getByLabelText(/^Name of/))).toMatchObject(
       [60, 72, 84].map((key) => ({ value: midiNoteToString(key, 'C3') })),
     );
     await apply(user, 3);
@@ -1170,7 +1204,7 @@ describe('a run that is finished after a correction', { timeout: 120_000 }, () =
       'Nothing was changed. “C4” would go to C5, and “Bell.wav” in your instrument already uses that key.',
     ]);
     expect(keys()).toEqual(before);
-    expect(withoutKey()).toMatch(/^The new take for C3 has no key yet/);
+    expect(withoutKey()).toMatch(/^The new recording of C3 has no key yet/);
   });
 
   it('says that a take has no key only as long as that is so', async () => {
@@ -1180,7 +1214,7 @@ describe('a run that is finished after a correction', { timeout: 120_000 }, () =
     expect(withoutKey()).toMatch(/because another recording uses that key\. Choose one/);
     choose('take-2', 65);
     expect(withoutKey()).toBe('');
-    await user.click(button('Remove take take-2'));
+    await user.click(row('take-2').getByRole('button', { name: /^Remove/ }));
     await continueWith(user, /^Record missing C4/, 2);
     expect(withoutKey()).toBe('');
   });
@@ -1190,7 +1224,7 @@ describe('a run that is finished after a correction', { timeout: 120_000 }, () =
     await user.click(move('C3'));
     await continueWith(user, /^Record missing C3/, 2);
     expect(withoutKey()).not.toBe('');
-    await user.click(button('Remove take take-2'));
+    await user.click(row('take-2').getByRole('button', { name: /^Remove/ }));
     expect(withoutKey()).toBe('');
     expect(screen.queryByText(/has no key yet/)).toBeNull();
   });
@@ -1202,9 +1236,9 @@ describe('the offer to retry a note', { timeout: 120_000 }, () => {
     levels = [1.2];
     const { user } = await record(1);
     expect(retryOffers()).toHaveLength(1);
-    await user.click(button('Remove take take-1'));
+    await user.click(row('take-1').getByRole('button', { name: /^Remove/ }));
     expect(retryOffers()).toHaveLength(1);
-    await user.click(start());
+    await begin(user);
     await settled(1);
     expect(retryOffers()).toEqual([]);
     await apply(user, 1);
@@ -1218,10 +1252,10 @@ describe('the offer to retry a note', { timeout: 120_000 }, () => {
     range(54, 54);
     levels = [1.2];
     const { user } = await record(1);
-    await user.click(button('Remove take take-1'));
-    await user.click(start());
+    await user.click(row('take-1').getByRole('button', { name: /^Remove/ }));
+    await begin(user);
     await settled(1);
-    await user.click(button('Remove take take-2'));
+    await user.click(row('take-2').getByRole('button', { name: /^Remove/ }));
     expect(retryOffers()).toHaveLength(1);
   });
 
@@ -1231,9 +1265,9 @@ describe('the offer to retry a note', { timeout: 120_000 }, () => {
     choose('take-1', 40);
     await apply(user, 1);
     levels = [1.2];
-    await user.click(start());
+    await begin(user);
     await settled(1);
-    await user.click(button('Remove take take-2'));
+    await user.click(row('take-2').getByRole('button', { name: /^Remove/ }));
     expect(retryOffers()).toHaveLength(1);
   });
 });
@@ -1253,7 +1287,8 @@ describe.each(corrections)('after %s', { timeout: 120_000 }, (_name, correct, no
     expect(keys()).toEqual(now);
     return user;
   }
-  const left = now[1] === 60 ? ['C3 was sent, but this take sounds like C2, 1 octave lower.'] : [];
+  const left =
+    now[1] === 60 ? ['C3 was sent, but this recording sounds like C2, 1 octave lower.'] : [];
   const regions = (low: number, high: number) => [
     [low, 0, low],
     [high, low + 1, 127],
@@ -1261,7 +1296,7 @@ describe.each(corrections)('after %s', { timeout: 120_000 }, (_name, correct, no
 
   it('a removed take leaves the other as it is, through the export', async () => {
     const user = await corrected();
-    await user.click(button('Remove take take-1'));
+    await user.click(row('take-1').getByRole('button', { name: /^Remove/ }));
     expect(keys()).toEqual([now[1]]);
     expect(warnings()).toEqual(left);
     expect(moves()).toEqual([]);
@@ -1276,9 +1311,9 @@ describe.each(corrections)('after %s', { timeout: 120_000 }, (_name, correct, no
     await trim(user, 'take-1');
     expect(keys()).toEqual(now);
     expect(warnings()).toEqual(left);
-    expect(button('Add selected takes')).toBeDisabled();
+    expect(button(ADD)).toBeDisabled();
     if (offersAll())
-      fireEvent.change(screen.getByLabelText('Assign key for take take-1'), {
+      fireEvent.change(row('take-1').getByLabelText(/^Assign key for/), {
         target: { value: '36' },
       });
     else {
@@ -1340,9 +1375,9 @@ describe('a retry', { timeout: 120_000 }, () => {
     sounds = (sent) => sent - 12;
     levels = [1.2];
     const { user } = await record(2);
-    await continueWith(user, /^Retry C2/, 2);
+    await continueWith(user, AGAIN, 2);
     expect(retryOffers()).toEqual([]);
-    expect(moves()).toEqual(['Move 2 takes 1 octave lower']);
+    expect(moves()).toEqual(['Move 2 recordings 1 octave lower']);
     await user.click(moveAll());
     await apply(user, 2);
     expect(await exported()).toEqual([
@@ -1358,10 +1393,10 @@ describe('a retry', { timeout: 120_000 }, () => {
     const { user } = await record(3);
     choose('take-1', 40);
     expect(warnings()).toHaveLength(2);
-    await continueWith(user, /^Retry C2/, 3);
+    await continueWith(user, AGAIN, 3);
     expect(keys()).toEqual([40, 60, 72]);
     expect(warnings()[0]).toBe(
-      'C2 was sent, but this take sounds like C1, 1 octave lower. The take is on E1.',
+      'C2 was sent, but this recording sounds like C1, 1 octave lower. It is on E1.',
     );
     // The common correction does not touch it. Its own one does.
     await user.click(moveAll());
@@ -1379,17 +1414,17 @@ describe('adding takes', { timeout: 120_000 }, () => {
     let release!: () => void;
     listening.gate = new Promise((resolve) => (release = resolve));
     const view = open();
-    await view.user.click(start());
+    await begin(view.user);
     await recorded((endNote - startNote) / step + 1);
     return { ...view, release: () => act(async () => release()) };
   }
-  const add = () => button('Add selected takes'),
+  const add = () => button(ADD),
     reason = () => document.querySelector('#add-waits')?.textContent;
 
   it('waits until every selected take was listened to, also when it is pressed at once', async () => {
     const { user, release } = await heldBack(48, 71, 1);
     expect(add()).toBeDisabled();
-    expect(add()).toHaveAccessibleDescription('Listening to take 1 of 24…');
+    expect(add()).toHaveAccessibleDescription('Listening to 1 of 24…');
     expect(document.querySelector('#add-waits')!.closest('[aria-live], [role="status"]')).toBeNull(); // prettier-ignore
     // The way that a press takes when it was on its way already.
     add().removeAttribute('disabled');
@@ -1411,32 +1446,32 @@ describe('adding takes', { timeout: 120_000 }, () => {
     range(48, 60);
     vi.mocked(compareWithSentNote).mockRejectedValueOnce(new Error('No memory'));
     const { user } = open();
-    await user.click(start());
+    await begin(user);
     await recorded(2);
-    await buttonEnabled('Add selected takes');
+    await buttonEnabled(ADD);
     expect(warnings()).toEqual([]);
     await apply(user, 2);
   });
 
   it('does not wait for a take that is no longer selected, or was removed', async () => {
     const { user, release } = await heldBack(48, 60);
-    await user.click(screen.getByRole('checkbox', { name: 'Select take take-1' }));
-    expect(reason()).toBe('Listening to take 1 of 1…');
-    await user.click(screen.getByRole('checkbox', { name: 'Select take take-2' }));
+    await user.click(row('take-1').getByRole('checkbox', { name: /^Select/ }));
+    expect(reason()).toBe('Listening to 1 of 1…');
+    await user.click(row('take-2').getByRole('checkbox', { name: /^Select/ }));
     expect(reason()).toBeUndefined();
-    await user.click(screen.getByRole('checkbox', { name: 'Select take take-2' }));
-    await user.click(button('Remove take take-1'));
+    await user.click(row('take-2').getByRole('checkbox', { name: /^Select/ }));
+    await user.click(row('take-1').getByRole('button', { name: /^Remove/ }));
     expect(add()).toBeDisabled();
     await release();
-    await buttonEnabled('Add selected takes');
-    await user.click(button('Remove take take-2'));
+    await buttonEnabled(ADD);
+    await user.click(row('take-2').getByRole('button', { name: /^Remove/ }));
     expect(reason()).toBeUndefined();
   });
 
   it('listens to the selected takes first', async () => {
     const { user, release } = await heldBack(48, 72);
-    await user.click(screen.getByRole('checkbox', { name: 'Select take take-1' }));
-    await user.click(screen.getByRole('checkbox', { name: 'Select take take-2' }));
+    await user.click(row('take-1').getByRole('checkbox', { name: /^Select/ }));
+    await user.click(row('take-2').getByRole('checkbox', { name: /^Select/ }));
     expect(listening.calls.at(-1)!.note).toBe(72);
     const before = listening.calls.length;
     await release();
@@ -1447,33 +1482,34 @@ describe('adding takes', { timeout: 120_000 }, () => {
   it('goes on after a trim, and after a manual recording that came in between', async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const { user, release } = await heldBack(48, 60);
-    await user.click(button('Choose a section of take take-1'));
+    await openSection(user, 'take-1');
     fireEvent.change(screen.getByLabelText('Playback start seconds'), { target: { value: '.1' } });
     await user.click(button('Use this section'));
     expect(add()).toBeDisabled();
+    await user.click(button('Play the notes yourself'));
     await user.click(button('Start recording'));
     await waitFor(() => expect(button('Stop recording')).toBeEnabled());
-    expect(reason()).toMatch(/^The takes can be added once the recording has ended/);
+    expect(reason()).toMatch(/^These can be added once the recording has ended/);
     expect(add()).toBeDisabled();
     await release();
     await pause();
     expect(add()).toBeDisabled();
     await user.click(button('Stop recording'));
     await waitFor(() => expect(reason()).toBeUndefined(), { timeout: 60_000 });
-    expect(moves()).toEqual(['Move 2 takes 1 octave lower']);
+    expect(moves()).toEqual(['Move 2 recordings 1 octave lower']);
     expect(warnings()).toHaveLength(1);
   });
 
   it('goes on listening while the dialog asks whether to close', async () => {
     const { user, release } = await heldBack(60, 60);
-    await user.click(button('Cancel'));
+    await user.click(button('Close'));
     await release();
     await waitFor(() => expect(reason()).toBeUndefined(), { timeout: 60_000 });
     expect(warnings()).toHaveLength(1);
     // Nobody could hear it there, so it is announced when the recorder can be reached again.
     expect(announced()).toBe('');
     await user.click(button('Resume recording'));
-    expect(announced()).toMatch(/^1 take does not sound like the key it is on\./);
+    expect(announced()).toMatch(/^1 recording does not sound like the key it is on\./);
   });
 });
 
@@ -1490,9 +1526,9 @@ describe('a selected take beside one that is not selected', { timeout: 120_000 }
     sounds = heard;
     const release = holdBack(lastNote),
       { user } = open();
-    await user.click(start());
+    await begin(user);
     await recorded((lastNote - 36) / 12);
-    for (const box of screen.getAllByRole('checkbox', { name: /^Select take/ }).slice(1))
+    for (const box of screen.getAllByRole('checkbox', { name: /^Select/ }).slice(1))
       await user.click(box);
     return { user, release };
   }
@@ -1501,7 +1537,7 @@ describe('a selected take beside one that is not selected', { timeout: 120_000 }
     picker = () => row('take-1').queryByRole('combobox', { name: /key|note/i }),
     estimate = () => row('take-1').queryByText(/sounds like|suggests/);
   async function trimFirst(user: User) {
-    await user.click(button('Choose a section of take take-1'));
+    await openSection(user, 'take-1');
     fireEvent.change(screen.getByLabelText('Playback start seconds'), { target: { value: '.1' } });
     await user.click(button('Use this section'));
   }
@@ -1532,7 +1568,7 @@ describe('a selected take beside one that is not selected', { timeout: 120_000 }
     await trimFirst(user);
     await waitFor(() => expect(picker()).not.toBeNull());
     await release();
-    await waitFor(() => expect(moves()).toEqual(['Move 3 takes 1 octave lower']));
+    await waitFor(() => expect(moves()).toEqual(['Move 3 recordings 1 octave lower']));
     expect(estimate()).toBeNull();
     expect(picker()).not.toBeNull();
   });
@@ -1555,15 +1591,15 @@ describe('a selected take beside one that is not selected', { timeout: 120_000 }
     const releaseFirst = holdBack(48),
       releaseSecond = holdBack(60),
       { user } = open();
-    await user.click(start());
+    await begin(user);
     await recorded(2);
-    await user.click(screen.getByRole('checkbox', { name: 'Select take take-2' }));
-    await user.click(button('Cancel'));
+    await user.click(row('take-2').getByRole('checkbox', { name: /^Select/ }));
+    await user.click(button('Close'));
     await releaseFirst();
     await waitFor(() => expect(warnings()).toHaveLength(1), { timeout: 60_000 });
     expect(announced()).toBe('');
     await user.click(button('Resume recording'));
-    expect(announced()).toMatch(/^1 take does not sound like the key it is on\./);
+    expect(announced()).toMatch(/^1 recording does not sound like the key it is on\./);
     const told: string[] = [],
       watching = new MutationObserver(() => told.push(announced()!));
     watching.observe(document.querySelector('.studio-heard-announcement')!, { childList: true, characterData: true, subtree: true }); // prettier-ignore
@@ -1571,7 +1607,9 @@ describe('a selected take beside one that is not selected', { timeout: 120_000 }
     await waitFor(() => expect(warnings()).toHaveLength(2), { timeout: 60_000 });
     await pause();
     watching.disconnect();
-    expect(told.filter(Boolean)).toEqual([expect.stringMatching(/^2 takes do not sound like/)]);
+    expect(told.filter(Boolean)).toEqual([
+      expect.stringMatching(/^2 recordings do not sound like/),
+    ]);
   });
 });
 
@@ -1582,12 +1620,12 @@ describe('small rules of a correction', { timeout: 120_000 }, () => {
     sounds = (sent) => sent - 12;
     const { user } = open();
     addZone(48, 'Old.wav');
-    await user.click(start());
+    await begin(user);
     await settled(1);
     await trim(user, 'take-1');
     await user.click(accept('take-1'));
     expect(refusals()).toHaveLength(1);
-    await user.click(button('Choose a section of take take-1'));
+    await openSection(user, 'take-1');
     fireEvent.change(screen.getByLabelText('Playback start seconds'), { target: { value: '.2' } });
     await user.click(button('Use this section'));
     expect(refusals()).toEqual([]);
@@ -1599,6 +1637,7 @@ describe('small rules of a correction', { timeout: 120_000 }, () => {
     range(48, 60);
     sounds = (sent) => sent - 12;
     const { user } = await record(2);
+    await user.click(button('Play the notes yourself'));
     await user.click(button('Start recording'));
     await waitFor(() => expect(button('Stop recording')).toBeEnabled());
     expect(moveAll()).toBeDisabled();
@@ -1624,10 +1663,11 @@ describe('small rules of a correction', { timeout: 120_000 }, () => {
       before = texts();
     await user.click(moveAll());
     const told = [...texts()].filter(([el, text]) => text && before.get(el) !== text);
-    expect(told.map(([, text]) => text)).toEqual(['24 takes were moved 1 octave lower.']);
+    expect(told.map(([, text]) => text)).toEqual(['24 recordings were moved 1 octave lower.']);
     // A key that is given to one take is still announced there.
+    await user.click(row('take-1').getByRole('button', { name: /^Change .* 1 of 24$/ }));
     await user.click(row('take-1').getByRole('button', { name: 'Change' }));
-    await user.selectOptions(screen.getByLabelText('Assign key for take take-1'), '20');
+    await user.selectOptions(row('take-1').getByLabelText(/^Assign key for/), '20');
     expect(row('take-1').getByRole('status')).toHaveTextContent('Assigned to');
   });
 });
@@ -1640,7 +1680,7 @@ describe('a note that another run still misses', { timeout: 120_000 }, () => {
     const { user } = await record(1);
     choose('take-1', 40);
     failing = new Set([60]);
-    await user.click(start());
+    await begin(user);
     await screen.findByRole('button', { name: /^Record missing C3/ });
     await waitFor(() => expect(start()).toBeEnabled());
     failing.clear();
@@ -1653,7 +1693,7 @@ describe('a note that another run still misses', { timeout: 120_000 }, () => {
     const user = await missing();
     levels = [level];
     const sent = notesOn().length;
-    await user.click(button(/^Retry C3/));
+    await user.click(button(AGAIN));
     await waitFor(() => expect(notesOn()).toHaveLength(sent + 1));
     await waitFor(() => expect(start()).toBeEnabled());
     expect(button(/^Record missing C3/)).toBeEnabled();
@@ -1669,39 +1709,43 @@ describe('a note that is missing in two runs', { timeout: 120_000 }, () => {
     sounds = (sent) => sent - 12;
     failing = new Set([60]);
     const { user } = open();
-    await user.click(start());
+    await begin(user);
     await settled(1);
-    for (const label of ['End note', 'Start note'])
+    for (const label of ['Highest note', 'Lowest note'])
       fireEvent.change(screen.getByLabelText(label), { target: { value: '60' } });
+    await heard(user);
     expect(button('Record missing C3 (MIDI 60)')).toBeEnabled();
     await user.click(button('Record first note only'));
     await screen.findByRole('button', { name: 'Record missing C3 (MIDI 60), run 2 of 2' });
-    await buttonEnabled('Start automatic recording');
+    await buttonEnabled(/Start recording$/);
     expect(screen.getByText(/Run 1 is the earliest/)).toBeVisible();
     failing.clear();
     await user.click(button('Record missing C3 (MIDI 60), run 1 of 2'));
     await settled(2);
     // It went into the first run, which has two takes now that differ alike.
-    expect(moves()).toEqual(['Move 2 takes 1 octave lower']);
+    expect(moves()).toEqual(['Move 2 recordings 1 octave lower']);
     expect(screen.queryByText(/Run 1 is the earliest/)).toBeNull();
     await user.click(button('Record missing C3 (MIDI 60)'));
     await settled(3);
     expect(screen.queryByRole('button', { name: /^Record missing/ })).toBeNull();
-    expect(moves()).toEqual(['Move 2 takes for C2 and C3 1 octave lower']);
+    expect(moves()).toEqual(['Move 2 recordings for C2 and C3 1 octave lower']);
   });
 });
 
 describe('a retry that review keeps although it needs another one', { timeout: 120_000 }, () => {
-  const kept = () => screen.queryByText(/It waits in review and is not selected/);
+  const kept = () => screen.queryByText(/has a problem too\. It is not ticked/);
   it.each([
-    ['removed', async (user: User) => user.click(button('Remove take take-2'))],
-    ['selected', async (user: User) => user.click(screen.getByRole('checkbox', { name: 'Select take take-2' }))], // prettier-ignore
+    [
+      'removed',
+      async (user: User) => user.click(row('take-2').getByRole('button', { name: /^Remove/ })),
+    ],
+    ['selected', async (user: User) => user.click(row('take-2').getByRole('checkbox', { name: /^Select/ }))], // prettier-ignore
   ])('is told only until the take was %s', async (_case, change) => {
     range(54, 54);
     levels = [1.2, 1.2];
     const { user } = await record(1);
-    await user.click(button('Remove take take-1'));
-    await user.click(button(/^Retry /));
+    await user.click(row('take-1').getByRole('button', { name: /^Remove/ }));
+    await user.click(button(AGAIN));
     await settled(1);
     expect(kept()).toBeVisible();
     expect(kept()!.closest('[role="status"]')).not.toBeNull();

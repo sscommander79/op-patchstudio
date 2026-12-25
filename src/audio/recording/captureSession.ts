@@ -148,8 +148,8 @@ export const CAPTURE_ENDED = {
   interrupted: 'Audio capture was interrupted. Re-enable the input to continue.',
   notOpened:
     'The audio input did not open within 20 seconds. Reconnect it or choose another input, close other audio apps, then try again.',
-  full: 'Recording capacity is full. Remove or add reviewed takes before enabling input.',
-  fullForMore: 'Recording capacity is full. Remove or add reviewed takes before recording more.',
+  full: 'Recording capacity is full. Add or remove what was recorded before enabling input.',
+  fullForMore: 'Recording capacity is full. Add or remove what was recorded before recording more.',
 } as const;
 
 function stopTracks(stream: MediaStream | undefined) {
@@ -508,7 +508,7 @@ export class CaptureSession {
           if (generation !== this.generation || this.disposed) return;
           this.flushTimedOut = true;
           this.deps.onError?.(
-            'Recording stopped before the unfinished take could be sealed. The incomplete take was discarded.',
+            'Recording stopped before the unfinished recording could be sealed. The incomplete recording was discarded.',
           );
           done();
         }, RECORDING_LIMITS.flushMs);

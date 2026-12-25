@@ -1,4 +1,13 @@
 import { expect, test } from './control-audit-test';
+import {
+  addButton,
+  connect,
+  hearTestNote,
+  keysOf,
+  recorder as recorderOf,
+  recordings,
+  startButton,
+} from './recorder-actions';
 import { expectMultisampleLoaded, gotoWorkspace, projectAction } from './workspace-actions';
 
 // Run only with the isolated fake-device configuration; never touches physical devices.
@@ -62,54 +71,43 @@ for (const next of ['Save to library', 'Download OP-XY preset'])
     await page.getByRole('button', { name: 'Choose a source', exact: true }).click();
     await page.getByRole('button', { name: /A hardware instrument/ }).click();
     await page.getByRole('button', { name: 'Connect and check sound', exact: true }).click();
-    const recorder = page.getByRole('dialog', { name: 'Record takes' });
-    await expect(
-      recorder.getByRole('heading', { name: 'Connect and check', exact: true }),
-    ).toBeVisible({ timeout: 20_000 });
-    await expect(recorder.getByRole('heading', { name: 'Review tray' })).toBeHidden();
+    const recorder = recorderOf(page, 'an instrument');
+    // Everything is on one page, in the order in which it is done.
+    await expect(recorder.getByRole('heading', { level: 3 })).toHaveText(
+      ['1. Connect', '2. Check', '3. Record'],
+      { timeout: 20_000 },
+    );
     const evidence = () =>
       page.evaluate(
         () =>
           Reflect.get(window, 'guidedTestEvidence') as { requests: number; messages: number[][] },
       );
     expect((await evidence()).requests).toBe(0);
-    await expect(recorder.getByRole('button', { name: 'Continue to record' })).toBeDisabled();
+    await expect(startButton(recorder)).toBeDisabled();
     const devices = await page.evaluate(() => navigator.mediaDevices.enumerateDevices());
     const inputs = devices.filter((device) => device.kind === 'audioinput');
     expect(inputs.length).toBeGreaterThan(0);
     expect(inputs.every((device) => device.label.startsWith('Fake '))).toBe(true);
     await recorder
-      .getByLabel('Guided audio input')
+      .getByLabel('Sound comes from')
       .selectOption(
         inputs.find((device) => device.label === 'Fake Audio Input 1')?.deviceId ??
           inputs[0].deviceId,
       );
-    await recorder.locator('[data-connection]').getByRole('button', { name: 'Connect' }).click();
-    await recorder.getByLabel('MIDI output').selectOption('guided-test-output');
-    await recorder.getByRole('button', { name: 'Play a test note' }).click();
-    await expect(recorder.getByRole('button', { name: 'Listen to test recording' })).toBeEnabled({
-      timeout: 15_000,
-    });
+    await connect(recorder, 'guided-test-output');
+    await hearTestNote(recorder);
     expect((await evidence()).messages).toEqual([
       [0x90, 48, 100],
       [0x80, 48, 0],
     ]);
-    await expect(recorder.locator('input[aria-label^="Root note for take"]')).toHaveCount(0);
-    await recorder.getByRole('button', { name: 'Listen to test recording' }).click();
-    await recorder.getByRole('button', { name: 'Stop listening' }).click();
-    await recorder.getByRole('checkbox', { name: /I heard the intended instrument/ }).check();
-    await recorder.getByRole('button', { name: 'Continue to record' }).click();
-    await recorder.getByLabel('End note', { exact: true }).fill('54');
-    await recorder.getByRole('button', { name: 'Start automatic recording' }).click();
-    await expect(recorder.getByRole('heading', { name: 'Review tray' })).toBeVisible({
+    await expect(recordings(recorder)).toHaveCount(0);
+    await recorder.getByLabel('Highest note', { exact: true }).fill('54');
+    await startButton(recorder).click();
+    await expect(recorder.getByRole('heading', { name: 'What was recorded' })).toBeVisible({
       timeout: 15_000,
     });
-    await expect(recorder.locator('input[aria-label^="Root note for take"]')).toHaveCount(2);
-    expect(
-      await recorder
-        .locator('input[aria-label^="Root note for take"]')
-        .evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value)),
-    ).toEqual(['48', '54']);
+    await expect(recordings(recorder)).toHaveCount(2, { timeout: 15_000 });
+    expect(await keysOf(recorder)).toEqual([48, 54]);
     expect((await evidence()).messages).toEqual([
       [0x90, 48, 100],
       [0x80, 48, 0],
@@ -121,8 +119,8 @@ for (const next of ['Save to library', 'Download OP-XY preset'])
     await recorder.getByRole('button', { name: 'Recording help' }).click();
     await expect(page.getByRole('dialog', { name: 'Help', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(recorder.locator('input[aria-label^="Root note for take"]')).toHaveCount(2);
-    await recorder.getByRole('button', { name: 'Add selected takes' }).click();
+    await expect(recordings(recorder)).toHaveCount(2);
+    await addButton(recorder).click();
     // Nothing is left to do, so the one press also closes the window.
     await expect(recorder).toBeHidden();
     await expect(page.getByRole('heading', { name: 'Edit your recordings' })).toBeFocused();

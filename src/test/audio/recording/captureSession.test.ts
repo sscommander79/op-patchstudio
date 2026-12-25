@@ -672,7 +672,7 @@ describe('CaptureSession lifecycle', () => {
     const stopping = session.stop();
     timeout?.();
     await stopping;
-    expect(onError).toHaveBeenCalledWith(expect.stringMatching(/unfinished take/i));
+    expect(onError).toHaveBeenCalledWith(expect.stringMatching(/unfinished recording/i));
     expect(session.status.state).toBe('error');
   });
 

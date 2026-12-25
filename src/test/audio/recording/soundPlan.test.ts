@@ -171,7 +171,7 @@ describe('the list of sounds', () => {
         retained: { count: 31, bytes: 0 },
       }),
     ).toEqual([
-      { field: 'space', message: expect.stringMatching(/does not have room .*takes in review/) },
+      { field: 'space', message: expect.stringMatching(/does not have room .*what was recorded/) },
     ]);
   });
 

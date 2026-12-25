@@ -1,6 +1,7 @@
 import { expect, test, type Download, type Locator, type Page } from './control-audit-test';
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
+import { addButton, change, openAdvanced, openDrumRecorder, recordings } from './recorder-actions';
 import { expectDrumLoaded, gotoWorkspace, projectAction } from './workspace-actions';
 
 type RecordingManifest = {
@@ -44,31 +45,11 @@ async function readRecordingProject(bytes: Buffer) {
   return { zip, manifest: JSON.parse(await manifestFile.async('string')) as RecordingManifest };
 }
 
-async function openDrumRecorder(page: Page) {
-  await page
-    .getByRole('navigation', { name: 'Drum workflow', exact: true })
-    .getByRole('button', { name: /Add sounds$/ })
-    .click();
-  await page.getByRole('button', { name: 'Record', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Record takes' });
-  await expect(dialog).toBeVisible({ timeout: 20_000 });
-  return dialog;
-}
+const nameField = (dialog: Locator) => dialog.locator('input[aria-label^="Name of"]');
 
-async function openDetails(scope: Locator, name: string) {
-  const details = scope.locator('details', {
-    has: scope.page().locator('summary', { hasText: name }),
-  });
-  if (!(await details.evaluate((node) => (node as HTMLDetailsElement).open)))
-    await details.locator('summary').click();
-  await expect(details).toHaveJSProperty('open', true);
-}
-
+/** What the level or the time beside Stop says now. */
 async function statusNumber(dialog: Locator, pattern: RegExp) {
-  return Number(
-    (await dialog.locator('[data-studio-recording-status]').textContent())?.match(pattern)?.[1] ??
-      0,
-  );
+  return Number((await dialog.locator('[data-one-sound]').textContent())?.match(pattern)?.[1] ?? 0);
 }
 
 async function assertSyntheticFacade(page: Page) {
@@ -180,7 +161,7 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test('records two sound-triggered PCM takes, applies one, preserves one, and archives exact recording metadata', async ({
+test('makes two sound-triggered PCM recordings, applies one, preserves one, and archives exact recording metadata', async ({
   page,
 }) => {
   await gotoWorkspace(page, 'drum');
@@ -189,29 +170,30 @@ test('records two sound-triggered PCM takes, applies one, preserves one, and arc
     .getByRole('textbox', { name: 'Instrument name', exact: true })
     .fill('Recording contract');
   await page.getByRole('textbox', { name: 'Instrument name', exact: true }).blur();
-  const dialog = await openDrumRecorder(page);
+  const dialog = await openDrumRecorder(page, 'one sound');
   expect(await page.evaluate(() => window.__opRecordingSynthetic.calls)).toBe(0);
+  await openAdvanced(dialog);
   await dialog.getByLabel('Recording starts').selectOption('sound');
-  await openDetails(dialog, 'Technical details');
   await dialog.getByLabel('Trigger threshold').fill('-20');
   await dialog.getByLabel('Pre-roll').fill('0.1');
   await dialog.getByLabel('Silence stop').fill('0.2');
-  await dialog.getByLabel('Maximum take length').fill('2');
+  await dialog.getByLabel('Longest recording').fill('2');
   await dialog.locator('[data-one-sound]').getByRole('button', { name: 'Connect' }).click();
   await expect(dialog.locator('[data-capture-state="monitoring"]')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Start recording' })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Wait for sound' }).click();
-  const rows = dialog.getByRole('group', { name: /^Take / });
+  const rows = recordings(dialog);
   await page.evaluate(() => window.__opRecordingSynthetic.triggerBurst());
   await expect(rows).toHaveCount(1, { timeout: 15_000 });
   await page.evaluate(() => window.__opRecordingSynthetic.triggerBurst());
   await expect(rows).toHaveCount(2, { timeout: 15_000 });
   await dialog.getByRole('button', { name: 'Stop recording' }).click();
-  const names = dialog.locator('input[aria-label^="Name for take"]'),
-    selections = dialog.locator('input[aria-label^="Select take"]');
+  const names = nameField(dialog),
+    selections = dialog.getByRole('checkbox', { name: /^Select / });
+  await change(dialog);
   await names.first().fill('Browser burst');
   await selections.nth(1).uncheck();
-  await dialog.getByRole('button', { name: 'Add selected takes' }).click();
+  await addButton(dialog).click();
   await expect(dialog.getByRole('group', { name: 'What is left' })).toContainText(
     '1 sound added. 1 recording is still here.',
   );
@@ -294,23 +276,23 @@ test('records two sound-triggered PCM takes, applies one, preserves one, and arc
     .toBe(true);
 });
 
-test('manual Start and Stop can repeat, and Cancel releases every input without changing the project', async ({
+test('manual Start and Stop can repeat, and closing releases every input without changing the project', async ({
   page,
 }) => {
   await gotoWorkspace(page, 'drum');
   await assertSyntheticFacade(page);
-  const dialog = await openDrumRecorder(page);
-  for (let take = 1; take <= 2; take += 1) {
+  const dialog = await openDrumRecorder(page, 'one sound');
+  for (let count = 1; count <= 2; count += 1) {
     await dialog.getByRole('button', { name: 'Start recording' }).click();
     await expect(dialog.locator('[data-capture-state="recording"]')).toBeVisible();
     await expect
       .poll(() => statusNumber(dialog, /([\d.]+) s of up to/), { timeout: 5_000 })
       .toBeGreaterThan(0.02);
     await dialog.getByRole('button', { name: 'Stop recording' }).click();
-    await expect(dialog.locator('input[aria-label^="Name for take"]')).toHaveCount(take);
+    await expect(recordings(dialog)).toHaveCount(count);
   }
   expect(await page.evaluate(() => window.__opRecordingSynthetic.calls)).toBe(2);
-  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await dialog
     .getByRole('alertdialog', { name: 'Discard recording work' })
     .getByRole('button', { name: 'Stop and discard' })
@@ -334,33 +316,39 @@ for (const width of [390, 1280])
   test(`recorder keeps actions visible and owns discard focus at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 500 });
     await gotoWorkspace(page, 'drum');
-    const dialog = await openDrumRecorder(page);
-    const apply = dialog.getByRole('button', { name: 'Add selected takes' });
-    const bounds = await apply.boundingBox();
-    expect(bounds).not.toBeNull();
-    expect(bounds!.y).toBeGreaterThanOrEqual(0);
-    expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(500);
+    const dialog = await openDrumRecorder(page, 'one sound');
+    const isInView = async (action: Locator) => {
+      const bounds = await action.boundingBox();
+      expect(bounds).not.toBeNull();
+      expect(bounds!.y).toBeGreaterThanOrEqual(0);
+      expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(500);
+    };
+    await isInView(dialog.getByRole('button', { name: 'Close', exact: true }));
+    // There is nothing to add yet.
+    await expect(addButton(dialog)).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Start recording' }).click();
     await expect(dialog.locator('[data-capture-state="recording"]')).toBeVisible();
-    // Initial WebKit frames can be silent; an all-silent manual take is intentionally discarded.
+    // Initial WebKit frames can be silent; an all-silent recording by hand is intentionally discarded.
     await page.evaluate(() => window.__opRecordingSynthetic.triggerBurst(0.5));
     await expect
       .poll(() => statusNumber(dialog, /Level\s*([\d.]+)%/), { intervals: [20, 50, 100] })
       .toBeGreaterThan(1);
     await dialog.getByRole('button', { name: 'Stop recording' }).click();
-    await expect(dialog.locator('input[aria-label^="Name for take"]')).toHaveCount(1);
-    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(recordings(dialog)).toHaveCount(1);
+    await isInView(addButton(dialog));
+    await change(dialog);
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     const resume = dialog.getByRole('button', { name: 'Resume recording' });
     await expect(resume).toBeFocused();
     await page.keyboard.press('Shift+Tab');
     await expect(dialog.getByRole('button', { name: 'Stop and discard' })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(resume).toBeFocused();
-    await expect(dialog.locator('input[aria-label^="Name for take"]')).toBeDisabled();
+    await expect(nameField(dialog)).toBeDisabled();
     await page.keyboard.press('Escape');
     await expect(dialog.getByRole('alertdialog')).toHaveCount(0);
-    await expect(dialog.locator('input[aria-label^="Name for take"]')).toBeEnabled();
-    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(nameField(dialog)).toBeEnabled();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await dialog.getByRole('button', { name: 'Stop and discard' }).click();
     await expect(dialog).toHaveCount(0);
     await page

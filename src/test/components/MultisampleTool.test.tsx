@@ -323,7 +323,7 @@ describe('MultisampleTool ADSR Integration', () => {
   it('stops app playback and disables keyboard MIDI ownership while recording is open', () => {
     render(<MultisampleTool />);
     expect(screen.getByTestId('virtual-midi-keyboard')).toHaveAttribute('data-active', 'true');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Record takes' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Record' })[0]);
     expect(mockStopAllNotes).toHaveBeenCalledOnce();
     expect(screen.getByTestId('virtual-midi-keyboard')).toHaveAttribute('data-active', 'false');
   });

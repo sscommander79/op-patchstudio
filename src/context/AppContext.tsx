@@ -2200,7 +2200,7 @@ function applyWithoutUndo(state: AppState, operationId: string): AppState {
     return { ...answered, guardedEditResult: { operationId, status: 'stale' } };
   if (change.type === 'COMMIT_PREPARED_RECORDINGS') {
     const error =
-      'The project changed while this question was open. Nothing was added. Add the takes again to decide.';
+      'The project changed while this question was open. Nothing was added. Add the recordings again to decide.';
     return {
       ...answered,
       recordingCommitResult: { operationId, status: 'rejected', error, untold: true },
@@ -2260,7 +2260,7 @@ function commitRecordings(state: AppState, action: PreparedRecordings, agreed = 
     const message =
       reason instanceof Error
         ? reason.message
-        : 'The project changed while recordings were preparing. No takes were added.';
+        : 'The project changed while recordings were preparing. No recordings were added.';
     return {
       ...state,
       recordingCommitResult: {

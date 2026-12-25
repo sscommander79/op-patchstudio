@@ -145,7 +145,7 @@ describe('takes of a drum kit, each with a pad of its own', () => {
     it('empty pads were filled since', async () => {
       expect(
         await afterwards([take(0, 101), take(1, 102), take(2, 103)], [load(1, 91), load(2, 92)]),
-      ).toMatch(/^No takes were added\. Pads 2 and 3 have changed/);
+      ).toMatch(/^No recordings were added\. Pads 2 and 3 have changed/);
     });
     it('the sound to replace is another one now', async () => {
       dispatch(load(4, 90));
@@ -177,7 +177,7 @@ describe('takes of a drum kit, each with a pad of its own', () => {
     });
     it('two takes are meant for one pad', async () => {
       await expect(prepare([take(4, 101), take(4, 102), take(5, 103)])).rejects.toThrow(
-        /More than one selected take is meant for pad 5/,
+        /More than one recording that is ticked is meant for pad 5/,
       );
     });
     it('a pad that looks empty is used by a sound that is shown elsewhere', async () => {
@@ -192,7 +192,7 @@ describe('takes of a drum kit, each with a pad of its own', () => {
       dispatch({ type: 'COMMIT_PREPARED_RECORDINGS', payload: { operationId: 'late', prepared } });
       expect(now().drumSamples).toBe(elsewhere);
       expect(now().recordingCommitResult?.error).toMatch(
-        /^No takes were added\. Pad 7, tambourine, is used by “old-1\.wav”, which is shown on pad 1/,
+        /^No recordings were added\. Pad 7, tambourine, is used by “old-1\.wav”, which is shown on pad 1/,
       );
     });
     it('a pad does not exist', async () => {

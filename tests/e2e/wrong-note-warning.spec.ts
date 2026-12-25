@@ -1,6 +1,17 @@
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
-import { expect, test, type Locator, type Page } from './control-audit-test';
+import { expect, test, type Page } from './control-audit-test';
+import {
+  addButton,
+  change,
+  connect,
+  hearTestNote,
+  keysOf,
+  openAdvanced,
+  openInstrumentRecorder,
+  recordings,
+  startButton,
+} from './recorder-actions';
 import { downloadDevicePreset, expectMultisampleLoaded, gotoWorkspace } from './workspace-actions';
 
 /** An instrument inside the page: it answers MIDI on its own input, an octave below each key. */
@@ -102,31 +113,26 @@ async function installLowInstrument(page: Page) {
 }
 async function recordRange(page: Page, start: number, end: number, hold = 0.9) {
   await gotoWorkspace(page, 'multisample');
-  await page.getByRole('button', { name: 'Record takes', exact: true }).first().click();
-  const dialog = page.getByRole('dialog', { name: 'Record takes' });
-  await dialog.locator('[data-connection]').getByRole('button', { name: 'Connect' }).click();
-  await dialog.getByLabel('MIDI output').selectOption('low-instrument-midi');
-  await dialog.getByText('Optional timing details', { exact: true }).click();
+  const dialog = await openInstrumentRecorder(page);
+  await connect(dialog, 'low-instrument-midi');
+  await openAdvanced(dialog);
   for (const [label, value] of [
-    ['Start note', start],
-    ['End note', end],
+    ['Lowest note', start],
+    ['Highest note', end],
     ['Note step', 12],
     ['Hold duration', hold],
     ['Release tail', 0.5],
     ['Between-note settling', 0],
   ] as const)
     await dialog.getByLabel(label, { exact: true }).fill(String(value));
-  await dialog.getByRole('button', { name: 'Start automatic recording' }).click();
-  await expect(dialog.locator('input[aria-label^="Root note for take"]')).toHaveCount(
-    (end - start) / 12 + 1,
-    { timeout: 60_000 },
-  );
+  await hearTestNote(dialog);
+  await page.evaluate(() => {
+    (Reflect.get(window, 'instrumentNotes') as number[]).length = 0;
+  });
+  await startButton(dialog).click();
+  await expect(recordings(dialog)).toHaveCount((end - start) / 12 + 1, { timeout: 60_000 });
   return dialog;
 }
-const keys = (dialog: Locator) =>
-  dialog
-    .locator('input[aria-label^="Root note for take"]')
-    .evaluateAll((nodes) => nodes.map((node) => Number((node as HTMLInputElement).value)));
 
 test.setTimeout(120_000);
 
@@ -139,16 +145,16 @@ test('a run that sounds an octave low is told, corrected together, and exported 
     all = dialog.getByRole('group', { name: 'Notes that differ' });
   await expect(warnings).toHaveCount(3, { timeout: 30_000 });
   await expect(warnings.first()).toContainText(
-    'C2 was sent, but this take sounds like C1, 1 octave lower.',
+    'C2 was sent, but this recording sounds like C1, 1 octave lower.',
   );
   await expect(all).toContainText('octave or transpose setting');
-  expect(await keys(dialog)).toEqual([48, 60, 72]);
-  await all.getByRole('button', { name: 'Move 3 takes 1 octave lower' }).focus();
+  expect(await keysOf(dialog)).toEqual([48, 60, 72]);
+  await all.getByRole('button', { name: 'Move 3 recordings 1 octave lower' }).focus();
   await page.keyboard.press('Enter');
   await expect(warnings).toHaveCount(0);
-  await expect.poll(() => keys(dialog)).toEqual([36, 48, 60]);
-  await expect(dialog.getByRole('heading', { name: 'Review tray' })).toBeFocused();
-  await dialog.getByRole('button', { name: 'Add selected takes' }).click();
+  await expect.poll(() => keysOf(dialog)).toEqual([36, 48, 60]);
+  await expect(dialog.getByRole('heading', { name: 'What was recorded' })).toBeFocused();
+  await addButton(dialog).click();
   await expect(dialog).toBeHidden();
   await expectMultisampleLoaded(page, 3);
   const name = page.getByRole('textbox', { name: 'Instrument name', exact: true });
@@ -168,25 +174,27 @@ test('a run that sounds an octave low is told, corrected together, and exported 
   expect(await page.evaluate(() => Reflect.get(window, 'instrumentNotes'))).toEqual([48, 60, 72]);
 });
 
-test('the warning fits small screens and large text, and one take is corrected alone', async ({
+test('the warning fits small screens and large text, and one recording is corrected alone', async ({
   page,
 }) => {
   await installLowInstrument(page);
   const dialog = await recordRange(page, 60, 72),
     boxes = dialog.locator('.studio-heard-notes, .studio-heard-note');
   await expect(boxes).toHaveCount(3, { timeout: 30_000 });
-  // The key of the first take is free only after the second one has left it: this is refused.
+  // The key of the first recording is free only after the second one has left it: this is refused.
   await dialog.getByRole('button', { name: 'Move to C3', exact: true }).click();
   await expect(boxes.getByRole('alert')).toContainText('Nothing was changed.');
-  expect(await keys(dialog)).toEqual([60, 72]);
+  expect(await keysOf(dialog)).toEqual([60, 72]);
   // A second run has its own line and button in the same box.
-  await dialog.getByLabel('End note', { exact: true }).fill('96');
-  await dialog.getByLabel('Start note', { exact: true }).fill('84');
-  await dialog.getByRole('button', { name: 'Start automatic recording' }).click();
+  await dialog.getByLabel('Highest note', { exact: true }).fill('96');
+  await dialog.getByLabel('Lowest note', { exact: true }).fill('84');
+  // It begins with another note, which is a new test note.
+  await hearTestNote(dialog);
+  await startButton(dialog).click();
   await expect(boxes).toHaveCount(5, { timeout: 60_000 });
   for (const notes of ['C3 and C4', 'C5 and C6'])
     await expect(
-      dialog.getByRole('button', { name: `Move 2 takes for ${notes} 1 octave lower` }),
+      dialog.getByRole('button', { name: `Move 2 recordings for ${notes} 1 octave lower` }),
     ).toBeVisible();
   for (const [width, percent] of [
     [390, 100],
@@ -221,7 +229,7 @@ test('the warning fits small screens and large text, and one take is corrected a
     }
   }
   await dialog.getByRole('button', { name: 'Move to C2', exact: true }).click();
-  await expect.poll(() => keys(dialog)).toEqual([48, 72, 84, 96]);
+  await expect.poll(() => keysOf(dialog)).toEqual([48, 72, 84, 96]);
   // The reason has gone, and so has the message.
   await expect(boxes.getByRole('alert')).toHaveCount(0);
   await expect(dialog.locator('[data-corrected-take]')).toBeFocused();
@@ -246,7 +254,7 @@ async function mainThread(page: Page, work: () => Promise<void>) {
   return { longest: Math.max(0, ...tasks), tasks: tasks.length };
 }
 
-test('listening to a long stereo take leaves the page free to answer', async ({
+test('listening to a long stereo recording leaves the page free to answer', async ({
   page,
   browserName,
 }, testInfo) => {
@@ -270,8 +278,9 @@ test('listening to a long stereo take leaves the page free to answer', async ({
   expect(blocked.longest).toBeGreaterThan(50);
   // Another section is listened to again, now with nothing else going on.
   const runs: { longest: number; tasks: number }[] = [];
+  await change(dialog);
   for (const start of [0.1, 0.2, 0.3]) {
-    await dialog.getByRole('button', { name: /^Choose a section of take/ }).click();
+    await dialog.getByRole('button', { name: /^Choose a section of recording/ }).click();
     await page.getByLabel('Playback start seconds').fill(String(start));
     const use = page.getByRole('button', { name: 'Use this section' });
     runs.push(

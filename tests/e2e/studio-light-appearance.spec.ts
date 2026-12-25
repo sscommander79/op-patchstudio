@@ -450,9 +450,13 @@ test.describe('OP-XY light appearance', () => {
 
         const workflow = page.getByRole('navigation', { name: 'Drum workflow', exact: true });
         await workflow.getByRole('button', { name: '✓ Add sounds', exact: true }).click();
-        await page.getByRole('button', { name: 'Record', exact: true }).click();
-        const recorder = page.getByRole('dialog', { name: 'Record takes' });
+        await page
+          .getByRole('button', { name: 'Record a whole kit record →', exact: true })
+          .click();
+        const recorder = page.getByRole('dialog', { name: 'Record a whole kit', exact: true });
         await expect(recorder).toBeVisible({ timeout: 20_000 });
+        // All of it is looked at, also what is behind the closed line.
+        await recorder.locator('details[data-advanced] > summary').click();
         await check(page, `dialog-drum-record-${width}`, recorder);
         await recorder.getByRole('button', { name: 'Close', exact: true }).click();
 
@@ -514,9 +518,10 @@ test.describe('OP-XY light appearance', () => {
         await check(page, `multisample-table-${width}`);
         await noHorizontalOverflow(page, 'multisample table');
 
-        await page.getByRole('button', { name: 'Record takes', exact: true }).first().click();
-        const recorder = page.getByRole('dialog', { name: 'Record takes' });
+        await page.getByRole('button', { name: 'Record', exact: true }).first().click();
+        const recorder = page.getByRole('dialog', { name: 'Record an instrument', exact: true });
         await expect(recorder).toBeVisible({ timeout: 20_000 });
+        await recorder.locator('details[data-advanced] > summary').click();
         await check(page, `dialog-multisample-record-${width}`, recorder);
         await noHorizontalOverflow(page, 'recorder');
       });

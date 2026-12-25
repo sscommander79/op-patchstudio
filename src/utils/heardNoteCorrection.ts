@@ -247,9 +247,9 @@ export function wrongKeyText(
   noteLabel: (note: number) => string,
 ): string {
   if (!semitones)
-    return `${noteLabel(sentNote)} was sent and this take sounds like it, but the take is on ${noteLabel(rootNote)}.`;
-  const heard = `${noteLabel(sentNote)} was sent, but this take sounds like ${noteLabel(heardNote)}, ${distanceText(semitones)}.`;
-  return rootNote === sentNote ? heard : `${heard} The take is on ${noteLabel(rootNote)}.`;
+    return `${noteLabel(sentNote)} was sent and this recording sounds like it, but it is on ${noteLabel(rootNote)}.`;
+  const heard = `${noteLabel(sentNote)} was sent, but this recording sounds like ${noteLabel(heardNote)}, ${distanceText(semitones)}.`;
+  return rootNote === sentNote ? heard : `${heard} It is on ${noteLabel(rootNote)}.`;
 }
 export function keyConflictText(
   conflict: KeyConflict,
@@ -257,13 +257,13 @@ export function keyConflictText(
 ): string {
   if (conflict.reason === 'outside')
     return `Nothing was changed. “${conflict.take}” would need a key outside the range of MIDI notes, 0 to 127.`;
-  return `Nothing was changed. “${conflict.take}” would go to ${noteLabel(conflict.rootNote)}, and “${conflict.by}” ${conflict.where === 'review' ? 'in review' : 'in your instrument'} already uses that key.`;
+  return `Nothing was changed. “${conflict.take}” would go to ${noteLabel(conflict.rootNote)}, and “${conflict.by}” ${conflict.where === 'review' ? 'here' : 'in your instrument'} already uses that key.`;
 }
 export const heardCause =
-  'The octave or transpose setting of your instrument can be the cause. Moving a take changes only the key that plays it, not the recording.';
+  'The octave or transpose setting of your instrument can be the cause. Moving a recording changes only the key that plays it, not the sound.';
 export const wrongKeysText = (count: number, other = false) =>
   count === 1
-    ? `1 ${other ? 'other ' : ''}take does not sound like the key it is on.`
-    : `${count} ${other ? 'other ' : ''}takes do not sound like the keys they are on.`;
+    ? `1 ${other ? 'other ' : ''}recording does not sound like the key it is on.`
+    : `${count} ${other ? 'other ' : ''}recordings do not sound like the keys they are on.`;
 export const movedText = (count: number, semitones: number) =>
-  `${count} take${count === 1 ? ' was' : 's were'} moved ${distanceText(semitones)}.`;
+  `${count} recording${count === 1 ? ' was' : 's were'} moved ${distanceText(semitones)}.`;

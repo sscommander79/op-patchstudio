@@ -498,9 +498,9 @@ async function drumJourney(page: Page, s: Surface) {
     .getByRole('navigation', { name: 'Drum workflow', exact: true })
     .getByRole('button', { name: /Add sounds$/ })
     .click();
-  await page.getByRole('button', { name: 'Record', exact: true }).click();
-  const recorder = page.getByRole('dialog', { name: 'Record takes', exact: true });
-  await s.captureDialog('drum-record-takes-no-device', recorder, ['Close']);
+  await page.getByRole('button', { name: 'Record a whole kit record →', exact: true }).click();
+  const recorder = page.getByRole('dialog', { name: 'Record a whole kit', exact: true });
+  await s.captureDialog('drum-record-kit-no-device', recorder, ['Close']);
   await recorder.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(recorder).toBeHidden();
   await page

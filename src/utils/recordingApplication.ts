@@ -75,7 +75,7 @@ export const placesForTakes = (zoneCount: number, replaced: number) =>
 
 /** The name of the file that a take with this name is kept in. */
 export function recordingFileName(value: string) {
-  const base = (value.trim() || 'Recorded take').replace(/\.opfloat$/i, '').slice(0, 120);
+  const base = (value.trim() || 'Recording').replace(/\.opfloat$/i, '').slice(0, 120);
   return `${base}.opfloat`;
 }
 
@@ -111,7 +111,7 @@ function assertIdentity(
 ) {
   if (!hasSameAudio(current, expected))
     throw new Error(
-      `${label} changed while recordings were preparing. No takes were added; review the destination again.`,
+      `${label} changed while recordings were preparing. No recordings were added; look at where they go again.`,
     );
 }
 
@@ -149,7 +149,7 @@ function toMultisample(
 
 /** What holds for all selected takes, also for those that stay in review. */
 function validateSelection(takes: readonly RecordingTakeDraft[]) {
-  if (!takes.length) throw new Error('Select at least one take to add');
+  if (!takes.length) throw new Error('Tick at least one recording to add');
   if (takes.length > 32) throw new Error('A recording tray can retain at most 32 takes');
   if (takes.some(({ id }) => !id) || new Set(takes.map(({ id }) => id)).size < takes.length)
     throw new Error('Every selected take must have a distinct identity');
@@ -178,7 +178,7 @@ function validateDrafts(takes: readonly RecordingTakeDraft[], instrument: 'drum'
     owned += pcm + 2 * (24 + pcm);
   }
   if (owned > 256 * 1024 * 1024)
-    throw new Error('Preparing these takes would exceed the recorder 256 MiB owned-audio limit');
+    throw new Error('Preparing these recordings would exceed the limit of 256 MiB');
 }
 
 /** Checks the pads of all takes together, so that either all of them can be used or none. */
@@ -265,8 +265,8 @@ export async function prepareRecordingApplication(options: {
     if (duplicates.length)
       throw new Error(
         duplicates[0].reason === 'invalid-root'
-          ? 'Invalid root note. Edit the root before adding this take.'
-          : `Root note ${duplicates[0].rootNote} is assigned to more than one selected take`,
+          ? 'Invalid root note. Edit the root before adding this recording.'
+          : `Root note ${duplicates[0].rootNote} is assigned to more than one recording that is ticked`,
       );
     for (const take of zone ? candidates.slice(1) : candidates) {
       const occupied = occupiedByNote.get(take.rootNote);
@@ -412,7 +412,7 @@ export function finalizeRecordingApplication(
       continue;
     }
     if (!validateMultisampleZones([{ rootNote: asset.rootNote }]).valid)
-      throw new Error('Invalid root note. Edit the root before adding this take.');
+      throw new Error('Invalid root note. Edit the root before adding this recording.');
     if (occupiedRootIndices(checkedZones, asset.rootNote).length)
       throw new Error(
         `Root note ${asset.rootNote} became occupied while recordings were preparing.`,

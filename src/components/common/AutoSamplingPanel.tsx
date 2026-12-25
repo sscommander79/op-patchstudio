@@ -1,5 +1,5 @@
 import { DraftNumberInput } from './DraftNumberInput';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { WebMidi } from 'webmidi';
 import {
   AUTO_SAMPLE_LIMITS,
@@ -37,6 +37,7 @@ import {
   drumRunResult,
   isPlayed,
   padAction,
+  padSubject,
   padSound,
   planDrumRun,
   planLayoutRun,
@@ -48,9 +49,13 @@ import { severalSounds, type SoundRunRequest } from '../../audio/recording/sever
 import { isInTopDialog } from '../../hooks/useOwnedDialog';
 import { useSeveralSounds } from '../../hooks/useSeveralSounds';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
+import { durationText } from '../../utils/durationText';
+import { noControlHasFocus } from '../../utils/noControlHasFocus';
 import { numberProblem, type NumberRange } from '../../utils/numberProblem';
-import { DrumKitCapture } from './DrumKitCapture';
-import { SeveralSoundsCapture, SoundCountChoice } from './SeveralSoundsCapture';
+import { openAdvanced } from '../../utils/openAdvanced';
+import { AdvancedSection } from './AdvancedSection';
+import { KitSettings, LeftNotes, TakenPads } from './DrumKitCapture';
+import { SeveralSoundsRun, SoundCountChoice, SoundList } from './SeveralSoundsCapture';
 import { SoundBackConfirm } from './SoundBackConfirm';
 import { StrictNumberField, type FieldProblem } from './StrictNumberField';
 
@@ -58,7 +63,8 @@ interface AudioDevice {
   deviceId: string;
   label: string;
 }
-export type GuidedSamplingStep = 'connect' | 'capture' | 'review';
+/** Records the note of a recording once more, to take its place. */
+export type RecordAgain = { onAgain: () => void; disabled: boolean };
 /** What is still to be recorded, told as the user knows it. */
 export interface OpenNotes {
   /** Recordings that need another try, also when they were removed from review. */
@@ -113,6 +119,10 @@ interface Retry extends RunNote {
   position?: string;
 }
 interface Props {
+  /** The notes are played by hand, so only what was recorded is shown. */
+  hidden?: boolean;
+  /** What was recorded, which stands between the steps and the settings. */
+  children?: (again: (takeId: string) => RecordAgain | undefined) => ReactNode;
   audioDeviceId: string;
   audioDevices?: AudioDevice[];
   audioSelectionVersion?: number;
@@ -169,17 +179,13 @@ interface Props {
     replaces?: string,
   ) => void;
   onRunningChange: (running: boolean) => void;
-  guidedStep?: GuidedSamplingStep;
-  onGuidedStepChange?: (step: GuidedSamplingStep) => void;
-  onCaptureReview?: () => void;
-  onAuditionCheck?: (buffer: AudioBuffer) => void;
+  /** Plays the test recording. Tells whether it could be heard, once that is over. */
+  onAuditionCheck?: (buffer: AudioBuffer) => Promise<boolean>;
   onStopAudition?: () => void;
   onCheckBytesChange?: (bytes: number) => void;
   previewActive?: boolean;
-  initialFocus?: boolean;
   source?: 'hardware' | 'software';
   noteLabel?: (note: number) => string;
-  onConnectionReadyChange?: (ready: boolean) => void;
   onOpenNotesChange?: (open: OpenNotes) => void;
   /** Something covers this panel, so what it says now is not seen until that is gone. */
   covered?: boolean;
@@ -206,7 +212,6 @@ interface CheckEvidence {
   rootNote: number;
   /** The drum pad that was checked. */
   padIndex?: number;
-  level: string;
   /** Things worth knowing that do not fail the check. */
   notices: string[];
   /** What was told when it had passed. */
@@ -255,15 +260,14 @@ const button: React.CSSProperties = {
   color: 'inherit',
 };
 const noop = () => {};
-const CHECK_FIRST =
-  'Check sound first: play a test note, listen to the test recording, and confirm the intended instrument before recording with the current settings.';
+const HEAR_FIRST = 'Listen to the test note first.';
 
 /** The numbers of a recording, by the label of their field. */
 const NUMBERS = {
   'MIDI channel': { setting: 'channel', range: { min: 1, max: 16, step: 1 } },
   Velocity: { setting: 'velocity', range: { min: 1, max: 127, step: 1 } },
-  'Start note': { setting: 'startNote', range: { min: 0, max: 127, step: 1 } },
-  'End note': { setting: 'endNote', range: { min: 0, max: 127, step: 1 } },
+  'Lowest note': { setting: 'startNote', range: { min: 0, max: 127, step: 1 } },
+  'Highest note': { setting: 'endNote', range: { min: 0, max: 127, step: 1 } },
   'Note step': { setting: 'step', range: { min: 1, max: 127, step: 1 } },
   'Hold duration': { setting: 'holdSeconds', range: { min: 0, max: 17.9, step: 0.05 } },
   'Release tail': { setting: 'tailSeconds', range: { min: 0, max: 17.9, step: 0.05 } },
@@ -273,8 +277,8 @@ const NUMBERS = {
     range: { min: 0.1, max: 10, step: 0.1 },
   },
 } as const satisfies Record<string, { setting: keyof AutoSampleSettings; range: NumberRange }>;
-/** These are only in the step that records. The sound check does not use them. */
-const RANGE_ONLY = ['End note', 'Note step'];
+/** A kit has none of these. */
+const RANGE_ONLY = ['Highest note', 'Note step'];
 /** The numbers that plan a kit: these for notes in order, and those when each pad has its own. */
 const ORDER_FIELDS = ['First note', 'Number of pads', 'First pad'],
   PAD_NOTE_FIELDS = DRUM_LAYOUT.map((_, padIndex) => padNoteField(padIndex));
@@ -331,62 +335,23 @@ function loadPreferences(forDrums: boolean): Preferences {
   }
   return fallback;
 }
-function profileHelp(profile: Profile) {
-  if (profile === 'nina-digitakt')
-    return 'Example: connect MIDI to the synth and choose the audio input that carries the synth’s sound back.';
-  if (profile === 'ableton')
-    return 'Example: send MIDI from the browser into your music software and bring that instrument’s sound back through an audio input the browser can use.';
-  return 'Choose the MIDI output and the audio input that belong to the same instrument.';
-}
-function pickSoundHelp(source?: 'hardware' | 'software') {
-  if (source === 'software')
-    return 'In your music software, open the instrument and choose the sound you want to record. The sound plays there; this app does not load plug-ins.';
-  if (source === 'hardware') return 'On your synth, choose the sound you want to record.';
-  return 'On your synth, or on the instrument in your music software, choose the sound you want to record. This app records whatever that instrument plays.';
-}
-function connectHelp(source?: 'hardware' | 'software') {
-  if (source === 'software')
-    return 'This app sends notes to your music software over MIDI. The sound must come back through an audio input the browser can use, such as an audio interface or a virtual audio device.';
-  if (source === 'hardware')
-    return 'This app sends notes to your synth over MIDI. Connect the synth’s audio output to an audio input on this computer; a USB connection may carry MIDI without carrying audio.';
-  return 'This app sends notes to your instrument over MIDI and records the sound that comes back through the audio input.';
-}
-function levelLabel(peak: number) {
-  return `${(20 * Math.log10(Math.max(peak, 1e-6))).toFixed(1)} dBFS peak`;
-}
-const setupSteps: Record<Profile, string[]> = {
-  custom: [
-    'Choose the MIDI output and the audio input that belong to the same instrument.',
-    'Play a test note, listen to the test recording, and confirm it is the intended instrument.',
-  ],
-  'nina-digitakt': [
-    'Connect MIDI to the synth and choose its MIDI output here.',
-    'Connect the synth’s audio to the computer and choose that audio input.',
-    'Play a test note and listen to the test recording before recording the range.',
-  ],
-  ableton: [
-    'Send MIDI from the browser to the intended instrument in your music software.',
-    'Bring that instrument’s sound back through a virtual audio input or audio interface.',
-    'Play a test note and listen to the test recording before recording the range.',
-  ],
+/** What the three saved setups are called. Each keeps its own input, output and settings. */
+const setupNames: Record<Profile, string> = {
+  custom: 'Setup 1',
+  'nina-digitakt': 'Setup 2 (synth)',
+  ableton: 'Setup 3 (music software)',
 };
-/** A kit has nothing to confirm, neither a box nor a step that waits for it. */
-const kitCheckStep = 'Play a test note and listen to the test recording before recording the kit.';
 /** The same note can be missing in several runs. */
 const joined = (missing: RunNote[], more: RunNote[]) => [
   ...missing,
   ...more.filter((note) => !missing.some((other) => sameRequest(other, note))),
 ];
-const summary: React.CSSProperties = { minHeight: 44, lineHeight: '44px', cursor: 'pointer' };
 // Reading the property never asks for permission; only Connect does.
 function midiApiAvailable() {
   return typeof navigator !== 'undefined' && typeof navigator.requestMIDIAccess === 'function';
 }
-function manualAlternatives(guided: boolean) {
-  return guided
-    ? 'Close this guided window, then in the editor use Record takes to record notes you play yourself, or Add sounds to use audio files.'
-    : 'Use the recording controls above to record notes you play yourself, or close this window and use Add sounds in the editor to use audio files.';
-}
+const MANUAL =
+  'choose “Play the notes yourself”, or close this window and add audio files instead.';
 
 /** What became of asking the browser for the sound or for MIDI. */
 type Connection = { state: 'idle' | 'asking' | 'ready' } | { state: 'refused'; reason: string };
@@ -450,22 +415,19 @@ export function AutoSamplingPanel(props: Props) {
     severalSoundsWith,
     onTake,
     onRunningChange,
-    guidedStep,
-    onGuidedStepChange,
-    onCaptureReview,
     onAuditionCheck,
     onStopAudition = noop,
     onCheckBytesChange = noop,
     previewActive = false,
     source,
     noteLabel,
-    onConnectionReadyChange,
     onOpenNotesChange,
     covered = false,
     onStuckNote,
+    hidden = false,
+    children,
   } = props;
-  const guided = guidedStep !== undefined,
-    forDrums = !!drums;
+  const forDrums = !!drums;
   const parentAccountsForCheck = props.onCheckBytesChange !== undefined;
   const [saved] = useState(() => loadPreferences(!!drums)),
     initial = saved.routes[saved.profile],
@@ -477,6 +439,10 @@ export function AutoSamplingPanel(props: Props) {
     [soundAsked, setSoundAsked] = useState<Connection>({ state: 'idle' }),
     [midiAsked, setMidiAsked] = useState<Connection>({ state: 'idle' }),
     [ownRunning, setRunning] = useState(false),
+    /** What was begun last: a test note, or a recording. It says where the news about it belongs. */
+    [latest, setLatest] = useState<'check' | 'run'>('check'),
+    /** The test note of a kit gave nothing to hear. */
+    [checkSilent, setCheckSilent] = useState(false),
     [progress, setProgress] = useState(''),
     [error, setError] = useState(''),
     [warnedTakes, setWarnedTakes] = useState<Array<RunNote & { takeId: string }>>([]),
@@ -510,7 +476,9 @@ export function AutoSamplingPanel(props: Props) {
       drums && (audioDeviceId || audioSelectionVersion || disabled) ? '' : initial.audioDeviceId,
     ),
     [checkEvidence, setCheckEvidence] = useState<CheckEvidence | undefined>(),
-    [heardConfirmed, setHeardConfirmed] = useState(false);
+    /** The test recording that was listened to. Only the present one opens Start. */
+    [heardAudio, setHeardAudio] = useState<AudioBuffer | undefined>(),
+    [listening, setListening] = useState(false);
   const { chosen, running: soundsRunning, soundChanges, answeredChanges } = useSeveralSounds(),
     // Music software is played in a window of its own, which can hide this one and end the run.
     offersSeveral = !!severalSoundsWith && source !== 'software',
@@ -536,6 +504,8 @@ export function AutoSamplingPanel(props: Props) {
     runIdRef = useRef(0),
     evidenceGenerationRef = useRef(0),
     runTakeCountRef = useRef(0),
+    runTotalRef = useRef(0),
+    latestRef = useRef(latest),
     checkBytesRef = useRef(0),
     panelRef = useRef<HTMLFieldSetElement>(null),
     soundBackRef = useRef<HTMLInputElement>(null),
@@ -562,7 +532,6 @@ export function AutoSamplingPanel(props: Props) {
     checkBytesRef.current = 0;
     onCheckBytesChange(0);
     setCheckEvidence(undefined);
-    setHeardConfirmed(false);
     onStopAudition();
   }, [onCheckBytesChange, onStopAudition]);
   const connectedOutputs = useCallback(
@@ -597,11 +566,28 @@ export function AutoSamplingPanel(props: Props) {
     /** The saved input is not connected. It is selected as soon as it is. */
     inputMissing = !!desiredAudio && inputsTold && !inputIsBack;
   useEffect(() => {
-    if (!desiredAudio) return;
-    if (audioDeviceId === desiredAudio) setDesiredAudio('');
-    else if (inputIsBack) onAudioDeviceChange(desiredAudio);
-    else if (audioDeviceId) onAudioDeviceChange('');
-  }, [audioDeviceId, desiredAudio, inputIsBack, onAudioDeviceChange]);
+    // An input that is open is not changed behind its back.
+    if (!desiredAudio || disabled) return;
+    if (!inputIsBack) {
+      if (audioDeviceId) onAudioDeviceChange('');
+    } else if (audioDeviceId === desiredAudio) setDesiredAudio('');
+    else onAudioDeviceChange(desiredAudio);
+  }, [audioDeviceId, desiredAudio, disabled, inputIsBack, onAudioDeviceChange]);
+  // An input that was unplugged is waited for like a saved one. With the default input nobody knows
+  // which one it was, so the sound has to be checked again.
+  const inputIds = audioDevices
+      .map(({ deviceId }) => deviceId)
+      .filter(Boolean)
+      .join('\n'),
+    knownInputsRef = useRef(inputIds);
+  useEffect(() => {
+    const known = knownInputsRef.current.split('\n').filter(Boolean),
+      there = inputIds.split('\n');
+    knownInputsRef.current = inputIds;
+    if (known.every((id) => there.includes(id))) return;
+    if (audioDeviceId && !there.includes(audioDeviceId)) setDesiredAudio(audioDeviceId);
+    else if (!audioDeviceId) invalidateCheck();
+  }, [audioDeviceId, inputIds, invalidateCheck]);
   useEffect(() => {
     // The saved input may be missing now. It is kept until it is back or another one is chosen, and
     // so is the saved output, which is often on the same interface. Nothing else writes a setup.
@@ -701,7 +687,7 @@ export function AutoSamplingPanel(props: Props) {
       if (mountedRef.current)
         setMidiAsked({
           state: 'refused',
-          reason: `${reason instanceof Error ? reason.message : 'MIDI permission was denied.'} Allow MIDI access for this site in the browser, then try again. To continue without MIDI: ${manualAlternatives(guided)}`,
+          reason: `${reason instanceof Error ? reason.message : 'MIDI permission was denied.'} Allow MIDI access for this site in the browser, then try again. To go on without MIDI, ${MANUAL}`,
         });
     }
   };
@@ -748,7 +734,7 @@ export function AutoSamplingPanel(props: Props) {
   useEffect(() => {
     if (forDrums ? !kitProblem : !fieldProblem) setStartRefused(false);
   }, [fieldProblem, forDrums, kitProblem]);
-  // End note and spacing choose the later range; every setting affecting the checked sound invalidates evidence.
+  // The highest note and the step only choose the range. All else belongs to the sound that was checked.
   const routeKey = [
     profile,
     audioDeviceId,
@@ -787,15 +773,11 @@ export function AutoSamplingPanel(props: Props) {
   }, [checkEvidence, checkedNoteLeft, invalidateCheck]);
   const checkReady =
     checkEvidence?.routeKey === routeKey &&
-    (!guided || heardConfirmed) &&
-    (!drums || checkRows.some(isCheckedRow));
+    heardAudio === checkEvidence.audioBuffer &&
+    !checkedNoteLeft;
   useEffect(() => {
     if (checkReady) severalSounds.answerFor();
   }, [checkReady]);
-  const routeChosen = midiEnabled && !!outputId;
-  useEffect(() => {
-    onConnectionReadyChange?.(routeChosen);
-  }, [onConnectionReadyChange, routeChosen]);
   // A note is missing until it was recorded. Another take or zone on its key does not change that:
   // a take that sounds an octave off may have been moved there.
   const actionNow = ({ pad }: RunNote) =>
@@ -851,12 +833,12 @@ export function AutoSamplingPanel(props: Props) {
       return `${describe(missing)}${runs.length > 1 ? `, run ${runs.indexOf(missing.run) + 1} of ${runs.length}` : ''}`;
     };
   const describeRetry = (retry: Retry) =>
-    `${describe(retry)}${retry.position ? ` (take ${retry.position} in review)` : ''}`;
+    `${describe(retry)}${retry.position ? ` (${retry.position})` : ''}`;
   // Only as long as the tray shows it like this.
   const kept = keptRetry && reviewTakes?.find(({ id }) => id === keptRetry.takeId),
     keptText =
       keptRetry && (!reviewTakes || (kept && !kept.selected))
-        ? `The new attempt for ${describe(keptRetry)} needs another retry. It waits in review and is not selected.`
+        ? `The new recording of ${describe(keptRetry)} has a problem too. It is not ticked.`
         : '';
   /** The last kit gave nothing at all to hear. */
   const allSilent =
@@ -877,13 +859,12 @@ export function AutoSamplingPanel(props: Props) {
   /** What every recording needs. Throws what is missing. */
   const connectedOutput = () => {
     if (inputMissing)
-      throw new Error('Choose an audio input after the saved device could not be found.');
-    if (desiredAudio)
-      throw new Error('Press Connect first, so that the saved audio input can be found.');
+      throw new Error('Choose where the sound comes from. The saved input is not connected.');
+    if (desiredAudio) throw new Error('Press Connect first, so that the saved input can be found.');
     if (!midiEnabled) throw new Error('Press Connect first. Notes are sent over MIDI.');
     const output = WebMidi.getOutputById(outputId);
     if (!output || output.state !== 'connected')
-      throw new Error('Choose a connected MIDI output before starting.');
+      throw new Error('Choose where the notes go to first.');
     return output;
   };
   const beginSounds = async () => {
@@ -895,8 +876,9 @@ export function AutoSamplingPanel(props: Props) {
         { prepare, ...recorder } = severalSoundsWith,
         isConnected = () => WebMidi.getOutputById(outputId)?.state === 'connected';
       // Nobody reviews these sounds before they are saved.
-      if (!checkReady) throw new Error(CHECK_FIRST);
+      if (!checkReady) throw new Error(HEAR_FIRST);
       onStopAudition();
+      setLatest('run');
       setProgress('');
       const reasons = await severalSounds.start(
         {
@@ -966,13 +948,10 @@ export function AutoSamplingPanel(props: Props) {
       return;
     }
     setStartRefused(false);
-    // Something new can rely on a sound check that was made since. What goes on with a recording
-    // from before the change cannot: the check may have been for the next sound.
-    const earlier = retry ?? missing ?? again?.[0],
-      needsSoundBack = earlier
-        ? [earlier, ...(again ?? [])].some(isFromBefore)
-        : !checkSound && !checkReady;
-    if (soundChanged && !soundIsBack && needsSoundBack) {
+    // Something new relies on the test note that was heard since. What goes on with a recording from
+    // before the change cannot: the test note may have been for the next sound.
+    const earlier = retry ?? missing ?? again?.[0];
+    if (soundChanged && !soundIsBack && earlier && [earlier, ...(again ?? [])].some(isFromBefore)) {
       setError('');
       setSoundRefused(true);
       soundBackRef.current?.focus();
@@ -985,6 +964,9 @@ export function AutoSamplingPanel(props: Props) {
       return;
     }
     pressedRef.current = document.activeElement;
+    latestRef.current = checkSound ? 'check' : 'run';
+    setLatest(latestRef.current);
+    setCheckSilent(false);
     setError('');
     if (checkSound) {
       invalidateCheck();
@@ -1067,6 +1049,7 @@ export function AutoSamplingPanel(props: Props) {
     try {
       notes = kit || onlyNote === undefined ? validateAutoSampleSettings(runSettings) : [onlyNote];
       if (kitNotes) notes = kitNotes.map(({ note }) => note);
+      runTotalRef.current = notes.length;
       // The real rate is only known once the input is open; `admit` below decides then.
       const refused = refusal(undefined, notes.length);
       if (refused && checkSound) throw new Error(refused);
@@ -1077,19 +1060,14 @@ export function AutoSamplingPanel(props: Props) {
           retry || missing || kit ? undefined : notes.find((note) => existingRoots.includes(note));
         if (conflict !== undefined)
           throw new Error(
-            `MIDI root ${conflict} is already occupied. Resolve the destination before capture.`,
+            `${capital(describeNote(conflict))} has a recording already. Remove that one first, or choose other notes.`,
           );
         if (!replacing && freeZones !== undefined && freeZones <= 0)
           throw new Error(
-            'This instrument has no free zone, so new takes could not be added. Remove a zone first.',
+            'This instrument is full, so new recordings could not be added. Remove a recording first.',
           );
         if (refused) throw new Error(refused);
-        if ((guided || (onlyNote === undefined && profile !== 'custom')) && !checkReady)
-          throw new Error(
-            forDrums
-              ? 'Check sound first: play a test note and listen to the test recording before recording with the current settings.'
-              : CHECK_FIRST,
-          );
+        if (!checkReady) throw new Error(HEAR_FIRST);
       }
       const output = connectedOutput();
       lease = reserve();
@@ -1143,8 +1121,7 @@ export function AutoSamplingPanel(props: Props) {
         onTake: (result) => {
           if (runId !== runIdRef.current) return;
           if (checkSound) {
-            const peak = notePeak(result.take),
-              level = levelLabel(peak);
+            const peak = notePeak(result.take);
             if (
               result.selected &&
               Number.isFinite(peak) &&
@@ -1158,7 +1135,6 @@ export function AutoSamplingPanel(props: Props) {
                 audioBuffer: result.take.audioBuffer,
                 rootNote: result.rootNote,
                 padIndex: asPlanned(result.rootNote).pad?.padIndex,
-                level,
                 notices: result.warnings,
               };
             else if (evidenceGenerationRef.current === evidenceGeneration) {
@@ -1169,7 +1145,7 @@ export function AutoSamplingPanel(props: Props) {
                   ? 'The sound coming back is too quiet. Turn the instrument up or check the audio input, then play the test note again.'
                   : 'The sound coming back is too loud. Turn the instrument down, then play the test note again.';
               const advice = result.selected ? result.warnings : [];
-              setError(`Sound check needs attention: ${level}. ${[concern, ...advice].join(' ')}`);
+              setError([concern, ...advice].join(' '));
             }
             return;
           }
@@ -1210,6 +1186,7 @@ export function AutoSamplingPanel(props: Props) {
               setProgress(
                 `${capital(told)} stayed silent. This is fine when your instrument has no sound on this note.${checkRows.length > 1 ? ' Try the next pad.' : ''}`,
               );
+              setCheckSilent(true);
               return;
             }
             if (retry) {
@@ -1236,14 +1213,14 @@ export function AutoSamplingPanel(props: Props) {
         }),
         onProgress: (completed, total, note) => {
           if (runId !== runIdRef.current || checkSound) return;
-          if (kit && !retry)
+          if (retry) {
+            if (!failedAgain) setProgress(`${capital(describePlanned(note))} was recorded again.`);
+          } else
             setProgress(
               completed === total
                 ? drumRunResult(total, silentCount, warnedCount)
                 : `Played ${completed} of ${total}: ${describePlanned(note)} was recorded.`,
             );
-          else if (!failedAgain)
-            setProgress(`Recorded ${completed} of ${total}: ${describePlanned(note)}.`);
         },
         onError: (message) => {
           if (coveredRef.current && mountedRef.current && sampler?.noteMaySound)
@@ -1277,9 +1254,12 @@ export function AutoSamplingPanel(props: Props) {
           pendingCheck.audioBuffer.length * pendingCheck.audioBuffer.numberOfChannels * 4;
         checkBytesRef.current = bytes;
         onCheckBytesChange(bytes);
-        const told = `Sound check passed on ${describePlanned(pendingCheck.rootNote)}: ${pendingCheck.level}. ${pendingCheck.notices.map((notice) => `${notice} `).join('')}${forDrums ? 'Listen to the test recording to hear whether it is the right sound.' : 'Listen to the test recording and confirm what you heard.'}`;
+        const checked = asPlanned(pendingCheck.rootNote),
+          told =
+            `Sound received${checked.pad ? ` from ${namedPad(checked.pad.padIndex)}` : ''}, ${describeNote(checked.note)}. ${pendingCheck.notices.join(' ')}`.trim();
         setCheckEvidence({ ...pendingCheck, told });
-        setHeardConfirmed(false);
+        // The input was open for it, so there is nothing to ask for any more.
+        setSoundAsked({ state: 'ready' });
         setProgress(told);
       } else if (checkSound && evidenceGenerationRef.current === evidenceGeneration)
         invalidateCheck();
@@ -1298,14 +1278,6 @@ export function AutoSamplingPanel(props: Props) {
         setProgress((current) => (current === passing ? '' : current));
         setRunning(false);
         onRunningChange(false);
-        if (
-          sampler &&
-          guided &&
-          !checkSound &&
-          !refusedAtStart &&
-          (runTakeCountRef.current > 0 || retainedCount > 0)
-        )
-          onCaptureReview?.();
       }
     }
   };
@@ -1315,7 +1287,8 @@ export function AutoSamplingPanel(props: Props) {
     if (!owned) return;
     const lease = leaseRef.current,
       barrier = cleanupBarrierRef.current;
-    invalidateCheck();
+    const isCheck = latestRef.current === 'check';
+    if (isCheck) invalidateCheck();
     const stopId = ++runIdRef.current;
     const operation = (async () => {
       try {
@@ -1330,14 +1303,12 @@ export function AutoSamplingPanel(props: Props) {
         samplerRef.current = undefined;
         setRunning(false);
         onRunningChange(false);
-        const hasTakes = runTakeCountRef.current > 0 || retainedCount > 0;
         setUnfinishedNotes((current) => joined(current, pendingNotesRef.current));
         setProgress(
-          hasTakes
-            ? 'Automatic recording stopped. Finished takes remain in review.'
-            : 'Automatic recording stopped before a take was completed.',
+          isCheck
+            ? 'The test was stopped.'
+            : `Stopped. ${runTakeCountRef.current} of ${runTotalRef.current} recorded.`,
         );
-        if (hasTakes) onCaptureReview?.();
       }
     })();
     stopOperationRef.current = operation;
@@ -1346,7 +1317,7 @@ export function AutoSamplingPanel(props: Props) {
     } finally {
       if (stopOperationRef.current === operation) stopOperationRef.current = undefined;
     }
-  }, [invalidateCheck, onCaptureReview, onRunningChange, retainedCount]);
+  }, [invalidateCheck, onRunningChange]);
   useEffect(() => {
     const changed = () => {
       invalidateCheck();
@@ -1357,7 +1328,7 @@ export function AutoSamplingPanel(props: Props) {
         // The output is gone, so its note-off is refused as well. This message covers both.
         void stop();
         setError(
-          'The selected MIDI output disconnected. Reconnect it, then retry. If the instrument is still sounding, stop the note on the instrument.',
+          'The MIDI output was disconnected. Connect it again. If the instrument is still sounding, stop the note on the instrument.',
         );
       }
     };
@@ -1369,9 +1340,7 @@ export function AutoSamplingPanel(props: Props) {
   useEffect(() => {
     const visibility = () => {
       if (document.hidden && samplerRef.current) {
-        setError(
-          'Automatic recording stopped because the page was hidden. Finished takes remain in review.',
-        );
+        setError('The recording stopped because the page was hidden. What was recorded is kept.');
         void stop();
       }
     };
@@ -1396,40 +1365,52 @@ export function AutoSamplingPanel(props: Props) {
       return [];
     }
   }, [settings]);
-  const captureSeconds =
-    notes.length * (settings.holdSeconds + settings.tailSeconds + settings.settleSeconds);
-  const showConnect = !guided || guidedStep === 'connect',
-    showCapture = !drums && (!guided || guidedStep === 'capture'),
-    showReview = guided && guidedStep === 'review';
+  const emphasis = (primary: boolean) =>
+      primary ? { className: 'studio-button-primary' } : { style: button },
+    soundSpace = { retained: spaceRef.current.retained, checkBytes: checkBytesRef.current };
   const hasEvidence = checkEvidence?.routeKey === routeKey,
-    lastNote = notes[notes.length - 1];
-  const toldNotes = (some: RunNote[]) =>
-    some.map((note) => ({ key: `${note.note}:${note.pad?.padIndex}`, text: describe(note) }));
+    lastNote = notes[notes.length - 1],
+    checking = ownRunning && latest === 'check',
+    recording = ownRunning && latest === 'run',
+    unavailable = running || disabled || previewActive;
   const tryNextPad = () => {
     const next = checkRows[(checkRows.indexOf(checkRow) + 1) % checkRows.length];
     setChecked(next);
     void begin(next.note, { checkSound: true });
   };
-  // Opening the panel took its button away. Starting and ending a run turn buttons off and on, or
-  // take away the one that stops a sound check between several sounds.
-  useEffect(() => {
-    if (forDrums && isInTopDialog(panelRef.current)) panelRef.current?.focus();
-  }, [forDrums]);
+  const listen = async (audioBuffer: AudioBuffer) => {
+    setListening(true);
+    const wasHeard = await onAuditionCheck?.(audioBuffer);
+    if (!mountedRef.current) return;
+    setListening(false);
+    if (wasHeard) setHeardAudio(audioBuffer);
+  };
+  // Starting and ending a run take away the button that was pressed.
   useEffect(() => {
     const panel = panelRef.current,
-      focused = document.activeElement,
       pressed = pressedRef.current;
-    if (!(forDrums || several) || !panel || !pressed || !isInTopDialog(panel)) return;
-    if (focused && focused !== document.body && !focused.matches(':disabled')) return;
-    const usable = (control: Element | null) =>
-      control?.isConnected && panel.contains(control) && !control.matches(':disabled')
-        ? (control as HTMLElement)
-        : undefined;
-    (ownRunning
-      ? usable(panel.querySelector('[data-kit-stop], [data-own-stop]'))
-      : (usable(pressed) ?? usable(panel.querySelector('[data-kit-start]')) ?? panel)
-    )?.focus();
-  }, [forDrums, ownRunning, several]);
+    if (!panel || !pressed || !isInTopDialog(panel) || !noControlHasFocus()) return;
+    const window = panel.closest('[role="dialog"]') ?? panel,
+      isUsable = (control: Element | null): control is HTMLElement =>
+        !!control?.isConnected && !control.matches(':disabled'),
+      find = (...selectors: string[]) =>
+        selectors.map((selector) => window.querySelector(selector)).find(isUsable);
+    if (ownRunning) find('[data-own-stop]')?.focus();
+    else {
+      pressedRef.current = null;
+      (
+        (latestRef.current === 'check'
+          ? find('[data-check-listen]', '[data-check-next]')
+          : runTakeCountRef.current
+            ? find('[data-add-recordings]', '[data-recordings-heading]')
+            : isUsable(pressed) && !pressed.matches('[data-start]')
+              ? pressed
+              : undefined) ??
+        find('[data-check-start]') ??
+        panel
+      ).focus();
+    }
+  }, [ownRunning]);
   // To what comes next after the browser has answered.
   useEffect(() => {
     if (connecting || !connectedRef.current) return;
@@ -1444,23 +1425,6 @@ export function AutoSamplingPanel(props: Props) {
       .find((control) => control && !control.matches(':disabled'))
       ?.focus();
   }, [connecting]);
-  /** Going back to review only shows what is there, so it needs no valid sound check. */
-  const returnToReview = () => {
-    onStopAudition();
-    onGuidedStepChange?.('review');
-  };
-  /** Whether something can be recorded here that needs the sound from before several sounds. */
-  const asksForSound =
-    soundChanged &&
-    !soundsRunning &&
-    (showCapture || showReview || forDrums) &&
-    (missingNotes.some(isFromBefore) ||
-      silentAgain.some(isFromBefore) ||
-      (retries.some(isFromBefore) && (showReview || (!guided && !several))) ||
-      (!guided && !several && (!checkReady || soundIsBack)));
-  /** A wrong number that refuses the sound check, although its field is only in the Record step. */
-  const wrongInRecord = RANGE_ONLY.find((label) => fieldProblems[label]);
-  const continueWithRetries = retries.length > 0 || missingNotes.length > 0;
   const strictField = (label: string): FieldProblem => ({
     problem: fieldProblems[label]?.reason,
     typed: fieldProblems[label]?.typed,
@@ -1474,116 +1438,158 @@ export function AutoSamplingPanel(props: Props) {
     setTypedProblems((current) =>
       Object.fromEntries(Object.entries(current).filter(([label]) => !labels.includes(label))),
     );
-  const strict = (label: string) => (isStrict ? { strict: strictField(label) } : {});
-  const holdField = (
-    <NumberField
-      label="Hold duration"
-      {...strict('Hold duration')}
-      hint="seconds each note is held"
-      value={settings.holdSeconds}
-      {...NUMBERS['Hold duration'].range}
-      disabled={running}
-      set={(value) => setNumber('holdSeconds', value)}
-    />
-  );
-  const timingFields = (
-    <>
+  const numberField = (label: keyof typeof NUMBERS, hint?: string) => {
+    const { setting, range } = NUMBERS[label];
+    return (
       <NumberField
-        label="Release tail"
-        {...strict('Release tail')}
-        hint={
-          settings.stopWhenFaded
-            ? 'longest time to record after release, in seconds'
-            : 'seconds recorded after release'
-        }
-        value={settings.tailSeconds}
-        {...NUMBERS['Release tail'].range}
+        label={label}
+        {...(isStrict && { strict: strictField(label) })}
+        hint={hint}
+        value={settings[setting]}
+        {...range}
         disabled={running}
-        set={(value) => setNumber('tailSeconds', value)}
+        set={(value) => setNumber(setting, value)}
       />
-      <NumberField
-        label="Between-note settling"
-        {...strict('Between-note settling')}
-        hint="seconds between notes"
-        value={settings.settleSeconds}
-        {...NUMBERS['Between-note settling'].range}
-        disabled={running}
-        set={(value) => setNumber('settleSeconds', value)}
-      />
-      <NumberField
-        label="Audio readiness timeout"
-        {...strict('Audio readiness timeout')}
-        hint="seconds to wait for the input"
-        value={settings.readinessTimeoutSeconds}
-        {...NUMBERS['Audio readiness timeout'].range}
-        disabled={running}
-        set={(value) => setNumber('readinessTimeoutSeconds', value)}
-      />
-    </>
-  );
-  const emphasis = (primary: boolean) =>
-    primary ? { className: 'studio-button-primary' } : { style: button };
+    );
+  };
   /** Ends what this panel records itself. A run of several sounds has a button of its own. */
-  const ownStop = (
+  const ownStop = (text: string) => (
     <button
+      // Another button than the one that began it, so that a held Enter does not press it.
+      key="stop"
       type="button"
       data-own-stop
+      className="studio-button-primary"
       onKeyDown={ignoreHeldEnter}
       onClick={() => void stop()}
-      disabled={!ownRunning}
-      {...emphasis(ownRunning)}
     >
-      Stop automatic recording
+      {text}
     </button>
   );
-  return (
-    <fieldset
-      ref={panelRef}
-      data-studio-automatic-panel
-      data-initial-focus={props.initialFocus ? 'true' : undefined}
-      tabIndex={-1}
-      disabled={disabled && !running}
-      className={guided ? 'studio-guided-panel' : undefined}
-      style={{
-        border: '1px solid var(--color-border-medium, #bbb)',
-        borderRadius: 6,
-        padding: 10,
-        marginTop: 12,
-      }}
-    >
-      <legend>{guided ? 'Guided automatic recording' : 'Record notes automatically'}</legend>
-      {showConnect && (
-        <section aria-labelledby={guided ? 'guided-connect-heading' : undefined}>
-          {guided && <h3 id="guided-connect-heading">Connect and check</h3>}
-          <p data-studio-pick-sound>
-            <strong>Choose the sound first.</strong> {pickSoundHelp(source)}
+  /** Why Start is still closed, or nothing. */
+  const startsAfter = checkReady
+      ? ''
+      : connecting || midi.state !== 'ready' || sound.state !== 'ready'
+        ? 'Connect first.'
+        : inputMissing
+          ? 'Choose where the sound comes from first.'
+          : !outputId
+            ? 'Choose where the notes go to first.'
+            : hasEvidence
+              ? HEAR_FIRST
+              : soundChanged
+                ? 'Play the test note again and listen to it. The instrument may be on another sound now.'
+                : 'Play the test note first, then listen to it.',
+    startText = `${checkReady ? 'This is the right sound. ' : ''}Start recording`,
+    startBlocked = unavailable || !checkReady;
+  /** A setting that stops Start, and where it is. Pads that wait for an answer are in view already. */
+  const isUndecided = !!kit?.rows.some(({ action }) => action === 'undecided'),
+    problem = forDrums ? kitProblem : fieldProblem,
+    wrongField =
+      Object.keys(fieldProblems).at(0) ??
+      (!kit?.problem || matched
+        ? ''
+        : settings.startNote + kitSize.pads > 128
+          ? 'First note'
+          : 'First pad'),
+    /** What a recording takes at most, for this many notes. */
+    duration = (count: number) =>
+      `${settings.stopWhenFaded ? 'At most about' : 'About'} ${durationText(count * (settings.holdSeconds + settings.tailSeconds + settings.settleSeconds))}, and a short wait before each note.`;
+  const kitPlan = () => {
+    const rows = kit?.rows ?? [],
+      played = checkRows.length,
+      kept = rows.filter(({ action }) => action === 'keep').map(({ padIndex }) => padIndex);
+    return [
+      `${played} ${played === 1 ? 'pad' : 'pads'}, ${matched ? 'OP-XY layout' : 'in order'}.`,
+      kept.length &&
+        `${padSubject(kept)} ${kept.length === 1 ? 'keeps its sound and is' : 'keep their sounds and are'} not recorded.`,
+      matched &&
+        layout.leftOut.length &&
+        `${padSubject(layout.leftOut)} ${layout.leftOut.length === 1 ? 'is' : 'are'} left out.`,
+      duration(played),
+    ]
+      .filter(Boolean)
+      .join(' ');
+  };
+  const rangePlan = () =>
+    lastNote === undefined
+      ? 'The lowest note must not be higher than the highest note.'
+      : `${notes.length} note${notes.length === 1 ? '' : 's'}, ${describeNote(notes[0])}${notes.length > 1 ? ` to ${describeNote(lastNote)}` : ''}. ${
+          notes.length > AUTO_SAMPLE_LIMITS.notes
+            ? `One recording can have at most ${AUTO_SAMPLE_LIMITS.notes} notes. Choose notes that are closer together, or a larger note step.`
+            : duration(notes.length)
+        }`;
+  /** How many settings behind Advanced are not standard. */
+  const usual = forDrums ? drumDefaults : defaults,
+    changed =
+      Object.values(NUMBERS).filter(
+        ({ setting }) =>
+          !['startNote', 'endNote'].includes(setting) && settings[setting] !== usual[setting],
+      ).length +
+      [
+        !settings.stopWhenFaded,
+        profile !== 'custom',
+        several,
+        ...(forDrums
+          ? matched
+            ? [...Object.keys(layout.notes), ...layout.leftOut].map(() => true)
+            : [
+                true,
+                settings.startNote !== usual.startNote,
+                kitSize.pads !== DEFAULT_PADS,
+                firstPad !== 0,
+              ]
+          : []),
+      ].filter(Boolean).length;
+  const inReview = ({ takeId }: { takeId: string }) => reviewTakes?.some(({ id }) => id === takeId),
+    /** Recordings that are not here any more have no row that could offer it. */
+    retriesHere = retries.filter((retry) => !inReview(retry) && isWanted(retry)),
+    asksForSound =
+      soundChanged &&
+      !soundsRunning &&
+      [...missingNotes, ...silentAgain, ...retries].some(isFromBefore),
+    /** Notes that are recorded again need a test note that was heard as well. */
+    againBlocked = unavailable || !checkReady,
+    againText = (count: number, kind: string) =>
+      `Record ${count === 1 ? `the ${kind} note` : `the ${count} ${kind} notes`}`,
+    listed = (some: RunNote[]) => some.map(describe).join('; ');
+  const news = (of: typeof latest) =>
+    latest === of && (
+      <>
+        {(progress || (of === 'run' && keptText)) && (
+          <p role="status">
+            {progress || keptText}
+            {of === 'check' && checkReady && ' You have heard it.'}
           </p>
-          <h4>1. Connect</h4>
-          <p>{connectHelp(source)} Nothing is turned on until you use the buttons below.</p>
+        )}
+        {error && <p role="alert">{error}</p>}
+      </>
+    );
+  return (
+    <>
+      <fieldset
+        ref={panelRef}
+        data-studio-automatic-panel
+        tabIndex={-1}
+        aria-label="Let the app play the notes"
+        disabled={disabled && !running}
+        hidden={hidden}
+        className="studio-recorder"
+      >
+        <section aria-labelledby="recorder-connect">
+          <h3 id="recorder-connect">1. Connect</h3>
           <div className="studio-guided-fields">
-            {guided && (
-              <label>
-                Audio input
-                <select
-                  aria-label="Guided audio input"
-                  value={audioDeviceId}
-                  disabled={running}
-                  onChange={(event) => onExplicitAudioDeviceChange(event.target.value)}
-                  style={{ ...button, width: '100%' }}
-                >
-                  <option value="">Default input</option>
-                  {audioDevices.map((device) => (
-                    <option key={device.deviceId} value={device.deviceId}>
-                      {device.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+            <SoundSource
+              devices={audioDevices}
+              value={audioDeviceId}
+              missing={inputMissing}
+              disabled={running}
+              onChange={onExplicitAudioDeviceChange}
+            />
             <label>
-              MIDI output
+              Notes go to (MIDI)
               <select
-                aria-label="MIDI output"
+                aria-label="Notes go to (MIDI)"
                 data-connected-first={outputId ? undefined : ''}
                 value={outputId}
                 disabled={!midiEnabled || running}
@@ -1599,7 +1605,7 @@ export function AutoSamplingPanel(props: Props) {
               </select>
             </label>
           </div>
-          <div ref={connectRef} data-connection>
+          <div ref={connectRef} data-connection className="studio-connection">
             {[sound, midi].some(({ state }) => state === 'idle' || state === 'asking') && (
               <button
                 type="button"
@@ -1610,7 +1616,7 @@ export function AutoSamplingPanel(props: Props) {
                   ])
                 }
                 disabled={running || connecting || previewActive}
-                {...emphasis(true)}
+                className="studio-button-primary"
               >
                 Connect
               </button>
@@ -1648,325 +1654,335 @@ export function AutoSamplingPanel(props: Props) {
           </div>
           {inputMissing && (
             <p role="alert">
-              The saved audio input is unavailable. Choose an input before capture, or connect it
-              again.
+              The saved input is not connected. Connect it again, or choose where the sound comes
+              from.
             </p>
           )}
           {!midiEnabled && !midiApi && (
             <p role="note" data-studio-midi-unsupported>
-              This browser cannot send MIDI, so automatic recording cannot play your instrument
-              here. To use it, open this app in a browser that supports Web MIDI, such as Chrome or
-              Edge on a computer. To continue in this browser: {manualAlternatives(guided)}
+              This browser cannot send MIDI, so the app cannot play your instrument here. Open it in
+              a browser that supports Web MIDI, such as Chrome or Edge on a computer. To go on in
+              this browser, {MANUAL}
             </p>
           )}
-          <details>
-            <summary style={summary}>Optional MIDI details</summary>
-            <div className="studio-guided-fields">
-              <label>
-                Routing example (optional)
-                <select
-                  aria-label="Routing profile"
-                  value={profile}
-                  disabled={running}
-                  onChange={(event) => applyProfile(event.target.value as Profile)}
-                  style={{ ...button, width: '100%' }}
-                >
-                  <option value="custom">Custom hardware or software</option>
-                  <option value="nina-digitakt">Hardware routing example</option>
-                  <option value="ableton">Software routing example</option>
-                </select>
-              </label>
-              <NumberField
-                label="MIDI channel"
-                {...strict('MIDI channel')}
-                value={settings.channel}
-                {...NUMBERS['MIDI channel'].range}
-                disabled={running}
-                set={(value) => setNumber('channel', value)}
-              />
-              <NumberField
-                label="Velocity"
-                {...strict('Velocity')}
-                value={settings.velocity}
-                {...NUMBERS['Velocity'].range}
-                disabled={running}
-                set={(value) => setNumber('velocity', value)}
-              />
-            </div>
-            <p>
-              {profileHelp(profile)} Each routing example remembers its own input, output and
-              settings. Changing these details means the sound check must be repeated.
-            </p>
-          </details>
-          {guided && (
-            // A check can be refused because of these, and the Record step is only open after it.
-            <details>
-              <summary style={summary}>Hold and release times</summary>
-              <div className="studio-guided-fields">
-                {holdField}
-                {timingFields}
-              </div>
-              <p>The test note uses the same times as the recording.</p>
-            </details>
-          )}
-          <details>
-            <summary style={summary}>Connection checklist</summary>
-            <ol>
-              {(forDrums
-                ? [...setupSteps[profile].slice(0, -1), kitCheckStep]
-                : setupSteps[profile]
-              ).map((step) => (
-                <li key={step}>{step}</li>
-              ))}
-            </ol>
-            <p>
-              The check measures the sound that comes back but cannot identify the instrument, and
-              this app does not play the incoming sound while it records.{' '}
-              {forDrums
-                ? 'Listen to the test recording to hear what was recorded.'
-                : 'Listen to the test recording and confirm it yourself.'}
-            </p>
-          </details>
-          <h4>2. Check</h4>
+        </section>
+        <section aria-labelledby="recorder-check">
+          <h3 id="recorder-check">2. Check</h3>
           <p>
-            <strong>Play a test note</strong> sends one note to your instrument and records what
-            comes back{guided || drums ? '' : '; it uses the start note'}.{' '}
-            <strong>Listen to test recording</strong> plays that recording on this computer and does
-            not play your instrument again.
+            {source === 'software'
+              ? 'Open the instrument in your music software, then play a test note.'
+              : 'Choose the sound on your instrument, then play a test note.'}
           </p>
-          {guided && (
-            <div className="studio-guided-fields">
-              <NumberField
-                label="Test note"
-                inputLabel="Start note"
-                {...strict('Start note')}
-                hint={noteLabel?.(settings.startNote)}
-                value={settings.startNote}
-                {...NUMBERS['Start note'].range}
-                disabled={running}
-                set={(value) => setNumber('startNote', value)}
-              />
-            </div>
-          )}
-          {checkRow && (
-            <label className="studio-kit-check">
-              Pad for the test note
-              <select
-                aria-label="Pad for the test note"
-                value={checkValue(checkRow)}
-                disabled={running}
-                onChange={(event) =>
-                  setChecked(
-                    checkRows.find((row) => checkValue(row) === Number(event.target.value)),
-                  )
-                }
-                style={{ ...button, width: '100%' }}
-              >
-                {checkRows.map((row) => (
-                  <option key={row.padIndex} value={checkValue(row)}>
-                    {capital(namedPad(row.padIndex))}, {describeNote(row.note)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
           <div className="studio-action-row">
-            <button
-              type="button"
-              data-check-start
-              onKeyDown={ignoreHeldEnter}
-              onClick={() =>
-                void begin(drums ? checkRow?.note : settings.startNote, { checkSound: true })
-              }
-              disabled={running || disabled || previewActive || (!!drums && !checkRow)}
-              {...emphasis(guided && midiEnabled && !hasEvidence)}
-            >
-              Play a test note
-            </button>
-            {checkRows.length > 1 && (
+            {checking ? (
+              ownStop('Stop')
+            ) : (
+              <button
+                key="check"
+                type="button"
+                data-check-start
+                onKeyDown={ignoreHeldEnter}
+                onClick={() =>
+                  void begin(drums ? checkRow?.note : settings.startNote, { checkSound: true })
+                }
+                disabled={unavailable || (!!drums && !checkRow)}
+                {...emphasis(midiEnabled && !!outputId && !hasEvidence && !running)}
+              >
+                Play a test note
+              </button>
+            )}
+            {checkSilent && checkRows.length > 1 && (
               <button
                 type="button"
+                data-check-next
                 onKeyDown={ignoreHeldEnter}
                 onClick={tryNextPad}
-                disabled={running || disabled || previewActive}
-                style={button}
+                disabled={unavailable}
+                {...emphasis(!running)}
               >
                 Try the next pad
               </button>
             )}
-            {guidedStep === 'connect' && (
+            {hasEvidence && (
               <button
                 type="button"
-                onClick={() => void stop()}
-                disabled={!ownRunning}
-                style={button}
+                data-check-listen
+                onKeyDown={ignoreHeldEnter}
+                onClick={() =>
+                  listening ? onStopAudition() : void listen(checkEvidence.audioBuffer)
+                }
+                disabled={running || (previewActive && !listening)}
+                {...emphasis(!checkReady)}
               >
-                Stop sound check
+                {listening ? 'Stop' : 'Listen to it'}
               </button>
             )}
-            {checkEvidence && hasEvidence && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => onAuditionCheck?.(checkEvidence.audioBuffer)}
-                  disabled={running || previewActive}
-                  {...emphasis(guided && !heardConfirmed)}
-                >
-                  Listen to test recording
-                </button>
-                <button
-                  type="button"
-                  onClick={onStopAudition}
-                  disabled={!previewActive}
-                  style={button}
-                >
-                  Stop listening
-                </button>
-              </>
-            )}
           </div>
-          {hasEvidence && guided && (
-            <label className="studio-guided-confirm">
-              <input
-                type="checkbox"
-                checked={heardConfirmed}
-                disabled={running}
-                onChange={(event) => setHeardConfirmed(event.target.checked)}
-              />{' '}
-              I heard the intended instrument in the test recording.
-            </label>
-          )}
-          {(guided || several || profile !== 'custom') && !soundsRunning && (
-            <p role="status">
-              {checkReady
-                ? 'Sound check confirmed for the current settings.'
-                : guided
-                  ? 'Before recording: play a test note, listen to the test recording, and confirm you heard the intended instrument. Changing the connection or these settings asks for a new check.'
-                  : several
-                    ? 'A sound check is required before several sounds are recorded.'
-                    : 'A sound check is required before recording a range with a saved routing example.'}
-            </p>
-          )}
-          {guided && (
-            <div className="studio-guided-actions">
-              {wrongInRecord && (
-                <button
-                  type="button"
-                  onClick={() => onGuidedStepChange?.('capture')}
-                  disabled={running || previewActive}
-                  {...emphasis(true)}
-                >
-                  Correct {wrongInRecord} in Record
-                </button>
-              )}
-              {continueWithRetries ? (
-                <button
-                  type="button"
-                  onClick={returnToReview}
-                  disabled={running || (!checkReady && !retainedCount)}
-                  {...emphasis(checkReady)}
-                >
-                  Return to review retries
-                </button>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => onGuidedStepChange?.('capture')}
-                    disabled={!checkReady || running || previewActive}
-                    {...emphasis(checkReady)}
-                  >
-                    Continue to record
-                  </button>
-                  {retainedCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={returnToReview}
-                      disabled={running}
-                      style={button}
-                    >
-                      Return to review
-                    </button>
-                  )}
-                </>
-              )}
+          {news('check')}
+        </section>
+        <section aria-labelledby="recorder-record">
+          <h3 id="recorder-record">3. Record</h3>
+          {!drums && (
+            <div className="studio-guided-fields">
+              {numberField('Lowest note', noteLabel?.(settings.startNote))}
+              {numberField('Highest note', noteLabel?.(settings.endNote))}
             </div>
           )}
-        </section>
-      )}
-      {asksForSound && (
-        <SoundBackConfirm
-          inputRef={soundBackRef}
-          confirmed={soundIsBack}
-          refused={soundRefused}
-          disabled={running}
-          onConfirm={(confirmed) => {
-            setSoundBackAt(confirmed ? soundChanges : undefined);
-            severalSounds.answerFor(confirmed ? soundChanges : soundsBefore);
-            setSoundRefused(false);
-          }}
-        />
-      )}
-      {showCapture && (
-        <section aria-labelledby={guided ? 'guided-capture-heading' : undefined}>
-          {guided ? <h3 id="guided-capture-heading">Record</h3> : <h4>3. Record</h4>}
-          {offersSeveral && <SoundCountChoice disabled={running} />}
-          <p>
-            Choose the lowest and highest note and how far apart the recorded notes are. Each note
-            is played on your instrument and recorded in turn.
-          </p>
-          <div className="studio-guided-fields">
-            <NumberField
-              label="Start note"
-              {...strict('Start note')}
-              hint={noteLabel?.(settings.startNote)}
-              value={settings.startNote}
-              {...NUMBERS['Start note'].range}
+          {drums && kit && (
+            <TakenPads
+              taken={kit.rows.filter(({ sound }) => sound)}
               disabled={running}
-              set={(value) => setNumber('startNote', value)}
+              onDecide={(choice) =>
+                drums.onDecide(
+                  kit.rows.map(({ padIndex }) => padIndex),
+                  choice,
+                )
+              }
             />
-            <NumberField
-              label="End note"
-              {...strict('End note')}
-              hint={noteLabel?.(settings.endNote)}
-              value={settings.endNote}
-              {...NUMBERS['End note'].range}
-              disabled={running}
-              set={(value) => setNumber('endNote', value)}
-            />
-            <NumberField
-              label="Note step"
-              {...strict('Note step')}
-              hint="semitones between notes"
-              value={settings.step}
-              {...NUMBERS['Note step'].range}
-              disabled={running}
-              set={(value) => setNumber('step', value)}
-            />
-            {holdField}
-          </div>
-          {!several && (
-            <p data-studio-range-summary>
-              {lastNote === undefined ? (
-                'This note range is not valid yet. The start note must not be higher than the end note.'
-              ) : (
-                <>
-                  Records {notes.length} note{notes.length === 1 ? '' : 's'} from{' '}
-                  {describeNote(notes[0])} to {describeNote(lastNote)}, every {settings.step}{' '}
-                  semitone
-                  {settings.step === 1 ? '' : 's'}.{' '}
-                  {settings.stopWhenFaded
-                    ? `Each take ends when the sound has faded, or after ${settings.tailSeconds} seconds of release tail. At most about ${captureSeconds.toFixed(0)} seconds, plus the wait for quiet before each note.`
-                    : `About ${captureSeconds.toFixed(1)} seconds, plus a short wait for the audio input before each note.`}
-                </>
+          )}
+          {/* One place for the reason, which is announced once Start was pressed. */}
+          {problem && !running && (
+            <p role={startRefused ? 'alert' : undefined} data-start-problem>
+              {problem}{' '}
+              {!isUndecided && (
+                <button
+                  type="button"
+                  style={button}
+                  onClick={() =>
+                    openAdvanced(panelRef.current, wrongField && `[aria-label="${wrongField}"]`)
+                  }
+                >
+                  Open it
+                </button>
               )}
-              {notes.length > AUTO_SAMPLE_LIMITS.notes &&
-                ` Automatic recording is limited to ${AUTO_SAMPLE_LIMITS.notes} notes; narrow the range or use a larger note step.`}
             </p>
           )}
-          <details>
-            <summary style={summary}>Optional timing details</summary>
-            <label className="studio-guided-confirm" style={{ minHeight: 44 }}>
+          {!running && (
+            <p role="status" data-starts-after>
+              {startsAfter || (problem || several ? '' : 'You can start now.')}
+            </p>
+          )}
+          {several ? (
+            <SeveralSoundsRun
+              settings={settings}
+              space={soundSpace}
+              notes={notes}
+              describeNote={describeNote}
+              settingsProblem={fieldProblem}
+              blocked={startBlocked}
+              refused={startRefused}
+              onRefused={setStartRefused}
+              onStart={() => void beginSounds()}
+              startText={startText}
+            />
+          ) : (
+            !recording && (
+              <>
+                {!problem && <p data-studio-range-summary>{drums ? kitPlan() : rangePlan()}</p>}
+                {kit?.rows.map(({ padIndex }) => {
+                  const text = drums && usedUnseenText(drums.pads, padIndex);
+                  return (
+                    text && (
+                      <p key={padIndex} data-kit-unseen>
+                        {text}
+                      </p>
+                    )
+                  );
+                })}
+                <button
+                  type="button"
+                  data-start
+                  onKeyDown={ignoreHeldEnter}
+                  onClick={() => void begin()}
+                  disabled={startBlocked}
+                  // With recordings that wait, adding them comes first.
+                  {...emphasis(!startBlocked && !reviewTakes?.length)}
+                >
+                  {startText}
+                </button>
+              </>
+            )
+          )}
+          {news('run')}
+          {recording && ownStop('Stop recording')}
+        </section>
+      </fieldset>
+      {!hidden && (
+        <>
+          {asksForSound && (
+            <SoundBackConfirm
+              inputRef={soundBackRef}
+              confirmed={soundIsBack}
+              refused={soundRefused}
+              disabled={running}
+              onConfirm={(confirmed) => {
+                setSoundBackAt(confirmed ? soundChanges : undefined);
+                severalSounds.answerFor(confirmed ? soundChanges : soundsBefore);
+                setSoundRefused(false);
+              }}
+            />
+          )}
+          {silentAgain.length > 0 && (
+            <LeftNotes
+              kind="silent"
+              text={`Nothing was heard for ${listed(silentAgain)}. ${silentAgain.length === 1 ? 'Its pad stays as it is' : 'Their pads stay as they are'}. This is fine when your instrument has no sound on ${silentAgain.length === 1 ? 'this note' : 'these notes'}.`}
+              again={[
+                {
+                  key: 'all',
+                  label: `${againText(silentAgain.length, 'silent')} again`,
+                  onAgain: () => void begin(undefined, { again: silentAgain }),
+                },
+              ]}
+              disabled={againBlocked}
+            >
+              {allSilent && (
+                <p>
+                  No note was heard at all. Check the MIDI channel,{' '}
+                  {matched ? 'the notes of the pads' : 'the first note'} and where the sound comes
+                  from, and play a test note.
+                </p>
+              )}
+            </LeftNotes>
+          )}
+          {missingNotes.length > 0 && (
+            <LeftNotes
+              kind="missing"
+              text={`The recording ended before ${listed(missingNotes)}. If something went wrong, fix that first.${
+                missingNotes.some((missing) => missingRuns(missing).length > 1)
+                  ? ' A note that is missing in several runs is there for each. Run 1 is the earliest.'
+                  : ''
+              }`}
+              again={
+                forDrums
+                  ? [
+                      {
+                        key: 'all',
+                        label: againText(missingNotes.length, 'missing'),
+                        onAgain: () => void begin(undefined, { again: missingNotes }),
+                      },
+                    ]
+                  : missingNotes.map((missing) => ({
+                      key: `${missing.run}:${missing.note}`,
+                      label: `Record missing ${describeMissing(missing)}`,
+                      onAgain: () => void begin(missing.note, { missing }),
+                    }))
+              }
+              disabled={againBlocked}
+            />
+          )}
+          {retriesHere.length > 0 && (
+            <div className="studio-action-row">
+              {retriesHere.map((retry) => (
+                <button
+                  key={retry.takeId}
+                  type="button"
+                  onKeyDown={ignoreHeldEnter}
+                  onClick={() => void begin(retry.note, { retry })}
+                  disabled={againBlocked}
+                  style={button}
+                >
+                  Record {describeRetry(retry)} again
+                </button>
+              ))}
+            </div>
+          )}
+          {failedRetry && (!reviewTakes || inReview(failedRetry)) && (
+            <p role="alert">
+              The new recording of {describe(failedRetry)} was not used, and the first one stays.{' '}
+              {failedRetry.messages.join(' ')}
+            </p>
+          )}
+          {openPads.length > 0 && (
+            <p role="alert">
+              {undecidedText(openPads)}
+              {openPads.some((open) => !kit?.rows.some(({ padIndex }) => padIndex === open)) &&
+                (matched
+                  ? ' Tick the box of each of these pads under Advanced, so that the question is about it.'
+                  : ' Set First pad and Number of pads under Advanced so that the question is about it.')}
+            </p>
+          )}
+        </>
+      )}
+      {children?.((takeId) => {
+        const retry = hidden ? undefined : retries.find((one) => one.takeId === takeId);
+        return retry && isWanted(retry)
+          ? { onAgain: () => void begin(retry.note, { retry }), disabled: againBlocked }
+          : undefined;
+      })}
+      {!hidden && (
+        <AdvancedSection changed={changed}>
+          <fieldset className="studio-recorder" disabled={disabled && !running}>
+            <label className="studio-kit-check">
+              Saved setup
+              <select
+                aria-label="Saved setup"
+                value={profile}
+                disabled={running}
+                onChange={(event) => applyProfile(event.target.value as Profile)}
+                style={{ ...button, width: '100%' }}
+              >
+                {profiles.map((name) => (
+                  <option key={name} value={name}>
+                    {setupNames[name]}
+                  </option>
+                ))}
+              </select>
+              <small>Each setup keeps its own input, output and settings.</small>
+            </label>
+            {offersSeveral && <SoundCountChoice disabled={running} />}
+            {several && <SoundList settings={settings} space={soundSpace} refused={startRefused} />}
+            {drums && kit && (
+              <KitSettings
+                layout={layout}
+                onInOrder={(inOrder) => setLayout((current) => ({ ...current, inOrder }))}
+                onPadNote={(padIndex, note) =>
+                  setLayout((current) => changePadNote(current, padIndex, note))
+                }
+                onLeaveOut={(padIndex, out) => {
+                  setLayout((current) => leavePadOut(current, padIndex, out));
+                  forgetTyped([padNoteField(padIndex)]);
+                }}
+                onStandardNotes={() => {
+                  setLayout(standardNotes);
+                  forgetTyped(PAD_NOTE_FIELDS);
+                }}
+                soundOn={(padIndex) => padSound(drums.pads, padIndex)?.name}
+                noteName={noteLabel}
+                firstNote={settings.startNote}
+                firstPad={firstPad}
+                count={kitSize.pads}
+                onFirstNote={(note) => setNumber('startNote', note)}
+                onFirstPad={setFirstPad}
+                onCount={(pads) => setKitSize({ pads, saved: pads })}
+                field={strictField}
+                rows={kit.rows}
+                describeNote={describeNote}
+                running={running}
+              />
+            )}
+            {checkRow && (
+              <label className="studio-kit-check">
+                Pad for the test note
+                <select
+                  aria-label="Pad for the test note"
+                  value={checkValue(checkRow)}
+                  disabled={running}
+                  onChange={(event) =>
+                    setChecked(
+                      checkRows.find((row) => checkValue(row) === Number(event.target.value)),
+                    )
+                  }
+                  style={{ ...button, width: '100%' }}
+                >
+                  {checkRows.map((row) => (
+                    <option key={row.padIndex} value={checkValue(row)}>
+                      {capital(namedPad(row.padIndex))}, {describeNote(row.note)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label className="studio-guided-confirm">
               <input
                 type="checkbox"
                 checked={settings.stopWhenFaded === true}
@@ -1978,278 +1994,97 @@ export function AutoSamplingPanel(props: Props) {
               />
               Stop when the sound fades
             </label>
+            <div className="studio-guided-fields">
+              {!drums && numberField('Note step', 'semitones between notes')}
+              {numberField('Hold duration', 'seconds each note is held')}
+              {numberField(
+                'Release tail',
+                settings.stopWhenFaded
+                  ? 'longest time to record after release, in seconds'
+                  : 'seconds recorded after release',
+              )}
+              {numberField('Between-note settling', 'seconds between notes')}
+              {numberField('Audio readiness timeout', 'seconds to wait for the input')}
+              {numberField('MIDI channel')}
+              {numberField('Velocity')}
+            </div>
             <p>
               {settings.stopWhenFaded
-                ? 'Each note waits until the input is quiet, and its take ends once the sound has faded. Release tail is the longest it waits for that.'
-                : 'Every take lasts exactly the hold duration and the release tail, whether or not the sound has ended.'}
+                ? 'Each note waits until the input is quiet, and its recording ends once the sound has faded.'
+                : 'Each recording lasts exactly the hold duration and the release tail.'}{' '}
+              The test note uses the same settings, so it has to be played again after a change.
             </p>
-            <div className="studio-guided-fields">{timingFields}</div>
-            <p>
-              Each note starts only after audio is actually arriving from the input. Timing follows
-              the browser and audio interface; it is not sample-accurate. Changing hold or anything
-              here means the sound check must be repeated; changing the end note or note step does
-              not.
-            </p>
-          </details>
-          {guided && !checkReady && !soundsRunning && (
-            <p role="alert">
-              {soundChanged
-                ? 'A new sound check is needed, because several sounds were recorded or the settings have changed.'
-                : 'The sound check is no longer valid for these settings.'}{' '}
-              Return to Connect and check again.
-            </p>
-          )}
-          <div className="studio-action-row">
-            {guided && (
+            {!drums && !several && (
               <button
                 type="button"
-                onClick={() => onGuidedStepChange?.('connect')}
-                disabled={running}
-              >
-                Back to Connect and check
-              </button>
-            )}
-            {guided && retainedCount > 0 && (
-              <button type="button" onClick={returnToReview} disabled={running} style={button}>
-                Return to review
-              </button>
-            )}
-            {!several && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => void begin()}
-                  disabled={running || disabled || previewActive || (guided && !checkReady)}
-                  {...emphasis(midiEnabled && !running)}
-                >
-                  Start automatic recording
-                </button>
-                {ownStop}
-                <button
-                  type="button"
-                  onClick={() => void begin(settings.startNote)}
-                  disabled={running || disabled || previewActive || (guided && !checkReady)}
-                  style={button}
-                >
-                  Record first note only
-                </button>
-              </>
-            )}
-            {several && ownRunning && ownStop}
-            {!guided &&
-              !several &&
-              retries.map((retry) => (
-                <button
-                  key={retry.takeId}
-                  type="button"
-                  onKeyDown={ignoreHeldEnter}
-                  onClick={() => void begin(retry.note, { retry })}
-                  disabled={running || disabled || previewActive}
-                  style={button}
-                >
-                  Retry {describeRetry(retry)}
-                </button>
-              ))}
-          </div>
-          {!several && (
-            <p>
-              Stop ends the note being played and keeps the takes that already finished. The note in
-              progress is not kept.
-            </p>
-          )}
-          {!guided && !several && retries.length > 0 && (
-            <p>
-              A take that came back silent or clipped can be retried on its own. The first take
-              stays in review until a retry comes back clean.
-            </p>
-          )}
-          {several && (
-            <SeveralSoundsCapture
-              settings={settings}
-              notes={notes}
-              describeNote={describeNote}
-              space={{
-                retained: spaceRef.current.retained,
-                checkBytes: checkBytesRef.current,
-              }}
-              settingsProblem={fieldProblem}
-              blocked={running || disabled || previewActive || (guided && !checkReady)}
-              refused={startRefused}
-              onRefused={setStartRefused}
-              onStart={() => void beginSounds()}
-            />
-          )}
-        </section>
-      )}
-      {drums && kit && (
-        <DrumKitCapture
-          layout={layout}
-          onInOrder={(inOrder) => setLayout((current) => ({ ...current, inOrder }))}
-          onPadNote={(padIndex, note) =>
-            setLayout((current) => changePadNote(current, padIndex, note))
-          }
-          onLeaveOut={(padIndex, out) => {
-            setLayout((current) => leavePadOut(current, padIndex, out));
-            forgetTyped([padNoteField(padIndex)]);
-          }}
-          onStandardNotes={() => {
-            setLayout(standardNotes);
-            forgetTyped(PAD_NOTE_FIELDS);
-          }}
-          soundOn={(padIndex) => padSound(drums.pads, padIndex)?.name}
-          noteName={noteLabel}
-          firstNote={settings.startNote}
-          firstPad={firstPad}
-          count={kitSize.pads}
-          onFirstNote={(note) => setNumber('startNote', note)}
-          onFirstPad={setFirstPad}
-          onCount={(pads) => setKitSize({ pads, saved: pads })}
-          field={strictField}
-          rows={kit.rows}
-          unseen={kit.rows.flatMap(({ padIndex }) => usedUnseenText(drums.pads, padIndex) ?? [])}
-          problem={kitProblem}
-          refused={startRefused}
-          onDecide={(choice) =>
-            drums.onDecide(
-              kit.rows.map(({ padIndex }) => padIndex),
-              choice,
-            )
-          }
-          describeNote={describeNote}
-          timing={
-            settings.stopWhenFaded
-              ? `Each take ends when the sound has faded, or after ${settings.tailSeconds} seconds of release tail.`
-              : `Each take lasts ${Number((settings.holdSeconds + settings.tailSeconds).toFixed(2))} seconds.`
-          }
-          holdField={holdField}
-          timingFields={timingFields}
-          stopWhenFaded={settings.stopWhenFaded === true}
-          onStopWhenFaded={(stopWhenFaded) =>
-            setSettings((current) => ({ ...current, stopWhenFaded }))
-          }
-          running={running}
-          blocked={disabled || previewActive}
-          onStart={() => void begin()}
-          onStop={() => void stop()}
-          retries={retries.filter(isWanted).map((retry) => ({
-            key: retry.takeId,
-            text: describeRetry(retry),
-            onRetry: () => void begin(retry.note, { retry }),
-          }))}
-          silent={toldNotes(silentAgain)}
-          allSilent={allSilent}
-          onSilentAgain={() => void begin(undefined, { again: silentAgain })}
-          missing={toldNotes(missingNotes)}
-          onMissing={() => void begin(undefined, { again: missingNotes })}
-        />
-      )}
-      {showReview && (
-        <section aria-labelledby="guided-retry-heading">
-          <h3 id="guided-retry-heading">Review and retry</h3>
-          {retries.length ? (
-            <>
-              <p>
-                Takes that came back silent or clipped stay in review until a retry comes back
-                clean. Retries use the current settings and need a current confirmed sound check.
-              </p>
-              <div className="studio-action-row">
-                {retries.map((retry) => (
-                  <button
-                    key={retry.takeId}
-                    type="button"
-                    onKeyDown={ignoreHeldEnter}
-                    onClick={() => void begin(retry.note, { retry })}
-                    disabled={running || disabled || previewActive || !checkReady}
-                    style={button}
-                  >
-                    Retry {describeRetry(retry)} with current settings
-                  </button>
-                ))}
-              </div>
-              {!checkReady && (
-                <button
-                  type="button"
-                  onClick={() => onGuidedStepChange?.('connect')}
-                  disabled={running}
-                  style={button}
-                >
-                  Renew sound check before retry
-                </button>
-              )}
-            </>
-          ) : (
-            <p>No warned MIDI notes are waiting for retry.</p>
-          )}
-          <div className="studio-guided-actions">
-            <button
-              type="button"
-              onClick={() => onGuidedStepChange?.('capture')}
-              disabled={running}
-            >
-              Record more notes
-            </button>
-            <button type="button" onClick={() => void stop()} disabled={!ownRunning}>
-              Stop automatic recording
-            </button>
-          </div>
-        </section>
-      )}
-      {(showCapture || showReview) && missingNotes.length > 0 && (
-        <section aria-label="Unfinished notes">
-          <h4>Finish the missing notes</h4>
-          <p>
-            Completed takes are still in review. Fix the connection or recording issue, then record
-            each missing note with the current settings.
-            {missingNotes.some((missing) => missingRuns(missing).length > 1) &&
-              ' A note that is missing in several recording runs is listed for each. Run 1 is the earliest.'}
-          </p>
-          {guided && !checkReady && (
-            <button
-              type="button"
-              onClick={() => onGuidedStepChange?.('connect')}
-              disabled={running}
-            >
-              Check connection before continuing
-            </button>
-          )}
-          <div className="studio-action-row">
-            {missingNotes.map((missing) => (
-              <button
-                key={`${missing.run}:${missing.note}`}
-                type="button"
-                onKeyDown={ignoreHeldEnter}
-                onClick={() => void begin(missing.note, { missing })}
-                disabled={running || disabled || previewActive || (guided && !checkReady)}
+                onClick={() => void begin(settings.startNote)}
+                disabled={startBlocked}
                 style={button}
               >
-                Record missing {describeMissing(missing)}
+                Record first note only
               </button>
-            ))}
-          </div>
-        </section>
+            )}
+            <h4>Help with the connection</h4>
+            <ul>
+              <li>
+                The app sends notes over MIDI and records the sound that comes back. It cannot tell
+                which instrument that is, so listen to the test note.
+              </li>
+              <li>
+                A synth: connect its audio output to an input of this computer. A USB connection may
+                carry MIDI without sound.
+              </li>
+              <li>
+                Music software: the sound must come back through an input that the browser can use,
+                such as a virtual audio device.
+              </li>
+            </ul>
+          </fieldset>
+        </AdvancedSection>
       )}
-      {(progress || keptText) && <p role="status">{progress || keptText}</p>}
-      {failedRetry && (!reviewTakes || reviewTakes.some(({ id }) => id === failedRetry.takeId)) && (
-        <p role="alert">
-          The new attempt for {describe(failedRetry)} was not used, and the first take stays in
-          review. {failedRetry.messages.join(' ')}
-        </p>
-      )}
-      {error && <p role="alert">{error}</p>}
-      {/* The list of sounds and the kit say it themselves, where they are shown. */}
-      {startRefused && fieldProblem && !forDrums && !showCapture && (
-        <p role="alert">{fieldProblem}</p>
-      )}
-      {openPads.length > 0 && (
-        <p role="alert">
-          {undecidedText(openPads)}
-          {openPads.some((open) => !kit?.rows.some(({ padIndex }) => padIndex === open)) &&
-            (matched
-              ? ' Tick the box of each of these pads, so that the question is about it.'
-              : ' Set First pad and Number of pads so that the question is about it.')}
-        </p>
-      )}
-    </fieldset>
+    </>
+  );
+}
+
+/** Where the sound comes from. A saved input that is not there is named, so another can be chosen. */
+export function SoundSource({
+  devices,
+  value,
+  missing = false,
+  disabled,
+  onChange,
+}: {
+  devices: readonly AudioDevice[];
+  value: string;
+  missing?: boolean;
+  disabled: boolean;
+  onChange: (id: string) => void;
+}) {
+  return (
+    <label>
+      Sound comes from
+      <select
+        aria-label="Sound comes from"
+        data-initial-focus="true"
+        data-connected-first={missing ? '' : undefined}
+        value={missing ? 'missing' : value}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+        style={{ ...button, width: '100%' }}
+      >
+        {missing && (
+          <option value="missing" disabled>
+            Saved input, not connected
+          </option>
+        )}
+        <option value="">Default input</option>
+        {devices.map((device) => (
+          <option key={device.deviceId} value={device.deviceId}>
+            {device.label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

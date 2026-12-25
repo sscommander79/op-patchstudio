@@ -9,7 +9,7 @@ import { useAppContext } from '../../context/AppContext';
 import { ConfirmationModal } from '../common/ConfirmationModal';
 import {
   RecordingModal,
-  type GuidedRecordingIntent,
+  type RecordingStart,
   type RecordingTarget,
 } from '../common/RecordingModal';
 import { AudioProcessingSection } from '../common/AudioProcessingSection';
@@ -76,8 +76,9 @@ export function MultisampleTool({
   const [recordingModal, setRecordingModal] = useState<{
     isOpen: boolean;
     target: RecordingTarget;
-    guidedIntent?: GuidedRecordingIntent;
-  }>({ isOpen: false, target: { kind: 'multisample' } });
+    start: RecordingStart;
+    source?: RecorderRequest['source'];
+  }>({ isOpen: false, target: { kind: 'multisample' }, start: 'instrument' });
 
   const [targetMidiNote, setTargetMidiNote] = useState<number | null>(null);
   const [selectedMidiChannel, setSelectedMidiChannel] = useState(() => {
@@ -304,7 +305,7 @@ export function MultisampleTool({
   };
 
   const handleOpenRecording = useCallback(
-    (targetIndex: number | null = null, guidedIntent?: GuidedRecordingIntent) => {
+    (targetIndex: number | null, start: RecordingStart, source?: RecorderRequest['source']) => {
       stopAllNotes();
       const current = targetIndex === null ? undefined : state.multisampleFiles[targetIndex];
       setRecordingModal({
@@ -324,7 +325,8 @@ export function MultisampleTool({
                 }
               : {}),
         },
-        guidedIntent,
+        start,
+        source,
       });
     },
     [state.multisampleFiles, stopAllNotes],
@@ -332,18 +334,17 @@ export function MultisampleTool({
 
   const handleCloseRecording = () => {
     // The target holds the zone that was replaced, with its audio.
-    setRecordingModal({ isOpen: false, target: { kind: 'multisample' } });
+    setRecordingModal((current) => ({
+      ...current,
+      isOpen: false,
+      target: { kind: 'multisample' },
+    }));
   };
 
   useEffect(() => {
     if (!recorderRequest || consumedRecorderRequest.current === recorderRequest.id) return;
     consumedRecorderRequest.current = recorderRequest.id;
-    handleOpenRecording(
-      null,
-      recorderRequest.guided
-        ? { source: recorderRequest.source, requestId: recorderRequest.id }
-        : undefined,
-    );
+    handleOpenRecording(null, recorderRequest.start, recorderRequest.source);
     onRecorderRequestConsumed?.();
   }, [handleOpenRecording, onRecorderRequestConsumed, recorderRequest]);
 
@@ -583,9 +584,9 @@ export function MultisampleTool({
                 type="button"
                 className="studio-button-secondary"
                 data-studio-open-recording="multisample"
-                onClick={() => handleOpenRecording()}
+                onClick={() => handleOpenRecording(null, 'instrument')}
               >
-                Record takes
+                Record
               </button>
             </div>
           </div>
@@ -654,13 +655,13 @@ export function MultisampleTool({
                   onBrowse={() => browseInputRef.current?.click()}
                   onReplace={handleFileUpload}
                   onClear={handleClearSample}
-                  onRecord={handleOpenRecording}
+                  onRecord={(index) => handleOpenRecording(index, 'one')}
                 />
               ) : (
                 <MultisampleSampleTable
                   onFileUpload={handleFileUpload}
                   onClearSample={handleClearSample}
-                  onRecordSample={handleOpenRecording}
+                  onRecordSample={(index) => handleOpenRecording(index, 'one')}
                   onFilesSelected={handleFilesSelected}
                   onBrowseFilesRef={browseFilesRef}
                 />
@@ -783,9 +784,9 @@ export function MultisampleTool({
         onClose={handleCloseRecording}
         instrument="multisample"
         target={recordingModal.target}
-        guidedIntent={recordingModal.guidedIntent}
+        start={recordingModal.start}
+        source={recordingModal.source}
         returnRef={headingRef}
-        maxDuration={20}
       />
     </div>
   );
