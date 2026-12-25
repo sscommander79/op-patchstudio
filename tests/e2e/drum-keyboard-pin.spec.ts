@@ -129,8 +129,6 @@ test('pinned drum keyboard hides in Try and Export and returns pinned in Prepare
     else await page.mouse.click(point.x, point.y);
   };
   const choosePhase = async (name: RegExp) => {
-    const notice = page.locator('aside.studio-pwa-notice[role="status"]');
-    const dismissNotice = notice.getByRole('button', { name: /^(Later|Got it)$/ });
     const button = workflow.getByRole('button', { name });
     const measure = async () => {
       // Keep the real control below the pinned keyboard instead of centring it under it.
@@ -158,7 +156,6 @@ test('pinned drum keyboard hides in Try and Export and returns pinned in Prepare
           x,
           y,
           reachable: el.contains(hit),
-          coveredByNotice: Boolean(hit?.closest('aside.studio-pwa-notice[role="status"]')),
           button: bounds.toJSON(),
           keyboard: keyboard?.getBoundingClientRect().toJSON(),
           hit: hit ? `${hit.tagName}.${hit.className}` : null,
@@ -166,27 +163,7 @@ test('pinned drum keyboard hides in Try and Export and returns pinned in Prepare
         };
       });
     };
-    let target = await measure();
-    // The service worker can asynchronously announce offline-ready or an update.
-    // Only those allowlisted app notices may be acknowledged, and only on a measured obstruction.
-    for (
-      let acknowledged = 0;
-      acknowledged < 2 && !target.reachable && target.coveredByNotice;
-      acknowledged++
-    ) {
-      await expect(dismissNotice).toBeVisible();
-      await expect(dismissNotice).toBeInViewport({ ratio: 1 });
-      const dismiss = await dismissNotice.evaluate((el) => {
-        const bounds = el.getBoundingClientRect();
-        const x = bounds.left + bounds.width / 2,
-          y = bounds.top + bounds.height / 2;
-        return { x, y, reachable: el.contains(document.elementFromPoint(x, y)) };
-      });
-      expect(dismiss.reachable).toBe(true);
-      await nativeTap(dismiss);
-      await expect(notice).toBeHidden();
-      target = await measure();
-    }
+    const target = await measure();
     expect(target.reachable, JSON.stringify(target)).toBe(true);
     // Native coordinate input preserves the measured position; no forced click or keyboard bypass.
     await nativeTap(target);

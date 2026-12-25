@@ -201,9 +201,6 @@ const heading = (dialog: Locator, name: string) =>
   expect(summary(dialog).getByRole('heading', { name })).toBeVisible({ timeout: 60_000 });
 
 test.setTimeout(120_000);
-// The one notice of the service worker comes over the lower buttons at any moment, also between
-// finding “Record takes” and pressing it.
-test.use({ serviceWorkers: 'block' });
 
 test('three sounds become three presets, one is corrected, and it opens from the Library', async ({
   page,

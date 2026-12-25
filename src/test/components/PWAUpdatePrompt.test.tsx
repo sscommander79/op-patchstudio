@@ -74,19 +74,11 @@ describe('PWAUpdatePrompt', () => {
     expect(reloadPage).not.toHaveBeenCalled();
   });
 
-  it('acknowledges the offline-ready notice instead of offering to defer it', () => {
-    const reloadPage = vi.fn();
-    render(<PWAUpdatePrompt reloadPage={reloadPage} />);
+  it('shows nothing when the files are stored: a notice nobody asked for can swallow a click', () => {
+    const { container } = render(<PWAUpdatePrompt />);
     act(() => pwa.options?.onOfflineReady?.());
 
-    expect(screen.getByRole('status')).toHaveTextContent('can open without a connection');
-    expect(screen.queryByRole('button', { name: 'Later' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Update now' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
-
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
-    expect(pwa.postMessage).not.toHaveBeenCalled();
-    expect(reloadPage).not.toHaveBeenCalled();
+    expect(container).toBeEmptyDOMElement();
   });
 
   it('keeps Later as the deferral for a blocked update', async () => {

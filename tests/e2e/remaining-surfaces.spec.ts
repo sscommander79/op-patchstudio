@@ -172,7 +172,7 @@ async function clearTransientOverlays(page: Page) {
   if (await page.locator('[role="dialog"]').count()) return;
   for (const control of [
     page.getByRole('button', { name: /^Dismiss .+ notification$/ }),
-    page.getByRole('button', { name: /^(Later|Got it)$/ }),
+    page.getByRole('button', { name: 'Later', exact: true }),
     page.getByRole('button', { name: 'Dismiss', exact: true }),
   ])
     for (const item of await control.all()) if (await item.isVisible()) await item.click();
@@ -248,7 +248,10 @@ const helpTopics = [
     title: 'Recording and review',
     says: 'Captured takes stay in review until you add them to the project.',
   },
-  { title: 'Library', says: 'The library is stored in this browser.' },
+  {
+    title: 'Library',
+    says: 'The library is stored in this browser. After the first visit the studio also opens without a connection, but hosted pages such as the feedback form need one.',
+  },
   { title: 'Back up or transfer', says: 'Full-library backup and restore is not available yet.' },
 ] as const;
 

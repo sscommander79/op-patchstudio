@@ -96,7 +96,7 @@ const topics: { id: Topic; title: string; body: string }[] = [
   {
     id: 'library',
     title: 'Library',
-    body: 'Use Project → Save to library in an editor, then browse or search saved instruments in Library. The library is stored in this browser.',
+    body: 'Use Project → Save to library in an editor, then browse or search saved instruments in Library. The library is stored in this browser. After the first visit the studio also opens without a connection, but hosted pages such as the feedback form need one.',
   },
   {
     id: 'backup',

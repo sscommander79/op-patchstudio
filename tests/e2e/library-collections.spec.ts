@@ -136,8 +136,6 @@ test('collections retain mixed presets and export every member despite a search 
   await page.getByRole('button', { name: /^Export collection/ }).click();
   await assertBundle(await pending);
   await page.getByLabel('Search presets, descriptions, and tags', { exact: true }).fill('');
-  const offlineNotice = page.getByRole('button', { name: 'Got it', exact: true });
-  if (await offlineNotice.isVisible()) await offlineNotice.click();
   await page.screenshot({ path: 'output/playwright/collections-desktop.png', fullPage: true });
   await openWorkspace(page, 'multisample');
   await expect(page.getByLabel('Instrument name', { exact: true })).toHaveValue(
