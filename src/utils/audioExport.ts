@@ -3,6 +3,8 @@
 
 import { audioBufferToWav } from './wavExport';
 import { audioBufferToAiff } from './aiffExport';
+import { aiffFileSize } from '../audio/processing/encodeAiff';
+import { wavFileSize } from '../audio/processing/encodeWav';
 
 export type AudioFormat = 'wav' | 'aiff';
 
@@ -69,6 +71,18 @@ export async function exportAudioBuffer(
     default:
       throw new Error(`Unsupported audio format: ${format}`);
   }
+}
+
+/** The size of the file that `exportAudioBuffer` makes, by the encoders' own count. */
+export function exportedAudioBytes(
+  frames: number,
+  channels: number,
+  options: Omit<AudioExportOptions, 'sampleRate' | 'channels' | 'signal'>,
+): number {
+  const { format, bitDepth = 16, isFloat = false, ...metadata } = options;
+  return format === 'aiff'
+    ? aiffFileSize(frames, channels, { ...metadata, bitDepth, isFloat })
+    : wavFileSize(frames, channels, { ...metadata, bitDepth });
 }
 
 /**

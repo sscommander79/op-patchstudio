@@ -11,24 +11,20 @@ export interface WavEncoding {
   loopEnd?: number;
 }
 
-/** Complete WAV file bytes, with an optional SMPL chunk for the root note and loop. */
-export function encodeWav(audio: PcmAudio, options: WavEncoding): ArrayBuffer {
-  const { bitDepth } = options;
-  const nChannels = audio.channels.length;
-  const bufferLength = audio.channels[0].length;
+/** The sizes of a WAV file: what the encoder allocates and what an estimate counts. */
+function wavLayout(frames: number, nChannels: number, options: WavEncoding) {
   // Standard PCM WAV has no packed 12-bit sample representation. The 12-bit
   // option intentionally quantizes the signal to 12 bits inside a 16-bit PCM
   // container, so all container sizes and fmt fields must describe 16-bit PCM.
-  const containerBitDepth = bitDepth === 12 ? 16 : bitDepth;
+  const containerBitDepth = options.bitDepth === 12 ? 16 : options.bitDepth;
   const bytesPerSample = containerBitDepth / 8;
 
-  // Calculate sizes
-  const audioDataSize = bufferLength * nChannels * bytesPerSample;
+  const audioDataSize = frames * nChannels * bytesPerSample;
   const audioDataPadding = audioDataSize & 1;
   const fmtChunkSize = 16;
   const hasLoop = options.loopStart !== undefined && options.loopEnd !== undefined;
   const loop = hasLoop
-    ? normalizeFrameRange(bufferLength, { start: options.loopStart, end: options.loopEnd })
+    ? normalizeFrameRange(frames, { start: options.loopStart, end: options.loopEnd })
     : undefined;
   const smplChunkSize = 36 + (loop ? 24 : 0);
 
@@ -39,9 +35,41 @@ export function encodeWav(audio: PcmAudio, options: WavEncoding): ArrayBuffer {
     (8 + fmtChunkSize) +
     (hasSmplChunk ? 8 + smplChunkSize : 0) +
     (8 + audioDataSize + audioDataPadding);
+  return {
+    containerBitDepth,
+    bytesPerSample,
+    audioDataSize,
+    fmtChunkSize,
+    loop,
+    smplChunkSize,
+    hasSmplChunk,
+    totalSize,
+    fileSize: 8 + totalSize,
+  };
+}
+
+/** How many bytes `encodeWav` returns for this much audio. */
+export const wavFileSize = (frames: number, nChannels: number, options: WavEncoding): number =>
+  wavLayout(frames, nChannels, options).fileSize;
+
+/** Complete WAV file bytes, with an optional SMPL chunk for the root note and loop. */
+export function encodeWav(audio: PcmAudio, options: WavEncoding): ArrayBuffer {
+  const { bitDepth } = options;
+  const nChannels = audio.channels.length;
+  const {
+    containerBitDepth,
+    bytesPerSample,
+    audioDataSize,
+    fmtChunkSize,
+    loop,
+    smplChunkSize,
+    hasSmplChunk,
+    totalSize,
+    fileSize,
+  } = wavLayout(audio.channels[0].length, nChannels, options);
 
   // Create buffer
-  const arrayBuffer = new ArrayBuffer(8 + totalSize);
+  const arrayBuffer = new ArrayBuffer(fileSize);
   const uint8 = new Uint8Array(arrayBuffer);
   const dataView = new DataView(arrayBuffer);
 
