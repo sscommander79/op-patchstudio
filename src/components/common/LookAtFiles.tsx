@@ -1,5 +1,5 @@
 import { useContext } from 'react';
-import { LookAtFilesContext } from './AudioImportContext';
+import { LookAtFilesContext } from './LookAtFilesContext';
 
 /** The setting that shows the files for a kit before they are added, also when nothing is in doubt. */
 export function LookAtFiles() {

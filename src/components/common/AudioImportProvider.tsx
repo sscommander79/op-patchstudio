@@ -37,11 +37,8 @@ import {
   type PreparedImportAsset,
 } from '../../utils/audioImport';
 import type { ExpectedAssetIdentity } from '../../utils/recordingApplication';
-import {
-  AudioImportContext,
-  LookAtFilesContext,
-  type AudioImportIntent,
-} from './AudioImportContext';
+import { AudioImportContext, type AudioImportIntent } from './AudioImportContext';
+import { LookAtFilesContext } from './LookAtFilesContext';
 import { midiNoteToString } from '../../utils/audio';
 import { useOwnedDialog } from '../../hooks/useOwnedDialog';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
