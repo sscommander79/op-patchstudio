@@ -241,11 +241,11 @@ test('a typed number and the slider that is pressed right after it are two steps
   const start = drumSound(page).getByLabel('Playback start (seconds)', { exact: true }),
     gain = drumSound(page).getByRole('slider', { name: 'Gain', exact: true });
   await press(page, 1);
-  await gain.scrollIntoViewIfNeeded();
   const before = await gain.inputValue();
   await start.click();
   await start.press('ControlOrMeta+a');
   await page.keyboard.type('0.05');
+  await gain.scrollIntoViewIfNeeded();
   const box = (await gain.boundingBox())!;
   await page.mouse.click(box.x + box.width * 0.9, box.y + box.height / 2);
   await expect(gain).not.toHaveValue(before);
