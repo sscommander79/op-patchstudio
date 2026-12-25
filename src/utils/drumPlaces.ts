@@ -66,7 +66,10 @@ export function moveBlockedText(samples: Places, from: number, to: number): stri
       index === from || index === to ? undefined : sample,
     ),
     swaps = from < DRUM_PADS && samples[to]?.isLoaded;
-  return usedUnseenText(others, to) ?? (swaps ? usedUnseenText(others, from) : undefined);
+  return (
+    usedUnseenText(others, { padIndex: to }) ??
+    (swaps ? usedUnseenText(others, { padIndex: from }) : undefined)
+  );
 }
 /**
  * The pads that new sounds can go to without a question: no sound is shown on them, and none is
