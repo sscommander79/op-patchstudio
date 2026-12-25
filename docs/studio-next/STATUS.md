@@ -198,3 +198,4 @@ Follow the wave table in `GRAPH.md`. Wave 1 is S1, X2, F1 and P1 in parallel, ea
 - **T1 b2 is being built.**
 - **U1 P7 b2 done: 700e8fd** (six points of review 1). 4,186 unit; its browser tests 30 of 30 in three browsers; pictures 12 of 12 unchanged; P7 as a whole 167 lines added, 171 removed in src. Review 2 runs on the repairs only, both axes.
 - **U1 P2 b4 done: 89642bc** (nine last points; 4,145 unit; `npm test` still exits 1 only because of the 356 stray errors that P1 repairs). Short review of these repairs runs, both axes; then the merge after P1.
+- **U1 P7 r2 (700e8fd): SPEC 1/2/0, STANDARDS 1/3/0; four different points, all accepted for b3.** The blocker is real, but older than P7: with a slow end of the sound before it, two recordings in Review can sound at once, or one starts during a recording. b3 repairs it, the advice that is not possible, and the status line after a refusal. After b3 a short review of b3 only.
