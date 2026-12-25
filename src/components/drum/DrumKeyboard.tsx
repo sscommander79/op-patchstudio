@@ -238,6 +238,12 @@ export function DrumKeyboard({
     return true;
   };
 
+  // A small screen has one bank in view: the one of the pad that was chosen, by whomever.
+  useEffect(() => {
+    if (isMobile && selectedSampleIndex !== null && selectedSampleIndex < 24)
+      setCurrentOctave(selectedSampleIndex >= 12 ? 1 : 0);
+  }, [isMobile, selectedSampleIndex]);
+
   useEffect(() => {
     const target = pendingArrowFocus.current;
     if (target === null) return;
