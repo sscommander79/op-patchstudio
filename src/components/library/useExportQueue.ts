@@ -30,19 +30,21 @@ export const noticeId = () => `library-${Date.now().toString(36)}-${++notices}`;
 
 /**
  * Holds changes to the screen back while a button is being pressed. An export that ends moves the
- * list below it, and a press that ends on another element than it began on is no click.
+ * list below it, and a press that ends on another element than it began on is no click. What is not
+ * held back is painted with `flushSync`: left to React, it could still come under a new press.
  */
 function pressGuard() {
   let press: 'none' | 'held' | 'released' = 'none';
   let timer: number | undefined;
   const waiting = new Set<() => void>();
-  const end = () => {
+  const release = () => {
     window.clearTimeout(timer);
     press = 'none';
     const changes = [...waiting];
     waiting.clear();
     changes.forEach((change) => change());
   };
+  const end = () => flushSync(release);
   return {
     /** At once, or when the present press is over. The same change waits only once. */
     whenFree: (change: () => void) => {
@@ -75,7 +77,7 @@ function pressGuard() {
       on('pagehide', end);
       return () => {
         heard.abort();
-        end();
+        release();
       };
     },
   };
@@ -191,11 +193,14 @@ export function useExportQueue(options: Options) {
         presets: presets.map(({ id, name, type, createdAt }) => ({ id, name, type, createdAt })),
       });
 
+    /** For what an export does by itself, at any moment and so also just before a press. */
+    const sendNow = (event: QueueEvent) => flushSync(() => send(event));
+
     const start = async (attempt: ActiveAttempt) => {
       const { id, controller } = attempt;
       const { signal } = controller;
       let target = attempt.target;
-      const settle = (result: Result) => send({ type: 'settle', attempt: id, result });
+      const settle = (result: Result) => sendNow({ type: 'settle', attempt: id, result });
       try {
         const line = await latest.current.perform({
           target,
@@ -204,13 +209,13 @@ export function useExportQueue(options: Options) {
             if (signal.aborted || current.current.active?.id !== id)
               throw new DOMException('Export canceled', 'AbortError');
           },
-          progress: (progress) => send({ type: 'progress', attempt: id, progress }),
+          progress: (progress) => sendNow({ type: 'progress', attempt: id, progress }),
           resolve: (resolved) => {
             target = resolved;
-            send({ type: 'resolve', attempt: id, target });
+            sendNow({ type: 'resolve', attempt: id, target });
           },
           // Painted before the heavy work that follows.
-          warn: (warnings) => flushSync(() => send({ type: 'warn', attempt: id, warnings })),
+          warn: (warnings) => sendNow({ type: 'warn', attempt: id, warnings }),
         });
         settle({ outcome: 'done', line });
       } catch (error) {
@@ -248,7 +253,7 @@ export function useExportQueue(options: Options) {
       present,
       renamed: ({ id, name, type, createdAt }: Identity) =>
         send({ type: 'renamed', preset: { id, name, type, createdAt } }),
-      expire: (sequence: number) => send({ type: 'expire', sequence }),
+      expire: (sequence: number) => sendNow({ type: 'expire', sequence }),
       /** Rewords the card when the listed presets change how a name must be told apart. */
       reword: () => showCard(current.current),
       /** A card that was up and went without the queue removing it was closed by the user. */

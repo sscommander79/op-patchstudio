@@ -279,6 +279,23 @@ it('moves nothing under a press that is held while an export ends, and counts it
   expect(card('Download requested')).toBeVisible();
 });
 
+it('shows the end of an export before anything can be pressed', async () => {
+  await open();
+  download('Kit A');
+  await started(1);
+  // As in a browser, where React would paint in a later task and a press could come in between.
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false);
+  try {
+    renders[0].resolve();
+    for (let step = 0; step < 50; step++) await Promise.resolve();
+    expect(downloadBlob).toHaveBeenCalledTimes(1);
+    expect(status()).toHaveTextContent('Download requested for Kit A.');
+    expect(card('Download requested')).toBeVisible();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('goes on to the waiting download while something is pressed', async () => {
   await open();
   download('Kit A');
