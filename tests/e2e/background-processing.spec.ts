@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { applyAudioImport } from './import-helpers';
+import { addButton, recorder, recordings } from './recorder-actions';
 import {
   expectMultisampleLoaded,
   gotoWorkspace,
@@ -544,13 +545,14 @@ test('nor does it in the recorder', async ({ page }) => {
   await expectMultisampleLoaded(page, 1);
   await openRecordingSettings(page);
   await page.getByRole('button', { name: 'Record at this key', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Record takes' });
+  const dialog = recorder(page, 'one sound');
   await dialog.getByRole('button', { name: 'Start recording' }).click();
   await expect(dialog.locator('[data-capture-state="recording"]')).toBeVisible();
   await page.waitForTimeout(600);
   await dialog.getByRole('button', { name: 'Stop recording' }).click();
-  await expect(dialog.locator('input[aria-label^="Name for take"]')).toHaveCount(1);
+  await expect(recordings(dialog)).toHaveCount(1);
   await dialog.getByRole('radio', { name: 'Replace', exact: true }).check();
-  const add = dialog.getByRole('button', { name: 'Add selected takes', exact: true });
-  expect(await answersUnderThePress(page, dialog, add, 'Back to takes')).toEqual({});
+  expect(
+    await answersUnderThePress(page, dialog, addButton(dialog), 'Back to the recordings'),
+  ).toEqual({});
 });
