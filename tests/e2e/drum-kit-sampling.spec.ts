@@ -406,9 +406,10 @@ test('a changed note, a pad left out, a silent note and a pad that is kept go wh
   await startButton(dialog).click();
   await expect(dialog.getByRole('alert')).toContainText('MIDI note 36 is chosen for pads 1 and 9');
   expect(await notes(page)).toEqual([60]);
+  // Start is pressed from the field: the reason above it goes away with that, and the press counts.
   await padNote(dialog, 9).fill('44');
-  await expect(dialog.getByRole('alert')).toHaveCount(0);
   await record(page, dialog);
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
   expect(await notes(page)).toEqual([60, 36, 38, 40, 39, 54, 70, 44, 75]);
   await expect(dialog.getByRole('region', { name: 'Silent notes' })).toContainText(
     'pad 8, shaker, ',

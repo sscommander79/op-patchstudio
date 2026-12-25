@@ -2267,6 +2267,28 @@ describe('beside recording by hand', () => {
     expect(kept()).toBe(44);
   });
 
+  it('moves nothing under the pointer: a number that a button is pressed for counts on release', async () => {
+    const { user } = await openKit(4),
+      kept = () => saved().pads;
+    await user.clear(field('Number of pads'));
+    await user.type(field('Number of pads'), '2');
+    await user.pointer({ keys: '[MouseLeft>]', target: start() });
+    expect(field('Number of pads')).not.toHaveFocus();
+    // The page looks as it did, so the button is still there when it is released.
+    expect(kept()).toBe(4);
+    await user.pointer({ keys: '[/MouseLeft]', target: start() });
+    expect(kept()).toBe(2);
+    await finished(2);
+    expect(notesOn()).toEqual([36, 37]);
+    // Released elsewhere, so no button was used. The number is finished all the same.
+    await user.clear(field('Number of pads'));
+    await user.type(field('Number of pads'), '3');
+    await user.pointer({ keys: '[MouseLeft>]', target: start() });
+    await user.pointer({ keys: '[/MouseLeft]', target: document.body });
+    expect(kept()).toBe(3);
+    expect(notesOn()).toEqual([36, 37]);
+  });
+
   it('records with the number that was just typed when Start is pressed from its field', async () => {
     const { user } = await openKit(4),
       kept = () => saved().pads;

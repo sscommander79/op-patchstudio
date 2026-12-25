@@ -1,4 +1,4 @@
-import { useId, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { numberProblem, type NumberRange } from '../../utils/numberProblem';
 
 /** How a field reports a number that cannot be used, and what it reported last. */
@@ -29,6 +29,8 @@ interface Props extends FieldProblem, NumberRange {
  * the reason, and it is up to the owner to do nothing with the field until it was corrected. The
  * owner gets a number once it is finished: when the field is left, as every button does that is
  * pressed, or with Enter. Until then it keeps the one from before, not what the first digits mean.
+ * What the number changes on the page could move a button away while it is pressed, and the browser
+ * then takes the press for none. So it is finished when the button is released, just before its click.
  */
 export function StrictNumberField({
   label,
@@ -49,6 +51,7 @@ export function StrictNumberField({
   /** What is being typed, until it is finished. */
   const [draft, setDraft] = useState<string | undefined>(),
     hintId = useId(),
+    pressing = useRef(false),
     shown = draft ?? typedBefore ?? String(value),
     // An empty field is no 0.
     number = shown.trim() ? Number(shown) : undefined,
@@ -60,6 +63,25 @@ export function StrictNumberField({
     setDraft(undefined);
     if (!problemWith(text) && Number(text) !== value) set(Number(text));
   };
+  useEffect(() => {
+    if (draft === undefined) {
+      pressing.current = false;
+      return;
+    }
+    const press = ({ button, target }: MouseEvent) => {
+        pressing.current = button === 0 && target instanceof Element && !!target.closest('button');
+      },
+      release = () => {
+        if (pressing.current) finish();
+        pressing.current = false;
+      };
+    window.addEventListener('mousedown', press, true);
+    window.addEventListener('mouseup', release, true);
+    return () => {
+      window.removeEventListener('mousedown', press, true);
+      window.removeEventListener('mouseup', release, true);
+    };
+  });
   const change = (input: HTMLInputElement) => {
     const text = input.value,
       reason = problemWith(text);
@@ -82,7 +104,9 @@ export function StrictNumberField({
         disabled={disabled}
         value={shown}
         onChange={(event) => change(event.currentTarget)}
-        onBlur={() => finish()}
+        onBlur={() => {
+          if (!pressing.current) finish();
+        }}
         onKeyDown={(event) => {
           if (event.key === 'Enter') finish();
         }}
