@@ -1111,12 +1111,12 @@ body:has([role="dialog"][aria-modal="true"]) .studio-pwa-notice { visibility: hi
 :root[data-studio-theme="dark"] .studio-multisample-editor .studio-time-group { background: linear-gradient(110deg, #373737, #3c3c3c); }
 
 /* Its closed line. The class of the old fold-outs gives the settings their sizes on a phone. */
-.studio-editor-root > .studio-advanced { margin: 0; padding: 0 clamp(.8rem, 1.6vw, 1.4rem); border: 0; background: var(--studio-panel); color: var(--studio-text); }
-.studio-instrument-advanced { margin: 0 0 1rem; border: 0; }
+.studio-advanced:has(> .studio-instrument-advanced) { margin: 0; padding: 0 clamp(.8rem, 1.6vw, 1.4rem); border: 0; background: var(--studio-panel); color: var(--studio-text); }
+.studio-instrument-advanced { margin: 0 0 1rem; border: 0; overflow: visible; }
 .studio-instrument-advanced h2 { margin: 0 0 .75rem; font-size: 1.25rem; font-weight: 400; }
 .studio-instrument-advanced > section + section { margin-top: 2rem; }
 .studio-instrument-advanced .studio-field-line { display: flex; align-items: center; gap: .6rem; min-height: 44px; padding-bottom: .75rem; }
-.studio-instrument-advanced .studio-field-line input { flex-shrink: 0; width: 20px; height: 20px; min-block-size: 0 !important; margin: 0; }
+.studio-instrument-advanced .studio-field-line input { flex-shrink: 0; width: 20px; height: 44px; margin: 0; }
 .studio-instrument-advanced .studio-focus > p { margin: 0 0 1rem; }
 .studio-instrument-advanced .studio-suggestion-panel :is(p, button) { margin: .35rem .5rem .35rem 0; }
 .studio-instrument-view { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; margin-bottom: .75rem; }
