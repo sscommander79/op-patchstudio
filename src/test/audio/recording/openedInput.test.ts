@@ -102,6 +102,29 @@ describe('the input that a run began with', () => {
     expect(goesOn('', later, first, later)).toBe(true);
   });
 
+  it('keeps its name as it was read at first, when a later opening tells its own id', () => {
+    const german = { deviceId: 'default', groupId: 'group-1', label: 'Standard - Scarlett' },
+      own = { deviceId: 'id-1', groupId: 'group-1', label: 'Scarlett' },
+      regrouped = { ...german, groupId: 'GROUP_1' };
+    expect(goesOn('', german, own, regrouped)).toBe(true);
+    expect(goesOn('', regrouped, own, german)).toBe(true);
+    expect(goesOn('', own, german, regrouped)).toBe(true);
+    // Another input is still noticed after that.
+    const other = { deviceId: 'default', groupId: 'group-2', label: 'Standard - Webcam' };
+    expect(goesOn('', german, own, other)).toBe(false);
+  });
+
+  it.each([
+    ['Yeti (USB)', 'Yeti ( USB )'],
+    ['Yeti (046d:0ab7)', 'Yeti ( 046d : 0ab7 )'],
+    ['Buds (Bluetooth LE)', 'Buds ( Bluetooth  LE )'],
+  ])('is the same with other spaces inside the brackets: %s, %s', (narrow, wide) => {
+    const first = { deviceId: 'default', groupId: 'group-1', label: `Default - ${narrow}` },
+      later = { deviceId: 'default', groupId: 'GROUP_1', label: `Default - ${wide}` };
+    expect(goesOn('', first, later, first)).toBe(true);
+    expect(goesOn('', later, first, later)).toBe(true);
+  });
+
   it('is known from the first opening that tells it', () => {
     const other = { deviceId: 'default', groupId: 'group-2', label: 'Default - Webcam' };
     expect(goesOn('', {}, chrome, other)).toBe(false);

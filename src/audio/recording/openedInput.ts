@@ -28,7 +28,7 @@ const wordsOf = (text: string) =>
 
 /** What Chrome puts behind a name: the numbers of a USB device, or how it is connected. */
 const ENDING =
-  /\((?:[\da-f]{4}:[\da-f]{4}|built-in|usb|bluetooth(?: le)?|virtual|aggregate|airplay|hdmi|displayport|firewire|thunderbolt|pci|avb)\)\s*$/i;
+  /\(\s*(?:[\da-f]{4}\s*:\s*[\da-f]{4}|built-in|usb|bluetooth(?:\s+le)?|virtual|aggregate|airplay|hdmi|displayport|firewire|thunderbolt|pci|avb)\s*\)\s*$/i;
 
 /** A label without what is only presentation. `word` is the one for “default” before the name. */
 function nameOf({ deviceId, label = '' }: OpenedInput) {
@@ -41,11 +41,11 @@ function nameOf({ deviceId, label = '' }: OpenedInput) {
     name = wordsOf(text.replace(ENDING, ''));
   return name && name !== 'default' ? { name, ending, word } : undefined;
 }
+type Name = ReturnType<typeof nameOf>;
+
 /** `part` when one name says all that the other does and more, as “Yeti” and “Yeti Nano” do. */
-function compareNames(a: OpenedInput, b: OpenedInput): Answer | 'part' {
-  const one = nameOf(a),
-    other = nameOf(b),
-    holds = (long: string, short: string) => ` ${long} `.includes(` ${short} `);
+function compareNames(one: Name, other: Name): Answer | 'part' {
+  const holds = (long: string, short: string) => ` ${long} `.includes(` ${short} `);
   // The word alone is no name.
   if (!one || !other || one.name === other.word || other.name === one.word) return 'unknown';
   if (one.name === other.name)
@@ -56,14 +56,24 @@ const compareIds = (a: string | undefined, b: string | undefined): Answer =>
   !isOwnId(a) || !isOwnId(b) ? 'unknown' : a === b ? 'same' : 'other';
 
 /**
+ * What is compared. The name is read once, with the id that came with its label: with another id
+ * the word before the name would no longer be told from it.
+ */
+interface KnownInput {
+  deviceId?: string;
+  groupId?: string;
+  name?: Name;
+}
+
+/**
  * Only what is clear counts, because a mistake here ends a run in which all is well. An equal id
  * decides, and so does quite another name. A group alone may only be written in another way.
  */
-function isOther(a: OpenedInput, b: OpenedInput) {
+function isOther(a: KnownInput, b: KnownInput) {
   const id = compareIds(a.deviceId, b.deviceId),
     group = compareIds(a.groupId, b.groupId);
   if (id === 'same') return false;
-  switch (compareNames(a, b)) {
+  switch (compareNames(a.name, b.name)) {
     case 'other':
       return true;
     case 'part':
@@ -82,14 +92,16 @@ function isOther(a: OpenedInput, b: OpenedInput) {
  */
 export function inputWatch(askedFor: string) {
   const isBound = isOwnId(askedFor);
-  let known: OpenedInput = {};
-  return (input: OpenedInput = {}): boolean => {
+  let known: KnownInput = {};
+  return (opened: OpenedInput = {}): boolean => {
     if (isBound) return true;
+    const { deviceId, groupId } = opened,
+      input: KnownInput = { deviceId, groupId, name: nameOf(opened) };
     if (isOther(known, input)) return false;
     known = {
       deviceId: isOwnId(known.deviceId) ? known.deviceId : input.deviceId || known.deviceId,
       groupId: known.groupId || input.groupId,
-      label: nameOf(known) ? known.label : input.label || known.label,
+      name: known.name ?? input.name,
     };
     return true;
   };
