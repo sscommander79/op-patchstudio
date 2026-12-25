@@ -4,10 +4,11 @@
  * says nothing about the key that plays a pad: that depends on the pad alone.
  */
 import type { DrumSample } from '../context/AppContext';
+import { DRUM_LAYOUT, padNote, type PadLayout } from './drumLayout';
 import { hasSameAudio } from './multisampleZones';
 import type { ExpectedAssetIdentity } from './recordingApplication';
 
-export const DRUM_PADS = 24;
+export const DRUM_PADS = DRUM_LAYOUT.length;
 
 /** The pad of one take. It belongs to that take, whatever happens to the others. */
 export interface PadDestination {
@@ -162,6 +163,13 @@ export interface DrumRunRow {
   /** The sound that is on the pad now. */
   sound?: DrumSample;
   action: 'record' | 'replace' | 'keep' | 'undecided';
+  /** Another pad has this note too, so nobody could tell which of them it is for. */
+  shared?: boolean;
+}
+export interface DrumRunPlan {
+  rows: DrumRunRow[];
+  /** Why this cannot be recorded. */
+  problem?: string;
 }
 export interface DrumRunRequest {
   firstNote: number;
@@ -174,7 +182,7 @@ export interface DrumRunRequest {
 export function planDrumRun(
   { firstNote, firstPad, count, decisions = [] }: DrumRunRequest,
   pads: Pads,
-): { rows: DrumRunRow[]; problem?: string } {
+): DrumRunPlan {
   const whole = (value: number, least: number, most: number) =>
     Number.isInteger(value) && value >= least && value <= most;
   const refuse = (problem: string) => ({ rows: [], problem });
@@ -205,11 +213,41 @@ export function planDrumRun(
     }),
   };
 }
+/**
+ * The same for a run in which each pad gets the note of its sound. The rows are there with a problem
+ * too: it is in them that it is corrected.
+ */
+export function planLayoutRun(
+  { layout, decisions = [] }: { layout: PadLayout; decisions?: readonly PadDecision[] },
+  pads: Pads,
+): DrumRunPlan {
+  const chosen = DRUM_LAYOUT.map((_, padIndex) => ({
+      padIndex,
+      note: padNote(layout, padIndex),
+    })).filter(({ padIndex }) => !layout.leftOut.includes(padIndex)),
+    padsOf = (note: number) =>
+      chosen.filter((other) => other.note === note).map(({ padIndex }) => padIndex),
+    shared = [...new Set(chosen.map(({ note }) => note))].filter((note) => padsOf(note).length > 1);
+  return {
+    rows: chosen.map(({ note, padIndex }) => ({
+      note,
+      padIndex,
+      sound: padSound(pads, padIndex),
+      action: padAction(padIndex, pads, decisions),
+      ...(shared.includes(note) && { shared: true }),
+    })),
+    problem: !chosen.length
+      ? 'All pads are left out, so there is nothing to record. Choose at least one pad.'
+      : shared.length
+        ? `${shared.map((note) => `MIDI note ${note} is chosen for ${padList(padsOf(note))}.`).join(' ')} Give each pad a note of its own, or leave pads out.`
+        : undefined,
+  };
+}
 /** The question that has to be answered before anything is recorded for these pads. */
 export const undecidedText = (indices: readonly number[]) =>
   `Choose what happens to ${padList(indices)}, which already ${indices.length === 1 ? 'has a sound' : 'have sounds'}: keep or replace.`;
 /** The notes to play with the pad of each, or why the run cannot start. */
-export function drumRunNotes({ rows, problem }: ReturnType<typeof planDrumRun>) {
+export function drumRunNotes({ rows, problem }: DrumRunPlan) {
   if (problem) return { problem };
   const undecided = rows.filter(({ action }) => action === 'undecided');
   if (undecided.length)

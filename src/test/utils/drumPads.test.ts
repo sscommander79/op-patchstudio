@@ -11,8 +11,10 @@ import {
   padConflictText,
   padList,
   planDrumRun,
+  planLayoutRun,
   type DrumRunRequest,
 } from '../../utils/drumPads';
+import { DRUM_LAYOUT, STANDARD_LAYOUT, type PadLayout } from '../../utils/drumLayout';
 
 const sound = (name: string): DrumSample => ({
   ...initialState.drumSamples[0],
@@ -23,6 +25,7 @@ const sound = (name: string): DrumSample => ({
 });
 const pads = (loaded: Record<number, DrumSample> = {}) =>
   initialState.drumSamples.map((empty, index) => loaded[index] ?? empty);
+const layout = (patch: Partial<PadLayout> = {}): PadLayout => ({ ...STANDARD_LAYOUT, ...patch });
 const request = (patch: Partial<DrumRunRequest> = {}): DrumRunRequest => ({
   firstNote: 36,
   firstPad: 0,
@@ -109,6 +112,67 @@ describe('the plan of a drum run', () => {
       drumRunNotes(planDrumRun(request({ decisions: decidePads([], [0, 1, 2], kit, 'keep') }), kit))
         .problem,
     ).toMatch(/nothing to record/);
+  });
+});
+
+describe('the plan of a run that matches the layout of the OP-XY', () => {
+  const planned = (plan: ReturnType<typeof planLayoutRun>) =>
+    drumRunNotes(plan).notes?.map(({ note, pad }) => [note, pad.padIndex]);
+
+  it('plays for each pad the note of its sound, by pad', () => {
+    expect(planned(planLayoutRun({ layout: layout() }, pads()))).toEqual(
+      DRUM_LAYOUT.map(({ note }, padIndex) => [note, padIndex]),
+    );
+  });
+
+  it('plays a changed note, and nothing for a pad that is left out', () => {
+    const some = Array.from({ length: 21 }, (_, index) => index + 3),
+      plan = planLayoutRun({ layout: layout({ notes: { 1: 24 }, leftOut: some }) }, pads());
+    expect(planned(plan)).toEqual([
+      [36, 0],
+      [24, 1],
+      [38, 2],
+    ]);
+  });
+
+  it('refuses one note for two pads, and names them', () => {
+    const plan = planLayoutRun({ layout: layout({ notes: { 8: 36, 9: 38 } }) }, pads());
+    expect(plan.problem).toBe(
+      'MIDI note 36 is chosen for pads 1 and 9. MIDI note 38 is chosen for pads 3 and 10. Give each pad a note of its own, or leave pads out.',
+    );
+    expect(drumRunNotes(plan)).toEqual({ problem: plan.problem });
+    // What was chosen is still there, to be corrected.
+    expect(plan.rows).toHaveLength(24);
+    expect(plan.rows.filter(({ shared }) => shared).map(({ padIndex }) => padIndex)).toEqual([
+      0, 2, 8, 9,
+    ]);
+  });
+
+  it('does not count the note of a pad that is left out', () => {
+    const plan = planLayoutRun({ layout: layout({ notes: { 8: 36 }, leftOut: [0] }) }, pads());
+    expect(plan.problem).toBeUndefined();
+    expect(planned(plan)?.[7]).toEqual([36, 8]);
+  });
+
+  it('has nothing to record when every pad is left out', () => {
+    const all = DRUM_LAYOUT.map((_, index) => index);
+    expect(planLayoutRun({ layout: layout({ leftOut: all }) }, pads()).problem).toMatch(
+      /All pads are left out/,
+    );
+  });
+
+  it('asks about pads that have a sound, but not about those left out', () => {
+    const kit = pads({ 1: sound('kick.wav'), 4: sound('rim.wav') }),
+      open = planLayoutRun({ layout: layout({ leftOut: [4] }) }, kit),
+      decisions = decidePads([], [1], kit, 'keep');
+    expect(drumRunNotes(open).problem).toMatch(/pad 2, which already has a sound/);
+    expect(
+      planned(planLayoutRun({ layout: layout({ leftOut: [4] }), decisions }, kit))?.slice(0, 3),
+    ).toEqual([
+      [36, 0],
+      [38, 2],
+      [40, 3],
+    ]);
   });
 });
 

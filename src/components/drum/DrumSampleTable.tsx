@@ -8,6 +8,7 @@ import { FileDetailsBadges } from '../common/FileDetailsBadges';
 import { DrumSampleSettingsModal } from './DrumSampleSettingsModal';
 import { IconButton } from '../common/IconButton';
 import { getOrganizeModeLabelFull } from './DrumKeyboard';
+import { DRUM_LAYOUT } from '../../utils/drumLayout';
 import { INTERNAL_SAMPLE_DRAG_TYPE } from '../../utils/externalFileIntake';
 import { AUDIO_FILE_ACCEPT } from '../../utils/audioFormats';
 
@@ -23,34 +24,6 @@ interface DrumSampleTableProps {
   selectedIndex?: number;
   onSelectSample?: (index: number) => void;
 }
-
-// Full drum names from OP-XY documentation - all lowercase
-const drumSampleNames = [
-  'kick',
-  'kick alt',
-  'snare',
-  'snare alt',
-  'rim',
-  'hand clap',
-  'tambourine',
-  'shaker',
-  'closed hi-hat',
-  'clave',
-  'open hi-hat',
-  'cabasa',
-  'low tom',
-  'ride cymbal',
-  'mid-tom',
-  'crash cymbal',
-  'hi-tom',
-  'cowbell',
-  'triangle',
-  'low tom alt',
-  'low conga',
-  'wood stick',
-  'hi-conga',
-  'guiro',
-];
 
 // Theme colour shortcuts for readability
 const c = {
@@ -386,7 +359,7 @@ export function DrumSampleTable({
                         gap: '0.5rem',
                       }}
                     >
-                      {isOrganizeMode ? getOrganizeModeLabelFull(index) : drumSampleNames[index]}
+                      {isOrganizeMode ? getOrganizeModeLabelFull(index) : DRUM_LAYOUT[index].name}
                       {sample?.hasBeenEdited && (
                         <i
                           className="fas fa-pencil-alt"
@@ -722,7 +695,7 @@ export function DrumSampleTable({
                   {index < 24
                     ? isOrganizeMode
                       ? getOrganizeModeLabelFull(index)
-                      : drumSampleNames[index]
+                      : DRUM_LAYOUT[index].name
                     : 'unassigned'}
                   {sample?.hasBeenEdited && (
                     <i

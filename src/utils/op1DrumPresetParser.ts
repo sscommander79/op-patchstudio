@@ -5,6 +5,7 @@
 // No code was copied from proprietary or third-party sources.
 
 import { audioContextManager } from './audioContext';
+import { DRUM_LAYOUT } from './drumLayout';
 import { parseCommChunk, parseMarkChunk } from './aifParser';
 import type { AudioMetadata } from './audioFormats';
 
@@ -457,41 +458,9 @@ export function extractKeyIndexFromMarker(markerId: number, markerName: string):
     normalizedName = normalizedName.replace('clave alt', 'wood stick');
   }
 
-  // Try to extract from common drum sample names
-  const drumNameMap: { [key: string]: number } = {
-    kick: 0,
-    'kick alt': 1,
-    snare: 2,
-    'snare alt': 3,
-    rim: 4,
-    'hand clap': 5,
-    tambourine: 6,
-    shaker: 7,
-    'closed hi-hat': 8,
-    clave: 9,
-    'open hi-hat': 10,
-    cabasa: 11,
-    'low tom': 12,
-    'ride cymbal': 13,
-    'mid-tom': 14,
-    'crash cymbal': 15,
-    'hi-tom': 16,
-    cowbell: 17,
-    triangle: 18,
-    'low tom alt': 19,
-    'low conga': 20,
-    'wood stick': 21,
-    'hi-conga': 22,
-    guiro: 23,
-  };
-
-  for (const [drumName, index] of Object.entries(drumNameMap)) {
-    if (normalizedName.includes(drumName)) {
-      return index;
-    }
-  }
-
-  return null;
+  // Try to extract from common drum sample names. The first pad whose name is contained decides.
+  const padIndex = DRUM_LAYOUT.findIndex(({ name }) => normalizedName.includes(name));
+  return padIndex < 0 ? null : padIndex;
 }
 
 // Detect if a file is an OP-1 drum preset
