@@ -33,9 +33,10 @@ export interface AutoSampleBudget extends AutoSampleTiming {
   notes: number;
   /**
    * The settings that gave these notes, or that they are pads of a drum kit, whose number is a
-   * setting itself. Without them no advice about the range is given.
+   * setting itself, or pads that are chosen one by one. Without them no advice about the range is
+   * given.
    */
-  range?: { startNote: number; endNote: number; step: number } | 'pads';
+  range?: { startNote: number; endNote: number; step: number } | 'pads' | 'chosen-pads';
   /** Leave it out while unknown: then only what holds at every rate is checked. */
   sampleRate?: number;
   /** Takes in review, as the recorder counts them: twice the PCM plus a header, per take. */
@@ -147,6 +148,7 @@ function shorter(budget: AutoSampleBudget) {
 /** How to get at most this many notes from the range. A large enough step may not exist. */
 function smallerRange(range: NonNullable<AutoSampleBudget['range']>, most: number) {
   if (range === 'pads') return 'lowering Number of pads';
+  if (range === 'chosen-pads') return 'leaving pads out';
   const { startNote, endNote } = range;
   const fewestNotes = Math.floor((endNote - startNote) / GREATEST_NOTE_STEP) + 1;
   return fewestNotes <= most ? 'raising Note step' : 'lowering End note';

@@ -32,6 +32,7 @@ export const DRUM_LAYOUT = [
 
 /** "pad 9, closed hi-hat", counted as the user sees it. */
 export const namedPad = (padIndex: number) => `pad ${padIndex + 1}, ${DRUM_LAYOUT[padIndex].name}`;
+export const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 /** The field for the note of a pad. Its name also says which number is wrong. */
 export const padNoteField = (padIndex: number) => `Note for ${namedPad(padIndex)}`;
 

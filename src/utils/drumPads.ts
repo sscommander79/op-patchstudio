@@ -4,7 +4,7 @@
  * says nothing about the key that plays a pad: that depends on the pad alone.
  */
 import type { DrumSample } from '../context/AppContext';
-import { DRUM_LAYOUT, padNote, type PadLayout } from './drumLayout';
+import { capital, DRUM_LAYOUT, padNote, type PadLayout } from './drumLayout';
 import { hasSameAudio } from './multisampleZones';
 import type { ExpectedAssetIdentity } from './recordingApplication';
 
@@ -34,7 +34,6 @@ export function padList(indices: readonly number[]) {
     ? `pad ${shown[0]}`
     : `pads ${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}`;
 }
-const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 
 type PadConflictReason =
   /** Another selected take is meant for the same pad. */
