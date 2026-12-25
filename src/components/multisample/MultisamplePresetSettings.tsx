@@ -5,6 +5,7 @@ import type { AppAction, AppState } from '../../context/AppContext';
 import { Select, SelectItem, Toggle, Slider } from '@carbon/react';
 import { ADSREnvelope } from '../common/ADSREnvelope';
 import { useProjectEditGesture } from '../../hooks/useProjectEditGesture';
+import { filesDecideLoop } from '../../utils/fileLoops';
 
 // ADSR Presets for different instrument types (copied from ADSREnvelope component)
 const ADSR_PRESETS = {
@@ -64,7 +65,7 @@ interface MultisampleAdvancedSettings {
 const createTrueDefaultSettings = (): MultisampleAdvancedSettings => {
   return {
     playmode: 'poly',
-    loopEnabled: true,
+    loopEnabled: false,
     loopOnRelease: true,
     transpose: 0,
     velocitySensitivity: 20,
@@ -195,8 +196,7 @@ export function MultisamplePresetSettings({
       { type: 'SET_MULTISAMPLE_TUNING_ROOT', payload: defaults.tuningRoot },
       { type: 'SET_MULTISAMPLE_AMP_ENVELOPE', payload: defaults.ampEnvelope },
       { type: 'SET_MULTISAMPLE_FILTER_ENVELOPE', payload: defaults.filterEnvelope },
-      { type: 'SET_MULTISAMPLE_LOOP_ENABLED', payload: defaults.loopEnabled },
-      { type: 'SET_MULTISAMPLE_LOOP_ON_RELEASE', payload: defaults.loopOnRelease },
+      { type: 'RESET_MULTISAMPLE_LOOP' },
     ];
     dispatch({ type: 'BATCH_EDIT', payload: actions });
   };
@@ -233,7 +233,7 @@ export function MultisamplePresetSettings({
   const hasPresetChanges =
     // Check non-envelope settings against true defaults
     settings.playmode !== trueDefaults.playmode ||
-    settings.loopEnabled !== trueDefaults.loopEnabled ||
+    (!filesDecideLoop(settings) && settings.loopEnabled !== trueDefaults.loopEnabled) ||
     settings.loopOnRelease !== trueDefaults.loopOnRelease ||
     settings.transpose !== trueDefaults.transpose ||
     settings.velocitySensitivity !== trueDefaults.velocitySensitivity ||

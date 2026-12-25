@@ -1,4 +1,5 @@
 import { MultisampleRootChoiceProvider } from '../components/multisample/MultisampleRootChoiceProvider';
+import { filesDecideLoop, withFileLoops } from '../utils/fileLoops';
 import {
   assignMultisampleZone,
   fullInstrument,
@@ -24,6 +25,7 @@ import { cookieUtils, COOKIE_KEYS } from '../utils/cookies';
 import type { FilenameSeparator } from '../utils/constants';
 import {
   loadDrumDefaultSettings,
+  defaultMultisampleSettings,
   loadMultisampleDefaultSettings,
   loadDrumImportedPreset,
   loadMultisampleImportedPreset,
@@ -210,6 +212,11 @@ export interface AppState {
     cutAtLoopEnd: boolean;
     gain: number; // -30 to +20 dB
     loopEnabled: boolean;
+    /**
+     * Who has set `loopEnabled`. While it is the files, it is on only when each of them brought a loop, and
+     * `mixed` says that some did and some did not. Nothing at all: stored before December 2026.
+     */
+    loopSetBy?: 'files' | 'mixed' | 'chosen';
     loopOnRelease: boolean;
     renameFiles: boolean; // Whether to rename files with preset name
     filenameSeparator: FilenameSeparator; // Separator for filename parts
@@ -325,6 +332,7 @@ export type AppAction =
   | { type: 'SET_MULTISAMPLE_GAIN'; payload: number }
   | { type: 'SET_MULTISAMPLE_LOOP_ENABLED'; payload: boolean }
   | { type: 'SET_MULTISAMPLE_LOOP_ON_RELEASE'; payload: boolean }
+  | { type: 'RESET_MULTISAMPLE_LOOP' }
   | { type: 'SET_MULTISAMPLE_PLAYMODE'; payload: 'poly' | 'mono' | 'legato' }
   | { type: 'SET_MULTISAMPLE_TRANSPOSE'; payload: number }
   | { type: 'SET_MULTISAMPLE_VELOCITY_SENSITIVITY'; payload: number }
@@ -773,8 +781,28 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     case 'SET_MULTISAMPLE_LOOP_ENABLED':
       return {
         ...state,
-        multisampleSettings: { ...state.multisampleSettings, loopEnabled: action.payload },
+        multisampleSettings: {
+          ...state.multisampleSettings,
+          loopEnabled: action.payload,
+          loopSetBy: 'chosen',
+        },
       };
+
+    case 'RESET_MULTISAMPLE_LOOP': {
+      const settings = state.multisampleSettings,
+        { loopEnabled, loopSetBy, loopOnRelease } = defaultMultisampleSettings;
+      return {
+        ...state,
+        multisampleSettings: {
+          ...settings,
+          loopOnRelease,
+          ...(!state.multisampleFiles.length
+            ? { loopEnabled, loopSetBy }
+            : // What the files brought is the standard. Otherwise nobody knows any more what they brought.
+              !filesDecideLoop(settings) && { loopEnabled, loopSetBy: 'chosen' as const }),
+        },
+      };
+    }
 
     case 'SET_MULTISAMPLE_LOOP_ON_RELEASE':
       return {
@@ -1690,6 +1718,9 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
       return {
         ...state,
         multisampleFiles: updatedFiles,
+        multisampleSettings: withFileLoops(state.multisampleSettings, updatedFiles.length - 1, [
+          action.payload.metadata.hasLoopData,
+        ]),
         selectedMultisample: updatedFiles.findIndex(
           (zone) =>
             zone.file === assignedZone.file && zone.audioBuffer === assignedZone.audioBuffer,
@@ -2222,6 +2253,14 @@ function commitRecordings(state: AppState, action: PreparedRecordings, agreed = 
       ...state,
       drumSamples: committed.drumSamples,
       multisampleFiles: committed.multisampleFiles,
+      multisampleSettings:
+        action.payload.prepared.instrument === 'multisample'
+          ? withFileLoops(
+              state.multisampleSettings,
+              committed.multisampleFiles.length - committed.appliedIds.length,
+              committed.appliedIds.map(() => false),
+            )
+          : state.multisampleSettings,
       selectedMultisample: selectionAfter(state, committed),
     };
     validateProjectArchiveMetadata(candidate);
@@ -2273,13 +2312,25 @@ function commitImports(state: AppState, action: PreparedImports, agreed = false)
       throw new Error(
         committed.noRoom ?? 'No reviewed files could be added; the import review is unchanged.',
       );
-    const { drumSamples, multisampleFiles } = committed;
+    const { drumSamples, multisampleFiles } = committed,
+      { prepared } = action.payload;
     if (!agreed && !canRetainUndoSnapshot(state, { ...state, drumSamples, multisampleFiles }))
       return askAboutUndo(state, action);
     return {
       ...state,
       drumSamples,
       multisampleFiles,
+      multisampleSettings:
+        prepared.instrument === 'multisample'
+          ? withFileLoops(
+              state.multisampleSettings,
+              multisampleFiles.length - committed.appliedIds.length,
+              // Of a file that was cut to a section, its loop is not used.
+              prepared.assets
+                .filter(({ id }) => committed.appliedIds.includes(id))
+                .map(({ metadata, section }) => metadata.hasLoopData && !section),
+            )
+          : state.multisampleSettings,
       selectedMultisample: selectionAfter(state, committed),
       importCommitResult: {
         operationId: action.payload.operationId,

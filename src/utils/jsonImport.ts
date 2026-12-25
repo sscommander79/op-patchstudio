@@ -1,6 +1,7 @@
 // JSON import utilities for OP-XY preset files
 import { deepMerge, internalToPercent } from './valueConversions';
 import type { AppState } from '../context/AppContext';
+import { filesDecideLoop } from './fileLoops';
 import { validatePresetJson as validatePresetObject } from './presetImport';
 
 // Types for imported JSON structures
@@ -69,6 +70,16 @@ export function hydrateMultisampleSettings(
     filterEnvelope: mergeEnvelope(current.filterEnvelope, imported.envelope?.filter),
   };
   const engine = imported.engine;
+
+  const loops = (Array.isArray(imported.regions) ? imported.regions : [])
+    .map((region: Record<string, unknown> | null) => region?.['loop.enabled'])
+    .filter((loop) => typeof loop === 'boolean');
+  // A preset brings its loop setting to an instrument in which nobody has set one.
+  if (loops.length && filesDecideLoop(settings)) {
+    const mixed = new Set(loops).size > 1;
+    settings.loopEnabled = !mixed && loops[0];
+    settings.loopSetBy = mixed ? 'mixed' : 'chosen';
+  }
 
   if (typeof imported.name === 'string' && imported.name) settings.presetName = imported.name;
   if (!engine) return settings;

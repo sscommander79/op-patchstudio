@@ -2,7 +2,12 @@ import { restoreFloatSource } from './floatSource';
 import { keepCrossfades } from './importedCrossfade';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import type { SessionData, SampleData } from './indexedDB';
-import { defaultDrumSettings, defaultMultisampleSettings } from './defaultSettings';
+import {
+  defaultDrumSettings,
+  defaultMultisampleSettings,
+  loadMultisampleDefaultSettings,
+  storedMultisampleBase,
+} from './defaultSettings';
 import { decodeStoredAudio, encodeStoredAudio, restoreSourceFile } from './storedAudio';
 import { framesToSeconds, normalizeSecondRanges } from './loopEditing';
 import { serializeAudioBounds } from './audioAssetSerialization';
@@ -182,7 +187,7 @@ export function restoreProjectSettings(data: Partial<SessionData>) {
       },
     },
     multisampleSettings: {
-      ...defaultMultisampleSettings,
+      ...storedMultisampleBase,
       ...data.multisampleSettings,
       ampEnvelope: {
         ...defaultMultisampleSettings.ampEnvelope,
@@ -283,5 +288,13 @@ export async function deserializeProject(
       };
     }),
   );
-  return { ...restoreProjectSettings(session), drumSamples, multisampleFiles };
+  const settings = restoreProjectSettings(session),
+    { multisampleSettings: stored } = settings;
+  // Every project stores both instruments. One without sounds, from the time when looping was on at first,
+  // starts as a new one does now. Nobody has heard it, and nothing was exported from it.
+  if (!multisampleFiles.length && !settings.importedMultisamplePreset && stored.loopEnabled) {
+    const { loopEnabled, loopSetBy } = loadMultisampleDefaultSettings();
+    if (!stored.loopSetBy) settings.multisampleSettings = { ...stored, loopEnabled, loopSetBy };
+  }
+  return { ...settings, drumSamples, multisampleFiles };
 }

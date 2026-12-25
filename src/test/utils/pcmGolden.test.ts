@@ -94,7 +94,12 @@ function project(audioBuffer: AudioBuffer): AppState {
   return {
     ...initialState,
     drumSettings: { ...initialState.drumSettings, presetName: 'Golden' },
-    multisampleSettings: { ...initialState.multisampleSettings, presetName: 'Golden' },
+    // Looping was on in every project when these numbers were written.
+    multisampleSettings: {
+      ...initialState.multisampleSettings,
+      presetName: 'Golden',
+      loopEnabled: true,
+    },
     drumSamples: [sample],
     multisampleFiles: [
       {

@@ -2,6 +2,7 @@ import { cookieUtils, COOKIE_KEYS } from './cookies';
 import { AUDIO_CONSTANTS } from './constants';
 import type { AppState } from '../context/AppContext';
 import type { ImportedPresetJson } from './jsonImport';
+import { filesDecideLoop } from './fileLoops';
 
 // Default settings that will be used when no custom defaults are saved
 export const defaultDrumSettings: AppState['drumSettings'] = {
@@ -34,7 +35,8 @@ export const defaultMultisampleSettings: AppState['multisampleSettings'] = {
   autoZeroCrossing: false, // Disable automatic zero-crossing detection by default
   cutAtLoopEnd: false,
   gain: 0,
-  loopEnabled: true,
+  loopEnabled: false,
+  loopSetBy: 'files',
   loopOnRelease: true,
   renameFiles: false,
   filenameSeparator: ' ',
@@ -62,6 +64,16 @@ export const defaultMultisampleSettings: AppState['multisampleSettings'] = {
     release: 10000,
   },
 };
+
+/**
+ * What fills the gaps of settings that were stored: looping was on before a new instrument started without
+ * it, and then nothing was said about who had set it.
+ */
+export const storedMultisampleBase = ((): AppState['multisampleSettings'] => {
+  const base = { ...defaultMultisampleSettings, loopEnabled: true };
+  delete base.loopSetBy;
+  return base;
+})();
 
 // Extended default settings that include imported preset data
 export interface ExtendedDrumDefaults {
@@ -134,7 +146,13 @@ export function saveMultisampleSettingsAsDefault(
         autoZeroCrossing: settings.autoZeroCrossing, // Save the new setting
         cutAtLoopEnd: settings.cutAtLoopEnd,
         gain: settings.gain,
-        loopEnabled: settings.loopEnabled,
+        // What the files of this instrument brought is no choice for the next one.
+        ...(filesDecideLoop(settings)
+          ? {
+              loopEnabled: defaultMultisampleSettings.loopEnabled,
+              loopSetBy: defaultMultisampleSettings.loopSetBy,
+            }
+          : { loopEnabled: settings.loopEnabled, loopSetBy: settings.loopSetBy }),
         loopOnRelease: settings.loopOnRelease,
         renameFiles: settings.renameFiles,
         filenameSeparator: settings.filenameSeparator,
@@ -207,7 +225,7 @@ export function loadMultisampleDefaultSettings(): typeof defaultMultisampleSetti
       // Handle both old format (just basic settings) and new format (with imported preset)
       if (parsed.basicSettings) {
         // New format with imported preset and advanced settings
-        const settings = { ...defaultMultisampleSettings, ...parsed.basicSettings };
+        const settings = { ...storedMultisampleBase, ...parsed.basicSettings };
 
         // Ensure all advanced settings are properly loaded
         settings.playmode = parsed.basicSettings.playmode || defaultMultisampleSettings.playmode;
@@ -261,7 +279,7 @@ export function loadMultisampleDefaultSettings(): typeof defaultMultisampleSetti
         return settings;
       } else {
         // Old format - just basic settings
-        const settings = { ...defaultMultisampleSettings, ...parsed };
+        const settings = { ...storedMultisampleBase, ...parsed };
         // Always reset preset name to empty string on page reload
         settings.presetName = '';
         return settings;

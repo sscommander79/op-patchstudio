@@ -2,7 +2,7 @@ import { MINIMUM_SOURCE_SAMPLE_RATE } from './sampleRate';
 import JSZip from 'jszip';
 import type { AppState } from '../context/AppContext';
 import type { SampleData, SessionData } from './indexedDB';
-import { defaultDrumSettings, defaultMultisampleSettings } from './defaultSettings';
+import { defaultDrumSettings, storedMultisampleBase } from './defaultSettings';
 import {
   deserializeProject,
   serializeProject,
@@ -134,7 +134,7 @@ function validateLike(value: unknown, template: unknown, label: string): void {
 
 function validateSettings(project: JsonRecord): void {
   validateLike(project.drumSettings, defaultDrumSettings, 'drum settings');
-  validateLike(project.multisampleSettings, defaultMultisampleSettings, 'multisample settings');
+  validateLike(project.multisampleSettings, storedMultisampleBase, 'multisample settings');
   const drum = project.drumSettings as AppState['drumSettings'];
   const multi = project.multisampleSettings as AppState['multisampleSettings'];
   for (const [label, settings] of [
