@@ -4,6 +4,7 @@ import { DrumFunctionButton, DrumMachine, DrumIcon } from './DrumDesignPrimitive
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 import './DrumDesign.css';
 import { useAppContext } from '../../context/AppContext';
+import { trimmedFrames } from '../../utils/loopEditing';
 import { ConfirmationModal } from '../common/ConfirmationModal';
 import { RecordingModal, type RecordingTarget } from '../common/RecordingModal';
 import { AudioProcessingSection } from '../common/AudioProcessingSection';
@@ -539,8 +540,7 @@ export function DrumTool({
     }
     setPreviewStatus('');
     const started = await play(selected.audioBuffer, {
-      inFrame: Math.round(selected.inPoint * selected.audioBuffer.sampleRate),
-      outFrame: Math.round(selected.outPoint * selected.audioBuffer.sampleRate),
+      ...trimmedFrames(selected.audioBuffer, selected),
       playbackRate: 2 ** (selected.transpose / 12),
       gain: selected.gain,
       pan: selected.pan,

@@ -27,7 +27,20 @@ const makeBuffer = (channels: number, length: number, sampleRate: number) => {
     getChannelData: (channel: number) => data[channel],
   } as unknown as AudioBuffer;
 };
-const numbered = (length: number) => makeBuffer(1, length, RATE);
+/** Every frame holds its own number, so what is heard says where it comes from. */
+const numbered = (length: number, sampleRate = RATE) => {
+  const buffer = makeBuffer(1, length, sampleRate);
+  buffer.getChannelData(0).forEach((_, frame, data) => (data[frame] = frame));
+  return buffer;
+};
+/** The frames of the original that a source without a loop sends out, in the order they are heard. */
+const heard = ({ buffer, start }: ReturnType<typeof makeSource>) => {
+  const [, from, duration] = start.mock.calls[0] as [number, number, number];
+  const first = Math.round(from * buffer!.sampleRate);
+  return [
+    ...buffer!.getChannelData(0).slice(first, first + Math.round(duration * buffer!.sampleRate)),
+  ];
+};
 
 beforeEach(() => {
   sources.length = 0;
@@ -100,5 +113,28 @@ describe('a voice that is replaced under its name', () => {
     expect(window.opPatchstudioActiveNotes).toEqual(['multisample-60-same']);
     act(() => result.current.releaseNote('multisample-60-same'));
     expect(stopped()).toEqual([true, true]);
+  });
+});
+
+describe('a preview of a part of a sound', () => {
+  it.each([
+    [false, [2, 3, 4]],
+    [true, [4, 3, 2]],
+  ])('plays the selected frames (reverse=%s)', async (reverse, frames) => {
+    const { result } = renderHook(() => useAudioPlayer());
+    const sound = numbered(10);
+    await act(async () => {
+      await result.current.play(sound, { inFrame: 2, outFrame: 5, reverse });
+    });
+    expect(heard(sources[0])).toEqual(frames);
+    expect([...sound.getChannelData(0)]).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  });
+
+  it('plays a whole sound backwards when no part is given', async () => {
+    const { result } = renderHook(() => useAudioPlayer());
+    await act(async () => {
+      await result.current.play(numbered(4), { reverse: true });
+    });
+    expect(heard(sources[0])).toEqual([3, 2, 1, 0]);
   });
 });

@@ -1,6 +1,7 @@
 import { SampleRateNotice } from '../common/SampleRateNotice';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAppContext, useProjectHistory, type DrumSample } from '../../context/AppContext';
+import { trimmedFrames } from '../../utils/loopEditing';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 import { useProjectEditGesture } from '../../hooks/useProjectEditGesture';
 import { AUDIO_FILE_ACCEPT } from '../../utils/audioFormats';
@@ -137,8 +138,7 @@ export function DrumFocusWorkspace({
     if (!item?.isLoaded || !item.audioBuffer) return;
     setPreviewMessage('');
     const started = await play(item.audioBuffer, {
-      inFrame: Math.round(item.inPoint * item.audioBuffer.sampleRate),
-      outFrame: Math.round(item.outPoint * item.audioBuffer.sampleRate),
+      ...trimmedFrames(item.audioBuffer, item),
       playbackRate: 2 ** (item.transpose / 12),
       gain: item.gain,
       pan: item.pan,

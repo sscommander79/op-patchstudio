@@ -1191,9 +1191,13 @@ export function useAudioPlayer() {
 
         // If frame-based selection is provided, calculate timing from frames
         if (options.inFrame !== undefined && options.outFrame !== undefined) {
-          startTime = (options.inFrame / audioBuffer.length) * audioBuffer.duration;
-          const endTime = (options.outFrame / audioBuffer.length) * audioBuffer.duration;
-          duration = endTime - startTime;
+          // Backwards, the selection begins at its last frame, counted from the end of the sound.
+          const firstFrame = options.reverse
+            ? Math.max(0, audioBuffer.length - options.outFrame)
+            : options.inFrame;
+          startTime = (firstFrame / audioBuffer.length) * audioBuffer.duration;
+          duration =
+            ((options.outFrame - options.inFrame) / audioBuffer.length) * audioBuffer.duration;
         }
 
         // Update state
