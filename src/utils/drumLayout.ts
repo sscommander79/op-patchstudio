@@ -46,7 +46,8 @@ export interface PadLayout {
   /** Pads that nothing is recorded for. */
   leftOut: readonly number[];
 }
-export const STANDARD_LAYOUT: PadLayout = { inOrder: false, notes: {}, leftOut: [] };
+/** Most kits do not have their sounds on the notes of General MIDI, so nothing is assumed about them. */
+export const STANDARD_LAYOUT: PadLayout = { inOrder: true, notes: {}, leftOut: [] };
 
 export const padNote = ({ notes }: PadLayout, padIndex: number) =>
   notes[padIndex] ?? DRUM_LAYOUT[padIndex].note;
@@ -73,7 +74,7 @@ export function readPadLayout(stored: unknown): PadLayout {
       unknown
     >;
   return {
-    inOrder: inOrder === true,
+    inOrder: typeof inOrder === 'boolean' ? inOrder : STANDARD_LAYOUT.inOrder,
     notes: Object.fromEntries(
       DRUM_LAYOUT.flatMap((_, padIndex) => {
         const note = byPad[padIndex];

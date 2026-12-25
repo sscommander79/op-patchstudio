@@ -23,7 +23,7 @@ export function KitOrderChoice({
   return (
     <fieldset className="studio-kit-order" disabled={disabled}>
       <legend>Where should each sound go?</legend>
-      {[false, true].map((choice) => (
+      {[true, false].map((choice) => (
         <label key={String(choice)}>
           <input
             type="radio"

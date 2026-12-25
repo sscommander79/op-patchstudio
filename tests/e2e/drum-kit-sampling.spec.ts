@@ -210,6 +210,7 @@ test('a kit with an empty note is recorded, checked, added and exported on the r
   await gotoWorkspace(page, 'drum');
   const dialog = await openKit(page, 4);
   await expect(dialog.getByRole('list', { name: 'Notes and pads' }).getByRole('listitem')).toHaveText([/^Pad 1, .*36.*empty/, /^Pad 2, .*37/, /^Pad 3, .*38/, /^Pad 4, .*39/]); // prettier-ignore
+  await expect(dialog.getByText(/^Notes C1 to D#1 go to pads 1 to 4, in order\./)).toBeVisible();
   // The test note may hit the empty note, and goes on from there.
   await dialog.getByLabel('Pad for the test note').selectOption('37');
   await dialog.getByRole('button', { name: 'Play a test note' }).click();

@@ -162,7 +162,10 @@ const button = (name: string | RegExp) => screen.getByRole('button', { name }),
       .queryAllByLabelText(/^Select .* of \d+$/)
       .map((control) => (control as HTMLInputElement).checked),
   startProblem = () => document.querySelector('[data-start-problem]')?.textContent ?? '',
-  silentPads = () => screen.queryByRole('region', { name: 'Silent notes' })?.textContent ?? '';
+  silentPads = () => screen.queryByRole('region', { name: 'Silent notes' })?.textContent ?? '',
+  /** What is told beside Start, and what the line tells that the settings are behind. */
+  plan = () => document.querySelector('[data-studio-range-summary]')?.textContent ?? '',
+  closedLine = () => advanced().querySelector('summary')!.textContent;
 
 /** The buttons for recordings with a problem, in their row or, once they were removed, below. */
 const AGAIN = /^Record (?!the ).* again$/;
@@ -329,17 +332,58 @@ describe('recording a drum kit', () => {
     stored = {};
     const { user } = open();
     await choose(user);
-    await user.click(screen.getByRole('radio', { name: /^In order/ }));
+    expect(screen.getByRole('radio', { name: /^In order/ })).toBeChecked();
+    expect(closedLine()).toBe('Advanced standard settings');
     expect(field('First note').value).toBe('36');
-    expect(field('Number of pads').value).toBe('16');
+    expect(field('Number of pads').value).toBe('24');
     expect(field('First pad').value).toBe('1');
-    expect(mapping()).toHaveLength(16);
+    expect(mapping()).toHaveLength(24);
     expect(mapping()[0]).toMatch(/^Pad 1.*MIDI 36.*empty/);
-    expect(mapping()[15]).toMatch(/^Pad 16.*MIDI 51.*empty/);
+    expect(mapping()[23]).toMatch(/^Pad 24.*MIDI 59.*empty/);
+    expect(plan()).toMatch(/^Notes C1 to B2 go to pads 1 to 24, in order\. At most about/);
+    set('Number of pads', 16);
     set('First pad', 9);
     set('First note', 60);
     expect(mapping()[0]).toMatch(/^Pad 9.*MIDI 60/);
     expect(mapping()[15]).toMatch(/^Pad 24.*MIDI 75/);
+  });
+
+  it.each([
+    ['C3', 'C1 to B2'],
+    ['C4', 'C2 to B3'],
+  ] as const)(
+    'tells the notes beside Start as the user knows them, with %s',
+    async (mapped, told) => {
+      stored = {};
+      const { user } = open();
+      dispatch({ type: 'SET_MIDI_NOTE_MAPPING', payload: mapped });
+      await choose(user);
+      expect(plan()).toContain(`Notes ${told} go to pads 1 to 24, in order.`);
+      set('Number of pads', 1);
+      expect(plan()).toContain(`Note ${told.slice(0, 2)} goes to pad 1.`);
+      expect(closedLine()).toBe('Advanced 1 changed');
+      await user.click(screen.getByRole('radio', { name: /^Match the OP-XY layout/ }));
+      expect(plan()).toContain(
+        `24 pads, OP-XY layout: each pad gets the note of its own sound, such as ${told.slice(0, 2)} for pad 1, kick.`,
+      );
+    },
+  );
+
+  it.each([
+    ['in order', { inOrder: true }, /^In order/, 'Advanced standard settings'],
+    [
+      'the layout of the OP-XY',
+      { inOrder: false },
+      /^Match the OP-XY layout/,
+      'Advanced 1 changed',
+    ],
+    ['no choice at all', undefined, /^In order/, 'Advanced standard settings'],
+  ])('keeps the choice of a saved setup: %s', async (_, layout, name, line) => {
+    stored[KEY] = JSON.stringify({ profile: 'custom', routes: { custom: { layout } } });
+    const { user } = open();
+    await choose(user);
+    expect(screen.getByRole('radio', { name })).toBeChecked();
+    expect(closedLine()).toBe(line);
   });
 
   it('leaves the pad of a silent note alone, and the others where they belong', async () => {
@@ -411,7 +455,7 @@ describe('recording a drum kit', () => {
     set('First pad', 1);
     expect(field('Number of pads').value).toBe('5');
     await user.selectOptions(field('Saved setup'), 'ableton');
-    expect(field('Number of pads').value).toBe('16');
+    expect(field('Number of pads').value).toBe('24');
     await user.selectOptions(field('Saved setup'), 'custom');
     expect(field('Number of pads').value).toBe('8');
   });
@@ -1302,7 +1346,11 @@ describe('silent and unfinished notes', () => {
 
   it.each([
     ['in order', { inOrder: true }, [36, 37, 38]],
-    ['on the layout', { leftOut: Array.from({ length: 21 }, (_, i) => i + 3) }, [36, 35, 38]],
+    [
+      'on the layout',
+      { inOrder: false, leftOut: Array.from({ length: 21 }, (_, i) => i + 3) },
+      [36, 35, 38],
+    ],
   ])('go by pad after two interruptions, %s', async (_, layout, [first, second, third]) => {
     remember({ layout, pads: 3 });
     silent = new Set([first]);
@@ -1802,7 +1850,7 @@ describe('beside recording by hand', () => {
   });
 
   it('keeps the note from before while a wrong one is typed over it', async () => {
-    remember({ layout: { notes: { 8: 43 } } });
+    remember({ layout: { inOrder: false, notes: { 8: 43 } } });
     const { user } = open(),
       note = () => screen.getByRole('spinbutton', { name: /^Note for pad 9, / }),
       box = () => screen.getByRole('checkbox', { name: /^Record pad 9, / }),
@@ -1829,7 +1877,7 @@ describe('beside recording by hand', () => {
       mic = { kind: 'audioinput', deviceId: 'mic', label: 'Microphone' } as MediaDeviceInfo,
       line = { ...mic, deviceId: 'line', label: 'Line in' } as MediaDeviceInfo;
     inputs.mockResolvedValue([mic]);
-    remember({ audioDeviceId: 'line', layout: undefined });
+    remember({ audioDeviceId: 'line', layout: { inOrder: false } });
     const { user, show } = open(),
       note = () => screen.getByRole('spinbutton', { name: /^Note for pad 9, / }),
       snare = () => screen.getByRole('checkbox', { name: /^Record pad 3, / });
@@ -2013,7 +2061,7 @@ describe('the keyboard focus', () => {
 });
 
 describe('a kit recorded onto the layout of the OP-XY', () => {
-  beforeEach(() => remember({ layout: undefined }));
+  beforeEach(() => remember({ layout: { inOrder: false } }));
   const noteField = (pad: number) =>
       screen.getByRole('spinbutton', { name: new RegExp(`^Note for pad ${pad}, `) }),
     noteOf = (pad: number) => (noteField(pad) as HTMLInputElement).value,
@@ -2035,10 +2083,12 @@ describe('a kit recorded onto the layout of the OP-XY', () => {
       return view;
     };
 
-  it('is what the recorder offers first, with a row for each pad', async () => {
+  it('has a row for each pad once it is chosen', async () => {
     stored = {};
     const { user } = open();
     await choose(user);
+    expect(matched()).not.toBeChecked();
+    await user.click(matched());
     expect(screen.getByRole('group', { name: 'Where should each sound go?' })).toBeVisible();
     expect(matched()).toBeChecked();
     for (const label of ['First note', 'Number of pads', 'First pad'])
@@ -2203,7 +2253,7 @@ describe('a kit recorded onto the layout of the OP-XY', () => {
 
   it('is not held up by a stored first note that cannot be used', async () => {
     remember(
-      { layout: { notes: { 8: 'x', 9: 300 }, leftOut: 'all' }, pads: 99 },
+      { layout: { inOrder: false, notes: { 8: 'x', 9: 300 }, leftOut: 'all' }, pads: 99 },
       { startNote: 200 },
     );
     const { user } = await openLayout();

@@ -238,7 +238,7 @@ const drumDefaults: AutoSampleSettings = {
   holdSeconds: 0.5,
   tailSeconds: 5,
 };
-const DEFAULT_PADS = 16;
+const DEFAULT_PADS = DRUM_PADS;
 /**
  * The size that is shown and the one to remember. Only a remembered size is cut to what fits, once.
  * What is shown after that is never changed for the user.
@@ -1498,9 +1498,18 @@ export function AutoSamplingPanel(props: Props) {
   const kitPlan = () => {
     const rows = kit?.rows ?? [],
       played = checkRows.length,
+      nameOf = (note: number) => noteLabel?.(note) ?? `MIDI ${note}`,
+      [first] = rows,
+      last = rows.at(-1),
       kept = rows.filter(({ action }) => action === 'keep').map(({ padIndex }) => padIndex);
     return [
-      `${played} ${played === 1 ? 'pad' : 'pads'}, ${matched ? 'OP-XY layout' : 'in order'}.`,
+      first &&
+        last &&
+        (matched
+          ? `${played} ${played === 1 ? 'pad' : 'pads'}, OP-XY layout: each pad gets the note of its own sound, such as ${nameOf(first.note)} for ${namedPad(first.padIndex)}.`
+          : first === last
+            ? `Note ${nameOf(first.note)} goes to pad ${first.padIndex + 1}.`
+            : `Notes ${nameOf(first.note)} to ${nameOf(last.note)} go to pads ${first.padIndex + 1} to ${last.padIndex + 1}, in order.`),
       kept.length &&
         `${padSubject(kept)} ${kept.length === 1 ? 'keeps its sound and is' : 'keep their sounds and are'} not recorded.`,
       matched &&
@@ -1532,11 +1541,11 @@ export function AutoSamplingPanel(props: Props) {
         several,
         ...(forDrums
           ? matched
-            ? [...Object.keys(layout.notes), ...layout.leftOut].map(() => true)
+            ? [true, ...Object.keys(layout.notes), ...layout.leftOut].map(Boolean)
             : [
-                true,
                 settings.startNote !== usual.startNote,
-                kitSize.pads !== DEFAULT_PADS,
+                // What the window cut to fit behind its pad was not changed by anyone.
+                kitSize.saved !== DEFAULT_PADS,
                 firstPad !== 0,
               ]
           : []),
