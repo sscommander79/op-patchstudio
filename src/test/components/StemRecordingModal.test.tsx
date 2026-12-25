@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StemRecordingModal } from '../../components/common/StemRecordingModal';
 import { StemCaptureEngine } from '../../audio/recording/stemCapture';
@@ -39,6 +39,9 @@ function pendingCaptureCleanup(close: ReturnType<typeof deferred>) {
   return { start, dispose };
 }
 
+const advanced = () => document.querySelector<HTMLDetailsElement>('details[data-advanced]')!;
+const advancedLine = () => advanced().querySelector('summary small')!.textContent;
+
 describe('StemRecordingModal', () => {
   afterEach(async () => {
     cleanup();
@@ -74,6 +77,64 @@ describe('StemRecordingModal', () => {
     expect(
       screen.getByText(/cannot read or restore the original hardware mute state/i),
     ).toBeInTheDocument();
+  });
+  it('shows 13 fields before the first track, one Close, and the rest behind a closed line', () => {
+    render(<StemRecordingModal isOpen onClose={vi.fn()} onSlice={vi.fn()} />);
+    const dialog = screen.getByRole('dialog', { name: 'Record OP-XY tracks' }),
+      fields = [...dialog.querySelectorAll('input, select')],
+      behind = fields.filter((field) => field.closest('details'));
+    expect(fields.length - behind.length).toBe(13);
+    expect(behind).toHaveLength(11);
+    expect(advanced().open).toBe(false);
+    expect(advancedLine()).toBe('standard settings');
+    expect(screen.getAllByRole('button', { name: 'Close' })).toHaveLength(1);
+  });
+  it('counts on the closed line what is not standard', () => {
+    render(<StemRecordingModal isOpen onClose={vi.fn()} onSlice={vi.fn()} />);
+    const change = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    change('Track 3 name', 'Kick');
+    expect(advancedLine()).toBe('1 changed');
+    change('Tail seconds', '0');
+    change('Mute settling ms', '300');
+    change('Input latency adjustment ms', '10');
+    expect(advancedLine()).toBe('4 changed');
+    // A track without a name of its own is called by its number, which is the standard.
+    change('Track 3 name', '');
+    expect(advancedLine()).toBe('3 changed');
+  });
+  it.each([
+    ['Bars (4/4)', '8', 'Music plus tail must be 16 seconds or less.', 'Tail seconds'],
+    ['Tail seconds', '5', 'Tail must be from 0 to 4 seconds.', 'Tail seconds'],
+    ['Mute settling ms', '100', /Settling time must be a whole number/, 'Mute settling ms'],
+    [
+      'Input latency adjustment ms',
+      '900',
+      /Latency adjustment must be a whole number/,
+      'Input latency adjustment ms',
+    ],
+  ])(
+    'leads from Start to the setting behind Advanced that stops it (%s %s)',
+    (label, value, message, stops) => {
+      render(<StemRecordingModal isOpen onClose={vi.fn()} onSlice={vi.fn()} />);
+      expect(screen.queryByRole('button', { name: 'Open it' })).not.toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+      expect(screen.getByRole('button', { name: 'Record selected' })).toBeDisabled();
+      const reason = screen.getByText(message);
+      expect(reason.closest('details')).toBeNull();
+      fireEvent.click(within(reason).getByRole('button', { name: 'Open it' }));
+      expect(advanced().open).toBe(true);
+      expect(screen.getByLabelText(stops)).toHaveFocus();
+    },
+  );
+  it.each([
+    ['Bars (4/4)', '16'],
+    ['BPM', '10'],
+  ])('does not lead to Advanced when %s in view is what stops Start', (label, value) => {
+    render(<StemRecordingModal isOpen onClose={vi.fn()} onSlice={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    expect(screen.getByRole('button', { name: 'Record selected' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Open it' })).not.toBeInTheDocument();
   });
   it('renders readable unsupported guidance while retaining explicit controls', () => {
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'AudioWorkletNode');
@@ -114,7 +175,7 @@ describe('StemRecordingModal', () => {
     render(<StemRecordingModal isOpen onClose={close} onSlice={vi.fn()} />);
     await userEvent.click(screen.getByRole('button', { name: 'Enable MIDI' }));
     expect(screen.getByRole('button', { name: 'Enabling MIDI...' })).toBeDisabled();
-    await userEvent.click(screen.getAllByRole('button', { name: 'Close' })[0]);
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     const access = {
       outputs: new Map<string, never>(),
       addEventListener: vi.fn(),

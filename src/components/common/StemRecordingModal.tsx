@@ -25,6 +25,8 @@ import { audioBufferToWav } from '../../utils/wavExport';
 import { useOwnedDialog } from '../../hooks/useOwnedDialog';
 import { midiRoutes, type RouteLease } from '../../midi/routeLease';
 import { RecorderReservation, type EndUse } from '../../audio/recording/recordingLease';
+import { openAdvanced } from '../../utils/openAdvanced';
+import { AdvancedSection } from './AdvancedSection';
 
 export interface ReviewedStem extends StemResult {
   name: string;
@@ -49,6 +51,24 @@ const box: React.CSSProperties = {
   padding: '1rem',
 };
 const DEFAULT_INPUT = '__default-audio-input__';
+const TRACKS = Array.from({ length: STEM_LIMITS.tracks }, (_, index) => index + 1);
+const STANDARD = { tail: 1, settle: 250, latency: 0 };
+/** The fields behind Advanced that can stop a recording, each with its least value. */
+const LEAST: Array<[label: string, least: Partial<StemSettings>]> = [
+  ['Tail seconds', { tailSeconds: 0 }],
+  ['Mute settling ms', { settleMs: 250 }],
+  ['Input latency adjustment ms', { latencyMs: 0 }],
+];
+
+/** Why these settings cannot be recorded, or nothing. */
+const problemOf = (settings: StemSettings) => {
+  try {
+    validateStemSettings(settings);
+    return '';
+  } catch (reason) {
+    return reason instanceof Error ? reason.message : String(reason);
+  }
+};
 
 interface CleanupBarrier {
   track: <T>(operation: Promise<T>) => Promise<T>;
@@ -118,14 +138,12 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
   const [outputs, setOutputs] = useState<StemMidiOutput[]>([]);
   const [outputId, setOutputId] = useState('');
   const [tracks, setTracks] = useState([1]);
-  const [names, setNames] = useState<Record<number, string>>(() =>
-    Object.fromEntries(Array.from({ length: 8 }, (_, index) => [index + 1, `Track ${index + 1}`])),
-  );
+  const [names, setNames] = useState<Record<number, string>>({});
   const [bpm, setBpm] = useState(120);
   const [bars, setBars] = useState(4);
-  const [tail, setTail] = useState(1);
-  const [settle, setSettle] = useState(250);
-  const [latency, setLatency] = useState(0);
+  const [tail, setTail] = useState(STANDARD.tail);
+  const [settle, setSettle] = useState(STANDARD.settle);
+  const [latency, setLatency] = useState(STANDARD.latency);
   const [acknowledged, setAcknowledged] = useState(false);
   const [takes, setTakesState] = useState<ReviewedStem[]>([]);
   const [running, setRunning] = useState(false);
@@ -151,12 +169,16 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
     settleMs: settle,
     latencyMs: latency,
   };
-  let validation = '';
-  try {
-    validateStemSettings(settings);
-  } catch (reason) {
-    validation = reason instanceof Error ? reason.message : String(reason);
-  }
+  const validation = problemOf(settings);
+  /** The field behind Advanced that is the reason. A field in view explains itself. */
+  const stopper = LEAST.find(
+    ([, least]) => problemOf({ ...settings, ...least }) !== validation,
+  )?.[0];
+  const changed =
+    Object.entries(names).filter(([track, name]) => name && name !== `Track ${track}`).length +
+    [tail !== STANDARD.tail, settle !== STANDARD.settle, latency !== STANDARD.latency].filter(
+      Boolean,
+    ).length;
 
   const detachMidi = useCallback(() => {
     const subscription = midiSubscriptionRef.current;
@@ -805,34 +827,22 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
                 gap: 8,
               }}
             >
-              {Array.from({ length: 8 }, (_, index) => index + 1).map((track) => (
-                <div key={track}>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={tracks.includes(track)}
-                      disabled={running}
-                      onChange={(event) =>
-                        setTracks((current) =>
-                          event.target.checked
-                            ? [...current, track].sort((a, b) => a - b)
-                            : current.filter((value) => value !== track),
-                        )
-                      }
-                    />{' '}
-                    Track {track}
-                  </label>
+              {TRACKS.map((track) => (
+                <label key={track}>
                   <input
-                    aria-label={`Track ${track} name`}
-                    value={names[track]}
+                    type="checkbox"
+                    checked={tracks.includes(track)}
                     disabled={running}
-                    maxLength={80}
                     onChange={(event) =>
-                      setNames((current) => ({ ...current, [track]: event.target.value }))
+                      setTracks((current) =>
+                        event.target.checked
+                          ? [...current, track].sort((a, b) => a - b)
+                          : current.filter((value) => value !== track),
+                      )
                     }
-                    style={{ ...button, width: '100%', boxSizing: 'border-box' }}
-                  />
-                </div>
+                  />{' '}
+                  Track {track}
+                </label>
               ))}
             </div>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
@@ -852,54 +862,13 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
                 set={setBars}
                 disabled={running}
               />
-              <NumberField
-                label="Tail seconds"
-                value={tail}
-                min={0}
-                max={4}
-                step={0.1}
-                set={setTail}
-                disabled={running}
-              />
             </div>
             <p>
               Each recording is{' '}
               {(Number.isFinite(stemDuration(settings)) ? stemDuration(settings) : 0).toFixed(1)}{' '}
-              seconds long: the pattern for the bars you chose, plus its tail. Pattern plus tail can
-              be 16 seconds at most.
+              seconds long: the pattern for the bars you chose, plus its tail, which is set under
+              Advanced. Pattern plus tail can be 16 seconds at most.
             </p>
-            <details>
-              <summary style={{ minHeight: 44, display: 'flex', alignItems: 'center' }}>
-                Advanced timing
-              </summary>
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                <NumberField
-                  label="Mute settling ms"
-                  value={settle}
-                  min={250}
-                  max={2000}
-                  set={setSettle}
-                  disabled={running}
-                />
-                <NumberField
-                  label="Input latency adjustment ms"
-                  value={latency}
-                  min={0}
-                  max={250}
-                  set={setLatency}
-                  disabled={running}
-                />
-              </div>
-              <p>
-                Timing remains unverified until you check a physical recording. A positive latency
-                adjustment shifts the crop later, never earlier, without changing its length.
-              </p>
-              <p>
-                The fixed 48 kHz stereo estimate is{' '}
-                {(estimatedStemBytes(settings) / 1024 / 1024).toFixed(1)} MiB per track;
-                actual-format limits are enforced before recording.
-              </p>
-            </details>
           </section>
           <section style={box}>
             <h3>3. Record</h3>
@@ -923,7 +892,22 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
               {status}
             </p>
             {error && <p role="alert">{error}</p>}
-            {validation && <p role="alert">{validation}</p>}
+            {validation && (
+              <p role="alert">
+                {validation}{' '}
+                {stopper && (
+                  <button
+                    type="button"
+                    onClick={(event) =>
+                      openAdvanced(event.currentTarget, `[aria-label="${stopper}"]`)
+                    }
+                    style={button}
+                  >
+                    Open it
+                  </button>
+                )}
+              </p>
+            )}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button
                 type="button"
@@ -1058,6 +1042,60 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
               </button>
             )}
           </section>
+          <AdvancedSection changed={changed}>
+            <div className="studio-guided-fields">
+              {TRACKS.map((track) => (
+                <label key={track}>
+                  Track {track} name
+                  <input
+                    value={names[track] ?? `Track ${track}`}
+                    disabled={running}
+                    maxLength={80}
+                    onChange={(event) =>
+                      setNames((current) => ({ ...current, [track]: event.target.value }))
+                    }
+                    style={{ ...button, width: '100%', boxSizing: 'border-box' }}
+                  />
+                </label>
+              ))}
+            </div>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <NumberField
+                label="Tail seconds"
+                value={tail}
+                min={0}
+                max={4}
+                step={0.1}
+                set={setTail}
+                disabled={running}
+              />
+              <NumberField
+                label="Mute settling ms"
+                value={settle}
+                min={250}
+                max={2000}
+                set={setSettle}
+                disabled={running}
+              />
+              <NumberField
+                label="Input latency adjustment ms"
+                value={latency}
+                min={0}
+                max={250}
+                set={setLatency}
+                disabled={running}
+              />
+            </div>
+            <p>
+              Timing remains unverified until you check a physical recording. A positive latency
+              adjustment shifts the crop later, never earlier, without changing its length.
+            </p>
+            <p>
+              The fixed 48 kHz stereo estimate is{' '}
+              {(estimatedStemBytes(settings) / 1024 / 1024).toFixed(1)} MiB per track; actual-format
+              limits are enforced before recording.
+            </p>
+          </AdvancedSection>
         </main>
         <footer
           style={{
@@ -1088,15 +1126,6 @@ export function StemRecordingModal({ isOpen, onClose, onSlice }: Props) {
             {...(running ? { className: 'studio-button-primary' } : { style: button })}
           >
             Stop recording
-          </button>
-          <button
-            type="button"
-            onClick={requestClose}
-            disabled={running}
-            aria-describedby={running ? 'stem-close-hint' : undefined}
-            style={button}
-          >
-            Close
           </button>
         </footer>
       </section>

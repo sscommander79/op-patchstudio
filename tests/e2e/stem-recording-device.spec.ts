@@ -62,8 +62,10 @@ test('generated audio through the real worklet produces reviewed WAVs and a ZIP'
   await modal.getByLabel('MIDI output').selectOption('synthetic-midi');
   await modal.getByRole('checkbox', { name: /I understand recording/ }).check();
   await modal.getByLabel('Bars (4/4)', { exact: true }).fill('1');
+  const advanced = modal.locator('details[data-advanced] > summary');
+  await expect(advanced).toHaveText('Advanced standard settings');
+  await advanced.click();
   await modal.getByLabel('Tail seconds', { exact: true }).fill('0');
-  await modal.getByText('Advanced timing', { exact: true }).click();
   const settle = modal.getByLabel('Mute settling ms', { exact: true }),
     initialSettle = await settle.inputValue();
   await settle.fill('250');
@@ -75,6 +77,7 @@ test('generated audio through the real worklet produces reviewed WAVs and a ZIP'
   await expect(latency).toHaveValue('10');
   await latency.fill(initialLatency);
   await modal.getByLabel('Track 1 name', { exact: true }).fill('Kick / test');
+  await expect(advanced).toHaveText('Advanced 2 changed');
   expect(await page.evaluate(() => Reflect.get(window, '__stemReviewMidi').length)).toBe(0);
   await modal.getByRole('button', { name: 'Record test', exact: true }).click();
   const first = modal.getByRole('group', { name: 'Reviewed track 1', exact: true });
@@ -148,7 +151,7 @@ test('generated audio through the real worklet produces reviewed WAVs and a ZIP'
   await page.keyboard.press('Escape');
   await expect(slicer).toHaveCount(0);
   await expect(first).toBeVisible();
-  await modal.getByRole('button', { name: 'Close', exact: true }).last().click();
+  await modal.getByRole('button', { name: 'Close', exact: true }).click();
   const discard = page.getByRole('alertdialog', {
     name: 'Discard reviewed recordings?',
     exact: true,
@@ -158,7 +161,7 @@ test('generated audio through the real worklet produces reviewed WAVs and a ZIP'
   await discard.getByRole('button', { name: 'Keep reviewing', exact: true }).click();
   await expect(discard).toHaveCount(0);
   await expect(first).toBeVisible();
-  await modal.getByRole('button', { name: 'Close', exact: true }).last().click();
+  await modal.getByRole('button', { name: 'Close', exact: true }).click();
   await page.keyboard.press('Escape');
   await expect(discard).toHaveCount(0);
   await expect(first).toBeVisible();
@@ -171,7 +174,7 @@ test('generated audio through the real worklet produces reviewed WAVs and a ZIP'
       .filter((event) => event.bytes[0] >= 0xb0 && event.bytes[0] <= 0xbf)
       .every((event) => event.bytes[0] <= 0xb7 && event.bytes[1] === 9),
   ).toBe(true);
-  await modal.getByRole('button', { name: 'Close', exact: true }).last().click();
+  await modal.getByRole('button', { name: 'Close', exact: true }).click();
   await discard.getByRole('button', { name: 'Discard and close', exact: true }).click();
   await expect(modal).toBeHidden();
 });

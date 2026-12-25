@@ -473,9 +473,9 @@ describe('track recorder Stop and Close', () => {
     const onClose = vi.fn();
     try {
       render(<StemRecordingModal isOpen onClose={onClose} onSlice={vi.fn()} />);
-      const closeButtons = () => screen.getAllByRole('button', { name: 'Close' });
+      const close = () => screen.getByRole('button', { name: 'Close' });
       expect(screen.getByRole('button', { name: 'Stop recording' })).toBeDisabled();
-      for (const close of closeButtons()) expect(close).toBeEnabled();
+      expect(close()).toBeEnabled();
       await userEvent.click(screen.getByRole('button', { name: 'Enable MIDI' }));
       await userEvent.selectOptions(screen.getByLabelText('MIDI output'), 'xy');
       await screen.findByRole('option', { name: 'OP-XY input' });
@@ -486,16 +486,14 @@ describe('track recorder Stop and Close', () => {
       await waitFor(() =>
         expect(screen.getByRole('button', { name: 'Stop recording' })).toBeEnabled(),
       );
-      for (const close of closeButtons()) expect(close).toBeDisabled();
+      expect(close()).toBeDisabled();
       expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
       await userEvent.click(screen.getByRole('button', { name: 'Stop recording' }));
-      await waitFor(() => {
-        for (const close of closeButtons()) expect(close).toBeEnabled();
-      });
+      await waitFor(() => expect(close()).toBeEnabled());
       expect(cancel).toHaveBeenCalledOnce();
       expect(onClose).not.toHaveBeenCalled();
       expect(screen.getByRole('dialog', { name: 'Record OP-XY tracks' })).toBeInTheDocument();
-      await userEvent.click(closeButtons()[0]);
+      await userEvent.click(close());
       expect(onClose).toHaveBeenCalledOnce();
     } finally {
       run.mockRestore();
