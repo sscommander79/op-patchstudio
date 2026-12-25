@@ -216,3 +216,4 @@ Follow the wave table in `GRAPH.md`. Wave 1 is S1, X2, F1 and P1 in parallel, ea
 - **T1 b2 0afb4ef:** one recording each, the measured block taken out; 360 of 360 locally; Quality 51853993552 green but macos-visual, which did not start (port 5196 in use). Left to the merge run. Review 2 (STANDARDS) runs.
 - **M1 b1 8e32259:** five repairs, 4,245 of 4,245 unit tests. Review 1 (SPEC and STANDARDS) runs.
 - **T1 r2 (0afb4ef): STANDARDS 0/3/0**, three small points in the test code, all accepted for b3; then the lead reads them and merges.
+- **M1 r2 (8e32259): SPEC 0/2/0, STANDARDS 1/2/0; three different points, all accepted for b2.** The blocker (the tick "the sound is back" passes on to another sound once its retry is done) loses a reminder of a missing note, no recording; repaired all the same. After b2 the lead reads the code and merges; a cold review of these lines comes with the next review of the merged state (P3).
