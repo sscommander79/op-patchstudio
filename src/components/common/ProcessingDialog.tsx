@@ -230,6 +230,25 @@ export function ProcessingDialog({
           void apply();
         }}
       >
+        {/* Far from the button that asks, so its second press meets no answer. */}
+        {question && (
+          <UndoLossWarning
+            backLabel="Back to cleanup"
+            onBack={() => {
+              if (!offer.current) return;
+              const { operationId } = offer.current;
+              offer.current = null;
+              dispatch({ type: 'WITHDRAW_UNDO_QUESTION', payload: { operationId } });
+              setQuestion(false);
+            }}
+            onConfirm={() => {
+              if (!offer.current) return;
+              offer.current.agreed = true;
+              const { operationId } = offer.current;
+              dispatch({ type: 'APPLY_WITHOUT_UNDO', payload: { operationId } });
+            }}
+          />
+        )}
         <fieldset>
           <legend>Samples to process</legend>
           <Checkbox
@@ -315,24 +334,6 @@ export function ProcessingDialog({
           Trim keeps the pre-roll before the first signal in either channel. Entirely quiet clips
           keep their length. DC removal runs last and can shift fade endpoint levels.
         </p>
-        {question && (
-          <UndoLossWarning
-            backLabel="Back to cleanup"
-            onBack={() => {
-              if (!offer.current) return;
-              const { operationId } = offer.current;
-              offer.current = null;
-              dispatch({ type: 'WITHDRAW_UNDO_QUESTION', payload: { operationId } });
-              setQuestion(false);
-            }}
-            onConfirm={() => {
-              if (!offer.current) return;
-              offer.current.agreed = true;
-              const { operationId } = offer.current;
-              dispatch({ type: 'APPLY_WITHOUT_UNDO', payload: { operationId } });
-            }}
-          />
-        )}
         <p role="status">
           {progress && (
             <>
