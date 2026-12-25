@@ -10,6 +10,7 @@ import type {
 } from '../../audio/recording/autoSampler';
 import { midiRoutes } from '../../midi/routeLease';
 import { connectRoute, hearTestNote, startAutomatic } from '../connect';
+import { isHeld } from '../isHeld';
 
 const midi = vi.hoisted(() => ({
   supported: true,
@@ -1004,6 +1005,33 @@ describe('AutoSamplingPanel', () => {
     await play();
     await act(async () => listened[2](true));
     expect(startAutomatic()).toBeEnabled();
+  });
+
+  it('is not kept in memory once it has fallen, also when it was heard', async () => {
+    remember();
+    const user = userEvent.setup();
+    let audio: AudioBuffer | undefined;
+    render(
+      <AutoSamplingPanel
+        audioDeviceId=""
+        disabled={false}
+        retainedCount={0}
+        retainedBytes={0}
+        existingRoots={[]}
+        createCapture={recorder()}
+        onTake={vi.fn()}
+        onRunningChange={vi.fn()}
+        onAuditionCheck={async (buffer) => {
+          audio = buffer;
+          return true;
+        }}
+      />,
+    );
+    await user.click(connectRoute());
+    await hearTestNote(user);
+    expect(isHeld(audio)).toBe(true);
+    fireEvent.change(screen.getByLabelText('Velocity'), { target: { value: '90' } });
+    expect(isHeld(audio)).toBe(false);
   });
 
   it('does not restore check evidence after an unchanged-output ports change during cleanup', async () => {

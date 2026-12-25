@@ -18,6 +18,7 @@ import * as recordingApplication from '../../utils/recordingApplication';
 import { applyWithoutUndo, undoAgreement, undoWarning } from '../fixtures/undoLossQuestion';
 import { duplicateZone } from '../fixtures/n5aLegacyDuplicates';
 import { connectInput } from '../connect';
+import { isHeld } from '../isHeld';
 
 interface CaptureDeps {
   onStatus: (status: { state: string }) => void;
@@ -58,8 +59,10 @@ vi.mock('../../audio/recording/captureSession', () => ({
     }
     seal() {
       const audioBuffer = new AudioContext().createBuffer(1, 8, 8_000);
+      // The takes have the same name on the same key, so each is known by its audio.
+      audioBuffer.getChannelData(0).fill(++mocked.takes / 8);
       void this.deps.onTake({
-        id: `take-${++mocked.takes}`,
+        id: `take-${mocked.takes}`,
         audioBuffer,
         frames: 8,
         sampleRate: 8_000,
@@ -77,25 +80,6 @@ vi.mock('../../audio/recording/captureSession', () => ({
   },
 }));
 
-/** Whether the props, state or refs of any mounted component still lead to this object. */
-function isHeld(wanted: unknown): boolean {
-  const container = document.body.firstElementChild as unknown as Record<string, object>,
-    key = Object.keys(container).find((name) => name.startsWith('__reactContainer$'))!,
-    root = container[key] as { stateNode: { current: object } };
-  const seen = new Set<unknown>(),
-    open: unknown[] = [root.stateNode.current];
-  while (open.length) {
-    const value = open.pop();
-    if (!value || typeof value !== 'object' || value instanceof Node || seen.has(value)) continue;
-    if (value === wanted) return true;
-    seen.add(value);
-    if (value instanceof Map || value instanceof Set) open.push(...value.values());
-    // The render before the current one is kept by React itself until the next one.
-    for (const [name, next] of Object.entries(value))
-      if (name !== 'alternate' && !name.startsWith('_debug')) open.push(next);
-  }
-  return false;
-}
 const zone = (name: string, rootNote = 60, included = true): MultisampleFile => ({
   ...duplicateZone(name, rootNote),
   ...(included ? {} : { included }),
@@ -107,6 +91,8 @@ function Probe() {
 }
 const zones = () => context.state.multisampleFiles;
 const names = () => zones().map(({ name }) => name);
+/** Which take is in a zone, counted from 1. */
+const takeIn = ({ audioBuffer }: MultisampleFile) => audioBuffer!.getChannelData(0)[0] * 8;
 const update = (index: number, updates: Partial<MultisampleFile>) =>
   act(() => context.dispatch({ type: 'UPDATE_MULTISAMPLE_FILE', payload: { index, updates } }));
 /** As large as a 48 MiB file of 16-bit audio, without allocating it: more than Undo keeps. */
@@ -936,6 +922,8 @@ describe('recording onto an excluded zone', () => {
       await user.click(add(RECORD));
       await waitFor(() => expect(zones()[2].name).toMatch(/^C3/));
       expect(zones()[2]).toMatchObject({ rootNote: 60, included: false });
+      expect(takeIn(zones()[2])).toBe(2);
+      expect(row('take-1').getByRole('checkbox', { name: /^Select/ })).not.toBeChecked();
     });
     it('ends the search for another key, because the take gets that of the zone', async () => {
       const user = setup();
@@ -950,6 +938,7 @@ describe('recording onto an excluded zone', () => {
       expect(dialog.getByText('on C3')).toBeVisible();
       await user.click(add(RECORD));
       await waitFor(() => expect(zones()[2].name).toMatch(/^C3/));
+      expect(takeIn(zones()[2])).toBe(1);
     });
     it('is dropped when that take is removed or given another key', async () => {
       const user = setup();
@@ -1101,7 +1090,7 @@ describe('recording onto an excluded zone', () => {
     await user.click(add(RECORD));
     await dialog.findByText(/^“Recording 2” was still being recorded/);
     const loaded = () => context.state.drumSamples.filter(({ isLoaded }) => isLoaded);
-    await waitFor(() => expect(loaded().map(({ name }) => name)).toEqual(['Recording 1.opfloat']));
+    await waitFor(() => expect(loaded().map(({ name }) => name)).toEqual(['Kick.opfloat']));
     expect(dialog.getByRole('group', ROW)).toHaveAccessibleName('Recording Recording 2, 1 of 1');
   });
 

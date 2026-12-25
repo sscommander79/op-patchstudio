@@ -1490,6 +1490,7 @@ export function RecordingModal({
         takes: selected.map((take, index) => ({
           id: take.id,
           name: take.name,
+          namedByApp: take.nameGiven === 'app',
           audioBuffer: take.audioBuffer,
           section: take.section,
           ...(take.pad && { pad: onPadsNow(take.pad, stateRef.current.drumSamples) }),

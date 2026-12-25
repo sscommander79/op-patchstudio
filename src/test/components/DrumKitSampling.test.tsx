@@ -1704,6 +1704,50 @@ describe('the sound check of a kit', () => {
   });
 });
 
+describe('the name of one sound', () => {
+  const names = () =>
+      context.state.drumSamples.flatMap((sample, index) =>
+        sample?.isLoaded ? [[index + 1, sample.name.replace('.opfloat', '')]] : [],
+      ),
+    record = async (user: User) => {
+      const before = rows().length;
+      await user.click(button('Start recording'));
+      await buttonEnabled('Stop recording');
+      await user.click(button('Stop recording'));
+      await waitFor(() => expect(rows()).toHaveLength(before + 1));
+    };
+
+  it('is that of the pad where it lands, unless a person has given it one', async () => {
+    const { user } = open([[1, 'kick.wav', 900]]);
+    await record(user);
+    await record(user);
+    await record(user);
+    await user.click(screen.getAllByRole('button', { name: /^Change / })[1]);
+    await user.clear(field('Name of 2 of 3'));
+    await user.type(field('Name of 2 of 3'), 'Recording 2');
+    await add(user);
+    expect(names()).toEqual([
+      [1, 'kick.wav'],
+      [2, 'Kick alt'],
+      // Typed by a person, whatever it is.
+      [3, 'Recording 2'],
+      [4, 'Snare alt'],
+    ]);
+    expect(context.state.drumSamples[1].file!.name).toBe('Kick alt.opfloat');
+  });
+
+  it('is that of the empty pad that it went to in place of its own', async () => {
+    const { user } = open([[1, 'kick.wav', 900]], { kind: 'drum', padIndex: 0 });
+    await record(user);
+    await user.click(screen.getByRole('radio', { name: 'Choose empty pad' }));
+    await add(user);
+    expect(names()).toEqual([
+      [1, 'kick.wav'],
+      [2, 'Kick alt'],
+    ]);
+  });
+});
+
 describe('a take recorded by hand for a pad with a sound', () => {
   const radio = (name: RegExp | string) => screen.getByRole('radio', { name }) as HTMLInputElement,
     byHand = {
@@ -2585,6 +2629,21 @@ describe('a kit recorded onto the layout of the OP-XY', () => {
       expect(notesOn()).toEqual([36]);
     },
   );
+
+  it('counts every pad that is left out on the closed line, also the first and the last', async () => {
+    remember({ layout: { inOrder: false } });
+    const { user } = open();
+    await choose(user);
+    const line = () => Number(/(\d+) changed$/.exec(closedLine()!)?.[1] ?? 0),
+      before = line(),
+      box = (pad: number) => screen.getByRole('checkbox', { name: new RegExp(`^Record pad ${pad}, `) }); // prettier-ignore
+    await user.click(box(1));
+    expect(line()).toBe(before + 1);
+    await user.click(box(24));
+    expect(line()).toBe(before + 2);
+    await user.click(box(1));
+    expect(line()).toBe(before + 1);
+  });
 
   it('gets its standard notes back at once, and leaves out the same pads', async () => {
     const { user } = await openLayout();

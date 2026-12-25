@@ -1536,13 +1536,14 @@ export function AutoSamplingPanel(props: Props) {
         ({ setting }) =>
           !['startNote', 'endNote'].includes(setting) && settings[setting] !== usual[setting],
       ).length +
+      (matched ? Object.keys(layout.notes).length + layout.leftOut.length : 0) +
       [
         !settings.stopWhenFaded,
         profile !== 'custom',
         several,
         ...(forDrums
           ? matched
-            ? [true, ...Object.keys(layout.notes), ...layout.leftOut].map(Boolean)
+            ? [true]
             : [
                 settings.startNote !== usual.startNote,
                 // What the window cut to fit behind its pad was not changed by anyone.
