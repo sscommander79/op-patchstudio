@@ -27,6 +27,35 @@ export interface OP1DrumPreset {
   bitDepth: number;
 }
 
+/** The sound in the file is stored in a way that this import cannot read. The text is for the user. */
+class UnreadableEncodingError extends Error {}
+
+type SoundEncoding = Pick<
+  ReturnType<typeof parseCommChunk>,
+  'bitDepth' | 'isFloat' | 'compressionType'
+>;
+
+/** Only whole numbers of 16 or 24 bits without compression pass; the byte order may be either. */
+function requireReadableEncoding(encoding: SoundEncoding | null, filename: string) {
+  const type = encoding?.compressionType;
+  const uncompressed = type === undefined || ['NONE', 'twos', 'sowt'].includes(type);
+  if (encoding && uncompressed && (encoding.bitDepth === 16 || encoding.bitDepth === 24)) return;
+  const found = !encoding
+    ? 'no description of its sound'
+    : encoding.isFloat
+      ? `${encoding.bitDepth}-bit float sound`
+      : uncompressed
+        ? `${encoding.bitDepth}-bit sound`
+        : type === 'ulaw'
+          ? 'µ-law sound'
+          : type === 'alaw'
+            ? 'A-law sound'
+            : `sound of the type “${type}”`;
+  throw new UnreadableEncodingError(
+    `“${filename}” holds ${found}. The OP-1 import only reads 16-bit and 24-bit sound without compression. Nothing was changed. You can add the file as ordinary audio with Add sounds.`,
+  );
+}
+
 // Parse OP-1 drum preset AIFF file
 export async function parseOP1DrumPreset(
   arrayBuffer: ArrayBuffer,
@@ -61,6 +90,7 @@ export async function parseOP1DrumPreset(
     let sampleRate = 44100;
     let ssndOffset = 0;
     let isLittleEndian = false; // Track byte order for audio data
+    let encoding: SoundEncoding | null = null;
 
     // Sample metadata from chunks
     const sampleMetadata: Array<{
@@ -90,6 +120,7 @@ export async function parseOP1DrumPreset(
         bitDepth = commChunk.bitDepth;
         sampleRate = commChunk.sampleRate;
         isLittleEndian = commChunk.isLittleEndian;
+        encoding = commChunk;
       }
 
       // Parse SSND chunk for audio data location
@@ -255,6 +286,8 @@ export async function parseOP1DrumPreset(
       offset += 8 + chunkSize + (chunkSize % 2 === 1 ? 1 : 0); // Account for padding
     }
 
+    requireReadableEncoding(encoding, filename);
+
     if (sampleMetadata.length === 0) {
       throw new Error('No sample metadata found in OP-1 drum preset file');
     }
@@ -303,12 +336,12 @@ export async function parseOP1DrumPreset(
         let sampleEndByte = 0;
         if (isByteOffsets) {
           // start/end are byte offsets from ssndDataStart
-          // Ensure proper 2-byte alignment for 16-bit samples
-          const rawStartByte = ssndDataStart + metadata.startSample;
-          const rawEndByte = ssndDataStart + metadata.endSample;
+          // Round up to a whole frame, so that no byte of another sample or channel is read
+          const wholeFrame = (bytes: number) => Math.ceil(bytes / bytesPerSample) * bytesPerSample;
+          const lastWholeFrame = Math.floor(ssndDataLength / bytesPerSample) * bytesPerSample;
 
-          sampleStartByte = rawStartByte + (rawStartByte % 2); // Round up to even
-          sampleEndByte = rawEndByte + (rawEndByte % 2); // Round up to even
+          sampleStartByte = ssndDataStart + wholeFrame(metadata.startSample);
+          sampleEndByte = ssndDataStart + Math.min(wholeFrame(metadata.endSample), lastWholeFrame);
           sampleByteLength = sampleEndByte - sampleStartByte;
         } else {
           // start/end are sample frames
@@ -376,10 +409,9 @@ export async function parseOP1DrumPreset(
               const channelData = audioBuffer.getChannelData(channel);
               for (let i = 0; i < sampleLength; i++) {
                 const sampleOffset = (i * channels + channel) * 3;
-                const sample =
-                  (audioData[sampleOffset] << 16) |
-                  (audioData[sampleOffset + 1] << 8) |
-                  audioData[sampleOffset + 2];
+                const high = audioData[sampleOffset + (isLittleEndian ? 2 : 0)];
+                const low = audioData[sampleOffset + (isLittleEndian ? 0 : 2)];
+                const sample = (high << 16) | (audioData[sampleOffset + 1] << 8) | low;
                 // Convert 24-bit signed integer to float
                 const floatSample = sample >= 0x800000 ? sample - 0x1000000 : sample;
                 channelData[i] = floatSample / 8388608.0;
@@ -427,6 +459,7 @@ export async function parseOP1DrumPreset(
       bitDepth,
     };
   } catch (error) {
+    if (error instanceof UnreadableEncodingError) throw error;
     console.error('Error parsing OP-1 drum preset:', error);
     throw new Error(
       `Failed to parse OP-1 drum preset: ${error instanceof Error ? error.message : 'Unknown error'}`,
