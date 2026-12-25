@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { loopStandstills } from './sound-gaps';
+import { compareWithLoop, LOOP_ERROR, loopStandstills, without } from './sound-gaps';
 
 const RATE = 44_100;
 const SOURCE_RATE = 48_000;
@@ -42,7 +42,7 @@ function record(silence: number, resume: (stopped: number, beneath: number) => n
   const stopped = begin + AT * STEP;
   const next = resume(stopped, silence * STEP);
   return [0, 1].map((channel) =>
-    Array.from({ length: AT + silence + 30_000 }, (_, frame) => {
+    Array.from({ length: AT + silence + 70_000 }, (_, frame) => {
       if (frame >= AT && frame < AT + silence) return 0;
       const position = frame < AT ? begin + frame * STEP : next + (frame - AT - silence) * STEP;
       return played(position, channel);
@@ -67,14 +67,43 @@ for (const [fault, output] of [
     'a cut, with nothing after it',
     () => record(128, (stopped) => stopped).map((data) => data.fill(0, AT)),
   ],
-  [
-    'a silence on one side only',
+  ...[0, 1].map((side) => [
+    `a silence on the ${side ? 'left' : 'right'} side only`,
     () => {
-      const [left] = record(128, (stopped) => stopped);
-      return [left, record(0, (stopped) => stopped)[1].concat(new Array(128).fill(0))];
+      const output = record(128, (stopped) => stopped);
+      for (let frame = AT; frame < AT + 128; frame += 1) output[side][frame] = 0.1;
+      return output;
     },
-  ],
+  ]),
 ] as [string, () => number[][]][])
   test(`${fault} is no standstill of the browser`, () => {
     expect(found(output())).toEqual([]);
   });
+
+/** Judges a recording with one standstill as the tests of the loops do, without that standstill. */
+const judged = (output: number[][]) => {
+  const gaps = found(output);
+  expect(gaps).toEqual([{ frame: AT, length: 128 }]);
+  return compareWithLoop(without(output, gaps), loop, STEP);
+};
+
+test('what is left without a standstill is the loop itself', () => {
+  const { whole, click } = judged(record(128, (stopped) => stopped));
+  expect(whole).toBeLessThan(LOOP_ERROR.whole);
+  expect(click).toBeLessThan(LOOP_ERROR.click);
+});
+
+test('a drop of the gain after a standstill is still a fault', () => {
+  const output = record(128, (stopped) => stopped).map((data) =>
+    data.map((value, frame) => (frame < AT ? value : value * 0.9)),
+  );
+  const { whole, click } = judged(output);
+  expect(whole).toBeGreaterThan(LOOP_ERROR.whole);
+  expect(click).toBeGreaterThan(LOOP_ERROR.click);
+});
+
+test('a click elsewhere than a standstill is still a fault', () => {
+  const output = record(128, (stopped) => stopped);
+  output[0][AT + 20_000] += 0.01;
+  expect(judged(output).click).toBeGreaterThan(LOOP_ERROR.click);
+});

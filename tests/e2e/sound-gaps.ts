@@ -1,10 +1,9 @@
 /*
  * Whether the sound itself was damaged by the browser, measured apart from what the application
- * makes of it. A test may repeat a recording because of this, and never because of an answer of
- * the application.
+ * makes of it. Only what the browser left out is taken out of a recording, and the rest is judged.
  */
 
-type Gap = { frame: number; length: number };
+export type Gap = { frame: number; length: number };
 
 /** Silences in both channels at once, with sound before and after them. */
 function silences([left, right]: number[][]) {
@@ -39,6 +38,12 @@ export function standstills(output: number[][], frequency: number, rate: number)
     return length >= BLOCK && cycles < 0.01 && Math.abs(beneath - Math.round(beneath)) > 0.05;
   });
 }
+
+/** A recording without these frames, in both channels. */
+export const without = (output: number[][], gaps: Gap[]) =>
+  output.map((data) =>
+    data.filter((_, at) => !gaps.some(({ frame, length }) => at >= frame && at < frame + length)),
+  );
 
 /** One value between frames; the output runs at another rate than the sample. */
 export const between = (data: ArrayLike<number>, position: number) => {
@@ -110,8 +115,8 @@ export function fitLoop(output: number[][], repeated: readonly Float32Array[], s
   return { model, errorAt, findPhase };
 }
 
-/** Below this error a recording is the loop itself. */
-const SAME = 0.005;
+/** Below these errors a recording is the loop itself: on average, and for the worst sample. */
+export const LOOP_ERROR = { whole: 0.005, click: 0.02 };
 /** The most frames on either side of a silence that are compared, and the fewest that can tell. */
 const MOST = 8000;
 const FEWEST = 1000;
@@ -136,9 +141,67 @@ export function loopStandstills(
     if (length < BLOCK || before < FEWEST || after < FEWEST) return false;
     const phase = findPhase(frame - before, before);
     return (
-      errorAt(phase, frame - before, before) < SAME &&
-      errorAt(phase - length * step, end, after) < SAME &&
-      errorAt(phase, end, after) > 10 * SAME
+      errorAt(phase, frame - before, before) < LOOP_ERROR.whole &&
+      errorAt(phase - length * step, end, after) < LOOP_ERROR.whole &&
+      errorAt(phase, end, after) > 10 * LOOP_ERROR.whole
     );
   });
+}
+
+/**
+ * Compares a recording with a loop that repeats: finds where in the loop the recording begins, then
+ * measures the difference over all of it, on both sides and across every join.
+ */
+export function compareWithLoop(
+  output: number[][],
+  repeated: readonly Float32Array[],
+  step: number,
+) {
+  const frames = output[0].length;
+  const length = repeated[0].length;
+  const { model, errorAt, findPhase } = fitLoop(output, repeated, step);
+  const phase = findPhase(0, 88_200);
+
+  // An average hides a click, so the largest difference of any single sample counts too.
+  let cross = 0;
+  let expected = 0;
+  for (let frame = 0; frame < frames; frame += 1)
+    for (const channel of [0, 1]) {
+      const value = model(channel, phase, frame);
+      cross += value * output[channel][frame];
+      expected += value * value;
+    }
+  const level = Math.sqrt(expected / (2 * frames));
+  const gain = cross / expected;
+  let click = 0;
+  for (let frame = 0; frame < frames; frame += 1)
+    for (const channel of [0, 1]) {
+      const value = model(channel, phase, frame);
+      click = Math.max(click, Math.abs(output[channel][frame] / gain - value) / level);
+    }
+  // Independent of what the loop should sound like: at every join, how much the step differs from
+  // the one beside it, compared with the largest step of the sound itself. Per channel.
+  const joins = Math.floor((phase + frames * step) / length);
+  const joinSteps = output.map((data) => {
+    let ordinary = 0;
+    let highest = 0;
+    let previous = 0;
+    for (let frame = 1; frame < frames; frame += 1) {
+      const change = data[frame] - data[frame - 1];
+      const turns = (phase + frame * step) / length;
+      const nearest = Math.round(turns);
+      const away = Math.abs(turns - nearest) * (length / step);
+      if (nearest < 1 || away > 3) ordinary = Math.max(ordinary, Math.abs(change));
+      else highest = Math.max(highest, Math.abs(change - previous));
+      previous = change;
+    }
+    return highest / ordinary;
+  });
+  return {
+    joins,
+    joinSteps,
+    whole: errorAt(phase, 0, frames),
+    click,
+    gain,
+  };
 }
