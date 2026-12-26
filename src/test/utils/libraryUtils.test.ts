@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   savePresetToLibrary,
-  resetAllSettings,
   restoreLibrarySamples,
   deserializeLibraryPreset,
   type LibraryPreset,
@@ -405,30 +404,6 @@ describe('LibraryUtils', () => {
         isFavorite: false,
         sampleCount: expect.any(Number),
       });
-    });
-  });
-
-  describe('resetAllSettings', () => {
-    it('should successfully reset drum settings', async () => {
-      const result = await resetAllSettings(mockAppState as AppState, 'drum');
-
-      expect(result.success).toBe(true);
-      expect(result.error).toBeUndefined();
-    });
-
-    it('should successfully reset multisample settings', async () => {
-      const result = await resetAllSettings(mockAppState as AppState, 'multisample');
-
-      expect(result.success).toBe(true);
-      expect(result.error).toBeUndefined();
-    });
-
-    it('should handle reset errors gracefully', async () => {
-      // Mock a scenario where reset fails
-      const result = await resetAllSettings(mockAppState as AppState, 'drum');
-
-      expect(result.success).toBe(true); // Currently always returns success
-      // This test documents the current behavior and can be updated when reset logic is implemented
     });
   });
 });

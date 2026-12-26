@@ -98,7 +98,9 @@ test('library audio preserves precision, channel count and original sample rate'
     const libraryUrl = '/src/utils/libraryUtils.ts';
     const defaultsUrl = '/src/utils/defaultSettings.ts';
     const dbUrl = '/src/utils/indexedDB.ts';
-    const { savePresetToLibrary, blobToAudioBuffer } = await import(libraryUrl);
+    const storedAudioUrl = '/src/utils/storedAudio.ts';
+    const { savePresetToLibrary } = await import(libraryUrl);
+    const { decodeStoredAudio } = await import(storedAudioUrl);
     const { defaultDrumSettings, defaultMultisampleSettings } = await import(defaultsUrl);
     const { indexedDB: db } = await import(dbUrl);
     const audio = new AudioBuffer({ length: 32, sampleRate: 48000, numberOfChannels: 2 });
@@ -133,7 +135,7 @@ test('library audio preserves precision, channel count and original sample rate'
     const preset = presets.find((item: { name: string }) => item.name === 'Precision fixture');
     const context = new AudioContext({ sampleRate: 44100 });
     try {
-      const restored = await blobToAudioBuffer(preset.data.drumSamples[0].audioBlob, context);
+      const restored = await decodeStoredAudio(preset.data.drumSamples[0].audioBlob, context);
       return {
         channels: restored.numberOfChannels,
         rate: restored.sampleRate,

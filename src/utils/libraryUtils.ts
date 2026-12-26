@@ -9,21 +9,6 @@ import type { ProjectSnapshot, RestoredProject } from './projectSerialization';
 import { framesToSeconds, normalizeSecondRanges } from './loopEditing';
 import { serializeAudioBounds, serializeLibraryAudioAsset } from './audioAssetSerialization';
 
-// --- AudioBuffer <-> Blob utilities ---
-// You must have a utility to convert AudioBuffer to WAV ArrayBuffer
-import { audioBufferToWav } from './wavExport';
-
-export async function audioBufferToWavBlob(audioBuffer: AudioBuffer): Promise<Blob> {
-  return await audioBufferToWav(audioBuffer);
-}
-
-export async function blobToAudioBuffer(
-  blob: Blob,
-  audioContext: AudioContext,
-): Promise<AudioBuffer> {
-  return decodeStoredAudio(blob, audioContext);
-}
-
 // --- Strip AudioBuffer and replace with Blob for storage (preserving drum sample indexes) ---
 interface StoredSampleMetadata {
   duration?: number;
@@ -249,30 +234,6 @@ export async function savePresetToLibrary(
   }
 }
 
-export async function resetAllSettings(
-  _state: AppState,
-  type: 'drum' | 'multisample',
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    if (type === 'drum') {
-      // Reset drum settings to defaults
-      // This would need to be implemented based on your default values
-      // For now, we'll just return success
-      return { success: true };
-    } else {
-      // Reset multisample settings to defaults
-      // This would need to be implemented based on your default values
-      // For now, we'll just return success
-      return { success: true };
-    }
-  } catch (error) {
-    console.error('Failed to reset settings:', error);
-    return {
-      success: false,
-      error: 'failed to reset settings',
-    };
-  }
-}
 /** Decode every required sample before returning a single atomic editor update. */
 export function restoreLibrarySamples(
   samples: StoredDrumSample[],

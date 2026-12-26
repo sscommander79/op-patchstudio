@@ -343,21 +343,3 @@ export function loadMultisampleImportedPreset(): ImportedPresetJson | null {
   }
   return null;
 }
-
-// Check if custom default settings exist
-export function hasCustomDrumDefaults(): boolean {
-  return cookieUtils.getCookie(COOKIE_KEYS.DRUM_DEFAULT_SETTINGS) !== null;
-}
-
-export function hasCustomMultisampleDefaults(): boolean {
-  return cookieUtils.getCookie(COOKIE_KEYS.MULTISAMPLE_DEFAULT_SETTINGS) !== null;
-}
-
-// Clear default settings
-export function clearDrumDefaults(): void {
-  cookieUtils.removeCookie(COOKIE_KEYS.DRUM_DEFAULT_SETTINGS);
-}
-
-export function clearMultisampleDefaults(): void {
-  cookieUtils.removeCookie(COOKIE_KEYS.MULTISAMPLE_DEFAULT_SETTINGS);
-}

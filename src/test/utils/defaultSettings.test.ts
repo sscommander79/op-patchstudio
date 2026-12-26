@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   saveDrumSettingsAsDefault,
   saveMultisampleSettingsAsDefault,
@@ -6,10 +6,6 @@ import {
   loadMultisampleDefaultSettings,
   loadDrumImportedPreset,
   loadMultisampleImportedPreset,
-  hasCustomDrumDefaults,
-  hasCustomMultisampleDefaults,
-  clearDrumDefaults,
-  clearMultisampleDefaults,
   defaultDrumSettings,
   defaultMultisampleSettings,
 } from '../../utils/defaultSettings';
@@ -32,12 +28,6 @@ vi.mock('../../utils/cookies', () => ({
 describe('defaultSettings', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-  });
-
-  afterEach(() => {
-    // Clear any saved settings after each test
-    clearDrumDefaults();
-    clearMultisampleDefaults();
   });
 
   describe('saveDrumSettingsAsDefault', () => {
@@ -565,48 +555,6 @@ describe('defaultSettings', () => {
         engine: { playmode: 'poly' },
         envelope: { amp: { attack: 1000 } },
       });
-    });
-  });
-
-  describe('hasCustomDefaults', () => {
-    it('should return false when no custom drum defaults exist', () => {
-      vi.mocked(cookieUtils.getCookie).mockReturnValue(null);
-
-      expect(hasCustomDrumDefaults()).toBe(false);
-    });
-
-    it('should return true when custom drum defaults exist', () => {
-      vi.mocked(cookieUtils.getCookie).mockReturnValue('{"sampleRate": 48000}');
-
-      expect(hasCustomDrumDefaults()).toBe(true);
-    });
-
-    it('should return false when no custom multisample defaults exist', () => {
-      vi.mocked(cookieUtils.getCookie).mockReturnValue(null);
-
-      expect(hasCustomMultisampleDefaults()).toBe(false);
-    });
-
-    it('should return true when custom multisample defaults exist', () => {
-      vi.mocked(cookieUtils.getCookie).mockReturnValue('{"sampleRate": 96000}');
-
-      expect(hasCustomMultisampleDefaults()).toBe(true);
-    });
-  });
-
-  describe('clearDefaults', () => {
-    it('should clear drum defaults', () => {
-      clearDrumDefaults();
-
-      expect(cookieUtils.removeCookie).toHaveBeenCalledWith(COOKIE_KEYS.DRUM_DEFAULT_SETTINGS);
-    });
-
-    it('should clear multisample defaults', () => {
-      clearMultisampleDefaults();
-
-      expect(cookieUtils.removeCookie).toHaveBeenCalledWith(
-        COOKIE_KEYS.MULTISAMPLE_DEFAULT_SETTINGS,
-      );
     });
   });
 });

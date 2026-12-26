@@ -350,30 +350,6 @@ export async function analyzeSlices(
     : { onsets: [], ranges: [], reason: 'no-onsets' };
 }
 
-export function normalizeSliceMarkers(frameCount: number, markers: readonly number[]): number[] {
-  if (!Number.isInteger(frameCount) || frameCount < 1)
-    throw new RangeError('Frame count must be a positive integer');
-  return [
-    ...new Set(
-      markers.map((value) =>
-        Math.max(0, Math.min(frameCount - 1, Math.round(Number.isFinite(value) ? value : 0))),
-      ),
-    ),
-  ].sort((a, b) => a - b);
-}
-
-export function buildSliceRanges(
-  frameCount: number,
-  markers: readonly number[],
-  requestedEnd = frameCount,
-): FrameRange[] {
-  const endFrame = Math.max(1, Math.min(frameCount, Math.round(requestedEnd)));
-  const starts = normalizeSliceMarkers(frameCount, markers).filter((start) => start < endFrame);
-  return starts
-    .map((start, index) => ({ start, end: starts[index + 1] ?? endFrame }))
-    .filter((range) => range.end > range.start);
-}
-
 function createAudioBuffer(channels: number, frames: number, sampleRate: number): AudioBuffer {
   return new AudioBuffer({ numberOfChannels: channels, length: frames, sampleRate });
 }
