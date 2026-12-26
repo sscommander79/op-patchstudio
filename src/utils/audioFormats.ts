@@ -63,19 +63,18 @@ async function parseAifMetadata(
   signal?: AbortSignal,
 ): Promise<AudioMetadata> {
   try {
-    // Create a copy of the ArrayBuffer early to avoid detachment issues
-    const bufferCopy = arrayBuffer.slice(0);
-    const dataView = new DataView(bufferCopy);
+    // The decoder below leaves these bytes to their owner, so they are read where they are.
+    const dataView = new DataView(arrayBuffer);
     const textDecoder = new TextDecoder('ascii');
 
     // Check FORM header (standard for AIF/AIFF files)
-    const form = textDecoder.decode(new Uint8Array(bufferCopy, 0, 4));
+    const form = textDecoder.decode(new Uint8Array(arrayBuffer, 0, 4));
     if (form !== 'FORM') {
       throw new Error('Invalid AIF file: missing FORM header');
     }
 
     // Check AIFF/AIFC format identifier (bytes 8-11)
-    const formatId = textDecoder.decode(new Uint8Array(bufferCopy, 8, 4));
+    const formatId = textDecoder.decode(new Uint8Array(arrayBuffer, 8, 4));
     if (formatId !== 'AIFF' && formatId !== 'AIFC') {
       throw new Error(
         `Invalid AIF file: expected AIFF or AIFC format identifier, got "${formatId}"`,
@@ -101,13 +100,13 @@ async function parseAifMetadata(
     let markersList: Array<{ id: number; position: number; name: string }> = [];
 
     // Iterate through all chunks in the file
-    while (offset + 8 < bufferCopy.byteLength) {
-      const chunkId = textDecoder.decode(new Uint8Array(bufferCopy, offset, 4));
+    while (offset + 8 < arrayBuffer.byteLength) {
+      const chunkId = textDecoder.decode(new Uint8Array(arrayBuffer, offset, 4));
       const chunkSize = dataView.getUint32(offset + 4, false);
       const chunkDataOffset = offset + 8;
       if (
         (chunkId === 'COMM' || chunkId === 'SSND') &&
-        chunkDataOffset + chunkSize > bufferCopy.byteLength
+        chunkDataOffset + chunkSize > arrayBuffer.byteLength
       )
         throw new Error(`Truncated ${chunkId} chunk`);
 
@@ -115,7 +114,7 @@ async function parseAifMetadata(
       if (chunkId === 'COMM' && chunkSize >= 18) {
         const commChunk = parseCommChunk(
           dataView,
-          bufferCopy,
+          arrayBuffer,
           chunkDataOffset,
           chunkSize,
           formatId,
@@ -132,7 +131,7 @@ async function parseAifMetadata(
 
       // Parse MARK chunk for marker positions (used for loop points)
       if (chunkId === 'MARK') {
-        markersList = parseMarkChunk(dataView, bufferCopy, chunkDataOffset);
+        markersList = parseMarkChunk(dataView, arrayBuffer, chunkDataOffset);
       }
 
       // Parse INST chunk for the root note. Its markers can come after it, so the loop has to wait.
@@ -260,7 +259,7 @@ async function parseAifMetadata(
       audioBuffer,
       decodedSampleRate: audioBuffer.sampleRate,
       resampled: wasResampledImport(audioBuffer),
-      fileSize: bufferCopy.byteLength,
+      fileSize: arrayBuffer.byteLength,
       midiNote,
       loopStart: loopStartSeconds,
       loopEnd: loopEndSeconds,
