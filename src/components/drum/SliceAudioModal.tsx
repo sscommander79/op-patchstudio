@@ -25,6 +25,7 @@ import { freePads, replaceBlockedText, slicePadText } from '../../utils/drumPlac
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { editorHeading } from '../../utils/editorHeading';
 import { AdvancedSection } from '../common/AdvancedSection';
+import { DraftNumberInput } from '../common/DraftNumberInput';
 import { SliceKeyboardMapping, SLICE_DRAG_TYPE, SLICE_PAD_GROUPS } from './SliceKeyboardMapping';
 
 const PLAYBACK_FAILURE = 'Could not play this sound. Check audio output and try again.';
@@ -1541,16 +1542,13 @@ export function SliceAudioModal({
                   </label>
                   <label>
                     Minimum spacing (ms){' '}
-                    <input
+                    <DraftNumberInput
                       aria-label="Minimum spacing milliseconds"
-                      type="number"
-                      min="1"
-                      max="5000"
+                      min={1}
+                      max={5000}
                       value={spacingMs}
                       disabled={mutationsDisabled}
-                      onChange={(event) =>
-                        setSpacingMs(Math.max(1, Number(event.target.value) || 1))
-                      }
+                      onValueChange={setSpacingMs}
                       style={inputStyle}
                     />
                   </label>
