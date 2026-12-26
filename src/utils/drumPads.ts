@@ -173,26 +173,34 @@ export const asDecided = (
   decisionNow(decisions, pad.padIndex, pads) === 'replace'
     ? { ...pad, ...decidePad(pad.padIndex, pads, true) }
     : { ...pad, replace: false };
-/** Why nothing can go to a pad, also not in the place of its sound, going by what is decided now. */
-export const padBlockedText = (pad: KnownPad, pads: Pads, decisions: readonly PadDecision[]) =>
+/**
+ * Why nothing can go to a pad, also not in the place of its sound, going by what is decided now.
+ * `together` are the pads that get a recording in the same change. An answer about any other pad
+ * does not free the pad that its sound is exported to.
+ */
+export const padBlockedText = (
+  pad: KnownPad,
+  pads: Pads,
+  decisions: readonly PadDecision[],
+  together: readonly number[],
+) =>
   replaceBlockedText(
     pads,
     pad,
-    decisions
-      .filter(({ padIndex }) => decisionNow(decisions, padIndex, pads) === 'replace')
-      .map(({ padIndex }) => padIndex),
+    together.filter((padIndex) => decisionNow(decisions, padIndex, pads) === 'replace'),
   );
 /** What a recording does with a pad, going by what is on it and decided about it now. */
 export const padAction = (
   padIndex: number,
   pads: Pads,
   decisions: readonly PadDecision[],
+  together: readonly number[],
 ): DrumRunRow['action'] => {
   const action = padSound(pads, padIndex)
     ? (decisionNow(decisions, padIndex, pads) ?? 'undecided')
     : 'record';
   const goesThere = action === 'record' || action === 'replace';
-  return goesThere && padBlockedText({ padIndex }, pads, decisions) ? 'unseen' : action;
+  return goesThere && padBlockedText({ padIndex }, pads, decisions, together) ? 'unseen' : action;
 };
 /** Whether a note is played for a pad, or would be once it is decided what happens to its sound. */
 export const isPlayed = (action: DrumRunRow['action']) => action !== 'keep' && action !== 'unseen';
@@ -216,10 +224,12 @@ export interface DrumRunRequest {
   firstPad: number;
   count: number;
   decisions?: readonly PadDecision[];
+  /** The pads of the takes that are added in the same change. */
+  ticked?: readonly number[];
 }
 /** Which note goes to which pad and what happens there, or why this cannot be recorded. */
 export function planDrumRun(
-  { firstNote, firstPad, count, decisions = [] }: DrumRunRequest,
+  { firstNote, firstPad, count, decisions = [], ticked = [] }: DrumRunRequest,
   pads: Pads,
 ): DrumRunPlan {
   const whole = (value: number, least: number, most: number) =>
@@ -239,18 +249,15 @@ export function planDrumRun(
     return refuse(
       `${count} notes from MIDI ${firstNote} would go past MIDI 127, the highest note. Record at most ${128 - firstNote}, or start at a lower note.`,
     );
+  const run = Array.from({ length: count }, (_, index) => firstPad + index);
   return {
-    rows: Array.from({ length: count }, (_, index) => {
-      const padIndex = firstPad + index,
-        sound = padSound(pads, padIndex);
-      return {
-        note: firstNote + index,
-        padIndex,
-        numbered: true,
-        sound,
-        action: padAction(padIndex, pads, decisions),
-      };
-    }),
+    rows: run.map((padIndex, index) => ({
+      note: firstNote + index,
+      padIndex,
+      numbered: true,
+      sound: padSound(pads, padIndex),
+      action: padAction(padIndex, pads, decisions, [...run, ...ticked]),
+    })),
   };
 }
 /**
@@ -258,13 +265,18 @@ export function planDrumRun(
  * too: it is in them that it is corrected.
  */
 export function planLayoutRun(
-  { layout, decisions = [] }: { layout: PadLayout; decisions?: readonly PadDecision[] },
+  {
+    layout,
+    decisions = [],
+    ticked = [],
+  }: { layout: PadLayout } & Pick<DrumRunRequest, 'decisions' | 'ticked'>,
   pads: Pads,
 ): DrumRunPlan {
   const chosen = DRUM_LAYOUT.map((_, padIndex) => ({
       padIndex,
       note: padNote(layout, padIndex),
     })).filter(({ padIndex }) => !layout.leftOut.includes(padIndex)),
+    together = [...chosen.map(({ padIndex }) => padIndex), ...ticked],
     padsOf = (note: number) => chosen.filter((other) => other.note === note),
     shared = [...new Set(chosen.map(({ note }) => note))].filter((note) => padsOf(note).length > 1);
   return {
@@ -272,7 +284,7 @@ export function planLayoutRun(
       note,
       padIndex,
       sound: padSound(pads, padIndex),
-      action: padAction(padIndex, pads, decisions),
+      action: padAction(padIndex, pads, decisions, together),
       ...(shared.includes(note) && { shared: true }),
     })),
     problem: !chosen.length

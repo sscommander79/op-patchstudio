@@ -700,8 +700,11 @@ export function AutoSamplingPanel(props: Props) {
   const planProblem = (matched ? PAD_NOTE_FIELDS : ORDER_FIELDS)
       .map((label) => fieldProblems[label]?.reason)
       .find(Boolean),
+    ticked = (reviewTakes ?? []).flatMap(({ selected, padIndex }) =>
+      selected && padIndex !== undefined ? [padIndex] : [],
+    ),
     layoutPlan =
-      drums && matched && planLayoutRun({ layout, decisions: drums.decisions }, drums.pads),
+      drums && matched && planLayoutRun({ layout, decisions: drums.decisions, ticked }, drums.pads),
     kit = layoutPlan
       ? { ...layoutPlan, problem: planProblem ?? layoutPlan.problem }
       : drums &&
@@ -713,6 +716,7 @@ export function AutoSamplingPanel(props: Props) {
                 firstPad,
                 count: kitSize.pads,
                 decisions: drums.decisions,
+                ticked,
               },
               drums.pads,
             )),
@@ -792,17 +796,21 @@ export function AutoSamplingPanel(props: Props) {
   useEffect(() => {
     if (checkReady) severalSounds.answerFor();
   }, [checkReady]);
+  /** The pads that can be recorded again. Two of them may use each other's pad. */
+  const padsAgain = [...unfinishedNotes, ...silentNotes, ...warnedTakes].flatMap(({ pad }) =>
+    pad ? [pad.padIndex] : [],
+  );
   // A note is missing until it was recorded. Another take or zone on its key does not change that:
   // a take that sounds an octave off may have been moved there.
-  const actionNow = ({ pad }: RunNote) =>
-      pad && drums ? padAction(pad.padIndex, drums.pads, drums.decisions) : 'record',
+  const actionNow = ({ pad }: Pick<RunNote, 'pad'>) =>
+      pad && drums
+        ? padAction(pad.padIndex, drums.pads, drums.decisions, [...padsAgain, ...ticked])
+        : 'record',
     // Nothing is played for a pad that is kept. Its notes come back when that is decided otherwise.
     isWanted = (note: RunNote) => isPlayed(actionNow(note)),
     missingNotes = byPad(unfinishedNotes.filter(isWanted)),
     silentAgain = byPad(silentNotes.filter(isWanted)),
-    openPads = askedPads.filter(
-      ({ padIndex }) => drums && padAction(padIndex, drums.pads, drums.decisions) === 'undecided',
-    );
+    openPads = askedPads.filter((pad) => actionNow({ pad }) === 'undecided');
   useEffect(() => {
     if (askedPads.length && !openPads.length) setAskedPads([]);
   }, [askedPads.length, openPads.length]);
@@ -1853,7 +1861,10 @@ export function AutoSamplingPanel(props: Props) {
                   const text =
                     drums &&
                     row.action === 'unseen' &&
-                    padBlockedText(row, drums.pads, drums.decisions);
+                    padBlockedText(row, drums.pads, drums.decisions, [
+                      ...kit.rows.map(({ padIndex }) => padIndex),
+                      ...ticked,
+                    ]);
                   return (
                     text && (
                       <p key={row.padIndex} data-kit-unseen>

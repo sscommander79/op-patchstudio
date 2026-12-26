@@ -1977,6 +1977,57 @@ describe('a pad that only an exported sound uses', () => {
       expect(notesOn()).toEqual([36, 38]);
     });
 
+    it('is not played once the run ends before the pad of the other sound', async () => {
+      const { user } = open(both, undefined, () => exportTo(2));
+      await choose(user);
+      await hear(user);
+      set('Number of pads', 5);
+      await user.click(screen.getByRole('radio', { name: /^Replace them/ }));
+      expect(document.querySelector('[data-kit-unseen]')).toBeNull();
+      set('Number of pads', 3);
+      expect(document.querySelector('[data-kit-unseen]')?.textContent).toMatch(reason);
+      await run(user, 2);
+      expect(notesOn()).toEqual([36, 38]);
+    });
+
+    it('is played when the recording for the other pad is ticked, so both are replaced', async () => {
+      const { user } = open(both, undefined, () => exportTo(2));
+      await choose(user);
+      await hear(user);
+      set('First pad', 5);
+      set('Number of pads', 1);
+      await user.click(screen.getByRole('radio', { name: /^Replace it/ }));
+      await run(user, 1);
+      set('First pad', 2);
+      set('First note', 37);
+      await user.click(screen.getByRole('radio', { name: /^Replace it/ }));
+      expect(document.querySelector('[data-kit-unseen]')).toBeNull();
+      await user.click(row(36).getByRole('checkbox', { name: /^Select / }));
+      expect(document.querySelector('[data-kit-unseen]')?.textContent).toMatch(reason);
+      await user.click(row(36).getByRole('checkbox', { name: /^Select / }));
+      await run(user, 2);
+      await add(user);
+      expect(await exported()).toEqual(kit([2, 37], [5, 36]));
+    });
+
+    it('is offered again together with the other pad when both have to be recorded again', async () => {
+      clipped = new Set([37, 40]);
+      const { user } = open(both, undefined, () => exportTo(2));
+      await choose(user);
+      await hear(user);
+      set('Number of pads', 5);
+      await user.click(screen.getByRole('radio', { name: /^Replace them/ }));
+      await run(user, 5);
+      expect(selected()).toEqual([true, false, true, true, false]);
+      clipped = new Set();
+      await user.click(retry(2));
+      await finished(5);
+      await user.click(retry(5));
+      await finished(5);
+      await add(user);
+      expect((await exported()).map(([pad]) => pad)).toEqual([1, 2, 3, 4, 5]);
+    });
+
     it('is told with the recording when that happens before Add, and refused by Add', async () => {
       const { user } = open(both);
       await choose(user);
