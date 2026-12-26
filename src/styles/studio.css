@@ -1199,6 +1199,7 @@ body:has([role="dialog"][aria-modal="true"]) :is(.studio-pwa-notice, .studio-rea
   .studio-save-state > .studio-save-state-full { white-space: normal; text-overflow: clip; max-height: 3.45em; }
   .studio-toolbar-actions { width: 100%; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
   .studio-toolbar-actions > * { width: 100%; box-sizing: border-box; }
+  .studio-toolbar-actions > .studio-button-primary { grid-column: 1 / -1; }
   .studio-project-menu-popover { left: 0; right: auto; }
 }
 /* Undo, Redo and Project, and below them Save and the download. */
