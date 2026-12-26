@@ -663,6 +663,8 @@ export function AutoSamplingPanel(props: Props) {
   /** Asks for one after the other, and for the second also when the first was refused. */
   const connect = async (parts: readonly ('sound' | 'midi')[]) => {
     setError('');
+    // Before it is asked, because the last answer can be on the screen before this goes on.
+    connectedRef.current = true;
     if (parts.includes('sound') && onConnectSound) {
       setSoundAsked({ state: 'asking' });
       const reason = await onConnectSound().catch(messageOf);
@@ -670,7 +672,6 @@ export function AutoSamplingPanel(props: Props) {
       setSoundAsked(reason ? { state: 'refused', reason } : { state: 'ready' });
     }
     if (parts.includes('midi')) await enableMidi();
-    connectedRef.current = mountedRef.current;
   };
   const enableMidi = async () => {
     setMidiAsked({ state: 'asking' });
