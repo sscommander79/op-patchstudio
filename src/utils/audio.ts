@@ -22,10 +22,6 @@ export { parseWavHeader } from './wavHeader';
 export { convertedFrameCount } from './exportPlanning';
 export { downmixStereoToMono } from './audioBufferConversion';
 
-// Constants preserved from legacy for compatibility
-const HEADER_LENGTH = 44;
-const PATCH_SIZE_LIMIT = 8 * 1024 * 1024; // 8mb limit for OP-XY
-
 // Audio processing constants
 // WAV format structures
 
@@ -494,32 +490,6 @@ export async function convertAudioFormat(
   return result;
 }
 
-// Calculate preset size with accurate conversion estimation
-export async function calculatePatchSize(
-  audioBuffers: AudioBuffer[],
-  options: ConversionOptions = {},
-): Promise<number> {
-  let totalSize = 0;
-
-  for (const buffer of audioBuffers) {
-    if (!buffer) continue;
-
-    const targetSampleRate = options.sampleRate || buffer.sampleRate;
-    const targetChannels = options.channels || buffer.numberOfChannels;
-    const targetBitDepth = options.bitDepth || 16;
-
-    // Calculate samples after conversion
-    const samples = convertedFrameCount(buffer.length, buffer.sampleRate, targetSampleRate);
-    const bytesPerSample = targetBitDepth === 12 ? 2 : Math.ceil(targetBitDepth / 8);
-
-    // WAV file size = header + (samples * channels * bytes per sample)
-    const fileSize = HEADER_LENGTH + samples * targetChannels * bytesPerSample;
-    totalSize += fileSize;
-  }
-
-  return totalSize;
-}
-
 // Find nearest zero crossing for clean sample trimming
 export function findNearestZeroCrossing(
   audioBuffer: AudioBuffer,
@@ -899,22 +869,6 @@ export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return bytes + ' b';
   if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' kb';
   return (bytes / 1048576).toFixed(1) + ' mb';
-}
-
-export function isPatchSizeValid(sizeBytes: number): boolean {
-  return sizeBytes <= PATCH_SIZE_LIMIT;
-}
-
-export function getPatchSizeWarning(sizeBytes: number): string | null {
-  const percentage = (sizeBytes / PATCH_SIZE_LIMIT) * 100;
-
-  if (percentage >= 95) {
-    return 'Preset size too large - reduce sample rate, bit depth, or convert to mono';
-  } else if (percentage >= 75) {
-    return 'Approaching size limit - consider optimizing samples';
-  }
-
-  return null;
 }
 
 /**

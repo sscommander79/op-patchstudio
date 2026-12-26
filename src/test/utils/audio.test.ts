@@ -5,7 +5,6 @@ import {
   formatFileSize,
   sanitizeName,
   parseFilename,
-  isPatchSizeValid,
   readWavMetadata,
   findNearestZeroCrossing,
   NOTE_NAMES,
@@ -568,29 +567,6 @@ describe('audio utilities', () => {
       const [name2, note2] = parseFilename('Synth 036 064.wav', 'C3');
       expect(name2).toBe('Synth');
       expect(note2).toBe(36); // C2 in MIDI
-    });
-  });
-
-  describe('isPatchSizeValid', () => {
-    const PATCH_SIZE_LIMIT = 8 * 1024 * 1024; // 8MB
-
-    it('should return true for sizes under the limit', () => {
-      expect(isPatchSizeValid(1024 * 1024)).toBe(true); // 1MB
-      expect(isPatchSizeValid(7 * 1024 * 1024)).toBe(true); // 7MB
-    });
-
-    it('should return true for sizes equal to the limit', () => {
-      expect(isPatchSizeValid(PATCH_SIZE_LIMIT)).toBe(true);
-    });
-
-    it('should return false for sizes over the limit', () => {
-      expect(isPatchSizeValid(PATCH_SIZE_LIMIT + 1)).toBe(false);
-      expect(isPatchSizeValid(10 * 1024 * 1024)).toBe(false); // 10MB
-    });
-
-    it('should handle zero and negative values', () => {
-      expect(isPatchSizeValid(0)).toBe(true);
-      expect(isPatchSizeValid(-1)).toBe(true);
     });
   });
 

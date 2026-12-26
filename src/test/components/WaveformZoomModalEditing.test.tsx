@@ -12,8 +12,6 @@ vi.mock('../../hooks/useAudioPlayer', () => ({ useAudioPlayer: () => audio }));
 vi.mock('../../utils/audioContext', () => ({
   audioContextManager: { getCurrentTime: () => clock.now },
 }));
-vi.mock('react-device-detect', () => ({ isMobile: false, isTablet: false }));
-vi.mock('../../App', () => ({ triggerRotateOverlay: vi.fn() }));
 
 const makeBuffer = () =>
   new (AudioBuffer as unknown as new (...args: unknown[]) => AudioBuffer)(1, 100, 100);

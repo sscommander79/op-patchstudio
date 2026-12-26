@@ -7,8 +7,6 @@ const audio = vi.hoisted(() => ({
   releaseNote: vi.fn(),
 }));
 vi.mock('../../hooks/useAudioPlayer', () => ({ useAudioPlayer: () => audio }));
-vi.mock('react-device-detect', () => ({ isMobile: false, isTablet: false }));
-vi.mock('../../App', () => ({ triggerRotateOverlay: vi.fn() }));
 
 describe('WaveformZoomModal preview shortcut ownership', () => {
   it('guards P key-down and releases only the preview captured by an accepted press', async () => {

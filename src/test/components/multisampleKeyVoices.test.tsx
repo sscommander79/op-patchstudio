@@ -33,9 +33,6 @@ vi.mock('../../components/multisample/MultisampleFocusWorkspace', () => ({
 vi.mock('../../components/multisample/MultisampleSampleTable', () => ({
   MultisampleSampleTable: () => null,
 }));
-vi.mock('../../components/common/GeneratePresetSection', () => ({
-  GeneratePresetSection: () => null,
-}));
 vi.mock('../../components/common/RecordingModal', () => ({ RecordingModal: () => null }));
 
 const RATE = 44100;
