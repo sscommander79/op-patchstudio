@@ -2264,6 +2264,33 @@ describe('the input and output that are wanted, and those that are there', () =>
     expect(devicesUsed).toEqual(['other']);
   });
 
+  it('are both used again when the interface comes back while the recorder is open', async () => {
+    remember({ audioDeviceId: 'line', outputId: 'synth' });
+    list(mic);
+    const { user } = open();
+    await choose(user);
+    await screen.findByText(/saved input is not connected/);
+    expect(screen.getByText(/saved MIDI output is not connected/)).toBeVisible();
+    // Another setup in between forgets neither.
+    await user.selectOptions(field('Saved setup'), 'ableton');
+    await user.selectOptions(field('Saved setup'), 'custom');
+    expect(saved()).toMatchObject({ audioDeviceId: 'line', outputId: 'synth' });
+    await inputsChange(mic, line);
+    outputsChange(drums, synth);
+    expect([input(), output()]).toEqual(['line', 'synth']);
+    expect(alerts()).toEqual([]);
+    set('Number of pads', 1);
+    synth.send.mockClear();
+    await hearTestNote(user);
+    devicesUsed.length = 0;
+    expect(start()).toBeEnabled();
+    await user.click(start());
+    await finished(1);
+    expect(devicesUsed).toEqual(['line']);
+    expect(synth.send).toHaveBeenCalled();
+    expect(notesOn()).toEqual([]);
+  });
+
   it('are the default input when that is chosen while the saved one is missing', async () => {
     remember({ audioDeviceId: 'line' });
     list(mic);
