@@ -1,5 +1,5 @@
-import React, { useRef, useState, useEffect } from 'react';
-import { useAppContext, type DrumSample } from '../../context/AppContext';
+import React, { Fragment, useRef, useState, useEffect } from 'react';
+import { useAppContext } from '../../context/AppContext';
 import { useOpenedSound } from '../../hooks/useOpenedSound';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 
@@ -39,6 +39,10 @@ const c = {
 // Default indices (0-23)
 const defaultIndices = Array.from({ length: 24 }, (_, i) => i);
 
+/** The same in both layouts, so that a window finds the button that opened it on a turned phone. */
+const openerId = (index: number, window: 'options' | 'markers') =>
+  `drum-row-${index + 1}-${window}`;
+
 export function DrumSampleTable({
   onFileUpload,
   onFilesUpload,
@@ -63,11 +67,11 @@ export function DrumSampleTable({
   const [isZoomModalOpen, setIsZoomModalOpen] = useState(false);
   const [zoomIndex, setZoomIndex] = useState(0);
   const closeZoomModal = () => setIsZoomModalOpen(false);
-  const { sound: zoomed, save: saveZoomed } = useOpenedSound(
-    isZoomModalOpen,
-    zoomIndex,
-    closeZoomModal,
-  );
+  const {
+    sound: zoomed,
+    save: saveZoomed,
+    saveForAll,
+  } = useOpenedSound(isZoomModalOpen, zoomIndex, closeZoomModal);
 
   // Drag and drop state for sample swapping (desktop only)
   const [draggedItem, setDraggedItem] = useState<number | null>(null);
@@ -232,12 +236,28 @@ export function DrumSampleTable({
     closeZoomModal();
   };
 
-  const handleSaveForAll = (payload: Partial<DrumSample>) => {
-    dispatch({
-      type: 'UPDATE_ALL_DRUM_SAMPLES',
-      payload,
-    });
-  };
+  // Both layouts end with these. By their key they stay the same windows when a phone is turned.
+  const windows = (
+    <Fragment key="windows">
+      <DrumSampleSettingsModal
+        isOpen={settingsModalOpen}
+        onClose={closeSettingsModal}
+        sampleIndex={selectedSampleIndex}
+      />
+      <WaveformZoomModal
+        isOpen={isZoomModalOpen}
+        onClose={closeZoomModal}
+        audioBuffer={zoomed?.audioBuffer ?? null}
+        initialInPoint={zoomed?.inPoint ?? 0}
+        initialOutPoint={zoomed?.outPoint ?? zoomed?.audioBuffer?.duration ?? 0}
+        reverse={zoomed?.reverse ?? false}
+        playbackRate={2 ** ((zoomed?.transpose ?? 0) / 12)}
+        gain={zoomed?.gain ?? 0}
+        onSave={handleZoomSave}
+        onSaveForAll={saveForAll}
+      />
+    </Fragment>
+  );
 
   if (isMobile) {
     // Mobile Card Layout
@@ -372,6 +392,7 @@ export function DrumSampleTable({
                       />
                       <IconButton
                         icon="fas fa-cog"
+                        id={openerId(index, 'options')}
                         onClick={() => openSettingsModal(index)}
                         title="settings"
                         color={isLoaded ? c.action : c.textSecondary}
@@ -447,6 +468,7 @@ export function DrumSampleTable({
                               });
                             }}
                             onZoomEdit={() => openZoomModal(index)}
+                            zoomButtonId={openerId(index, 'markers')}
                           />
                         ) : (
                           <div
@@ -499,23 +521,7 @@ export function DrumSampleTable({
             );
           })}
         </div>
-        <DrumSampleSettingsModal
-          isOpen={settingsModalOpen}
-          onClose={closeSettingsModal}
-          sampleIndex={selectedSampleIndex}
-        />
-        <WaveformZoomModal
-          isOpen={isZoomModalOpen}
-          onClose={closeZoomModal}
-          audioBuffer={zoomed?.audioBuffer ?? null}
-          initialInPoint={zoomed?.inPoint ?? 0}
-          initialOutPoint={zoomed?.outPoint ?? zoomed?.audioBuffer?.duration ?? 0}
-          reverse={zoomed?.reverse ?? false}
-          playbackRate={2 ** ((zoomed?.transpose ?? 0) / 12)}
-          gain={zoomed?.gain ?? 0}
-          onSave={handleZoomSave}
-          onSaveForAll={handleSaveForAll}
-        />
+        {windows}
       </div>
     );
   }
@@ -739,6 +745,7 @@ export function DrumSampleTable({
                             });
                           }}
                           onZoomEdit={() => openZoomModal(index)}
+                          zoomButtonId={openerId(index, 'markers')}
                         />
                       ) : (
                         <div
@@ -837,6 +844,7 @@ export function DrumSampleTable({
                   />
                   <IconButton
                     icon="fas fa-cog"
+                    id={openerId(index, 'options')}
                     onClick={() => openSettingsModal(index)}
                     title="settings"
                     color={isLoaded ? c.action : c.textSecondary}
@@ -849,26 +857,7 @@ export function DrumSampleTable({
         })}
       </div>
 
-      {/* Settings Modal */}
-      <DrumSampleSettingsModal
-        isOpen={settingsModalOpen}
-        onClose={closeSettingsModal}
-        sampleIndex={selectedSampleIndex}
-      />
-
-      {/* Waveform Zoom Modal */}
-      <WaveformZoomModal
-        isOpen={isZoomModalOpen}
-        onClose={closeZoomModal}
-        audioBuffer={zoomed?.audioBuffer ?? null}
-        initialInPoint={zoomed?.inPoint ?? 0}
-        initialOutPoint={zoomed?.outPoint ?? zoomed?.audioBuffer?.duration ?? 0}
-        reverse={zoomed?.reverse ?? false}
-        playbackRate={2 ** ((zoomed?.transpose ?? 0) / 12)}
-        gain={zoomed?.gain ?? 0}
-        onSave={handleZoomSave}
-        onSaveForAll={handleSaveForAll}
-      />
+      {windows}
     </div>
   );
 }

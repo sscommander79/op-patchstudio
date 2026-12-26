@@ -12,7 +12,13 @@ import {
 } from './workspace-actions';
 import { test, expect } from './control-audit-test';
 import { gotoWorkspace, openAdvanced, multisampleAssignmentPicker } from './workspace-actions';
-import { applyAudioImport, setDirectoryFiles, assignImportKey } from './import-helpers';
+import {
+  ADD_SOUNDS,
+  applyAudioImport,
+  assignImportKey,
+  lookAtFiles,
+  setDirectoryFiles,
+} from './import-helpers';
 import JSZip from 'jszip';
 import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -63,6 +69,7 @@ for (const workspace of ['drum', 'multisample'] as const)
     try {
       for (const [index, name] of ['first-C4.wav', 'second-D4.wav'].entries())
         await writeFile(path.join(folder, name), tone(name, index).buffer);
+      await lookAtFiles(page);
       await gotoWorkspace(page, workspace);
       if (workspace === 'drum') await openDrumSources(page);
       const choosing = page.waitForEvent('filechooser');
@@ -207,6 +214,7 @@ test('drum import rejects malformed OP-1 files and auditions audio without a pad
       Reflect.set(window, '__fileEntryPlays', Reflect.get(window, '__fileEntryPlays') + 1);
     };
   });
+  await lookAtFiles(page);
   await gotoWorkspace(page, 'drum');
   await openDrumSources(page);
   let choosing = page.waitForEvent('filechooser');
@@ -253,11 +261,14 @@ test('multisample import inclusion and root edits commit together and Undo', asy
   await page.getByRole('button', { name: 'Add samples', exact: true }).click();
   await (await choosing).setFiles([tone('chosen.wav'), tone('excluded.wav', 2)]);
   const review = page.getByRole('dialog', { name: 'Import audio', exact: true });
+  // A file that has a key is left out in its row.
+  await assignImportKey(page, 'excluded.wav', 40);
+  await expect(review.getByLabel('Include excluded.wav', { exact: true })).toBeChecked();
+  await review.getByLabel('Include excluded.wav', { exact: true }).uncheck();
   await assignImportKey(page, 'chosen.wav', 65);
   await review.getByLabel('Include chosen.wav', { exact: true }).check();
-  await review.getByLabel('Include excluded.wav', { exact: true }).uncheck();
   await expect(review.getByLabel('Include excluded.wav', { exact: true })).not.toBeChecked();
-  await review.getByRole('button', { name: 'Add selected sounds', exact: true }).click();
+  await review.getByRole('button', { name: ADD_SOUNDS }).click();
   await expect(review.getByLabel('Include chosen.wav', { exact: true })).toHaveCount(0);
   await expect(review.getByLabel('Include excluded.wav', { exact: true })).toBeVisible();
   await expect(review).toContainText('1 added; 1 not added');
@@ -283,6 +294,7 @@ test('export preflight edits name and includes unassigned sound only when reques
   await context.route(/^https:\/\//, (route) =>
     route.fulfill({ status: 200, contentType: 'text/html', body: 'Isolated guide' }),
   );
+  await lookAtFiles(page);
   await gotoWorkspace(page, 'drum');
   await drumAdvanced(page).click();
   const choosing = page.waitForEvent('filechooser');
@@ -383,7 +395,7 @@ for (const width of [1440, 390])
     await expect(zoom.getByLabel('Playback start frames')).toHaveValue('0');
   });
 
-test('drops on a keyboard row choose the intended empty pads', async ({ page }) => {
+test('drops on a keyboard row choose the intended empty pads', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await gotoWorkspace(page, 'drum');
   await drumAdvanced(page).click();
@@ -408,7 +420,8 @@ test('drops on a keyboard row choose the intended empty pads', async ({ page }) 
     await zone.dispatchEvent('dragleave', { dataTransfer: transfer });
     await zone.dispatchEvent('drop', { dataTransfer: transfer });
     await transfer.dispose();
-    await applyAudioImport(page);
+    // WebKit cannot read the entry of a file that a test made, so a damaged item opens the check.
+    if (browserName === 'webkit') await applyAudioImport(page);
     await expect(
       page.getByRole('region', { name: `Drum pad instrument, ${pad + 1} of 24 loaded` }),
     ).toBeVisible();
@@ -456,10 +469,9 @@ for (const target of [60, 73])
       await page.getByRole('button', { name: `Add sounds to MIDI ${target}`, exact: true }).click();
       await (await choosing).setFiles(tone('target.wav'));
       await expect(
-        page.getByRole('dialog', { name: 'Import audio', exact: true }).getByRole('button', {
-          name: `Yes, assign to ${target === 60 ? 'C3' : 'C#4'}`,
-          exact: true,
-        }),
+        page
+          .getByRole('dialog', { name: 'Import audio', exact: true })
+          .getByText(`Assigned to ${target === 60 ? 'C3' : 'C#4'}`, { exact: true }),
       ).toBeVisible();
       await applyAudioImport(page);
       const editor = page.getByRole('region', { name: 'Focused multisample editor' });

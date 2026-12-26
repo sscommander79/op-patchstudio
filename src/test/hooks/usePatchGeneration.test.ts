@@ -149,11 +149,6 @@ describe('usePatchGeneration', () => {
 
     const { generateDrumPatch } = await import('../../utils/patchGeneration');
     expect(vi.mocked(generateDrumPatch)).toHaveBeenCalled();
-    expect(mockDispatch).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'SET_LOADING',
-      }),
-    );
   });
 
   it('should handle multisample patch generation', async () => {
@@ -165,11 +160,6 @@ describe('usePatchGeneration', () => {
 
     const { generateMultisamplePatch } = await import('../../utils/patchGeneration');
     expect(vi.mocked(generateMultisamplePatch)).toHaveBeenCalled();
-    expect(mockDispatch).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'SET_LOADING',
-      }),
-    );
   });
 
   it('should handle generation errors', async () => {
@@ -183,12 +173,8 @@ describe('usePatchGeneration', () => {
       outcome = await result.current.generateDrumPatchFile('Test');
     });
 
-    // Should have called dispatch to set error state
-    expect(mockDispatch).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'SET_ERROR',
-      }),
-    );
+    // Whoever asked tells it, because another project can be open by now.
+    expect(mockDispatch).not.toHaveBeenCalled();
     expect(outcome).toEqual({ ok: false, error: 'Generation failed' });
     const { downloadBlob } = await import('../../utils/patchGeneration');
     expect(vi.mocked(downloadBlob)).not.toHaveBeenCalled();
@@ -302,18 +288,12 @@ describe('usePatchGeneration', () => {
 
     const { result } = renderHook(() => usePatchGeneration());
 
+    const failed = { ok: false, error: 'No samples loaded' };
     await act(async () => {
-      await result.current.generateDrumPatchFile();
-      await result.current.generateMultisamplePatchFile();
+      expect(await result.current.generateDrumPatchFile()).toEqual(failed);
+      expect(await result.current.generateMultisamplePatchFile()).toEqual(failed);
     });
-
-    // Should have called dispatch to set error state for both
-    expect(mockDispatch).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'SET_ERROR',
-        payload: 'No samples loaded',
-      }),
-    );
+    expect(mockDispatch).not.toHaveBeenCalled();
   });
 
   it('should verify envelope values are included in multisample preset (FIXED)', async () => {

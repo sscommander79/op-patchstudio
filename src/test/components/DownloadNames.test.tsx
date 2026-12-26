@@ -1,12 +1,12 @@
 import 'fake-indexeddb/auto';
 import { createHash } from 'node:crypto';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useEffect } from 'react';
 import JSZip from 'jszip';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProjectToolbar } from '../../components/common/ProjectToolbar';
 import { AppContextProvider, initialState, useAppContext } from '../../context/AppContext';
-import { indexedDB } from '../../utils/indexedDB';
+import { indexedDB, type PresetSummary } from '../../utils/indexedDB';
 import { downloadBlob } from '../../utils/patchGeneration';
 import { createProjectSnapshot, type RestoredProject } from '../../utils/projectSerialization';
 import { duplicateZone } from '../fixtures/n5aLegacyDuplicates';
@@ -44,6 +44,7 @@ function Page({ instrument, open }: { instrument: Instrument; open: RestoredProj
       <button onClick={() => dispatch({ type: 'IMPORT_PROJECT', payload: open })}>open it</button>
       <ProjectToolbar />
       <output aria-label="project name">{JSON.stringify(presetName)}</output>
+      <output aria-label="project error">{state.error}</output>
     </>
   );
 }
@@ -97,7 +98,10 @@ beforeEach(async () => {
   vi.mocked(downloadBlob).mockClear();
   await indexedDB.clearAll();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 async function saveInLibrary(name: string) {
   await indexedDB.savePreset({
@@ -110,6 +114,56 @@ async function saveInLibrary(name: string) {
     isFavorite: false,
   });
 }
+
+/** A Library that answers when it is told to. */
+function slowLibrary() {
+  let answer!: (names: string[]) => Promise<void>;
+  vi.spyOn(indexedDB, 'getPresetSummaries').mockReturnValueOnce(
+    new Promise((resolve) => {
+      answer = (names) =>
+        act(async () => resolve(names.map((name) => ({ name })) as PresetSummary[]));
+    }),
+  );
+  return answer;
+}
+
+describe('the name in the field is the name', () => {
+  it.each(['drum', 'multisample'] as const)(
+    'with a Library that never answers, or answers after the download (%s)',
+    async (instrument) => {
+      const plain = instrument === 'drum' ? 'Drum kit' : 'Instrument';
+      const answer = slowLibrary();
+      const dialog = await openWindow(instrument, { presetName: '' });
+      expect(within(dialog).getByLabelText('Name')).toHaveValue(plain);
+      expect((await download(dialog)).filename).toBe(`${plain}.preset.zip`);
+      await answer([plain]);
+      expect(within(dialog).getByLabelText('Name')).toHaveValue(plain);
+      expect(projectName()).toBe(plain);
+    },
+  );
+
+  it('with an answer that comes while a name is typed', async () => {
+    const answer = slowLibrary();
+    const dialog = await openWindow('drum', { presetName: '' });
+    fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Mine' } });
+    await answer(['Drum kit']);
+    expect(within(dialog).getByLabelText('Name')).toHaveValue('Mine');
+  });
+
+  it('with an answer that comes after Escape and another project', async () => {
+    const answer = slowLibrary();
+    const dialog = await openWindow('drum', { presetName: '' });
+    fireEvent.click(within(dialog).getByRole('button', { name: LABEL }));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'open it' }));
+    expect(projectName()).toBe('');
+    await answer([]);
+    expect(projectName()).toBe('');
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledOnce());
+    expect(vi.mocked(downloadBlob).mock.calls[0][1]).toBe('Drum kit.preset.zip');
+  });
+});
 
 describe('the one name of a download', () => {
   it.each(cases)(
@@ -176,7 +230,74 @@ describe('the one name of a download', () => {
       expect(downloadBlob).not.toHaveBeenCalled();
     },
   );
+
+  it.each(cases)(
+    'is a name that a folder can have ($instrument, rename $renameFiles)',
+    async ({ instrument, renameFiles }) => {
+      const dialog = await openWindow(instrument, { presetName: 'Old', renameFiles });
+      const field = within(dialog).getByLabelText('Name');
+      for (const typed of ['///', 'con']) {
+        fireEvent.change(field, { target: { value: typed } });
+        expect(within(dialog).getByRole('alert')).toHaveTextContent(
+          'A folder on the OP-XY cannot have this name. Choose another one.',
+        );
+        fireEvent.click(within(dialog).getByRole('button', { name: LABEL }));
+      }
+      expect(projectName()).toBe('Old');
+      expect(downloadBlob).not.toHaveBeenCalled();
+
+      fireEvent.change(field, { target: { value: 'A/B' } });
+      const { filename, patch } = await download(dialog);
+      expect(field).toHaveValue('AB');
+      expect(projectName()).toBe('AB');
+      expect(filename).toBe('AB.preset.zip');
+      expect(patch.name).toBe('AB');
+      expect(within(dialog).getByText('AB.preset')).toBeVisible();
+      const { sources, ends } = files[instrument];
+      expect(patch.regions.map(({ sample }) => sample).sort()).toEqual(
+        renameFiles ? ends.map((end) => `AB ${end}`) : sources,
+      );
+    },
+  );
+
+  it('stays the one of the project when that is typed again, also if no folder can have it', async () => {
+    const dialog = await openWindow('drum', { presetName: 'A/B' });
+    const field = within(dialog).getByLabelText('Name');
+    fireEvent.change(field, { target: { value: 'A/' } });
+    fireEvent.change(field, { target: { value: 'A/B' } });
+    expect((await download(dialog)).filename).toBe('A/B.preset.zip');
+    // Nobody finds a folder with that name, so the steps do not promise one.
+    const steps = within(dialog).getByRole('region', { name: 'Copy to OP-XY' });
+    expect(steps).toHaveTextContent('It becomes a folder whose name ends in .preset.');
+    expect(steps).not.toHaveTextContent('A/B');
+    expect(projectName()).toBe('A/B');
+  });
 });
+
+it.each(['drum', 'multisample'] as const)(
+  'a download that fails late says nothing in the next project (%s)',
+  async (instrument) => {
+    const fails = () => {
+      throw new Error('disk full');
+    };
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const dialog = await openWindow(instrument, { presetName: 'Old' });
+    vi.mocked(downloadBlob).mockImplementationOnce(fails);
+    fireEvent.click(within(dialog).getByRole('button', { name: LABEL }));
+    // The window tells it, as long as it is there.
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'The preset could not be made: disk full',
+    );
+    vi.mocked(downloadBlob).mockClear();
+    vi.mocked(downloadBlob).mockImplementationOnce(fails);
+    fireEvent.click(within(dialog).getByRole('button', { name: LABEL }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'open it' }));
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledOnce());
+    await act(async () => {});
+    expect(screen.getByLabelText('project error')).toBeEmptyDOMElement();
+  },
+);
 
 // Taken from the window of 03f26d3, before the name became a draft, with these same projects:
 // SHA-256 of [ZIP name, [path, SHA-256 of its bytes] of each file].

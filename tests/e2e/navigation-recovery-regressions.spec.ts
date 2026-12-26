@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { test, expect, type Page } from './control-audit-test';
-import { applyAudioImport, importKeyPicker } from './import-helpers';
+import { ADD_SOUNDS, applyAudioImport, importKeyPicker } from './import-helpers';
 import { openAdvanced } from './recorder-actions';
 import {
   drumAdvanced,
@@ -217,7 +217,7 @@ test('a support hash cannot bypass a pending audio import review', async ({ page
   ).toHaveCount(0);
   await expect(review.getByRole('status').filter({ hasText: /^Assigned to E3$/ })).toBeVisible();
   await expect(review.getByLabel('Include original-44100.wav')).toBeChecked();
-  await expect(review.getByRole('button', { name: 'Add selected sounds' })).toBeEnabled();
+  await expect(review.getByRole('button', { name: ADD_SOUNDS })).toBeEnabled();
 
   await review.getByRole('button', { name: 'Cancel import', exact: true }).click();
   await expect(review).toBeHidden();

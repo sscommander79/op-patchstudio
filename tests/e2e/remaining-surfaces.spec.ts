@@ -1,6 +1,6 @@
 import { evidenceFile as galleryEvidenceFile } from './evidence-helpers';
 import { test as base, expect, type Locator, type Page } from './control-audit-test';
-import { applyAudioImport, importKeyPicker } from './import-helpers';
+import { ADD_SOUNDS, applyAudioImport, importKeyPicker } from './import-helpers';
 import {
   drumAdvanced,
   expectDrumLoaded,
@@ -373,7 +373,7 @@ async function importReviewJourney(page: Page, s: Surface) {
   await expect(dialog.getByText(/^1 audio file ready\./)).toBeVisible();
   const include = dialog.getByRole('checkbox', { name: 'Include mystery-take.wav', exact: true });
   const note = await importKeyPicker(page, 'mystery-take.wav');
-  const add = dialog.getByRole('button', { name: 'Add selected sounds', exact: true }),
+  const add = dialog.getByRole('button', { name: ADD_SOUNDS }),
     cancel = dialog.getByRole('button', { name: 'Cancel import', exact: true });
   await expect(
     dialog.getByText('Which key should play this recording at its original pitch?', {
@@ -389,7 +389,7 @@ async function importReviewJourney(page: Page, s: Surface) {
 
   const details = dialog.locator('details.studio-technical-details');
   await expect(details).toHaveJSProperty('open', false);
-  await details.getByText('Audio file details', { exact: true }).click();
+  await details.getByText('Section and file details', { exact: true }).click();
   await expect(details).toHaveJSProperty('open', true);
   await expect(details).toContainText(
     /source bit depth .+ · source rate .+ · source channels .+ · decoded \d+ Hz \/ \d+ ch/,

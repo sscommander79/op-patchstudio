@@ -203,6 +203,36 @@ it.each(cases)('the %s at %i px starts nothing late under it (%s)', async (...te
   expect(started).toBe(0);
 });
 
+describe('Sample options with P held in Gate', () => {
+  const hold = () => {
+      fireEvent.click(screen.getAllByTitle('settings')[0]);
+      fireEvent.change(screen.getByLabelText('Play mode'), { target: { value: 'gate' } });
+      fireEvent.keyDown(document.body, { key: 'p' });
+    },
+    close = () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+  it('is silent once it closes, and the next time P plays again', async () => {
+    show('drum table');
+    hold();
+    await waitFor(() => expect(sounding.size).toBe(1));
+    close();
+    expect(sounding.size).toBe(0);
+    // The key-up came when nobody listened any more.
+    hold();
+    await waitFor(() => expect(sounding.size).toBe(1));
+    expect(started).toBe(2);
+  });
+
+  it('starts nothing late once it closes', async () => {
+    const wake = asleep();
+    show('drum table');
+    hold();
+    close();
+    await wake();
+    expect(started).toBe(0);
+  });
+});
+
 /** Another part of the app with a player of its own, for example the keyboard above the view. */
 function Neighbour() {
   const { play, playWithADSR } = useAudioPlayer();

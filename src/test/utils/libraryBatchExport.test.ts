@@ -189,7 +189,7 @@ describe('library batch export', () => {
         },
       });
       expect(onWarnings).toHaveBeenCalledWith('Float kit', [
-        'float.wav: float audio will be converted to 24-bit PCM. Source samples before export processing: 0 sanitised, 1 clipped.',
+        '1 sound is 32-bit float and is changed to 24-bit. Too loud in places, which can distort: float.wav (1 value).',
       ]);
       const zip = await JSZip.loadAsync(await archive.arrayBuffer());
       const member = Object.values(zip.files).find((file) => file.name.endsWith('.wav'))!;
@@ -290,7 +290,7 @@ describe('bounded batch preparation', () => {
     const preflight = await batchExports.preflightSavedPreset(savedFloat('A'));
     expect(Object.keys(preflight).sort()).toEqual(['errors', 'warnings']);
     expect(preflight.errors).toEqual([]);
-    expect(preflight.warnings.join(' ')).toContain('24-bit PCM');
+    expect(preflight.warnings.join(' ')).toContain('float and is changed to 24-bit');
   });
   it('checks cancellation immediately after async restore before publishing warnings', async () => {
     const controller = new AbortController();

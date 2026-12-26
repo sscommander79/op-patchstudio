@@ -23,15 +23,13 @@ function underName(
     : { ...state, [key]: { ...settings, presetName } };
 }
 
+/** Whoever asks for a file tells what came of it: by then another project can be open. */
 export function usePatchGeneration() {
-  const { state, dispatch } = useAppContext();
+  const { state } = useAppContext();
 
   const generateDrumPatchFile = useCallback(
     async (patchName?: string, options: { includeUnassigned?: boolean } = {}) => {
       try {
-        dispatch({ type: 'SET_LOADING', payload: true });
-        dispatch({ type: 'SET_ERROR', payload: null });
-
         const loadedSamples = state.drumSamples.filter((sample) => sample.isLoaded);
         if (loadedSamples.length === 0) {
           throw new Error('No samples loaded');
@@ -62,24 +60,15 @@ export function usePatchGeneration() {
       } catch (error) {
         console.error('Error generating drum patch:', error);
         const message = error instanceof Error ? error.message : 'Failed to generate patch';
-        dispatch({
-          type: 'SET_ERROR',
-          payload: message,
-        });
         return { ok: false as const, error: message };
-      } finally {
-        dispatch({ type: 'SET_LOADING', payload: false });
       }
     },
-    [state, dispatch],
+    [state],
   );
 
   const generateMultisamplePatchFile = useCallback(
     async (patchName?: string) => {
       try {
-        dispatch({ type: 'SET_LOADING', payload: true });
-        dispatch({ type: 'SET_ERROR', payload: null });
-
         if (state.multisampleFiles.length === 0) {
           throw new Error('No samples loaded');
         }
@@ -109,16 +98,10 @@ export function usePatchGeneration() {
       } catch (error) {
         console.error('Error generating multisample patch:', error);
         const message = error instanceof Error ? error.message : 'Failed to generate patch';
-        dispatch({
-          type: 'SET_ERROR',
-          payload: message,
-        });
         return { ok: false as const, error: message };
-      } finally {
-        dispatch({ type: 'SET_LOADING', payload: false });
       }
     },
-    [state, dispatch],
+    [state],
   );
 
   return {

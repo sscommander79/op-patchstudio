@@ -127,7 +127,7 @@ it.each(['provider', 'drum hook', 'multisample hook'] as const)(
     fireEvent.click(screen.getByText('Import low'));
     fireEvent.click(await screen.findByRole('button', { name: 'Import resampled' }));
     if (route === 'provider')
-      fireEvent.click(await screen.findByRole('button', { name: 'Add selected sounds' }));
+      fireEvent.click(await screen.findByRole('button', { name: /^Add (\d+ )?sounds?$/ }));
     const expected = { original: 4000, decoded: 48000, resampled: true, notice: true };
     await waitFor(() =>
       expect(screen.getByTestId('samples').textContent).toBe(JSON.stringify([expected])),

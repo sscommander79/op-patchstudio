@@ -17,6 +17,8 @@ import { associateImportedCrossfades, keepCrossfades } from './importedCrossfade
 import { validateProjectArchiveMetadata } from './projectArchive';
 import { preflightAudioImport } from './audioImportPreflight';
 import { audioContextManager } from './audioContext';
+import { capital, DRUM_LAYOUT, namedPad } from './drumLayout';
+import { freePads, replaceBlockedText } from './drumPlaces';
 
 export interface PreparedImportAsset {
   section?: SampleSection;
@@ -49,7 +51,12 @@ export interface PreparedAudioImport {
   instrument: 'drum' | 'multisample';
   expectedProjectGeneration: number;
   assets: PreparedImportAsset[];
-  selections: Array<{ id: string; destination: ImportDestination }>;
+  selections: Array<{
+    id: string;
+    destination: ImportDestination;
+    /** Neither the person nor the file name chose this pad. */
+    byOrder?: boolean;
+  }>;
 }
 export interface ImportCommit {
   drumSamples: DrumSample[];
@@ -171,78 +178,159 @@ export async function prepareAudioImportFiles(
     throw new Error('Audio preparation stopped before every file was classified');
   return { instrument, expectedProjectGeneration, assets, rejected, excess, resampleOffers };
 }
-const categorySlots = {
-  kick: [0, 1],
-  snare: [2, 3],
-  clap: [5],
-  closedHat: [8],
-  openHat: [10],
-  tom: [12, 14, 16, 19],
-} as const;
-type Category = keyof typeof categorySlots;
-function tokens(name: string) {
-  return name
-    .replace(/\.[^.]+$/, '')
+const withoutExtension = (name: string) => name.replace(/\.[^.]+$/, '');
+/** Words that say the same, so that a file name and the name of a pad can be compared. */
+const SAME_WORDS: Readonly<Record<string, readonly string[]>> = {
+  hi: ['high'],
+  hihat: ['hat'],
+  hh: ['hat'],
+  bd: ['kick'],
+  kd: ['kick'],
+  sd: ['snare'],
+  clp: ['clap'],
+  ch: ['closed'],
+  oh: ['open'],
+  chh: ['closed', 'hat'],
+  ohh: ['open', 'hat'],
+};
+const nameWords = (name: string) =>
+  name
     .toLowerCase()
     .split(/[^a-z0-9]+/)
-    .filter(Boolean);
+    .filter(Boolean)
+    .flatMap((word) => SAME_WORDS[word] ?? [word]);
+/** What a pad is called: its own name, and the shorter names that belong to no other pad. */
+const PAD_NAMES = [
+  ...DRUM_LAYOUT.map(({ name }, padIndex) => ({ padIndex, words: nameWords(name) })),
+  { padIndex: 5, words: ['clap'] },
+  { padIndex: 8, words: ['closed', 'hat'] },
+  { padIndex: 10, words: ['open', 'hat'] },
+  { padIndex: 13, words: ['ride'] },
+  { padIndex: 15, words: ['crash'] },
+];
+const isIn = (name: readonly string[], words: readonly string[]) =>
+  name.every((word) => words.includes(word));
+/** What is left of a file name without the name of a pad, however often that whole name is in it. */
+const wordsBeside = (name: readonly string[], words: readonly string[]): readonly string[] =>
+  !isIn(name, words)
+    ? words
+    : wordsBeside(
+        name,
+        name.reduce((left, word) => {
+          const taken = left.indexOf(word);
+          return left.filter((_, index) => index !== taken);
+        }, words),
+      );
+/**
+ * The one pad that a file name means without doubt. The longest match wins: "Kick alt" is not "kick".
+ * But "Kick + Kick alt" has the short name as well, in words of its own, so it is in doubt.
+ */
+export function padMeantByName(fileName: string): number | undefined {
+  const words = nameWords(withoutExtension(fileName)),
+    found = PAD_NAMES.filter((pad) => isIn(pad.words, words)),
+    longest = found.filter(
+      (pad) =>
+        !found.some(
+          (other) =>
+            other.words.length > pad.words.length &&
+            isIn(pad.words, other.words) &&
+            !isIn(pad.words, wordsBeside(other.words, words)),
+        ),
+    ),
+    pads = new Set(longest.map(({ padIndex }) => padIndex));
+  return pads.size === 1 ? longest[0].padIndex : undefined;
 }
-function categories(name: string): Category[] {
-  const t = new Set(tokens(name));
-  const found: Category[] = [];
-  const hat = t.has('hat') || t.has('hihat') || t.has('hh');
-  const closed = t.has('closed') || t.has('ch') || t.has('chh');
-  const open = t.has('open') || t.has('oh') || t.has('ohh');
-  if ((hat && closed) || t.has('chh')) found.push('closedHat');
-  if ((hat && open) || t.has('ohh')) found.push('openHat');
-  if (t.has('kick') || t.has('bd') || t.has('kd')) found.push('kick');
-  if (t.has('snare') || t.has('sd')) found.push('snare');
-  if (t.has('clap') || t.has('clp')) found.push('clap');
-  if (t.has('tom')) found.push('tom');
-  return [...new Set(found)];
+
+export interface DrumPlace {
+  id: string;
+  /** Null keeps the sound without a pad. */
+  padIndex: number | null;
+  /** Neither the person nor the file name chose this pad. */
+  byOrder: boolean;
+  /** Something that the person has to look at before the file is added. */
+  question?: string;
 }
-const categoryLabel: Record<Category, string> = {
-  kick: 'kick',
-  snare: 'snare',
-  clap: 'clap',
-  closedHat: 'closed hi-hat',
-  openHat: 'open hi-hat',
-  tom: 'tom',
-};
-export function proposeDrumDestinations(
-  assets: readonly PreparedImportAsset[],
+/**
+ * A pad for every file, in the order in which the files were chosen: first the pads that the person
+ * chose, then those that a name means, then the free ones that are left. `chosen` has the pad of a
+ * file, or null when there was none left for it where the files were dropped.
+ */
+export function placeDrumFiles(
+  files: readonly { id: string; name: string }[],
   drums: readonly DrumSample[],
-  reservedPads: Iterable<number> = [],
-) {
-  const reserved = new Set([
-    ...drums.slice(0, 24).flatMap((sample, index) => (sample?.isLoaded ? [index] : [])),
-    ...reservedPads,
-  ]);
-  return assets.map((asset) => {
-    const found = categories(asset.file.name);
-    if (found.length !== 1)
-      return {
-        id: asset.id,
-        destination: null,
-        reason: found.length
-          ? 'filename matches more than one drum type'
-          : 'no confident filename match',
-      };
-    const category = found[0],
-      destination = categorySlots[category].find((slot) => !reserved.has(slot)) ?? null;
-    if (destination === null)
-      return {
-        id: asset.id,
-        destination,
-        reason: `filename contains ${categoryLabel[category]}; matching pads are occupied`,
-      };
-    reserved.add(destination);
+  chosen: ReadonlyMap<string, number | null> = new Map(),
+): DrumPlace[] {
+  const free = new Set(freePads(drums)),
+    places = new Map<string, DrumPlace>(),
+    taken = (padIndex: number) =>
+      replaceBlockedText(drums, { padIndex }) ??
+      (padIndex < DRUM_LAYOUT.length && drums[padIndex]?.isLoaded
+        ? `${capital(namedPad(padIndex))}, already has the sound “${drums[padIndex].name}”.`
+        : undefined);
+  for (const { id } of files) {
+    const padIndex = chosen.get(id);
+    if (padIndex === undefined) continue;
+    if (padIndex !== null && free.delete(padIndex))
+      places.set(id, { id, padIndex, byOrder: false });
+    else
+      places.set(id, {
+        id,
+        padIndex: null,
+        byOrder: false,
+        question:
+          (padIndex !== null && taken(padIndex)) ||
+          'There are more files than places where you added them. Choose a pad, or keep this sound without one.',
+      });
+  }
+  const questions = new Map<string, string>();
+  for (const { id, name } of files) {
+    const padIndex = places.has(id) ? undefined : padMeantByName(name);
+    if (padIndex === undefined) continue;
+    if (free.delete(padIndex)) places.set(id, { id, padIndex, byOrder: false });
+    else {
+      const question = taken(padIndex);
+      if (question) questions.set(id, question);
+    }
+  }
+  return files.map(({ id }) => {
+    const place = places.get(id);
+    if (place) return place;
+    const [padIndex = null] = free;
+    if (padIndex !== null) free.delete(padIndex);
     return {
-      id: asset.id,
-      destination,
-      reason: `filename contains ${categoryLabel[category]}${category === 'kick' ? '; first matching free pad' : ''}`,
+      id,
+      padIndex,
+      byOrder: padIndex !== null,
+      question:
+        questions.get(id) ??
+        (padIndex === null ? 'No pad is free. This sound is kept without a pad.' : undefined),
     };
   });
+}
+
+const counted = (count: number) => `${count} sound${count === 1 ? '' : 's'}`;
+const NAMED_AT_MOST = 8;
+/** What an import did to a kit. It names the sounds that only their order gave a pad. */
+export function drumImportText(
+  { assets, selections }: PreparedAudioImport,
+  { appliedIds, retainedIds, assignedCount, overflowCount }: ImportCommit,
+) {
+  const names = selections
+      .filter(({ id, byOrder }) => byOrder && appliedIds.includes(id))
+      .map(({ id }) => withoutExtension(assets.find((asset) => asset.id === id)!.file.name)),
+    more = names.length - NAMED_AT_MOST,
+    replaced = appliedIds.length - assignedCount - overflowCount;
+  return [
+    assignedCount &&
+      `${counted(assignedCount)} ${assignedCount === 1 ? 'is on a pad' : 'are on pads'}.`,
+    names.length &&
+      `${names.length} by order only: ${names.slice(0, NAMED_AT_MOST).join(', ')}${more > 0 ? ` and ${more} more` : ''}.`,
+    replaced && `${counted(replaced)} without a pad replaced.`,
+    overflowCount && `${counted(overflowCount)} kept without a pad.`,
+    retainedIds.length && `${counted(retainedIds.length)} not added.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 function identity(
   current: { file: File | null; audioBuffer: AudioBuffer | null } | undefined,
@@ -358,10 +446,9 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
             sample?.file === destination.expected.file &&
             sample?.audioBuffer === destination.expected.audioBuffer,
         );
-        identity(trial[index], destination.expected, 'The unassigned replacement target');
+        identity(trial[index], destination.expected, 'The sound to replace');
         // By its place: a sound of an old project can wait here and still have the key of a pad.
-        if (index < 24)
-          throw new Error('The unassigned replacement target is no longer in the review tray.');
+        if (index < 24) throw new Error('The sound to replace has a pad now.');
         trial[index] = drumSample(asset, false);
       } else {
         if (
@@ -370,15 +457,18 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
           destination.padIndex >= 24
         )
           throw new Error('Drum pad destination is invalid');
-        const current = trial[destination.padIndex];
+        const current = trial[destination.padIndex],
+          blocked = replaceBlockedText(trial, destination);
         if (destination.decision === 'replace') {
           identity(current, destination.expected, 'The drum replacement target');
+          if (blocked) throw new Error(blocked);
           if (current.isLoaded)
             trial.push({ ...current, isAssigned: false, assignedKey: undefined });
         } else if (current?.isLoaded)
           throw new Error(
             'The target pad is occupied. Choose Replace, another empty pad, or Unassigned.',
           );
+        else if (blocked) throw new Error(blocked);
         trial[destination.padIndex] = drumSample(asset, true, destination.padIndex);
       }
       try {

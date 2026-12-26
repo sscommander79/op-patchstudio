@@ -58,6 +58,26 @@ describe('device export preflight', () => {
     expect(plan.formatSummary).toBe('WAV · 44.1 kHz · 16-bit · mono');
   });
 
+  it('tells the float sounds in one line, and names only those that lose something', () => {
+    const float = (name: string, key: number, values: number[], bits = 32) => {
+      const sample = loaded(name, 4410, key);
+      sample.audioBuffer!.copyToChannel(Float32Array.from(values), 0);
+      return { ...sample, isFloat: true, originalBitDepth: bits };
+    };
+    const kit = (...drumSamples: DrumSample[]) => ({
+      ...initialState,
+      drumSettings: { ...initialState.drumSettings, presetName: 'Kit', bitDepth: 16 },
+      drumSamples,
+    });
+    const sounds = [float('kick', 0, [0.5]), float('snare', 1, [2, -2]), float('hat', 2, [NaN])];
+    expect(buildDeviceExportPreflight(kit(...sounds), 'drum').warnings).toEqual([
+      '3 sounds are 32-bit float and are changed to 16-bit. Too loud in places, which can distort: snare (2 values). Broken values, which become silence: hat (1 value).',
+    ]);
+    expect(
+      buildDeviceExportPreflight(kit(sounds[0], float('tom', 1, [0], 64)), 'drum').warnings,
+    ).toEqual(['2 sounds are float and are changed to 16-bit.']);
+  });
+
   it('includes retained audio only after explicit opt in and warns with trim or slice guidance', () => {
     const state = {
       ...initialState,

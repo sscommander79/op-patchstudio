@@ -1,5 +1,5 @@
 import { ProcessingButton } from '../common/ProcessingDialog';
-import { useCallback, useState, useEffect, useRef } from 'react';
+import { useCallback, useContext, useState, useEffect, useRef } from 'react';
 import { DrumFunctionButton, DrumMachine } from './DrumDesignPrimitives';
 import { AdvancedSection } from '../common/AdvancedSection';
 import { useInTopDialog } from '../../hooks/useOwnedDialog';
@@ -29,6 +29,8 @@ import { AUDIO_CONSTANTS } from '../../utils/constants';
 import { drumInstrumentResetActions } from '../../utils/instrumentReset';
 import { SliceAudioModal, type SliceSourceRequest } from './SliceAudioModal';
 import type { PreparedSliceApplication } from '../../utils/audioSlicing';
+import { LookAtFiles } from '../common/LookAtFiles';
+import { LookAtFilesContext } from '../common/LookAtFilesContext';
 import { useAudioImport } from '../common/AudioImportContext';
 import { DrumFocusWorkspace } from './DrumFocusWorkspace';
 import { DrumSoundSettings } from './DrumSoundSettings';
@@ -446,7 +448,7 @@ export function DrumTool({
             id: Date.now().toString(),
             type: 'success',
             title: 'sample added',
-            message: `"${file.name}" added as unassigned sample`,
+            message: `"${file.name}" added without a pad`,
           },
         });
       } catch (error) {
@@ -604,8 +606,11 @@ export function DrumTool({
   const loadedCount = state.drumSamples.slice(0, 24).filter((item) => item?.isLoaded).length;
   const withoutPad = state.drumSamples.slice(DRUM_PADS).filter((item) => item?.isLoaded).length;
   const showSound = !showSources && workspaceView === 'focus';
+  const [looksAtFiles] = useContext(LookAtFilesContext);
   const changed =
-    changedKitSettings(state.drumSettings) + (showSound ? changedSoundSettings(selected) : 0);
+    changedKitSettings(state.drumSettings) +
+    Number(looksAtFiles) +
+    (showSound ? changedSoundSettings(selected) : 0);
   const move = (
     <DrumMove
       selectedIndex={selectedSampleIndex}
@@ -703,7 +708,7 @@ export function DrumTool({
         <span>{loadedCount} / 24 pads loaded</span>
       </div>
       <header className="drum-design-heading">
-        <h1 ref={headingRef} tabIndex={-1}>
+        <h1 ref={headingRef} tabIndex={-1} data-editor-heading>
           {showSources ? 'where are your drum sounds?' : 'your drum kit'}
         </h1>
       </header>
@@ -839,6 +844,7 @@ export function DrumTool({
                 Reset whole instrument
               </button>
             </div>
+            <LookAtFiles />
             <details className="studio-advanced-disclosure">
               <summary>
                 Load by keyboard row <span>files for the lower or the upper row</span>

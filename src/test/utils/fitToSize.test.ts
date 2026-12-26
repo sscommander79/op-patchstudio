@@ -581,7 +581,8 @@ it.each([
         error: message,
       });
     });
-    expect(result.current.state.error).toBe(message);
+    // Whoever asked tells it, because another project can be open by now.
+    expect(result.current.state.error).toBeNull();
     expect(download).not.toHaveBeenCalled();
     expect(errors).toHaveBeenCalled();
   },

@@ -72,43 +72,64 @@ export async function setDirectoryFiles(
   }
 }
 
-/** Complete the user-visible review introduced for every actual audio intake. */
-export async function applyAudioImport(page: Page) {
+/** The button that adds the files that were looked at. It says how many. */
+export const ADD_SOUNDS = /^Add (\d+ )?sounds?$/;
+
+/** Files for a kit are shown before they are added, as the setting of that name does. Call it before the page opens. */
+export async function lookAtFiles(page: Page) {
+  await page.addInitScript(() => {
+    document.cookie = 'opxy_look_at_files=true;path=/';
+  });
+}
+
+/** The check of files is open, and nothing gets a key by itself any more. */
+async function readyImport(page: Page) {
   const dialog = page.getByRole('dialog', { name: 'Import audio' });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByText(/\d+ audio files? ready\./)).toBeVisible();
-  // The redesigned import review asks users to confirm a key, including detected notes.
+  await expect(dialog.getByText(/\d+ audio files? ready\./)).toBeVisible({ timeout: 20_000 });
+  await expect(dialog.getByText(/^Listening for the note/)).toHaveCount(0, { timeout: 30_000 });
+  return dialog;
+}
+const importRow = (page: Page, fileName: string) =>
+  page
+    .getByRole('dialog', { name: 'Import audio' })
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('checkbox', { name: `Include ${fileName}`, exact: true }) });
+
+/**
+ * Answers what the check of files still asks, and adds them. Files for a kit that leave no question
+ * are added without this check.
+ */
+export async function applyAudioImport(page: Page) {
+  const dialog = await readyImport(page);
   const includes = dialog.getByRole('checkbox', { name: /^Include / });
   for (let index = 0; index < (await includes.count()); index++) {
     const include = includes.nth(index);
+    const fileName = (await include.getAttribute('aria-label'))!.slice('Include '.length);
+    const row = importRow(page, fileName);
     if (await include.isDisabled()) {
-      const fileName = (await include.getAttribute('aria-label'))!.slice('Include '.length);
-      const row = dialog.getByRole('listitem').filter({
-        has: page.getByRole('checkbox', { name: `Include ${fileName}`, exact: true }),
-      });
       const suggestion = row.getByRole('button', { name: /^Yes, assign to / });
       const picker = row.getByRole('combobox', { name: `Assign key for ${fileName}`, exact: true });
       await expect(suggestion.or(picker)).toBeVisible();
-      await expect(row.getByText('Listening for the note played…', { exact: true })).toBeHidden();
       if (await suggestion.count()) await suggestion.click();
       else await picker.selectOption(String(60 + index));
     }
+    const conflict = row.getByRole('combobox', { name: `Assignment for ${fileName}`, exact: true });
+    if ((await conflict.count()) && (await conflict.inputValue()) === 'unassigned')
+      await conflict.selectOption('nearest');
   }
-  await expect(dialog.getByRole('button', { name: 'Add selected sounds' })).toBeEnabled();
-  await dialog.getByRole('button', { name: 'Add selected sounds' }).click();
+  const add = dialog.getByRole('button', { name: ADD_SOUNDS });
+  await expect(add).toBeEnabled();
+  await add.click();
   await expect(dialog).not.toBeVisible();
 }
 
-/** Choose an explicit original key through the redesigned pitch suggestion UI. */
+/** The list of keys for one file, also when its note was heard and it has a key already. */
 export async function importKeyPicker(page: Page, fileName: string) {
-  const dialog = page.getByRole('dialog', { name: 'Import audio' });
-  const row = dialog.getByRole('listitem').filter({
-    has: page.getByRole('checkbox', { name: `Include ${fileName}`, exact: true }),
-  });
-  const choose = row.getByRole('button', { name: 'No, choose another key', exact: true });
+  await readyImport(page);
+  const row = importRow(page, fileName);
+  const choose = row.getByRole('button', { name: /^(No, choose another key|Change)$/ });
   const picker = row.getByRole('combobox', { name: `Assign key for ${fileName}`, exact: true });
   await choose.or(picker).waitFor({ state: 'visible' });
-  await expect(row.getByText('Listening for the note played…', { exact: true })).toBeHidden();
   if (await choose.isVisible()) await choose.click();
   return picker;
 }

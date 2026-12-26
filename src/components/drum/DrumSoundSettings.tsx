@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppContext, type DrumSample } from '../../context/AppContext';
 import { useProjectEditGesture } from '../../hooks/useProjectEditGesture';
 import { applyZeroCrossingToMarkers } from '../../utils/audio';
@@ -102,8 +102,6 @@ export function DrumSoundSettings({
   );
   const gesture = useProjectEditGesture(`focus-sample-${selectedIndex}`);
   const { end } = gesture;
-  // A slider that is still held when another sound is chosen has done its work: cancelling would undo it.
-  useLayoutEffect(() => end, [end]);
   const update = (updates: Partial<DrumSample>) =>
     dispatch({
       type: 'UPDATE_DRUM_SAMPLE',

@@ -142,7 +142,7 @@ const ROW = { name: /^Recording .* of \d+$/ };
 const row = (take: string) =>
   within(document.querySelector<HTMLElement>(`[data-take-row="${take}"]`)!);
 const selectBox = (take: string) => row(take).getByRole('checkbox', { name: /^Select/ });
-const IMPORT = 'Add selected sounds',
+const IMPORT = /^Add (\d+ )?sounds?$/,
   RECORD = /^Add (\d+ sounds?|sounds)$/,
   /** While Replace is chosen the limit is worth knowing, but nothing has to be done about it. */
   FULL =
@@ -225,7 +225,7 @@ describe('choosing a replacement file for an excluded zone', () => {
     expect(zones().slice(0, 2)).toEqual(before.slice(0, 2));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Replace sample' })).toHaveFocus(),
+      expect(screen.getByRole('heading', { name: 'Edit your recordings' })).toHaveFocus(),
     );
     act(() => context.dispatch({ type: 'UNDO' }));
     expect(names()).toEqual(['kept.wav', 'spare.wav', 'old.wav']);
@@ -307,7 +307,7 @@ describe('choosing a replacement file for an excluded zone', () => {
     await chooseFile(user);
     await user.selectOptions(
       screen.getByRole('combobox', { name: 'Destination for new.wav' }),
-      'Add a new zone',
+      'Add it as a new recording',
     );
     expect(screen.queryByText(/^This replaces/)).toBeNull();
     await user.click(await screen.findByRole('button', { name: 'Yes, assign to C4' }));
@@ -320,19 +320,19 @@ describe('choosing a replacement file for an excluded zone', () => {
     const user = setup([zone('kept.wav', 48), zone('old.wav', 60, false)]);
     await chooseFile(user);
     const destination = screen.getByRole('combobox', { name: 'Destination for new.wav' });
-    await user.selectOptions(destination, 'Add a new zone');
+    await user.selectOptions(destination, 'Add it as a new recording');
     await user.click(await screen.findByRole('button', { name: 'No, choose another key' }));
     await user.selectOptions(
       screen.getByRole('combobox', { name: 'Assign key for new.wav' }),
       '48',
     );
     const assignment = screen.getByRole('combobox', { name: 'Assignment for new.wav' });
-    expect(destination).toHaveDisplayValue('Add a new zone');
+    expect(destination).toHaveDisplayValue('Add it as a new recording');
     await user.selectOptions(assignment, 'replace');
     expect(destination).toHaveDisplayValue('Replace “kept.wav” at C2');
     expect(screen.getByText('This replaces “kept.wav” at C2.')).toBeVisible();
     await user.selectOptions(assignment, 'unassigned');
-    expect(destination).toHaveDisplayValue('Add a new zone');
+    expect(destination).toHaveDisplayValue('Add it as a new recording');
     expect(screen.queryByText(/^This replaces/)).toBeNull();
     await user.selectOptions(assignment, 'replace');
     await user.click(add(IMPORT));
@@ -344,7 +344,7 @@ describe('choosing a replacement file for an excluded zone', () => {
     const replaceAtC4 = async (user: User) => {
       await chooseFile(user);
       const destination = screen.getByRole('combobox', { name: 'Destination for new.wav' });
-      await user.selectOptions(destination, 'Add a new zone');
+      await user.selectOptions(destination, 'Add it as a new recording');
       await user.click(await screen.findByRole('button', { name: 'Yes, assign to C4' }));
       await user.selectOptions(
         screen.getByRole('combobox', { name: 'Assignment for new.wav' }),
@@ -377,7 +377,7 @@ describe('choosing a replacement file for an excluded zone', () => {
       expect(zones()).toBe(before);
       // The way out that the text names.
       await user.click(screen.getByRole('button', { name: 'Change' }));
-      expect(destination).toHaveDisplayValue('Add a new zone');
+      expect(destination).toHaveDisplayValue('Add it as a new recording');
     });
     it('names that recording as it is called now', async () => {
       const user = setup([zone('kept.wav', 72), zone('old.wav', 60, false)]);
@@ -404,7 +404,7 @@ describe('choosing a replacement file for an excluded zone', () => {
     // A sound without a key is still asked for one.
     await user.selectOptions(
       screen.getByRole('combobox', { name: 'Destination for new.wav' }),
-      'Add a new zone',
+      'Add it as a new recording',
     );
     expect(screen.getByText('Assign a key to a sound before adding it.')).toBeVisible();
   });
@@ -439,7 +439,7 @@ describe('choosing a replacement file for an excluded zone', () => {
       dialog.getByText(/^This instrument has 24 recordings and can have no more\./),
     ).toBeVisible();
     act(() => context.dispatch({ type: 'CLEAR_MULTISAMPLE_FILE', payload: 23 }));
-    expect(notice).toHaveTextContent(/Choose their notes to add them/);
+    expect(notice).toHaveTextContent(/Choose their keys to add them/);
     expect(dialog.queryByText(/^This instrument has/)).toBeNull();
     await user.click(add(IMPORT));
     expect(zones()).toHaveLength(24);
@@ -454,7 +454,7 @@ describe('choosing a replacement file for an excluded zone', () => {
     expect(screen.queryByText(noRoom)).toBeNull();
     expect(screen.getByText(FULL)).toBeVisible();
     const destination = screen.getByRole('combobox', { name: 'Destination for new.wav' });
-    await user.selectOptions(destination, 'Add a new zone');
+    await user.selectOptions(destination, 'Add it as a new recording');
     expect(screen.getByText(noRoom)).toBeVisible();
     expect(screen.queryByText(FULL)).toBeNull();
     await user.click(await screen.findByRole('button', { name: 'Yes, assign to C4' }));
@@ -469,7 +469,7 @@ describe('choosing a replacement file for an excluded zone', () => {
     await user.selectOptions(destination, 'Replace “old.wav”');
     expect(screen.queryByText(noRoom)).toBeNull();
     expect(screen.getByText(FULL)).toBeVisible();
-    await user.selectOptions(destination, 'Add a new zone');
+    await user.selectOptions(destination, 'Add it as a new recording');
     act(() => context.dispatch({ type: 'CLEAR_MULTISAMPLE_FILE', payload: 0 }));
     expect(screen.queryByText(noRoom)).toBeNull();
     expect(screen.queryByText(FULL)).toBeNull();
@@ -1187,12 +1187,17 @@ describe('the focus after the first step', () => {
       'replace',
     );
     await user.click(dialog.getByRole('button', { name: IMPORT }));
-    await expectHeading(start);
+    await expectHeading(start, true);
     expect(names().sort()).toEqual(['kept.wav', 'new.wav']);
   });
-  const expectHeading = async (start: HTMLElement) => {
+  /** That of the page, or that of the editor once everything was added. */
+  const expectHeading = async (start: HTMLElement, added = false) => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await waitFor(() => expect(document.activeElement?.tagName).toBe('H1'));
+    await waitFor(() =>
+      added
+        ? expect(screen.getByRole('heading', { name: 'Edit your recordings' })).toHaveFocus()
+        : expect(document.activeElement?.tagName).toBe('H1'),
+    );
     // The button that opened the dialog went with the page it was on.
     expect(start.isConnected).toBe(false);
   };
@@ -1206,7 +1211,7 @@ describe('the focus after the first step', () => {
     const dialog = within(await importDialog());
     await user.click(await dialog.findByRole('button', { name: /^Yes, assign to / }));
     await user.click(dialog.getByRole('button', { name: button }));
-    await expectHeading(start);
+    await expectHeading(start, button === IMPORT);
   });
   it('goes to the heading after the recorder closes', async () => {
     const user = await open();

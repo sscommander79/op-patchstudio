@@ -35,10 +35,13 @@ export function ProjectToolbar({ onRetrySave, filesOnly = false }: ProjectToolba
   const mounted = useRef(true);
   const [busy, setBusy] = useState<'download' | 'open' | 'library' | null>(null);
   const [message, setMessage] = useState<{ kind: 'status' | 'error'; text: string } | null>(null);
-  const [showPreflight, setShowPreflight] = useState(false);
   const instrument = state.currentTab === 'multisample' ? 'multisample' : 'drum';
   const settings = instrument === 'drum' ? state.drumSettings : state.multisampleSettings;
   currentState.current = state;
+  // The download window belongs to the project and the instrument that it was opened for.
+  const project = `${instrument} ${state.projectGeneration ?? 0}`;
+  const [preflightFor, setPreflightFor] = useState<string | null>(null);
+  if (preflightFor !== null && preflightFor !== project) setPreflightFor(null);
 
   useEffect(() => {
     mounted.current = true;
@@ -293,7 +296,7 @@ export function ProjectToolbar({ onRetrySave, filesOnly = false }: ProjectToolba
             ref={exportButton}
             type="button"
             className="studio-button-primary"
-            onClick={() => setShowPreflight(true)}
+            onClick={() => setPreflightFor(project)}
           >
             Download for OP-XY
           </button>
@@ -321,10 +324,10 @@ export function ProjectToolbar({ onRetrySave, filesOnly = false }: ProjectToolba
         <div role="status">Earlier undo steps were discarded to keep memory use bounded.</div>
       )}
       {feedback}
-      {showPreflight && (
+      {preflightFor === project && (
         <ExportPreflight
           instrument={instrument}
-          onClose={() => setShowPreflight(false)}
+          onClose={() => setPreflightFor(null)}
           returnFocus={exportButton.current}
         />
       )}

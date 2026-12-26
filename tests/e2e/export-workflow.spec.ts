@@ -7,6 +7,7 @@ import {
   chooseDrumPadFile,
   downloadAdvanced,
   downloadDevicePreset,
+  drumAdvanced,
   expectDrumLoaded,
   gotoWorkspace,
   openAdvanced,
@@ -454,9 +455,9 @@ test('float32 Original export produces PCM24 and keeps its preflight warning on 
   for (let attempt = 0; attempt < 2; attempt++) {
     await page.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Download for OP-XY' });
-    const warning = dialog.getByText(/float audio will be converted to 24-bit PCM/);
+    const warning = dialog.getByText(/1 sound is 32-bit float and is changed to 24-bit/);
     await expect(warning).toBeVisible();
-    await expect(warning).toContainText('0 sanitised, 1 clipped');
+    await expect(warning).toContainText('Too loud in places, which can distort: float.wav (1 value).');
     const event = page.waitForEvent('download');
     await dialog.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
     const download = await event;
@@ -609,4 +610,27 @@ test('a kit without a name is two clicks from its file, under one name that is f
   await expect(
     dialog.getByRole('button', { name: 'Download for OP-XY', exact: true }),
   ).toBeFocused();
+});
+
+test('the download window of the demo kit says it in few words', async ({ page }) => {
+  await gotoWorkspace(page, 'drum');
+  await drumAdvanced(page).click();
+  await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
+  await expectDrumLoaded(page, 10);
+  await page.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Download for OP-XY', exact: true });
+  await expect(dialog).toContainText('10 sounds are 32-bit float and are changed to 16-bit.');
+  const words = await dialog.evaluate((element) => {
+    const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    let count = 0;
+    while (texts.nextNode()) {
+      const parent = texts.currentNode.parentElement!;
+      if (!parent.closest('details:not([open])') || parent.closest('summary'))
+        count += texts.currentNode.textContent!.match(/[\p{L}\p{N}]\S*/gu)?.length ?? 0;
+    }
+    return count;
+  });
+  test.info().annotations.push({ type: 'words', description: String(words) });
+  expect(words).toBeGreaterThan(30);
+  expect(words).toBeLessThanOrEqual(70);
 });
