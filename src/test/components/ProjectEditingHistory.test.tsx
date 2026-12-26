@@ -1,8 +1,10 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DrumPresetSettings } from '../../components/drum/DrumPresetSettings';
 import { DrumBulkEditModal } from '../../components/drum/DrumBulkEditModal';
+import { StudioDemoLoader } from '../../components/drum/StudioDemoLoader';
+import * as studioDemo from '../../utils/studioDemo';
 import { AppContextProvider, useAppContext, useProjectHistory } from '../../context/AppContext';
 
 const { importPresetFromFile } = vi.hoisted(() => ({ importPresetFromFile: vi.fn() }));
@@ -152,10 +154,17 @@ function HistoryControls() {
   );
 }
 
-function Setup({ bulk = false }: { bulk?: boolean }) {
+function Demo() {
+  const { dispatch } = useAppContext();
+  useEffect(() => dispatch({ type: 'SET_SESSION_RECOVERY_RESOLVED', payload: true }), [dispatch]);
+  return <StudioDemoLoader onSelected={() => {}} />;
+}
+
+function Setup({ bulk = false, demo = false }: { bulk?: boolean; demo?: boolean }) {
   return (
     <AppContextProvider>
       <HistoryControls />
+      {demo && <Demo />}
       {bulk ? <DrumBulkEditModal isOpen onClose={() => {}} /> : <DrumPresetSettings />}
     </AppContextProvider>
   );
@@ -215,6 +224,37 @@ describe('production compound edit history', () => {
       '[{"loaded":true,"reverse":false,"transpose":0,"gain":0,"pan":0},{"loaded":true,"reverse":false,"transpose":0,"gain":0,"pan":0}]',
     );
   });
+
+  it.each([
+    ['an empty kit', false],
+    ['a kit with sounds', true],
+  ])(
+    'works out the size of the demo kit without copies while a slider is held, in %s',
+    (_, loaded) => {
+      const admission = vi.spyOn(studioDemo, 'studioSeedAdmissionError');
+      render(<Setup demo />);
+      if (loaded) fireEvent.click(screen.getByRole('button', { name: 'load two' }));
+      expect(
+        screen.getByRole('button', { name: loaded ? 'Add demo kit' : 'Load demo kit' }),
+      ).toBeEnabled();
+      const slider = screen.getByLabelText('preset-transpose');
+      fireEvent.pointerDown(slider);
+      fireEvent.change(slider, { target: { value: '1' } });
+      const copies = vi.spyOn(globalThis, 'structuredClone');
+      admission.mockClear();
+      for (let value = 2; value <= 11; value += 1) fireEvent.change(slider, { target: { value } });
+      const { length } = copies.mock.calls,
+        asked = admission.mock.calls.length;
+      copies.mockRestore();
+      admission.mockRestore();
+      expect(screen.getByLabelText('preset-state')).toHaveTextContent('"transpose":11');
+      expect(length).toBe(0);
+      // With sounds, the question about the kit is where it is told, and that is closed.
+      if (loaded) expect(asked).toBe(0);
+      fireEvent.pointerUp(slider);
+      fireEvent.mouseUp(slider);
+    },
+  );
 
   it('coalesces one slider drag and keeps two completed gestures separate', async () => {
     render(<Setup />);

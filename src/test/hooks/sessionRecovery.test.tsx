@@ -175,6 +175,30 @@ it.each([
   expect(result.current.state.sessionSaveStatus).toBe('saved');
   expect(result.current.state.sessionLastSavedAt).toBeTypeOf('number');
 });
+it.each([
+  ['a selection', { type: 'SET_SELECTED_MULTISAMPLE', payload: 3 }],
+  ['a pin', { type: 'TOGGLE_DRUM_KEYBOARD_PIN' }],
+] as const)('writes %s that overtakes the “saved” of the write before it', async (_, edit) => {
+  const { result } = setup();
+  await act(async () => {});
+  const { dispatch } = result.current;
+  await act(async () => dispatch(edit));
+  // What was written before says so only now.
+  await act(async () =>
+    dispatch({ type: 'SET_SESSION_SAVE_STATUS', payload: { status: 'saved' } }),
+  );
+  expect(result.current.state.sessionSaveStatus).toBe('idle');
+  expect(storage.saveSession).not.toHaveBeenCalled();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(110);
+  });
+  expect(storage.saveSession).toHaveBeenCalledTimes(1);
+  expect(result.current.state.sessionSaveStatus).toBe('saved');
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(500);
+  });
+  expect(storage.saveSession).toHaveBeenCalledTimes(1);
+});
 it('a failed restore leaves the editor and saved recovery decision intact', async () => {
   vi.mocked(storage.getCurrentSession).mockResolvedValue(oldSession);
   vi.mocked(storage.restoreSession).mockRejectedValue(new Error('missing audio'));

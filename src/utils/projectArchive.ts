@@ -137,8 +137,12 @@ function validateLike(value: unknown, template: unknown, label: string): void {
 }
 
 function validateSettings(project: JsonRecord): void {
-  validateLike(project.drumSettings, defaultDrumSettings, 'drum settings');
-  validateLike(project.multisampleSettings, storedMultisampleBase, 'multisample settings');
+  validateLike(project.drumSettings, { ...OLD_SWITCH, ...defaultDrumSettings }, 'drum settings');
+  validateLike(
+    project.multisampleSettings,
+    { ...OLD_SWITCH, ...storedMultisampleBase },
+    'multisample settings',
+  );
   const drum = project.drumSettings as AppState['drumSettings'];
   const multi = project.multisampleSettings as AppState['multisampleSettings'];
   for (const [label, settings] of [
@@ -695,10 +699,21 @@ export async function importProjectArchive(blob: Blob): Promise<RestoredProject>
     }
     return pending;
   };
-  const sampleMap = new Map<string, SampleData>();
+  const sampleMap = new Map<string, SampleData>(),
+    /** Sounds can share an audio file, which is then checked and kept once. */
+    checked = new Map<string, { audioInfo: ReturnType<typeof inspectAudio>; data: Blob }>();
   for (const sample of manifest.samples) {
-    const audioBytes = await extract(sample.audioPath),
-      audioInfo = inspectAudio(audioBytes, sample.name);
+    const audioBytes = await extract(sample.audioPath);
+    let audio = checked.get(sample.audioPath);
+    if (!audio) {
+      audio = {
+        audioInfo: inspectAudio(audioBytes, sample.name),
+        data: new Blob([audioBytes], { type: STORED_AUDIO_TYPE }),
+      };
+      markStoredAudioChecked(audio.data);
+      checked.set(sample.audioPath, audio);
+    }
+    const { audioInfo, data } = audio;
     if (
       audioInfo.channels !== sample.audio.channels ||
       audioInfo.frames !== sample.audio.frames ||
@@ -709,8 +724,6 @@ export async function importProjectArchive(blob: Blob): Promise<RestoredProject>
     const sourceBytes = sample.sourcePath ? await extract(sample.sourcePath) : undefined;
     if (sourceBytes && sourceBytes.byteLength !== sample.size)
       throw new Error(`Source size mismatch: ${sample.name}`);
-    const data = new Blob([audioBytes], { type: STORED_AUDIO_TYPE });
-    markStoredAudioChecked(data);
     sampleMap.set(sample.id, {
       ...sample,
       data,

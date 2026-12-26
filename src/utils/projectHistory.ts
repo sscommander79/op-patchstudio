@@ -140,13 +140,15 @@ function applySnapshot(state: AppState, snapshot: EditableProjectSnapshot): AppS
     sessionSaveStatus: state.sessionSaveStatus === 'saved' ? 'idle' : state.sessionSaveStatus,
   };
 }
-/** What adds or removes sounds. It is one step of Undo by itself, whatever is being moved at that moment. */
+/** What adds or removes sounds, or arrives by itself. It is one step of Undo by itself, whatever is being moved at that moment. */
 const OWN_STEPS: ReadonlySet<AppAction['type']> = new Set<AppAction['type']>([
   'COMMIT_PREPARED_IMPORTS',
   'COMMIT_PREPARED_SLICES',
   'COMMIT_PREPARED_RECORDINGS',
   'IMPORT_OP1_DRUM_PRESET',
   'COMMIT_STUDIO_SEED',
+  'COMMIT_PRESET_IMPORT',
+  'COMMIT_GUARDED_EDIT',
   'APPLY_WITHOUT_UNDO',
   'CLEAR_DRUM_SAMPLE',
   'CLEAR_ALL_DRUM_SAMPLES',

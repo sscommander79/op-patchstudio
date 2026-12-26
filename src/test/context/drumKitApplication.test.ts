@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { appReducer, initialState, type AppAction, type AppState } from '../../context/AppContext';
-import { createHistory, reduceHistory } from '../../utils/projectHistory';
+import * as projectHistory from '../../utils/projectHistory';
 import { decidePad, type PadDestination } from '../../utils/drumPads';
 import { generateDrumPatch } from '../../utils/patchGeneration';
 import {
@@ -10,6 +10,7 @@ import {
   type RecordingTarget,
 } from '../../utils/recordingApplication';
 
+const { createHistory, reduceHistory } = projectHistory;
 const RATE = 8_000;
 /** Every sound has a length of its own, so it can be recognised in the exported regions. */
 function audio(frames: number) {
@@ -271,6 +272,40 @@ describe('takes of a drum kit, each with a pad of its own', () => {
         [7, 102],
       ]);
     });
+    it('another project was opened, also with the same pads empty', async () => {
+      const prepared = {
+        ...(await prepare([take(0, 101), take(1, 102)])),
+        projectGeneration: now().projectGeneration ?? 0,
+      };
+      const commit: AppAction = {
+        type: 'COMMIT_PREPARED_RECORDINGS',
+        payload: { operationId: 'late', prepared },
+      };
+      expect(appReducer(now(), commit).recordingCommitResult?.status).toBe('committed');
+
+      const keeps = vi.spyOn(projectHistory, 'canRetainUndoSnapshot').mockReturnValue(false);
+      const asked = appReducer(now(), commit);
+      keeps.mockRestore();
+      expect(asked.recordingCommitResult?.status).toBe('undo-loss');
+
+      const answer: AppAction = { type: 'APPLY_WITHOUT_UNDO', payload: { operationId: 'late' } };
+      for (const [before, late] of [
+        [now(), commit],
+        [asked, answer],
+      ] as const) {
+        const opened = appReducer(before, {
+          type: 'RESTORE_SESSION',
+          payload: { ...initialState, drumSamples: [] },
+        });
+        const refused = appReducer(opened, late);
+        expect(refused.drumSamples).toBe(opened.drumSamples);
+        expect(refused.recordingCommitResult).toMatchObject({
+          status: 'rejected',
+          error: expect.stringMatching(/^Another project was opened/),
+        });
+      }
+    });
+
     it('a pad does not exist', async () => {
       const wrong = { ...take(0, 101), pad: { ...take(0, 101).pad!, padIndex: 24 } };
       await expect(prepare([wrong])).rejects.toThrow(/pad/);

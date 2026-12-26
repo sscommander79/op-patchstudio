@@ -23,8 +23,8 @@ export function StudioDemoLoader({ onSelected }: { onSelected: (index: number) =
   const loaded = state.drumSamples.some((sample) => sample?.isLoaded);
   const free = freePads(state.drumSamples);
   const occupiedDestinations = STUDIO_SEED_SLOTS.filter((index) => !free.includes(index));
-  const addAdmission = studioSeedAdmissionError(state, 'add');
-  const replaceAdmission = studioSeedAdmissionError(state, 'replace');
+  const addAdmission = proposal ? studioSeedAdmissionError(state, 'add') : null;
+  const replaceAdmission = proposal || !loaded ? studioSeedAdmissionError(state, 'replace') : null;
 
   useEffect(() => {
     const result = state.studioSeedCommitResult;

@@ -1182,6 +1182,27 @@ describe('what happened to the takes', () => {
   });
 });
 
+it.each(['while the recording ends', 'between the takes'])(
+  'keeps the takes when another project opens %s',
+  async (when) => {
+    const { user } = await openKit(2);
+    await run(user, 2);
+    const openOther = () =>
+      dispatch({ type: 'RESTORE_SESSION', payload: { ...context.state, drumSamples: [] } });
+    if (when === 'between the takes') onPrepared = openOther;
+    fireEvent.click(addButton());
+    if (when !== 'between the takes') openOther();
+    expect(await screen.findByText(/^Another project was opened/)).toBeVisible();
+    expect(context.state.drumSamples.filter(({ isLoaded }) => isLoaded)).toEqual([]);
+
+    onPrepared = undefined;
+    await user.click(addButton());
+    await waitFor(() =>
+      expect(context.state.drumSamples.filter(({ isLoaded }) => isLoaded)).toHaveLength(2),
+    );
+  },
+);
+
 describe('after Add', () => {
   const left = () => screen.queryByRole('group', { name: 'What is left' });
   const told = () => context.state.notifications.at(-1)?.message;

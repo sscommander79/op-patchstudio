@@ -1523,6 +1523,7 @@ export function RecordingModal({
     }
     // What the dialog says at this moment is what gets agreed to. A later change is refused.
     const zone = resolution === 'replace' ? (currentZone ?? chosenZone) : undefined;
+    const { projectGeneration = 0 } = state;
     const generation = generationRef.current,
       applyGeneration = ++applyGenerationRef.current;
     applyAbortRef.current?.abort();
@@ -1586,7 +1587,11 @@ export function RecordingModal({
       operationRef.current = operationId;
       dispatch({
         type: 'COMMIT_PREPARED_RECORDINGS',
-        payload: { operationId, prepared, remark: silentText(openNotesRef.current) },
+        payload: {
+          operationId,
+          prepared: { ...prepared, projectGeneration },
+          remark: silentText(openNotesRef.current),
+        },
       });
     } catch (reason) {
       if (generation === generationRef.current && applyGeneration === applyGenerationRef.current) {

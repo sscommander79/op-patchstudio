@@ -21,6 +21,7 @@ import {
   importProjectArchive,
   validateProjectArchiveMetadata,
 } from '../../utils/projectArchive';
+import { encodeStoredAudio } from '../../utils/storedAudio';
 import { TASK3_LEGACY_ARCHIVE_BASE64 } from '../fixtures/task3LegacyArchive';
 
 const bytes = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer());
@@ -207,6 +208,37 @@ describe('portable project archive', () => {
     expect(length / values).toBe(2);
   });
 
+  it('checks and keeps an audio file once that two sounds share, and compares the numbers of both', async () => {
+    const frames = 64,
+      sample = loadedDrum(0, 'shared.wav', audio([new Array(frames).fill(0.5)]), [1]),
+      state = { ...projectState(), drumSamples: [sample], multisampleFiles: [] } as AppState,
+      base = await exportProjectArchive(createProjectSnapshot(state));
+    const sharedBy = (numbers: Partial<TestArchiveManifest['samples'][number]['audio']>) =>
+      rewriteManifest(base, ({ samples, project }) => {
+        const [first] = samples;
+        samples.push({ ...first, id: 'second', audio: { ...first.audio, ...numbers } });
+        project.drumSamples.push({
+          ...project.drumSamples[0],
+          originalIndex: 1,
+          sampleId: 'second',
+        });
+      });
+    const archive = await sharedBy({});
+    const reads = vi.spyOn(DataView.prototype, 'getFloat32');
+    const { drumSamples } = await importProjectArchive(archive);
+    const { length } = reads.mock.calls;
+    reads.mockRestore();
+    // Checked once, and copied into each of the two sounds.
+    expect(length / frames).toBe(3);
+    const [first, second] = drumSamples.map(({ audioBuffer }) => encodeStoredAudio(audioBuffer!));
+    expect(second).toBe(first);
+
+    // The size agrees with them, but the file does not.
+    await expect(
+      importProjectArchive(await sharedBy({ channels: 2, frames: frames / 2 })),
+    ).rejects.toThrow(/dimensions mismatch/);
+  });
+
   it('can still be opened by an older version, which wants the automatic zero crossing', async () => {
     const archive = await exportProjectArchive(createProjectSnapshot(projectState()));
     await rewriteManifest(archive, ({ project }) => {
@@ -214,6 +246,28 @@ describe('portable project archive', () => {
       expect(project.multisampleSettings).toHaveProperty('autoZeroCrossing', false);
     });
   });
+
+  describe.each(['drumSettings', 'multisampleSettings'] as const)(
+    'the automatic zero crossing of an older backup, in the %s',
+    (settings) => {
+      const withSwitch = async (value: unknown) =>
+        importProjectArchive(
+          await rewriteManifest(
+            await exportProjectArchive(createProjectSnapshot(projectState())),
+            ({ project }) => Object.assign(project[settings], { autoZeroCrossing: value }),
+          ),
+        );
+      it.each([true, false])('is read and left out when it is %s', async (value) => {
+        expect((await withSwitch(value))[settings]).not.toHaveProperty('autoZeroCrossing');
+      });
+      it.each([
+        ['missing', undefined],
+        ['text', 'false'],
+      ])('is refused when it is %s', async (_what, value) => {
+        await expect(withSwitch(value)).rejects.toThrow(/autoZeroCrossing/);
+      });
+    },
+  );
 
   it('admits a near-limit complete manifest that its exporter can reopen', async () => {
     const state = projectState();

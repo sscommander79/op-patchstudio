@@ -62,6 +62,8 @@ export interface PreparedRecordingApplication {
   assets: PreparedRecordingAsset[];
   retainedIds: string[];
   target: RecordingTarget;
+  /** The project that was open when Add was pressed. */
+  projectGeneration?: number;
 }
 
 /** The part of a project that takes are added to. */
