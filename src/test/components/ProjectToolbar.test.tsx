@@ -8,7 +8,7 @@ import { AppContextProvider, initialState, useAppContext } from '../../context/A
 import * as projectArchive from '../../utils/projectArchive';
 import { HISTORY_ASSET_BYTES } from '../../utils/projectHistory';
 import { createProjectSnapshot, type RestoredProject } from '../../utils/projectSerialization';
-import { applyWithoutUndo, undoWarning } from '../fixtures/undoLossQuestion';
+import { applyWithoutUndo, undoAgreement, undoWarning } from '../fixtures/undoLossQuestion';
 
 const { generateDrumPatchFile, generateMultisamplePatchFile } = vi.hoisted(() => ({
   generateDrumPatchFile: vi.fn().mockResolvedValue({ ok: true, filename: 'Kit.preset.zip' }),
@@ -571,6 +571,20 @@ describe('ProjectToolbar', () => {
             load the kit
           </button>
           <button onClick={() => dispatch({ type: 'UNDO' })}>take back</button>
+          <button
+            onClick={() =>
+              dispatch({
+                type: 'COMMIT_GUARDED_EDIT',
+                payload: {
+                  operationId: 'processing',
+                  expected: { drumSamples: [] },
+                  edits: [],
+                },
+              })
+            }
+          >
+            end another edit
+          </button>
           <button onClick={() => dispatch({ type: 'SET_DRUM_PRESET_NAME', payload: 'Later' })}>
             rename
           </button>
@@ -640,6 +654,43 @@ describe('ProjectToolbar', () => {
         /Could not open project: The project changed.*Your current project was kept/,
       );
       expect(kit()).toBe('Later: 1, questions: 0');
+    });
+
+    it('keeps asking when another guarded edit ends meanwhile, and a yes still opens it', async () => {
+      await open(HISTORY_ASSET_BYTES + 4);
+      fireEvent.click(screen.getByRole('button', { name: 'end another edit' }));
+      expect(screen.getByRole('dialog', { name: 'Open project' })).toContainElement(undoWarning());
+      expect(kit()).toMatch(/: 1, questions: 1$/);
+      await applyWithoutUndo(userEvent.setup());
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.getByText('Opened project backup other.opstudio')).toBeVisible();
+      expect(kit()).toBe(arrived);
+    });
+
+    it('says that it was opened when the other edit ends in the moment of the yes', async () => {
+      await open(HISTORY_ASSET_BYTES + 4);
+      fireEvent.click(undoAgreement());
+      act(() => {
+        fireEvent.click(screen.getByRole('button', { name: 'Apply without Undo' }));
+        fireEvent.click(screen.getByRole('button', { name: 'end another edit' }));
+      });
+      expect(kit()).toBe(arrived);
+      expect(screen.getByText('Opened project backup other.opstudio')).toBeVisible();
+    });
+
+    it('takes the question back when another file takes its place', async () => {
+      await open(HISTORY_ASSET_BYTES + 4);
+      await act(async () =>
+        fireEvent.change(screen.getByLabelText('Project backup file'), {
+          target: { files: [new File(['valid'], 'newer.opstudio')] },
+        }),
+      );
+      expect(screen.getByRole('dialog', { name: 'Open project' })).toHaveTextContent(
+        'newer.opstudio takes the place',
+      );
+      expect(kit()).toMatch(/: 1, questions: 1$/);
+      fireEvent.click(screen.getByRole('button', { name: 'Keep the current project' }));
+      expect(kit()).toMatch(/: 1, questions: 0$/);
     });
 
     it('takes the question back when the page is left', async () => {
