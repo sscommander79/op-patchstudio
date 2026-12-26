@@ -435,6 +435,61 @@ describe('WaveformZoomModal frame editor', () => {
     expect(screen.getByRole('dialog', { name: 'Zoom and edit' })).toBeVisible();
   });
 
+  it('draws each picture of a playing sound once, without reading the whole sound', async () => {
+    let animationFrame: FrameRequestCallback | undefined;
+    vi.stubGlobal(
+      'requestAnimationFrame',
+      vi.fn((callback: FrameRequestCallback) => {
+        animationFrame = callback;
+        return 1;
+      }),
+    );
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    const length = 100_000,
+      sound = Float32Array.from({ length }, (_, i) => 0.5 * Math.sin(i / 700) * (i / length));
+    let reads = 0;
+    const counted = new Proxy(sound, {
+      get(target, key) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) reads += 1;
+        return Reflect.get(target, key, target);
+      },
+    });
+    const buffer = { length, numberOfChannels: 1, sampleRate: 44100, duration: length / 44100 };
+    const context = HTMLCanvasElement.prototype.getContext.call(
+      document.createElement('canvas'),
+      '2d',
+    ) as CanvasRenderingContext2D;
+    render(
+      <WaveformZoomModal
+        isOpen
+        onClose={() => {}}
+        audioBuffer={{ ...buffer, getChannelData: () => counted } as unknown as AudioBuffer}
+        initialInPoint={0}
+        initialOutPoint={buffer.duration}
+        onSave={() => {}}
+        onSaveForAll={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled());
+    vi.mocked(context.clearRect).mockClear();
+    vi.mocked(context.fillRect).mockClear();
+    reads = 0;
+    clock.now = 0.5;
+    act(() => animationFrame?.(500));
+
+    expect(context.clearRect).toHaveBeenCalledTimes(1);
+    expect(reads).toBeLessThan(length / 5);
+    // The two grounds, and then the very columns that a scan of the whole sound gives.
+    const columns = Array.from({ length: 100 }, (_, pixel) => {
+      const part = sound.subarray(pixel * 1000, (pixel + 1) * 1000),
+        lowest = part.reduce((a, b) => Math.min(a, b), 1),
+        highest = part.reduce((a, b) => Math.max(a, b), -1);
+      return [pixel, ((1 + lowest) * 200) / 2, 1, Math.max(1, ((highest - lowest) * 200) / 2)];
+    });
+    expect(vi.mocked(context.fillRect).mock.calls.slice(2)).toEqual(columns);
+  });
+
   it('uses an immutable voice clock when markers change during playback', async () => {
     let animationFrame: FrameRequestCallback | undefined;
     vi.stubGlobal(
