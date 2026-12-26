@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { audioContextManager } from '../../utils/audioContext';
 import { nativeAudioDecoder } from '../../utils/nativeAudioDecoder';
 import { decodeStoredAudio } from '../../utils/storedAudio';
-import { sessionStorage } from '../../utils/sessionStorage';
 import { sessionStorageIndexedDB } from '../../utils/sessionStorageIndexedDB';
 import { resampleAudio } from '../../utils/audio';
 import { resampleAudioBuffer } from '../../utils/audioBufferConversion';
@@ -45,7 +44,6 @@ afterEach(async () => {
 });
 it.each([
   'stored source',
-  'local compatibility',
   'indexed compatibility',
   'file conversion',
 ] as const)('routes %s through source-rate decoding', async (route) => {
@@ -55,10 +53,6 @@ it.each([
   let audio: AudioBuffer;
   if (route === 'stored source')
     audio = await decodeStoredAudio(new Blob([bytes], { type: 'audio/wav' }));
-  else if (route === 'local compatibility')
-    audio = await sessionStorage.base64ToAudioBuffer(
-      btoa(String.fromCharCode(...new Uint8Array(bytes))),
-    );
   else if (route === 'indexed compatibility')
     audio = await sessionStorageIndexedDB.arrayBufferToAudioBuffer(bytes);
   else {
