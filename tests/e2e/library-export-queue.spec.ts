@@ -5,6 +5,10 @@ import { applyAudioImport } from './import-helpers';
 import { nativeControlKeys } from './keyboard-policy';
 import { openWorkspace, saveToLibrary } from './workspace-actions';
 
+// Nothing here is about the offline copy of the app. On some machines of GitHub, Chromium's page process
+// went to sleep for good just when the service worker started after a reload (docs/studio-next/STATUS.md).
+test.use({ serviceWorkers: 'block' });
+
 interface Gate {
   holdAudioReads(): void;
   releaseAudioReads(): void;
