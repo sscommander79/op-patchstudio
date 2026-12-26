@@ -21,6 +21,7 @@ import {
   importProjectArchive,
   validateProjectArchiveMetadata,
 } from '../../utils/projectArchive';
+import { encodeStoredAudio } from '../../utils/storedAudio';
 import { TASK3_LEGACY_ARCHIVE_BASE64 } from '../fixtures/task3LegacyArchive';
 
 const bytes = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer());
@@ -205,6 +206,37 @@ describe('portable project archive', () => {
     reads.mockRestore();
     expect(opened.drumSamples.filter((sample) => sample?.isLoaded)).toHaveLength(2);
     expect(length / values).toBe(2);
+  });
+
+  it('checks and keeps an audio file once that two sounds share, and compares the numbers of both', async () => {
+    const frames = 64,
+      sample = loadedDrum(0, 'shared.wav', audio([new Array(frames).fill(0.5)]), [1]),
+      state = { ...projectState(), drumSamples: [sample], multisampleFiles: [] } as AppState,
+      base = await exportProjectArchive(createProjectSnapshot(state));
+    const sharedBy = (numbers: Partial<TestArchiveManifest['samples'][number]['audio']>) =>
+      rewriteManifest(base, ({ samples, project }) => {
+        const [first] = samples;
+        samples.push({ ...first, id: 'second', audio: { ...first.audio, ...numbers } });
+        project.drumSamples.push({
+          ...project.drumSamples[0],
+          originalIndex: 1,
+          sampleId: 'second',
+        });
+      });
+    const archive = await sharedBy({});
+    const reads = vi.spyOn(DataView.prototype, 'getFloat32');
+    const { drumSamples } = await importProjectArchive(archive);
+    const { length } = reads.mock.calls;
+    reads.mockRestore();
+    // Checked once, and copied into each of the two sounds.
+    expect(length / frames).toBe(3);
+    const [first, second] = drumSamples.map(({ audioBuffer }) => encodeStoredAudio(audioBuffer!));
+    expect(second).toBe(first);
+
+    // The size agrees with them, but the file does not.
+    await expect(
+      importProjectArchive(await sharedBy({ channels: 2, frames: frames / 2 })),
+    ).rejects.toThrow(/dimensions mismatch/);
   });
 
   it('can still be opened by an older version, which wants the automatic zero crossing', async () => {
