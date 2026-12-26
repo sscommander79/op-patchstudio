@@ -3,6 +3,7 @@ import { useAppContext } from '../../context/AppContext';
 import type { AppState } from '../../context/AppContext';
 import { Modal, Slider, Select, SelectItem, Toggle } from '@carbon/react';
 import { ADSREnvelope } from '../common/ADSREnvelope';
+import { NOTE_NAMES } from '../../utils/constants';
 
 interface MultisampleAdvancedSettingsProps {
   isOpen: boolean;
@@ -78,8 +79,6 @@ export function MultisampleAdvancedSettings({ isOpen, onClose }: MultisampleAdva
     loopEnabled: state.multisampleSettings.loopEnabled,
     loopOnRelease: state.multisampleSettings.loopOnRelease,
   });
-
-  const noteNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
   const handleSave = () => {
     dispatch({
@@ -479,7 +478,7 @@ export function MultisampleAdvancedSettings({ isOpen, onClose }: MultisampleAdva
                 value={settings.tuningRoot.toString()}
                 onChange={(e) => updateSetting('tuningRoot', parseInt(e.target.value))}
               >
-                {noteNames.map((note, index) => (
+                {NOTE_NAMES.map((note, index) => (
                   <SelectItem key={index} value={index.toString()} text={note} />
                 ))}
               </Select>

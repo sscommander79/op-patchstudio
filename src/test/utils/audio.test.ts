@@ -7,8 +7,6 @@ import {
   parseFilename,
   readWavMetadata,
   findNearestZeroCrossing,
-  NOTE_NAMES,
-  NOTE_OFFSET,
   convertAudioFormat,
   normalizeAudioBuffer,
   cutAudioAtLoopEnd,
@@ -445,6 +443,13 @@ describe('audio utilities', () => {
       expect(generateFilename('Test Kit', '-', 'drum', 23, 'guiro.wav')).toBe('Test-Kit-GUI.wav');
     });
 
+    it('keeps the file name of every pad, which is CL1 for pad 10', () => {
+      const names = Array.from({ length: 25 }, (_, pad) => generateFilename('K', '-', 'drum', pad, ''));
+      expect(names.map((name) => name.slice(2, -4)).join(' ')).toBe(
+        'KD1 KD2 SD1 SD2 RIM CLP TB SH CH CL1 OH CAB LT1 RC MT CC HT COW TRI LT2 LC WS HC GUI DRUM25',
+      );
+    });
+
     it('should generate multisample filenames with correct notes', () => {
       expect(generateFilename('Piano', ' ', 'multisample', 60, 'c4.wav')).toBe('Piano C3.wav');
       expect(generateFilename('Bass', '-', 'multisample', 72, 'c4.wav')).toBe('Bass-C4.wav');
@@ -764,16 +769,6 @@ describe('audio utilities', () => {
       // With a very small max distance, it should find something within range
       const result = findNearestZeroCrossing(mockBuffer, 0, 'forward', 1);
       expect(result).toBe(0); // Position 0 is already the best within 1 sample distance
-    });
-  });
-
-  describe('constants', () => {
-    it('should have correct NOTE_NAMES array', () => {
-      expect(NOTE_NAMES).toEqual(['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']);
-    });
-
-    it('should have correct NOTE_OFFSET array', () => {
-      expect(NOTE_OFFSET).toEqual([33, 35, 24, 26, 28, 29, 31]);
     });
   });
 

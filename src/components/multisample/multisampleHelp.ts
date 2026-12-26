@@ -1,3 +1,5 @@
+import { NOTE_NAMES } from '../../utils/constants';
+
 /** The points of a recording, in seconds. */
 export const markerLabels = {
   inPoint: 'Playback start',
@@ -7,7 +9,6 @@ export const markerLabels = {
 } as const;
 export type Marker = keyof typeof markerLabels;
 export type Markers = Record<Marker, number>;
-const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 /** Note name for a MIDI value in the project's octave naming (C3 = 60 or C4 = 60). */
 export function recordedNoteName(value: number, mapping: 'C3' | 'C4' = 'C3'): string {
   if (!Number.isInteger(value) || value < 0 || value > 127) return '';

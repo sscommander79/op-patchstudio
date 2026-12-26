@@ -5,7 +5,8 @@ import { decodeAudioAtSourceRate, parseNativeAudioHeader } from './nativeAudioDe
 import { parseWavHeader, type WavHeader } from './wavHeader';
 import { sanitiseAudioBuffer } from './audioBufferSanitisation';
 import { audioContextManager } from './audioContext';
-import { AUDIO_CONSTANTS } from './constants';
+import { AUDIO_CONSTANTS, NOTE_NAMES } from './constants';
+import { padFileLabel } from './drumLayout';
 import type { FilenameSeparator } from './constants';
 import { audioBufferToWav } from './wavExport';
 import { convertedFrameCount } from './exportPlanning';
@@ -777,9 +778,6 @@ export function parseFilename(filename: string, mapping: 'C3' | 'C4' = 'C3'): [s
   return [baseName, parseInt(noteOrNumber, 10)];
 }
 
-export const NOTE_OFFSET = [33, 35, 24, 26, 28, 29, 31];
-export const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-
 export function midiNoteToString(value: number, mapping: 'C3' | 'C4' = 'C3'): string {
   if (value < 0 || value > 127) return '';
   const noteNumber = value % 12;
@@ -860,37 +858,7 @@ export function generateFilename(
   const cleanPresetName = normalizedPresetName.replace(new RegExp(`[^${allowedChars}]`, 'g'), '');
 
   if (type === 'drum') {
-    // Short drum key labels by index (from DrumKeyboard.tsx)
-    // Updated to match current drum key mappings
-    const drumShortLabels = [
-      'KD1',
-      'KD2',
-      'SD1',
-      'SD2',
-      'RIM',
-      'CLP',
-      'TB',
-      'SH',
-      'CH',
-      'CL1',
-      'OH',
-      'CAB',
-      'LT1',
-      'RC',
-      'MT',
-      'CC',
-      'HT',
-      'COW',
-      'TRI',
-      'LT2',
-      'LC',
-      'WS',
-      'HC',
-      'GUI',
-    ];
-    const drumLabel = drumShortLabels[index] || `DRUM${index + 1}`;
-
-    return `${cleanPresetName}${separator}${drumLabel}.${extension}`;
+    return `${cleanPresetName}${separator}${padFileLabel(index)}.${extension}`;
   } else {
     // For multisample, use note names with proper MIDI mapping
     const noteString = midiNoteToString(index, mapping);
