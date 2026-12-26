@@ -84,6 +84,13 @@ const OTHER_FILE =
 /** It waits for the key that a person chose for it, and no other file gets that key meanwhile. */
 const reserves = ({ byHand, leftOut, reason }: ReviewRow) =>
   byHand && !leftOut && reason === OTHER_FILE;
+/** The other files that have a key. For a key that nobody chose, the ones that wait count too. */
+const othersWithKey = (rows: ReviewRow[], id: string, waitingToo: boolean) =>
+  rows.filter(
+    (other) =>
+      other.asset.id !== id &&
+      ((other.include && other.destination !== 'unassigned') || (waitingToo && reserves(other))),
+  );
 /**
  * Gives a file its key, or says why somebody has to choose. The other files of the import count too.
  * What a person chose for a file outlives everything that is found out later: `byHand` for its key or
@@ -98,15 +105,7 @@ function withKey(
 ): ReviewRow[] {
   const inProject = occupiedRootIndices(zones, rootNote).length > 0,
     occupied =
-      inProject ||
-      occupiedRootIndices(
-        rows.filter(
-          (other) =>
-            other.asset.id !== id &&
-            ((other.include && other.destination !== 'unassigned') || (!byHand && reserves(other))),
-        ),
-        rootNote,
-      ).length > 0;
+      inProject || occupiedRootIndices(othersWithKey(rows, id, !byHand), rootNote).length > 0;
   return rows.map((row) =>
     row.asset.id !== id
       ? row
@@ -1106,12 +1105,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                               (occupiedRootIndices(state.multisampleFiles, row.rootNote).length >
                                 0 ||
                                 occupiedRootIndices(
-                                  review.rows.filter(
-                                    (other) =>
-                                      other.asset.id !== row.asset.id &&
-                                      other.include &&
-                                      other.destination !== 'unassigned',
-                                  ),
+                                  othersWithKey(review.rows, row.asset.id, false),
                                   row.rootNote,
                                 ).length > 0) && (
                                 <select
@@ -1122,12 +1116,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                                     if (destination === 'nearest') {
                                       const others = [
                                         ...stateRef.current.multisampleFiles,
-                                        ...review.rows.filter(
-                                          (other) =>
-                                            other.asset.id !== row.asset.id &&
-                                            other.include &&
-                                            other.destination !== 'unassigned',
-                                        ),
+                                        ...othersWithKey(review.rows, row.asset.id, true),
                                       ];
                                       const free = nearestFreeRoot(others, row.rootNote);
                                       if (free === null) {
