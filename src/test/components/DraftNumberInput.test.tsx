@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { DraftNumberInput } from '../../components/common/DraftNumberInput';
@@ -57,4 +57,26 @@ it('stores a number once it is finished, not its first digits', async () => {
   expect(stored.mock.calls).toEqual([[124]]);
   await user.tab();
   expect(stored).toHaveBeenCalledTimes(1);
+});
+it('the number that is there already is an answer too when it is typed again', async () => {
+  const user = userEvent.setup(),
+    answered = vi.fn();
+  render(
+    <DraftNumberInput aria-label="Note" min={0} max={127} value={60} onValueChange={answered} />,
+  );
+  const input = screen.getByRole('spinbutton', { name: 'Note' });
+  await user.click(input);
+  await user.tab();
+  expect(answered).not.toHaveBeenCalled();
+  await user.clear(input);
+  await user.type(input, '60');
+  await user.keyboard('{Enter}');
+  await user.tab();
+  expect(answered.mock.calls).toEqual([[60]]);
+  // Over the selected digits: the field never had another content.
+  answered.mockClear();
+  input.focus();
+  fireEvent.input(input, { target: { value: '60' } });
+  await user.tab();
+  expect(answered.mock.calls).toEqual([[60]]);
 });

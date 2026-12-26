@@ -25,8 +25,8 @@ export function DraftNumberInput({
     setDraft(undefined);
     const typed = Number(text);
     if (!text.trim() || !Number.isFinite(typed)) return;
-    const next = Math.max(min, Math.min(max, typed));
-    if (next !== value) onValueChange(next);
+    // Also the one that is there already: it can be only a suggestion, and this is the answer.
+    onValueChange(Math.max(min, Math.min(max, typed)));
   };
   return (
     <input
@@ -35,6 +35,10 @@ export function DraftNumberInput({
       min={min}
       max={max}
       value={draft ?? String(value)}
+      // The browser tells of the same digits typed again, and React then has no change to report.
+      onInput={({ currentTarget: input }) => {
+        if (input === input.ownerDocument.activeElement) setDraft(input.value);
+      }}
       onChange={({ currentTarget: input }) => {
         // Nobody is typing in a field without the focus, so nothing more comes.
         if (input === input.ownerDocument.activeElement) setDraft(input.value);
