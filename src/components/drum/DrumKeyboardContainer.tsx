@@ -71,7 +71,8 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({
     }
   };
 
-  // Listen for MIDI note events and hide selector
+  // Listen for MIDI note events and hide selector. Listens again when a device comes or goes, because
+  // a listener only hears the devices that were there when it began.
   useEffect(() => {
     const handleMidiNote = (event: MidiEvent) => {
       if (event.type === 'noteon' && event.velocity > 0) {
@@ -82,7 +83,7 @@ export const DrumKeyboardContainer: React.FC<DrumKeyboardContainerProps> = ({
 
     const cleanup = onMidiEvent(handleMidiNote);
     return () => cleanup();
-  }, [onMidiEvent]);
+  }, [onMidiEvent, midiState.devices]);
 
   // Indices 24+ hold the unassigned review tray, which is not a pad.
   const loadedSamplesCount = state.drumSamples

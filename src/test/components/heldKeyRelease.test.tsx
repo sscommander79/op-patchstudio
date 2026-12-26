@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VirtualMidiKeyboard } from '../../components/multisample/VirtualMidiKeyboard';
+import { DrumKeyboardContainer } from '../../components/drum/DrumKeyboardContainer';
 import { AppContextProvider, useAppContext } from '../../context/AppContext';
 import type { MidiDevice, MidiEvent } from '../../utils/midi';
 
@@ -47,7 +48,7 @@ const send = (
 ) =>
   act(() => {
     for (const listener of [...midi.listeners])
-      if (listener.channel === channel && listener.inputs.includes(inputId))
+      if ((listener.channel ?? channel) === channel && listener.inputs.includes(inputId))
         listener.callback({ type, note, velocity, channel, inputId, timestamp: 0 });
   });
 
@@ -259,6 +260,30 @@ describe('a note that a MIDI device holds', () => {
     view.rerender(keyboard([60, 62]));
     send('noteoff', 62);
     expect(released()).toEqual([]);
+  });
+});
+
+describe('the drum pads', () => {
+  it('hear a device that is plugged in later, and its note closes the MIDI devices', () => {
+    const pads = () => (
+      <AppContextProvider>
+        <DrumKeyboardContainer />
+      </AppContextProvider>
+    );
+    connect();
+    const view = render(pads()),
+      kick = screen.getByRole('button', { name: /KD1/ }),
+      devices = screen.getByRole('button', { name: 'MIDI' });
+    fireEvent.click(devices);
+    for (const plugged of [['keys'], ['keys', 'late']]) {
+      connect(...plugged);
+      view.rerender(pads());
+    }
+    send('noteon', 53, 100, 1, 'late');
+    expect(kick).toHaveAttribute('aria-pressed', 'true');
+    expect(devices).toHaveAttribute('aria-expanded', 'false');
+    send('noteoff', 53, 0, 1, 'late');
+    expect(kick).toHaveAttribute('aria-pressed', 'false');
   });
 });
 
