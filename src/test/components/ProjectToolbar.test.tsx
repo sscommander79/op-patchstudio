@@ -1,11 +1,14 @@
 import { StrictMode, useEffect } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProjectKeyboardShortcuts } from '../../components/common/ProjectKeyboardShortcuts';
 import { ProjectToolbar } from '../../components/common/ProjectToolbar';
 import { AppContextProvider, initialState, useAppContext } from '../../context/AppContext';
 import * as projectArchive from '../../utils/projectArchive';
+import { HISTORY_ASSET_BYTES } from '../../utils/projectHistory';
 import { createProjectSnapshot, type RestoredProject } from '../../utils/projectSerialization';
+import { applyWithoutUndo, undoWarning } from '../fixtures/undoLossQuestion';
 
 const { generateDrumPatchFile, generateMultisamplePatchFile } = vi.hoisted(() => ({
   generateDrumPatchFile: vi.fn().mockResolvedValue({ ok: true, filename: 'Kit.preset.zip' }),
@@ -532,5 +535,179 @@ describe('ProjectToolbar', () => {
     await act(async () => finishFirst(restored('First request')));
     expect(screen.getByLabelText('project name')).toHaveTextContent('Second request');
     expect(screen.queryByText('Opened project backup first.opstudio')).not.toBeInTheDocument();
+  });
+
+  describe.each([
+    ['the full bar', false],
+    ['the page about copying', true],
+  ])('opening a project from %s', (_place, filesOnly) => {
+    /** A kit whose audio takes exactly this much of what Undo may keep. */
+    function Kit({ bytes }: { bytes: number }) {
+      const { state, dispatch } = useAppContext();
+      const file = new File(['1234'], 'kick.wav');
+      const audioBuffer = {
+        length: (bytes - file.size) / 4,
+        numberOfChannels: 1,
+        sampleRate: 44100,
+      } as AudioBuffer;
+      const sample = {
+        ...state.drumSamples[0],
+        file,
+        audioBuffer,
+        name: 'kick',
+        isLoaded: true,
+        outPoint: 1,
+      };
+      return (
+        <>
+          <button
+            onClick={() =>
+              dispatch({
+                type: 'STORE_DRUM_SAMPLE_ASSET',
+                payload: { sample, targetKeyIndex: 0 },
+              })
+            }
+          >
+            load the kit
+          </button>
+          <button onClick={() => dispatch({ type: 'UNDO' })}>take back</button>
+          <button onClick={() => dispatch({ type: 'SET_DRUM_PRESET_NAME', payload: 'Later' })}>
+            rename
+          </button>
+          <output aria-label="kit">
+            {`${state.drumSettings.presetName}: ${state.drumSamples.filter(({ isLoaded }) => isLoaded).length}, questions: ${state.undoQuestions?.length ?? 0}`}
+          </output>
+        </>
+      );
+    }
+    const kit = () => screen.getByLabelText('kit').textContent;
+    const arrived = 'Arrived: 0, questions: 0';
+    const open = async (bytes: number) => {
+      vi.spyOn(projectArchive, 'importProjectArchive').mockResolvedValue(restored('Arrived'));
+      const page = (shown: boolean) => (
+        <AppContextProvider>
+          <Kit bytes={bytes} />
+          {shown && <ProjectToolbar filesOnly={filesOnly} />}
+        </AppContextProvider>
+      );
+      const view = render(page(true));
+      fireEvent.click(screen.getByRole('button', { name: 'load the kit' }));
+      await act(async () =>
+        fireEvent.change(screen.getByLabelText('Project backup file'), {
+          target: { files: [new File(['valid'], 'other.opstudio')] },
+        }),
+      );
+      return { leave: () => view.rerender(page(false)) };
+    };
+
+    it('asks nothing while Undo can keep the project that is open', async () => {
+      await open(HISTORY_ASSET_BYTES);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.getByText('Opened project backup other.opstudio')).toBeVisible();
+      expect(kit()).toBe(arrived);
+      fireEvent.click(screen.getByRole('button', { name: 'take back' }));
+      expect(kit()).toMatch(/: 1, /);
+    });
+
+    it('asks above the limit, and a no keeps the project', async () => {
+      await open(HISTORY_ASSET_BYTES + 4);
+      const dialog = screen.getByRole('dialog', { name: 'Open project' });
+      expect(dialog).toContainElement(undoWarning());
+      expect(dialog).toHaveTextContent('other.opstudio');
+      expect(screen.queryByText(/^Opened/)).not.toBeInTheDocument();
+      expect(kit()).toMatch(/: 1, questions: 1$/);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Keep the current project' }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Opened/)).not.toBeInTheDocument();
+      expect(screen.getByText(/other\.opstudio was not opened/)).toBeVisible();
+      expect(kit()).toMatch(/: 1, questions: 0$/);
+    });
+
+    it('opens it after a yes', async () => {
+      await open(HISTORY_ASSET_BYTES + 4);
+      await applyWithoutUndo(userEvent.setup());
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.getByText('Opened project backup other.opstudio')).toBeVisible();
+      expect(kit()).toBe(arrived);
+    });
+
+    it('does not open it over a project that changed while the question stood', async () => {
+      await open(HISTORY_ASSET_BYTES + 4);
+      fireEvent.click(screen.getByRole('button', { name: 'rename' }));
+      await applyWithoutUndo(userEvent.setup());
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        /Could not open project: The project changed.*Your current project was kept/,
+      );
+      expect(kit()).toBe('Later: 1, questions: 0');
+    });
+
+    it('takes the question back when the page is left', async () => {
+      const { leave } = await open(HISTORY_ASSET_BYTES + 4);
+      leave();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(kit()).toMatch(/: 1, questions: 0$/);
+    });
+  });
+
+  describe.each([
+    ['the full bar', false],
+    ['the page about copying', true],
+  ])('trouble with saving on %s', (_place, filesOnly) => {
+    function Trouble({ error, retry }: { error: string; retry: () => void }) {
+      const { dispatch } = useAppContext();
+      return (
+        <>
+          <button
+            onClick={() =>
+              dispatch({ type: 'SET_SESSION_SAVE_STATUS', payload: { status: 'error', error } })
+            }
+          >
+            fail
+          </button>
+          <button
+            onClick={() => {
+              for (let step = 0; step < 200; step++)
+                dispatch({ type: 'SET_DRUM_PRESET_NAME', payload: `Step ${step}` });
+            }}
+          >
+            many steps
+          </button>
+          <ProjectToolbar filesOnly={filesOnly} onRetrySave={retry} />
+        </>
+      );
+    }
+    const show = (error: string) => {
+      const retry = vi.fn();
+      render(
+        <AppContextProvider>
+          <Trouble error={error} retry={retry} />
+        </AppContextProvider>,
+      );
+      return retry;
+    };
+
+    it('shows the error, with a button to try again', () => {
+      const retry = show('The browser has no room left');
+      expect(screen.queryByRole('button', { name: 'Retry save' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'fail' }));
+      expect(screen.getByRole('alert')).toHaveTextContent('The browser has no room left');
+      fireEvent.click(screen.getByRole('button', { name: 'Retry save' }));
+      expect(retry).toHaveBeenCalledOnce();
+    });
+
+    it('offers no second try when another tab saved something else', () => {
+      show('This project was saved in another tab');
+      fireEvent.click(screen.getByRole('button', { name: 'fail' }));
+      expect(screen.getByRole('alert')).toHaveTextContent('another tab');
+      expect(screen.queryByRole('button', { name: 'Retry save' })).not.toBeInTheDocument();
+    });
+
+    it('tells that earlier steps of Undo are gone', () => {
+      show('');
+      expect(screen.queryByText(/^Earlier undo steps/)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'many steps' }));
+      expect(screen.getByText(/^Earlier undo steps were discarded/)).toBeVisible();
+    });
   });
 });
