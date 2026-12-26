@@ -22,7 +22,7 @@ import {
 import {
   buildLibraryBatchArchive,
   libraryPresetFolderNames,
-  preflightSavedPreset,
+  prepareSavedPreset,
   renderSavedPreset,
 } from '../../utils/libraryBatchExport';
 import { sanitizeName } from '../../utils/audio';
@@ -430,14 +430,15 @@ export function LibraryPage() {
       };
       run.resolve(target);
       if (!supported) throw new Error('Unsupported saved preset type');
-      const preflight = await preflightSavedPreset(preset);
+      const prepared = await prepareSavedPreset(preset),
+        { preflight } = prepared;
       run.check();
       const label = queue.label(target);
       run.warn(preflight.warnings.map((warning) => `${label}: ${warning}`));
       if (preflight.errors.length) throw new Error(preflight.errors.join(' '));
       await waitForExportPaint();
       run.check();
-      const patchBlob = await renderSavedPreset(preset, run.signal);
+      const patchBlob = await renderSavedPreset(preset, run.signal, prepared);
       run.check();
       downloadBlob(patchBlob, `${libraryPresetFolderNames([preset])[0]}.zip`);
       // Not the label from before the render: a namesake may have appeared meanwhile.
