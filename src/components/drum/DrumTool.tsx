@@ -125,7 +125,9 @@ export function DrumTool({
     if (!gone && selection !== before.selection) return;
     const loaded = drumSamples.flatMap((sample, place) => (sample?.isLoaded ? [place] : [])),
       added = hasArrived
-        ? loaded.find((place) => placeOf(before.drumSamples, drumSamples[place], place) < 0)
+        ? loaded.find(
+            (place) => !before.drumSamples.some((it) => sameSound(it, drumSamples[place])),
+          )
         : undefined,
       moved = placeOf(drumSamples, before.drumSamples[index], index),
       next =
