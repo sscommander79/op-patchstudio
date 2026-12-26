@@ -11,107 +11,14 @@ import {
   startButton,
 } from './recorder-actions';
 import { downloadDevicePreset, gotoWorkspace } from './workspace-actions';
+import { installDrumMachine } from './fake-instruments';
 
-/** Notes without a sound. Between sounds the input of this instrument is digitally silent. */
-const SILENT = [37];
 /** The length of a sound follows its note, so an exported pad tells which note is on it. */
 const seconds = (note: number) => 0.15 + (note - 36) * 0.15;
 
 /** The pitch of a sound follows its note as well, for kits with more notes than lengths. */
 const hertz = (note: number) => 200 + (note - 36) * 40;
 
-/**
- * A drum machine inside the page, which answers MIDI on its own input. With `length`, all its sounds
- * are that long, in seconds.
- */
-async function installDrumMachine(page: Page, silentNotes = SILENT, sameLength?: number) {
-  await page.addInitScript(
-    ({ silent, length }) => {
-      let play: ((note: number) => void) | undefined;
-      const sent: number[] = [];
-      Object.defineProperty(window, 'machineNotes', { value: sent });
-      const getUserMedia = async () => {
-        // At the rate of the recorder. WebKit on Linux sometimes leaves out the conversion between two
-        // rates for one sound, which then comes 44,100 / 48,000 too low.
-        const context = new AudioContext();
-        await context.resume();
-        const destination = context.createMediaStreamDestination(),
-          // Keeps the input running, with nothing but zeros.
-          nothing = new ConstantSourceNode(context, { offset: 0 });
-        nothing.connect(destination);
-        nothing.start();
-        play = (note) => {
-          if (silent.includes(note)) return;
-          const now = context.currentTime,
-            end = now + (length ?? 0.15 + (note - 36) * 0.15),
-            level = new GainNode(context, { gain: 0 }),
-            voice = new OscillatorNode(context, { frequency: 200 + (note - 36) * 40 });
-          level.gain.setValueAtTime(0, now);
-          level.gain.linearRampToValueAtTime(0.5, now + 0.005);
-          level.gain.setValueAtTime(0.5, end - 0.005);
-          level.gain.linearRampToValueAtTime(0, end);
-          voice.connect(level).connect(destination);
-          voice.start();
-          voice.stop(end);
-        };
-        const track = destination.stream.getAudioTracks()[0],
-          stop = track.stop.bind(track);
-        track.stop = () => {
-          stop();
-          void context.close();
-        };
-        return destination.stream;
-      };
-      const events = new EventTarget();
-      Object.defineProperty(navigator, 'mediaDevices', {
-        configurable: true,
-        value: {
-          getUserMedia,
-          enumerateDevices: async () => [
-            { deviceId: 'machine', groupId: 'machine', kind: 'audioinput', label: 'Drum machine' },
-          ],
-          getSupportedConstraints: () => ({}),
-          addEventListener: events.addEventListener.bind(events),
-          removeEventListener: events.removeEventListener.bind(events),
-        },
-      });
-      class Output extends EventTarget {
-        id = 'machine-midi';
-        name = 'Drum machine';
-        manufacturer = 'Test';
-        type = 'output';
-        state = 'connected';
-        connection = 'open';
-        onstatechange = null;
-        send(data: Uint8Array | number[]) {
-          const [status, note, velocity] = Array.from(data);
-          if ((status & 0xf0) !== 0x90 || !velocity) return;
-          sent.push(note);
-          play?.(note);
-        }
-        clear() {}
-        async open() {
-          return this;
-        }
-        async close() {
-          return this;
-        }
-      }
-      const output = new Output(),
-        access = Object.assign(new EventTarget(), {
-          inputs: new Map(),
-          outputs: new Map([[output.id, output]]),
-          sysexEnabled: false,
-          onstatechange: null,
-        });
-      Object.defineProperty(navigator, 'requestMIDIAccess', {
-        configurable: true,
-        value: async () => access,
-      });
-    },
-    { silent: silentNotes, length: sameLength },
-  );
-}
 const notes = (page: Page) =>
   page.evaluate(() => [...(Reflect.get(window, 'machineNotes') as number[])]);
 /** Opens the recorder of a kit, for this many notes in order or for the layout of the OP-XY. */
