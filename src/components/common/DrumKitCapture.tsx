@@ -135,7 +135,10 @@ export function TakenPads({
           <input
             type="radio"
             name="kit-occupied"
-            checked={taken.every(({ action }) => action === choice)}
+            // A pad that cannot be used either was not kept, so Replace is what was chosen.
+            checked={taken.every(
+              ({ action }) => action === choice || (choice === 'replace' && action === 'unseen'),
+            )}
             onChange={() => onDecide(choice)}
           />{' '}
           {choice === 'keep'

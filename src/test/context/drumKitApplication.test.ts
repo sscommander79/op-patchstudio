@@ -195,6 +195,35 @@ describe('takes of a drum kit, each with a pad of its own', () => {
         /^No recordings were added\. Pad 7, tambourine, is used by “old-1\.wav”, which is shown on pad 1/,
       );
     });
+    it('a sound that is shown elsewhere uses the pad of the one to replace', async () => {
+      dispatch(load(0, 90));
+      dispatch(load(6, 91));
+      const crossed = now().drumSamples.map((sample, index) =>
+        index === 0
+          ? { ...sample, assignedKey: 6 }
+          : index === 6
+            ? { ...sample, assignedKey: 0 }
+            : sample,
+      );
+      history = createHistory({ ...now(), drumSamples: crossed });
+      const refused = /Pad 7, tambourine, is used by “old-1\.wav”, which is shown on pad 1/;
+      await expect(prepare([take(6, 101, true)])).rejects.toThrow(refused);
+      const { pad, ...byHand } = take(6, 101);
+      await expect(
+        prepare([byHand], {
+          kind: 'drum',
+          padIndex: 6,
+          decision: 'replace',
+          expected: pad!.expected,
+        }),
+      ).rejects.toThrow(refused);
+      // Both go together, because then neither of them has a pad any more.
+      await add([take(0, 101, true), take(6, 102, true)]);
+      expect(await regions()).toEqual([
+        [1, 101],
+        [7, 102],
+      ]);
+    });
     it('a pad does not exist', async () => {
       const wrong = { ...take(0, 101), pad: { ...take(0, 101).pad!, padIndex: 24 } };
       await expect(prepare([wrong])).rejects.toThrow(/pad/);

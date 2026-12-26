@@ -54,7 +54,7 @@ import { chosenZoneText, fullInstrument, locateChosenZone } from '../../utils/mu
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { midiNoteToString } from '../../utils/audio';
 import { capital, DRUM_LAYOUT, namedPad, padName } from '../../utils/drumLayout';
-import { usedUnseenText } from '../../utils/drumPlaces';
+import { replaceBlockedText } from '../../utils/drumPlaces';
 import {
   DRUM_PADS,
   asDecided,
@@ -400,10 +400,12 @@ export function RecordingModal({
   resolutionRef.current = resolution;
   targetRootRef.current = targetRoot;
   targetUsedRef.current = targetUsed;
-  /** The pad looks empty, but it is the place in the export of a sound that is shown elsewhere. */
+  /** The pads that ticked takes go to by themselves, whose sounds are replaced together. */
+  const takenTogether = takes.flatMap(({ selected, pad }) => (selected && pad ? pad.padIndex : []));
+  /** The pad is the place in the export of a sound that is shown elsewhere. */
   const targetUnseen =
     target.kind === 'drum' && target.padIndex !== undefined
-      ? usedUnseenText(state.drumSamples, { padIndex: target.padIndex })
+      ? replaceBlockedText(state.drumSamples, { padIndex: target.padIndex }, takenTogether)
       : undefined;
   const occupied = useMemo(
     () =>
@@ -1952,6 +1954,13 @@ export function RecordingModal({
                 <PadTake
                   destination={take.pad}
                   pads={state.drumSamples}
+                  together={[
+                    ...takenTogether,
+                    ...(openedForPad !== undefined &&
+                    takes.some((other) => other.selected && !other.pad)
+                      ? [openedForPad]
+                      : []),
+                  ]}
                   open={open}
                   playedNote={`${noteLabel(take.playedNote!)} (MIDI ${take.playedNote})`}
                   shared={takes.some(
