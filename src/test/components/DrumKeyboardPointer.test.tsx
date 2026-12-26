@@ -201,7 +201,10 @@ it('activates assistive clicks with no pointerdown exactly once', () => {
   fireEvent.click(pad());
   expect(play).toHaveBeenCalledTimes(1);
 });
-it('pins with sticky positioning, persists the choice and installs no window or document scroll listener', () => {
+/** The cookie is written after the button shows its new state. */
+const cookieIs = (pinned: string) =>
+  waitFor(() => expect(cookieUtils.getCookie(COOKIE_KEYS.DRUM_KEYBOARD_PINNED)).toBe(pinned));
+it('pins with sticky positioning, persists the choice and installs no window or document scroll listener', async () => {
   const windowListen = vi.spyOn(window, 'addEventListener');
   const documentListen = vi.spyOn(document, 'addEventListener');
   const view = keyboard();
@@ -212,7 +215,7 @@ it('pins with sticky positioning, persists the choice and installs no window or 
   fireEvent.click(pin);
   expect(pin).toHaveAttribute('aria-pressed', 'true');
   expect(region).toHaveStyle({ position: 'sticky', top: '10px' });
-  expect(cookieUtils.getCookie(COOKIE_KEYS.DRUM_KEYBOARD_PINNED)).toBe('true');
+  await cookieIs('true');
   expect(windowListen.mock.calls.filter(([event]) => event === 'scroll')).toHaveLength(0);
   expect(documentListen.mock.calls.filter(([event]) => event === 'scroll')).toHaveLength(0);
   view.unmount();
@@ -224,7 +227,7 @@ it('pins with sticky positioning, persists the choice and installs no window or 
   expect(screen.getByRole('region', { name: /Drum pad instrument/ })).toHaveStyle({
     position: 'relative',
   });
-  expect(cookieUtils.getCookie(COOKIE_KEYS.DRUM_KEYBOARD_PINNED)).toBe('false');
+  await cookieIs('false');
 });
 it('gives the pin to the project: what was saved comes back, and Undo does not know about it', async () => {
   let saved: ReturnType<typeof serializeProject> | undefined;
@@ -262,7 +265,7 @@ it('gives the pin to the project: what was saved comes back, and Undo does not k
   expect(screen.getByTestId('can-undo')).toHaveTextContent('false');
   fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
   await waitFor(() => expect(pin).toHaveAttribute('aria-pressed', 'true'));
-  expect(cookieUtils.getCookie(COOKIE_KEYS.DRUM_KEYBOARD_PINNED)).toBe('true');
+  await cookieIs('true');
   expect(screen.getByTestId('can-undo')).toHaveTextContent('false');
 });
 

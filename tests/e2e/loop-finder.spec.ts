@@ -270,6 +270,14 @@ async function watchVoice(page: Page) {
   };
 }
 
+/** What is left of the gain after this many of the 20 steps in which Firefox lets a voice go. */
+const fadeLeft = (step: number) => (Math.exp((-3 * step) / 20) - Math.exp(-3)) / (1 - Math.exp(-3));
+/** All that the app asks of a voice that is let go there at this gain: the steps, then the cut. */
+const firefoxFade = (from: number) => [
+  ...Array.from({ length: 20 }, (_, n) => expect.closeTo(from * fadeLeft(n + 1), 3)),
+  'cut',
+];
+
 /** Highest `joinSteps` that passes for a clean join. */
 const CLEAN_JOIN = 0.2;
 
@@ -474,17 +482,16 @@ test.describe('on a device that runs at another rate than the sample', () => {
       expect(fade).toEqual([...new Set(fade)].sort((a, b) => b - a));
       expect(fade.at(-1)).toBe(0);
       expect((fade.at(-2)! * level) / ordinary).toBeLessThan(1.1);
-      const curve = (progress: number) =>
-        (Math.exp(-3 * progress) - Math.exp(-3)) / (1 - Math.exp(-3));
-      const steps = Array.from({ length: 20 }, (_, n) => expect.closeTo(curve((n + 1) / 20), 3));
-      expect(told).toEqual([...steps, 'cut']);
+      expect(told).toEqual(firefoxFade(1));
     });
 
   test('a note that is let go while it still fades in only gets quieter', async ({
     page,
+    browserName,
   }, testInfo) => {
     test.setTimeout(120_000);
     const record = await recordOutput(page);
+    const voice = await watchVoice(page);
     const level = 0.5;
     // The sides are a quarter period apart, so together they show the gain at every moment.
     const tone = wav(
@@ -512,12 +519,15 @@ test.describe('on a device that runs at another rate than the sample', () => {
     await record(0, 44_100);
     await dialog.getByRole('button', { name: 'Stop', exact: true }).click();
     await dialog.getByRole('button', { name: 'Play', exact: true }).click();
+    let told: Awaited<ReturnType<typeof voice.told>> = [];
     const recorded = await record(0.1, 44_100, async () => {
+      await voice.watch();
       await dialog.getByRole('button', { name: 'Release', exact: true }).click();
       await expect(dialog.getByText('Playhead: 0 frames', { exact: true })).toBeVisible({
         timeout: 60_000,
       });
       await page.waitForTimeout(200);
+      told = await voice.told();
     });
     const [left, right] = heardTone(testInfo, recorded);
     const gain = left.map((value, frame) => Math.hypot(value, right[frame]) / level);
@@ -539,6 +549,12 @@ test.describe('on a device that runs at another rate than the sample', () => {
     // WebKit can fall back to the last point of the attack for a moment, which is 0.04 at most.
     expect(rise).toBeLessThan(0.05);
     expect(gain[last]).toBeLessThan(0.05);
+    // A cut that comes after a few steps could sound the same, so Firefox tells all of them.
+    if (browserName === 'firefox') {
+      const first = told[0] as number;
+      expect(first / gain[peak]).toBeGreaterThan(0.7);
+      expect(told).toEqual(firefoxFade(first / fadeLeft(1)));
+    }
   });
 
   test('can tell a bad join in the recording, on both channels', async ({ page }, testInfo) => {
