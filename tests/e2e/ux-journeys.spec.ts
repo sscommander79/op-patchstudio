@@ -146,3 +146,26 @@ for (const width of [390, 768, 1024, 1440])
         });
       });
     }
+
+for (const width of [1280, 1024, 390])
+  test(`nothing of the page lies above a window of the drum editor at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/#/studio/drum');
+    await page.getByRole('button', { name: 'Record a whole kit' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Record a whole kit' });
+    await expect(dialog).toBeVisible();
+    const above = await dialog.evaluate((element) => {
+      const found = new Set<string>();
+      let cover = element;
+      while (getComputedStyle(cover).position !== 'fixed') cover = cover.parentElement!;
+      for (let x = 4; x < innerWidth; x += 12)
+        for (let y = 4; y < innerHeight; y += 8) {
+          const top = document.elementFromPoint(x, y);
+          if (top && !cover.contains(top)) found.add(top.outerHTML.slice(0, 80));
+        }
+      return [...found];
+    });
+    expect(above).toEqual([]);
+  });
