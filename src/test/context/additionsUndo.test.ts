@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { appReducer, initialState, type AppAction } from '../../context/AppContext';
+import { appReducer, initialState, type AppAction, type AppState } from '../../context/AppContext';
 import { createHistory, reduceHistory } from '../../utils/projectHistory';
 import { decidePad } from '../../utils/drumPads';
 import { prepareRecordingApplication } from '../../utils/recordingApplication';
@@ -9,6 +9,8 @@ import {
   multisampleInstrumentResetActions,
 } from '../../utils/instrumentReset';
 import { generateStudioSeedKit } from '../../utils/studioDemo';
+import { baseDrumJson } from '../../components/drum/baseDrumJson';
+import { presetImportActions } from '../utils/testHelpers';
 
 const RATE = 48_000;
 function audio(frames: number) {
@@ -214,6 +216,59 @@ it('the demo kit is a step of its own too, while a slider is held', async () => 
   dispatch({ type: 'END_EDIT', payload: 'slider' });
   expect([undo()[1], volume()]).toEqual([0, 50]);
   expect([undo()[1], volume()]).toEqual([0, 40]);
+});
+
+describe('a preset or a checked edit that arrives while a slider is held', () => {
+  const volume = () => history.present.drumSettings.presetSettings.volume;
+  const rate = () => history.present.drumSettings.sampleRate;
+  const slideTo = (payload: number) => dispatch({ type: 'SET_DRUM_PRESET_VOLUME', payload });
+  const guarded = (expected: Partial<AppState>): AppAction[] => [
+    {
+      type: 'COMMIT_GUARDED_EDIT',
+      payload: {
+        operationId: 'edit',
+        expected,
+        edits: [
+          { type: 'SET_DRUM_SAMPLE_RATE', payload: 22_050 },
+          { type: 'SET_DRUM_PRESET_VOLUME', payload: 70 },
+        ],
+      },
+    },
+  ];
+  beforeEach(() => {
+    history = createHistory({ ...initialState });
+    slideTo(40);
+    dispatch({ type: 'BEGIN_EDIT', payload: 'slider' });
+    slideTo(50);
+  });
+
+  it.each([
+    ['the preset', () => presetImportActions(baseDrumJson)],
+    ['the edit', () => guarded({})],
+  ])('%s is a step of its own', (_, actions) => {
+    actions().forEach(dispatch);
+    const arrived = volume();
+    expect([40, 50, 60]).not.toContain(arrived);
+    slideTo(60);
+    dispatch({ type: 'END_EDIT', payload: 'slider' });
+    const steps = [volume()];
+    for (let step = 0; step < 3; step += 1) {
+      dispatch({ type: 'UNDO' });
+      steps.push(volume());
+    }
+    expect(steps).toEqual([60, arrived, 50, 40]);
+  });
+
+  it.each([
+    ['a preset that is none', () => presetImportActions({ type: 'text' })],
+    ['an edit for another state', () => guarded({ drumSamples: [] })],
+  ])('%s ends nothing', (_, actions) => {
+    actions().forEach(dispatch);
+    slideTo(60);
+    dispatch({ type: 'END_EDIT', payload: 'slider' });
+    dispatch({ type: 'UNDO' });
+    expect([volume(), rate()]).toEqual([40, initialState.drumSettings.sampleRate]);
+  });
 });
 
 describe.each<[string, () => AppAction]>([
