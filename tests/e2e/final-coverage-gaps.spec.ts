@@ -187,7 +187,7 @@ test('drum-recording entries: the old address of the setup guide opens Overview,
 }) => {
   await page.goto('/#/studio/setup');
   await expect(overviewHeading(page)).toBeVisible();
-  expect(new URL(page.url()).hash).toBe('#/studio/overview');
+  await expect(page).toHaveURL(/#\/studio\/overview$/);
   await recordDrumSound(page);
   await expectDrumLoaded(page, 0);
   await expect(page.getByRole('dialog', { name: 'Record one sound', exact: true })).toBeVisible();
