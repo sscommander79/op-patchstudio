@@ -113,7 +113,13 @@ describe('visible multisample root conflicts', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Nearest free key' }));
     expect(dispatch).toHaveBeenCalledWith({
       type: 'UPDATE_MULTISAMPLE_FILE',
-      payload: { index: 0, updates: { rootNote: 60, note: 'C3' }, resolution: 'nearest' },
+      payload: {
+        index: 0,
+        updates: { rootNote: 60, note: 'C3' },
+        resolution: 'nearest',
+        expected: state.multisampleFiles[0],
+      },
+      projectGeneration: 0,
     });
   });
 });
@@ -176,7 +182,12 @@ it.each([null, NaN, 60.5, -1, 128])(
     });
     expect(dispatch).toHaveBeenCalledWith({
       type: 'UPDATE_MULTISAMPLE_FILE',
-      payload: { index: 0, updates: { included: true, rootNote: 61 }, resolution: undefined },
+      payload: {
+        index: 0,
+        updates: { included: true, rootNote: 61 },
+        expected: state.multisampleFiles[0],
+      },
+      projectGeneration: 0,
     });
   },
 );

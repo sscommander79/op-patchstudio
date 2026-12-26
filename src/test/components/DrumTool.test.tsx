@@ -2,7 +2,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { DrumTool } from '../../components/drum/DrumTool';
-import { useAppContext, useProjectHistory } from '../../context/AppContext';
+import { appReducer, useAppContext, useProjectHistory } from '../../context/AppContext';
 import { AUDIO_CONSTANTS } from '../../utils/constants';
 
 const audioImportMocks = vi.hoisted(() => ({ beginFiles: vi.fn(), beginDrop: vi.fn() }));
@@ -311,6 +311,8 @@ describe('DrumTool', () => {
   beforeEach(() => {
     vi.clearAllMocks();
 
+    // A question works out what its yes would leave.
+    vi.mocked(appReducer).mockImplementation((state) => state);
     // Mock useAppContext
     mockUseAppContext.mockReturnValue({
       state: defaultState,
@@ -464,6 +466,7 @@ describe('DrumTool', () => {
         { type: 'SET_DRUM_RENAME_FILES', payload: false },
         { type: 'SET_DRUM_FILENAME_SEPARATOR', payload: ' ' },
       ]),
+      projectGeneration: 0,
     });
   });
 

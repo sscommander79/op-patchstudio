@@ -433,7 +433,11 @@ export type AppAction =
         metadata: AudioMetadata;
         rootNoteOverride?: number;
         resolution?: RootResolution;
+        /** The recordings that Replace takes away. Without them it is all that have the key. */
+        replaces?: MultisampleFile[];
       };
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
     }
   | {
       type: 'CLEAR_MULTISAMPLE_FILE';
@@ -454,6 +458,8 @@ export type AppAction =
         index: number;
         updates: Partial<MultisampleFile>;
         resolution?: RootResolution;
+        /** As for LOAD_MULTISAMPLE_FILE. */
+        replaces?: MultisampleFile[];
         /** The recording it is meant for. It can have another place by now, or be gone. */
         expected?: MultisampleFile;
       };
@@ -521,7 +527,11 @@ export type AppAction =
       /** The project it is meant for. In another one nothing is changed. */
       projectGeneration?: number;
     }
-  | { type: 'CLEAR_ALL_DRUM_SAMPLES' };
+  | {
+      type: 'CLEAR_ALL_DRUM_SAMPLES';
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
+    };
 
 // Initial state for drum samples
 const initialDrumSample: DrumSample = {
@@ -1518,6 +1528,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     }
 
     case 'CLEAR_ALL_DRUM_SAMPLES': {
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
       // Reset drum samples array to just the first 24 slots with proper assignment
       const resetDrumSamples = Array.from({ length: 24 }, (_, index) =>
         createDrumSample(index, true),
@@ -1636,6 +1647,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
 
     case 'LOAD_MULTISAMPLE_FILE': {
       if (action.payload.resolution === 'cancel') return state;
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
       // Validate that metadata exists and has required properties
       if (!action.payload.metadata || typeof action.payload.metadata.duration !== 'number') {
         console.error(
@@ -1757,6 +1769,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         newMultisampleFile,
         undefined,
         action.payload.resolution,
+        action.payload.replaces,
       );
       if (assigned === state.multisampleFiles)
         return {
@@ -1833,10 +1846,11 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
       if (place < 0) return tellGone(state, expected, 'instrument');
       const current = state.multisampleFiles[place];
       if (!current) return state;
-      const updated = { ...current, ...action.payload.updates };
+      const updated = { ...current, ...action.payload.updates },
+        { resolution, replaces } = action.payload;
       const updatedMultisampleFiles =
         'rootNote' in action.payload.updates || action.payload.updates.included === true
-          ? assignMultisampleZone(state.multisampleFiles, updated, place, action.payload.resolution)
+          ? assignMultisampleZone(state.multisampleFiles, updated, place, resolution, replaces)
           : state.multisampleFiles.map((zone, index) => (index === place ? updated : zone));
       if (updatedMultisampleFiles === state.multisampleFiles)
         return {

@@ -86,6 +86,8 @@ export function assignMultisampleZone<T extends MultisampleZone>(
   zone: T,
   index?: number,
   resolution?: RootResolution,
+  /** What the question about Replace has named. Another one that has the key by now stays. */
+  replaces: readonly T[] = zones,
 ): T[] {
   if (resolution === 'cancel') return zones as T[];
   const others = zones.filter((_, i) => i !== index);
@@ -101,7 +103,10 @@ export function assignMultisampleZone<T extends MultisampleZone>(
   }
   const retained =
     conflict && resolution === 'replace'
-      ? others.filter((item) => item.included === false || item.rootNote !== zone.rootNote)
+      ? others.filter(
+          (item) =>
+            item.included === false || item.rootNote !== zone.rootNote || !replaces.includes(item),
+        )
       : others;
   return [...retained, zone];
 }

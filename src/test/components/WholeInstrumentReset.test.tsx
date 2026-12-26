@@ -1,11 +1,12 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppContextProvider, useAppContext, useProjectHistory } from '../../context/AppContext';
 import type { AppAction, AppState } from '../../context/AppContext';
 import { DrumTool } from '../../components/drum/DrumTool';
 import { MultisampleTool } from '../../components/multisample/MultisampleTool';
 import { defaultDrumSettings, defaultMultisampleSettings } from '../../utils/defaultSettings';
 import type { ImportedPresetJson } from '../../utils/jsonImport';
+import * as projectHistory from '../../utils/projectHistory';
 import { sessionStorageIndexedDB } from '../../utils/sessionStorageIndexedDB';
 
 Object.defineProperty(HTMLElement.prototype, 'scrollTo', { value: vi.fn(), configurable: true });
@@ -32,12 +33,20 @@ vi.mock('../../hooks/useFileUpload', () => ({
 }));
 vi.mock('../../components/common/RecordingModal', () => ({ RecordingModal: () => null }));
 vi.mock('../../components/common/AudioProcessingSection', () => ({
-  AudioProcessingSection: () => null,
+  AudioProcessingSection: ({
+    onResetAudioSettingsConfirm: ask,
+  }: {
+    onResetAudioSettingsConfirm(): void;
+  }) => <button onClick={ask}>reset audio settings</button>,
 }));
 vi.mock('../../components/drum/DrumKeyboardContainer', () => ({
   DrumKeyboardContainer: () => null,
 }));
-vi.mock('../../components/drum/DrumFocusWorkspace', () => ({ DrumFocusWorkspace: () => null }));
+vi.mock('../../components/drum/DrumFocusWorkspace', () => ({
+  DrumFocusWorkspace: ({ onClear }: { onClear(index: number): void }) => (
+    <button onClick={() => onClear(0)}>Remove</button>
+  ),
+}));
 vi.mock('../../components/drum/DrumSampleTable', () => ({ DrumSampleTable: () => null }));
 vi.mock('../../components/drum/DrumPresetSettings', () => ({ DrumPresetSettings: () => null }));
 vi.mock('../../components/drum/DrumBulkEditModal', () => ({ DrumBulkEditModal: () => null }));
@@ -50,6 +59,11 @@ vi.mock('../../components/multisample/VirtualMidiKeyboard', () => ({
 }));
 vi.mock('../../components/multisample/MultisampleFocusWorkspace', () => ({
   MultisampleFocusWorkspace: () => null,
+}));
+vi.mock('../../components/multisample/MultisampleRecordingSettings', () => ({
+  MultisampleRecordingSettings: ({ onClear }: { onClear(index: number): void }) => (
+    <button onClick={() => onClear(0)}>Remove</button>
+  ),
 }));
 vi.mock('../../components/multisample/MultisampleSampleTable', () => ({
   MultisampleSampleTable: () => null,
@@ -156,11 +170,13 @@ function seedActions(): AppAction[] {
 
 let current!: AppState;
 let undoAvailable = false;
+let send: (action: AppAction) => void;
 
 function Harness({ instrument }: { instrument: 'drum' | 'multisample' }) {
   const { state, dispatch } = useAppContext();
   const { canUndo } = useProjectHistory();
   current = state;
+  send = dispatch;
   undoAvailable = canUndo;
   return (
     <>
@@ -316,4 +332,89 @@ describe('Reset whole instrument', () => {
     fireEvent.click(screen.getByRole('button', { name: 'undo test' }));
     expect(undoAvailable).toBe(false);
   });
+});
+
+describe.each(['drum', 'multisample'] as const)('a question of the %s editor', (instrument) => {
+  const ask = (name: string) => {
+    render(
+      <AppContextProvider>
+        <Harness instrument={instrument} />
+      </AppContextProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'seed both instruments' }));
+    fireEvent.click(screen.getByRole('button', { name }));
+    return screen.getByRole('dialog');
+  };
+  const sounds = (state: Parameters<typeof projectHistory.canRetainUndoSnapshot>[1]) =>
+    (instrument === 'drum' ? state.drumSamples : state.multisampleFiles).filter(
+      ({ isLoaded }) => isLoaded,
+    ).length;
+  const TOO_LARGE = 'This is too large for Undo, so you cannot take it back.';
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.mocked(sessionStorageIndexedDB.resetSavedToLibraryFlag).mockReset().mockResolvedValue();
+  });
+
+  it.each([
+    ['Remove', 1],
+    ['Clear all sounds', 0],
+    ['Reset whole instrument', 0],
+  ])('%s says when Undo cannot bring it back', (name, left) => {
+    const fits = vi.spyOn(projectHistory, 'canRetainUndoSnapshot').mockReturnValue(false);
+    expect(ask(name)).toHaveTextContent(TOO_LARGE);
+    const [before, after] = fits.mock.lastCall!;
+    expect([sounds(before), sounds(after)]).toEqual([2, left]);
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  });
+  it.each(['Remove', 'Clear all sounds', 'Reset whole instrument'])(
+    '%s says nothing of Undo when it can',
+    (name) => {
+      expect(ask(name)).not.toHaveTextContent(/Undo/);
+    },
+  );
+  it('the audio settings, which take no sound away, say nothing of it', () => {
+    vi.spyOn(projectHistory, 'canRetainUndoSnapshot').mockReturnValue(false);
+    expect(ask('reset audio settings')).not.toHaveTextContent(TOO_LARGE);
+  });
+
+  it.each(['Clear all sounds', 'Reset whole instrument', 'reset audio settings'])(
+    '%s has no consequences when another project has come just before the yes',
+    async (name) => {
+      ask(name);
+      const { drumSamples, drumSettings, multisampleFiles, multisampleSettings } = current;
+      vi.mocked(sessionStorageIndexedDB.resetSavedToLibraryFlag).mockClear();
+      // Nothing is rendered between the two.
+      await act(async () => {
+        send({ type: 'BUMP_PROJECT_GENERATION' });
+        screen.getByRole('button', { name: 'ok' }).click();
+      });
+      expect(current).toMatchObject({
+        projectGeneration: 1,
+        drumSamples,
+        drumSettings,
+        multisampleFiles,
+        multisampleSettings,
+      });
+      expect(current.notifications.map(({ title }) => title)).toEqual(['window closed']);
+      expect(sessionStorageIndexedDB.resetSavedToLibraryFlag).not.toHaveBeenCalled();
+      expect(screen.queryByRole('dialog')).toBeNull();
+    },
+  );
+  it.each(['Clear all sounds', 'Reset whole instrument'])(
+    '%s still counts in a project where something else was refused before',
+    async (name) => {
+      ask(name);
+      fireEvent.click(screen.getByRole('button', { name: 'cancel' }));
+      act(() => {
+        send({ type: 'BUMP_PROJECT_GENERATION' });
+        send({ type: 'CLEAR_ALL_MULTISAMPLE_FILES', projectGeneration: 0 });
+      });
+      expect(current.notifications).toHaveLength(1);
+      vi.mocked(sessionStorageIndexedDB.resetSavedToLibraryFlag).mockClear();
+      fireEvent.click(screen.getByRole('button', { name }));
+      await act(async () => screen.getByRole('button', { name: 'ok' }).click());
+      expect(sounds(current)).toBe(0);
+      expect(sessionStorageIndexedDB.resetSavedToLibraryFlag).toHaveBeenCalledOnce();
+    },
+  );
 });

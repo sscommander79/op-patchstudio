@@ -5,7 +5,8 @@ import {
   zoneConflictMessages,
 } from '../../utils/multisampleZones';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { useAppContext } from '../../context/AppContext';
+import { flushSync } from 'react-dom';
+import { useAppContext, type AppAction } from '../../context/AppContext';
 import { ConfirmationModal } from '../common/ConfirmationModal';
 import {
   RecordingModal,
@@ -24,6 +25,8 @@ import { midiNoteToString } from '../../utils/audio';
 import { framesToSeconds, normalizeSecondRanges } from '../../utils/loopEditing';
 import { cookieUtils, COOKIE_KEYS } from '../../utils/cookies';
 import { sessionStorageIndexedDB } from '../../utils/sessionStorageIndexedDB';
+import { questionText } from '../../utils/removalQuestion';
+import { wasRefused } from '../../utils/windowClosedNotice';
 import { ToggleSwitch } from '../common/ToggleSwitch';
 import { AUDIO_CONSTANTS } from '../../utils/constants';
 import { multisampleInstrumentResetActions } from '../../utils/instrumentReset';
@@ -78,11 +81,14 @@ export function MultisampleTool({
   const [confirmDialog, setConfirmDialog] = useState<{
     isOpen: boolean;
     message: string;
+    removes?: AppAction;
     onConfirm: () => void | Promise<void>;
   }>({ isOpen: false, message: '', onConfirm: async () => {} });
   // Files can arrive while a question is open. Its answer counts for the sounds that are there by then,
   // and a question about another project is dropped. So is the empty key that sounds were meant for.
   const { projectGeneration = 0 } = state;
+  const latestState = useRef(state);
+  latestState.current = state;
   useEffect(() => {
     setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} });
     setTargetMidiNote(null);
@@ -225,6 +231,7 @@ export function MultisampleTool({
             { type: 'SET_MULTISAMPLE_CUT_AT_LOOP_END', payload: false },
             { type: 'SET_MULTISAMPLE_GAIN', payload: 0 },
           ],
+          projectGeneration,
         });
         setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} });
       },
@@ -261,6 +268,7 @@ export function MultisampleTool({
     setConfirmDialog({
       isOpen: true,
       message: 'are you sure you want to clear this sample?',
+      removes: { type: 'CLEAR_MULTISAMPLE_FILE', payload: index, expected: chosen },
       onConfirm: async () => {
         clearMultisampleFile(index, chosen, projectGeneration);
         focusHeading.current = true;
@@ -269,13 +277,16 @@ export function MultisampleTool({
     });
   };
 
-  // The instrument change is already committed when this runs, so the dialog always closes;
+  // The change is committed before anything else, so the dialog always closes;
   // a failed library-flag write is reported as a warning about the flag, never as a failed change.
-  const finishCommittedChange = async (title: string) => {
-    focusHeading.current = true;
+  // A change that was refused, because another project came first, has no consequences.
+  const commitThenFinish = async (action: AppAction, title: string) => {
+    flushSync(() => dispatch(action));
+    const refused = wasRefused(latestState.current, projectGeneration);
+    focusHeading.current = !refused;
     try {
       // Reset saved to library flag since we're starting fresh
-      await sessionStorageIndexedDB.resetSavedToLibraryFlag();
+      if (!refused) await sessionStorageIndexedDB.resetSavedToLibraryFlag();
     } catch {
       dispatch({
         type: 'ADD_NOTIFICATION',
@@ -297,9 +308,10 @@ export function MultisampleTool({
       isOpen: true,
       message:
         'Remove all sounds from this instrument? Its settings stay unchanged. Back up your project first if you need to keep a copy.',
+      removes: { type: 'CLEAR_ALL_MULTISAMPLE_FILES' },
       onConfirm: async () => {
-        dispatch({ type: 'CLEAR_ALL_MULTISAMPLE_FILES', projectGeneration });
-        await finishCommittedChange('all sounds removed');
+        const action = { type: 'CLEAR_ALL_MULTISAMPLE_FILES', projectGeneration } as const;
+        await commitThenFinish(action, 'all sounds removed');
       },
     });
   };
@@ -309,13 +321,13 @@ export function MultisampleTool({
       isOpen: true,
       message:
         'Reset the whole instrument? This removes all sounds, discards any imported preset data, and resets its name and all its settings to factory values, also those of the download window. Back up your project first if you need to keep a copy.',
+      removes: { type: 'CLEAR_ALL_MULTISAMPLE_FILES' },
       onConfirm: async () => {
-        dispatch({
-          type: 'BATCH_EDIT',
-          payload: multisampleInstrumentResetActions(),
-          projectGeneration,
-        });
-        await finishCommittedChange('instrument reset');
+        const payload = multisampleInstrumentResetActions();
+        await commitThenFinish(
+          { type: 'BATCH_EDIT', payload, projectGeneration },
+          'instrument reset',
+        );
       },
     });
   };
@@ -771,7 +783,7 @@ export function MultisampleTool({
       {/* Confirmation Modal */}
       <ConfirmationModal
         isOpen={confirmDialog.isOpen}
-        message={confirmDialog.message}
+        message={questionText(state, confirmDialog)}
         onConfirm={confirmDialog.onConfirm}
         onCancel={() => setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} })}
       />
