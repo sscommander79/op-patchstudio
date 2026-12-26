@@ -2197,6 +2197,8 @@ function applyWithoutUndo(state: AppState, operationId: string): AppState {
   if (change.type === 'COMMIT_GUARDED_EDIT')
     return answerEdit(answered, { operationId, status: 'stale' });
   if (change.type === 'COMMIT_PREPARED_RECORDINGS') {
+    if (isForOtherProject(state, change.payload.prepared))
+      return commitRecordings(answered, change);
     const error =
       'The project changed while this question was open. Nothing was added. Add the recordings again to decide.';
     return {
@@ -2222,6 +2224,10 @@ function commitGuardedEdit(state: AppState, action: GuardedEdit, agreed = false)
 
 function commitRecordings(state: AppState, action: PreparedRecordings, agreed = false): AppState {
   try {
+    if (isForOtherProject(state, action.payload.prepared))
+      throw new Error(
+        'Another project was opened, so nothing was added. The recordings are still here: add them again if they belong in this project.',
+      );
     const committed = finalizeRecordingApplication(action.payload.prepared, state);
     if (!committed.appliedIds.length)
       throw new Error(fullInstrument(state.multisampleFiles.length).refusal);
