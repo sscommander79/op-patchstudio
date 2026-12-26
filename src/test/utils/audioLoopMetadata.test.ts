@@ -1,4 +1,7 @@
+import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
+import { appReducer, initialState } from '../../context/AppContext';
+import { generateMultisamplePatch } from '../../utils/patchGeneration';
 import { audioBufferToAiff } from '../../utils/aiffExport';
 import { audioBufferToWav } from '../../utils/wavExport';
 import { readWavMetadataFromArrayBuffer } from '../../utils/audio';
@@ -268,7 +271,8 @@ describe('what counts as a loop that the file brings', () => {
     ['up to the last frame', 0, 9, true],
     ['that ends after the sound', 2, 10, false],
     ['with its ends the wrong way round', 8, 2, false],
-    ['of nothing', 0, 0, false],
+    ['of one frame, whose end is in it', 0, 0, true],
+    ['of the last frame', 9, 9, true],
   ])('WAV with a loop %s', async (_, first, last, result) => {
     const file = await bytes(await audioBufferToWav(buffer(10), 16, { loopStart: 0, loopEnd: 10 })),
       view = new DataView(file.buffer, chunk(file, 'smpl', true).offset);
@@ -277,6 +281,100 @@ describe('what counts as a loop that the file brings', () => {
     const metadata = await read(file, 'a.wav');
     expect(metadata.bringsLoop).toBe(result);
     expect(metadata.hasLoopData).toBe(true);
+  });
+  it('WAV with a loop of one frame, as this app writes it', async () => {
+    const file = await bytes(await audioBufferToWav(buffer(10), 16, { loopStart: 5, loopEnd: 6 }));
+    expect(await read(file, 'a.wav')).toMatchObject({
+      bringsLoop: true,
+      loopStart: 5 / 48_000,
+      loopEnd: 6 / 48_000,
+    });
+  });
+  it('WAV whose smpl chunk ends before its loop does brings none', async () => {
+    const file = await bytes(await audioBufferToWav(buffer(10), 16, { loopStart: 2, loopEnd: 8 })),
+      { offset } = chunk(file, 'smpl', true),
+      view = new DataView(file.buffer);
+    expect((await read(file, 'a.wav')).bringsLoop).toBe(true);
+    // The last eight bytes become an empty part of their own. Both ends of the loop are still there.
+    view.setUint32(offset - 4, 52, true);
+    file.set(text('junk'), offset + 52);
+    view.setUint32(offset + 56, 0, true);
+    expect((await read(file, 'a.wav')).bringsLoop).toBe(false);
+  });
+  it.each<[string, Marker[], number | undefined]>([
+    [
+      'a sustain loop',
+      [
+        ['a', 2],
+        ['b', 8],
+      ],
+      1,
+    ],
+    [
+      'a sustain loop beside other names',
+      [
+        ['a', 2],
+        ['b', 8],
+        ['Song start', 1],
+        ['Song end', 9],
+      ],
+      1,
+    ],
+    [
+      'the markers "Loop start" and "Loop end"',
+      [
+        ['Loop start', 2],
+        ['Loop end', 8],
+      ],
+      undefined,
+    ],
+  ])('AIFF loops where its loop is, in both orders of its parts: %s', async (_, markers, mode) => {
+    for (const instrumentFirst of [false, true])
+      expect(await read(aiff(markers, mode, instrumentFirst), 'a.aif')).toMatchObject({
+        hasLoopData: true,
+        bringsLoop: true,
+        loopStart: 2 / 48_000,
+        loopEnd: 8 / 48_000,
+      });
+  });
+  it('AIFF whose points come from another marker than its loop brings none', async () => {
+    const markers: Marker[] = [
+      ['Loop start', 2],
+      ['Loop end', 8],
+      ['Verse start', 5],
+    ];
+    expect(await read(aiff(markers), 'a.aif')).toMatchObject({
+      bringsLoop: false,
+      loopStart: 5 / 48_000,
+      loopEnd: 8 / 48_000,
+    });
+  });
+  it.each([false, true])('AIFF: the export has the frames of the file (%s)', async (first) => {
+    const markers: Marker[] = [
+        ['a', 2],
+        ['b', 8],
+      ],
+      file = aiff(markers, 1, first),
+      metadata = await read(file, 'a.aif'),
+      state = appReducer(initialState, {
+        type: 'LOAD_MULTISAMPLE_FILE',
+        payload: {
+          file: new File([exactBuffer(file)], 'a.aif'),
+          audioBuffer: metadata.audioBuffer,
+          metadata,
+          rootNoteOverride: 60,
+        },
+      }),
+      settings = { ...state.multisampleSettings, sampleRate: 0, bitDepth: 0, channels: 0 },
+      zip = await JSZip.loadAsync(
+        await bytes(await generateMultisamplePatch({ ...state, multisampleSettings: settings })),
+      ),
+      patch = JSON.parse(await zip.file('patch.json')!.async('string'));
+    expect(patch.regions[0]).toMatchObject({
+      'loop.enabled': true,
+      'loop.start': 2,
+      'loop.end': 8,
+    });
   });
   it('a file from this app with a loop, and one without', async () => {
     const loop = { bitDepth: 16 as const, loopStart: 0, loopEnd: 10 };

@@ -303,7 +303,12 @@ export async function deserializeProject(
     isUntouchedInstrument(stored)
   ) {
     const { loopEnabled, loopSetBy } = loadMultisampleDefaultSettings();
-    settings.multisampleSettings = { ...stored, loopEnabled, loopSetBy };
+    settings.multisampleSettings = {
+      ...stored,
+      loopEnabled,
+      // A standard from before does not say who has set it, and a backup takes no property without a value.
+      ...(loopSetBy && { loopSetBy }),
+    };
   }
   return { ...settings, drumSamples, multisampleFiles };
 }

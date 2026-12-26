@@ -179,8 +179,11 @@ function parseSmplChunk(
           // RIFF smpl stores the final frame inclusively; app ranges are [start,end).
           loopEnd = (loopEndFrames + 1) / sampleRate;
           hasLoopData = true;
+          // The chunk has to hold all of the loop. One frame is a loop too, since the end is in it.
           bringsLoop =
-            loopStartFrames < loopEndFrames && loopEndFrames < Math.round(duration * sampleRate);
+            chunkSize >= 36 + 24 &&
+            loopStartFrames <= loopEndFrames &&
+            loopEndFrames < Math.round(duration * sampleRate);
         }
       }
       break;

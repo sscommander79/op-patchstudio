@@ -311,23 +311,36 @@ export function parseInstChunk(
 }
 
 /**
- * Whether the file says that it loops, with both ends inside it. A sustain loop with markers decides by its
- * play mode. Without one, markers count that are named after both ends of a loop: "Start" alone names none.
+ * Where the loop of the file is, and whether the file says that it loops there. The markers of the sustain
+ * loop count first, then the last ones that are named after a start and an end. It loops when both ends are
+ * in the file: those of a sustain loop that is switched on, or two that are named after a loop.
+ * "Start" alone names none.
  */
-export function completeAiffLoop(
+export function aiffLoop(
   dataView: DataView,
   instOffset: number | undefined,
   markers: Array<{ id: number; position: number; name: string }>,
   frames: number,
-): boolean {
+): { start?: number; end?: number; complete: boolean } {
   const word = (at: number) => (instOffset === undefined ? 0 : dataView.getUint16(instOffset + at)),
     [playMode, first, last] = [word(8), word(10), word(12)],
-    byId = (id: number) => markers.find((marker) => marker.id === id),
-    named = (end: string) =>
-      markers.find(({ name }) => ['loop', end].every((word) => name.toLowerCase().includes(word))),
-    [start, end] = first || last ? [byId(first), byId(last)] : [named('start'), named('end')];
-  if ((first || last) && !playMode) return false;
-  return Boolean(start && end && start.position < end.position && end.position <= frames);
+    byId = (id: number) => (id ? markers.find((marker) => marker.id === id) : undefined),
+    says = (marker: { name: string }, text: string) => marker.name.toLowerCase().includes(text),
+    start = byId(first) ?? markers.filter((marker) => says(marker, 'start')).at(-1),
+    end =
+      byId(last) ??
+      markers.filter((marker) => says(marker, 'end') && !says(marker, 'start')).at(-1),
+    meant =
+      first || last
+        ? playMode > 0 && start === byId(first) && end === byId(last)
+        : [start, end].every((marker) => marker && says(marker, 'loop'));
+  return {
+    start: start?.position,
+    end: end?.position,
+    complete: Boolean(
+      meant && start && end && start.position < end.position && end.position <= frames,
+    ),
+  };
 }
 
 /**

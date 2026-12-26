@@ -303,6 +303,16 @@ describe('storing and resetting', () => {
     );
     expect(loops(await reopen(fresh(), before))).toEqual([false, 'files']);
   });
+  it('can be backed up and opened again when what somebody keeps as a standard is from before', async () => {
+    cookieUtils.setCookie(
+      COOKIE_KEYS.MULTISAMPLE_DEFAULT_SETTINGS,
+      JSON.stringify({ basicSettings: { volume: 50, loopEnabled: true }, importedPreset: null }),
+    );
+    const opened = await reopen(fresh(), before),
+      { multisampleSettings } = await importProjectArchive(await exportProjectArchive(opened));
+    expect(multisampleSettings).toEqual(opened.multisampleSettings);
+    expect(loops(opened)).toEqual([true, undefined]);
+  });
   it('but not when sounds are in it, or when it was switched on by somebody', async () => {
     expect(loops(await reopen(run(fresh(), add('n')), before))).toEqual([true, undefined]);
     expect(
@@ -391,6 +401,7 @@ describe('an imported patch.json', () => {
     ['with loops', [true, true], [true, 'chosen']],
     ['without loops', [false], [false, 'chosen']],
     ['with both', [true, false], [false, 'chosen']],
+    ['that says it of some sounds only', [true, undefined], [false, 'chosen']],
     ['that says nothing about loops', [undefined], [false, 'files']],
     ['without sounds', [], [false, 'files']],
   ])('%s brings its own setting', (_, flags, result) => {
