@@ -61,19 +61,13 @@ export function ProjectToolbar({ onRetrySave, filesOnly = false }: ProjectToolba
   }, []);
 
   /** The backup offered to the project and not yet settled, also while its question is open. */
-  const [offer, setOffer] = useState<{
-    operationId: string;
-    fileName: string;
-    projectGeneration?: number;
-  } | null>(null);
+  const [offer, setOffer] = useState<{ operationId: string; fileName: string } | null>(null);
   const isAsked = !!state.undoQuestions?.some(
     ({ operationId }) => operationId === offer?.operationId,
   );
-  // There is one receipt for all guarded edits, so another one can have taken its place.
-  const isOpened =
-    state.guardedEditResult?.operationId === offer?.operationId
-      ? state.guardedEditResult?.status === 'applied'
-      : state.projectGeneration !== offer?.projectGeneration;
+  const isOpened = state.guardedEditResults?.some(
+    ({ operationId, status }) => operationId === offer?.operationId && status === 'applied',
+  );
   useEffect(() => {
     if (!offer || isAsked) return;
     setOffer(null);
@@ -160,11 +154,7 @@ export function ProjectToolbar({ onRetrySave, filesOnly = false }: ProjectToolba
           type: 'WITHDRAW_UNDO_QUESTION',
           payload: { operationId: openOffer.current.operationId },
         });
-      setOffer({
-        operationId,
-        fileName: file.name,
-        projectGeneration: currentState.current.projectGeneration,
-      });
+      setOffer({ operationId, fileName: file.name });
       dispatch({
         type: 'COMMIT_GUARDED_EDIT',
         payload: {
@@ -289,6 +279,7 @@ export function ProjectToolbar({ onRetrySave, filesOnly = false }: ProjectToolba
       <h2 id="open-project-title">Open project</h2>
       <p>{offer.fileName} takes the place of the project that is open now.</p>
       <UndoLossWarning
+        key={offer.operationId}
         backLabel="Keep the current project"
         onBack={keepProject}
         onConfirm={() =>

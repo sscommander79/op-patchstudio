@@ -138,6 +138,8 @@ export interface LoopCrossfadeProvenance {
   sourceIdentity?: string;
 }
 
+export type GuardedEditResult = { operationId: string; status: 'applied' | 'stale' | 'undo-loss' };
+
 export interface AppState {
   /** Increments only when the complete project is replaced. */
   projectGeneration?: number;
@@ -161,7 +163,8 @@ export interface AppState {
     assignedCount?: number;
     overflowCount?: number;
   };
-  guardedEditResult?: { operationId: string; status: 'applied' | 'stale' | 'undo-loss' };
+  /** The answers to the last guarded edits, one for each, since several can come before anybody looks. */
+  guardedEditResults?: GuardedEditResult[];
   /** Changes that wait for a yes, because Undo could not keep them. */
   undoQuestions?: UndoQuestion[];
   importCommitResult?: {
@@ -2022,9 +2025,11 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
 
     case 'WITHDRAW_UNDO_QUESTION': {
       const { operationId, notice } = action.payload;
-      const { importCommitResult: added, guardedEditResult: edited } = state;
+      const { importCommitResult: added, guardedEditResults: edited } = state;
       const importRefused = added?.operationId === operationId && added.untold;
-      const editRefused = edited?.operationId === operationId && edited.status === 'stale';
+      const editRefused = edited?.some(
+        (answer) => answer.operationId === operationId && answer.status === 'stale',
+      );
       if (!openQuestion(state, operationId) && !importRefused && !editRefused) return state;
       const withdrawn = closeQuestion(state, operationId);
       if (!notice) return withdrawn;
@@ -2032,7 +2037,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         ...withdrawn,
         // Told now, so the refusal is used up as well.
         importCommitResult: importRefused ? undefined : added,
-        guardedEditResult: editRefused ? undefined : edited,
+        guardedEditResults: edited?.filter((answer) => answer.operationId !== operationId),
         notifications: [...withdrawn.notifications, notice],
       };
     }
@@ -2291,21 +2296,32 @@ const closeQuestion = (state: AppState, operationId: string): AppState => ({
   undoQuestions: state.undoQuestions?.filter((question) => question.operationId !== operationId),
 });
 
+/** Three places offer guarded edits, and none has more than one open. So the last eight are enough. */
+const answerEdit = (state: AppState, answer: GuardedEditResult): AppState => ({
+  ...state,
+  guardedEditResults: [
+    ...(state.guardedEditResults ?? []).filter(
+      ({ operationId }) => operationId !== answer.operationId,
+    ),
+    answer,
+  ].slice(-8),
+});
+
 function askAboutUndo(state: AppState, change: UndoQuestion['change']): AppState {
   const { operationId } = change.payload;
   const receipt = { operationId, status: 'undo-loss' as const };
-  return {
+  const asked = {
     ...state,
     undoQuestions: [
       ...(state.undoQuestions ?? []),
       { operationId, project: projectIdentity(state), change },
     ],
-    ...(change.type === 'COMMIT_GUARDED_EDIT'
-      ? { guardedEditResult: receipt }
-      : change.type === 'COMMIT_PREPARED_RECORDINGS'
-        ? { recordingCommitResult: receipt }
-        : { importCommitResult: receipt }),
   };
+  return change.type === 'COMMIT_GUARDED_EDIT'
+    ? answerEdit(asked, receipt)
+    : change.type === 'COMMIT_PREPARED_RECORDINGS'
+      ? { ...asked, recordingCommitResult: receipt }
+      : { ...asked, importCommitResult: receipt };
 }
 
 function applyWithoutUndo(state: AppState, operationId: string): AppState {
@@ -2320,7 +2336,7 @@ function applyWithoutUndo(state: AppState, operationId: string): AppState {
         ? commitRecordings(answered, change, true)
         : commitImports(answered, change, true);
   if (change.type === 'COMMIT_GUARDED_EDIT')
-    return { ...answered, guardedEditResult: { operationId, status: 'stale' } };
+    return answerEdit(answered, { operationId, status: 'stale' });
   if (change.type === 'COMMIT_PREPARED_RECORDINGS') {
     const error =
       'The project changed while this question was open. Nothing was added. Add the recordings again to decide.';
@@ -2339,11 +2355,10 @@ function applyWithoutUndo(state: AppState, operationId: string): AppState {
 
 function commitGuardedEdit(state: AppState, action: GuardedEdit, agreed = false): AppState {
   const { operationId, expected, edits } = action.payload;
-  if (!matchesProject(state, expected))
-    return { ...state, guardedEditResult: { operationId, status: 'stale' } };
+  if (!matchesProject(state, expected)) return answerEdit(state, { operationId, status: 'stale' });
   const next = edits.reduce(appReducer, state);
   if (!agreed && !canRetainUndoSnapshot(state, next)) return askAboutUndo(state, action);
-  return { ...next, guardedEditResult: { operationId, status: 'applied' } };
+  return answerEdit(next, { operationId, status: 'applied' });
 }
 
 function commitRecordings(state: AppState, action: PreparedRecordings, agreed = false): AppState {

@@ -115,7 +115,12 @@ export function ProcessingDialog({
   const applyButton = useRef<HTMLButtonElement>(null);
   const wasAsked = useRef(false);
   useLayoutEffect(() => {
-    if (!question && wasAsked.current) applyButton.current?.focus();
+    if (!question && wasAsked.current) {
+      const apply = applyButton.current;
+      // Without a ticked sound Apply takes no focus.
+      if (apply?.disabled) apply.form?.querySelector<HTMLElement>('input:enabled')?.focus();
+      else apply?.focus();
+    }
     wasAsked.current = question;
   }, [question]);
   const hasOperations =
@@ -138,10 +143,11 @@ export function ProcessingDialog({
 
   // Close only once the project confirms it took the result; a refusal is explained instead.
   // Before paint, so no frame shows neither the progress nor the answer.
-  const receipt = state.guardedEditResult;
+  const receipts = state.guardedEditResults;
   useLayoutEffect(() => {
     const offered = offer.current;
-    if (!receipt || receipt.operationId !== offered?.operationId) return;
+    const receipt = receipts?.find(({ operationId }) => operationId === offered?.operationId);
+    if (!offered || !receipt) return;
     if (receipt.status === 'undo-loss') {
       setQuestion(true);
       return;
@@ -160,7 +166,7 @@ export function ProcessingDialog({
       const samplesNow = samplesOf(latestState.current, instrument);
       setError(samplesNow === offered.samples ? PROJECT_CHANGED : SAMPLES_CHANGED);
     }
-  }, [receipt, instrument, onApplied, onClose]);
+  }, [receipts, instrument, onApplied, onClose]);
   /** Ends the running job or the open question, and says so once. */
   const stop = useCallback(() => {
     const notice = {

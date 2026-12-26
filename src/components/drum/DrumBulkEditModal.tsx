@@ -18,18 +18,20 @@ interface BulkSettings {
   pan: number; // -100 to +100
 }
 
+const START: BulkSettings = { playmode: 'oneshot', reverse: false, transpose: 0, gain: 0, pan: 0 };
+
 export function DrumBulkEditModal({ isOpen, onClose }: DrumBulkEditModalProps) {
   const { state, dispatch } = useAppContext();
   const dialogRef = useRef<HTMLDivElement>(null);
   const projectGeneration = useOpenedProject(isOpen, onClose);
 
-  const [settings, setSettings] = useState<BulkSettings>({
-    playmode: 'oneshot',
-    reverse: false,
-    transpose: 0,
-    gain: 0,
-    pan: 0,
-  });
+  const [settings, setSettings] = useState(START);
+  // What was set for the sounds of another project is not meant for these.
+  const [setFor, setSetFor] = useState(projectGeneration);
+  if (setFor !== projectGeneration) {
+    setSetFor(projectGeneration);
+    setSettings(START);
+  }
 
   const loadedSamplesCount = state.drumSamples.filter((sample) => sample && sample.isLoaded).length;
 

@@ -46,8 +46,7 @@ export function FitToSize({
   );
   // Success is announced only once the project confirms it. This runs after the effect above, so
   // the change made by the plan itself does not count as a later edit.
-  const receipt =
-    state.guardedEditResult?.operationId === committing ? state.guardedEditResult : undefined;
+  const receipt = state.guardedEditResults?.find(({ operationId }) => operationId === committing);
   useEffect(() => {
     if (!receipt) return;
     setCommitting(null);

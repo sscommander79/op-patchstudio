@@ -693,6 +693,18 @@ describe('ProjectToolbar', () => {
       expect(kit()).toMatch(/: 1, questions: 0$/);
     });
 
+    it('asks anew for another file: what was agreed to for the first does not count', async () => {
+      await open(HISTORY_ASSET_BYTES + 4);
+      fireEvent.click(undoAgreement());
+      await act(async () =>
+        fireEvent.change(screen.getByLabelText('Project backup file'), {
+          target: { files: [new File(['valid'], 'newer.opstudio')] },
+        }),
+      );
+      expect(undoAgreement()).not.toBeChecked();
+      expect(screen.getByRole('button', { name: 'Apply without Undo' })).toBeDisabled();
+    });
+
     it('takes the question back when the page is left', async () => {
       const { leave } = await open(HISTORY_ASSET_BYTES + 4);
       leave();

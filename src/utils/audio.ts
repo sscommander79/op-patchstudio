@@ -102,6 +102,7 @@ export async function readWavMetadataFromArrayBuffer(
 
     // Calculate duration from decoded audio buffer
     const duration = audioBuffer.duration;
+    const { hasLoopData, loopStart, loopEnd } = smplData;
 
     return {
       format: header.format,
@@ -113,10 +114,15 @@ export async function readWavMetadataFromArrayBuffer(
       duration,
       audioBuffer,
       midiNote: smplData.midiNote,
-      loopStart: smplData.loopStart,
-      loopEnd: smplData.loopEnd,
-      hasLoopData: smplData.hasLoopData,
-      bringsLoop: smplData.bringsLoop,
+      loopStart,
+      loopEnd,
+      hasLoopData,
+      // Only now it is known how many frames a compressed file really has.
+      bringsLoop: native.estimatedFrames
+        ? hasLoopData &&
+          loopStart < loopEnd &&
+          Math.round(loopEnd * header.sampleRate) <= Math.round(duration * header.sampleRate)
+        : smplData.bringsLoop,
       fileSize,
     };
   } catch (error) {
@@ -157,18 +163,20 @@ function parseSmplChunk(
     if (chunkId === 'smpl') {
       // Parse SMPL chunk
       const smplOffset = offset + 8;
+      // Where the chunk or the file ends. What comes after it is something else.
+      const held = Math.min(chunkSize, dataView.byteLength - smplOffset);
 
       // MIDI unity note (offset 12) - according to WAV file specification
-      if (smplOffset + 12 < dataView.byteLength) {
+      if (held >= 12 + 4) {
         midiNote = dataView.getUint32(smplOffset + 12, true);
       }
 
       // Number of loops (offset 28)
-      if (smplOffset + 28 < dataView.byteLength) {
+      if (held >= 28 + 4) {
         const numLoops = dataView.getUint32(smplOffset + 28, true);
 
-        // The chunk has to hold all of the loop. What comes after it is something else.
-        if (numLoops > 0 && chunkSize >= 36 + 24 && smplOffset + 36 + 24 <= dataView.byteLength) {
+        // The chunk has to hold all of the loop.
+        if (numLoops > 0 && held >= 36 + 24) {
           // First loop descriptor starts at offset 36
           const loopOffset = smplOffset + 36;
           const loopStartFrames = dataView.getUint32(loopOffset + 8, true);
