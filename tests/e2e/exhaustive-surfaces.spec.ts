@@ -2,6 +2,7 @@ import { evidenceFile as galleryEvidenceFile } from './evidence-helpers';
 import { test as base, expect, type Locator, type Page } from './control-audit-test';
 import { applyAudioImport } from './import-helpers';
 import {
+  downloadAdvanced,
   drumSource,
   openDrumSources,
   expectDrumLoaded,
@@ -10,9 +11,9 @@ import {
   openAdvanced,
   openDrumAdvanced,
   openWorkspace,
-  projectAction,
   chooseView,
   openEditorAdvanced,
+  saveToLibrary,
 } from './workspace-actions';
 
 // Exhaustive surface gallery. Each journey walks connected screens and dialogs as a user would, asserts
@@ -431,12 +432,7 @@ async function shellJourney(page: Page, s: Surface) {
   await choice.selectOption('multisample');
   await instrumentName(page).fill('Gallery keys');
   await expect(page.getByText('Playable instrument — Gallery keys')).toBeVisible();
-  for (const action of [
-    'Back up project',
-    'Open project',
-    'Save to library',
-    'Download OP-XY preset',
-  ])
+  for (const action of ['Back up project', 'Open project', 'Save', 'Download for OP-XY'])
     await expect(
       page
         .getByRole('region', { name: 'Instrument project controls' })
@@ -509,15 +505,15 @@ async function drumJourney(page: Page, s: Surface) {
 
   await page
     .getByRole('region', { name: 'Instrument project controls' })
-    .getByRole('button', { name: 'Download OP-XY preset', exact: true })
+    .getByRole('button', { name: 'Download for OP-XY', exact: true })
     .click();
-  const preflight = page.getByRole('dialog', { name: 'Export OP-XY preset', exact: true });
-  await expect(preflight.getByLabel('Instrument name', { exact: true })).toHaveValue('Gallery kit');
-  await expect(preflight).toContainText('10 mapped samples');
-  await s.captureDialog('drum-export-preflight', preflight, ['Close', 'Download OP-XY preset']);
-  await preflight.getByText('File naming and format', { exact: true }).click();
+  const preflight = page.getByRole('dialog', { name: 'Download for OP-XY', exact: true });
+  await expect(preflight.getByLabel('Name', { exact: true })).toHaveValue('Gallery kit');
+  await expect(preflight).toContainText('10 sounds, about');
+  await s.captureDialog('drum-export-preflight', preflight, ['Close', 'Download for OP-XY']);
+  await downloadAdvanced(preflight).click();
   await expect(preflight.getByLabel('Audio format')).toBeVisible();
-  await s.captureDialog('drum-export-format', preflight, ['Close', 'Download OP-XY preset']);
+  await s.captureDialog('drum-export-format', preflight, ['Close', 'Download for OP-XY']);
   await preflight.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(preflight).toBeHidden();
 
@@ -594,17 +590,12 @@ async function multisampleJourney(page: Page, s: Surface) {
 
   await page
     .getByRole('region', { name: 'Instrument project controls' })
-    .getByRole('button', { name: 'Download OP-XY preset', exact: true })
+    .getByRole('button', { name: 'Download for OP-XY', exact: true })
     .click();
-  const preflight = page.getByRole('dialog', { name: 'Export OP-XY preset', exact: true });
-  await expect(preflight.getByLabel('Instrument name', { exact: true })).toHaveValue(
-    'Gallery keys',
-  );
-  await expect(preflight).toContainText('1 mapped sample');
-  await s.captureDialog('multisample-export-preflight', preflight, [
-    'Close',
-    'Download OP-XY preset',
-  ]);
+  const preflight = page.getByRole('dialog', { name: 'Download for OP-XY', exact: true });
+  await expect(preflight.getByLabel('Name', { exact: true })).toHaveValue('Gallery keys');
+  await expect(preflight).toContainText('1 sound, about');
+  await s.captureDialog('multisample-export-preflight', preflight, ['Close', 'Download for OP-XY']);
   await preflight.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(preflight).toBeHidden();
 
@@ -626,7 +617,7 @@ async function libraryJourney(page: Page, s: Surface, guard: Guard) {
   await page.getByRole('button', { name: 'Build a drum kit', exact: true }).click();
   await expectDrumLoaded(page, 0);
   await loadDemoKit(page, 'Gallery kit');
-  await projectAction(page, 'Save to library');
+  await saveToLibrary(page);
   await expect(
     page.getByText('Saved drum kit “Gallery kit” to the library in this browser.', { exact: true }),
   ).toBeVisible();
@@ -887,10 +878,10 @@ for (const width of [390, 1440] as const) {
     await s.capture('drum-demo-table');
     await page
       .getByRole('region', { name: 'Instrument project controls' })
-      .getByRole('button', { name: 'Download OP-XY preset', exact: true })
+      .getByRole('button', { name: 'Download for OP-XY', exact: true })
       .click();
-    const preflight = page.getByRole('dialog', { name: 'Export OP-XY preset', exact: true });
-    await s.captureDialog('export-preflight', preflight, ['Close', 'Download OP-XY preset']);
+    const preflight = page.getByRole('dialog', { name: 'Download for OP-XY', exact: true });
+    await s.captureDialog('export-preflight', preflight, ['Close', 'Download for OP-XY']);
     await preflight.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(preflight).toBeHidden();
     await expectDrumLoaded(page, 10);
@@ -985,10 +976,10 @@ test.describe('keyboard', () => {
 
     const exportButton = page
       .getByRole('region', { name: 'Instrument project controls' })
-      .getByRole('button', { name: 'Download OP-XY preset', exact: true });
+      .getByRole('button', { name: 'Download for OP-XY', exact: true });
     await exportButton.focus();
     await page.keyboard.press('Enter');
-    const preflight = page.getByRole('dialog', { name: 'Export OP-XY preset', exact: true });
+    const preflight = page.getByRole('dialog', { name: 'Download for OP-XY', exact: true });
     await expect(preflight).toBeVisible();
     await expectFocusTrapped(page, preflight);
     await page.screenshot({ path: await evidenceFile('keyboard/export-focus-trapped-1440.png') });
@@ -1031,7 +1022,7 @@ test.describe('keyboard', () => {
     await present(page, 390, 'field', 'dark');
     await gotoWorkspace(page, 'drum');
     await loadDemoKit(page, 'Keyboard kit');
-    await projectAction(page, 'Save to library');
+    await saveToLibrary(page);
     await expect(
       page.getByText('Saved drum kit “Keyboard kit” to the library in this browser.', {
         exact: true,

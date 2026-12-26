@@ -1202,8 +1202,8 @@ export function LibraryPage() {
                         <strong>No saved presets yet</strong>
                       </p>
                       <p>
-                        Build an instrument, then choose Save to library in its editor. Saved
-                        presets appear here and stay in this browser.
+                        Build an instrument, then choose Save in its editor. Saved presets appear
+                        here and stay in this browser.
                       </p>
                       <div className="studio-action-row">
                         <button

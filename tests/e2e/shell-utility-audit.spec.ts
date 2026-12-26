@@ -1,5 +1,5 @@
 import { test, expect } from './control-audit-test';
-import { drumAdvanced, gotoWorkspace, openWorkspace, projectAction } from './workspace-actions';
+import { drumAdvanced, gotoWorkspace, openWorkspace, saveToLibrary } from './workspace-actions';
 
 test('theme picker persists explicit choices and follows system changes', async ({ page }) => {
   await page.goto('/');
@@ -25,7 +25,7 @@ test('start new discards the offered session while retaining library presets', a
   const name = page.getByLabel('Instrument name', { exact: true });
   await name.fill('Recovery library keep');
   await name.blur();
-  await projectAction(page, 'Save to library');
+  await saveToLibrary(page);
   await expect(
     page.getByText('Saved drum kit “Recovery library keep” to the library in this browser.', {
       exact: true,

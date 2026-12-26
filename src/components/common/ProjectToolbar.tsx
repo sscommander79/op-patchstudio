@@ -39,11 +39,14 @@ export function ProjectToolbar({
   const mounted = useRef(true);
   const [busy, setBusy] = useState<'download' | 'open' | 'library' | null>(null);
   const [message, setMessage] = useState<{ kind: 'status' | 'error'; text: string } | null>(null);
-  const [showPreflight, setShowPreflight] = useState(false);
   const instrument =
     selectedInstrument ?? (state.currentTab === 'multisample' ? 'multisample' : 'drum');
   const settings = instrument === 'drum' ? state.drumSettings : state.multisampleSettings;
   currentState.current = state;
+  // The download window belongs to the project and the instrument that it was opened for.
+  const project = `${instrument} ${state.projectGeneration ?? 0}`;
+  const [preflightFor, setPreflightFor] = useState<string | null>(null);
+  if (preflightFor !== null && preflightFor !== project) setPreflightFor(null);
 
   useEffect(() => {
     mounted.current = true;
@@ -228,14 +231,6 @@ export function ProjectToolbar({
               >
                 Open project
               </button>
-              <button
-                type="button"
-                className="studio-button-secondary"
-                disabled={busy !== null}
-                onClick={() => void saveLibrary()}
-              >
-                Save to library
-              </button>
             </>
           )}
           <button
@@ -269,9 +264,6 @@ export function ProjectToolbar({
                 A project backup keeps editable audio and settings. An OP-XY preset is a separate
                 file for your device.
               </p>
-              <button type="button" disabled={busy !== null} onClick={() => void saveLibrary()}>
-                Save to library
-              </button>
               <button type="button" disabled={busy !== null} onClick={() => void downloadProject()}>
                 Back up project
               </button>
@@ -285,16 +277,6 @@ export function ProjectToolbar({
               <button type="button" onClick={saveDefault}>
                 Use these settings for new instruments
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  window.dispatchEvent(
-                    new CustomEvent('opstudio-open-workspace', { detail: 'library' }),
-                  );
-                }}
-              >
-                Open library
-              </button>
             </div>
           </details>
           <input
@@ -306,12 +288,21 @@ export function ProjectToolbar({
             onChange={(event) => void openProject(event.target.files?.[0])}
           />
           <button
+            type="button"
+            className="studio-button-secondary"
+            disabled={busy !== null}
+            onClick={() => void saveLibrary()}
+            title="Save to the Library in this browser"
+          >
+            Save
+          </button>
+          <button
             ref={exportButton}
             type="button"
             className="studio-button-primary"
-            onClick={() => setShowPreflight(true)}
+            onClick={() => setPreflightFor(project)}
           >
-            Download OP-XY preset
+            Download for OP-XY
           </button>
         </div>
         {state.sessionSaveStatus === 'error' && (
@@ -341,10 +332,10 @@ export function ProjectToolbar({
           {message.text}
         </div>
       )}
-      {showPreflight && (
+      {preflightFor === project && (
         <ExportPreflight
           instrument={instrument}
-          onClose={() => setShowPreflight(false)}
+          onClose={() => setPreflightFor(null)}
           returnFocus={exportButton.current}
         />
       )}

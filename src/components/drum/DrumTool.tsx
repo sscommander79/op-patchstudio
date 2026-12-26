@@ -56,11 +56,6 @@ export function DrumTool({
     document.body.classList.add('drum-design-active');
     return () => document.body.classList.remove('drum-design-active');
   }, []);
-  useEffect(() => {
-    const returnToKit = () => setView(null);
-    window.addEventListener('opstudio-return-to-drum-kit', returnToKit);
-    return () => window.removeEventListener('opstudio-return-to-drum-kit', returnToKit);
-  }, []);
   const { handleDrumSampleUpload, clearDrumSample, resampleConsentDialog } = useFileUpload();
   const audioImport = useAudioImport();
   const consumedRecorderRequest = useRef<number | null>(null);

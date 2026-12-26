@@ -1242,7 +1242,7 @@ describe('LibraryPage', () => {
       mockGenerateDrumPatch.mockImplementationOnce(() => {
         expect(screen.getByLabelText('Library export preflight')).toBeVisible();
         expect(screen.getByLabelText('Library export preflight')).toHaveTextContent(
-          'float audio will be converted to 24-bit PCM',
+          'float and is changed to 24-bit',
         );
         return new Promise((resolve) => {
           resolveRender = resolve;
@@ -1252,7 +1252,7 @@ describe('LibraryPage', () => {
       await screen.findByText('Drum Kit 1');
       fireEvent.click(screen.getByRole('button', { name: 'Download Drum Kit 1' }));
       await waitFor(() =>
-        expect(screen.getByLabelText('Library export preflight')).toHaveTextContent('24-bit PCM'),
+        expect(screen.getByLabelText('Library export preflight')).toHaveTextContent('changed to 24-bit'),
       );
       expect(mockGenerateDrumPatch).not.toHaveBeenCalled();
       expect(mockDownloadBlob).not.toHaveBeenCalled();
@@ -1272,7 +1272,7 @@ describe('LibraryPage', () => {
       });
       await waitFor(() => expect(mockDownloadBlob).toHaveBeenCalledOnce());
       expect(screen.getByLabelText('Library export preflight')).toBeVisible();
-      expect(screen.getByLabelText('Library export preflight')).toHaveTextContent('24-bit PCM');
+      expect(screen.getByLabelText('Library export preflight')).toHaveTextContent('changed to 24-bit');
     },
   );
 
@@ -1340,7 +1340,7 @@ describe('LibraryPage', () => {
   });
   it('keeps batch float preflight warnings visible before and after every download', async () => {
     const warning =
-      'float.wav: float audio will be converted to 24-bit PCM. Source samples before export processing: 0 sanitised, 1 clipped.';
+      '1 sound is 32-bit float and is changed to 24-bit. Too loud in places, which can distort: float.wav (1 value).';
     const resolvers: Array<(value: Blob) => void> = [];
     const build = vi
       .spyOn(batchExports, 'buildLibraryBatchArchive')

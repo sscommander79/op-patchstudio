@@ -288,7 +288,7 @@ test.describe('unified launch surface', () => {
     await launch.getByRole('button', { name: 'Open kit', exact: true }).click();
     await showDrumPads(page);
     expect(
-      await background(page.getByRole('button', { name: 'Download OP-XY preset', exact: true })),
+      await background(page.getByRole('button', { name: 'Download for OP-XY', exact: true })),
     ).not.toBe(cyan);
     await drumAdvanced(page).click();
     expect(

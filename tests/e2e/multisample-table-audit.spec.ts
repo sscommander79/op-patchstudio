@@ -322,21 +322,21 @@ test('legacy duplicate session loads flagged and blocks export until a zone is e
     page.getByRole('img', { name: 'Root-note conflict for legacy-b.wav', exact: true }),
   ).toBeVisible();
   await chooseView(page, 'Focus');
-  await page.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
-  const preflight = page.getByRole('dialog', { name: 'Export OP-XY preset' });
+  await page.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
+  const preflight = page.getByRole('dialog', { name: 'Download for OP-XY' });
   await expect(preflight.getByText(/Root-note conflict.*legacy-a.wav.*legacy-b.wav/)).toBeVisible();
   await expect(
-    preflight.getByRole('button', { name: 'Download OP-XY preset', exact: true }),
+    preflight.getByRole('button', { name: 'Download for OP-XY', exact: true }),
   ).toBeDisabled();
-  await preflight.getByRole('button', { name: 'Close export preflight', exact: true }).click();
+  await preflight.getByRole('button', { name: 'Close', exact: true }).click();
   await openRecordingSettings(page);
   await page.getByRole('checkbox', { name: 'Include this recording in the preset' }).uncheck();
   await expect(
     page.getByRole('img', { name: 'Root-note conflict for legacy-a.wav', exact: true }),
   ).toHaveCount(0);
-  await page.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
+  await page.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
   await expect(
-    preflight.getByRole('button', { name: 'Download OP-XY preset', exact: true }),
+    preflight.getByRole('button', { name: 'Download for OP-XY', exact: true }),
   ).toBeEnabled();
 });
 

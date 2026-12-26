@@ -1,5 +1,5 @@
 import { test, expect } from './control-audit-test';
-import { drumAdvanced, gotoWorkspace, projectAction, openWorkspace } from './workspace-actions';
+import { drumAdvanced, gotoWorkspace, saveToLibrary, openWorkspace } from './workspace-actions';
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 
@@ -17,7 +17,7 @@ for (const width of [1440, 390])
     const name = page.getByLabel('Instrument name', { exact: true });
     await name.fill('Audit library kit');
     await name.blur();
-    await projectAction(page, 'Save to library');
+    await saveToLibrary(page);
     await expect(
       page.getByText('Saved drum kit “Audit library kit” to the library in this browser.', {
         exact: true,

@@ -133,13 +133,9 @@ test('management distinguishes an editable project from library and device expor
     page.getByText(/Full-library backup and restore is not available yet/),
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Back up project', exact: true })).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: 'Download OP-XY preset', exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download for OP-XY', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Return to drum kit editor' }).click();
-  await expect(
-    page.getByRole('button', { name: 'Download OP-XY preset', exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download for OP-XY', exact: true })).toBeVisible();
   await page.locator('details.studio-project-menu summary').click();
   await expect(
     page.getByText(

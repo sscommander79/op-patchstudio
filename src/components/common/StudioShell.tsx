@@ -96,12 +96,12 @@ const topics: { id: Topic; title: string; body: string }[] = [
   {
     id: 'library',
     title: 'Library',
-    body: 'Use Project → Save to library in an editor, then browse or search saved instruments in Library. The library is stored in this browser. Once the browser has stored the studio files, the studio also opens without a connection; hosted pages such as the feedback form still need one.',
+    body: 'Choose Save in an editor, then browse or search saved instruments in Library. The library is stored in this browser. Once the browser has stored the studio files, the studio also opens without a connection; hosted pages such as the feedback form still need one.',
   },
   {
     id: 'backup',
     title: 'Back up or transfer',
-    body: 'Project → Back up project saves one editable project archive. Project → Open project restores it. Download OP-XY preset creates a separate device preset ZIP. Extract that ZIP without changing its contents, copy the intact .preset folder to the OP-XY presets folder in MTP mode, eject, then load and listen on the device. The export dialog has the detailed transfer guide. Full-library backup and restore is not available yet.',
+    body: 'Project → Back up project saves one editable project archive. Project → Open project restores it. Download for OP-XY creates a separate device preset ZIP. Extract that ZIP without changing its contents, copy the intact .preset folder to the OP-XY presets folder in MTP mode, eject, then load and listen on the device. The download window shows the steps. Full-library backup and restore is not available yet.',
   },
 ];
 
@@ -957,8 +957,8 @@ export function StudioShell({
                   <span className="studio-step-number">02</span>
                   <h2>Save to your library</h2>
                   <p>
-                    Save to library keeps this instrument in this browser's collection. It does not
-                    copy it to your OP-XY. Full-library backup and restore is not available yet.
+                    Save keeps this instrument in this browser's collection. It does not copy it to
+                    your OP-XY. Full-library backup and restore is not available yet.
                   </p>
                   <button
                     type="button"
@@ -972,7 +972,7 @@ export function StudioShell({
                   <span className="studio-step-number">03</span>
                   <h2>How to copy to OP-XY</h2>
                   <p>
-                    Download OP-XY preset checks and packages the instrument. The download dialog
+                    Download for OP-XY checks and packages the instrument. The download window
                     explains how to unpack it, copy the intact preset folder to your device, safely
                     disconnect, then listen.
                   </p>

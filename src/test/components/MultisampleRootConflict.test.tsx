@@ -79,7 +79,7 @@ describe('visible multisample root conflicts', () => {
     expect(
       screen.getByRole('checkbox', { name: 'Include this recording in the preset' }),
     ).toBeChecked();
-    expect(screen.getByRole('button', { name: /Download.*preset/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Download for OP-XY' })).toBeDisabled();
     expect(
       screen.getAllByText(/Root-note conflict.*legacy-a.wav.*legacy-b.wav/).length,
     ).toBeGreaterThan(0);
@@ -89,9 +89,11 @@ describe('visible multisample root conflicts', () => {
       ...legacyDuplicateState(),
       multisampleFiles: [duplicateZone('a.wav', 48), duplicateZone('b.wav', 60)],
     };
-    vi.mocked(useAppContext).mockReturnValue({ importPresetFile: vi.fn(async () => {}), state, dispatch } as unknown as ReturnType<
-      typeof useAppContext
-    >);
+    vi.mocked(useAppContext).mockReturnValue({
+      importPresetFile: vi.fn(async () => {}),
+      state,
+      dispatch,
+    } as unknown as ReturnType<typeof useAppContext>);
     render(<Editor />);
     fireEvent.click(screen.getByRole('button', { name: 'Change key' }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Key of this recording' }), {
@@ -145,9 +147,11 @@ it.each([null, NaN, 60.5, -1, 128])(
   (rootNote) => {
     const state = legacyDuplicateState();
     state.multisampleFiles = [{ ...duplicateZone('invalid.wav'), rootNote: rootNote as number }];
-    vi.mocked(useAppContext).mockReturnValue({ importPresetFile: vi.fn(async () => {}), state, dispatch } as ReturnType<
-      typeof useAppContext
-    >);
+    vi.mocked(useAppContext).mockReturnValue({
+      importPresetFile: vi.fn(async () => {}),
+      state,
+      dispatch,
+    } as ReturnType<typeof useAppContext>);
     function EditInvalid() {
       const choice = useMultisampleRootChoice();
       return (
@@ -164,7 +168,9 @@ it.each([null, NaN, 60.5, -1, 128])(
     expect(screen.queryByText(/Root-note conflict/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('Review invalid root'));
     expect(screen.getByRole('dialog', { name: 'Invalid root note' })).toBeVisible();
-    expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Replace' })).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole('dialog')).queryByRole('button', { name: 'Replace' }),
+    ).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole('combobox', { name: 'Edit the root' }), {
       target: { value: '61' },
     });
@@ -180,7 +186,11 @@ it('table Enter commits through blur once, so one Cancel closes the only queued 
     ...legacyDuplicateState(),
     multisampleFiles: [duplicateZone('high.wav', 72), duplicateZone('low.wav', 60)],
   };
-  vi.mocked(useAppContext).mockReturnValue({ importPresetFile: vi.fn(async () => {}), state, dispatch } as ReturnType<typeof useAppContext>);
+  vi.mocked(useAppContext).mockReturnValue({
+    importPresetFile: vi.fn(async () => {}),
+    state,
+    dispatch,
+  } as ReturnType<typeof useAppContext>);
   render(
     <MultisampleSampleTable
       onFileUpload={vi.fn()}

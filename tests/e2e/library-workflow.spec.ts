@@ -1,6 +1,6 @@
 import { test, expect } from './control-audit-test';
 import { applyAudioImport } from './import-helpers';
-import { openWorkspace, projectAction } from './workspace-actions';
+import { openWorkspace, saveToLibrary } from './workspace-actions';
 
 function tone() {
   const rate = 44100,
@@ -51,7 +51,7 @@ test('library details persist and sample previews leave the working instrument u
   await applyAudioImport(page);
   await page.getByLabel('Instrument name', { exact: true }).fill('Library audition');
   await page.getByLabel('Instrument name', { exact: true }).blur();
-  await projectAction(page, 'Save to library');
+  await saveToLibrary(page);
   await expect(
     page.getByText('Saved playable instrument “Library audition” to the library in this browser.', {
       exact: true,
