@@ -4,7 +4,7 @@ export const playableInstrumentsHelp = {
   parts: [
     {
       title: 'Your first instrument',
-      body: 'Add or record one clear note, then play the keys. The recording has its own pitch on its key. Lower keys play it lower, higher keys play it higher. One recording is enough for the whole keyboard. Keys far away from it can sound less natural, so add recordings of other notes later. Each one then covers the keys that are nearest to it.',
+      body: 'Add or record one clear note, then play the keys. The recording has its own pitch on its key. Lower keys play it lower, higher keys play it higher. One recording is enough for the whole keyboard. Keys far away from it can sound less natural, so add recordings of other notes later. Each one then plays its own key and the keys below it, down to the next recording. The highest one also plays all keys above it.',
     },
     {
       title: 'The key of a recording',
@@ -12,15 +12,7 @@ export const playableInstrumentsHelp = {
     },
     {
       title: 'Start and end',
-      body: 'Trim removes silence before the note and what you do not need after it. The whole recording is kept, so you can take it back. If the beginning sounds cut off, move the start earlier. If the sound stops suddenly, look at the end, and at the release of the envelope.',
-    },
-    {
-      title: 'What is looping?',
-      body: 'Looping repeats a steady part of a recording while a key is held, so that the note can last longer than the recording. It is good for pads, strings and organs. Leave it off for drum hits, plucks and phrases that end by themselves. It counts for the whole instrument. It goes on by itself only when every file brings a loop of its own.',
-    },
-    {
-      title: 'A good loop',
-      body: 'Choose a steady part after the beginning of the note. If you hear a click at each repeat, move the points or use the crossfade in the Trim window. If the sound swells or dips at each repeat, take a more even part or a longer one. Then let the key go and listen to how the note ends.',
+      body: 'Trim removes silence before the note and what you do not need after it. The whole recording is kept, so you can take it back. If the beginning sounds cut off, move the start earlier. If the sound stops suddenly, look at the end, and at the release of the envelope. “Holding a sound with a loop” in this Help says how a note can last longer than its recording.',
     },
     {
       title: 'Where two recordings meet',

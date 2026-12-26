@@ -396,9 +396,6 @@ describe('multisample teaching', () => {
       /Lower keys play it lower, higher keys play it higher/,
       /far away from it can sound less natural/,
       /C3 and C4 can both mean note 60/,
-      /good for pads, strings and organs/,
-      /Leave it off for drum hits/,
-      /click at each repeat/,
       /If the pitch jumps/,
     ])
       expect(text).toMatch(taught);

@@ -99,7 +99,21 @@ const topics: HelpTopic[] = [
   {
     id: 'loops',
     title: 'Holding a sound with a loop',
-    body: 'A loop repeats a chosen middle section of a recording while a sound is sustained. Try it for pads, strings or organs; a short drum hit often does not need it. Listen for clicks or a pulsing change at the join. Looping reuses existing audio; it does not record more notes. Check the instrument’s looping setting as well as the markers.',
+    body: 'A loop repeats a steady part of a recording while a key is held, so that the note can last longer than the recording. Looping reuses existing audio; it does not record more notes.',
+    parts: [
+      {
+        title: 'When to use it',
+        body: 'It is good for pads, strings and organs. Leave it off for drum hits, plucks and phrases that end by themselves.',
+      },
+      {
+        title: 'The Looping switch',
+        body: 'It counts for the whole instrument. It goes on by itself only when every file brings a loop of its own. While it is off, the loop points are kept but not heard.',
+      },
+      {
+        title: 'A good loop',
+        body: 'Choose a steady part after the beginning of the note. If you hear a click at each repeat, move the points or use the crossfade in the Trim window. If the sound swells or dips at each repeat, take a more even part or a longer one. Then let the key go and listen to how the note ends.',
+      },
+    ],
   },
   {
     id: 'hardware',
