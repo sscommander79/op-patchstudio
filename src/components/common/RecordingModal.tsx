@@ -1545,6 +1545,7 @@ export function RecordingModal({
       return;
     // Whatever has no place in another project says nothing about these recordings.
     if ((stateRef.current.projectGeneration ?? 0) !== projectGeneration) {
+      applyAbortRef.current = undefined;
       setApplying(false);
       showRefusal(OTHER_PROJECT_OPENED);
       return;
