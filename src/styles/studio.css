@@ -443,7 +443,6 @@ body:has([role="dialog"][aria-modal="true"]) :is(.studio-pwa-notice, .studio-rea
 .studio-help-results article { margin-top: 1.1rem; padding: 1rem; border: 1px solid var(--studio-border); border-radius: 9px; }
 .studio-help-results h3 { margin: 0 0 .5rem; }
 .studio-help-results p { margin: 0; line-height: 1.5; }
-.studio-help-results article > section + button { margin-top: .8rem; }
 .studio-help-results h4 { margin: .8rem 0 .2rem; }
 .studio-help-results .studio-copy-steps { margin-bottom: .8rem; }
 .studio-guided-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap: .65rem; }

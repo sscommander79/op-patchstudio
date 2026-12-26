@@ -106,6 +106,24 @@ test('the sources stay below Help, and the recorder tells both ways to connect',
   await expect(recorder).toContainText(both);
 });
 
+test('Back and Forward close Help, and the heading of the page they lead to gets the focus', async ({
+  page,
+}) => {
+  await page.goto('/#/studio/overview');
+  await page.getByRole('button', { name: 'Copy to OP-XY', exact: true }).click();
+  const help = page.getByRole('dialog', { name: 'Help' });
+  for (const [go, heading] of [
+    [() => page.goBack(), 'What are you working on?'],
+    [() => page.goForward(), 'Copy to OP-XY'],
+  ] as const) {
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await expect(help.getByRole('button', { name: 'Close Help', exact: true })).toBeFocused();
+    await go();
+    await expect(help).toBeHidden();
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeFocused();
+  }
+});
+
 test('footer Feedback and Support pages are reachable and returning preserves both instruments and edits', async ({
   page,
 }) => {

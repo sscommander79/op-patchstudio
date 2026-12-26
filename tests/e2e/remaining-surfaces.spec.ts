@@ -280,8 +280,8 @@ async function helpJourney(page: Page, s: Surface) {
     ).toBeVisible();
     await expect(help.getByRole('article')).toContainText(topic.says);
     await s.captureFixed(`help-${slug(topic.title)}`, help);
-    // Returning closes Help and leaves the task that was open underneath.
-    await help.getByRole('button', { name: 'Return to my task', exact: true }).click();
+    // Closing Help leaves the task that was open underneath.
+    await help.getByRole('button', { name: 'Close Help', exact: true }).click();
     await expect(help).toBeHidden();
     await expect(task).toBeVisible();
     expect(new URL(page.url()).hash).toBe('#/studio/transfer');

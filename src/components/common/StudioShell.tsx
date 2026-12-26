@@ -1,4 +1,13 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  isValidElement,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { useOwnedDialog } from '../../hooks/useOwnedDialog';
 import { CopyToOpxy } from './CopyToOpxy';
@@ -14,6 +23,7 @@ import {
   OpxyTracksArt,
 } from './opxy/OpxyLaunchArt';
 import type { SliceSourceRequest } from '../drum/SliceAudioModal';
+import { openWork } from '../../utils/openWork';
 
 const StemRecordingModal = lazy(() =>
   import('./StemRecordingModal').then((module) => ({ default: module.StemRecordingModal })),
@@ -65,8 +75,8 @@ interface HelpTopic {
   body: string;
   diagram?: 'set' | 'instrument' | 'software';
   parts?: readonly { title: string; body: string }[];
-  /** Words of what else the topic shows, for the search. */
-  words?: string;
+  /** The steps that the topic shows as well, as they stand on their own page. */
+  steps?: ReactNode;
 }
 const topics: HelpTopic[] = [
   {
@@ -126,9 +136,28 @@ const topics: HelpTopic[] = [
     id: 'copy',
     title: 'Copy to OP-XY',
     body: 'Download for OP-XY makes a file for the device. To keep your work itself, use Back up project: it saves one file with the audio and all settings, and Open project restores it. Full-library backup and restore is not available yet.',
-    words: 'unzip ZIP USB cable COM M4 MTP Field Kit presets folder eject transfer',
+    steps: CopyToOpxy({}),
   },
 ];
+
+/** The text of what is shown, so that the search cannot miss a word of it. */
+const textOf = (node: ReactNode): string => {
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  if (isValidElement<{ children?: ReactNode }>(node)) return textOf(node.props.children);
+  return typeof node === 'string' || typeof node === 'number' ? String(node) : '';
+};
+/** Without the signs between words: “COM M4” finds “COM → M4”. */
+const plainWords = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}.]+/gu, ' ')
+    .trim();
+const topicWords = new Map(
+  topics.map(({ id, title, body, steps, parts = [] }) => [
+    id,
+    plainWords([title, body, textOf(steps), ...parts.flatMap(Object.values)].join(' ')),
+  ]),
+);
 
 // Note range shows project data; the other diagrams illustrate their workflows.
 function NoteRangeDiagram({ loaded }: { loaded: number }) {
@@ -280,13 +309,9 @@ function Help({
   useEffect(() => {
     setQuery('');
   }, [topic]);
+  const words = plainWords(query);
   const matches = topics.filter((item) =>
-    query.trim()
-      ? [item.title, item.body, item.words, ...(item.parts ?? []).flatMap(Object.values)]
-          .join(' ')
-          .toLowerCase()
-          .includes(query.trim().toLowerCase())
-      : item.id === topic,
+    query.trim() ? !!words && topicWords.get(item.id)!.includes(words) : item.id === topic,
   );
   return (
     <div
@@ -327,7 +352,10 @@ function Help({
               type="button"
               key={item.id}
               aria-current={item.id === topic ? 'page' : undefined}
-              onClick={() => setTopic(item.id)}
+              onClick={() => {
+                setQuery('');
+                setTopic(item.id);
+              }}
             >
               {item.title}
             </button>
@@ -339,7 +367,7 @@ function Help({
               <article key={item.id}>
                 <h3>{item.title}</h3>
                 {item.diagram && <JourneyDiagram source={item.diagram} />}
-                {item.id === 'copy' && <CopyToOpxy />}
+                {item.steps}
                 <p>{item.body}</p>
                 {item.parts?.map((part) => (
                   <section key={part.title}>
@@ -347,9 +375,6 @@ function Help({
                     <p>{part.body}</p>
                   </section>
                 ))}
-                <button type="button" className="studio-button-secondary" onClick={close}>
-                  Return to my task
-                </button>
               </article>
             ))
           ) : (
@@ -389,9 +414,7 @@ export function StudioShell({
   const nextRecorderRequestId = useRef(0);
   const contentRef = useRef<HTMLDivElement>(null);
   const guard = useCallback((action: () => void) => {
-    const recorder = document.querySelector<HTMLElement>(
-      '[data-recording-modal="true"], [data-workspace-modal]',
-    );
+    const recorder = openWork();
     if (recorder) {
       setNotice(
         'Finish or close the open dialog before changing workspaces. Your work remains here.',
@@ -406,8 +429,7 @@ export function StudioShell({
   useEffect(() => {
     if (!notice) return;
     const clearWhenClosed = () => {
-      if (!document.querySelector('[data-recording-modal="true"], [data-workspace-modal]'))
-        setNotice('');
+      if (!openWork()) setNotice('');
     };
     const observer = new MutationObserver(clearWhenClosed);
     observer.observe(document.body, { childList: true, subtree: true });
@@ -435,7 +457,7 @@ export function StudioShell({
       normalizeStudioRoute();
       const hash = window.location.hash;
       if (hash === routeRef.current) return;
-      if (document.querySelector('[data-recording-modal="true"], [data-workspace-modal]')) {
+      if (openWork()) {
         setNotice(
           'Finish or close the open dialog before changing workspaces. Your work remains here.',
         );
@@ -444,6 +466,7 @@ export function StudioShell({
       }
       routeRef.current = hash;
       const next = readStudioRoute();
+      setTopic(null);
       if (next.view !== 'workspace') setRecorderRequest(null);
       if (next.tab) dispatch({ type: 'SET_TAB', payload: next.tab });
       setView(next.view);
@@ -491,7 +514,7 @@ export function StudioShell({
       window.scrollTo({ top: 0, behavior: 'instant' });
     };
     const recorderIsNext = view === 'workspace' && !!recorderRequestRef.current;
-    let opened = !!document.querySelector('[data-recording-modal="true"], [data-workspace-modal]');
+    let opened = !!openWork();
     if (!opened && !recorderIsNext) {
       frame = requestAnimationFrame(focusHeading);
       return () => cancelAnimationFrame(frame);
@@ -742,7 +765,7 @@ export function StudioShell({
                   A backup is one file with your audio and all settings, to go on with later. It is
                   not for the OP-XY, and it does not hold the Library.
                 </p>
-                <ProjectToolbar filesOnly />
+                <ProjectToolbar filesOnly onRetrySave={onRetrySave} />
               </section>
             </>
           )}

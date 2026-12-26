@@ -295,5 +295,76 @@ describe('StudioShell presentation landmarks', () => {
       ).toBeInTheDocument();
       expect(help.getByRole('navigation').children).toHaveLength(9);
     });
+
+    const titles = (help: ReturnType<typeof openHelp>) =>
+      help.queryAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
+    const search = (help: ReturnType<typeof openHelp>, value: string) =>
+      fireEvent.change(help.getByRole('searchbox', { name: 'Search help' }), { target: { value } });
+
+    it('has one button that closes it, in every topic, and gives the focus back', async () => {
+      render(<StudioShell />);
+      const opener = screen.getByRole('button', { name: 'Help' });
+      opener.focus();
+      const help = openHelp();
+      const topics = within(help.getByRole('navigation')).getAllByRole('button');
+      for (const topic of topics) {
+        fireEvent.click(topic);
+        expect(within(help.getByRole('article')).queryAllByRole('button')).toHaveLength(0);
+      }
+      fireEvent.click(help.getByRole('button', { name: 'Close Help' }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      await waitFor(() => expect(opener).toHaveFocus());
+    });
+
+    it.each(['.preset', 'patch.json', 'COM', 'COM M4', 'COM → M4', 'MTP', 'Field Kit', 'eject'])(
+      'finds the copy steps by “%s”, which they show',
+      (words) => {
+        render(<StudioShell />);
+        const help = openHelp();
+        search(help, words);
+        expect(titles(help)).toContain('Copy to OP-XY');
+      },
+    );
+
+    it('finds every step by its own words', () => {
+      window.history.replaceState(null, '', '#/studio/transfer');
+      render(<StudioShell />);
+      const steps = screen.getAllByRole('listitem').map((item) => item.textContent!);
+      expect(steps).toHaveLength(4);
+      const help = openHelp();
+      for (const step of steps) {
+        search(help, step);
+        expect(titles(help)).toEqual(['Copy to OP-XY']);
+      }
+      search(help, 'zzzzmissing');
+      expect(titles(help)).toEqual([]);
+    });
+
+    it('clears the search with a click on any topic, also the one that is chosen', () => {
+      render(<StudioShell />);
+      const help = openHelp();
+      for (const name of ['Choose a task', 'Library']) {
+        search(help, 'zzzzmissing');
+        expect(titles(help)).toEqual([]);
+        fireEvent.click(within(help.getByRole('navigation')).getByRole('button', { name }));
+        expect(help.getByRole('searchbox')).toHaveValue('');
+        expect(titles(help)).toEqual([name]);
+      }
+    });
+
+    it('closes with Back, and the heading of the page gets the focus', async () => {
+      render(<StudioShell />);
+      fireEvent.click(screen.getByRole('button', { name: 'Copy to OP-XY' }));
+      const opener = screen.getByRole('button', { name: 'Help' });
+      opener.focus();
+      openHelp();
+      window.history.replaceState(null, '', '#/studio/overview');
+      fireEvent(window, new PopStateEvent('popstate'));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      const heading = screen.getByRole('heading', { level: 1, name: 'What are you working on?' });
+      await waitFor(() => expect(heading).toHaveFocus());
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(heading).toHaveFocus();
+    });
   });
 });

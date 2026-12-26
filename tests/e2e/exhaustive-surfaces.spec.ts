@@ -352,7 +352,7 @@ async function shellJourney(page: Page, s: Surface) {
   await page.getByRole('button', { name: 'Help', exact: true }).click();
   const help = page.getByRole('dialog', { name: 'Help' });
   await expect(help.getByRole('heading', { level: 3, name: 'Playable instruments' })).toBeVisible();
-  await s.captureDialog('help-topic', help, ['Close Help', 'Return to my task']);
+  await s.captureDialog('help-topic', help, ['Close Help']);
   await help
     .getByRole('navigation', { name: 'Help topics' })
     .getByRole('button', { name: 'Hardware synth connections', exact: true })
@@ -376,7 +376,7 @@ async function shellJourney(page: Page, s: Surface) {
   await expect(
     help.getByRole('heading', { level: 3, name: 'Hardware synth connections' }),
   ).toBeVisible();
-  await help.getByRole('button', { name: 'Return to my task', exact: true }).click();
+  await help.getByRole('button', { name: 'Close Help', exact: true }).click();
   await expect(help).toBeHidden();
   await expect(instrumentSource(page, 'Audio files')).toBeVisible();
 
@@ -783,7 +783,7 @@ for (const width of [390, 1440] as const) {
     await s.capture('choose-source');
     await page.getByRole('button', { name: 'Help', exact: true }).click();
     const help = page.getByRole('dialog', { name: 'Help' });
-    await s.captureDialog('help', help, ['Close Help', 'Return to my task']);
+    await s.captureDialog('help', help, ['Close Help']);
     await help.getByRole('button', { name: 'Close Help', exact: true }).click();
     await expect(help).toBeHidden();
 
@@ -901,8 +901,9 @@ test.describe('keyboard', () => {
     const close = help.getByRole('button', { name: 'Close Help', exact: true });
     await expect(close).toBeFocused();
     await page.keyboard.press('Shift+Tab');
+    // The last control is the last topic of the list, before the text of the guide.
     await expect(
-      help.getByRole('button', { name: 'Return to my task', exact: true }).last(),
+      help.getByRole('navigation', { name: 'Help topics' }).getByRole('button').last(),
     ).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(close).toBeFocused();
