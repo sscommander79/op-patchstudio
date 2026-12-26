@@ -418,7 +418,7 @@ export function DrumTool({
     setConfirmDialog({
       isOpen: true,
       message: 'are you sure you want to clear this sample?',
-      removes: { type: 'CLEAR_DRUM_SAMPLE', payload: index },
+      removes: { type: 'CLEAR_DRUM_SAMPLE', payload: index, expected: chosen },
       onConfirm: async () => {
         clearDrumSample(index, chosen, askedIn);
         // Its pad stays in view for the next sound, also when this was the last one.

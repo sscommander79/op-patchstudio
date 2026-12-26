@@ -57,8 +57,9 @@ export function StudioDemoLoader({ onSelected }: { onSelected: (index: number) =
     setError(null);
   };
   // The kit that it adds makes a new project as well, and that is no reason to say that it was closed.
-  const isAnswered = !!operationId && state.studioSeedCommitResult?.operationId === operationId,
-    askedIn = useOpenedProject(proposal && !isAnswered, close);
+  const answer = state.studioSeedCommitResult,
+    isAdded = !!operationId && answer?.operationId === operationId && answer.status === 'committed',
+    askedIn = useOpenedProject(proposal && !isAdded, close);
 
   const load = async (mode: 'add' | 'replace') => {
     const admission = studioSeedAdmissionError(state, mode);

@@ -11,6 +11,7 @@ import {
 } from '../../context/AppContext';
 import * as projectArchive from '../../utils/projectArchive';
 import * as studioDemo from '../../utils/studioDemo';
+import * as projectHistory from '../../utils/projectHistory';
 import type { RestoredProject } from '../../utils/projectSerialization';
 
 vi.mock('../../hooks/useAudioPlayer', () => ({
@@ -187,6 +188,57 @@ it('Remove takes the sound it was asked about, wherever that is by now', async (
   act(() => dispatch({ type: 'SWAP_DRUM_SAMPLES', payload: { fromIndex: 0, toIndex: 1 } }));
   await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'ok' })));
   expect(kit().sounds).toEqual(['snare.wav oneshot']);
+});
+
+it('Remove says that its own sound is too large for Undo, wherever that is by now', () => {
+  // Only the first sound is too large to be kept.
+  vi.spyOn(projectHistory, 'canRetainUndoSnapshot').mockImplementation((_before, { drumSamples }) =>
+    drumSamples.some(({ name }) => name === 'kick.wav'),
+  );
+  start();
+  const dialog = ask(/^Remove/);
+  expect(dialog).toHaveTextContent('too large for Undo');
+  act(() => dispatch({ type: 'SWAP_DRUM_SAMPLES', payload: { fromIndex: 0, toIndex: 1 } }));
+  expect(state.drumSamples[1].name).toBe('kick.wav');
+  expect(dialog).toHaveTextContent('too large for Undo');
+});
+
+it('Studio Seed: refused in the moment in which a backup opens, its question closes too', async () => {
+  let finish!: () => void;
+  vi.spyOn(studioDemo, 'generateStudioSeedKit').mockReturnValue(
+    new Promise((resolve) => (finish = () => resolve({} as never))),
+  );
+  start();
+  const dialog = ask('Add demo kit');
+  await act(async () =>
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Replace drum kit' })),
+  );
+  // Both are reduced before anything is rendered.
+  await act(async () => {
+    dispatch({ type: 'RESTORE_SESSION', payload: project('hat.wav') });
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(state.studioSeedCommitResult).toMatchObject({ status: 'rejected' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(notices()).toContain(CLOSED);
+  expect(kit().sounds).toEqual(['hat.wav oneshot']);
+});
+
+it('Bulk edit starts anew for the project of a backup that opened late', async () => {
+  start();
+  let arrive!: (value: RestoredProject) => void;
+  vi.spyOn(projectArchive, 'importProjectArchive').mockReturnValueOnce(
+    new Promise((resolve) => (arrive = resolve)),
+  );
+  fireEvent.change(screen.getByLabelText('Project backup file'), {
+    target: { files: [new File(['x'], 'slow.opstudio')] },
+  });
+  ask('Edit multiple sounds');
+  await act(async () => arrive(project('hat.wav', 'clap.wav')));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(button('Edit multiple sounds'));
+  expect(within(screen.getByRole('dialog')).getByLabelText('Play mode')).toHaveValue('oneshot');
 });
 
 it('Remove takes no other sound when its own is gone', async () => {
