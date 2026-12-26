@@ -5,7 +5,7 @@ import { EnhancedWaveformEditor } from '../common/EnhancedWaveformEditor';
 import { Slider } from '@carbon/react';
 import React from 'react';
 import { WaveformZoomModal } from '../common/WaveformZoomModal';
-import { useOpenedSound } from '../../hooks/useOpenedSound';
+import { useOpenedSound } from '../../hooks/useOpenedProject';
 import { useOwnedDialog } from '../../hooks/useOwnedDialog';
 import { applyZeroCrossingToMarkers } from '../../utils/audio';
 

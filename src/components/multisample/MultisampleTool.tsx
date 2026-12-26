@@ -36,6 +36,7 @@ import { AdvancedSection } from '../common/AdvancedSection';
 import { MultisampleFocusWorkspace } from './MultisampleFocusWorkspace';
 import { MultisampleRecordingSettings } from './MultisampleRecordingSettings';
 import { useInTopDialog } from '../../hooks/useOwnedDialog';
+import { useOpenedProject } from '../../hooks/useOpenedProject';
 import { useRecordingPreview } from '../../hooks/useRecordingPreview';
 import {
   changedInstrumentAudioSettings,
@@ -84,21 +85,25 @@ export function MultisampleTool({
     removes?: AppAction;
     onConfirm: () => void | Promise<void>;
   }>({ isOpen: false, message: '', onConfirm: async () => {} });
-  // Files can arrive while a question is open. Its answer counts for the sounds that are there by then,
-  // and a question about another project is dropped. So is the empty key that sounds were meant for.
-  const { projectGeneration = 0 } = state;
+  const closeQuestion = () =>
+    setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} });
+  /**
+   * The project that the question is about. Its yes counts for no other one, but for the sounds that
+   * are there by then, because files can arrive while it is open.
+   */
+  const askedIn = useOpenedProject(confirmDialog.isOpen, closeQuestion);
   const latestState = useRef(state);
   latestState.current = state;
-  useEffect(() => {
-    setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} });
-    setTargetMidiNote(null);
-  }, [projectGeneration]);
+  // Another project also drops the empty key that sounds were meant for.
+  useEffect(() => setTargetMidiNote(null), [state.projectGeneration]);
   // The button that removed a sound can be gone or can do no more, so the focus goes to the heading.
   const headingInTop = useInTopDialog(headingRef);
-  const focusHeading = useRef(false);
+  const focusHeading = useRef<{ unlessRefusedIn?: number } | null>(null);
   useEffect(() => {
     if (!focusHeading.current || !headingInTop) return;
-    focusHeading.current = false;
+    const { unlessRefusedIn } = focusHeading.current;
+    focusHeading.current = null;
+    if (unlessRefusedIn !== undefined && wasRefused(latestState.current, unlessRefusedIn)) return;
     headingRef.current?.focus();
   }, [headingInTop, confirmDialog.isOpen]);
   const [recordingModal, setRecordingModal] = useState<{
@@ -231,9 +236,9 @@ export function MultisampleTool({
             { type: 'SET_MULTISAMPLE_CUT_AT_LOOP_END', payload: false },
             { type: 'SET_MULTISAMPLE_GAIN', payload: 0 },
           ],
-          projectGeneration,
+          projectGeneration: askedIn,
         });
-        setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} });
+        closeQuestion();
       },
     });
   };
@@ -270,9 +275,9 @@ export function MultisampleTool({
       message: 'are you sure you want to clear this sample?',
       removes: { type: 'CLEAR_MULTISAMPLE_FILE', payload: index, expected: chosen },
       onConfirm: async () => {
-        clearMultisampleFile(index, chosen, projectGeneration);
-        focusHeading.current = true;
-        setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} });
+        clearMultisampleFile(index, chosen, askedIn);
+        focusHeading.current = {};
+        closeQuestion();
       },
     });
   };
@@ -281,9 +286,13 @@ export function MultisampleTool({
   // a failed library-flag write is reported as a warning about the flag, never as a failed change.
   // A change that was refused, because another project came first, has no consequences.
   const commitThenFinish = async (action: AppAction, title: string) => {
-    flushSync(() => dispatch(action));
-    const refused = wasRefused(latestState.current, projectGeneration);
-    focusHeading.current = !refused;
+    focusHeading.current = { unlessRefusedIn: askedIn };
+    flushSync(() => {
+      dispatch(action);
+      // In the same step, since a reset is a new project, and nothing was closed by that.
+      closeQuestion();
+    });
+    const refused = wasRefused(latestState.current, askedIn);
     try {
       // Reset saved to library flag since we're starting fresh
       if (!refused) await sessionStorageIndexedDB.resetSavedToLibraryFlag();
@@ -298,8 +307,6 @@ export function MultisampleTool({
             'The change was applied. This browser could not update its saved-to-library marker, so the library status shown for this instrument may be out of date.',
         },
       });
-    } finally {
-      setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} });
     }
   };
 
@@ -310,7 +317,7 @@ export function MultisampleTool({
         'Remove all sounds from this instrument? Its settings stay unchanged. Back up your project first if you need to keep a copy.',
       removes: { type: 'CLEAR_ALL_MULTISAMPLE_FILES' },
       onConfirm: async () => {
-        const action = { type: 'CLEAR_ALL_MULTISAMPLE_FILES', projectGeneration } as const;
+        const action = { type: 'CLEAR_ALL_MULTISAMPLE_FILES', projectGeneration: askedIn } as const;
         await commitThenFinish(action, 'all sounds removed');
       },
     });
@@ -325,7 +332,7 @@ export function MultisampleTool({
       onConfirm: async () => {
         const payload = multisampleInstrumentResetActions();
         await commitThenFinish(
-          { type: 'BATCH_EDIT', payload, projectGeneration },
+          { type: 'BATCH_EDIT', payload, projectGeneration: askedIn },
           'instrument reset',
         );
       },
@@ -784,7 +791,7 @@ export function MultisampleTool({
         isOpen={confirmDialog.isOpen}
         message={questionText(state, confirmDialog)}
         onConfirm={confirmDialog.onConfirm}
-        onCancel={() => setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} })}
+        onCancel={closeQuestion}
       />
 
       {/* Recording Modal */}
