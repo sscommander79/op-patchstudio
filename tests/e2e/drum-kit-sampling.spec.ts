@@ -356,10 +356,11 @@ const padBox = (dialog: Locator, pad: number) =>
     dialog.getByRole('spinbutton', { name: new RegExp(`^Note for pad ${pad}, `) });
 /** The pads of the exported preset, each with the note that is heard on it. */
 async function exportedNotes(page: Page, name: string) {
+  // Notes are 40 Hz apart. WebKit on a busy computer can bring a sound 1 percent off, 16 Hz at 1,680.
+  const allowed = page.context().browser()?.browserType().name() === 'webkit' ? 18 : 10;
   return (await exportedPads(page, name, pitch)).map(([pad, measured]) => {
     const note = Math.round((measured - 200) / 40) + 36;
-    // Notes are 40 Hz apart. WebKit on a busy computer can bring a sound 1 percent off, 16 Hz at 1,680.
-    expect(Math.abs(measured - hertz(note)), `the pitch on pad ${pad}`).toBeLessThan(18);
+    expect(Math.abs(measured - hertz(note)), `the pitch on pad ${pad}`).toBeLessThan(allowed);
     return [pad, note];
   });
 }
