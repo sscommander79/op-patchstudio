@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
+import { useHeadingOnArrival } from '../../hooks/useHeadingOnArrival';
 
 export function FeedbackPage() {
+  const heading = useHeadingOnArrival();
   const [showForm, setShowForm] = useState(false);
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
 
@@ -25,7 +27,9 @@ export function FeedbackPage() {
         ← Back to the studio
       </a>
       <p className="studio-eyebrow">Help improve the studio</p>
-      <h1>Feedback</h1>
+      <h1 ref={heading} tabIndex={-1}>
+        Feedback
+      </h1>
       <p className="studio-shell-lead">
         Report a problem or suggest an improvement. Your project stays open in the studio while you
         are here.

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NotificationSystem } from '../../components/common/NotificationSystem';
 import { FeedbackPage } from '../../components/common/FeedbackPage';
 import { DonatePage } from '../../components/common/DonatePage';
+import { ConfirmationModal } from '../../components/common/ConfirmationModal';
 import { PatchSizeIndicator } from '../../components/common/PatchSizeIndicator';
 import { LibraryFilters } from '../../components/library/LibraryFilters';
 import { LibraryTableContent } from '../../components/library/LibraryTableContent';
@@ -124,6 +125,23 @@ describe('NotificationSystem persistence', () => {
 });
 
 describe('Support pages', () => {
+  it.each([
+    ['Feedback', FeedbackPage],
+    ['Support the project', DonatePage],
+  ])('%s gives its heading the focus, but takes it from no dialog', async (name, Page) => {
+    const page = (asks: boolean) => (
+      <>
+        <ConfirmationModal isOpen={asks} message="?" onConfirm={vi.fn()} onCancel={vi.fn()} />
+        <Page />
+      </>
+    );
+    const { unmount } = render(page(false));
+    expect(screen.getByRole('heading', { level: 1, name })).toHaveFocus();
+    unmount();
+    await act(async () => void render(page(true)));
+    expect(screen.getByRole('button', { name: 'cancel' })).toHaveFocus();
+  });
+
   it('gives Feedback a page heading, a way back, and an outside-service disclosure', () => {
     render(<FeedbackPage />);
     expect(screen.getByRole('heading', { level: 1, name: 'Feedback' })).toBeInTheDocument();

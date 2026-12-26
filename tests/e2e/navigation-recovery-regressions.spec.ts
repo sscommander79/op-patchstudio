@@ -124,6 +124,59 @@ test('Back and Forward close Help, and the heading of the page they lead to gets
   }
 });
 
+test('Back with Recording help over the recorder closes only Help', async ({ page }) => {
+  const recorder = await openDrumRecorder(page);
+  const opensHelp = recorder.getByRole('button', { name: 'Recording help', exact: true });
+  await opensHelp.click();
+  const help = page.getByRole('dialog', { name: 'Help', exact: true });
+  await expect(help.getByRole('button', { name: 'Close Help', exact: true })).toBeFocused();
+  await page.goBack();
+  await expect(help).toBeHidden();
+  await expect(recorder).toBeVisible();
+  await expect(opensHelp).toBeFocused();
+  await expect(page).toHaveURL(/#\/studio\/drum$/);
+  await expect(guardNotice(page)).toHaveCount(0);
+  // The next one is held back by the recorder, as ever.
+  await page.goBack();
+  await expect(recorder).toBeVisible();
+  await expect(guardNotice(page)).toHaveText(GUARD_NOTICE);
+});
+
+test('Back with Help open gives the heading the focus, also of Feedback and Support, and of the same view', async ({
+  page,
+}) => {
+  const openHelp = async () => {
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Close Help', exact: true })).toBeFocused();
+  };
+  for (const [hash, name] of [
+    ['#/feedback', 'Feedback'],
+    ['#/donate', 'Support the project'],
+  ] as const) {
+    await page.goto('about:blank');
+    await page.goto(`/${hash}`);
+    await page.getByRole('link', { name: '← Back to the studio', exact: true }).click();
+    await expect(overviewHeading(page)).toBeFocused();
+    await openHelp();
+    await page.goBack();
+    await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeFocused();
+  }
+
+  await page.goto('about:blank');
+  await page.goto('/');
+  await changeHash(page, '#/studio/overview');
+  for (const [go, address] of [
+    [() => page.goBack(), /\/$/],
+    [() => page.goForward(), /#\/studio\/overview$/],
+  ] as const) {
+    await openHelp();
+    await go();
+    await expect(page).toHaveURL(address);
+    await expect(page.getByRole('dialog', { name: 'Help', exact: true })).toBeHidden();
+    await expect(overviewHeading(page)).toBeFocused();
+  }
+});
+
 test('footer Feedback and Support pages are reachable and returning preserves both instruments and edits', async ({
   page,
 }) => {

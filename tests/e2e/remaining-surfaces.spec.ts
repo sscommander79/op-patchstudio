@@ -235,7 +235,7 @@ const helpTopics = [
   { title: 'Playable instruments', says: 'One recording is enough for the whole keyboard.' },
   {
     title: 'Audio files and recorded notes',
-    says: 'Confirm the original note for each file before adding it.',
+    says: 'A file whose note is clear gets its key by itself. Choose Change to correct one.',
   },
   {
     title: 'Holding a sound with a loop',
