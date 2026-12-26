@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { registerSW } from 'virtual:pwa-register';
-import { openWork } from '../../utils/openWork';
+import { hasBlockingModal } from '../../utils/keyboardOwnership';
 
 const reloadCurrentPage = () => window.location.reload();
 /** After a press the browser still sends its click, on a touch screen a little later. */
@@ -16,6 +16,8 @@ export function PWAUpdatePrompt({ reloadPage = reloadCurrentPage }: { reloadPage
   const reloadConsent = useRef(false);
   /** The new version has taken over already, so that only the reload is left to do. */
   const reloadIsDue = useRef(false);
+  /** Later was chosen. What an Update now before it still brings is not told any more. */
+  const isDeferred = useRef(false);
   const [pressed, setPressed] = useState(false);
   const isShown = useRef(false);
 
@@ -64,12 +66,13 @@ export function PWAUpdatePrompt({ reloadPage = reloadCurrentPage }: { reloadPage
     const handleWorkerMessage = (event: MessageEvent) => {
       if (event.data?.type !== 'OPSTUDIO_UPDATE_BLOCKED_OPEN_TABS') return;
       reloadConsent.current = false;
-      setNotice('blocked');
+      if (!isDeferred.current) setNotice('blocked');
     };
     navigator.serviceWorker?.addEventListener('message', handleWorkerMessage);
     registerSW({
       onNeedRefresh: () => {
         refreshPending = true;
+        isDeferred.current = false;
         claimWaitingWorker();
         setNotice('update');
       },
@@ -80,7 +83,7 @@ export function PWAUpdatePrompt({ reloadPage = reloadCurrentPage }: { reloadPage
       onNeedReload: () => {
         reloadIsDue.current = true;
         if (!reloadConsent.current) return;
-        if (!openWork()) return reloadPage();
+        if (!hasBlockingModal()) return reloadPage();
         reloadConsent.current = false;
         setNotice('update');
       },
@@ -107,7 +110,7 @@ export function PWAUpdatePrompt({ reloadPage = reloadCurrentPage }: { reloadPage
           onClick={() => {
             const waitingWorker = registration.current?.waiting;
             if (!waitingWorker && reloadIsDue.current) {
-              if (!openWork()) reloadPage();
+              if (!hasBlockingModal()) reloadPage();
               return;
             }
             if (!waitingWorker) {
@@ -125,6 +128,7 @@ export function PWAUpdatePrompt({ reloadPage = reloadCurrentPage }: { reloadPage
           type="button"
           onClick={() => {
             reloadConsent.current = false;
+            isDeferred.current = true;
             setNotice(null);
           }}
         >

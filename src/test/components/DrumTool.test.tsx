@@ -464,6 +464,7 @@ describe('DrumTool', () => {
         { type: 'SET_DRUM_RENAME_FILES', payload: false },
         { type: 'SET_DRUM_FILENAME_SEPARATOR', payload: ' ' },
       ]),
+      projectGeneration: 0,
     });
   });
 

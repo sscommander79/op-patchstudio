@@ -31,7 +31,9 @@ async function installDrumMachine(page: Page, silentNotes = SILENT, sameLength?:
       const sent: number[] = [];
       Object.defineProperty(window, 'machineNotes', { value: sent });
       const getUserMedia = async () => {
-        const context = new AudioContext({ sampleRate: 48_000 });
+        // At the rate of the recorder. WebKit on Linux sometimes leaves out the conversion between two
+        // rates for one sound, which then comes 44,100 / 48,000 too low.
+        const context = new AudioContext();
         await context.resume();
         const destination = context.createMediaStreamDestination(),
           // Keeps the input running, with nothing but zeros.
@@ -358,8 +360,7 @@ const padBox = (dialog: Locator, pad: number) =>
 async function exportedNotes(page: Page, name: string) {
   return (await exportedPads(page, name, pitch)).map(([pad, measured]) => {
     const note = Math.round((measured - 200) / 40) + 36;
-    // Notes are 40 Hz apart. WebKit on a busy computer can bring a sound 1 percent off, 16 Hz at 1,680.
-    expect(Math.abs(measured - hertz(note)), `the pitch on pad ${pad}`).toBeLessThan(18);
+    expect(Math.abs(measured - hertz(note)), `the pitch on pad ${pad}`).toBeLessThan(10);
     return [pad, note];
   });
 }

@@ -61,20 +61,28 @@ export function ProjectToolbar({ onRetrySave, filesOnly = false }: ProjectToolba
   }, []);
 
   /** The backup offered to the project and not yet settled, also while its question is open. */
-  const [offer, setOffer] = useState<{ operationId: string; fileName: string } | null>(null);
-  const receipt =
-    offer && state.guardedEditResult?.operationId === offer.operationId
-      ? state.guardedEditResult.status
-      : undefined;
+  const [offer, setOffer] = useState<{
+    operationId: string;
+    fileName: string;
+    projectGeneration?: number;
+  } | null>(null);
+  const isAsked = !!state.undoQuestions?.some(
+    ({ operationId }) => operationId === offer?.operationId,
+  );
+  // There is one receipt for all guarded edits, so another one can have taken its place.
+  const isOpened =
+    state.guardedEditResult?.operationId === offer?.operationId
+      ? state.guardedEditResult?.status === 'applied'
+      : state.projectGeneration !== offer?.projectGeneration;
   useEffect(() => {
-    if (!offer || !receipt || receipt === 'undo-loss') return;
+    if (!offer || isAsked) return;
     setOffer(null);
     setMessage(
-      receipt === 'applied'
+      isOpened
         ? { kind: 'status', text: `Opened project backup ${offer.fileName}` }
         : { kind: 'error', text: couldNotOpen(PROJECT_CHANGED) },
     );
-  }, [offer, receipt]);
+  }, [offer, isAsked, isOpened]);
   const openOffer = useRef(offer);
   openOffer.current = offer;
   // Leaving the page takes the question away without an answer.
@@ -147,7 +155,16 @@ export function ProjectToolbar({ onRetrySave, filesOnly = false }: ProjectToolba
       }
       // The project answers: opened, or a question first when Undo cannot keep what is open now.
       const operationId = crypto.randomUUID();
-      setOffer({ operationId, fileName: file.name });
+      if (openOffer.current)
+        dispatch({
+          type: 'WITHDRAW_UNDO_QUESTION',
+          payload: { operationId: openOffer.current.operationId },
+        });
+      setOffer({
+        operationId,
+        fileName: file.name,
+        projectGeneration: currentState.current.projectGeneration,
+      });
       dispatch({
         type: 'COMMIT_GUARDED_EDIT',
         payload: {
@@ -262,7 +279,7 @@ export function ProjectToolbar({ onRetrySave, filesOnly = false }: ProjectToolba
     </div>
   );
 
-  const openQuestion = offer && receipt === 'undo-loss' && (
+  const openQuestion = offer && isAsked && (
     <AccessibleDialog
       labelledBy="open-project-title"
       onClose={keepProject}

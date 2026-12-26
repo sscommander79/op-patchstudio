@@ -896,3 +896,18 @@ for (const width of [390, 320]) {
     });
   }
 }
+
+test('the download button leaves no empty field beside it on a screen of 320px', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('/#/studio/drum', { waitUntil: 'domcontentloaded' });
+  const button = page.getByRole('button', { name: 'Download for OP-XY', exact: true });
+  await expect(button).toBeVisible();
+  const [row, own] = await Promise.all([
+    page.locator('.studio-toolbar-actions').boundingBox(),
+    button.boundingBox(),
+  ]);
+  // The row has an edge of one pixel on each side.
+  expect(Math.abs(own!.width - row!.width)).toBeLessThanOrEqual(2);
+});

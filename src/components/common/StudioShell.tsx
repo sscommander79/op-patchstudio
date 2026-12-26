@@ -94,7 +94,7 @@ const topics: HelpTopic[] = [
     id: 'files',
     title: 'Audio files and recorded notes',
     diagram: 'set',
-    body: 'One recording can play at different pitches across the keyboard. A set of recordings keeps more of the original instrument’s character. Confirm the original note for each file before adding it. If a note already has a recording, choose whether to keep or replace it. Add supported audio files from sample packs, not presets made for another sampler.',
+    body: 'One recording can play at different pitches across the keyboard. A set of recordings keeps more of the original instrument’s character. A file whose note is clear gets its key by itself. Choose Change to correct one. One press on the Add button adds them all. If a note already has a recording, choose whether to keep or replace it. Add supported audio files from sample packs, not presets made for another sampler.',
   },
   {
     id: 'loops',
@@ -398,6 +398,10 @@ export function StudioShell({
   const [view, setView] = useState<View>(() => readStudioRoute().view);
   const routeRef = useRef(window.location.hash);
   const [topic, setTopic] = useState<Topic | null>(null);
+  const isHelpOpen = useRef(false);
+  isHelpOpen.current = !!topic;
+  /** Raised by every Back and Forward. Two addresses can lead to the same view. */
+  const [arrivals, setArrivals] = useState(0);
   const [notice, setNotice] = useState('');
   const [stemOpen, setStemOpen] = useState(false);
   const [stemSlice, setStemSlice] = useState<SliceSourceRequest | null>(null);
@@ -449,9 +453,12 @@ export function StudioShell({
       const hash = window.location.hash;
       if (hash === routeRef.current) return;
       if (openWork()) {
-        setNotice(
-          'Finish or close the open dialog before changing workspaces. Your work remains here.',
-        );
+        // Help over the recorder is all that Back closes there.
+        if (isHelpOpen.current) setTopic(null);
+        else
+          setNotice(
+            'Finish or close the open dialog before changing workspaces. Your work remains here.',
+          );
         window.history.pushState(null, '', routeRef.current || routeHash('start'));
         return;
       }
@@ -461,6 +468,7 @@ export function StudioShell({
       if (next.view !== 'workspace') setRecorderRequest(null);
       if (next.tab) dispatch({ type: 'SET_TAB', payload: next.tab });
       setView(next.view);
+      setArrivals((count) => count + 1);
     };
     window.addEventListener('popstate', syncFromHistory);
     window.addEventListener('hashchange', syncFromHistory);
@@ -529,7 +537,7 @@ export function StudioShell({
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [view, state.currentTab]);
+  }, [view, state.currentTab, arrivals]);
   const workspace = (tab: Tab, start?: RecorderRequest['start']) =>
     guard(() => {
       setRecorderRequest(

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useHeadingOnArrival } from '../../hooks/useHeadingOnArrival';
 import { scrapePatreonPosts, type PatreonPost } from '../../utils/patreonPosts';
 
 // Anchors reuse the studio button classes; these keep them laid out like the buttons they sit beside.
@@ -10,6 +11,7 @@ const linkButtonStyle = {
 } as const;
 
 export function DonatePage() {
+  const heading = useHeadingOnArrival();
   const [patreonPosts, setPatreonPosts] = useState<PatreonPost[]>([]);
   const [isLoadingPosts, setIsLoadingPosts] = useState(false);
   const [hasError, setHasError] = useState(false);
@@ -39,7 +41,9 @@ export function DonatePage() {
         ← Back to the studio
       </a>
       <p className="studio-eyebrow">Optional</p>
-      <h1>Support the project</h1>
+      <h1 ref={heading} tabIndex={-1}>
+        Support the project
+      </h1>
       <p className="studio-shell-lead">
         OP-PatchStudio is a 100% free and{' '}
         <a

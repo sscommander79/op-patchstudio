@@ -8,6 +8,7 @@ import {
 } from '../../utils/studioDemo';
 import { freePads } from '../../utils/drumPlaces';
 import { AccessibleDialog } from '../common/AccessibleDialog';
+import { useOpenedProject } from '../../hooks/useOpenedProject';
 
 export function StudioDemoLoader({ onSelected }: { onSelected: (index: number) => void }) {
   const { state, dispatch } = useAppContext();
@@ -46,6 +47,19 @@ export function StudioDemoLoader({ onSelected }: { onSelected: (index: number) =
     [],
   );
 
+  const close = () => {
+    generation.current++;
+    abort.current?.abort();
+    abort.current = null;
+    setOperationId(null);
+    setBusy(false);
+    setProposal(false);
+    setError(null);
+  };
+  // The kit that it adds makes a new project as well, and that is no reason to say that it was closed.
+  const isAnswered = !!operationId && state.studioSeedCommitResult?.operationId === operationId,
+    askedIn = useOpenedProject(proposal && !isAnswered, close);
+
   const load = async (mode: 'add' | 'replace') => {
     const admission = studioSeedAdmissionError(state, mode);
     if (admission) {
@@ -68,7 +82,7 @@ export function StudioDemoLoader({ onSelected }: { onSelected: (index: number) =
       if (controller.signal.aborted || owned !== generation.current) return;
       const payload: PreparedStudioSeedOperation = {
         operationId: id,
-        expectedProjectGeneration: state.projectGeneration ?? 0,
+        expectedProjectGeneration: askedIn,
         mode,
         kit,
       };
@@ -79,15 +93,6 @@ export function StudioDemoLoader({ onSelected }: { onSelected: (index: number) =
       if (!(cause instanceof DOMException && cause.name === 'AbortError'))
         setError(cause instanceof Error ? cause.message : 'Studio Seed could not be prepared.');
     }
-  };
-  const close = () => {
-    generation.current++;
-    abort.current?.abort();
-    abort.current = null;
-    setOperationId(null);
-    setBusy(false);
-    setProposal(false);
-    setError(null);
   };
   const start = () => (loaded ? setProposal(true) : void load('replace'));
 
