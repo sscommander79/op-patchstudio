@@ -6,7 +6,7 @@ import { isFloatSource } from './floatSource';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import { normalizeSecondRanges } from './loopEditing';
 import { exportedAudioBytes } from './audioExport';
-import { countPcm24Hazards } from './pcmQuantisation';
+import { countPcm24Hazards, type PcmHazards } from './pcmQuantisation';
 import { channelRefusals, planAudioConversion } from './exportPlanning';
 import { displacedDrumText, drumPadClashes, exportedPad } from './drumPlaces';
 
@@ -89,6 +89,23 @@ function validSample(
   );
 }
 
+const knownHazards = new WeakMap<AudioBuffer, PcmHazards>();
+
+/** Read once for each buffer: the audio of a project is never changed in place. */
+function floatHazards(buffer: AudioBuffer): PcmHazards {
+  let total = knownHazards.get(buffer);
+  if (!total) {
+    total = { sanitisedSamples: 0, clippedSamples: 0 };
+    for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+      const counts = countPcm24Hazards(buffer.getChannelData(ch));
+      total.sanitisedSamples += counts.sanitisedSamples;
+      total.clippedSamples += counts.clippedSamples;
+    }
+    knownHazards.set(buffer, total);
+  }
+  return total;
+}
+
 export function isMappedDrumSample(sample: DrumSample, index: number): boolean {
   return exportedPad(sample, index) !== undefined;
 }
@@ -159,13 +176,7 @@ export function buildDeviceExportPreflight(
     const format = effectiveFormat(sample, state, instrument);
     const exportsFloat = settings.audioFormat === 'aiff' && settings.bitDepth === 32;
     if (isFloatSource(sample) && !exportsFloat) {
-      let broken = 0;
-      let loud = 0;
-      for (let ch = 0; ch < sample.audioBuffer.numberOfChannels; ch++) {
-        const counts = countPcm24Hazards(sample.audioBuffer.getChannelData(ch));
-        broken += counts.sanitisedSamples;
-        loud += counts.clippedSamples;
-      }
+      const { clippedSamples: loud, sanitisedSamples: broken } = floatHazards(sample.audioBuffer);
       floats.push({
         name: sample.name || sample.file.name,
         bits: sample.originalBitDepth,

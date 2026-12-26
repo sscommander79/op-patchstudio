@@ -78,6 +78,26 @@ describe('device export preflight', () => {
     ).toEqual(['2 sounds are float and are changed to 16-bit.']);
   });
 
+  it('reads float audio once, however often the name changes', () => {
+    const kick = { ...loaded('kick', 4410, 0), isFloat: true, originalBitDepth: 32 };
+    kick.audioBuffer!.copyToChannel(Float32Array.of(2, NaN), 0);
+    const state = {
+      ...initialState,
+      drumSettings: { ...initialState.drumSettings, bitDepth: 16 },
+      drumSamples: [kick],
+    };
+    const reads = vi.spyOn(kick.audioBuffer!, 'getChannelData');
+    const plans = ['K', 'Ki', 'Kit', 'Kit ', 'Kit 2'].map((name) =>
+      buildDeviceExportPreflight(state, 'drum', false, name),
+    );
+    expect(plans.map(({ name }) => name)).toEqual(['K', 'Ki', 'Kit', 'Kit', 'Kit 2']);
+    for (const { warnings } of plans)
+      expect(warnings).toEqual([
+        '1 sound is 32-bit float and is changed to 16-bit. Too loud in places, which can distort: kick (1 value). Broken values, which become silence: kick (1 value).',
+      ]);
+    expect(reads).toHaveBeenCalledTimes(1);
+  });
+
   it('includes retained audio only after explicit opt in and warns with trim or slice guidance', () => {
     const state = {
       ...initialState,
