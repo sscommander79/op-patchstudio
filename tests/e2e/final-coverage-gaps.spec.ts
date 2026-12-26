@@ -132,7 +132,8 @@ test('the copy page changes neither instrument, and Save in the editor saves the
   await openCopyPage(page);
   // It asks for no instrument, because nothing on it saves or downloads one.
   await expect(toolbar(page)).toHaveCount(0);
-  await expect(page.getByRole('main').getByRole('combobox')).toHaveCount(0);
+  await expect(page.getByRole('combobox')).toHaveCount(1);
+  await expect(page.getByRole('combobox', { name: 'Theme' })).toBeVisible();
 
   await openWorkspace(page, 'drum');
   await expectDrumLoaded(page, 1);

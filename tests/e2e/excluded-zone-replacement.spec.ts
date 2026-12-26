@@ -148,7 +148,9 @@ test('keyboard focus moves to the page heading after a replacement on the page w
   });
   const start = instrumentSource(page, 'Audio files');
   // Opening the page moves the focus to its heading, a frame later.
-  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+  await expect(
+    page.getByRole('heading', { name: 'Where will your sound come from?' }),
+  ).toBeFocused();
   await start.focus();
   const chooser = page.waitForEvent('filechooser');
   await page.keyboard.press('Enter');
