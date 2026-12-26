@@ -83,6 +83,8 @@ export interface CaptureProcessResult {
   recordingFrames?: number;
   meter?: { frame: number; peaks: number[]; recordedFrames: number };
   state: CaptureState;
+  /** The clock jumped while nothing was recorded, so the listening began again with this block. */
+  restarted?: boolean;
 }
 
 function bounded(
@@ -137,6 +139,10 @@ export function validateCaptureOptions(options: CaptureOptions): ValidatedCaptur
     maxFrames,
   };
 }
+
+/** What is told when a part of the sound is missing where it counts. */
+export const CAPTURE_INTERRUPTED =
+  'Audio capture was interrupted. Re-enable the input to continue.';
 
 /** Pure, allocation-bounded sample-clock capture state machine used by the worklet and unit fixtures. */
 export class CaptureCore {
@@ -295,10 +301,13 @@ export class CaptureCore {
     }
     if (!Number.isSafeInteger(firstFrame) || firstFrame < 0)
       throw new Error('Invalid capture frame');
-    if (this.expectedFrame !== null && firstFrame !== this.expectedFrame)
-      throw new Error(
-        `Capture frame discontinuity: expected ${this.expectedFrame}, received ${firstFrame}`,
-      );
+    const jumped = this.expectedFrame !== null && firstFrame !== this.expectedFrame;
+    if (jumped && this.state !== 'monitoring')
+      throw new Error(CAPTURE_INTERRUPTED, {
+        cause: `Frame discontinuity: expected ${this.expectedFrame}, received ${firstFrame}`,
+      });
+    // Some clocks jump just after the input was opened. Nothing is recorded yet, so nothing is lost.
+    if (jumped) this.invalidateMonitoringTimeline();
     const length = channels[0]?.length ?? 0;
     if (length === 0) return { takes: [], state: this.state };
     if (this.expectedFrame === null) {
@@ -362,7 +371,15 @@ export class CaptureCore {
       this.announceStart && this.activeLength > 0 ? this.activeLength : undefined;
     if (recordingFrames) this.announceStart = false;
     const silence = this.takeSilence();
-    return { takes, silence, quiet, recordingFrames, meter, state: this.state };
+    return {
+      takes,
+      silence,
+      quiet,
+      recordingFrames,
+      meter,
+      state: this.state,
+      restarted: jumped || undefined,
+    };
   }
 
   stop(): CaptureProcessResult {

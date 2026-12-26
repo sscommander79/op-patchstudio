@@ -192,8 +192,73 @@ describe('CaptureCore', () => {
     const core = new CaptureCore({ mode: 'sound', sampleRate: 48_000, channels: 1 });
     core.arm();
     core.process([new Float32Array(1)], 4);
-    expect(() => core.process([new Float32Array(1)], 6)).toThrow(/discontinuity/);
+    expect(() => core.process([new Float32Array(1)], 6)).toThrow(/was interrupted/);
     expect(() => core.process([new Float32Array(1), new Float32Array(1)], 5)).toThrow(/channel/);
+  });
+
+  const block = () => [new Float32Array(128).fill(0.25)];
+  it.each([
+    ['forward', 640],
+    ['back', 128],
+  ])('begins the timeline again when the clock jumps %s while it only listens', (_, frame) => {
+    const core = new CaptureCore({ mode: 'manual', sampleRate: 48_000, channels: 1 });
+    core.process(block(), 0);
+    core.process(block(), 128);
+    expect(core.process(block(), frame)).toMatchObject({ state: 'monitoring', restarted: true });
+    expect(core.process(block(), frame + 128).restarted).toBeUndefined();
+    core.startManual();
+    core.process(block(), frame + 256);
+    expect(core.stop().takes[0]).toMatchObject({ startFrame: frame + 256, frames: 128 });
+  });
+
+  it('does not trust the quiet that was heard before the clock jumped', () => {
+    const core = new CaptureCore({ mode: 'manual', sampleRate: 48_000, channels: 1 });
+    core.process(block(), 0);
+    core.awaitQuiet({ windowSeconds: 0.002, maxSeconds: 1, inputStartSeconds: 0 });
+    expect(core.process([new Float32Array(480)], 128).quiet?.settled).toBe(true);
+    core.process([new Float32Array(128)], 480);
+    expect(() => core.startManual()).toThrow(/interrupted just before the note/);
+  });
+
+  it('has no pre-roll from before a jump', () => {
+    const core = new CaptureCore({
+      mode: 'sound',
+      sampleRate: 48_000,
+      channels: 1,
+      preRollSeconds: 0.01,
+    });
+    core.process([new Float32Array(128)], 0);
+    core.process([new Float32Array(128)], 512);
+    core.arm();
+    core.process([new Float32Array(128)], 640);
+    core.process(block(), 768);
+    expect(core.stop().takes[0]).toMatchObject({ startFrame: 640, frames: 256 });
+  });
+
+  it.each([
+    ['is armed', 'armed', 0],
+    ['records', 'recording', 0.5],
+    ['waits for the quiet after a sound', 'waiting-for-quiet', 0.5],
+  ])('refuses a jump of the clock while it %s, in plain words', (_, state, level) => {
+    const core = new CaptureCore({
+        mode: 'sound',
+        sampleRate: 8_000,
+        channels: 1,
+        silenceSeconds: 0.1,
+      }),
+      frames = state === 'waiting-for-quiet' ? 801 : 128,
+      sound = new Float32Array(frames);
+    sound[0] = level;
+    core.arm();
+    core.process([sound], 0);
+    expect(core.state).toBe(state);
+    const jump = () => core.process([new Float32Array(128)], frames + 128);
+    expect(jump).toThrow('Audio capture was interrupted. Re-enable the input to continue.');
+    expect(jump).toThrow(
+      expect.objectContaining({
+        cause: `Frame discontinuity: expected ${frames}, received ${frames + 128}`,
+      }),
+    );
   });
 
   it('bounds meter delivery to one outstanding message', () => {

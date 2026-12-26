@@ -12,9 +12,9 @@ import {
   projectAction,
 } from './workspace-actions';
 
-/** A tenth of a second, as a file that a person would choose. */
-function tone(name: string) {
-  const frames = 4800,
+/** A tenth of a second or longer, as a file that a person would choose. */
+function tone(name: string, seconds = 0.1) {
+  const frames = Math.round(48000 * seconds),
     buffer = Buffer.alloc(44 + frames * 2);
   buffer.write('RIFF');
   buffer.writeUInt32LE(buffer.length - 8, 4);
@@ -123,7 +123,7 @@ const lookAtFiles = (page: Page) =>
 /** Two sounds that wait without a pad, through the review of an import. */
 async function addWaiting(page: Page, names: string[]) {
   await lookAtFiles(page).check();
-  await page.getByLabel('choose drum audio files').setInputFiles(names.map(tone));
+  await page.getByLabel('choose drum audio files').setInputFiles(names.map((name) => tone(name)));
   const review = page.getByRole('dialog', { name: 'Import audio', exact: true });
   for (const name of names)
     await review.getByLabel(`Destination for ${name}`, { exact: true }).selectOption('unassigned');
@@ -423,6 +423,35 @@ test.describe('a file that replaces the sound of an open window', () => {
     await expect(range(page)).toHaveText(/^0\.050–/);
   });
 
+  test('gives the focus to Trim, also when its Pause was held and the sound has ended', async ({
+    page,
+  }) => {
+    await holdFile(page, 'slow.wav');
+    await gotoWorkspace(page, 'drum');
+    await drumAdvanced(page).click();
+    await press(page, 1);
+    await page.getByLabel('choose drum audio files').setInputFiles(tone('long.wav', 4));
+    await expect(heading(page)).toHaveText('long.wav');
+    await press(page, 2);
+    await page.getByLabel('choose drum audio files').setInputFiles(tone('slow.wav'));
+    await isHeld(page);
+    await press(page, 1);
+    await moveTo(page, 2);
+    await editor(page).getByRole('button', { name: 'Trim', exact: true }).click();
+    const control = (name: string) =>
+      zoomDialog(page).getByRole('button', { name, exact: true, includeHidden: true });
+    await control('Play').click();
+    await control('Pause').focus();
+    await expect(control('Pause')).toBeFocused();
+    await letGo(page);
+    const review = page.getByRole('dialog', { name: 'Import audio', exact: true });
+    await review.getByLabel('Destination for slow.wav', { exact: true }).selectOption('unassigned');
+    await expect(control('Pause')).toBeDisabled();
+    await applyAudioImport(page);
+    await expect(review).toBeHidden();
+    await expect(zoomDialog(page).locator(':focus')).toHaveCount(1);
+  });
+
   test('leaves the marker that is moved in Trim', async ({ page }) => {
     const name = await startFileForUsedPad(page);
     await editor(page).getByRole('button', { name: 'Trim', exact: true }).click();
@@ -707,7 +736,7 @@ test('a sound that was added is chosen when its check closes, although others we
   await press(page, 24);
   await page
     .getByLabel('choose drum audio files')
-    .setInputFiles(['a.wav', 'b.wav', 'c.wav'].map(tone));
+    .setInputFiles(['a.wav', 'b.wav', 'c.wav'].map((name) => tone(name)));
   const review = page.getByRole('dialog', { name: 'Import audio', exact: true }),
     add = review.getByRole('button', { name: ADD_SOUNDS }),
     include = (name: string) =>

@@ -182,6 +182,32 @@ describe('a movement of a slider is one step of Undo', () => {
     },
   );
 
+  it('and a second finger on the slider changes nothing of what the first goes on moving', async () => {
+    const { fader, start, move } = open(),
+      finger = { identifier: 7, target: fader },
+      second = { identifier: 8, target: fader };
+    fireEvent.pointerDown(fader, { pointerId: 5, pointerType: 'touch' });
+    fireEvent.touchStart(fader, { changedTouches: [finger], touches: [finger] });
+    move(20);
+    fireEvent.pointerCancel(fader, { pointerId: 5, pointerType: 'touch' });
+    await afterwards();
+    fireEvent.pointerDown(fader, { pointerId: 6, pointerType: 'touch' });
+    fireEvent.touchStart(fader, { changedTouches: [second], touches: [finger, second] });
+    move(25);
+    fireEvent.pointerUp(fader, { pointerId: 6, pointerType: 'touch' });
+    fireEvent.touchEnd(fader, { changedTouches: [second], touches: [finger] });
+    await afterwards();
+    move(30);
+    fireEvent.touchEnd(fader, { changedTouches: [finger], touches: [] });
+    // Lifted now, so what follows at once is another step.
+    fireEvent.pointerDown(fader, { pointerId: 9, pointerType: 'touch' });
+    move(40);
+    undo();
+    expect(fader.value).toBe('30');
+    undo();
+    expect(fader.value).toBe(start);
+  });
+
   it.each(['ArrowUp', 'PageUp', 'PageDown', 'Home', 'End'])(
     'and is one while %s is held, whatever other key goes up',
     (key) => {

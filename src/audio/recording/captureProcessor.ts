@@ -130,7 +130,7 @@ class OpPatchCaptureProcessor extends AudioWorkletProcessor {
       const result = this.core.process(input, currentFrame);
       if (result.recordingFrames)
         this.port.postMessage({ type: 'recording', recordedFrames: result.recordingFrames });
-      if (result.quiet) this.restartClockGap();
+      if (result.quiet || result.restarted) this.restartClockGap();
       if (result.meter)
         this.port.postMessage({ type: 'meter', ...result.meter, state: result.state });
       if (result.quiet) this.port.postMessage({ type: 'quiet', quiet: result.quiet });

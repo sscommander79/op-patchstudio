@@ -1514,6 +1514,29 @@ describe('files for an instrument', () => {
     await waitFor(() => expect(project.keys()).toEqual({ 60: 'two' }));
   });
 
+  it('does not offer the key that a waiting file was given as the nearest free one', async () => {
+    const project = kit();
+    let answer!: (note: { midiNote: number }) => void;
+    hear({
+      one: 60,
+      two: 60,
+      three: 61,
+      four: 61,
+      late: new Promise((resolve) => (answer = resolve)),
+    });
+    project.add(['one', 'two', 'three', 'four', 'late'], multi);
+    await screen.findByText('Listening for the note of 1 file…');
+    fireEvent.change(assignment('two'), { target: { value: 'root' } });
+    fireEvent.click(include('one'));
+    fireEvent.change(assignment('four'), { target: { value: 'nearest' } });
+    await act(async () => answer({ midiNote: 72 }));
+    expect(include('two')).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Add 4 sounds' }));
+    await waitFor(() =>
+      expect(project.keys()).toEqual({ 60: 'two', 61: 'three', 62: 'four', 72: 'late' }),
+    );
+  });
+
   it('gives a free key to the file it was chosen for before one that was only heard there', async () => {
     const project = kit();
     hear({ one: 60, two: 60, three: 60 });

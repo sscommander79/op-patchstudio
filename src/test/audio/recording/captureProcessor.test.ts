@@ -249,9 +249,35 @@ describe('bundled capture processor', () => {
         processorOptions: { mode: 'manual', channels: 1, maxSeconds: 1 },
       }),
       valid = new Float32Array(128);
+    processor.port.onmessage?.({ data: { type: 'start' } } as MessageEvent<{ type: string }>);
     processAt(processor, 0, [valid]);
     processAt(processor, 640, [valid]);
-    expect(errors(processor)).toEqual(['Capture frame discontinuity: expected 128, received 640']);
+    expect(errors(processor)).toEqual([
+      'Audio capture was interrupted. Re-enable the input to continue.',
+    ]);
+  });
+
+  it('goes on listening when the clock jumps right after the input was opened', () => {
+    const processor = new Registered({
+        processorOptions: { mode: 'manual', channels: 1, maxSeconds: 1 },
+      }),
+      valid = new Float32Array(128).fill(0.25);
+    vi.useFakeTimers({ now: 0 });
+    // Each jump back looks like a small loss, and together they are not one before the take.
+    for (let jump = 0; jump < 40; jump++) {
+      processAt(processor, 512, [valid]);
+      processAt(processor, 640, [valid]);
+      vi.advanceTimersByTime(2);
+    }
+    processor.port.onmessage?.({ data: { type: 'start' } } as MessageEvent<{ type: string }>);
+    processAt(processor, 768, [valid]);
+    processor.port.onmessage?.({ data: { type: 'stop' } } as MessageEvent<{ type: string }>);
+    vi.useRealTimers();
+    expect(errors(processor)).toEqual([]);
+    const take = processor.port.posted.find((item) => item.message.type === 'take')?.message
+      .take as Record<string, number>;
+    expect(take).toMatchObject({ startFrame: 768, frames: 128 });
+    expect(take.greatestClockGapSeconds).toBeLessThan(0.01);
   });
 
   it('anchors Start before the first delivered input to that first frame', () => {

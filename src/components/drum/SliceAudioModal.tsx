@@ -94,6 +94,8 @@ export function SliceAudioModal({
     selectedCanvasRef = useRef<HTMLCanvasElement>(null);
   const canvasColors = useStudioCanvasColors(),
     abortRef = useRef<AbortController | null>(null),
+    /** Set while a source is read and its sounds are looked for, which begins again if it is cut off. */
+    loadingRef = useRef<AbortController | null>(null),
     generationRef = useRef(0),
     editGenerationRef = useRef(0),
     rangeSequenceRef = useRef(0);
@@ -317,14 +319,14 @@ export function SliceAudioModal({
     const retained = sourceRef.current;
     if (
       retained &&
-      !busyRef.current &&
+      !loadingRef.current &&
       (request.kind === 'existing' ? retained === request.source : retained.file === request.file)
     )
       return;
     const generation = ++generationRef.current;
     abortRef.current?.abort();
     const controller = new AbortController();
-    abortRef.current = controller;
+    abortRef.current = loadingRef.current = controller;
     stop();
     pendingCommitRef.current = null;
     initialAnalysisRef.current = null;
@@ -413,14 +415,17 @@ export function SliceAudioModal({
         }
       }
     };
-    void load();
+    void load().finally(() => {
+      if (loadingRef.current === controller) loadingRef.current = null;
+    });
     return () => {
       controller.abort();
       cancelConsent();
     };
-    // A request identifies the source snapshot. Live project edits do not restart decode/analysis.
+    // A request identifies the source snapshot. Live project edits do not restart decode/analysis,
+    // and neither does another project that names the keys in the other way.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, request, midiNoteMapping]);
+  }, [isOpen, request]);
   useEffect(() => {
     if (!isOpen) {
       abortRef.current?.abort();

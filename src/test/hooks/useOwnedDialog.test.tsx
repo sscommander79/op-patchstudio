@@ -76,7 +76,15 @@ describe('focus in a dialog with a disabled area', () => {
 });
 
 /** An import starts on the page, a window is opened meanwhile, and the import asks above it. */
-function Over({ asks, left = true }: { asks: boolean; left?: boolean }) {
+function Over({
+  asks,
+  left = true,
+  start,
+}: {
+  asks: boolean;
+  left?: boolean;
+  start?: 'disabled' | 'hidden';
+}) {
   const page = useRef<HTMLHeadingElement>(null),
     opener = useRef<HTMLButtonElement>(null),
     open = useRef<HTMLDivElement>(null),
@@ -98,7 +106,9 @@ function Over({ asks, left = true }: { asks: boolean; left?: boolean }) {
       <button ref={opener}>Import</button>
       <div ref={open} role="dialog" aria-label="Trim" tabIndex={-1}>
         <button>Play</button>
-        {left && <input aria-label="Start" />}
+        <div hidden={start === 'hidden'}>
+          {left && <input aria-label="Start" disabled={start === 'disabled'} />}
+        </div>
       </div>
       {asks && (
         <div ref={above} role="dialog" aria-label="Import audio" tabIndex={-1}>
@@ -110,9 +120,11 @@ function Over({ asks, left = true }: { asks: boolean; left?: boolean }) {
 }
 describe('focus after a dialog above another one', () => {
   it.each([
-    ['where it was in that one', true, () => screen.getByLabelText('Start')],
-    ['at its beginning when that is gone', false, () => button('Play')],
-  ])('goes into the one that is still open, %s', async (_, left, place) => {
+    ['where it was in that one', {}, () => screen.getByLabelText('Start')],
+    ['at its beginning when that is gone', { left: false }, () => button('Play')],
+    ['at its beginning when that is disabled', { start: 'disabled' }, () => button('Play')],
+    ['at its beginning when that is hidden', { start: 'hidden' }, () => button('Play')],
+  ] as const)('goes into the one that is still open, %s', async (_, now, place) => {
     const user = userEvent.setup();
     const { rerender } = render(<Over asks={false} />);
     await waitFor(() => expect(button('Play')).toHaveFocus());
@@ -120,7 +132,7 @@ describe('focus after a dialog above another one', () => {
     rerender(<Over asks />);
     await waitFor(() => expect(button('Add')).toHaveFocus());
     await user.click(button('Add'));
-    rerender(<Over asks={false} left={left} />);
+    rerender(<Over asks={false} {...now} />);
     await waitFor(() => expect(place()).toHaveFocus());
   });
 });

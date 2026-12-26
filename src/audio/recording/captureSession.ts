@@ -1,6 +1,11 @@
 import type { FadeRequest, QuietRequest, QuietResult } from './listening';
 import { closeContext } from './closeContext';
-import type { CaptureOptions, CompletedSilence, CompletionReason } from './captureCore';
+import {
+  CAPTURE_INTERRUPTED,
+  type CaptureOptions,
+  type CompletedSilence,
+  type CompletionReason,
+} from './captureCore';
 import type { OpenedInput } from './openedInput';
 
 export const RECORDING_LIMITS = { takes: 32, ownedBytes: 256 * 1024 * 1024, flushMs: 500 } as const;
@@ -145,7 +150,7 @@ export function captureErrorMessage(reason: unknown) {
 export const CAPTURE_ENDED = {
   processor: 'The capture processor stopped. Re-enable the input to continue.',
   disconnected: 'The selected input disconnected. Reconnect it, then re-enable input.',
-  interrupted: 'Audio capture was interrupted. Re-enable the input to continue.',
+  interrupted: CAPTURE_INTERRUPTED,
   notOpened:
     'The audio input did not open within 20 seconds. Reconnect it or choose another input, close other audio apps, then try again.',
   full: 'Recording capacity is full. Add or remove what was recorded before enabling input.',

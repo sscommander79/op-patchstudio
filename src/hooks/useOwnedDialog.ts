@@ -139,7 +139,11 @@ export function useOwnedDialog({
             same = previousId ? document.getElementById(previousId) : null;
           const target =
             [after, previous, same, focused].find(
-              (control) => control?.isConnected && isInTopDialog(control),
+              (control) =>
+                control?.isConnected &&
+                isInTopDialog(control) &&
+                !control.matches(':disabled') &&
+                isVisibleControl(control, below ?? document.body),
             ) ??
             (below && (controls(below)[0] ?? below));
           target?.focus();
