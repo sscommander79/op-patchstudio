@@ -169,13 +169,18 @@ describe('MultisampleFocusWorkspace', () => {
     renderFocus([sample]);
     playWithADSR.mockResolvedValue('playing');
     fireEvent.click(screen.getByRole('button', { name: 'Suggest start, end and loop' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Listen to loop' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Listen' }));
     await waitFor(() => expect(playWithADSR).toHaveBeenCalledTimes(1));
     expect(screen.getAllByRole('button', { name: 'Stop' })).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Listen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Listen to loop' }));
     await waitFor(() => expect(playWithADSR).toHaveBeenCalledTimes(2));
     expect(releaseNote).toHaveBeenCalledWith(playWithADSR.mock.calls[0][1], true);
-    expect(screen.getAllByRole('button', { name: 'Stop' })).toHaveLength(1);
+    // The button in view stops whatever plays, and so does the one of the suggestion.
+    expect(screen.getAllByRole('button', { name: 'Stop' })).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Listen' })).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Stop' })[0]);
+    expect(releaseNote).toHaveBeenCalledWith(playWithADSR.mock.calls[1][1], true);
+    expect(screen.getByRole('button', { name: 'Listen' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Listen to loop' })).toBeVisible();
     playWithADSR.mockResolvedValue(undefined);
   });
