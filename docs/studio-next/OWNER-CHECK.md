@@ -8,10 +8,10 @@ If something looks wrong, write down the line number and what you saw. You don't
 
 | # | Do this | It is right when |
 |---|---|---|
-| 1 | In the Multisample tool, record three notes from a synth you know. Keep "Stop when the sound fades" on. | Each note ends on its own soon after it fades, and nothing sounds cut off. |
-| 2 | Open a sustained sound, let the app find a loop, and hold a key down. | You hear no click, wobble or hum at the loop point. |
-| 3 | Record a short drum kit from Ableton's Drum Rack. | Every hit is on the right pad, and the start of each hit is crisp. |
-| 4 | Record two or three sounds in one run. | Each sound is saved under its own name, with its own notes. |
+| 1 | On the start page press "Choose a source", then "Record an instrument". Press Connect, choose your synth, play the test note, listen to it, press Start. Change nothing under Advanced. | Each note ends on its own soon after it fades, and nothing sounds cut off. |
+| 2 | Open a sustained sound, switch its loop on (new instruments start without one), let the app find the loop, and hold a key down. | You hear no click, wobble or hum at the loop point. |
+| 3 | Press "Open kit", then "Record a whole kit", with one of your own Ableton Drum Racks. | The first pad of the rack (C1) is on pad 1, the next on pad 2, and so on. The start of each hit is crisp. |
+| 4 | Record two or three sounds in one run: in the recorder open Advanced and choose "Several sounds". | Each sound is saved under its own name, with its own notes. |
 | 5 | In the Library, select several presets and download them. | Chrome may ask once to allow several downloads. After you allow it, every file arrives. |
 | 6 | Put one finished preset on the OP-XY and play it. | It loads, and it sounds like the app did. |
 
@@ -32,5 +32,6 @@ If something looks wrong, write down the line number and what you saw. You don't
 
 ## Good to know
 
+- A new kit recording puts the notes on the pads in order. If a rack follows the standard drum positions, choose "Match the OP-XY layout" under Advanced. A setup you saved earlier keeps its own choice.
 - If you saved a Release tail of 1 second in an earlier version, the app keeps it. Set it back to 6 seconds to get the new automatic endings.
 - Some bass presets really do sound one or two octaves below the key you press. The app now warns you and offers the correction.
