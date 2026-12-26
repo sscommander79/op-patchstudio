@@ -1,6 +1,5 @@
 import { ProcessingButton } from '../common/ProcessingDialog';
 import {
-  locateChosenZone,
   validateMultisampleZones,
   multisampleAuditionRanges,
   zoneConflictMessages,
@@ -70,6 +69,7 @@ export function MultisampleTool({
   const browseInputRef = useRef<HTMLInputElement>(null);
   const directoryInputRef = useRef<HTMLInputElement>(null);
   const browseFilesRef = useRef<(() => void) | null>(null);
+  const silenceTable = useRef<(() => void) | null>(null);
   const [workspaceView, setWorkspaceView] = useState<'focus' | 'table'>('focus');
   const [selectedIndex, setSelectedIndex] = useState(state.selectedMultisample ?? 0);
   const selectedAssetRef = useRef<(typeof state.multisampleFiles)[number] | undefined>(
@@ -81,13 +81,12 @@ export function MultisampleTool({
     onConfirm: () => void | Promise<void>;
   }>({ isOpen: false, message: '', onConfirm: async () => {} });
   // Files can arrive while a question is open. Its answer counts for the sounds that are there by then,
-  // and a question about another project is dropped.
-  const latestFiles = useRef(state.multisampleFiles);
-  latestFiles.current = state.multisampleFiles;
-  useEffect(
-    () => setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} }),
-    [state.projectGeneration],
-  );
+  // and a question about another project is dropped. So is the empty key that sounds were meant for.
+  const { projectGeneration = 0 } = state;
+  useEffect(() => {
+    setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} });
+    setTargetMidiNote(null);
+  }, [projectGeneration]);
   // The button that removed a sound can be gone or can do no more, so the focus goes to the heading.
   const headingInTop = useInTopDialog(headingRef);
   const focusHeading = useRef(false);
@@ -264,8 +263,7 @@ export function MultisampleTool({
       isOpen: true,
       message: 'are you sure you want to clear this sample?',
       onConfirm: async () => {
-        const now = locateChosenZone(latestFiles.current, chosen);
-        if ('index' in now) clearMultisampleFile(now.index);
+        clearMultisampleFile(index, chosen, projectGeneration);
         focusHeading.current = true;
         setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} });
       },
@@ -301,13 +299,7 @@ export function MultisampleTool({
       message:
         'Remove all sounds from this instrument? Its settings stay unchanged. Back up your project first if you need to keep a copy.',
       onConfirm: async () => {
-        dispatch({
-          type: 'BATCH_EDIT',
-          payload: latestFiles.current.map((_, index, { length }) => ({
-            type: 'CLEAR_MULTISAMPLE_FILE' as const,
-            payload: length - index - 1,
-          })),
-        });
+        dispatch({ type: 'CLEAR_ALL_MULTISAMPLE_FILES', projectGeneration });
         await finishCommittedChange('all sounds removed');
       },
     });
@@ -321,7 +313,8 @@ export function MultisampleTool({
       onConfirm: async () => {
         dispatch({
           type: 'BATCH_EDIT',
-          payload: multisampleInstrumentResetActions(latestFiles.current.length),
+          payload: multisampleInstrumentResetActions(),
+          projectGeneration,
         });
         await finishCommittedChange('instrument reset');
       },
@@ -336,6 +329,7 @@ export function MultisampleTool({
     (targetIndex: number | null, start: RecordingStart, source?: RecorderRequest['source']) => {
       // Also one that is still being prepared, which would sound into the recording.
       stopPreview();
+      silenceTable.current?.();
       stopAllNotes();
       const current = targetIndex === null ? undefined : state.multisampleFiles[targetIndex];
       setRecordingModal({
@@ -380,7 +374,10 @@ export function MultisampleTool({
 
   const handleAudioFileImport = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
-    if (!file) return;
+    if (!file) {
+      setTargetMidiNote(null);
+      return;
+    }
 
     // Reset the input so the same file can be selected again
     event.target.value = '';
@@ -402,6 +399,12 @@ export function MultisampleTool({
       }
     }
   };
+
+  // React has no event for a file window that is closed without a choice.
+  const connectKeyFileInput = useCallback((input: HTMLInputElement | null) => {
+    audioFileInputRef.current = input;
+    input?.addEventListener('cancel', () => setTargetMidiNote(null));
+  }, []);
 
   // Handler for clicking an assigned key
   const handleKeyClick = useCallback(
@@ -537,7 +540,7 @@ export function MultisampleTool({
       {resampleConsentDialog}
       {/* Separate input for audio files from MIDI key clicks */}
       <input
-        ref={audioFileInputRef}
+        ref={connectKeyFileInput}
         type="file"
         accept={AUDIO_FILE_ACCEPT}
         onChange={handleAudioFileImport}
@@ -657,6 +660,7 @@ export function MultisampleTool({
                   onRecordSample={(index) => handleOpenRecording(index, 'one')}
                   onFilesSelected={handleFilesSelected}
                   onBrowseFilesRef={browseFilesRef}
+                  silenceRef={silenceTable}
                 />
               )}
             </div>

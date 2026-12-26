@@ -6,6 +6,7 @@ import { Select, SelectItem, Toggle, Slider } from '@carbon/react';
 import { ADSREnvelope } from '../common/ADSREnvelope';
 import { useProjectEditGesture } from '../../hooks/useProjectEditGesture';
 import { changedLoop, changedPresetSettings } from '../../utils/changedInstrumentSettings';
+import { ONLY_SOME_LOOP, onlySomeBringLoops } from '../../utils/fileLoops';
 
 // ADSR Presets for different instrument types (copied from ADSREnvelope component)
 const ADSR_PRESETS = {
@@ -118,6 +119,7 @@ export function MultisamplePresetSettings({
   showLoopSwitch = true,
 }: { showLoopSwitch?: boolean } = {}) {
   const { state, dispatch, importPresetFile } = useAppContext();
+  const onlySome = onlySomeBringLoops(state);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const transposeGesture = useProjectEditGesture('multisample-preset-transpose');
   const widthGesture = useProjectEditGesture('multisample-preset-width');
@@ -413,12 +415,14 @@ export function MultisamplePresetSettings({
                       <div style={{ padding: '4px' }}>
                         <Toggle
                           id="multisample-loop-enabled"
+                          aria-describedby={onlySome ? 'multisample-loop-some' : undefined}
                           labelA="off"
                           labelB="on"
                           toggled={settings.loopEnabled}
                           onToggle={(checked) => setSetting('loopEnabled', checked)}
                           size="sm"
                         />
+                        {onlySome && <small id="multisample-loop-some">{ONLY_SOME_LOOP}</small>}
                       </div>
                     </div>
                   )}

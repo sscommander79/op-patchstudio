@@ -201,10 +201,7 @@ export function reduceHistory(
       group: undefined,
     });
   }
-  const next =
-    action.type === 'BATCH_EDIT'
-      ? action.payload.reduce(reduce, h.present)
-      : reduce(h.present, action);
+  const next = reduce(h.present, action);
   if (action.type === 'RESTORE_SESSION') return createHistory(next);
   if (sameProject(h.present, next)) return { ...h, present: next };
   const before = selectEditableProject(h.present);

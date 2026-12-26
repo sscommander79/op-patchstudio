@@ -80,12 +80,10 @@ it('the real tool applies loop points and instrument looping together, and one u
   fireEvent.click(screen.getByText('Seed recording'));
   const loop = () => JSON.parse(screen.getByLabelText('loop state').textContent!);
   const previous = loop();
-  expect(previous.enabled).toBe(false);
+  expect(previous).toEqual({ enabled: false, start: 0.2, end: 0.8 });
   fireEvent.click(screen.getByRole('button', { name: 'Suggest start, end and loop' }));
   fireEvent.click(screen.getByRole('button', { name: 'Apply loop and turn looping on' }));
-  expect(loop().enabled).toBe(true);
-  expect(loop().start).not.toBe(previous.start);
-  expect(loop().end).not.toBe(previous.end);
+  expect(loop()).toEqual({ enabled: true, start: 0.33, end: 0.665 });
   fireEvent.click(screen.getByText('Undo test'));
   expect(loop()).toEqual(previous);
 });

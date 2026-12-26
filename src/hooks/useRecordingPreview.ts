@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppContext, type MultisampleFile } from '../context/AppContext';
+import { loopsByItself } from '../utils/fileLoops';
 import { framesToSeconds, normalizeSecondRanges } from '../utils/loopEditing';
 import { useAudioPlayer } from './useAudioPlayer';
 
@@ -60,7 +61,7 @@ export function useRecordingPreview(sample: MultisampleFile | undefined) {
       adsr: settings.ampEnvelope,
       playMode: settings.playmode,
       velocity: 127,
-      loopEnabled: what === 'loop' || settings.loopEnabled,
+      loopEnabled: what === 'loop' || loopsByItself(settings, sample),
       loopOnRelease: settings.loopOnRelease,
       loopStart: seconds(loop.start),
       loopEnd: seconds(loop.end),

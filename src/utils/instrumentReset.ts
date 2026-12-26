@@ -32,21 +32,12 @@ export function drumInstrumentResetActions(): AppAction[] {
   ];
 }
 
-/**
- * One undoable batch that returns the multisample instrument to factory values.
- * Files are cleared from the end so every index is still valid when its action runs.
- */
-export function multisampleInstrumentResetActions(fileCount: number): AppAction[] {
+/** One undoable batch that returns the multisample instrument to factory values. */
+export function multisampleInstrumentResetActions(): AppAction[] {
   const d = defaultMultisampleSettings;
   return [
     { type: 'BUMP_PROJECT_GENERATION' },
-    ...Array.from(
-      { length: fileCount },
-      (_, index): AppAction => ({
-        type: 'CLEAR_MULTISAMPLE_FILE',
-        payload: fileCount - index - 1,
-      }),
-    ),
+    { type: 'CLEAR_ALL_MULTISAMPLE_FILES' },
     { type: 'SET_IMPORTED_MULTISAMPLE_PRESET', payload: null },
     { type: 'SET_MULTISAMPLE_PRESET_NAME', payload: d.presetName },
     { type: 'SET_MULTISAMPLE_SAMPLE_RATE', payload: MATCH_ORIGINAL },

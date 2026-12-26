@@ -14,20 +14,42 @@ import type { RecorderRequest } from '../../components/common/MainTabs';
 /** Whether the audio device answers. While it does not, a preview is still being prepared. */
 const audio = vi.hoisted(() => ({
   asleep: false,
-  voices: [] as { id: string; signal: AbortSignal; released: boolean }[],
+  voices: [] as {
+    id: string;
+    signal: AbortSignal;
+    released: boolean;
+    /** It was let go and still sounds. */
+    fading: boolean;
+    loopEnabled: boolean;
+  }[],
 }));
-vi.mock('../../hooks/useAudioPlayer', () => {
-  const player = {
-    play: vi.fn(),
-    playWithADSR: (_buffer: AudioBuffer, id: string, { signal }: { signal: AbortSignal }) => {
-      audio.voices.push({ id, signal, released: false });
-      return audio.asleep ? new Promise(() => {}) : Promise.resolve({});
-    },
-    releaseNote: (id: string) =>
-      audio.voices.filter((voice) => voice.id === id).forEach((voice) => (voice.released = true)),
-    stopAllNotes: vi.fn(),
+vi.mock('../../hooks/useAudioPlayer', async () => {
+  const { useState } = await import('react');
+  // Each user of it has a player of its own, and ends only what that one has started.
+  const player = () => {
+    const own: typeof audio.voices = [],
+      end = (voice: (typeof own)[number], hard: boolean) => {
+        voice.fading = !hard && (voice.fading || !voice.released);
+        voice.released = true;
+      };
+    return {
+      play: vi.fn(),
+      playWithADSR: (
+        _buffer: AudioBuffer,
+        id: string,
+        { signal, loopEnabled }: { signal: AbortSignal; loopEnabled: boolean },
+      ) => {
+        const voice = { id, signal, loopEnabled, released: false, fading: false };
+        own.push(voice);
+        audio.voices.push(voice);
+        return audio.asleep ? new Promise(() => {}) : Promise.resolve({});
+      },
+      releaseNote: (id: string, hard = false) =>
+        own.filter((voice) => voice.id === id).forEach((voice) => end(voice, hard)),
+      stopAllNotes: () => own.forEach((voice) => end(voice, true)),
+    };
   };
-  return { useAudioPlayer: () => player };
+  return { useAudioPlayer: () => useState(player)[0] };
 });
 vi.mock('../../components/multisample/VirtualMidiKeyboard', () => ({
   VirtualMidiKeyboard: () => null,
@@ -43,7 +65,8 @@ vi.mock('../../utils/sampleSuggestions', () => ({
   }),
 }));
 
-const sounding = () => audio.voices.filter(({ signal, released }) => !signal.aborted && !released);
+const sounding = () =>
+  audio.voices.filter(({ signal, released, fading }) => fading || (!signal.aborted && !released));
 let state: AppState, dispatch: (action: AppAction) => void;
 function Probe() {
   ({ state, dispatch } = useAppContext());
@@ -57,7 +80,7 @@ const tool = (request?: RecorderRequest) => (
     </MultisampleRootChoiceProvider>
   </AppContextProvider>
 );
-function load(rootNote: number) {
+function load(rootNote: number, bringsLoop = false) {
   const audioBuffer = new AudioBuffer({ length: 8000, sampleRate: 8000, numberOfChannels: 1 });
   act(() =>
     dispatch({
@@ -79,6 +102,7 @@ function load(rootNote: number) {
           loopStart: 0,
           loopEnd: 0,
           hasLoopData: false,
+          bringsLoop,
         },
       },
     }),
@@ -149,6 +173,92 @@ describe.each([
     hear('Listen');
     view.rerender(tool({ id: 1, start: 'one' } as unknown as RecorderRequest));
     expect(screen.getByText('recorder, 0 sounding')).toBeVisible();
+  });
+});
+
+describe('what the table plays', () => {
+  const play = () => screen.getAllByTitle('play')[0];
+  beforeEach(() => {
+    fireEvent.click(advanced().querySelector('summary')!);
+    click('Table');
+  });
+  const recorders: [string, () => void][] = [
+    ['the button for the instrument', () => click('Record')],
+    ['elsewhere', () => view.rerender(tool({ id: 2, start: 'one' } as unknown as RecorderRequest))],
+  ];
+  it.each(recorders)('ends before the recorder opens from %s', (_, open) => {
+    fireEvent.mouseDown(play());
+    expect(sounding()).toHaveLength(1);
+    open();
+    expect(screen.getByText('recorder, 0 sounding')).toBeVisible();
+  });
+  it.each(recorders)('ends with its release too, before it opens from %s', (_, open) => {
+    fireEvent.mouseDown(play());
+    fireEvent.mouseUp(play());
+    expect(sounding()).toHaveLength(1);
+    open();
+    expect(screen.getByText('recorder, 0 sounding')).toBeVisible();
+  });
+  it.each(recorders)('does not start any more when it opens from %s', (_, open) => {
+    audio.asleep = true;
+    fireEvent.mouseDown(play());
+    open();
+    expect(screen.getByText('recorder, 0 sounding')).toBeVisible();
+    expect(audio.voices[0].signal.aborted).toBe(true);
+  });
+});
+
+describe('Listen repeats a recording that brings no loop', () => {
+  // The other one brings a loop, and this one is not in the preset, so looping is on.
+  beforeEach(() => {
+    load(72, true);
+    act(() =>
+      dispatch({
+        type: 'UPDATE_MULTISAMPLE_FILE',
+        payload: { index: 1, updates: { included: false } },
+      }),
+    );
+    expect(state.multisampleSettings).toMatchObject({ loopEnabled: true, loopSetBy: 'files' });
+    act(() => dispatch({ type: 'SET_SELECTED_MULTISAMPLE', payload: 1 }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Selected recording' }), {
+      target: { value: 1 },
+    });
+  });
+  const inFocus = () => click('Listen');
+  const inTable = (rootNote: number) => {
+    fireEvent.click(advanced().querySelector('summary')!);
+    click('Table');
+    const row = state.multisampleFiles.findIndex((file) => file.rootNote === rootNote);
+    fireEvent.mouseDown(document.querySelector(`[data-multisample-zone="${row}"] [title="play"]`)!);
+  };
+  const set = () => act(() => dispatch({ type: 'SET_MULTISAMPLE_LOOP_ENABLED', payload: true }));
+  it.each([
+    ['Focus', inFocus],
+    ['Table', () => inTable(60)],
+  ])('not because of the others, but when somebody has set it: %s', (_, listen) => {
+    listen();
+    expect(audio.voices.at(-1)!.loopEnabled).toBe(false);
+    if (screen.queryByRole('button', { name: 'Stop' })) click('Stop');
+    set();
+    if (screen.queryByRole('button', { name: 'Listen' })) click('Listen');
+    else fireEvent.mouseDown(screen.getAllByTitle('play')[0]);
+    expect(audio.voices.at(-1)!.loopEnabled).toBe(true);
+  });
+  it('and one that brings a loop repeats, in both', () => {
+    fireEvent.change(screen.getByRole('combobox', { name: 'Selected recording' }), {
+      target: { value: 0 },
+    });
+    inFocus();
+    expect(audio.voices.at(-1)!.loopEnabled).toBe(true);
+    inTable(72);
+    expect(audio.voices).toHaveLength(2);
+    expect(audio.voices.at(-1)!.loopEnabled).toBe(true);
+  });
+  it('and a suggested loop always does', () => {
+    fireEvent.click(advanced().querySelector('summary')!);
+    click('Suggest start, end and loop');
+    click('Listen to loop');
+    expect(audio.voices.at(-1)!.loopEnabled).toBe(true);
   });
 });
 

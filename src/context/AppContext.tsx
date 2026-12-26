@@ -293,7 +293,12 @@ export type AppAction =
   | { type: 'UNDO' | 'REDO' }
   | { type: 'BUMP_PROJECT_GENERATION' }
   | { type: 'BEGIN_EDIT' | 'END_EDIT' | 'CANCEL_EDIT'; payload: string }
-  | { type: 'BATCH_EDIT'; payload: AppAction[] }
+  | {
+      type: 'BATCH_EDIT';
+      payload: AppAction[];
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
+    }
   | {
       type: 'COMMIT_GUARDED_EDIT';
       payload: {
@@ -430,7 +435,19 @@ export type AppAction =
         resolution?: RootResolution;
       };
     }
-  | { type: 'CLEAR_MULTISAMPLE_FILE'; payload: number }
+  | {
+      type: 'CLEAR_MULTISAMPLE_FILE';
+      payload: number;
+      /** The recording that was on this place. It is looked for, and without it nothing is removed. */
+      expected?: MultisampleFile;
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
+    }
+  | {
+      type: 'CLEAR_ALL_MULTISAMPLE_FILES';
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
+    }
   | {
       type: 'UPDATE_MULTISAMPLE_FILE';
       payload: {
@@ -646,6 +663,9 @@ function appReducer(state: AppState, action: AppAction): AppState {
 }
 function reduceAppState(state: AppState, action: AppAction): AppState {
   switch (action.type) {
+    case 'BATCH_EDIT':
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
+      return action.payload.reduce(appReducer, state);
     case 'BUMP_PROJECT_GENERATION':
       return {
         ...state,
@@ -1776,10 +1796,16 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
       };
     }
 
+    case 'CLEAR_ALL_MULTISAMPLE_FILES':
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
+      return { ...state, multisampleFiles: [], selectedMultisample: null };
+
     case 'CLEAR_MULTISAMPLE_FILE': {
-      const filteredMultisampleFiles = state.multisampleFiles.filter(
-        (_, index) => index !== action.payload,
-      );
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
+      const { payload: was, expected } = action,
+        place = expected ? placeOf(state.multisampleFiles, expected, was) : was;
+      if (place < 0 && expected) return tellGone(state, expected, 'instrument');
+      const filteredMultisampleFiles = state.multisampleFiles.filter((_, index) => index !== place);
       const selected = state.selectedMultisample;
       return {
         ...state,
@@ -1789,7 +1815,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
           : selected == null
             ? null
             : Math.min(
-                Math.max(0, selected - (action.payload < selected ? 1 : 0)),
+                Math.max(0, selected - (place < selected ? 1 : 0)),
                 filteredMultisampleFiles.length - 1,
               ),
       };

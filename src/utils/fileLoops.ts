@@ -18,6 +18,16 @@ export function loopFromFiles(files: AppState['multisampleFiles']) {
   return used.length > 0 && used.every(({ bringsLoop }) => bringsLoop);
 }
 
+/**
+ * Whether one recording repeats when it is played by itself. While the files decide, that is only one that
+ * brings a loop: another that is not in the preset does not start to repeat because of the rest.
+ */
+export const loopsByItself = (
+  settings: AppState['multisampleSettings'],
+  { bringsLoop }: AppState['multisampleFiles'][number],
+) => settings.loopEnabled && (Boolean(bringsLoop) || !filesDecideLoop(settings));
+
+export const ONLY_SOME_LOOP = 'Off for all, because only some of your sounds bring a loop.';
 /** Whether looping is off because some recordings brought a loop and others did not. */
 export const onlySomeBringLoops = ({ multisampleSettings, multisampleFiles }: Instrument) =>
   filesDecideLoop(multisampleSettings) &&

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AppContextProvider,
   useAppContext,
@@ -17,7 +17,9 @@ vi.mock('../../hooks/useAudioPlayer', () => ({
   }),
 }));
 vi.mock('../../components/multisample/VirtualMidiKeyboard', () => ({
-  VirtualMidiKeyboard: () => null,
+  VirtualMidiKeyboard: ({ onUnassignedKeyClick }: { onUnassignedKeyClick(note: number): void }) => (
+    <button onClick={() => onUnassignedKeyClick(50)}>empty key</button>
+  ),
 }));
 
 let state: AppState, dispatch: (action: AppAction) => void;
@@ -135,6 +137,100 @@ it('says why looping is on or off', () => {
   fireEvent.click(looping());
   expect(looping()).toHaveAccessibleDescription('Each recording plays once.');
   expect(state.multisampleSettings.loopSetBy).toBe('chosen');
+});
+
+it('says in the table too that only some sounds bring a loop, beside the switch', () => {
+  load(60, true);
+  load(72);
+  fireEvent.click(line());
+  fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+  const toggle = () => document.getElementById('multisample-loop-enabled')!;
+  const text = 'Off for all, because only some of your sounds bring a loop.';
+  expect(screen.getByText(text)).toBeVisible();
+  expect(toggle()).toHaveAccessibleDescription(text);
+  fireEvent.click(toggle());
+  expect(state.multisampleSettings).toMatchObject({ loopEnabled: true, loopSetBy: 'chosen' });
+  expect(screen.queryByText(text)).toBeNull();
+  expect(toggle()).toHaveAccessibleDescription('');
+});
+
+describe('Add sounds after an empty key was clicked', () => {
+  const add = () => screen.getByRole('button', { name: /^Add sounds/ });
+  const forKey = () =>
+    document.querySelector('input[type=file]:not([multiple]):not([aria-label])')!;
+  beforeEach(() => {
+    fireEvent.click(screen.getByRole('button', { name: 'empty key' }));
+    expect(add()).toHaveAccessibleName('Add sounds to MIDI 50');
+  });
+  it.each([
+    ['cancelled', () => fireEvent(forKey(), new Event('cancel', { bubbles: true }))],
+    ['closed without a file', () => fireEvent.change(forKey(), { target: { files: [] } })],
+  ])('is the normal one again when the file window is %s', (_, close) => {
+    fireEvent.click(add());
+    close();
+    expect(add()).toHaveAccessibleName('Add sounds');
+  });
+  it('is the normal one again in another project', () => {
+    edit({ type: 'BUMP_PROJECT_GENERATION' });
+    expect(add()).toHaveAccessibleName('Add sounds');
+  });
+});
+
+describe('a yes counts for what was asked, also when something was queued just before it', () => {
+  const keys = () => state.multisampleFiles.map(({ rootNote }) => rootNote);
+  const ask = (name: string) => {
+    fireEvent.click(line());
+    fireEvent.click(screen.getByRole('button', { name }));
+  };
+  /** Nothing is rendered between the two. */
+  const yesAfter = (change: () => void) =>
+    act(async () => {
+      change();
+      screen.getByRole('button', { name: 'ok' }).click();
+    });
+  const remove = (payload: number) => dispatch({ type: 'CLEAR_MULTISAMPLE_FILE', payload });
+  const otherProject = () => dispatch({ type: 'BUMP_PROJECT_GENERATION' });
+  beforeEach(() => {
+    load(60);
+    load(72);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Selected recording' }), {
+      target: { value: 0 },
+    });
+    expect(keys()).toEqual([72, 60]);
+  });
+
+  it('Remove takes the recording away wherever it is now', async () => {
+    ask('Remove');
+    await yesAfter(() =>
+      dispatch({ type: 'REORDER_MULTISAMPLE_FILES', payload: { fromIndex: 0, toIndex: 1 } }),
+    );
+    expect(keys()).toEqual([60]);
+  });
+  it('Remove takes nothing away when the recording is gone, and says so', async () => {
+    ask('Remove');
+    await yesAfter(() => remove(0));
+    expect(keys()).toEqual([60]);
+    expect(state.notifications.at(-1)!.message).toMatch(/“72\.wav” is no longer/);
+  });
+  it('Clear all takes what is there by then', async () => {
+    ask('Clear all sounds');
+    await yesAfter(() => load(50));
+    expect(keys()).toEqual([]);
+    edit({ type: 'UNDO' });
+    expect(keys()).toEqual([72, 60, 50]);
+  });
+  it.each(['Remove', 'Clear all sounds', 'Reset whole instrument'])(
+    '%s changes nothing in another project',
+    async (name) => {
+      edit({ type: 'SET_MULTISAMPLE_PRESET_NAME', payload: 'Other' });
+      ask(name);
+      const { multisampleFiles, multisampleSettings } = state;
+      await yesAfter(otherProject);
+      expect(state).toMatchObject({ projectGeneration: 1, multisampleFiles, multisampleSettings });
+      expect(state.notifications.map(({ title }) => title)).toContain('window closed');
+      expect(screen.queryByRole('dialog')).toBeNull();
+    },
+  );
 });
 
 it('looping follows the recordings that are in the preset, also through Undo', async () => {

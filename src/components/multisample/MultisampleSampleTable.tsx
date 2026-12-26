@@ -16,6 +16,7 @@ import {
   INTERNAL_SAMPLE_DRAG_TYPE,
   resolveCapturedTransfer,
 } from '../../utils/externalFileIntake';
+import { loopsByItself } from '../../utils/fileLoops';
 import { AUDIO_FILE_ACCEPT } from '../../utils/audioFormats';
 
 interface MultisampleSampleTableProps {
@@ -24,6 +25,8 @@ interface MultisampleSampleTableProps {
   onRecordSample: (index: number) => void;
   onFilesSelected: (files: File[]) => void;
   onBrowseFilesRef?: React.MutableRefObject<(() => void) | null>;
+  /** Ends whatever the table plays, for a recorder that opens. */
+  silenceRef?: React.MutableRefObject<(() => void) | null>;
 }
 
 // Theme colour shortcuts for readability
@@ -66,6 +69,7 @@ export function MultisampleSampleTable({
   onRecordSample,
   onFilesSelected,
   onBrowseFilesRef,
+  silenceRef,
 }: MultisampleSampleTableProps) {
   const { state, dispatch } = useAppContext();
   const rootChoice = useMultisampleRootChoice();
@@ -321,7 +325,7 @@ export function MultisampleSampleTable({
         playMode: playMode as 'poly' | 'mono' | 'legato',
         velocity: 127, // Full velocity for button clicks
         // Loop settings
-        loopEnabled: state.multisampleSettings.loopEnabled,
+        loopEnabled: loopsByItself(state.multisampleSettings, sample),
         loopOnRelease: state.multisampleSettings.loopOnRelease,
         loopStart: sample.loopStart,
         loopEnd: sample.loopEnd,
@@ -384,11 +388,20 @@ export function MultisampleSampleTable({
     }
   };
 
-  const openZoomModal = (index: number) => {
-    // The editor plays sounds of its own, so nothing from here may go on under it, not even a loop
-    // that is being released.
+  /** Also a loop that is being released. */
+  const silence = () => {
     stopPlayback();
     stopAllNotes();
+  };
+  React.useEffect(() => {
+    if (!silenceRef) return;
+    silenceRef.current = silence;
+    return () => void (silenceRef.current = null);
+  });
+
+  const openZoomModal = (index: number) => {
+    // The editor plays sounds of its own, so nothing from here may go on under it.
+    silence();
     setZoomSampleIndex(index);
     setZoomModalOpen(true);
   };

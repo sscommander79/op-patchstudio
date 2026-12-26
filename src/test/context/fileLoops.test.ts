@@ -321,7 +321,7 @@ describe('storing and resetting', () => {
   });
   it('a reset of the whole instrument lets the files decide again', () => {
     const state = run(fresh(), { type: 'SET_MULTISAMPLE_LOOP_ENABLED', payload: true }, add('nn'));
-    const reset = run(state, ...multisampleInstrumentResetActions(2));
+    const reset = run(state, ...multisampleInstrumentResetActions());
     expect(loops(reset)).toEqual([false, 'files']);
     expect(loops(run(reset, add('L', 40, 1)))).toEqual([true, 'files']);
   });
