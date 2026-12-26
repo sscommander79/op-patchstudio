@@ -18,6 +18,7 @@ import { DrumSampleTable } from './DrumSampleTable';
 import { DrumPresetSettings } from './DrumPresetSettings';
 import { DrumBulkEditModal } from './DrumBulkEditModal';
 import { useFileUpload } from '../../hooks/useFileUpload';
+import { useOpenedProject } from '../../hooks/useOpenedProject';
 import { audioBufferToWav } from '../../utils/wavExport';
 import { AUDIO_FILE_ACCEPT, readAudioMetadata } from '../../utils/audioFormats';
 import { nativeRateFailure } from '../../utils/nativeAudioDecoder';
@@ -65,6 +66,10 @@ export function DrumTool({
     message: string;
     onConfirm: () => void | Promise<void>;
   }>({ isOpen: false, message: '', onConfirm: async () => {} });
+  const closeQuestion = () =>
+    setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} });
+  /** The project that the question is about. Its yes counts for no other one. */
+  const askedIn = useOpenedProject(confirmDialog.isOpen, closeQuestion);
   const [recordingModal, setRecordingModal] = useState<{
     isOpen: boolean;
     target: RecordingTarget;
@@ -217,8 +222,9 @@ export function DrumTool({
             { type: 'SET_DRUM_NORMALIZE', payload: false },
             { type: 'SET_DRUM_NORMALIZE_LEVEL', payload: AUDIO_CONSTANTS.DRUM_NORMALIZATION_LEVEL },
           ],
+          projectGeneration: askedIn,
         });
-        setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} });
+        closeQuestion();
       },
     });
   };
@@ -402,16 +408,17 @@ export function DrumTool({
   };
 
   const handleClearSample = (index: number) => {
+    const chosen = state.drumSamples[index];
     setConfirmDialog({
       isOpen: true,
       message: 'are you sure you want to clear this sample?',
       onConfirm: async () => {
-        clearDrumSample(index);
+        clearDrumSample(index, chosen, askedIn);
         // Its pad stays in view for the next sound, also when this was the last one.
         setView('kit');
         setSelection((current) => ({ ...current }));
         focusSound.current = true;
-        setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} });
+        closeQuestion();
       },
     });
   };
@@ -525,6 +532,7 @@ export function DrumTool({
   // The instrument change is already committed when this runs, so the dialog always closes;
   // a failed library-flag write is reported as a warning about the flag, never as a failed change.
   const finishCommittedChange = async (title: string) => {
+    closeQuestion();
     try {
       // Reset saved to library flag since we're starting fresh
       await sessionStorageIndexedDB.resetSavedToLibraryFlag();
@@ -539,8 +547,6 @@ export function DrumTool({
             'The change was applied. This browser could not update its saved-to-library marker, so the library status shown for this instrument may be out of date.',
         },
       });
-    } finally {
-      setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} });
     }
   };
 
@@ -551,7 +557,7 @@ export function DrumTool({
         'Remove all sounds from this instrument? Its settings stay unchanged. Back up your project first if you need to keep a copy.',
       onConfirm: async () => {
         // Clear all samples and reset to 24 slots
-        dispatch({ type: 'CLEAR_ALL_DRUM_SAMPLES' });
+        dispatch({ type: 'CLEAR_ALL_DRUM_SAMPLES', projectGeneration: askedIn });
         setSelection((current) => ({ ...current, byPerson: false }));
         await finishCommittedChange('all sounds removed');
       },
@@ -564,7 +570,11 @@ export function DrumTool({
       message:
         'Reset the whole instrument? This removes all sounds, discards any imported preset data, and resets its name, audio output settings and preset settings to factory values. Back up your project first if you need to keep a copy.',
       onConfirm: async () => {
-        dispatch({ type: 'BATCH_EDIT', payload: drumInstrumentResetActions() });
+        dispatch({
+          type: 'BATCH_EDIT',
+          payload: drumInstrumentResetActions(),
+          projectGeneration: askedIn,
+        });
         await finishCommittedChange('instrument reset');
       },
     });
@@ -919,7 +929,7 @@ export function DrumTool({
         isOpen={confirmDialog.isOpen}
         message={confirmDialog.message}
         onConfirm={confirmDialog.onConfirm}
-        onCancel={() => setConfirmDialog({ isOpen: false, message: '', onConfirm: async () => {} })}
+        onCancel={closeQuestion}
       />
 
       {/* Recording Modal */}

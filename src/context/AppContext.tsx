@@ -284,7 +284,12 @@ export type AppAction =
   | { type: 'UNDO' | 'REDO' }
   | { type: 'BUMP_PROJECT_GENERATION' }
   | { type: 'BEGIN_EDIT' | 'END_EDIT' | 'CANCEL_EDIT'; payload: string }
-  | { type: 'BATCH_EDIT'; payload: AppAction[] }
+  | {
+      type: 'BATCH_EDIT';
+      payload: AppAction[];
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
+    }
   | {
       type: 'COMMIT_GUARDED_EDIT';
       payload: {
@@ -355,7 +360,14 @@ export type AppAction =
       type: 'LOAD_DRUM_SAMPLE';
       payload: { index: number; file: File; audioBuffer: AudioBuffer; metadata: AudioMetadata };
     }
-  | { type: 'CLEAR_DRUM_SAMPLE'; payload: number }
+  | {
+      type: 'CLEAR_DRUM_SAMPLE';
+      payload: number;
+      /** The sound that was on this place. It is looked for, and without it nothing is removed. */
+      expected?: DrumSample;
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
+    }
   | {
       type: 'UPDATE_DRUM_SAMPLE';
       /** With `expected` it goes to that sound, wherever it is now, or nowhere. */
@@ -481,7 +493,11 @@ export type AppAction =
       /** The project it is meant for. In another one nothing is changed. */
       projectGeneration?: number;
     }
-  | { type: 'CLEAR_ALL_DRUM_SAMPLES' };
+  | {
+      type: 'CLEAR_ALL_DRUM_SAMPLES';
+      /** The project it is meant for. In another one nothing is changed. */
+      projectGeneration?: number;
+    };
 
 // Initial state for drum samples
 const initialDrumSample: DrumSample = {
@@ -599,12 +615,32 @@ const tellOtherProject = (state: AppState): AppState => {
     : { ...state, notifications: [...state.notifications, notice] };
 };
 
+const tellGone = (
+  state: AppState,
+  sound: { name: string } | undefined,
+  where: string,
+): AppState => ({
+  ...state,
+  notifications: [
+    ...state.notifications,
+    {
+      id: crypto.randomUUID(),
+      type: 'error',
+      title: 'changes not saved',
+      message: `“${sound?.name}” is no longer in the ${where}. Nothing was changed.`,
+    },
+  ],
+});
+
 // Enhanced reducer function
 function appReducer(state: AppState, action: AppAction): AppState {
   return reduceAppState(state, action);
 }
 function reduceAppState(state: AppState, action: AppAction): AppState {
   switch (action.type) {
+    case 'BATCH_EDIT':
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
+      return action.payload.reduce(appReducer, state);
     case 'BUMP_PROJECT_GENERATION':
       return {
         ...state,
@@ -1084,10 +1120,14 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     }
 
     case 'CLEAR_DRUM_SAMPLE': {
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
+      const { payload: was, expected } = action,
+        place = expected ? placeOf(state.drumSamples, expected, was) : was;
+      if (place < 0 && expected) return tellGone(state, expected, 'kit');
       const clearedDrumSamples = [...state.drumSamples];
       // Reset to initial state but maintain proper assignment for the first 24 slots
-      const isInFirst24Slots = action.payload < 24;
-      clearedDrumSamples[action.payload] = createDrumSample(action.payload, isInFirst24Slots);
+      const isInFirst24Slots = place < 24;
+      clearedDrumSamples[place] = createDrumSample(place, isInFirst24Slots);
       return { ...state, drumSamples: clearedDrumSamples };
     }
 
@@ -1095,19 +1135,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
       if (isForOtherProject(state, action)) return tellOtherProject(state);
       const { index: was, updates, expected } = action.payload,
         index = expected ? placeOf(state.drumSamples, expected, was) : was;
-      if (index < 0)
-        return {
-          ...state,
-          notifications: [
-            ...state.notifications,
-            {
-              id: crypto.randomUUID(),
-              type: 'error',
-              title: 'changes not saved',
-              message: `“${expected?.name}” is no longer in the kit. Nothing was changed.`,
-            },
-          ],
-        };
+      if (index < 0) return tellGone(state, expected, 'kit');
       const updatedDrumSamples = [...state.drumSamples];
       updatedDrumSamples[index] = { ...updatedDrumSamples[index], ...updates };
       return { ...state, drumSamples: updatedDrumSamples };
@@ -1453,6 +1481,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
     }
 
     case 'CLEAR_ALL_DRUM_SAMPLES': {
+      if (isForOtherProject(state, action)) return tellOtherProject(state);
       // Reset drum samples array to just the first 24 slots with proper assignment
       const resetDrumSamples = Array.from({ length: 24 }, (_, index) =>
         createDrumSample(index, true),

@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import type { AppAction, DrumSample } from '../../context/AppContext';
 import { useOwnedDialog } from '../../hooks/useOwnedDialog';
+import { useOpenedProject } from '../../hooks/useOpenedProject';
 
 interface DrumBulkEditModalProps {
   isOpen: boolean;
@@ -20,6 +21,7 @@ interface BulkSettings {
 export function DrumBulkEditModal({ isOpen, onClose }: DrumBulkEditModalProps) {
   const { state, dispatch } = useAppContext();
   const dialogRef = useRef<HTMLDivElement>(null);
+  const projectGeneration = useOpenedProject(isOpen, onClose);
 
   const [settings, setSettings] = useState<BulkSettings>({
     playmode: 'oneshot',
@@ -63,7 +65,7 @@ export function DrumBulkEditModal({ isOpen, onClose }: DrumBulkEditModalProps) {
         });
       }
     });
-    if (actions.length > 0) dispatch({ type: 'BATCH_EDIT', payload: actions });
+    if (actions.length > 0) dispatch({ type: 'BATCH_EDIT', payload: actions, projectGeneration });
 
     onClose();
   };
