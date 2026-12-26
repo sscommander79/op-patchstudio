@@ -643,6 +643,32 @@ test('a phone that is turned keeps the window of the table, what is set in it an
   ).toHaveValue('gate');
 });
 
+test.describe('a phone that is touched', () => {
+  test.use({ hasTouch: true });
+  for (const what of ['the button of the waveform', 'the waveform itself'])
+    test(`gives the focus back to that button when ${what} opened Trim and it was turned`, async ({
+      page,
+    }) => {
+      await openDemoKit(page);
+      await page.setViewportSize({ width: 844, height: 390 });
+      await kitAction(page, 'Table');
+      const table = page.locator('.drum-sample-table'),
+        zoom = table.getByRole('button', { name: 'Zoom and edit waveform', exact: true }).first(),
+        waveform = table.locator('canvas').first();
+      await waveform.scrollIntoViewIfNeeded();
+      if (what === 'the waveform itself') await waveform.tap({ position: { x: 10, y: 15 } });
+      else await zoom.tap();
+      await expect(zoomDialog(page)).toBeVisible();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(
+        page.getByRole('button', { name: 'tap to browse for audio file' }).first(),
+      ).toBeAttached();
+      await page.keyboard.press('Escape');
+      await expect(zoomDialog(page)).toBeHidden();
+      await expect(zoom).toBeFocused();
+    });
+});
+
 test('a sound that was added is chosen when its check closes, although others were refused', async ({
   page,
 }) => {

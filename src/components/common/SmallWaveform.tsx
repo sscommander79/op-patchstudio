@@ -40,7 +40,8 @@ export function SmallWaveform({
   onZoomEdit,
   zoomButtonId,
 }: SmallWaveformProps) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null),
+    zoomButtonRef = useRef<HTMLButtonElement>(null);
   const themeColors = useStudioCanvasColors();
   const canvasColors = darkSurface ? darkWaveformColors : themeColors;
   const [dragState, setDragState] = useState<{
@@ -327,6 +328,8 @@ export function SmallWaveform({
 
   const handleZoomClick = () => {
     if (!onZoomEdit) return;
+    // The window gives the focus back to what has it now, and a finger or the waveform gives it to nothing.
+    zoomButtonRef.current?.focus({ preventScroll: true });
     onZoomEdit();
   };
 
@@ -393,6 +396,7 @@ export function SmallWaveform({
       {/* Zoom icon in top-right corner */}
       {audioBuffer && onZoomEdit && (
         <button
+          ref={zoomButtonRef}
           id={zoomButtonId}
           onClick={handleZoomClick}
           onTouchStart={(e) => {
