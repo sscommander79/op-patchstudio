@@ -290,6 +290,54 @@ describe('what counts as a loop that the file brings', () => {
       loopEnd: 6 / 48_000,
     });
   });
+  it('WAV whose smpl chunk has no room for the loop it speaks of takes none from what follows', async () => {
+    const file = await bytes(await audioBufferToWav(buffer(10), 16, { loopStart: 2, loopEnd: 8 })),
+      { offset } = chunk(file, 'smpl', true),
+      view = new DataView(file.buffer);
+    // 36 bytes say that there is one loop. The rest becomes another part, with bytes that look like one.
+    view.setUint32(offset - 4, 36, true);
+    file.set(text('junk'), offset + 36);
+    view.setUint32(offset + 40, 16, true);
+    const none = await bytes(await audioBufferToWav(buffer(10), 16, { rootNote: 60 })),
+      { loopStart, loopEnd } = await read(none, 'a.wav');
+    expect(await read(file, 'a.wav')).toMatchObject({
+      hasLoopData: false,
+      bringsLoop: false,
+      loopStart,
+      loopEnd,
+    });
+  });
+  it.each([
+    ['last frame', 9, true],
+    ['one after it', 10, false],
+    ['one that is there when the empty bytes count', 12, false],
+  ])('WAV of 24 bits in four bytes, with a loop up to the %s', async (_, last, result) => {
+    const samples = 10,
+      le = (value: number, size: number) =>
+        Array.from({ length: size }, (_, byte) => (value >>> (8 * byte)) & 255),
+      riff = (id: string, data: number[]) => [...text(id), ...le(data.length, 4), ...data],
+      body = [
+        ...text('WAVE'),
+        // One channel, and four bytes from one frame to the next, of which three hold the sound.
+        ...riff('fmt ', [
+          ...le(1, 2),
+          ...le(1, 2),
+          ...le(48_000, 4),
+          ...le(192_000, 4),
+          ...le(4, 2),
+          ...le(24, 2),
+        ]),
+        ...riff('smpl', [
+          ...[0, 0, 0, 60, 0, 0, 0, 1, 0].flatMap((value) => le(value, 4)),
+          ...[0, 0, 2, last, 0, 0].flatMap((value) => le(value, 4)),
+        ]),
+        ...riff('data', Array<number>(4 * samples).fill(0)),
+      ],
+      file = new Uint8Array([...text('RIFF'), ...le(body.length, 4), ...body]),
+      metadata = await read(file, 'a.wav');
+    expect(metadata.audioBuffer!.length).toBe(samples);
+    expect(metadata.bringsLoop).toBe(result);
+  });
   it('WAV whose smpl chunk ends before its loop does brings none', async () => {
     const file = await bytes(await audioBufferToWav(buffer(10), 16, { loopStart: 2, loopEnd: 8 })),
       { offset } = chunk(file, 'smpl', true),

@@ -59,7 +59,10 @@ interface WaveformZoomModalProps {
     loopEnd?: number,
     loopCrossfade?: LoopCrossfadeProvenance,
   ) => void;
+  /** Whether Play repeats this sound. */
   loopEnabled?: boolean;
+  /** Whether looping is on for the instrument, when that is something else. */
+  instrumentLoops?: boolean;
   loopOnRelease?: boolean;
   playbackRate?: number;
   gain?: number;
@@ -173,6 +176,7 @@ export function WaveformZoomModal({
   crossfadeNotice,
   onSave,
   loopEnabled = false,
+  instrumentLoops = loopEnabled,
   loopOnRelease = false,
   playbackRate = 1,
   gain = 0,
@@ -923,7 +927,7 @@ export function WaveformZoomModal({
   const loopIsPlaying = auditioning && transport === 'playing';
   const loops = loopSearch.phase === 'done' ? loopSearch.result.candidates : [];
   // Every save writes the loop markers and the crossfade, also when they did not change here.
-  const savesUnheardLoop = hasLoopPoints && !loopEnabled;
+  const savesUnheardLoop = hasLoopPoints && !instrumentLoops;
   const loopOffNote = savesUnheardLoop && (
     <p id="waveform-loop-off-note" className="studio-loop-off-note">
       Looping is off for this instrument. This loop will be kept, but it will not be heard in the
@@ -1221,7 +1225,7 @@ export function WaveformZoomModal({
                 The sound could not be played. Check your audio output, then try again.
               </p>
             )}
-            {hasLoopPoints && !loopEnabled && (
+            {savesUnheardLoop && (
               <p>Looping is off for this instrument; these loop points are stored but not heard.</p>
             )}
             {hasLoopPoints && (

@@ -304,8 +304,9 @@ export function MultisampleSampleTable({
       // Get ADSR settings from current multisample settings
       const adsrSettings = state.multisampleSettings.ampEnvelope;
 
-      // Get play mode from current multisample settings
-      const playMode = state.multisampleSettings.playmode;
+      // Each row plays its own recording. Legato would go on with the one that still sounds, at another pitch.
+      const { playmode } = state.multisampleSettings,
+        playMode = playmode === 'legato' ? 'mono' : playmode;
 
       // Use the ADSR-enabled audio player with the same functionality as keyboard play
       const noteId = `multisample-table-${index}-${crypto.randomUUID()}`;
@@ -322,7 +323,7 @@ export function MultisampleSampleTable({
         gain: state.multisampleSettings.gain || 0,
         pan: 0, // No pan control for multisample
         adsr: adsrSettings,
-        playMode: playMode as 'poly' | 'mono' | 'legato',
+        playMode: playMode as 'poly' | 'mono',
         velocity: 127, // Full velocity for button clicks
         // Loop settings
         loopEnabled: loopsByItself(state.multisampleSettings, sample),
@@ -423,7 +424,8 @@ export function MultisampleSampleTable({
       onSave={(inPoint, outPoint, loopStart = 0, loopEnd = outPoint, loopCrossfade) =>
         saveZoomed({ inPoint, outPoint, loopStart, loopEnd, loopCrossfade })
       }
-      loopEnabled={state.multisampleSettings.loopEnabled}
+      loopEnabled={Boolean(zoomed && loopsByItself(state.multisampleSettings, zoomed))}
+      instrumentLoops={state.multisampleSettings.loopEnabled}
       loopOnRelease={state.multisampleSettings.loopOnRelease}
       ampEnvelope={state.multisampleSettings.ampEnvelope}
       playbackRate={2 ** (state.multisampleSettings.transpose / 12)}
