@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AudioImportProvider } from '../../components/common/AudioImportProvider';
 import { StudioShell } from '../../components/common/StudioShell';
@@ -87,8 +88,15 @@ const zone = (name: string, rootNote = 60, included = true): MultisampleFile => 
 let context: ReturnType<typeof useAppContext> & ReturnType<typeof useProjectHistory>;
 function Probe() {
   context = { ...useAppContext(), ...useProjectHistory() };
+  useLayoutEffect(() => {
+    const press = onScreen;
+    onScreen = undefined;
+    press?.();
+  });
   return null;
 }
+/** Done once when the next change of the project is on the screen, before React runs its effects. */
+let onScreen: (() => void) | undefined;
 const zones = () => context.state.multisampleFiles;
 const names = () => zones().map(({ name }) => name);
 /** Which take is in a zone, counted from 1. */
@@ -587,6 +595,27 @@ describe('recording onto an excluded zone', () => {
       expect(names().slice(0, 2)).toEqual(['kept.wav', 'spare.wav']);
       expect(context.canUndo).toBe(false);
       await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+    });
+    it('takes a yes also when the project is saved right before it', async () => {
+      const user = setup([zone('kept.wav'), large(zone('old.wav', 60, false))]);
+      await ask(user);
+      await user.click(undoAgreement());
+      act(() => {
+        context.dispatch({ type: 'SET_SESSION_SAVE_STATUS', payload: { status: 'saving' } });
+        onScreen = () => screen.getByRole('button', { name: 'Apply without Undo' }).click();
+      });
+      expect(names()[1]).toMatch(/^C3/);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    });
+    it('leads back to the takes when the question is gone already', async () => {
+      const user = setup([zone('kept.wav'), large(zone('old.wav', 60, false))]);
+      await ask(user);
+      const [{ operationId }] = context.state.undoQuestions!;
+      act(() => context.dispatch({ type: 'WITHDRAW_UNDO_QUESTION', payload: { operationId } }));
+      await applyWithoutUndo(user);
+      expect(names()).toEqual(['kept.wav', 'old.wav']);
+      expect(screen.queryByText(/too large to keep in Undo/)).toBeNull();
+      expect(add(RECORD)).toBeEnabled();
     });
     it('goes back to the takes with nothing changed', async () => {
       const user = setup([

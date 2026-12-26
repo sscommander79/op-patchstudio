@@ -203,6 +203,8 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
     pendingCommit = useRef<string | null>(null),
     /** The import that waits for an answer, because Undo could not keep it. */
     openQuestion = useRef<string | null>(null),
+    /** The last import that was asked about. Its receipt says the same until the answer is taken. */
+    asked = useRef<string | null>(null),
     applySerial = useRef(0);
   const [phase, setPhase] = useState<'idle' | 'resolving' | 'preparing' | 'review' | 'applying'>(
     'idle',
@@ -643,9 +645,10 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const receipt = state.importCommitResult;
     if (!review || !receipt || receipt.operationId !== pendingCommit.current) return;
+    if (receipt.status === 'undo-loss' && receipt.operationId === asked.current) return;
     pendingCommit.current = null;
     if (receipt.status === 'undo-loss') {
-      openQuestion.current = receipt.operationId;
+      openQuestion.current = asked.current = receipt.operationId;
       setQuiet(null);
       setPhase('review');
       setQuestion(true);
@@ -685,6 +688,9 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
   useLayoutEffect(() => leftLine.current?.focus(), [reviewNotice]);
   const confirmWithoutUndo = () => {
     if (!openQuestion.current) return;
+    // Nothing would answer a yes to a question that is gone.
+    if (!state.undoQuestions?.some(({ operationId }) => operationId === openQuestion.current))
+      return backToReview();
     pendingCommit.current = openQuestion.current;
     openQuestion.current = null;
     setPhase('applying');

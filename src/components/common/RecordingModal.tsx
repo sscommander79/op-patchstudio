@@ -343,6 +343,8 @@ export function RecordingModal({
     >(undefined),
     operationRef = useRef<string | undefined>(undefined),
     openQuestionRef = useRef<string | undefined>(undefined),
+    /** The last recordings that were asked about. Their receipt says the same until the answer is taken. */
+    askedRef = useRef<string | undefined>(undefined),
     replacingZoneRef = useRef(false),
     /** The take that Replace was chosen for, if there was one already. */
     replacingTakeRef = useRef<string | undefined>(undefined),
@@ -703,10 +705,11 @@ export function RecordingModal({
   useEffect(() => {
     const receipt = state.recordingCommitResult;
     if (!operationRef.current || receipt?.operationId !== operationRef.current) return;
+    if (receipt.status === 'undo-loss' && receipt.operationId === askedRef.current) return;
     operationRef.current = undefined;
     setApplying(false);
     if (receipt.status === 'undo-loss') {
-      openQuestionRef.current = receipt.operationId;
+      openQuestionRef.current = askedRef.current = receipt.operationId;
       setQuestion(true);
       return;
     }
@@ -1448,6 +1451,9 @@ export function RecordingModal({
   const confirmWithoutUndo = () => {
     if (!openQuestionRef.current) return;
     const operationId = openQuestionRef.current;
+    // Nothing would answer a yes to a question that is gone.
+    if (!state.undoQuestions?.some((open) => open.operationId === operationId))
+      return backToReview();
     openQuestionRef.current = undefined;
     operationRef.current = operationId;
     setApplying(true);
