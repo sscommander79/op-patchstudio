@@ -1948,6 +1948,7 @@ export function RecordingModal({
                   onKeyDown={ignoreHeldEnter}
                   onClick={again.onAgain}
                   disabled={again.disabled}
+                  aria-describedby={again.whyNot && `take-pad-${take.id}`}
                   style={button}
                 >
                   Record again
@@ -1955,6 +1956,8 @@ export function RecordingModal({
               )}
               {take.pad && (
                 <PadTake
+                  id={`take-pad-${take.id}`}
+                  whyNot={again?.whyNot}
                   destination={take.pad}
                   pads={state.drumSamples}
                   together={[

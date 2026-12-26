@@ -72,7 +72,12 @@ export interface AudioDevice {
   named?: boolean;
 }
 /** Records the note of a recording once more, to take its place. */
-export type RecordAgain = { onAgain: () => void; disabled: boolean };
+export type RecordAgain = {
+  onAgain: () => void;
+  disabled: boolean;
+  /** Why its pad cannot get a recording now. */
+  whyNot?: string;
+};
 /** What is still to be recorded, told as the user knows it. */
 export interface OpenNotes {
   /** Recordings that need another try, also when they were removed from review. */
@@ -800,20 +805,27 @@ export function AutoSamplingPanel(props: Props) {
   useEffect(() => {
     if (checkReady) severalSounds.answerFor();
   }, [checkReady]);
-  /** The pads that can be recorded again. Two of them may use each other's pad. */
-  const padsAgain = [...unfinishedNotes, ...silentNotes, ...warnedTakes].flatMap(({ pad }) =>
-    pad ? [pad.padIndex] : [],
-  );
   // A note is missing until it was recorded. Another take or zone on its key does not change that:
   // a take that sounds an octave off may have been moved there.
-  const actionNow = ({ pad }: Pick<RunNote, 'pad'>) =>
+  type OnPad = Pick<RunNote, 'pad'>;
+  const /** What gets a recording in the same change: what one button records, and what is ticked. */
+    replacedWith = (together: readonly OnPad[]) => [
+      ...together.flatMap(({ pad }) => (pad ? [pad.padIndex] : [])),
+      ...ticked,
+    ],
+    actionNow = ({ pad }: OnPad, together: readonly OnPad[] = []) =>
       pad && drums
-        ? padAction(pad.padIndex, drums.pads, drums.decisions, [...padsAgain, ...ticked])
+        ? padAction(pad.padIndex, drums.pads, drums.decisions, replacedWith(together))
         : 'record',
+    whyNot = (note: OnPad, together: readonly OnPad[]) =>
+      note.pad && drums && actionNow(note, together) === 'unseen'
+        ? padBlockedText(note.pad, drums.pads, drums.decisions, replacedWith(together))
+        : undefined,
     // Nothing is played for a pad that is kept. Its notes come back when that is decided otherwise.
-    isWanted = (note: RunNote) => isPlayed(actionNow(note)),
-    missingNotes = byPad(unfinishedNotes.filter(isWanted)),
-    silentAgain = byPad(silentNotes.filter(isWanted)),
+    wantedOf = (notes: RunNote[]) =>
+      byPad(notes.filter((note) => isPlayed(actionNow(note, notes)))),
+    missingNotes = wantedOf(unfinishedNotes),
+    silentAgain = wantedOf(silentNotes),
     openPads = askedPads.filter((pad) => actionNow({ pad }) === 'undecided');
   useEffect(() => {
     if (askedPads.length && !openPads.length) setAskedPads([]);
@@ -884,7 +896,8 @@ export function AutoSamplingPanel(props: Props) {
   // As text, so that it is only told when something in it is different.
   const openNotes = JSON.stringify({
     retries: retries.map((retry) => ({ takeId: retry.takeId, text: describe(retry) })),
-    missing: missingNotes.map(describe),
+    // Also one that has to wait for another pad.
+    missing: byPad(unfinishedNotes.filter((note) => actionNow(note) !== 'keep')).map(describe),
     silent: silentAgain.filter((note) => !isUnheard(note)).map(describe),
     unheard: unheard.map(describe),
   } satisfies OpenNotes);
@@ -1616,7 +1629,15 @@ export function AutoSamplingPanel(props: Props) {
       ].filter(Boolean).length;
   const inReview = ({ takeId }: { takeId: string }) => reviewTakes?.some(({ id }) => id === takeId),
     /** Recordings that are not here any more have no row that could offer it. */
-    retriesHere = retries.filter((retry) => !inReview(retry) && isWanted(retry)),
+    retriesGone = retries.filter((retry) => !inReview(retry)),
+    retriesHere = retriesGone.filter((retry) => isPlayed(actionNow(retry, [retry]))),
+    /** Why notes that are still open cannot be recorded now. */
+    waitingFor = new Set([
+      ...[unfinishedNotes, silentNotes].flatMap((notes) =>
+        notes.map((note) => whyNot(note, notes)),
+      ),
+      ...retriesGone.map((retry) => whyNot(retry, [retry])),
+    ]),
     asksForSound =
       soundChanged &&
       !soundsRunning &&
@@ -1977,6 +1998,14 @@ export function AutoSamplingPanel(props: Props) {
               disabled={againBlocked}
             />
           )}
+          {[...waitingFor].map(
+            (text) =>
+              text && (
+                <p key={text} data-again-unseen>
+                  {text}
+                </p>
+              ),
+          )}
           {retriesHere.length > 0 && (
             <div className="studio-action-row">
               {retriesHere.map((retry) => (
@@ -2014,9 +2043,13 @@ export function AutoSamplingPanel(props: Props) {
       )}
       {children?.((takeId) => {
         const retry = hidden ? undefined : retries.find((one) => one.takeId === takeId);
-        return retry && isWanted(retry)
-          ? { onAgain: () => void begin(retry.note, { retry }), disabled: againBlocked }
-          : undefined;
+        if (!retry || actionNow(retry) === 'keep') return undefined;
+        const blocked = whyNot(retry, [retry]);
+        return {
+          onAgain: () => void begin(retry.note, { retry }),
+          disabled: againBlocked || !!blocked,
+          whyNot: blocked,
+        };
       })}
       {!hidden && (
         <AdvancedSection changed={changed}>
