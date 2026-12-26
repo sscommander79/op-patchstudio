@@ -892,7 +892,8 @@ export function useAudioPlayer() {
           // In legato mode, if there's an active note, don't retrigger envelope
           // Just update the pitch/playback rate
           const lastNote = lastNoteRef.current;
-          if (lastNote.envelopePhase !== 'finished') {
+          // One that is being released fades out, and the new key would fade with it.
+          if (lastNote.envelopePhase !== 'finished' && lastNote.envelopePhase !== 'release') {
             // Update the existing note's playback rate instead of creating new one
             lastNote.source.playbackRate.value = options.playbackRate || 1;
             return noteId;
