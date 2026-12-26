@@ -8,7 +8,9 @@ interface Held {
   control: Element;
   /** The finger of this pointer, which goes on after the browser took the pointer away. */
   finger?: number;
-  /** It was let go or taken away, so another pointer can press the control now. */
+  /** The browser took the pointer of a finger, which still holds the control until it is lifted. */
+  waitsForFinger: boolean;
+  /** It was let go, so another pointer can press the control now. */
   leaving: boolean;
   forget: () => void;
 }
@@ -77,19 +79,20 @@ export function useProjectEditGesture(token: string) {
           if (event.type === 'touchstart')
             held.finger ??= changed.find(({ target }) => target === held.control)?.identifier;
           else if (
-            held.leaving &&
+            held.waitsForFinger &&
             changed.some(({ identifier }) => identifier === (held.finger ?? identifier))
           )
             leave();
         } else if ((event as PointerEvent).pointerId === pointerId) {
-          held.leaving = true;
           // The browser scrolls with this finger, and a slider goes on following it until it is lifted.
           if (event.type === 'pointerup' || pointerType !== 'touch') leave();
+          else held.waitsForFinger = true;
         }
       };
       const held: Held = {
         pointerId,
         control: target as Element,
+        waitsForFinger: false,
         leaving: false,
         forget: () => {
           HEARD.forEach((type) => window.removeEventListener(type, hear, true));
