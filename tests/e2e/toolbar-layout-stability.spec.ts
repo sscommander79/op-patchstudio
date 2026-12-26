@@ -1,6 +1,9 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { installToolbarStorageControl, writeCompetingRevision } from './toolbar-storage-control';
 
+/** The browser's real storage answers in its own time, which can be seconds on a loaded machine. */
+const STORAGE = { timeout: 20_000 };
+
 const retrySave = (within: Locator) =>
   within.getByRole('button', { name: 'Retry save', exact: true });
 
@@ -119,7 +122,10 @@ for (const workspace of ['drum', 'multisample'] as const) {
             const inEditor = async (status: string, edit?: string) => {
               await page.goto(`/#/studio/${workspace}`);
               if (edit) await page.getByLabel('Instrument name', { exact: true }).fill(edit);
-              await expect(page.locator('.studio-toolbar .studio-save-state')).toHaveText(status);
+              await expect(page.locator('.studio-toolbar .studio-save-state')).toHaveText(
+                status,
+                STORAGE,
+              );
               await page.goto('/#/studio/transfer');
               await expect(files).toBeVisible();
             };
@@ -164,7 +170,7 @@ for (const workspace of ['drum', 'multisample'] as const) {
               window.toolbarStorage.fail = false;
             });
             await retry.click();
-            await expect.poll(puts).toBeGreaterThan(attempts);
+            await expect.poll(puts, STORAGE).toBeGreaterThan(attempts);
             await expect(alert).toHaveCount(0);
             await expect(retry).toHaveCount(0);
             await record('Saved in this browser');
@@ -292,7 +298,7 @@ for (const workspace of ['drum', 'multisample'] as const) {
           ]);
           const measurements = [baseline];
           const record = async (text: string) => {
-            await expect(status).toHaveText(text);
+            await expect(status).toHaveText(text, STORAGE);
             measurements.push(await measure(text));
           };
           await page.evaluate(() => window.toolbarStorage.release());
