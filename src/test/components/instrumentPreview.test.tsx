@@ -21,6 +21,7 @@ const audio = vi.hoisted(() => ({
     /** It was let go and still sounds. */
     fading: boolean;
     loopEnabled: boolean;
+    playMode?: string;
   }[],
 }));
 vi.mock('../../hooks/useAudioPlayer', async () => {
@@ -37,9 +38,13 @@ vi.mock('../../hooks/useAudioPlayer', async () => {
       playWithADSR: (
         _buffer: AudioBuffer,
         id: string,
-        { signal, loopEnabled }: { signal: AbortSignal; loopEnabled: boolean },
+        {
+          signal,
+          loopEnabled,
+          playMode,
+        }: { signal: AbortSignal; loopEnabled: boolean; playMode?: string },
       ) => {
-        const voice = { id, signal, loopEnabled, released: false, fading: false };
+        const voice = { id, signal, loopEnabled, playMode, released: false, fading: false };
         own.push(voice);
         audio.voices.push(voice);
         return audio.asleep ? new Promise(() => {}) : Promise.resolve({});
@@ -254,6 +259,29 @@ describe('Listen repeats a recording that brings no loop', () => {
     expect(audio.voices).toHaveLength(2);
     expect(audio.voices.at(-1)!.loopEnabled).toBe(true);
   });
+  it.each([
+    ['Focus', 60, false],
+    ['Table', 60, false],
+    ['Table', 72, true],
+  ])('and neither does Play in Trim: %s, %i', async (view, rootNote, repeats) => {
+    const row = state.multisampleFiles.findIndex((file) => file.rootNote === rootNote);
+    if (view === 'Table') {
+      fireEvent.click(advanced().querySelector('summary')!);
+      click('Table');
+      fireEvent.click(
+        within(document.querySelector<HTMLElement>(`[data-multisample-zone="${row}"]`)!).getByTitle(
+          /zoom|trim/i,
+        ),
+      );
+    } else click('Trim');
+    const trim = within(screen.getByRole('dialog'));
+    // The switch of the instrument is on, so nothing may say that it is off.
+    expect(trim.queryByText(/Looping is off for this instrument/)).toBeNull();
+    await act(async () => fireEvent.click(trim.getByRole('button', { name: 'Play' })));
+    expect(audio.voices.at(-1)!.loopEnabled).toBe(repeats);
+    await act(async () => fireEvent.click(trim.getByRole('button', { name: 'Play loop' })));
+    expect(audio.voices.at(-1)!.loopEnabled).toBe(true);
+  });
   it('and a suggested loop always does', () => {
     fireEvent.click(advanced().querySelector('summary')!);
     click('Suggest start, end and loop');
@@ -350,4 +378,18 @@ describe('the Processing window', () => {
     expect(state.multisampleFiles.map(({ rootNote }) => rootNote)).toEqual([74]);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+});
+
+it.each([
+  ['legato', 'mono'],
+  ['mono', 'mono'],
+  ['poly', 'poly'],
+] as const)('Listen in a row starts its own recording, also in %s', (playmode, playMode) => {
+  load(72);
+  act(() => dispatch({ type: 'SET_MULTISAMPLE_PLAYMODE', payload: playmode }));
+  fireEvent.click(advanced().querySelector('summary')!);
+  click('Table');
+  for (const play of screen.getAllByTitle('play')) fireEvent.mouseDown(play);
+  // With legato the player would only change the pitch of the one that still sounds.
+  expect(audio.voices.map((voice) => voice.playMode)).toEqual([playMode, playMode]);
 });

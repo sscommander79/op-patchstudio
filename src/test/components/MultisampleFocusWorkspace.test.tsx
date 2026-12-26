@@ -88,7 +88,11 @@ function renderFocus(files = [makeSample()], selectedIndex = 0) {
       ampEnvelope: { attack: 100, decay: 200, sustain: 20_000, release: 400 },
     },
   } as AppState;
-  vi.mocked(useAppContext).mockReturnValue({ importPresetFile: vi.fn(async () => {}), state, dispatch } as ReturnType<typeof useAppContext>);
+  vi.mocked(useAppContext).mockReturnValue({
+    importPresetFile: vi.fn(async () => {}),
+    state,
+    dispatch,
+  } as ReturnType<typeof useAppContext>);
   return render(<Editor selectedIndex={selectedIndex} />);
 }
 
@@ -113,9 +117,16 @@ describe('MultisampleFocusWorkspace', () => {
     });
     expect(dispatch).toHaveBeenCalledWith({
       type: 'UPDATE_MULTISAMPLE_FILE',
-      payload: { index: 0, updates: { rootNote: 69, note: 'A3' } },
+      payload: {
+        index: 0,
+        updates: { rootNote: 69, note: 'A3' },
+        expected: vi.mocked(useAppContext).mock.results.at(-1)!.value.state.multisampleFiles[0],
+      },
+      projectGeneration: 0,
     });
-    expect(screen.queryByRole('combobox', { name: 'Key of this recording' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('combobox', { name: 'Key of this recording' }),
+    ).not.toBeInTheDocument();
   });
   it('does not overwrite a key already assigned to another sample', () => {
     const other = { ...makeSample('other.wav'), rootNote: 69 };

@@ -254,10 +254,11 @@ export function ProcessingDialog({
             backLabel="Back to cleanup"
             onBack={() => {
               if (!offer.current) return;
-              const { operationId } = offer.current;
+              const { operationId, samples: asked } = offer.current;
               offer.current = null;
               dispatch({ type: 'WITHDRAW_UNDO_QUESTION', payload: { operationId } });
               setQuestion(false);
+              if (asked !== samples) setError(SAMPLES_CHANGED);
             }}
             onConfirm={() => {
               if (!offer.current) return;

@@ -108,12 +108,16 @@ export function MultisampleRootChoiceProvider({ children }: { children: ReactNod
       candidate,
       others,
       conflict,
+      occupants:
+        conflict?.reason === 'duplicate-root'
+          ? others.filter((_, place) => conflict.indices.includes(place))
+          : [],
       capacity: Boolean(intent.load && current.multisampleFiles.length >= 24),
     };
   };
   const commit = (intent: Intent, resolution?: RootResolution) => {
     if (consumed.current.has(intent) || !intent.ready) return;
-    const { current, index, candidate, conflict, capacity } = inspect(intent);
+    const { current, index, candidate, conflict, occupants, capacity } = inspect(intent);
     if (resolution === 'cancel') {
       finish(intent);
       return;
@@ -129,13 +133,23 @@ export function MultisampleRootChoiceProvider({ children }: { children: ReactNod
     if (conflict?.reason === 'invalid-root') return;
     if (conflict && !resolution) return;
     if (capacity && (resolution !== 'replace' || !conflict)) return;
+    const { generation: projectGeneration } = intent,
+      answer = { resolution, replaces: resolution === 'replace' ? occupants : undefined };
     if (intent.load)
-      dispatch({ type: 'LOAD_MULTISAMPLE_FILE', payload: { ...intent.load, resolution } });
-    else
+      dispatch({
+        type: 'LOAD_MULTISAMPLE_FILE',
+        payload: { ...intent.load, ...answer },
+        projectGeneration,
+      });
+    else {
+      const target = current.multisampleFiles[index],
+        expected = target.isLoaded ? target : undefined;
       dispatch({
         type: 'UPDATE_MULTISAMPLE_FILE',
-        payload: { index, updates: intent.updates!, resolution },
+        payload: { index, updates: intent.updates!, expected, ...answer },
+        projectGeneration,
       });
+    }
     finish(intent);
   };
   const pending = queue[0];
@@ -147,8 +161,7 @@ export function MultisampleRootChoiceProvider({ children }: { children: ReactNod
   }, [queue, state]);
   const value = useMemo(() => ({ request, requestLoad }), [request, requestLoad]);
   const invalid = details?.conflict?.reason === 'invalid-root';
-  const count =
-    details?.conflict?.reason === 'duplicate-root' ? details.conflict.indices.length - 1 : 0;
+  const count = details?.occupants.length ?? 0;
   const nearest =
     details?.candidate && !invalid && !details.capacity
       ? nearestFreeRoot(details.others, details.candidate.rootNote)
@@ -173,6 +186,9 @@ export function MultisampleRootChoiceProvider({ children }: { children: ReactNod
                 ? `This key (MIDI ${details.candidate.rootNote}) is already assigned to ${count} included recording${count === 1 ? '' : 's'}. Replace ${count} recording${count === 1 ? '' : 's'} at this note, choose the nearest free key, or cancel.`
                 : 'There are 24 recordings already, and no more fit. Remove one before adding this file, or cancel.'}
           </p>
+          {count > 0 && (
+            <p>Replace removes {details.occupants.map(({ name }) => `“${name}”`).join(' and ')}.</p>
+          )}
           {details.capacity && (
             <p>There are 24 recordings already. The nearest free key cannot add another one.</p>
           )}

@@ -1,7 +1,7 @@
 import { SampleRateNotice } from '../common/SampleRateNotice';
 import { useMultisampleRootChoice } from './useMultisampleRootChoice';
 import { validateMultisampleZones, zoneConflictLabel } from '../../utils/multisampleZones';
-import { ONLY_SOME_LOOP, onlySomeBringLoops } from '../../utils/fileLoops';
+import { loopsByItself, ONLY_SOME_LOOP, onlySomeBringLoops } from '../../utils/fileLoops';
 import { recordedNoteName } from './multisampleHelp';
 import { useEffect, useRef, useState } from 'react';
 import { useAppContext, type MultisampleFile } from '../../context/AppContext';
@@ -228,7 +228,8 @@ export function MultisampleFocusWorkspace({ selectedIndex, preview, onSelect, on
         initialLoopStart={trimmed?.loopStart ?? 0}
         initialLoopEnd={trimmed?.loopEnd ?? 0}
         initialCrossfade={trimmed?.loopCrossfade}
-        loopEnabled={settings.loopEnabled}
+        loopEnabled={Boolean(trimmed && loopsByItself(settings, trimmed))}
+        instrumentLoops={settings.loopEnabled}
         loopOnRelease={settings.loopOnRelease}
         gain={settings.gain}
         ampEnvelope={settings.ampEnvelope}

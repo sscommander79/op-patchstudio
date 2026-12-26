@@ -326,6 +326,32 @@ describe('StudioShell presentation landmarks', () => {
       },
     );
 
+    it('says in one topic only how a loop works, and which keys a recording plays', () => {
+      window.history.replaceState(null, '', '#/studio/multisample');
+      render(<StudioShell />);
+      const help = openHelp();
+      const text = () => help.getByRole('article').textContent!;
+      fireEvent.click(help.getByRole('button', { name: 'Playable instruments' }));
+      expect(text()).toContain(
+        'Each one then plays its own key and the keys below it, down to the next recording. The highest one also plays all keys above it.',
+      );
+      expect(text()).not.toMatch(/nearest/);
+      // One sentence, which says where the rest is.
+      expect(text().match(/[^.]*\bloop[^.]*\./gi)).toEqual([
+        expect.stringContaining('“Holding a sound with a loop”'),
+      ]);
+      fireEvent.click(help.getByRole('button', { name: 'Holding a sound with a loop' }));
+      for (const said of [
+        'good for pads, strings and organs',
+        'Leave it off for drum hits',
+        'whole instrument',
+        'loop of its own',
+        'click at each repeat',
+        'crossfade',
+      ])
+        expect(text().split(said)).toHaveLength(2);
+    });
+
     it('finds every step by its own words', () => {
       window.history.replaceState(null, '', '#/studio/transfer');
       render(<StudioShell />);

@@ -140,15 +140,22 @@ function applySnapshot(state: AppState, snapshot: EditableProjectSnapshot): AppS
     sessionSaveStatus: state.sessionSaveStatus === 'saved' ? 'idle' : state.sessionSaveStatus,
   };
 }
-/** What adds sounds. It is one step of Undo by itself, whatever is being moved at that moment. */
-const ADDS_SOUNDS: ReadonlySet<AppAction['type']> = new Set<AppAction['type']>([
+/** What adds or removes sounds. It is one step of Undo by itself, whatever is being moved at that moment. */
+const OWN_STEPS: ReadonlySet<AppAction['type']> = new Set<AppAction['type']>([
   'COMMIT_PREPARED_IMPORTS',
   'COMMIT_PREPARED_SLICES',
   'COMMIT_PREPARED_RECORDINGS',
   'IMPORT_OP1_DRUM_PRESET',
   'COMMIT_STUDIO_SEED',
   'APPLY_WITHOUT_UNDO',
+  'CLEAR_DRUM_SAMPLE',
+  'CLEAR_ALL_DRUM_SAMPLES',
+  'CLEAR_MULTISAMPLE_FILE',
+  'CLEAR_ALL_MULTISAMPLE_FILES',
 ]);
+/** A reset is several actions in one, and removes sounds with one of them. */
+const isOwnStep = (action: AppAction): boolean =>
+  OWN_STEPS.has(action.type) || (action.type === 'BATCH_EDIT' && action.payload.some(isOwnStep));
 export function reduceHistory(
   h: ProjectHistory,
   action: AppAction,
@@ -205,7 +212,7 @@ export function reduceHistory(
   if (action.type === 'RESTORE_SESSION') return createHistory(next);
   if (sameProject(h.present, next)) return { ...h, present: next };
   const before = selectEditableProject(h.present);
-  if (h.group && ADDS_SOUNDS.has(action.type)) {
+  if (h.group && isOwnStep(action)) {
     const settled = finishGroup(h);
     return boundHistory({
       ...settled,

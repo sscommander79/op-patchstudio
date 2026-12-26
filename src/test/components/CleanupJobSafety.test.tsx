@@ -382,10 +382,19 @@ describe('cleanup jobs and the live project', () => {
       expect(context.state.drumSamples[0].audioBuffer).toBe(original);
     });
 
+    it('says that the samples changed for Back, when the last one that was ticked is gone', async () => {
+      const { user } = await ask();
+      act(() => context.dispatch({ type: 'CLEAR_DRUM_SAMPLE', payload: 0 }));
+      expect(boxes()).toEqual(['2. second.wav false']);
+      await user.click(screen.getByRole('button', { name: 'Back to cleanup' }));
+      expect(screen.getByRole('alert')).toHaveTextContent(/^Samples changed while Processing/);
+      expect(context.state.undoQuestions).toEqual([]);
+    });
     it('says nothing for Back, nor when the dialog is closed after it', async () => {
       const { user } = await ask();
       await user.click(screen.getByRole('button', { name: 'Back to cleanup' }));
       expect(context.state.undoQuestions).toEqual([]);
+      expect(screen.queryByRole('alert')).toBeNull();
       await user.click(screen.getByRole('button', { name: 'Cancel' }));
       expect(told()).toEqual([]);
     });

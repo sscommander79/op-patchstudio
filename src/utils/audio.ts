@@ -84,22 +84,21 @@ export async function readWavMetadataFromArrayBuffer(
 
     // Parse WAV header
     const header = parseWavHeader(dataView);
+    const native = parseNativeAudioHeader(arrayBuffer);
 
     const smplData = parseSmplChunk(
       dataView,
       header.sampleRate,
-      header.dataLength /
-        Math.max(1, header.channels * header.sampleRate * (header.containerBitDepth / 8)),
+      // The frames that the decoder makes. Of a compressed file it knows them only afterwards.
+      native.estimatedFrames
+        ? header.dataLength /
+            Math.max(1, header.channels * header.sampleRate * (header.containerBitDepth / 8))
+        : native.frames / header.sampleRate,
       filename,
       mapping,
     );
 
-    const audioBuffer = await decodeAudioAtSourceRate(
-      arrayBuffer,
-      parseNativeAudioHeader(arrayBuffer),
-      allowResampled,
-      signal,
-    );
+    const audioBuffer = await decodeAudioAtSourceRate(arrayBuffer, native, allowResampled, signal);
 
     // Calculate duration from decoded audio buffer
     const duration = audioBuffer.duration;
@@ -168,7 +167,8 @@ function parseSmplChunk(
       if (smplOffset + 28 < dataView.byteLength) {
         const numLoops = dataView.getUint32(smplOffset + 28, true);
 
-        if (numLoops > 0 && smplOffset + 36 + 24 <= dataView.byteLength) {
+        // The chunk has to hold all of the loop. What comes after it is something else.
+        if (numLoops > 0 && chunkSize >= 36 + 24 && smplOffset + 36 + 24 <= dataView.byteLength) {
           // First loop descriptor starts at offset 36
           const loopOffset = smplOffset + 36;
           const loopStartFrames = dataView.getUint32(loopOffset + 8, true);
@@ -179,11 +179,9 @@ function parseSmplChunk(
           // RIFF smpl stores the final frame inclusively; app ranges are [start,end).
           loopEnd = (loopEndFrames + 1) / sampleRate;
           hasLoopData = true;
-          // The chunk has to hold all of the loop. One frame is a loop too, since the end is in it.
+          // One frame is a loop too, since the end is in it.
           bringsLoop =
-            chunkSize >= 36 + 24 &&
-            loopStartFrames <= loopEndFrames &&
-            loopEndFrames < Math.round(duration * sampleRate);
+            loopStartFrames <= loopEndFrames && loopEndFrames < Math.round(duration * sampleRate);
         }
       }
       break;

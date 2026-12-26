@@ -5,7 +5,8 @@ import { AdvancedSection } from '../common/AdvancedSection';
 import { useInTopDialog } from '../../hooks/useOwnedDialog';
 import { changedKitSettings, changedSoundSettings } from '../../utils/changedDrumSettings';
 import './DrumDesign.css';
-import { useAppContext } from '../../context/AppContext';
+import { flushSync } from 'react-dom';
+import { useAppContext, type AppAction } from '../../context/AppContext';
 import { ConfirmationModal } from '../common/ConfirmationModal';
 import {
   RecordingModal,
@@ -24,6 +25,8 @@ import { AUDIO_FILE_ACCEPT, readAudioMetadata } from '../../utils/audioFormats';
 import { nativeRateFailure } from '../../utils/nativeAudioDecoder';
 import { DrumKeyboardContainer } from './DrumKeyboardContainer';
 import { sessionStorageIndexedDB } from '../../utils/sessionStorageIndexedDB';
+import { questionText } from '../../utils/removalQuestion';
+import { wasRefused } from '../../utils/windowClosedNotice';
 import { parseOP1DrumPreset, isOP1DrumPreset } from '../../utils/op1DrumPresetParser';
 import { leftDuringOP1Import } from '../../utils/op1ImportNotice';
 import { AUDIO_CONSTANTS } from '../../utils/constants';
@@ -64,6 +67,7 @@ export function DrumTool({
   const [confirmDialog, setConfirmDialog] = useState<{
     isOpen: boolean;
     message: string;
+    removes?: AppAction;
     onConfirm: () => void | Promise<void>;
   }>({ isOpen: false, message: '', onConfirm: async () => {} });
   const closeQuestion = () =>
@@ -116,7 +120,7 @@ export function DrumTool({
   // also when something else was refused later.
   const {
     drumSamples,
-    projectGeneration,
+    projectGeneration = 0,
     importCommitResult,
     sliceCommitResult,
     recordingCommitResult,
@@ -414,6 +418,7 @@ export function DrumTool({
     setConfirmDialog({
       isOpen: true,
       message: 'are you sure you want to clear this sample?',
+      removes: { type: 'CLEAR_DRUM_SAMPLE', payload: index },
       onConfirm: async () => {
         clearDrumSample(index, chosen, askedIn);
         // Its pad stays in view for the next sound, also when this was the last one.
@@ -531,13 +536,19 @@ export function DrumTool({
     dispatch({ type: 'COMMIT_PREPARED_SLICES', payload: { operationId, prepared } });
   };
 
-  // The instrument change is already committed when this runs, so the dialog always closes;
+  // The change is committed before anything else, so the dialog always closes;
   // a failed library-flag write is reported as a warning about the flag, never as a failed change.
-  const finishCommittedChange = async (title: string) => {
-    closeQuestion();
+  // A change that was refused, because another project came first, has no consequences.
+  const commitThenFinish = async (action: AppAction, title: string) => {
+    flushSync(() => {
+      dispatch(action);
+      // In the same step, since a reset is a new project, and nothing was closed by that.
+      closeQuestion();
+    });
+    const refused = wasRefused(currentStateRef.current, askedIn);
     try {
       // Reset saved to library flag since we're starting fresh
-      await sessionStorageIndexedDB.resetSavedToLibraryFlag();
+      if (!refused) await sessionStorageIndexedDB.resetSavedToLibraryFlag();
     } catch {
       dispatch({
         type: 'ADD_NOTIFICATION',
@@ -557,11 +568,12 @@ export function DrumTool({
       isOpen: true,
       message:
         'Remove all sounds from this instrument? Its settings stay unchanged. Back up your project first if you need to keep a copy.',
+      removes: { type: 'CLEAR_ALL_DRUM_SAMPLES' },
       onConfirm: async () => {
         // Clear all samples and reset to 24 slots
-        dispatch({ type: 'CLEAR_ALL_DRUM_SAMPLES', projectGeneration: askedIn });
+        const action = { type: 'CLEAR_ALL_DRUM_SAMPLES', projectGeneration: askedIn } as const;
         setSelection((current) => ({ ...current, byPerson: false }));
-        await finishCommittedChange('all sounds removed');
+        await commitThenFinish(action, 'all sounds removed');
       },
     });
   };
@@ -571,13 +583,13 @@ export function DrumTool({
       isOpen: true,
       message:
         'Reset the whole instrument? This removes all sounds, discards any imported preset data, and resets its name and all its settings to factory values, also those of the download window. Back up your project first if you need to keep a copy.',
+      removes: { type: 'CLEAR_ALL_DRUM_SAMPLES' },
       onConfirm: async () => {
-        dispatch({
-          type: 'BATCH_EDIT',
-          payload: drumInstrumentResetActions(),
-          projectGeneration: askedIn,
-        });
-        await finishCommittedChange('instrument reset');
+        const payload = drumInstrumentResetActions();
+        await commitThenFinish(
+          { type: 'BATCH_EDIT', payload, projectGeneration: askedIn },
+          'instrument reset',
+        );
       },
     });
   };
@@ -929,7 +941,7 @@ export function DrumTool({
       {/* Confirmation Modal */}
       <ConfirmationModal
         isOpen={confirmDialog.isOpen}
-        message={confirmDialog.message}
+        message={questionText(state, confirmDialog)}
         onConfirm={confirmDialog.onConfirm}
         onCancel={closeQuestion}
       />

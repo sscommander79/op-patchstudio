@@ -4,6 +4,10 @@ import { createHistory, reduceHistory } from '../../utils/projectHistory';
 import { decidePad } from '../../utils/drumPads';
 import { prepareRecordingApplication } from '../../utils/recordingApplication';
 import { prepareSliceApplication } from '../../utils/audioSlicing';
+import {
+  drumInstrumentResetActions,
+  multisampleInstrumentResetActions,
+} from '../../utils/instrumentReset';
 import { generateStudioSeedKit } from '../../utils/studioDemo';
 
 const RATE = 48_000;
@@ -210,4 +214,47 @@ it('the demo kit is a step of its own too, while a slider is held', async () => 
   dispatch({ type: 'END_EDIT', payload: 'slider' });
   expect([undo()[1], volume()]).toEqual([0, 50]);
   expect([undo()[1], volume()]).toEqual([0, 40]);
+});
+
+describe.each<[string, () => AppAction]>([
+  ['Remove', () => ({ type: 'CLEAR_DRUM_SAMPLE', payload: 0 })],
+  ['Clear all', () => ({ type: 'CLEAR_ALL_DRUM_SAMPLES' })],
+  ['Reset', () => ({ type: 'BATCH_EDIT', payload: drumInstrumentResetActions() })],
+  ['Remove', () => ({ type: 'CLEAR_MULTISAMPLE_FILE', payload: 0 })],
+  ['Clear all', () => ({ type: 'CLEAR_ALL_MULTISAMPLE_FILES' })],
+  ['Reset', () => ({ type: 'BATCH_EDIT', payload: multisampleInstrumentResetActions() })],
+])('%s, while a slider is held (case %#)', (_, remove) => {
+  const sounds = () =>
+    [...history.present.drumSamples, ...history.present.multisampleFiles].filter(
+      ({ isLoaded }) => isLoaded,
+    ).length;
+  /** A slider of the kit and one of the instrument, so that each reset leaves one of them. */
+  const volumes = () => [
+    history.present.drumSettings.presetSettings.volume,
+    history.present.multisampleSettings.volume,
+  ];
+  const move = (volume: number) => {
+    dispatch({ type: 'SET_DRUM_PRESET_VOLUME', payload: volume });
+    dispatch({ type: 'SET_MULTISAMPLE_VOLUME', payload: volume });
+  };
+  it('is a step of its own', () => {
+    history = createHistory({ ...initialState });
+    const audioBuffer = audio(12),
+      sound = { file: new File(['a'], 'a.wav'), audioBuffer, metadata: metadata(audioBuffer) };
+    dispatch({ type: 'LOAD_DRUM_SAMPLE', payload: { index: 0, ...sound } });
+    dispatch({ type: 'LOAD_MULTISAMPLE_FILE', payload: sound });
+    move(40);
+    dispatch({ type: 'BEGIN_EDIT', payload: 'slider' });
+    move(50);
+    dispatch(remove());
+    move(60);
+    dispatch({ type: 'END_EDIT', payload: 'slider' });
+    expect([sounds(), ...volumes()]).toEqual([1, 60, 60]);
+    dispatch({ type: 'UNDO' });
+    expect(sounds()).toBe(1);
+    dispatch({ type: 'UNDO' });
+    expect([sounds(), ...volumes()]).toEqual([2, 50, 50]);
+    dispatch({ type: 'UNDO' });
+    expect([sounds(), ...volumes()]).toEqual([2, 40, 40]);
+  });
 });
