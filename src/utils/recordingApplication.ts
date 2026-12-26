@@ -300,6 +300,8 @@ export async function prepareRecordingApplication(options: {
   planProjectAudioCapacity([...options.state.drumSamples, ...existingZones], estimates);
   const assets: PreparedRecordingAsset[] = [];
   for (const take of candidates) {
+    // Long takes are read for a while, so the page gets a turn between any two of them.
+    if (assets.length) await new Promise<void>((resolve) => setTimeout(resolve));
     if (options.signal?.aborted) throw new DOMException('Recording Apply canceled', 'AbortError');
     const payload = encodeStoredAudio(take.audioBuffer);
     const file = new File([payload], recordingFileName(take.name), { type: STORED_AUDIO_TYPE });
@@ -313,7 +315,6 @@ export async function prepareRecordingApplication(options: {
       pad: take.pad,
       namedByApp: take.namedByApp,
     });
-    await Promise.resolve();
   }
   return {
     instrument: options.instrument,

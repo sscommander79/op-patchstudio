@@ -78,6 +78,53 @@ async function regions() {
   return patch.regions.map(({ lokey, framecount }) => [lokey - 52, framecount]);
 }
 
+describe('preparing several takes', () => {
+  beforeEach(() => void (history = createHistory(initialState)));
+
+  /** The takes that were read before the page had another turn after the one before it. */
+  async function prepareAndWatch(count: number, stopAfter = Infinity) {
+    const takes = Array.from({ length: count }, (_, index) => take(index, index + 1)),
+      controller = new AbortController(),
+      read: string[] = [],
+      inOneGo: string[] = [];
+    let hadTurn = true;
+    for (const { id, audioBuffer } of takes) {
+      const channel = audioBuffer.getChannelData.bind(audioBuffer);
+      vi.spyOn(audioBuffer, 'getChannelData').mockImplementation((index) => {
+        if (!hadTurn) inOneGo.push(id);
+        hadTurn = false;
+        read.push(id);
+        setTimeout(() => {
+          hadTurn = true;
+          if (read.length === stopAfter) controller.abort();
+        });
+        return channel(index);
+      });
+    }
+    const outcome = await prepareRecordingApplication({
+      instrument: 'drum',
+      takes,
+      state: now(),
+      target: { kind: 'drum' },
+      signal: controller.signal,
+    }).catch((reason: Error) => reason);
+    return { ids: takes.map(({ id }) => id), read, inOneGo, outcome };
+  }
+
+  it('gives the page a turn between any two of them', async () => {
+    const { ids, read, inOneGo, outcome } = await prepareAndWatch(5);
+    expect(read).toEqual(ids);
+    expect(inOneGo).toEqual([]);
+    expect(outcome).toMatchObject({ assets: ids.map((id) => ({ id })) });
+  });
+
+  it('reads no more of them once the recorder was closed', async () => {
+    const { ids, read, outcome } = await prepareAndWatch(5, 2);
+    expect(read).toEqual(ids.slice(0, 2));
+    expect(outcome).toMatchObject({ name: 'AbortError' });
+  });
+});
+
 describe('takes of a drum kit, each with a pad of its own', () => {
   beforeEach(() => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
