@@ -945,7 +945,10 @@ export async function prepareSliceApplication(options: PrepareOptions) {
   };
 }
 
-export type PreparedSliceApplication = Awaited<ReturnType<typeof prepareSliceApplication>>;
+export type PreparedSliceApplication = Awaited<ReturnType<typeof prepareSliceApplication>> & {
+  /** The project that was open when the slicer opened. */
+  projectGeneration?: number;
+};
 
 /** Re-check current source, full-project capacity and destinations immediately before one reducer commit. */
 export function finalizeSliceApplication(

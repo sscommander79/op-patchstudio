@@ -4,6 +4,8 @@ import { ADD_SOUNDS, applyAudioImport } from './import-helpers';
 import {
   drumAdvanced,
   drumSound,
+  drumSource,
+  openDrumSources,
   expectDrumLoaded,
   gotoWorkspace,
   openAdvanced,
@@ -548,6 +550,34 @@ test.describe('another project that is opened closes', () => {
         await expect(range(page)).toHaveText(/^0\.000–/);
       }
     });
+});
+
+test('another project that is opened gets no sounds that were cut for the one before', async ({
+  page,
+}) => {
+  await holdFile(page, 'other.zip');
+  await openDemoKit(page);
+  await openBackup(page, await backup(page));
+  await isHeld(page);
+  await openDrumSources(page);
+  const choosing = page.waitForEvent('filechooser');
+  await drumSource(page, 'Slice a recording').click();
+  const outside = tone('outside.wav');
+  // Silence before it, so that a beginning is heard.
+  outside.buffer.fill(0, 44, 44 + 4800);
+  await (await choosing).setFiles(outside);
+  const slicer = page.getByRole('dialog', { name: 'slice audio' }),
+    add = slicer.getByRole('button', { name: 'Add sounds to kit', exact: true });
+  await expect(add).toBeEnabled();
+  await letGo(page);
+  await expect(openedBackup(page)).toBeAttached();
+  await add.click();
+  await expect(slicer.getByRole('alert')).toHaveText(
+    /^Another project was opened\. These sounds were cut for the one before, so nothing was added\./,
+  );
+  await page.keyboard.press('Escape');
+  await expect(slicer).toHaveCount(0);
+  await expectDrumLoaded(page, 10);
 });
 
 test('another project that is opened ends the sound of a key that is held', async ({ page }) => {
