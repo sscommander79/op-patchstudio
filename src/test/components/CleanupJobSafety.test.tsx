@@ -1,8 +1,9 @@
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runPcmKernel, type PcmJobs } from '../../audio/processing/kernels';
 import { ProcessingButton, ProcessingDialog } from '../../components/common/ProcessingDialog';
+import { ProjectToolbar } from '../../components/common/ProjectToolbar';
 import {
   AppContextProvider,
   appReducer,
@@ -13,7 +14,9 @@ import {
   type AppState,
 } from '../../context/AppContext';
 import { DEFAULT_CLEANUP_OPTIONS, prepareCleanup } from '../../utils/audioCleanup';
+import * as projectArchive from '../../utils/projectArchive';
 import * as projectHistory from '../../utils/projectHistory';
+import type { RestoredProject } from '../../utils/projectSerialization';
 import { applyWithoutUndo, undoAgreement, undoWarning } from '../fixtures/undoLossQuestion';
 
 type Cleanup = PcmJobs['cleanup'];
@@ -255,7 +258,7 @@ describe('cleanup jobs and the live project', () => {
       await finishWithoutRendering();
       expect(jobs.held[0].signal!.aborted).toBe(false);
     });
-    expect(context.state.guardedEditResult).toMatchObject({ status: 'stale' });
+    expect(context.state.guardedEditResults).toMatchObject([{ status: 'stale' }]);
     expect(context.state.drumSamples[0].audioBuffer).toBe(replacement);
     expect(screen.getByRole('alert')).toHaveTextContent(/Samples changed while Processing/);
   });
@@ -389,6 +392,9 @@ describe('cleanup jobs and the live project', () => {
       await user.click(screen.getByRole('button', { name: 'Back to cleanup' }));
       expect(screen.getByRole('alert')).toHaveTextContent(/^Samples changed while Processing/);
       expect(context.state.undoQuestions).toEqual([]);
+      // Apply can take no focus, since nothing is ticked.
+      expect(screen.getByRole('button', { name: 'Apply cleanup' })).toBeDisabled();
+      expect(screen.getByRole('checkbox', { name: 'Select all' })).toHaveFocus();
     });
     it('says nothing for Back, nor when the dialog is closed after it', async () => {
       const { user } = await ask();
@@ -433,6 +439,73 @@ describe('cleanup jobs and the live project', () => {
     expect(context.state.undoQuestions).toEqual([]);
   });
 
+  describe('together with a backup that opens in the same moment', () => {
+    const both = async (first: 'cleanup' | 'backup') => {
+      let arrive!: (value: RestoredProject) => void;
+      vi.spyOn(projectArchive, 'importProjectArchive').mockReturnValueOnce(
+        new Promise((resolve) => (arrive = resolve)),
+      );
+      const user = userEvent.setup();
+      render(
+        <AppContextProvider>
+          <Probe />
+          <ProjectToolbar />
+          <ProcessingButton instrument="drum" focusedIndex={0} />
+        </AppContextProvider>,
+      );
+      act(() => context.dispatch(restore(project())));
+      fireEvent.change(screen.getByLabelText('Project backup file'), {
+        target: { files: [new File(['x'], 'slow.opstudio')] },
+      });
+      await user.click(screen.getByRole('button', { name: 'Processing' }));
+      await user.click(screen.getByRole('button', { name: 'Apply cleanup' }));
+      await waitFor(() => expect(jobs.held).toHaveLength(1));
+      const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+      const backup = {
+        ...initialState,
+        drumSamples: [{ ...loaded('other.wav', 0.5), originalIndex: 0 }],
+      };
+      // Both are reduced before anything is rendered.
+      await act(async () => {
+        if (first === 'backup') arrive(backup);
+        else jobs.held[0].finish();
+        await settle();
+        if (first === 'backup') jobs.held[0].finish();
+        else arrive(backup);
+        await settle();
+      });
+      return user;
+    };
+
+    it('closes when the cleanup came first, and the backup is refused', async () => {
+      await both('cleanup');
+      expect(dialog()).not.toBeInTheDocument();
+      expect(screen.getByRole('status', { name: 'Cleanup result' })).toHaveTextContent(
+        'Cleanup applied to 1 sample.',
+      );
+      expect(context.state.drumSamples[0]).toMatchObject({
+        name: 'first.wav',
+        hasBeenEdited: true,
+      });
+      expect(screen.getByText(/^Could not open project/)).toBeVisible();
+    });
+
+    it('says why when the backup came first, and Apply works again', async () => {
+      const user = await both('backup');
+      expect(screen.getByText('Opened project backup slow.opstudio')).toBeVisible();
+      expect(within(dialog()!).getByRole('alert')).toHaveTextContent(/^Samples changed/);
+      await user.click(screen.getByRole('checkbox', { name: 'Select all' }));
+      await user.click(screen.getByRole('button', { name: 'Apply cleanup' }));
+      await waitFor(() => expect(jobs.held).toHaveLength(2));
+      await finish(1);
+      expect(dialog()).not.toBeInTheDocument();
+      expect(context.state.drumSamples[0]).toMatchObject({
+        name: 'other.wav',
+        hasBeenEdited: true,
+      });
+    });
+  });
+
   it('shows a refusal from the job and allows another attempt', async () => {
     const { user } = await startCleanup();
     await act(async () => jobs.held[0].fail(new Error('Cleanup requires finite audio samples.')));
@@ -456,12 +529,12 @@ describe('COMMIT_GUARDED_EDIT', () => {
     const state = project();
     const commit = await prepare(state);
     const applied = appReducer(state, commit);
-    expect(applied.guardedEditResult).toMatchObject({ status: 'applied' });
+    expect(applied.guardedEditResults).toMatchObject([{ status: 'applied' }]);
     expect(applied.drumSamples.every(({ hasBeenEdited }) => hasBeenEdited)).toBe(true);
 
     const edited = { ...state, drumSamples: [...state.drumSamples] };
     const refused = appReducer(edited, commit);
-    expect(refused.guardedEditResult).toMatchObject({ status: 'stale' });
+    expect(refused.guardedEditResults).toMatchObject([{ status: 'stale' }]);
     expect(refused.drumSamples).toBe(edited.drumSamples);
   });
 

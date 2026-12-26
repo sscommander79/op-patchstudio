@@ -82,9 +82,11 @@ const withdraw: AppAction = {
   payload: { operationId: 'question', notice },
 };
 
+const edited = (state: AppState) => state.guardedEditResults?.at(-1);
+
 describe.each([
-  ['a cleanup', cleanup, 'guardedEditResult', 'applied', 'stale'],
-  ['an import', replace, 'importCommitResult', 'committed', 'rejected'],
+  ['a cleanup', cleanup, edited, 'applied', 'stale'],
+  ['an import', replace, (state: AppState) => state.importCommitResult, 'committed', 'rejected'],
 ] as const)('%s that Undo cannot keep', (_name, propose, result, applied, refused) => {
   const open = () => {
     let history = createHistory(project());
@@ -98,7 +100,7 @@ describe.each([
 
   it('is not applied, and asking is no edit', () => {
     const { before, now } = open();
-    expect(now().present[result]).toMatchObject({ operationId: 'question', status: 'undo-loss' });
+    expect(result(now().present)).toMatchObject({ operationId: 'question', status: 'undo-loss' });
     expect(now().present.multisampleFiles).toBe(before.multisampleFiles);
     expect(now().present.undoQuestions).toHaveLength(1);
     expect(now().past).toHaveLength(1);
@@ -107,7 +109,7 @@ describe.each([
   it('is applied once by a yes; the same yes does nothing a second time', () => {
     const { go, now } = open();
     go(yes);
-    expect(now().present[result]).toMatchObject({ status: applied });
+    expect(result(now().present)).toMatchObject({ status: applied });
     expect(buffer(now().present)).toBe(small.audioBuffer);
     expect(now().past).toEqual([]);
     const { present } = now();
@@ -142,7 +144,7 @@ describe.each([
       go(edit);
       const changed = now();
       go(yes);
-      expect(now().present[result]).toMatchObject({ operationId: 'question', status: refused });
+      expect(result(now().present)).toMatchObject({ operationId: 'question', status: refused });
       expect(buffer(now().present)).toBe(buffer(before));
       expect(now().past).toEqual(changed.past);
       expect(now().future).toEqual(changed.future);
@@ -152,9 +154,9 @@ describe.each([
       expect(now().present).toBe(present);
 
       go(propose(now().present));
-      expect(now().present[result]).toMatchObject({ status: 'undo-loss' });
+      expect(result(now().present)).toMatchObject({ status: 'undo-loss' });
       go(yes);
-      expect(now().present[result]).toMatchObject({ status: applied });
+      expect(result(now().present)).toMatchObject({ status: applied });
     },
   );
 
@@ -165,7 +167,7 @@ describe.each([
     const { go, now } = open();
     go(harmless);
     go(yes);
-    expect(now().present[result]).toMatchObject({ status: applied });
+    expect(result(now().present)).toMatchObject({ status: applied });
   });
 
   it('can be withdrawn, which is told once and never after success', () => {
@@ -210,13 +212,24 @@ it('a cleanup and an import can both wait, and each yes answers only its own que
     payload: { operationId: 'two' },
   });
   expect(answered.importCommitResult).toMatchObject({ operationId: 'two', status: 'committed' });
-  expect(answered.guardedEditResult).toMatchObject({ operationId: 'one', status: 'undo-loss' });
+  expect(edited(answered)).toMatchObject({ operationId: 'one', status: 'undo-loss' });
   expect(answered.undoQuestions).toMatchObject([{ operationId: 'one' }]);
   // The project has changed, so the other yes is worth nothing any more.
   const late = appReducer(answered, {
     type: 'APPLY_WITHOUT_UNDO',
     payload: { operationId: 'one' },
   });
-  expect(late.guardedEditResult).toMatchObject({ operationId: 'one', status: 'stale' });
+  expect(edited(late)).toMatchObject({ operationId: 'one', status: 'stale' });
   expect(late.multisampleFiles).toBe(answered.multisampleFiles);
+});
+
+it('each guarded edit has its own answer, and only the last few are kept', () => {
+  const stale = (operationId: string): AppAction => ({
+    type: 'COMMIT_GUARDED_EDIT',
+    payload: { operationId, expected: { drumSamples: [] }, edits: [] },
+  });
+  const ids = Array.from({ length: 30 }, (_, index) => `${index}`),
+    after = [...ids, '29'].map(stale).reduce(appReducer, project()),
+    kept = after.guardedEditResults!.map(({ operationId }) => operationId);
+  expect(kept).toEqual(ids.slice(-8));
 });
