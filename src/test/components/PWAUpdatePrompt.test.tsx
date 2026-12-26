@@ -1,7 +1,14 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RegisterSWOptions } from 'vite-plugin-pwa/types';
 import { PWAUpdatePrompt } from '../../components/common/PWAUpdatePrompt';
+import { DrumTool } from '../../components/drum/DrumTool';
+import {
+  AppContextProvider,
+  initialState,
+  useAppContext,
+  type AppAction,
+} from '../../context/AppContext';
 
 const pwa = vi.hoisted(() => ({
   options: undefined as RegisterSWOptions | undefined,
@@ -19,6 +26,33 @@ vi.mock('virtual:pwa-register', () => ({
     return pwa.update;
   },
 }));
+
+/** Loads two drum sounds, so that the windows of the real kit have something to work on. */
+function LoadSounds() {
+  const { dispatch } = useAppContext();
+  const load = () => {
+    const audioBuffer = new AudioContext().createBuffer(1, 8_000, 8_000);
+    dispatch({
+      type: 'RESTORE_SESSION',
+      payload: {
+        ...initialState,
+        drumSamples: ['kick.wav', 'snare.wav'].map((name, index) => ({
+          ...initialState.drumSamples[0],
+          file: new File([name], name),
+          audioBuffer,
+          name,
+          isLoaded: true,
+          outPoint: 1,
+          duration: 1,
+          isAssigned: true,
+          assignedKey: index,
+          originalIndex: index,
+        })),
+      } as unknown as Extract<AppAction, { type: 'RESTORE_SESSION' }>['payload'],
+    });
+  };
+  return <button onClick={load}>load sounds</button>;
+}
 
 describe('PWAUpdatePrompt', () => {
   beforeEach(() => {
@@ -165,6 +199,55 @@ describe('PWAUpdatePrompt', () => {
     expect(reloadPage).not.toHaveBeenCalled();
   });
 
+  it('does not bring the notice back when the other tabs are told of after Later', () => {
+    render(<PWAUpdatePrompt />);
+    const blocked = () =>
+      act(() =>
+        navigator.serviceWorker.dispatchEvent(
+          new MessageEvent('message', { data: { type: 'OPSTUDIO_UPDATE_BLOCKED_OPEN_TABS' } }),
+        ),
+      );
+    act(() => pwa.options?.onNeedRefresh?.());
+    updateNow();
+    fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+    blocked();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    // The next update is a new question.
+    act(() => pwa.options?.onNeedRefresh?.());
+    updateNow();
+    blocked();
+    expect(screen.getByRole('status')).toHaveTextContent('Close other OP-PatchStudio tabs');
+  });
+
+  it.each([
+    ['Trim', 'Trim', 'Playback start seconds', '0.25', 'Cancel'],
+    ['Bulk edit', 'Edit multiple sounds', 'Play mode', 'loop', 'Cancel'],
+  ])('waits for %s with a change that is not saved', (_window, opens, field, value, closes) => {
+    const reloadPage = vi.fn();
+    render(
+      <AppContextProvider>
+        <LoadSounds />
+        <DrumTool />
+        <PWAUpdatePrompt reloadPage={reloadPage} />
+      </AppContextProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'load sounds' }));
+    act(() => pwa.options?.onNeedRefresh?.());
+    updateNow();
+    fireEvent.click(screen.getByRole('button', { name: opens }));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText(field), { target: { value } });
+    takesOver();
+    expect(reloadPage).not.toHaveBeenCalled();
+    // Not at a later press either, as long as the window is open.
+    updateNow();
+    expect(reloadPage).not.toHaveBeenCalled();
+    expect(String((dialog.getByLabelText(field) as HTMLInputElement).value)).toBe(value);
+    fireEvent.click(dialog.getByRole('button', { name: closes }));
+    updateNow();
+    expect(reloadPage).toHaveBeenCalledOnce();
+  });
+
   it.each([
     ['a recorder', { 'data-recording-modal': 'true' }],
     ['a window with work in it', { 'data-workspace-modal': 'import' }],
@@ -172,7 +255,7 @@ describe('PWAUpdatePrompt', () => {
     const reloadPage = vi.fn();
     const page = (open: boolean) => (
       <>
-        {open && <div {...marker} />}
+        {open && <div role="dialog" aria-modal="true" {...marker} />}
         <PWAUpdatePrompt reloadPage={reloadPage} />
       </>
     );
