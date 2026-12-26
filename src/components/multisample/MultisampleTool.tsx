@@ -317,7 +317,7 @@ export function MultisampleTool({
     setConfirmDialog({
       isOpen: true,
       message:
-        'Reset the whole instrument? This removes all sounds, discards any imported preset data, and resets its name, audio output settings, preset settings and envelopes to factory values. Back up your project first if you need to keep a copy.',
+        'Reset the whole instrument? This removes all sounds, discards any imported preset data, and resets its name and all its settings to factory values, also those of the download window. Back up your project first if you need to keep a copy.',
       onConfirm: async () => {
         dispatch({
           type: 'BATCH_EDIT',
