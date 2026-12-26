@@ -184,6 +184,7 @@ test('a stale storage owner detects another revision and cannot overwrite it bef
     try {
       await owner.saveSession(state);
       const unchanged = await owner.hasExternalRevisionChange();
+      const told = new Promise<void>((resolve) => owner.subscribeExternalChange(resolve));
       await other.loadSession();
       await other.saveSession({
         ...state,
@@ -197,6 +198,9 @@ test('a stale storage owner detects another revision and cannot overwrite it bef
         staleSaveRejected = true;
       }
       const retained = (await db.getSession('current-session')).drumSettings.presetName;
+      // The notice of a save comes a moment after it. One that comes while the same save is being
+      // restored makes the owner refuse once, which loses nothing and is not what is tested here.
+      await told;
       const restored = await owner.restoreSession();
       const afterRestore = await owner.hasExternalRevisionChange();
       return {

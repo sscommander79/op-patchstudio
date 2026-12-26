@@ -29,10 +29,11 @@ const fillStorage = (page: Page, full: boolean) =>
     (Reflect.get(window, 'synth') as Synth).storageFull = storageFull;
   }, full);
 /**
- * With three notes: two that agree are enough to correct a sound, also when the browser lost pieces
- * of the third. With two notes, one such take takes the offer away, and rightly so.
+ * With five notes: two that agree are enough to correct a sound, also when the browser lost pieces
+ * of the others. With three, WebKit on GitHub once left only one that could be recognised, and then
+ * there is no offer, and rightly so.
  */
-const THREE_NOTES = 6;
+const FIVE_NOTES = 3;
 /** Opens the recorder with this instrument and two notes an octave apart, or more in between. */
 async function connect(page: Page, step = 12) {
   const dialog = await openRecorder(page);
@@ -78,16 +79,16 @@ const button = (dialog: Locator, name: string | RegExp) => dialog.getByRole('but
 const heading = (dialog: Locator, name: string) =>
   expect(summary(dialog).getByRole('heading', { name })).toBeVisible({ timeout: 60_000 });
 
-test.setTimeout(120_000);
+test.setTimeout(180_000);
 
 test('three sounds become three presets, one is corrected, and it opens from the Library', async ({
   page,
 }) => {
   await installSynth(page);
   await gotoWorkspace(page, 'multisample');
-  const dialog = await connect(page, THREE_NOTES);
+  const dialog = await connect(page, FIVE_NOTES);
   await list(dialog, ['Bass', 'Lead', 'Low']);
-  await expect(dialog.getByText(/^Records 3 sounds with 3 notes each/)).toBeVisible();
+  await expect(dialog.getByText(/^Records 3 sounds with 5 notes each/)).toBeVisible();
   await check(page, dialog);
   await start(dialog);
   await expect(button(dialog, 'Stop recording')).toBeFocused();
@@ -96,13 +97,13 @@ test('three sounds become three presets, one is corrected, and it opens from the
   });
   await heading(dialog, 'All 3 sounds are saved in the Library');
   expect(await played(page)).toEqual(
-    [1, 2, 3].flatMap((program) => [60, 66, 72].map((note) => [program, note])),
+    [1, 2, 3].flatMap((program) => [60, 63, 66, 69, 72].map((note) => [program, note])),
   );
   const sounds = summary(dialog).getByRole('listitem');
-  await expect(sounds.nth(0)).toContainText('Saved as “Bass” with 3 notes.');
+  await expect(sounds.nth(0)).toContainText('Saved as “Bass” with 5 notes.');
   await expect(sounds.nth(0).getByRole('button')).toHaveCount(0);
-  await sounds.nth(2).getByRole('button', { name: 'Move 3 recordings 1 octave lower' }).click();
-  await expect(sounds.nth(2)).toContainText('3 recordings were moved 1 octave lower.');
+  await sounds.nth(2).getByRole('button', { name: 'Move 5 recordings 1 octave lower' }).click();
+  await expect(sounds.nth(2)).toContainText('5 recordings were moved 1 octave lower.');
   // It is still there after the recorder was closed, and nothing came into the project.
   await button(dialog, 'Close').first().click();
   await expect(dialog).toBeHidden();
@@ -114,13 +115,13 @@ test('three sounds become three presets, one is corrected, and it opens from the
   for (const name of ['Bass', 'Lead', 'Low']) await expect(load(page, name)).toBeVisible(OPENING);
   await load(page, 'Low').click();
   await expect(page.getByRole('region', { name: /Multisample instrument/ })).toBeVisible(OPENING);
-  await expectMultisampleLoaded(page, 3);
+  await expectMultisampleLoaded(page, 5);
   const path = await (await downloadDevicePreset(page)).path(),
     zip = await JSZip.loadAsync(await readFile(path)),
     entry = Object.values(zip.files).find((file) => file.name.endsWith('patch.json'))!,
     patch = JSON.parse(await entry.async('string')) as { regions: { 'pitch.keycenter': number }[] };
   expect(patch.regions.map((region) => region['pitch.keycenter']).sort((a, b) => a - b)).toEqual([
-    48, 54, 60,
+    48, 51, 54, 57, 60,
   ]);
 });
 
@@ -255,7 +256,7 @@ test('Undo and Redo of the open project stay as they were, whatever comes of a r
 test('the list, the run and the summary fit small screens and large text', async ({ page }) => {
   await installSynth(page);
   await gotoWorkspace(page, 'multisample');
-  const dialog = await connect(page, THREE_NOTES),
+  const dialog = await connect(page, FIVE_NOTES),
     fits = async (selector: string, parts: number) => {
       const all = dialog.locator(selector);
       await expect(all).toHaveCount(parts);
@@ -329,7 +330,7 @@ test('the list, the run and the summary fit small screens and large text', async
   await dialog.getByRole('radio', { name: /program change$/ }).check();
   await check(page, dialog);
   await start(dialog);
-  await expect(summary(dialog).getByRole('button', { name: /^Move 3/ })).toBeVisible({
+  await expect(summary(dialog).getByRole('button', { name: /^Move 5/ })).toBeVisible({
     timeout: 60_000,
   });
   await fits('.studio-sounds-summary', 1);
