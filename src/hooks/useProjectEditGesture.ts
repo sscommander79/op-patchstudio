@@ -112,10 +112,12 @@ export function useProjectEditGesture(token: string) {
   const beginForSliderKey = useCallback(
     (event: KeyboardEvent<HTMLElement>) => {
       if (!MOVING.test(event.key)) return;
+      // The pointer was let go just now, and what it did is a step of its own.
+      if (heldRef.current?.leaving) finish();
       keyRef.current = event.key;
       begin();
     },
-    [begin],
+    [begin, finish],
   );
 
   return {

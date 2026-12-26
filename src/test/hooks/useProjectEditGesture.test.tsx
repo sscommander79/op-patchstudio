@@ -242,6 +242,22 @@ describe('a movement of a slider is one step of Undo', () => {
     expect(fader.value).toBe('20');
   });
 
+  it('and a key that follows at once is another step', async () => {
+    const { fader, start, move } = open();
+    fireEvent.pointerDown(fader, { pointerId: 1 });
+    move(20);
+    fireEvent.pointerUp(fader, { pointerId: 1 });
+    fireEvent.keyDown(fader, { key: 'ArrowRight' });
+    move(21);
+    await afterwards();
+    move(22);
+    fireEvent.keyUp(fader, { key: 'ArrowRight' });
+    undo();
+    expect(fader.value).toBe('20');
+    undo();
+    expect(fader.value).toBe(start);
+  });
+
   it.each(['take the control away', 'close'])(
     'and what was changed stays a step of its own when the control goes away while it is held (%s)',
     (goes) => {
