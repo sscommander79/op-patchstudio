@@ -8,6 +8,7 @@ import {
   samplesOf,
   type CleanupOptions,
 } from '../../utils/audioCleanup';
+import { hasSameAudio } from '../../utils/multisampleZones';
 import { AccessibleDialog } from './AccessibleDialog';
 import { ignoreHeldEnter } from '../../utils/ignoreHeldEnter';
 import { processingButtonStyle } from './processingButtonStyle';
@@ -83,10 +84,30 @@ export function ProcessingDialog({
   const [selected, setSelected] = useState(
     () => new Set(loaded.some(({ index }) => index === focusedIndex) ? [focusedIndex] : []),
   );
-  const [options, setOptions] = useState<CleanupOptions>({ ...DEFAULT_CLEANUP_OPTIONS });
-  const [error, setError] = useState<string | null>(null);
   /** The cleanup offered to the project and not yet settled, also while its question is open. */
   const offer = useRef<{ operationId: string; count: number; agreed: boolean } | null>(null);
+  // Sounds can come, go or change places while the window waits. Those that were ticked stay ticked, wherever
+  // they are now, and without any of them there is nothing left that it was opened for.
+  const shown = useRef(samples);
+  useLayoutEffect(() => {
+    const before = shown.current;
+    if (before === samples) return;
+    shown.current = samples;
+    if (job.current || offer.current || before !== openingSamples.current) return;
+    openingSamples.current = samples;
+    const kept = [...selected].flatMap((index) => {
+      const itself = samples.indexOf(before[index]);
+      if (itself >= 0) return [itself];
+      const same = samples.flatMap((sample, at) =>
+        hasSameAudio(sample, before[index]) ? [at] : [],
+      );
+      return same.length === 1 ? same : [];
+    });
+    if (selected.size && !kept.length) onClose();
+    else setSelected(new Set(kept));
+  }, [samples, selected, onClose]);
+  const [options, setOptions] = useState<CleanupOptions>({ ...DEFAULT_CLEANUP_OPTIONS });
+  const [error, setError] = useState<string | null>(null);
   const [question, setQuestion] = useState(false);
   const applyButton = useRef<HTMLButtonElement>(null);
   const wasAsked = useRef(false);
