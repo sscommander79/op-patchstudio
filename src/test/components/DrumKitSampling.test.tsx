@@ -58,7 +58,7 @@ let hold: Promise<void> | undefined;
 let inputRate: number;
 /** Each note has a length of its own, by which it is recognised in the export. */
 const framesOf = (note: number) => 4_000 + note;
-const isNoteOn = ([status]: number[]) => status === 0x90;
+const isNoteOn = ([status]: number[]) => (status & 0xf0) === 0x90;
 const notesOn = () =>
   midi.outputs[0].send.mock.calls
     .map(([data]) => data as number[])
@@ -1301,6 +1301,19 @@ describe('silent and unfinished notes', () => {
     expect(button('Record the 2 silent notes again')).toBeEnabled();
   });
 
+  it('are settled by a new run on the right channel, which that advice led to', async () => {
+    silent = new Set([36, 37]);
+    const { user } = await openKit(2);
+    await run(user, 0);
+    expect(silentPads()).toMatch(/MIDI channel/);
+    silent = new Set();
+    set('MIDI channel', 2);
+    await hear(user);
+    await user.click(start());
+    await finished(2);
+    expect(silentPads()).toBe('');
+  });
+
   it('are that advice again when nothing was heard the second time either', async () => {
     silent = new Set([36, 37]);
     const { user } = await openKit(2);
@@ -2008,6 +2021,71 @@ describe('a pad that only an exported sound uses', () => {
       await run(user, 2);
       await add(user);
       expect(await exported()).toEqual(kit([2, 37], [5, 36]));
+    });
+
+    it('is played as well when a recording by hand replaces the sound of the other pad', async () => {
+      const target: RecordingTarget = { kind: 'drum', padIndex: 4 };
+      const { user } = open(both, target, () => {
+        exportTo(2);
+        const { audioBuffer, file } = context.state.drumSamples[4];
+        target.expected = { audioBuffer, file };
+      });
+      await user.click(button('Start recording'));
+      await waitFor(() => expect(button('Stop recording')).toBeEnabled());
+      await user.click(button('Stop recording'));
+      await waitFor(() => expect(rows()).toHaveLength(1));
+      const question = () => within(screen.getByRole('group', { name: /^This pad already has/ }));
+      await user.click(question().getByRole('radio', { name: 'Replace' }));
+      await choose(user);
+      await hear(user);
+      set('First pad', 2);
+      set('First note', 37);
+      set('Number of pads', 1);
+      await user.click(screen.getByRole('radio', { name: /^Replace it/ }));
+      const why = () => document.querySelector('[data-kit-unseen]');
+      expect(why()).toBeNull();
+      // Only as long as that recording is added too, in the place of the sound.
+      const byHand = screen.getByRole('checkbox', { name: /^Select .* of 1$/ });
+      await user.click(byHand);
+      expect(why()?.textContent).toMatch(reason);
+      await user.click(byHand);
+      clipped = new Set([37]);
+      await run(user, 2);
+      clipped = new Set();
+      expect(retry(2)).toBeEnabled();
+      await user.click(retry(2));
+      await finished(2);
+      expect(notesOn()).toEqual([37, 37]);
+      await add(user);
+      expect((await exported()).map(([pad]) => pad)).toEqual([2, 5]);
+    });
+
+    it('is not recorded again while it is undecided, but the reason is told at once', async () => {
+      const { user } = open(both, undefined, () => exportTo(2));
+      await choose(user);
+      await hear(user);
+      set('Number of pads', 5);
+      await user.click(screen.getByRole('radio', { name: /^Replace them/ }));
+      clipped = new Set([37]);
+      await run(user, 5);
+      clipped = new Set();
+      expect(retry(2)).toBeEnabled();
+      const replace = (note: number) => row(note).getByRole('checkbox', { name: /^Replace “/ });
+      await user.click(replace(37));
+      expect(retry(2)).toBeEnabled();
+      await user.click(replace(40));
+      expect(retry(2)).toBeDisabled();
+      expect(retry(2)).toHaveAccessibleDescription(reason);
+      // Both can still be decided, in any order, since both can be replaced together.
+      await user.click(replace(37));
+      expect(replace(37)).toBeChecked();
+      await user.click(replace(37));
+      await user.click(row(37).getByRole('button', { name: /^Remove .* of \d+$/ }));
+      expect(screen.queryByRole('button', { name: AGAIN })).toBeNull();
+      expect(document.querySelector('[data-again-unseen]')?.textContent).toMatch(reason);
+      await user.click(replace(40));
+      expect(document.querySelector('[data-again-unseen]')).toBeNull();
+      expect(retry(2)).toBeEnabled();
     });
 
     it('is recorded again only once the recording for the other pad is there to replace its sound', async () => {

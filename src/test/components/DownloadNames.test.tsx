@@ -1,7 +1,16 @@
 import 'fake-indexeddb/auto';
 import { createHash } from 'node:crypto';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useEffect } from 'react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import { useEffect, useState } from 'react';
 import JSZip from 'jszip';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProjectToolbar } from '../../components/common/ProjectToolbar';
@@ -9,6 +18,7 @@ import { AppContextProvider, initialState, useAppContext } from '../../context/A
 import { indexedDB, type PresetSummary } from '../../utils/indexedDB';
 import { downloadBlob } from '../../utils/patchGeneration';
 import { createProjectSnapshot, type RestoredProject } from '../../utils/projectSerialization';
+import { sessionStorageIndexedDB } from '../../utils/sessionStorageIndexedDB';
 import { duplicateZone } from '../fixtures/n5aLegacyDuplicates';
 
 vi.mock('../../utils/patchGeneration', async (importOriginal) => ({
@@ -41,14 +51,25 @@ function project(settings: Partial<Settings>): RestoredProject {
 }
 
 function Page({ instrument, open }: { instrument: Instrument; open: RestoredProject }) {
-  const { state, dispatch } = useAppContext();
+  const { state, dispatch } = useAppContext(),
+    [away, setAway] = useState(false);
   // The controls are those of the instrument that is on the screen.
   useEffect(() => dispatch({ type: 'SET_TAB', payload: instrument }), [dispatch, instrument]);
   const { presetName } = instrument === 'drum' ? state.drumSettings : state.multisampleSettings;
   return (
     <>
       <button onClick={() => dispatch({ type: 'IMPORT_PROJECT', payload: open })}>open it</button>
-      <ProjectToolbar />
+      <button onClick={() => setAway(true)}>go to another page</button>
+      <input
+        aria-label="name on another page"
+        onChange={({ target }) =>
+          dispatch({
+            type: instrument === 'drum' ? 'SET_DRUM_PRESET_NAME' : 'SET_MULTISAMPLE_PRESET_NAME',
+            payload: target.value,
+          })
+        }
+      />
+      {!away && <ProjectToolbar />}
       <output aria-label="project name">{JSON.stringify(presetName)}</output>
       <output aria-label="project error">{state.error}</output>
     </>
@@ -298,6 +319,121 @@ describe('the one name of a download', () => {
     expect(steps).toHaveTextContent('It becomes a folder whose name ends in .preset.');
     expect(steps).not.toHaveTextContent('A/B');
     expect(projectName()).toBe('A/B');
+  });
+});
+
+describe.each(['drum', 'multisample'] as const)('Save without a name (%s)', (instrument) => {
+  const plain = instrument === 'drum' ? 'Drum kit' : 'Instrument',
+    page = (presetName = '') => {
+      const { container } = render(
+          <AppContextProvider>
+            <Page instrument={instrument} open={project({ presetName })} />
+          </AppContextProvider>,
+        ),
+        view = within(container);
+      fireEvent.click(view.getByRole('button', { name: 'open it' }));
+      return {
+        ...view,
+        press: (name: string) => fireEvent.click(view.getByRole('button', { name })),
+        name: () => JSON.parse(view.getByLabelText('project name').textContent!) as string,
+      };
+    },
+    saved = async () =>
+      (await indexedDB.getAllPresets())
+        .map(({ name, data }) => {
+          const { drumSettings, multisampleSettings } = data as Partial<RestoredProject>;
+          return [name, (drumSettings ?? multisampleSettings)?.presetName] as const;
+        })
+        .sort(([a], [b]) => (a < b ? -1 : 1));
+  /** Holds back the end of a save, whose preset is stored already. */
+  function slowSave() {
+    let end!: () => Promise<void>;
+    vi.spyOn(sessionStorageIndexedDB, 'markSessionAsSavedToLibrary').mockReturnValueOnce(
+      new Promise((resolve) => {
+        end = () => act(async () => resolve());
+      }),
+    );
+    return { end, stored: () => waitFor(async () => expect(await saved()).toHaveLength(1)) };
+  }
+
+  it('gives two saves at once two names, each to its project and into its message', async () => {
+    const tabs = [page(), page()];
+    tabs.forEach(({ press }) => press('Save'));
+    for (const tab of tabs) {
+      await waitFor(() => expect(tab.name()).toMatch(/./));
+      expect(tab.getByText(new RegExp(`“${tab.name()}” to the library`))).toBeInTheDocument();
+    }
+    expect(tabs.map(({ name }) => name()).sort()).toEqual([plain, `${plain} 2`]);
+    expect(await saved()).toEqual([
+      [plain, plain],
+      [`${plain} 2`, `${plain} 2`],
+    ]);
+  });
+
+  it.each([
+    ['the same project', []],
+    ['another project', ['open it']],
+  ])('names nothing once the toolbar has gone, in %s', async (_, then) => {
+    const { end, stored } = slowSave(),
+      { press, name } = page();
+    press('Save');
+    await stored();
+    ['go to another page', ...then].forEach(press);
+    await end();
+    expect(name()).toBe('');
+  });
+
+  it('names neither another project nor one that has got a name', async () => {
+    for (const change of ['project', 'name'] as const) {
+      const { end } = slowSave(),
+        view = page();
+      view.press('Save');
+      await waitFor(async () => expect((await saved()).length).toBeGreaterThan(0));
+      // In the moment of the answer, before the toolbar has seen it.
+      await act(async () => {
+        if (change === 'project') view.press('open it');
+        else
+          fireEvent.change(view.getByLabelText('name on another page'), {
+            target: { value: 'Mine' },
+          });
+        await end();
+      });
+      expect(view.name()).toBe(change === 'project' ? '' : 'Mine');
+      cleanup();
+    }
+  });
+
+  it('is not named by an answer that is reduced after the project changed', () => {
+    const { result } = renderHook(useAppContext, { wrapper: AppContextProvider }),
+      { state, dispatch } = result.current,
+      settings = instrument === 'drum' ? 'drumSettings' : 'multisampleSettings',
+      type = instrument === 'drum' ? 'SET_DRUM_PRESET_NAME' : 'SET_MULTISAMPLE_PRESET_NAME',
+      answer = { type, payload: plain, projectGeneration: state.projectGeneration ?? 0 } as const,
+      name = () => result.current.state[settings].presetName;
+    act(() => {
+      dispatch({ type, payload: 'Mine' });
+      dispatch(answer);
+    });
+    expect(name()).toBe('Mine');
+    act(() => {
+      dispatch({ type: 'IMPORT_PROJECT', payload: project({ presetName: '' }) });
+      dispatch(answer);
+    });
+    expect(name()).toBe('');
+    act(() => dispatch({ ...answer, projectGeneration: result.current.state.projectGeneration }));
+    expect(name()).toBe(plain);
+  });
+
+  it('tells it when the Library cannot be written, and names nothing', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(indexedDB, 'addNamedPreset').mockResolvedValue({
+      status: 'failed',
+      error: new Error('disk full'),
+    });
+    const { press, name, findByText } = page();
+    press('Save');
+    await findByText('failed to save preset to library');
+    expect(name()).toBe('');
   });
 });
 

@@ -5,8 +5,8 @@
 import type { AppState } from '../context/AppContext';
 import { midiNoteToString } from './audio';
 import { defaultDrumSettings, defaultMultisampleSettings } from './defaultSettings';
-import { indexedDB, storedTogether, type PresetData } from './indexedDB';
-import { createLibraryPreset, type LibraryPreset, type LibraryPresetData } from './libraryUtils';
+import { indexedDB, storedTogether } from './indexedDB';
+import { createLibraryPreset, renamedPreset, type LibraryPreset } from './libraryUtils';
 import { freePresetName } from './presetNames';
 import type { ProjectSnapshot } from './projectSerialization';
 import { finalizeRecordingApplication, prepareRecordingApplication } from './recordingApplication';
@@ -97,16 +97,6 @@ async function shareAudio(preset: LibraryPreset, { takes, signal }: SoundPresetR
   return preset;
 }
 
-/** A preset carries its name in its settings as well. */
-function renamed(preset: PresetData, name: string): PresetData {
-  const data = preset.data as LibraryPresetData;
-  return {
-    ...preset,
-    name,
-    data: { ...data, multisampleSettings: { ...data.multisampleSettings, presetName: name } },
-  };
-}
-
 function failureText(name: string, error: unknown): string {
   if ((error as { name?: string } | undefined)?.name === 'QuotaExceededError')
     return `The storage of this browser is full, so “${name}” was not saved. Delete presets that you no longer need from the Library, or free some space on this computer.`;
@@ -119,7 +109,7 @@ export async function saveSoundPreset(request: SoundPresetRequest): Promise<Soun
     const preset = await shareAudio(await createSoundPreset(request), request),
       outcome = await indexedDB.addNamedPreset(
         preset,
-        (row, taken) => renamed(row, freePresetName(name, [...taken, ...otherNames])),
+        (row, taken) => renamedPreset(row, freePresetName(name, [...taken, ...otherNames])),
         signal,
       );
     if (outcome.status === 'saved') {

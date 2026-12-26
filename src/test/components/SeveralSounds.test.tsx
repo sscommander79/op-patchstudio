@@ -41,7 +41,7 @@ const send = midi.outputs[0].send,
   sent = () => send.mock.calls.map(([message]) => message as number[]),
   notesOn = () =>
     sent()
-      .filter(([status]) => status === 0x90)
+      .filter(([status]) => (status & 0xf0) === 0x90)
       .map(([, note]) => note),
   programs = () =>
     sent()
@@ -1258,6 +1258,75 @@ describe('an earlier recording after several sounds', () => {
     await waitFor(() => expect(start()).toBeEnabled());
   });
 
+  it('is settled alone by that new range: the notes of the sound after it stay open', async () => {
+    const user = open();
+    await stopRange(user);
+    await chooseSeveral(user);
+    await recordSeveral(user);
+    await finished();
+    await chooseOne(user);
+    await stopRange(user, 4);
+    await check(user);
+    await user.click(confirm());
+    await user.click(start());
+    await waitFor(() => expect(missing()).toHaveLength(2));
+    await waitFor(() => expect(start()).toBeEnabled());
+    expect(notesOn()).toEqual([48, 60]);
+    // They belong to the sound that nobody has to be asked about.
+    expect(asks()).toBeNull();
+  });
+
+  it('is not settled by a new range of nobody knows which sound, and neither is a later one', async () => {
+    const user = open();
+    await stopRange(user);
+    for (const open of [4, 6]) {
+      await chooseSeveral(user);
+      await recordSeveral(user);
+      await finished();
+      await chooseOne(user);
+      await stopRange(user, open);
+    }
+    await check(user);
+    await user.click(confirm());
+    await user.click(start());
+    await waitFor(() => expect(notesOn()).toEqual([48, 60]));
+    await waitFor(() => expect(start()).toBeEnabled());
+    expect(missing()).toHaveLength(6);
+  });
+
+  it('that was removed is asked for once for each sound, and told apart', async () => {
+    const user = open(),
+      recordClipped = async () => {
+        await check(user);
+        clipped = true;
+        await user.click(first());
+        await row();
+        await waitFor(() => expect(first()).toBeEnabled());
+        clipped = false;
+        await user.click(button(/^Remove .* of 1$/));
+      };
+    await recordClipped();
+    expect(button(AGAIN)).not.toHaveTextContent('run');
+    await chooseSeveral(user);
+    await recordSeveral(user);
+    await finished();
+    await chooseOne(user);
+    await recordClipped();
+    expect(screen.getAllByRole('button', { name: AGAIN }).map((one) => one.textContent)).toEqual([
+      expect.stringMatching(/48\), run 1 of 2 again$/),
+      expect.stringMatching(/48\), run 2 of 2 again$/),
+    ]);
+    type('Lowest note', 60);
+    await check(user);
+    await user.click(first());
+    await row();
+    await waitFor(() => expect(first()).toBeEnabled());
+    await user.click(button(/^Add .*sounds?/));
+    expect(await screen.findByRole('group', { name: 'What is left' })).toHaveTextContent(
+      /run 1 of 2; .*run 2 of 2\./,
+    );
+  });
+
   it('is not settled by a new range when two earlier sounds wait, of which only one can be back', async () => {
     const user = open();
     await stopRange(user);
@@ -1519,6 +1588,44 @@ describe('an earlier recording after several sounds', () => {
     await user.click(first());
     await row();
     expect(notesOn()).toEqual([48]);
+  });
+});
+
+describe('an earlier recording after another instrument was chosen', () => {
+  const missing = () => screen.queryAllByRole('button', { name: /^Record missing/ }),
+    second = { ...midi.outputs[0], id: 'other', name: 'Other synth' };
+  beforeEach(() => void midi.outputs.push(second));
+  afterEach(() => void midi.outputs.pop());
+
+  it.each([
+    ['MIDI channel', 1, 2],
+    ['Notes go to (MIDI)', 'synth', 'other'],
+  ])('is settled only by its own instrument: %s', async (label, one, other) => {
+    const user = open(),
+      range = async (left: number) => {
+        await check(user);
+        await user.click(start());
+        await waitFor(() => expect(notesOn()).toEqual([48, 60]));
+        await waitFor(() => expect(start()).toBeEnabled());
+        expect(missing()).toHaveLength(left);
+        for (const take of screen.getAllByRole('button', { name: /^Remove .* of \d$/ }).reverse())
+          await user.click(take);
+      };
+    expect(field(label).value).toBe(String(one));
+    await check(user);
+    const note = gate();
+    holdNote = note.closed;
+    await user.click(start());
+    await waitFor(() => expect(notesOn()).toHaveLength(1));
+    await user.click(button('Stop recording'));
+    note.open();
+    holdNote = undefined;
+    await waitFor(() => expect(missing()).toHaveLength(2));
+    await waitFor(() => expect(start()).toBeEnabled());
+    type(label, other);
+    await range(2);
+    type(label, one);
+    await range(0);
   });
 });
 

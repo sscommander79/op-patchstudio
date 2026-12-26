@@ -1,5 +1,5 @@
 import { restoreFloatSource } from './floatSource';
-import { indexedDB } from './indexedDB';
+import { indexedDB, type PresetData } from './indexedDB';
 import type { AppState, DrumSample, MultisampleFile } from '../context/AppContext';
 import { freePresetName } from './presetNames';
 import { sessionStorageIndexedDB } from './sessionStorageIndexedDB';
@@ -217,10 +217,39 @@ export async function suggestPresetName(type: 'drum' | 'multisample'): Promise<s
   }
 }
 
+/** A preset carries its name in its settings as well. */
+export function renamedPreset(preset: PresetData, presetName: string): PresetData {
+  const settings = preset.type === 'drum' ? 'drumSettings' : 'multisampleSettings',
+    data = preset.data as LibraryPresetData;
+  return {
+    ...preset,
+    name: presetName,
+    data: { ...data, [settings]: { ...data[settings], presetName } },
+  };
+}
+
+/**
+ * Saves a project without a name under the first that is free, which is found where it is saved, so
+ * that two saves at once get two names. `name` is the one that it got.
+ */
+export async function saveNamelessToLibrary(state: AppState, type: 'drum' | 'multisample') {
+  let name: string | undefined;
+  const result = await savePresetToLibrary(state, PLAIN_NAME[type], type, async (preset) => {
+    const outcome = await indexedDB.addNamedPreset(preset, (row, taken) =>
+      renamedPreset(row, freePresetName(PLAIN_NAME[type], taken)),
+    );
+    if (outcome.status !== 'saved')
+      throw outcome.status === 'failed' ? outcome.error : new Error('The save was stopped');
+    name = outcome.summary.name;
+  });
+  return { ...result, name };
+}
+
 export async function savePresetToLibrary(
   state: AppState,
   presetName: string,
   type: 'drum' | 'multisample',
+  store: (preset: LibraryPreset) => Promise<void> = (preset) => indexedDB.savePreset(preset),
 ): Promise<{ success: boolean; error?: string }> {
   try {
     if (!presetName.trim()) {
@@ -230,8 +259,7 @@ export async function savePresetToLibrary(
       };
     }
 
-    const preset = await createLibraryPreset(state, presetName, type);
-    await indexedDB.savePreset(preset);
+    await store(await createLibraryPreset(state, presetName, type));
 
     // The preset transaction is already committed. This optional marker must not
     // turn a successful save into a reported failure and encourage duplicate retries.

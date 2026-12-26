@@ -290,6 +290,11 @@ export interface AppState {
 }
 
 // Define enhanced action types
+/**
+ * With the project that a name was found for: it is given only to that one, and only while it has none.
+ * Without it the user has named what is open.
+ */
+type FoundName = { projectGeneration?: number };
 export type AppAction =
   | { type: 'UNDO' | 'REDO' }
   | { type: 'BUMP_PROJECT_GENERATION' }
@@ -319,7 +324,7 @@ export type AppAction =
   | { type: 'SET_DRUM_SAMPLE_RATE'; payload: number }
   | { type: 'SET_DRUM_BIT_DEPTH'; payload: number }
   | { type: 'SET_DRUM_CHANNELS'; payload: number }
-  | { type: 'SET_DRUM_PRESET_NAME'; payload: string }
+  | ({ type: 'SET_DRUM_PRESET_NAME'; payload: string } & FoundName)
   | { type: 'SET_DRUM_NORMALIZE'; payload: boolean }
   | { type: 'SET_DRUM_NORMALIZE_LEVEL'; payload: number }
   | { type: 'SET_DRUM_RENAME_FILES'; payload: boolean }
@@ -333,7 +338,7 @@ export type AppAction =
   | { type: 'SET_MULTISAMPLE_SAMPLE_RATE'; payload: number }
   | { type: 'SET_MULTISAMPLE_BIT_DEPTH'; payload: number }
   | { type: 'SET_MULTISAMPLE_CHANNELS'; payload: number }
-  | { type: 'SET_MULTISAMPLE_PRESET_NAME'; payload: string }
+  | ({ type: 'SET_MULTISAMPLE_PRESET_NAME'; payload: string } & FoundName)
   | { type: 'SET_MULTISAMPLE_NORMALIZE'; payload: boolean }
   | { type: 'SET_MULTISAMPLE_NORMALIZE_LEVEL'; payload: number }
   | { type: 'SET_MULTISAMPLE_RENAME_FILES'; payload: boolean }
@@ -645,6 +650,10 @@ const initialState: AppState = {
 const isForOtherProject = (state: AppState, action: { projectGeneration?: number }) =>
   action.projectGeneration !== undefined &&
   action.projectGeneration !== (state.projectGeneration ?? 0);
+/** Whether a name that was found for a project without one is for another project, or not needed. */
+const comesTooLate = (state: AppState, settings: { presetName: string }, action: FoundName) =>
+  action.projectGeneration !== undefined &&
+  (isForOtherProject(state, action) || !!settings.presetName.trim());
 const tellOtherProject = (state: AppState): AppState => {
   const notice = windowClosedNotice(state.projectGeneration);
   return state.notifications.some(({ id }) => id === notice.id)
@@ -713,6 +722,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
       };
 
     case 'SET_DRUM_PRESET_NAME':
+      if (comesTooLate(state, state.drumSettings, action)) return state;
       return {
         ...state,
         drumSettings: { ...state.drumSettings, presetName: action.payload },
@@ -812,6 +822,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
       };
 
     case 'SET_MULTISAMPLE_PRESET_NAME':
+      if (comesTooLate(state, state.multisampleSettings, action)) return state;
       return {
         ...state,
         multisampleSettings: { ...state.multisampleSettings, presetName: action.payload },
