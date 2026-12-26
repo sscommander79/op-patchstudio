@@ -112,7 +112,10 @@ export function InstrumentJourney({
           <button key={name} type="button" className="studio-source-card" onClick={open}>
             <strong>{name}</strong>
             <JourneyDiagram source={diagram} />
-            <span>{hint} →</span>
+            <span>
+              {hint}
+              {'\u00a0'}→
+            </span>
           </button>
         ))}
       </div>

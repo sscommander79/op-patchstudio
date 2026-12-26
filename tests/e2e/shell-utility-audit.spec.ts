@@ -89,6 +89,8 @@ for (const width of [390, 1280])
               };
             }),
         );
+      // A font that arrives in between would change the widths.
+      await page.evaluate(async () => void (await document.fonts.ready));
       const before = await controls();
       await tellOfUpdate(page);
       const notice = page.locator('.studio-pwa-notice');
