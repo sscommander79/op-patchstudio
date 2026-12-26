@@ -1593,39 +1593,110 @@ describe('an earlier recording after several sounds', () => {
 
 describe('an earlier recording after another instrument was chosen', () => {
   const missing = () => screen.queryAllByRole('button', { name: /^Record missing/ }),
+    elsewhere = () => text('[data-open-elsewhere]'),
     second = { ...midi.outputs[0], id: 'other', name: 'Other synth' };
   beforeEach(() => void midi.outputs.push(second));
   afterEach(() => void midi.outputs.pop());
 
   it.each([
-    ['MIDI channel', 1, 2],
-    ['Notes go to (MIDI)', 'synth', 'other'],
-  ])('is settled only by its own instrument: %s', async (label, one, other) => {
+    ['MIDI channel', 1, 2, 'Synth, MIDI channel 1'],
+    ['Notes go to (MIDI)', 'synth', 'other', 'Synth, MIDI channel 1'],
+  ])(
+    'is offered for and settled by its own instrument only: %s',
+    async (label, one, other, name) => {
+      const user = open(),
+        range = async (left: number) => {
+          await check(user);
+          await user.click(start());
+          await waitFor(() => expect(notesOn()).toEqual([48, 60]));
+          await waitFor(() => expect(start()).toBeEnabled());
+          expect(missing()).toHaveLength(left);
+          for (const take of screen.getAllByRole('button', { name: /^Remove .* of \d$/ }).reverse())
+            await user.click(take);
+        };
+      expect(field(label).value).toBe(String(one));
+      await check(user);
+      const note = gate();
+      holdNote = note.closed;
+      await user.click(start());
+      await waitFor(() => expect(notesOn()).toHaveLength(1));
+      await user.click(button('Stop recording'));
+      note.open();
+      holdNote = undefined;
+      await waitFor(() => expect(missing()).toHaveLength(2));
+      await waitFor(() => expect(start()).toBeEnabled());
+      type(label, other);
+      expect(missing()).toEqual([]);
+      expect(elsewhere()).toBe(
+        `Still open: 2 notes on ${name}. Choose that output and channel to record them.`,
+      );
+      await range(0);
+      expect(elsewhere()).toMatch(/^Still open: 2 notes/);
+      type(label, one);
+      expect(missing()).toHaveLength(2);
+      expect(elsewhere()).toBe('');
+      await range(0);
+      type(label, other);
+      expect(elsewhere()).toBe('');
+    },
+  );
+
+  it('is not made again on another one, in its row and after that', async () => {
     const user = open(),
-      range = async (left: number) => {
-        await check(user);
-        await user.click(start());
-        await waitFor(() => expect(notesOn()).toEqual([48, 60]));
-        await waitFor(() => expect(start()).toBeEnabled());
-        expect(missing()).toHaveLength(left);
-        for (const take of screen.getAllByRole('button', { name: /^Remove .* of \d$/ }).reverse())
-          await user.click(take);
-      };
-    expect(field(label).value).toBe(String(one));
+      why =
+        /This recording comes from Synth, MIDI channel 1\. Choose that output and channel to record it again\./;
     await check(user);
-    const note = gate();
-    holdNote = note.closed;
+    clipped = true;
+    await user.click(first());
+    await row();
+    await waitFor(() => expect(button(AGAIN)).toBeEnabled());
+    clipped = false;
+    type('MIDI channel', 2);
+    await check(user);
+    expect(button(AGAIN)).toBeDisabled();
+    expect(button(AGAIN)).toHaveAccessibleDescription(why);
+    expect(screen.getByText(why)).toBeVisible();
+    await user.click(button(/^Remove .* of 1$/));
+    expect(screen.queryByRole('button', { name: AGAIN })).toBeNull();
+    expect(elsewhere()).toMatch(/^Still open: 1 note on Synth, MIDI channel 1\./);
+    type('MIDI channel', 1);
+    expect(button(AGAIN)).toBeInTheDocument();
+    expect(sent()).toEqual([]);
+  });
+
+  it('is asked about for each instrument when several sounds were recorded since', async () => {
+    const user = open(),
+      confirm = () => screen.queryByRole('checkbox', { name: /^The right sound is selected/ }),
+      stopRange = async () => {
+        await check(user);
+        const note = gate();
+        holdNote = note.closed;
+        await user.click(start());
+        await waitFor(() => expect(notesOn()).toHaveLength(1));
+        await user.click(button('Stop recording'));
+        note.open();
+        holdNote = undefined;
+        await waitFor(() => expect(start()).toBeEnabled());
+      };
+    await stopRange();
+    type('MIDI channel', 2);
+    await stopRange();
+    await chooseSeveral(user);
+    type('Loading time', 0);
+    ['Bass', 'Brass'].forEach((name, index) => type(`Name of sound ${index + 1}`, name));
+    await check(user);
     await user.click(start());
-    await waitFor(() => expect(notesOn()).toHaveLength(1));
-    await user.click(button('Stop recording'));
-    note.open();
-    holdNote = undefined;
-    await waitFor(() => expect(missing()).toHaveLength(2));
-    await waitFor(() => expect(start()).toBeEnabled());
-    type(label, other);
-    await range(2);
-    type(label, one);
-    await range(0);
+    await finished();
+    await user.click(screen.getByRole('radio', { name: /^One sound/ }));
+    await user.click(confirm()!);
+    expect(confirm()).toBeChecked();
+    type('MIDI channel', 1);
+    expect(confirm()).not.toBeChecked();
+    type('MIDI channel', 3);
+    expect(confirm()).toBeNull();
+    expect(elsewhere()).toBe(
+      'Still open: 2 notes on Synth, MIDI channel 1; 2 notes on Synth, MIDI channel 2. Choose that output and channel to record them.',
+    );
   });
 });
 

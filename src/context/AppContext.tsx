@@ -39,6 +39,7 @@ import { framesToSeconds, normalizeSecondRanges } from '../utils/loopEditing';
 import { finalizeSliceApplication, type PreparedSliceApplication } from '../utils/audioSlicing';
 import {
   finalizeRecordingApplication,
+  OTHER_PROJECT_OPENED,
   type PreparedRecordingApplication,
 } from '../utils/recordingApplication';
 import {
@@ -2235,10 +2236,7 @@ function commitGuardedEdit(state: AppState, action: GuardedEdit, agreed = false)
 
 function commitRecordings(state: AppState, action: PreparedRecordings, agreed = false): AppState {
   try {
-    if (isForOtherProject(state, action.payload.prepared))
-      throw new Error(
-        'Another project was opened, so nothing was added. The recordings are still here: add them again if they belong in this project.',
-      );
+    if (isForOtherProject(state, action.payload.prepared)) throw new Error(OTHER_PROJECT_OPENED);
     const committed = finalizeRecordingApplication(action.payload.prepared, state);
     if (!committed.appliedIds.length)
       throw new Error(fullInstrument(state.multisampleFiles.length).refusal);

@@ -518,14 +518,24 @@ export function AutoSamplingPanel(props: Props) {
   const [soundsBefore] = useState(answeredChanges),
     /**
      * What `soundChanges` was when a run of this panel began, and which sound it recorded: the number
-     * after which that sound was first there, and the output and channel of its instrument.
+     * after which that sound was first there, and the output and channel of its instrument, with what
+     * the user knows them by.
      */
-    [begun] = useState(() => new Map<number, { changes: number; sound: number; on: string }>()),
-    /** After which change a sound was said to be back, and which, if only one could be meant. */
-    [soundBack, setSoundBack] = useState<{ at: number; sound?: number } | undefined>(),
+    [begun] = useState(
+      () => new Map<number, { changes: number; sound: number; on: string; name: string }>(),
+    ),
+    /** The instrument that is chosen now, also while it is not connected. */
+    on = `${settings.channel} ${wanted.output}`,
+    /**
+     * After which change a sound was said to be back on which instrument, and which one, if only one
+     * could be meant.
+     */
+    [soundBack, setSoundBack] = useState<{ at: number; on: string; sound?: number } | undefined>(),
     [soundRefused, setSoundRefused] = useState(false),
     soundChanged = soundChanges !== soundsBefore,
-    soundIsBack = soundBack?.at === soundChanges,
+    soundIsBack = soundBack?.at === soundChanges && soundBack.on === on,
+    /** Whether the instrument of a note is the chosen one. On any other the note is another sound. */
+    isHere = ({ run }: RunNote) => begun.get(run)?.on === on,
     /** Whether a note was recorded, or was to be, before the last change of the sound. */
     isFromBefore = ({ run }: RunNote) => begun.get(run)?.changes !== soundChanges,
     isSameSound = (a: RunNote, b: RunNote) => {
@@ -825,13 +835,17 @@ export function AutoSamplingPanel(props: Props) {
     whyNot = (note: OnPad, together: readonly OnPad[]) =>
       actionNow(note, together) === 'unseen' ? blockedText(note, together) : undefined,
     /** One note alone is played before its pad is decided, so it is refused before that as well. */
-    whyNoRetry = (retry: OnPad) =>
-      actionNow(retry) === 'keep' ? undefined : blockedText(retry, [retry]),
+    whyNoRetry = (retry: RunNote) =>
+      actionNow(retry) === 'keep'
+        ? undefined
+        : isHere(retry)
+          ? blockedText(retry, [retry])
+          : `This recording comes from ${begun.get(retry.run)?.name}. Choose that output and channel to record it again.`,
     // Nothing is played for a pad that is kept. Its notes come back when that is decided otherwise.
     wantedOf = (notes: RunNote[]) =>
       byPad(notes.filter((note) => isPlayed(actionNow(note, notes)))),
-    missingNotes = wantedOf(unfinishedNotes),
-    silentAgain = wantedOf(silentNotes),
+    missingNotes = wantedOf(unfinishedNotes.filter(isHere)),
+    silentAgain = wantedOf(silentNotes.filter(isHere)),
     openPads = askedPads.filter((pad) => actionNow({ pad }) === 'undecided');
   useEffect(() => {
     if (askedPads.length && !openPads.length) setAskedPads([]);
@@ -894,16 +908,16 @@ export function AutoSamplingPanel(props: Props) {
         : '';
   /** Of a kit of which there was nothing at all to hear. It says nothing about any other kit. */
   const isUnheard = ({ run }: RunNote) =>
-      !running && ![...recorded, ...missingNotes].some((other) => other.run === run),
-    unheard = silentAgain.filter(isUnheard),
-    unheardRun = Math.max(0, ...unheard.map(({ run }) => run));
+      !running && ![...recorded, ...unfinishedNotes].some((other) => other.run === run),
+    unheardRun = Math.max(0, ...silentAgain.filter(isUnheard).map(({ run }) => run)),
+    allSilent = wantedOf(silentNotes);
   // As text, so that it is only told when something in it is different.
   const openNotes = JSON.stringify({
     retries: retries.map((retry) => ({ takeId: retry.takeId, text: describeOne(retry, retries) })),
     // Also one that has to wait for another pad.
     missing: byPad(unfinishedNotes.filter((note) => actionNow(note) !== 'keep')).map(describe),
-    silent: silentAgain.filter((note) => !isUnheard(note)).map(describe),
-    unheard: unheard.map(describe),
+    silent: allSilent.filter((note) => !isUnheard(note)).map(describe),
+    unheard: allSilent.filter(isUnheard).map(describe),
   } satisfies OpenNotes);
   useEffect(() => {
     onOpenNotesChange?.(JSON.parse(openNotes) as OpenNotes);
@@ -1051,7 +1065,8 @@ export function AutoSamplingPanel(props: Props) {
         changes: soundChanges,
         // Below zero nobody knows which sound it is, so it is none of the others.
         sound: soundIsBack ? (soundBack.sound ?? -soundChanges) : soundChanges,
-        on: `${settings.channel} ${outputId}`,
+        on,
+        name: `${outputs.find(({ id }) => id === outputId)?.name}, MIDI channel ${settings.channel}`,
       });
     /** What a drum kit records now, each note with its pad. */
     const kitNotes: RunNote[] | undefined = !kit
@@ -1090,8 +1105,7 @@ export function AutoSamplingPanel(props: Props) {
     runTakeCountRef.current = 0;
     let silentCount = 0,
       warnedCount = 0;
-    let refusedAtStart = false,
-      failedAgain = false,
+    let failedAgain = false,
       passing = '';
     /** Says what is going on right now. It goes when the run ends, unless a result took its place. */
     const setPassing = (message: string) => {
@@ -1146,23 +1160,27 @@ export function AutoSamplingPanel(props: Props) {
       }
       const output = connectedOutput();
       lease = reserve();
-      pendingNotesRef.current = checkSound || retry ? [] : planned;
-      const earlierUnfinished = unfinishedNotes,
-        earlierSilent = silentNotes;
-      if (onlyNote === undefined) {
-        // From here on what is played is either heard, silent once more, or unfinished. What is
-        // still open for other pads or notes stays so.
-        const isOther = (note: RunNote) =>
+      pendingNotesRef.current = [];
+      let hasPlayed = false;
+      /**
+       * From the first note on, what is played is either heard, silent once more, or unfinished. What
+       * is still open for other pads or notes stays so, and everything when no note was played.
+       */
+      const played = () => {
+        if (hasPlayed || checkSound || retry) return;
+        hasPlayed = true;
+        pendingNotesRef.current = planned;
+        if (onlyNote !== undefined) return;
+        const isOther = (note: RunNote, wasUnheard = false) =>
           !planned.some((other) =>
             again
               ? sameRequest(other, note)
-              : samePlace(other, note) &&
-                // Where nothing at all was heard, the advice was to look for the instrument elsewhere.
-                (isSameSound(other, note) || isUnheard(note)),
+              : samePlace(other, note) && (isSameSound(other, note) || wasUnheard),
           );
-        if (!again) setUnfinishedNotes((open) => open.filter(isOther));
-        setSilentNotes((open) => open.filter(isOther));
-      }
+        if (!again) setUnfinishedNotes((open) => open.filter((note) => isOther(note)));
+        // Where nothing at all was heard, the advice was to look for the instrument elsewhere.
+        setSilentNotes((open) => open.filter((note) => isOther(note, isUnheard(note))));
+      };
       if (!checkSound) {
         setFailedRetry(undefined);
         setKeptRetry(undefined);
@@ -1182,11 +1200,7 @@ export function AutoSamplingPanel(props: Props) {
             }),
             barrier!,
           ),
-        admit: ({ sampleRate, notes: remaining }) => {
-          const reason = refusal(sampleRate, remaining);
-          refusedAtStart = reason !== undefined && remaining === notes.length;
-          return reason;
-        },
+        admit: ({ sampleRate, notes: remaining }) => refusal(sampleRate, remaining),
         onWaiting: (_note, waiting) => {
           if (runId === runIdRef.current)
             setPassing(
@@ -1197,7 +1211,10 @@ export function AutoSamplingPanel(props: Props) {
         },
         midi: {
           isConnected: () => WebMidi.getOutputById(outputId)?.state === 'connected',
-          noteOn: (note, velocity, channel) => output.send([0x90 | (channel - 1), note, velocity]),
+          noteOn: (note, velocity, channel) => {
+            output.send([0x90 | (channel - 1), note, velocity]);
+            played();
+          },
           noteOff: (note, channel) => output.send([0x80 | (channel - 1), note, 0]),
         },
         onTake: (result) => {
@@ -1250,11 +1267,14 @@ export function AutoSamplingPanel(props: Props) {
           setUnfinishedNotes((current) => current.filter(others));
           if (!result.selected) warnedCount += 1;
           if (failedAgain) setKeptRetry({ ...recording, takeId: result.take.id });
-          onTake({ ...result, run, ...(pad && { pad }) }, replacing ? retry.takeId : undefined);
+          onTake(
+            { ...result, run: recording.run, ...(pad && { pad }) },
+            replacing ? retry.takeId : undefined,
+          );
           setRecorded((current) => [...current, { ...recording, takeId: result.take.id }]);
           setWarnedTakes((current) => [
             ...current.filter(({ takeId }) => takeId !== retry?.takeId),
-            ...(result.selected ? [] : [{ ...recording, run, takeId: result.take.id }]),
+            ...(result.selected ? [] : [{ ...recording, takeId: result.take.id }]),
           ]);
         },
         ...(kit && {
@@ -1310,12 +1330,7 @@ export function AutoSamplingPanel(props: Props) {
             unseenStuckNoteRef.current = message;
           if (runId === runIdRef.current) {
             if (checkSound) invalidateCheck();
-            else if (refusedAtStart) {
-              // Nothing was played, so there is nothing new to finish.
-              pendingNotesRef.current = [];
-              setUnfinishedNotes(earlierUnfinished);
-              setSilentNotes(earlierSilent);
-            } else setUnfinishedNotes((current) => joined(current, pendingNotesRef.current));
+            else setUnfinishedNotes((current) => joined(current, pendingNotesRef.current));
             setError(message);
           } else if (!mountedRef.current) {
             if (sampler?.noteMaySound) onStuckNote?.(message);
@@ -1645,17 +1660,24 @@ export function AutoSamplingPanel(props: Props) {
     /** Recordings that are not here any more have no row that could offer it. */
     retriesGone = retries.filter((retry) => !inReview(retry)),
     retriesHere = retriesGone.filter((retry) => actionNow(retry) !== 'keep' && !whyNoRetry(retry)),
+    /** How many notes are still open for each other instrument, by what the user knows it by. */
+    elsewhere = [...unfinishedNotes, ...silentNotes, ...retriesGone]
+      .filter((note) => !isHere(note) && actionNow(note) !== 'keep')
+      .reduce((counts, { run }) => {
+        const { name } = begun.get(run)!;
+        return counts.set(name, (counts.get(name) ?? 0) + 1);
+      }, new Map<string, number>()),
     /** Why notes that are still open cannot be recorded now. */
     waitingFor = new Set([
       ...[unfinishedNotes, silentNotes].flatMap((notes) =>
-        notes.map((note) => whyNot(note, notes)),
+        notes.filter(isHere).map((note, _, here) => whyNot(note, here)),
       ),
-      ...retriesGone.map(whyNoRetry),
+      ...retriesGone.filter(isHere).map(whyNoRetry),
     ]),
     asksForSound =
       soundChanged &&
       !soundsRunning &&
-      [...missingNotes, ...silentAgain, ...retries].some(isFromBefore),
+      [...missingNotes, ...silentAgain, ...retries.filter(isHere)].some(isFromBefore),
     /** Notes that are recorded again need a test note that was heard as well. */
     againBlocked = unavailable || !checkReady,
     againText = (count: number, kind: string) =>
@@ -1951,12 +1973,12 @@ export function AutoSamplingPanel(props: Props) {
               onConfirm={(confirmed) => {
                 const [sound, ...others] = new Set(
                   [...unfinishedNotes, ...silentNotes, ...retries]
-                    .filter(isFromBefore)
+                    .filter((note) => isHere(note) && isFromBefore(note))
                     .map(({ run }) => begun.get(run)?.sound),
                 );
                 setSoundBack(
                   confirmed
-                    ? { at: soundChanges, sound: others.length ? undefined : sound }
+                    ? { at: soundChanges, on, sound: others.length ? undefined : sound }
                     : undefined,
                 );
                 severalSounds.answerFor(confirmed ? soundChanges : soundsBefore);
@@ -2020,6 +2042,15 @@ export function AutoSamplingPanel(props: Props) {
                 </p>
               ),
           )}
+          {elsewhere.size > 0 && (
+            <p data-open-elsewhere>
+              Still open:{' '}
+              {[...elsewhere]
+                .map(([name, count]) => `${count} ${count === 1 ? 'note' : 'notes'} on ${name}`)
+                .join('; ')}
+              . Choose that output and channel to record them.
+            </p>
+          )}
           {retriesHere.length > 0 && (
             <div className="studio-action-row">
               {retriesHere.map((retry) => (
@@ -2031,7 +2062,7 @@ export function AutoSamplingPanel(props: Props) {
                   disabled={againBlocked}
                   style={button}
                 >
-                  Record {describeOne(retry, retries)} again
+                  Record {describeOne(retry, retriesHere)} again
                 </button>
               ))}
             </div>

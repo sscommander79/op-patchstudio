@@ -57,6 +57,9 @@ export interface PreparedRecordingAsset {
   pad?: PadDestination;
   namedByApp?: boolean;
 }
+/** Why nothing is added when the project is not the one any more in which Add was pressed. */
+export const OTHER_PROJECT_OPENED =
+  'Another project was opened, so nothing was added. The recordings are still here: add them again if they belong in this project.';
 export interface PreparedRecordingApplication {
   instrument: 'drum' | 'multisample';
   assets: PreparedRecordingAsset[];
