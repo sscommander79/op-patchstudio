@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RegisterSWOptions } from 'vite-plugin-pwa/types';
 import { PWAUpdatePrompt } from '../../components/common/PWAUpdatePrompt';
 
@@ -8,15 +8,14 @@ const pwa = vi.hoisted(() => ({
   deferRegistration: false,
   update: vi.fn(async () => undefined),
   postMessage: vi.fn(),
+  registration: {} as { waiting: { postMessage: (message: unknown) => void } | null },
 }));
 
 vi.mock('virtual:pwa-register', () => ({
   registerSW: (options: RegisterSWOptions) => {
     pwa.options = options;
     if (!pwa.deferRegistration)
-      options.onRegisteredSW?.('/sw.js', {
-        waiting: { postMessage: pwa.postMessage },
-      } as unknown as ServiceWorkerRegistration);
+      options.onRegisteredSW?.('/sw.js', pwa.registration as unknown as ServiceWorkerRegistration);
     return pwa.update;
   },
 }));
@@ -29,6 +28,7 @@ describe('PWAUpdatePrompt', () => {
     });
     pwa.options = undefined;
     pwa.deferRegistration = false;
+    pwa.registration = { waiting: { postMessage: pwa.postMessage } };
     pwa.update.mockClear();
     pwa.postMessage.mockClear();
   });
@@ -135,5 +135,128 @@ describe('PWAUpdatePrompt', () => {
         ([message]) => message.type === 'OPSTUDIO_ACTIVATE_IF_SOLE_CLIENT',
       ),
     ).toHaveLength(2);
+  });
+
+  const updateNow = () => fireEvent.click(screen.getByRole('button', { name: 'Update now' }));
+  /** The new version has taken over: it waits no longer, and the page is told to reload. */
+  const takesOver = () => {
+    pwa.registration.waiting = null;
+    act(() => pwa.options?.onNeedReload?.());
+  };
+
+  it('does not reload for an Update now that Later took back', () => {
+    const reloadPage = vi.fn();
+    render(<PWAUpdatePrompt reloadPage={reloadPage} />);
+    act(() => pwa.options?.onNeedRefresh?.());
+    updateNow();
+    fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+    takesOver();
+    expect(reloadPage).not.toHaveBeenCalled();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('does not reload once it is gone from the page', () => {
+    const reloadPage = vi.fn();
+    const { unmount } = render(<PWAUpdatePrompt reloadPage={reloadPage} />);
+    act(() => pwa.options?.onNeedRefresh?.());
+    updateNow();
+    unmount();
+    takesOver();
+    expect(reloadPage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a recorder', { 'data-recording-modal': 'true' }],
+    ['a window with work in it', { 'data-workspace-modal': 'import' }],
+  ])('waits for %s, and reloads on the next Update now', (_what, marker) => {
+    const reloadPage = vi.fn();
+    const page = (open: boolean) => (
+      <>
+        {open && <div {...marker} />}
+        <PWAUpdatePrompt reloadPage={reloadPage} />
+      </>
+    );
+    const { rerender } = render(page(false));
+    act(() => pwa.options?.onNeedRefresh?.());
+    updateNow();
+    rerender(page(true));
+    takesOver();
+    expect(reloadPage).not.toHaveBeenCalled();
+    expect(screen.getByRole('status')).toHaveTextContent('An update is ready');
+    rerender(page(false));
+    // Closing the window is no yes to losing what is not saved.
+    expect(reloadPage).not.toHaveBeenCalled();
+    updateNow();
+    expect(reloadPage).toHaveBeenCalledOnce();
+    expect(screen.getByRole('status')).not.toHaveTextContent('Close other OP-PatchStudio tabs');
+  });
+
+  describe('while something is pressed', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+    const pass = (time: number) => act(() => vi.advanceTimersByTime(time));
+
+    it('waits until the press and its click are over', () => {
+      render(<PWAUpdatePrompt />);
+      fireEvent.pointerDown(document.body);
+      act(() => pwa.options?.onNeedRefresh?.());
+      pass(5_000);
+      expect(screen.queryByRole('status')).toBeNull();
+      // The worker is claimed all the same.
+      expect(pwa.postMessage).toHaveBeenCalledWith({ type: 'OPSTUDIO_CLAIM_WAITING' });
+      fireEvent.pointerUp(document.body);
+      expect(screen.queryByRole('status')).toBeNull();
+      pass(1_000);
+      expect(screen.getByRole('status')).toHaveTextContent('An update is ready');
+    });
+
+    it('waits for the next press as well, when that follows at once', () => {
+      render(<PWAUpdatePrompt />);
+      fireEvent.pointerDown(document.body);
+      act(() => pwa.options?.onNeedRefresh?.());
+      fireEvent.pointerUp(document.body);
+      pass(100);
+      fireEvent.pointerDown(document.body);
+      pass(5_000);
+      expect(screen.queryByRole('status')).toBeNull();
+      fireEvent.pointerCancel(document.body);
+      pass(1_000);
+      expect(screen.getByRole('status')).toBeInTheDocument();
+    });
+
+    it('stays when it is there already, so that its own buttons can be pressed', () => {
+      render(<PWAUpdatePrompt />);
+      act(() => pwa.options?.onNeedRefresh?.());
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Later' }));
+      expect(screen.getByRole('status')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+      expect(screen.queryByRole('status')).toBeNull();
+    });
+
+    /** With the number of the finger, which jsdom does not know. */
+    const finger = (type: string, pointerId: number) =>
+      fireEvent(document.body, Object.assign(new Event(type, { bubbles: true }), { pointerId }));
+
+    it.each(['pointerup', 'pointercancel'])('waits for the last finger, at %s', (end) => {
+      render(<PWAUpdatePrompt />);
+      finger('pointerdown', 1);
+      finger('pointerdown', 2);
+      act(() => pwa.options?.onNeedRefresh?.());
+      finger(end, 1);
+      pass(5_000);
+      expect(screen.queryByRole('status')).toBeNull();
+      finger(end, 2);
+      pass(1_000);
+      expect(screen.getByRole('status')).toBeInTheDocument();
+    });
+
+    it('waits no longer for a press whose release went to another window', () => {
+      render(<PWAUpdatePrompt />);
+      finger('pointerdown', 1);
+      act(() => pwa.options?.onNeedRefresh?.());
+      fireEvent.blur(window);
+      pass(1_000);
+      expect(screen.getByRole('status')).toBeInTheDocument();
+    });
   });
 });

@@ -344,7 +344,7 @@ export class StemCaptureEngine {
       await this.waitUntil(run, guardedEndAt, failure);
       if (this.now() > guardedEndAt + STEM_LIMITS.guardMs) {
         throw new Error(
-          'Browser timing stalled during recording. The take was discarded; retry with fewer competing apps.',
+          'Browser timing stalled during recording. The recording was discarded; retry with fewer competing apps.',
         );
       }
       await this.raceWithRun(run, capture.stop(), failure);
@@ -372,7 +372,7 @@ export class StemCaptureEngine {
       const offset = absoluteStart - take.sourceStartFrame;
       if (offset < 0 || absoluteEnd > take.sourceEndFrame || offset + frames > take.frames) {
         throw new Error(
-          'The capture did not cover the exact requested musical interval. The take was discarded; retry.',
+          'The capture did not cover the exact requested musical interval. The recording was discarded; retry.',
         );
       }
 

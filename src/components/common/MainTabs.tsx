@@ -25,7 +25,6 @@ export type RecorderRequest = {
   id: number;
   tab: 'drum' | 'multisample';
   start: RecordingStart;
-  source?: 'hardware' | 'software';
 };
 
 export function MainTabs({

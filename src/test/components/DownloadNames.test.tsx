@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { createHash } from 'node:crypto';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useEffect } from 'react';
 import JSZip from 'jszip';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProjectToolbar } from '../../components/common/ProjectToolbar';
@@ -35,11 +36,13 @@ function project(settings: Partial<Settings>): RestoredProject {
 
 function Page({ instrument, open }: { instrument: Instrument; open: RestoredProject }) {
   const { state, dispatch } = useAppContext();
+  // The controls are those of the instrument that is on the screen.
+  useEffect(() => dispatch({ type: 'SET_TAB', payload: instrument }), [dispatch, instrument]);
   const { presetName } = instrument === 'drum' ? state.drumSettings : state.multisampleSettings;
   return (
     <>
       <button onClick={() => dispatch({ type: 'IMPORT_PROJECT', payload: open })}>open it</button>
-      <ProjectToolbar selectedInstrument={instrument} />
+      <ProjectToolbar />
       <output aria-label="project name">{JSON.stringify(presetName)}</output>
       <output aria-label="project error">{state.error}</output>
     </>

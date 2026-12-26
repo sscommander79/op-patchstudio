@@ -166,9 +166,9 @@ function toMultisample(
 /** What holds for all selected takes, also for those that stay in review. */
 function validateSelection(takes: readonly RecordingTakeDraft[]) {
   if (!takes.length) throw new Error('Tick at least one recording to add');
-  if (takes.length > 32) throw new Error('A recording tray can retain at most 32 takes');
+  if (takes.length > 32) throw new Error('At most 32 recordings can wait here');
   if (takes.some(({ id }) => !id) || new Set(takes.map(({ id }) => id)).size < takes.length)
-    throw new Error('Every selected take must have a distinct identity');
+    throw new Error('Every selected recording must have a distinct identity');
 }
 
 /** What holds for the takes that are added. */
@@ -184,7 +184,7 @@ function validateDrafts(takes: readonly RecordingTakeDraft[], instrument: 'drum'
       take.audioBuffer.sampleRate < 8_000 ||
       take.audioBuffer.sampleRate > 96_000
     )
-      throw new Error('A selected take has unsupported audio dimensions');
+      throw new Error('A selected recording has unsupported audio dimensions');
     if (!Number.isInteger(take.rootNote) || take.rootNote < 0 || take.rootNote > 127)
       throw new Error(
         instrument === 'drum'

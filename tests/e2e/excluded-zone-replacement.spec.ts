@@ -1,7 +1,12 @@
 import { expect, test, type Page } from './control-audit-test';
 import { ADD_SOUNDS, applyAudioImport, assignImportKey } from './import-helpers';
 import { readCurrentSession } from './indexeddb-helpers';
-import { gotoWorkspace, multisampleAssignmentPicker, openWorkspace } from './workspace-actions';
+import {
+  gotoWorkspace,
+  multisampleAssignmentPicker,
+  openWorkspace,
+  instrumentSource,
+} from './workspace-actions';
 
 function tone(name: string, period: number) {
   const frames = 22_050,
@@ -110,12 +115,12 @@ for (const [end, heading] of [
   [ADD_SOUNDS, 'editor'],
   ['Cancel import', 'page'],
 ] as const)
-  test(`keyboard focus moves to the ${heading} heading after “${end}” in the guided setup`, async ({
+  test(`keyboard focus moves to the ${heading} heading after “${end}” on the page with the sources`, async ({
     page,
   }) => {
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: 'Choose a source', exact: true }).click();
-    const start = page.getByRole('button', { name: 'Add audio file', exact: true });
+    const start = instrumentSource(page, 'Audio files');
     // Opening the page moves the focus to its heading, a frame later.
     await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
     await start.focus();
@@ -131,7 +136,7 @@ for (const [end, heading] of [
     ).toBeFocused();
   });
 
-test('keyboard focus moves to the editor heading after a replacement in the guided setup', async ({
+test('keyboard focus moves to the editor heading after a replacement on the page with the sources', async ({
   page,
 }) => {
   await gotoWorkspace(page, 'multisample');
@@ -143,10 +148,15 @@ test('keyboard focus moves to the editor heading after a replacement in the guid
     .getByRole('navigation', { name: 'Workspace' })
     .getByRole('button', { name: 'Overview', exact: true })
     .click();
-  await page.getByRole('button', { name: 'Choose a source', exact: true }).click();
-  const start = page.getByRole('button', { name: 'Add audio file', exact: true });
+  // The tile opens an instrument with recordings; its sources keep an address of their own.
+  await page.evaluate(() => {
+    window.location.hash = '#/studio/source';
+  });
+  const start = instrumentSource(page, 'Audio files');
   // Opening the page moves the focus to its heading, a frame later.
-  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+  await expect(
+    page.getByRole('heading', { name: 'Where will your sound come from?' }),
+  ).toBeFocused();
   await start.focus();
   const chooser = page.waitForEvent('filechooser');
   await page.keyboard.press('Enter');

@@ -5,6 +5,7 @@ import {
   saveMultisampleSettingsAsDefault,
 } from '../../utils/defaultSettings';
 import { savePresetToLibrary } from '../../utils/libraryUtils';
+import { projectIdentity } from '../../utils/projectHistory';
 import { createProjectSnapshot } from '../../utils/projectSerialization';
 import {
   exportProjectArchive,
@@ -15,32 +16,35 @@ import {
   captureProjectEditIdentity,
   projectEditIdentityMatches,
 } from '../../utils/projectEditIdentity';
+import { AccessibleDialog } from './AccessibleDialog';
 import { ExportPreflight } from './ExportPreflight';
+import { UndoLossWarning } from './UndoLossWarning';
 import { getCompactSaveStatus, type SaveStatusLabel } from './toolbarSaveStatus';
+
+const PROJECT_CHANGED =
+  'The project changed while this backup was opening. Choose Open project and try again';
+const couldNotOpen = (reason: string) =>
+  `Could not open project: ${reason}. Your current project was kept.`;
 
 interface ProjectToolbarProps {
   onRetrySave?: () => void | Promise<void>;
-  showFileActions?: boolean;
-  selectedInstrument?: 'drum' | 'multisample';
+  /** Only the backup file of the project, for the page about copying. */
+  filesOnly?: boolean;
 }
 
-export function ProjectToolbar({
-  onRetrySave,
-  showFileActions = false,
-  selectedInstrument,
-}: ProjectToolbarProps) {
+export function ProjectToolbar({ onRetrySave, filesOnly = false }: ProjectToolbarProps) {
   const { state, dispatch } = useAppContext();
   const { canUndo, canRedo, historyLimited } = useProjectHistory();
   const backupInput = useRef<HTMLInputElement>(null);
   const exportButton = useRef<HTMLButtonElement>(null);
+  const openButton = useRef<HTMLButtonElement>(null);
   const projectMenu = useRef<HTMLDetailsElement>(null);
   const currentState = useRef(state);
   const openOperation = useRef(0);
   const mounted = useRef(true);
   const [busy, setBusy] = useState<'download' | 'open' | 'library' | null>(null);
   const [message, setMessage] = useState<{ kind: 'status' | 'error'; text: string } | null>(null);
-  const instrument =
-    selectedInstrument ?? (state.currentTab === 'multisample' ? 'multisample' : 'drum');
+  const instrument = state.currentTab === 'multisample' ? 'multisample' : 'drum';
   const settings = instrument === 'drum' ? state.drumSettings : state.multisampleSettings;
   currentState.current = state;
   // The download window belongs to the project and the instrument that it was opened for.
@@ -55,6 +59,52 @@ export function ProjectToolbar({
       openOperation.current += 1;
     };
   }, []);
+
+  /** The backup offered to the project and not yet settled, also while its question is open. */
+  const [offer, setOffer] = useState<{ operationId: string; fileName: string } | null>(null);
+  const receipt =
+    offer && state.guardedEditResult?.operationId === offer.operationId
+      ? state.guardedEditResult.status
+      : undefined;
+  useEffect(() => {
+    if (!offer || !receipt || receipt === 'undo-loss') return;
+    setOffer(null);
+    setMessage(
+      receipt === 'applied'
+        ? { kind: 'status', text: `Opened project backup ${offer.fileName}` }
+        : { kind: 'error', text: couldNotOpen(PROJECT_CHANGED) },
+    );
+  }, [offer, receipt]);
+  const openOffer = useRef(offer);
+  openOffer.current = offer;
+  // Leaving the page takes the question away without an answer.
+  useEffect(
+    () => () => {
+      if (!openOffer.current) return;
+      dispatch({
+        type: 'WITHDRAW_UNDO_QUESTION',
+        payload: {
+          operationId: openOffer.current.operationId,
+          notice: {
+            id: `open-stopped-${crypto.randomUUID()}`,
+            type: 'info',
+            title: 'project not opened',
+            message: 'Your current project was kept.',
+          },
+        },
+      });
+    },
+    [dispatch],
+  );
+  const keepProject = () => {
+    if (!offer) return;
+    dispatch({ type: 'WITHDRAW_UNDO_QUESTION', payload: { operationId: offer.operationId } });
+    setOffer(null);
+    setMessage({
+      kind: 'status',
+      text: `${offer.fileName} was not opened. Your current project was kept.`,
+    });
+  };
 
   const downloadProject = async () => {
     const snapshot = createProjectSnapshot(state);
@@ -93,17 +143,24 @@ export function ProjectToolbar({
       const project = await importProjectArchive(file);
       if (!mounted.current || operation !== openOperation.current) return;
       if (!projectEditIdentityMatches(expectedProject, currentState.current)) {
-        throw new Error(
-          'The project changed while this backup was opening. Choose Open project and try again',
-        );
+        throw new Error(PROJECT_CHANGED);
       }
-      dispatch({ type: 'IMPORT_PROJECT', payload: project });
-      setMessage({ kind: 'status', text: `Opened project backup ${file.name}` });
+      // The project answers: opened, or a question first when Undo cannot keep what is open now.
+      const operationId = crypto.randomUUID();
+      setOffer({ operationId, fileName: file.name });
+      dispatch({
+        type: 'COMMIT_GUARDED_EDIT',
+        payload: {
+          operationId,
+          expected: projectIdentity(currentState.current),
+          edits: [{ type: 'IMPORT_PROJECT', payload: project }],
+        },
+      });
     } catch (error) {
       if (!mounted.current || operation !== openOperation.current) return;
       setMessage({
         kind: 'error',
-        text: `Could not open project: ${error instanceof Error ? error.message : 'unknown error'}. Your current project was kept.`,
+        text: couldNotOpen(error instanceof Error ? error.message : 'unknown error'),
       });
     } finally {
       if (mounted.current && operation === openOperation.current) {
@@ -167,21 +224,102 @@ export function ProjectToolbar({
   const revisionConflict =
     state.sessionSaveStatus === 'error' && state.sessionSaveError?.includes('another tab');
 
+  const fileButton = filesOnly ? 'studio-button-secondary' : undefined;
+  const fileActions = (
+    <>
+      <button
+        type="button"
+        className={fileButton}
+        disabled={busy !== null}
+        onClick={() => void downloadProject()}
+      >
+        Back up project
+      </button>
+      <button
+        ref={openButton}
+        type="button"
+        className={fileButton}
+        disabled={busy !== null}
+        onClick={() => backupInput.current?.click()}
+      >
+        Open project
+      </button>
+    </>
+  );
+  const fileInput = (
+    <input
+      ref={backupInput}
+      aria-label="Project backup file"
+      hidden
+      type="file"
+      accept=".opstudio,application/vnd.op-patchstudio.project+zip,application/zip"
+      onChange={(event) => void openProject(event.target.files?.[0])}
+    />
+  );
+  const feedback = message && (
+    <div role={message.kind === 'error' ? 'alert' : 'status'} aria-live="polite">
+      {message.text}
+    </div>
+  );
+
+  const openQuestion = offer && receipt === 'undo-loss' && (
+    <AccessibleDialog
+      labelledBy="open-project-title"
+      onClose={keepProject}
+      // In the bar the button is in the project menu, which has closed.
+      returnFocus={filesOnly ? openButton.current : projectMenu.current?.querySelector('summary')}
+    >
+      <h2 id="open-project-title">Open project</h2>
+      <p>{offer.fileName} takes the place of the project that is open now.</p>
+      <UndoLossWarning
+        backLabel="Keep the current project"
+        onBack={keepProject}
+        onConfirm={() =>
+          dispatch({ type: 'APPLY_WITHOUT_UNDO', payload: { operationId: offer.operationId } })
+        }
+      />
+    </AccessibleDialog>
+  );
+  const saveTrouble = state.sessionSaveStatus === 'error' && (
+    <div className="studio-save-feedback">
+      {state.sessionSaveError && (
+        <div className="studio-save-error" role="alert">
+          {state.sessionSaveError}
+        </div>
+      )}
+      {!revisionConflict && (
+        <button
+          type="button"
+          className="studio-button-secondary"
+          onClick={() => void onRetrySave?.()}
+        >
+          Retry save
+        </button>
+      )}
+    </div>
+  );
+  const undoLimit = historyLimited && (
+    <div role="status">Earlier undo steps were discarded to keep memory use bounded.</div>
+  );
+
+  if (filesOnly)
+    return (
+      <div data-project-busy={busy !== null ? 'true' : undefined}>
+        <div className="studio-action-row">{fileActions}</div>
+        {fileInput}
+        {saveTrouble}
+        {undoLimit}
+        {feedback}
+        {openQuestion}
+      </div>
+    );
+
   return (
     <section
       data-project-busy={busy !== null ? 'true' : undefined}
       aria-label="Instrument project controls"
-      className={`studio-toolbar${showFileActions ? ' studio-toolbar--file-actions' : ''}`}
+      className="studio-toolbar"
     >
-      {showFileActions && (
-        <p className="studio-toolbar-instrument">
-          Selected for saving and download:{' '}
-          <strong>
-            {instrument === 'drum' ? 'Drum kit' : 'Playable instrument'} —{' '}
-            {settings.presetName || 'Untitled'}
-          </strong>
-        </p>
-      )}
       <div className="studio-toolbar-main">
         <label className="studio-name-field" htmlFor="instrument-name">
           <span>Instrument name</span>
@@ -213,26 +351,6 @@ export function ProjectToolbar({
           />
         </div>
         <div className="studio-toolbar-actions">
-          {showFileActions && (
-            <>
-              <button
-                type="button"
-                className="studio-button-secondary"
-                disabled={busy !== null}
-                onClick={() => void downloadProject()}
-              >
-                Back up project
-              </button>
-              <button
-                type="button"
-                className="studio-button-secondary"
-                disabled={busy !== null}
-                onClick={() => backupInput.current?.click()}
-              >
-                Open project
-              </button>
-            </>
-          )}
           <button
             type="button"
             className="studio-button-secondary"
@@ -264,29 +382,13 @@ export function ProjectToolbar({
                 A project backup keeps editable audio and settings. An OP-XY preset is a separate
                 file for your device.
               </p>
-              <button type="button" disabled={busy !== null} onClick={() => void downloadProject()}>
-                Back up project
-              </button>
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() => backupInput.current?.click()}
-              >
-                Open project
-              </button>
+              {fileActions}
               <button type="button" onClick={saveDefault}>
                 Use these settings for new instruments
               </button>
             </div>
           </details>
-          <input
-            ref={backupInput}
-            aria-label="Project backup file"
-            hidden
-            type="file"
-            accept=".opstudio,application/vnd.op-patchstudio.project+zip,application/zip"
-            onChange={(event) => void openProject(event.target.files?.[0])}
-          />
+          {fileInput}
           <button
             type="button"
             className="studio-button-secondary"
@@ -305,33 +407,11 @@ export function ProjectToolbar({
             Download for OP-XY
           </button>
         </div>
-        {state.sessionSaveStatus === 'error' && (
-          <div className="studio-save-feedback">
-            {state.sessionSaveError && (
-              <div className="studio-save-error" role="alert">
-                {state.sessionSaveError}
-              </div>
-            )}
-            {!revisionConflict && (
-              <button
-                type="button"
-                className="studio-button-secondary"
-                onClick={() => void onRetrySave?.()}
-              >
-                Retry save
-              </button>
-            )}
-          </div>
-        )}
+        {saveTrouble}
       </div>
-      {historyLimited && (
-        <div role="status">Earlier undo steps were discarded to keep memory use bounded.</div>
-      )}
-      {message && (
-        <div role={message.kind === 'error' ? 'alert' : 'status'} aria-live="polite">
-          {message.text}
-        </div>
-      )}
+      {undoLimit}
+      {feedback}
+      {openQuestion}
       {preflightFor === project && (
         <ExportPreflight
           instrument={instrument}

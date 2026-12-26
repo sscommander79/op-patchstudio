@@ -15,6 +15,7 @@ import { registerOverlayControl } from './components/common/WaveformEditor';
 import { ProjectKeyboardShortcuts } from './components/common/ProjectKeyboardShortcuts';
 import { AudioImportProvider } from './components/common/AudioImportProvider';
 import { AppearanceSwitch } from './components/common/AppearanceSwitch';
+import { openWork } from './utils/openWork';
 import './theme/device-themes.scss';
 import './styles/studio.css';
 // Scoped to [data-studio-appearance="opxy"]; must load after studio.css.
@@ -71,9 +72,7 @@ function AppContent() {
   useEffect(() => {
     const handleHashChange = () => {
       const hash = window.location.hash;
-      const modal = document.querySelector<HTMLElement>(
-        '[data-recording-modal="true"], [data-workspace-modal]',
-      );
+      const modal = openWork();
       if ((hash === '#/feedback' || hash === '#/donate') && modal) {
         window.history.replaceState(null, '', lastRoute.current || '#/studio/overview');
         modal.focus();

@@ -168,13 +168,13 @@ export function MultisampleRootChoiceProvider({ children }: { children: ReactNod
           <p>{details.candidate.name}</p>
           <p role="alert">
             {invalid
-              ? 'This zone has an invalid root note. Edit the root to a whole MIDI value from 0 to 127.'
+              ? 'This recording has an invalid root note. Edit the root to a whole MIDI value from 0 to 127.'
               : count
                 ? `This key (MIDI ${details.candidate.rootNote}) is already assigned to ${count} included recording${count === 1 ? '' : 's'}. Replace ${count} recording${count === 1 ? '' : 's'} at this note, choose the nearest free key, or cancel.`
-                : 'The 24-zone limit is reached. Remove a zone before adding this file, or cancel.'}
+                : 'There are 24 recordings already, and no more fit. Remove one before adding this file, or cancel.'}
           </p>
           {details.capacity && (
-            <p>The 24-zone limit is reached. Nearest free key cannot add another zone.</p>
+            <p>There are 24 recordings already. The nearest free key cannot add another one.</p>
           )}
           <div className="studio-action-row">
             <button

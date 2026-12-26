@@ -132,7 +132,7 @@ it('replace onto a free key at capacity never adds a 25th zone', () => {
   expect(result.multisampleFiles).toBe(state.multisampleFiles);
   expect(result.error).toMatch(/24/);
   const untargeted = appReducer(state, load());
-  expect(untargeted.error).toMatch(/remove a zone/i);
+  expect(untargeted.error).toMatch(/no more fit. Remove one/i);
   expect(untargeted.error).not.toMatch(/choose replace/i);
 });
 it('nearest exhaustion returns retained zones and an error rather than throwing inside the reducer', () => {

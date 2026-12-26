@@ -368,53 +368,25 @@ test.describe('OP-XY light appearance', () => {
         await setLightOpxy(page);
       });
 
-      test('overview, create, transfer and help', async ({ page }) => {
+      test('overview, sources, copy page and help', async ({ page }) => {
         await page.goto('/#/studio/overview', { waitUntil: 'domcontentloaded' });
         await expect(page.getByRole('heading', { name: 'What are you working on?' })).toBeVisible();
         await expectLightOpxy(page);
         await check(page, `overview-${width}`);
         await noHorizontalOverflow(page, 'overview');
 
-        await page.goto('/#/studio/create', { waitUntil: 'domcontentloaded' });
-        await page.reload({ waitUntil: 'domcontentloaded' });
-        await expect(
-          page.getByRole('heading', { name: 'What would you like to make?' }),
-        ).toBeVisible();
-        await check(page, `create-${width}`);
-        await noHorizontalOverflow(page, 'create');
-
-        await page.getByRole('button', { name: /Make a playable instrument/ }).click();
+        await page.getByRole('button', { name: 'Choose a source', exact: true }).click();
         await expect(
           page.getByRole('heading', { name: 'Where will your sound come from?' }),
         ).toBeVisible();
         await expect(
-          page.getByRole('button', { name: 'Open instrument editor', exact: true }),
+          page.getByRole('button', { name: 'Open the empty instrument →' }),
         ).toBeVisible();
-        // Selected source card (aria-pressed) is part of this state.
-        await expect(page.getByRole('button', { name: /^One audio file/ })).toHaveAttribute(
-          'aria-pressed',
-          'true',
-        );
-        await check(page, `create-source-${width}`);
-        await noHorizontalOverflow(page, 'create source');
-        // Reload keeps the source route. Return through Overview for the separate drum setup guide.
-        await page.reload({ waitUntil: 'domcontentloaded' });
-        await expect(
-          page.getByRole('heading', { name: 'Where will your sound come from?' }),
-        ).toBeVisible();
-        await page.goto('/#/studio/create', { waitUntil: 'domcontentloaded' });
-        await expect(
-          page.getByRole('heading', { name: 'What would you like to make?' }),
-        ).toBeVisible();
-        await page.getByRole('button', { name: /^Build a drum kit/ }).click();
-        await expect(page.getByRole('heading', { name: 'Build your kit', level: 1 })).toBeVisible();
-        await check(page, `create-setup-${width}`);
-        await noHorizontalOverflow(page, 'create setup');
+        await check(page, `source-${width}`);
+        await noHorizontalOverflow(page, 'source');
 
         await page.goto('/#/studio/transfer', { waitUntil: 'domcontentloaded' });
-        await expect(
-          page.getByRole('heading', { name: 'Back up and transfer', level: 1 }),
-        ).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Copy to OP-XY', level: 1 })).toBeVisible();
         await check(page, `transfer-${width}`);
         await noHorizontalOverflow(page, 'transfer');
 

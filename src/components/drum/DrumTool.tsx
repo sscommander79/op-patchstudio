@@ -88,12 +88,22 @@ export function DrumTool({
 
   const selectSample = (index: number) => setSelection({ index, byPerson: true });
   const hasLoadedSamples = state.drumSamples.some((sample) => sample?.isLoaded);
-  const showSources = view ? view === 'sources' : !hasLoadedSamples;
+  // Another project closes the windows of the kit, and they say so. The kit stays until they have.
+  const [knownProject, setKnownProject] = useState(state.projectGeneration);
+  const kitWasShown = useRef(false);
+  const closesWindows = knownProject !== state.projectGeneration && kitWasShown.current;
+  const showSources = !closesWindows && (view ? view === 'sources' : !hasLoadedSamples);
+  useEffect(() => {
+    kitWasShown.current = !showSources;
+  }, [showSources]);
   // Sounds that arrive are shown in the kit, wherever they come from.
   useEffect(() => {
     if (hasLoadedSamples) setView(null);
   }, [state.drumSamples, hasLoadedSamples]);
-  useEffect(() => setView(null), [state.projectGeneration]);
+  useEffect(() => {
+    setView(null);
+    setKnownProject(state.projectGeneration);
+  }, [state.projectGeneration]);
 
   // When sounds come, go or change places and nobody chose anew, the view follows them. A pad that a
   // person chose is meant for the next file until then: as long as it is the one in view, with what was
@@ -438,7 +448,7 @@ export function DrumTool({
             id: Date.now().toString(),
             type: 'success',
             title: 'sample added',
-            message: `"${file.name}" added as unassigned sample`,
+            message: `"${file.name}" added without a pad`,
           },
         });
       } catch (error) {

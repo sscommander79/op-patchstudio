@@ -231,7 +231,8 @@ const instrumentName = (page: Page) =>
 
 // Titles and one sentence of each body, copied from the topics list in StudioShell.tsx.
 const helpTopics = [
-  { title: 'Choose a task', says: 'Choose a source to get the right steps' },
+  { title: 'Choose a task', says: 'Overview has three ways to start.' },
+  { title: 'Playable instruments', says: 'One recording is enough for the whole keyboard.' },
   {
     title: 'Audio files and recorded notes',
     says: 'Confirm the original note for each file before adding it.',
@@ -253,19 +254,19 @@ const helpTopics = [
     title: 'Library',
     says: 'The library is stored in this browser. Once the browser has stored the studio files, the studio also opens without a connection; hosted pages such as the feedback form still need one.',
   },
-  { title: 'Back up or transfer', says: 'Full-library backup and restore is not available yet.' },
+  { title: 'Copy to OP-XY', says: 'Full-library backup and restore is not available yet.' },
 ] as const;
 
 async function helpJourney(page: Page, s: Surface) {
   await page.goto('/#/studio/transfer');
-  const task = page.getByRole('heading', { level: 1, name: 'Back up and transfer' });
+  const task = page.getByRole('heading', { level: 1, name: 'Copy to OP-XY' });
   await expect(task).toBeVisible();
   const help = page.getByRole('dialog', { name: 'Help' }),
     topicNav = help.getByRole('navigation', { name: 'Help topics' });
   for (const topic of helpTopics) {
     await page.getByRole('button', { name: 'Help', exact: true }).click();
     await expect(help.getByRole('heading', { level: 2, name: 'Studio guide' })).toBeVisible();
-    await expect(topicNav.getByRole('button'), 'all eight topics are offered').toHaveCount(
+    await expect(topicNav.getByRole('button'), 'all nine topics are offered').toHaveCount(
       helpTopics.length,
     );
     const choice = topicNav.getByRole('button', { name: topic.title, exact: true });
@@ -279,8 +280,8 @@ async function helpJourney(page: Page, s: Surface) {
     ).toBeVisible();
     await expect(help.getByRole('article')).toContainText(topic.says);
     await s.captureFixed(`help-${slug(topic.title)}`, help);
-    // Returning closes Help and leaves the task that was open underneath.
-    await help.getByRole('button', { name: 'Return to my task', exact: true }).click();
+    // Closing Help leaves the task that was open underneath.
+    await help.getByRole('button', { name: 'Close Help', exact: true }).click();
     await expect(help).toBeHidden();
     await expect(task).toBeVisible();
     expect(new URL(page.url()).hash).toBe('#/studio/transfer');

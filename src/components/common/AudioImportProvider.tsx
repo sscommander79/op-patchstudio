@@ -1120,7 +1120,7 @@ export function AudioImportProvider({ children }: { children: ReactNode }) {
                                       const free = nearestFreeRoot(others, row.rootNote);
                                       if (free === null) {
                                         setError(
-                                          'No free MIDI key is available. Replace a zone or cancel.',
+                                          'No free MIDI key is available. Replace a recording or cancel.',
                                         );
                                         return;
                                       }

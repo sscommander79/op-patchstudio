@@ -102,7 +102,7 @@ test.describe('studio appearance', () => {
 
     await radio(page, 'OP-XY').check();
     expect(await htmlAppearance(page)).toEqual(['opxy', 'opxy']);
-    await expect(page.locator('.studio-launch [data-appearance-art="opxy"]')).toHaveCount(4);
+    await expect(page.locator('.studio-launch [data-appearance-art="opxy"]')).toHaveCount(3);
     expect(await page.evaluate(() => localStorage.getItem('opstudio-appearance'))).toBe('opxy');
     expect(await page.evaluate(() => localStorage.getItem('opstudio-theme'))).toBeNull();
 
@@ -382,7 +382,7 @@ test.describe('studio appearance', () => {
     // Entry from the preceding control lands on the checked radio only.
     await page
       .getByRole('navigation', { name: 'Workspace' })
-      .getByRole('button', { name: 'Transfer', exact: true })
+      .getByRole('button', { name: 'Copy to OP-XY', exact: true })
       .focus();
     await page.keyboard.press(forward);
     await expect(radio(page, 'OP-1 Field')).toBeFocused();
@@ -485,7 +485,7 @@ test.describe('studio appearance', () => {
         localStorage.setItem('opstudio-appearance', 'opxy');
       }, scheme);
       await page.goto('/#/studio/overview', { waitUntil: 'domcontentloaded' });
-      await expect(page.locator('.studio-launch [data-appearance-art="opxy"]')).toHaveCount(4);
+      await expect(page.locator('.studio-launch [data-appearance-art="opxy"]')).toHaveCount(3);
       for (const selector of ['.studio-opxy-art-label', '.studio-opxy-art-lane-number']) {
         expect(
           await contrastOnScreen(page, selector, 'fill'),
@@ -496,7 +496,6 @@ test.describe('studio appearance', () => {
         '.studio-opxy-art-zone--empty',
         '.studio-opxy-art-pad--empty',
         '.studio-opxy-art-pad--loaded',
-        '.studio-opxy-art-trim',
       ]) {
         expect(
           await contrastOnScreen(page, selector, 'stroke'),

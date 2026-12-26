@@ -14,15 +14,19 @@ export async function openWorkspace(page: Page, workspace: StudioWorkspace) {
     });
     if (!(await editor.isVisible())) {
       await navigation.getByRole('button', { name: 'Overview', exact: true }).click();
-      await page
-        .getByRole('button', {
-          name: workspace === 'drum' ? 'Open kit' : 'Choose a source',
+      const open = page.getByRole('button', {
+          name: workspace === 'drum' ? 'Open kit' : 'Open instrument',
           exact: true,
-        })
-        .click();
-      // The multisample launch module opens the source guide; the editor is one explicit step further.
-      if (workspace === 'multisample')
-        await page.getByRole('button', { name: 'Open instrument editor', exact: true }).click();
+        }),
+        choose = page.getByRole('button', { name: 'Choose a source', exact: true });
+      if (workspace === 'drum') await open.click();
+      else {
+        // An instrument without recordings opens on its sources; its editor is one click further.
+        await expect(open.or(choose)).toBeVisible();
+        const empty = await choose.isVisible();
+        await open.or(choose).click();
+        if (empty) await page.getByRole('button', { name: 'Open the empty instrument →' }).click();
+      }
     }
   }
   if (workspace === 'drum') await showDrumPads(page);
@@ -154,6 +158,25 @@ export const drumSource = (
   page
     .getByRole('region', { name: 'add to your kit', exact: true })
     .getByRole('button', { name: new RegExp(`^${name}`) });
+
+/** One of the three ways to begin an instrument, on the page with its sources. */
+export const instrumentSource = (
+  page: Page,
+  name: 'Audio files' | 'Record an instrument' | 'Record one sound',
+) =>
+  page
+    .getByRole('region', { name: 'Where will your sound come from?', exact: true })
+    .getByRole('button', { name: new RegExp(`^${name}`) });
+
+/** From the launch page to the recorder for one drum sound. */
+export async function recordDrumSound(page: Page) {
+  await page.getByRole('button', { name: 'Open kit', exact: true }).click();
+  const list = page.getByRole('region', { name: 'add to your kit', exact: true }),
+    add = page.getByRole('button', { name: 'Add sounds', exact: true });
+  await expect(list.or(add).first()).toBeVisible(OPENING);
+  await openDrumSources(page);
+  await drumSource(page, 'Record one sound').click();
+}
 
 /** Shows the list of the sources, which an empty kit may show already. */
 export async function openDrumSources(page: Page) {

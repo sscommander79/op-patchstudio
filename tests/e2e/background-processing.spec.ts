@@ -1,4 +1,11 @@
-import { test, expect, type BrowserContext, type Locator, type Page } from './control-audit-test';
+import {
+  test,
+  expect,
+  type BrowserContext,
+  type Locator,
+  type Page,
+  type TestInfo,
+} from './control-audit-test';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import JSZip from 'jszip';
@@ -176,7 +183,8 @@ test('import, cleanup, Fit and export run in the audio worker, and give the same
     }),
   );
   const unloadable = await run((context) =>
-    context.route(/pcmWorker/, (route) => route.abort('failed')),
+    // Only the worker: the development server also has the module pcmWorkerClient, which starts it.
+    context.route(/pcmWorker(?!Client)/, (route) => route.abort('failed')),
   );
   for (const broken of [refused, unloadable]) {
     for (const kind of ['decode', 'cleanup', 'condition', 'encode'])
@@ -293,14 +301,8 @@ async function expectTabStaysInside(page: Page, dialog: Locator, backLabel: stri
   }
 }
 
-test('replacing a zone too large for Undo asks first, on a phone-sized screen', async ({
-  page,
-  browserName,
-  hasTouch,
-}, testInfo) => {
-  test.setTimeout(120_000);
-  await page.setViewportSize({ width: 390, height: 844 });
-  // 48 MiB of 16-bit audio is 96 MiB once decoded; Undo keeps at most 128 MiB.
+/** 48 MiB of 16-bit audio is 96 MiB once decoded; Undo keeps at most 128 MiB. */
+async function largeRecording(testInfo: TestInfo) {
   const big = Buffer.alloc(48 * 1024 * 1024);
   const { buffer } = stereoWav('header', 19);
   buffer.copy(big);
@@ -308,6 +310,17 @@ test('replacing a zone too large for Undo asks first, on a phone-sized screen', 
   big.writeUInt32LE(big.length - 44, 40);
   const path = testInfo.outputPath('large-C4.wav');
   await writeFile(path, big);
+  return path;
+}
+
+test('replacing a zone too large for Undo asks first, on a phone-sized screen', async ({
+  page,
+  browserName,
+  hasTouch,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const path = await largeRecording(testInfo);
 
   await gotoWorkspace(page, 'multisample');
   const input = page.getByLabel('choose multisample audio files');
@@ -369,6 +382,55 @@ test('replacing a zone too large for Undo asks first, on a phone-sized screen', 
   await expect(dialog).toBeHidden();
   await expect(page.getByText('small-C4.wav', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('large-C4.wav', { exact: true })).toHaveCount(0);
+});
+
+test('opening a project asks first when Undo cannot keep the one that is open, from both places', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const copyPage = () =>
+    page
+      .getByRole('navigation', { name: 'Workspace' })
+      .getByRole('button', { name: 'Copy to OP-XY', exact: true })
+      .click();
+  await gotoWorkspace(page, 'multisample');
+  await copyPage();
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Back up project', exact: true }).click();
+  const backup = testInfo.outputPath('small.opstudio');
+  await (await downloading).saveAs(backup);
+
+  await openWorkspace(page, 'multisample');
+  await page
+    .getByLabel('choose multisample audio files')
+    .setInputFiles(await largeRecording(testInfo));
+  await applyAudioImport(page);
+  await expectMultisampleLoaded(page, 1);
+
+  await copyPage();
+  const dialog = page.getByRole('dialog', { name: 'Open project', exact: true });
+  const keep = dialog.getByRole('button', { name: 'Keep the current project', exact: true });
+  const field = page.getByLabel('Project backup file');
+  await field.setInputFiles(backup);
+  await expect(warning(dialog)).toBeFocused();
+  await expect(question(dialog)).toBeDisabled();
+  for (const target of [question(dialog), keep]) await expect(target).toBeInViewport({ ratio: 1 });
+  await dialog.screenshot({ path: testInfo.outputPath('open-project.png') });
+  await keep.click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Open project', exact: true })).toBeFocused();
+  await expect(page.getByText('small.opstudio was not opened.', { exact: false })).toBeVisible();
+  await expect(page.getByText(/^Opened project backup/)).toHaveCount(0);
+
+  await openWorkspace(page, 'multisample');
+  await expectMultisampleLoaded(page, 1);
+  await field.setInputFiles(backup);
+  await agreement(dialog).check();
+  await question(dialog).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('Opened project backup small.opstudio')).toBeVisible();
+  await expectMultisampleLoaded(page, 0);
 });
 
 test('a cleanup too large for Undo waits for a separate yes', async ({

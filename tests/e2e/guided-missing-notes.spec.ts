@@ -9,7 +9,12 @@ import {
   recordings,
   startButton,
 } from './recorder-actions';
-import { expectMultisampleLoaded, gotoWorkspace, openWorkspace } from './workspace-actions';
+import {
+  expectMultisampleLoaded,
+  gotoWorkspace,
+  openWorkspace,
+  instrumentSource,
+} from './workspace-actions';
 
 // Run only with the isolated fake-device configuration; never touches physical devices.
 test('guided hardware flow keeps the finished recording, reports the missing note and asks for a new test note', async ({
@@ -77,8 +82,7 @@ test('guided hardware flow keeps the finished recording, reports the missing not
     .getByRole('button', { name: 'Overview', exact: true })
     .click();
   await page.getByRole('button', { name: 'Choose a source', exact: true }).click();
-  await page.getByRole('button', { name: /A hardware instrument/ }).click();
-  await page.getByRole('button', { name: 'Connect and check sound', exact: true }).click();
+  await instrumentSource(page, 'Record an instrument').click();
   const recorder = recorderOf(page, 'an instrument');
   const heading = (name: string) => recorder.getByRole('heading', { name, exact: true });
   const unfinished = recorder.getByRole('region', { name: 'Unfinished notes' });

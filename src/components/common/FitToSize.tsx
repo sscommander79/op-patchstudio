@@ -92,7 +92,7 @@ export function FitToSize({
       if (!request.signal.aborted) setResult(proposal);
     } catch (failure) {
       if (!request.signal.aborted)
-        setError(failure instanceof Error ? failure.message : 'Could not measure export.');
+        setError(failure instanceof Error ? failure.message : 'Could not measure the download.');
     } finally {
       if (!request.signal.aborted) {
         controller.current = null;
@@ -109,7 +109,7 @@ export function FitToSize({
     else {
       const plan = `${describeSettings(result.plan)}. ${bytes}.`;
       if (applied || receipt?.status === 'applied')
-        message = `Fit plan applied. ${plan} Undo restores the previous export settings during this session.`;
+        message = `Fit plan applied. ${plan} Undo restores the previous settings during this session.`;
       else message = `${result.status === 'already-fits' ? 'Already fits. ' : ''}${plan}`;
     }
     if (!applied && !receipt && !current)
@@ -131,7 +131,7 @@ export function FitToSize({
         aria-disabled={busy || disabled}
         onClick={() => void measure()}
       >
-        {busy ? 'Measuring export…' : 'Find fit plan'}
+        {busy ? 'Measuring the download…' : 'Find fit plan'}
       </Button>
       {/* One region, mounted before it has anything to say and never inside aria-busy: screen
           readers may skip text that arrives together with its region or in a busy one. */}
@@ -146,7 +146,7 @@ export function FitToSize({
           onClick={() => {
             try {
               if (result.source.includeUnassigned !== includeUnassigned)
-                throw new Error('Export membership changed. Find a new fit plan.');
+                throw new Error('The sounds changed. Find a new fit plan.');
               const action = fitAction(state, result);
               if (action) {
                 setError(null);

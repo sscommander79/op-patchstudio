@@ -1,7 +1,12 @@
 import { expect, test } from './control-audit-test';
 import { applyAudioImport, assignImportKey } from './import-helpers';
 import { addButton, recorder, recordings } from './recorder-actions';
-import { expectDrumLoaded, gotoWorkspace, multisampleAssignmentPicker } from './workspace-actions';
+import {
+  expectDrumLoaded,
+  gotoWorkspace,
+  multisampleAssignmentPicker,
+  recordDrumSound,
+} from './workspace-actions';
 
 test('Chromium real getUserMedia reads only the explicit deterministic fake audio device', async ({
   page,
@@ -45,7 +50,7 @@ test('Chromium real getUserMedia reads only the explicit deterministic fake audi
     .getByRole('navigation', { name: 'Workspace', exact: true })
     .getByRole('button', { name: 'Overview', exact: true })
     .click();
-  await page.getByRole('button', { name: 'Record a sound', exact: true }).click();
+  await recordDrumSound(page);
   const dialog = recorder(page, 'one sound');
   await expect(dialog).toBeVisible({ timeout: 20_000 });
   await dialog.locator('[data-one-sound]').getByRole('button', { name: 'Connect' }).click();
