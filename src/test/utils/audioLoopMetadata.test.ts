@@ -1,9 +1,10 @@
 import JSZip from 'jszip';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appReducer, initialState } from '../../context/AppContext';
 import { generateMultisamplePatch } from '../../utils/patchGeneration';
 import { audioBufferToAiff } from '../../utils/aiffExport';
 import { audioBufferToWav } from '../../utils/wavExport';
+import { nativeAudioDecoder } from '../../utils/nativeAudioDecoder';
 import { readWavMetadataFromArrayBuffer } from '../../utils/audio';
 import { readAudioMetadataFromArrayBuffer } from '../../utils/audioFormats';
 
@@ -42,6 +43,8 @@ async function bytes(blob: Blob): Promise<Uint8Array> {
   });
   return new Uint8Array(data);
 }
+
+afterEach(() => vi.restoreAllMocks());
 
 const exactBuffer = (value: Uint8Array): ArrayBuffer =>
   value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) as ArrayBuffer;
@@ -348,6 +351,61 @@ describe('what counts as a loop that the file brings', () => {
     file.set(text('junk'), offset + 52);
     view.setUint32(offset + 56, 0, true);
     expect((await read(file, 'a.wav')).bringsLoop).toBe(false);
+  });
+  /** A WAV of ten frames whose smpl chunk is the last part, and really has only so many bytes. */
+  const cutSmpl = async (kept: number, said = 60) => {
+    const smpl = new Uint8Array(68),
+      view = new DataView(smpl.buffer),
+      plain = await bytes(await audioBufferToWav(buffer(10), 16));
+    smpl.set(text('smpl'));
+    [said, 0, 0, 0, 64, 0, 0, 0, 1, 0, 0, 0, 2, 7].forEach((value, index) =>
+      view.setUint32(4 + 4 * index, value, true),
+    );
+    return new Uint8Array([...plain, ...smpl.subarray(0, 8 + kept)]);
+  };
+  it.each([
+    [60, 64, true],
+    [59, 64, false],
+    [31, 64, false],
+    [30, 64, false],
+    [29, 64, false],
+    [16, 64, false],
+    [15, 61, false],
+    [13, 61, false],
+    [0, 61, false],
+  ])('WAV cut after %s bytes of its smpl chunk is read', async (kept, midiNote, loop) => {
+    expect(await read(await cutSmpl(kept), 'a C#3.wav')).toMatchObject({
+      midiNote,
+      hasLoopData: loop,
+      bringsLoop: loop,
+    });
+  });
+  it('WAV whose smpl chunk is too short for a root note takes none from the next part', async () => {
+    expect((await read(await cutSmpl(60, 12), 'a C#3.wav')).midiNote).toBe(61);
+    expect((await read(await cutSmpl(60, 16), 'a C#3.wav')).midiNote).toBe(64);
+  });
+  it.each([
+    ['fewer frames than were expected', 8, 7, true],
+    ['fewer frames than were expected, and the loop ends after them', 8, 8, false],
+    ['more frames than were expected, and the loop needs them', 30, 29, true],
+    ['its loop the wrong way round', 30, 1, false],
+  ])('a compressed WAV that gives %s', async (_, frames, last, result) => {
+    // Two bytes for each frame are said, so twenty are expected.
+    const file = await bytes(await audioBufferToWav(buffer(20), 16, { loopStart: 2, loopEnd: 8 })),
+      view = new DataView(file.buffer);
+    view.setUint16(chunk(file, 'fmt ', true).offset, 2, true);
+    view.setUint32(chunk(file, 'smpl', true).offset + 48, last, true);
+    vi.spyOn(nativeAudioDecoder, 'decode').mockResolvedValue({
+      sampleRate: 48_000,
+      channelData: [new Float32Array(frames)],
+    });
+    const metadata = await read(file, 'a.wav');
+    expect(metadata.audioBuffer!.length).toBe(frames);
+    expect(metadata).toMatchObject({
+      hasLoopData: true,
+      bringsLoop: result,
+      loopStart: 2 / 48_000,
+    });
   });
   it.each<[string, Marker[], number | undefined]>([
     [
