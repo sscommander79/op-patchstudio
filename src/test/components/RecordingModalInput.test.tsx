@@ -30,9 +30,24 @@ const midi = vi.hoisted(() => {
 });
 vi.mock('webmidi', () => ({ WebMidi: midi }));
 
+/** Counts how often the recorder is drawn: each time, it draws this once. */
+const drawn = vi.hoisted(() => ({ recorder: 0 }));
+vi.mock('../../components/common/AdvancedSection', async (importOriginal) => {
+  const { AdvancedSection } =
+    await importOriginal<typeof import('../../components/common/AdvancedSection')>();
+  return {
+    AdvancedSection: (props: Parameters<typeof AdvancedSection>[0]) => {
+      drawn.recorder += 1;
+      return AdvancedSection(props);
+    },
+  };
+});
+
 const tracks: Array<EventTarget & { readyState: string }> = [];
 /** What the recorder asked of its processor. */
 const posted: string[] = [];
+/** Says something to the recorder as its processor does. */
+let say: ((data: unknown) => void) | undefined;
 /** What an input waits for before it is open, and when it is closed. */
 let holdOpen: Promise<void> | undefined, holdClose: Promise<void> | undefined;
 function gate() {
@@ -84,7 +99,9 @@ beforeEach(() => {
         },
         close: () => undefined,
       };
-      connect() {}
+      connect() {
+        say = (data) => this.port.onmessage?.({ data });
+      }
       disconnect() {}
     },
   );
@@ -221,6 +238,35 @@ describe('stopping while the input opens', () => {
     expect(alerts()).toEqual([]);
     expect(posted).not.toContain('start');
     expect(live()).toEqual([]);
+  });
+});
+
+describe('the level of the input', () => {
+  it('is drawn without drawing the recorder again', async () => {
+    const user = open();
+    await user.click(button('Start recording'));
+    await waitFor(() => expect(state()).toBe('recording'));
+    const meter = screen.getByRole('meter', { name: 'Input level' }),
+      hear = (state: string, block: number, level: number) =>
+        act(async () =>
+          say!({ type: 'meter', state, recordedFrames: block * 128, peaks: [level, level / 2] }),
+        );
+    await hear('recording', 1, 0);
+    drawn.recorder = 0;
+    posted.length = 0;
+    for (let block = 2; block <= 375; block += 1) await hear('recording', block, block / 500);
+    expect(posted.filter((type) => type === 'ack-meter')).toHaveLength(374);
+    expect(drawn.recorder).toBe(0);
+    expect(meter).toHaveAttribute('value', '0.75');
+    expect(meter.parentElement).toHaveTextContent('Level 75%');
+    expect(screen.getByText(/s of up to/)).toHaveTextContent('1.00 s of up to 20 s');
+    await hear('recording', 376, 1);
+    expect(meter.parentElement).toHaveTextContent('Level 100%, too loud: turn the source down');
+    // What else it tells is still drawn.
+    await hear('waiting-for-quiet', 377, 0.1);
+    expect(state()).toBe('waiting-for-quiet');
+    expect(drawn.recorder).toBeGreaterThan(0);
+    await user.click(button('Stop recording'));
   });
 });
 
