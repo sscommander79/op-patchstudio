@@ -2359,6 +2359,10 @@ function commitImports(state: AppState, action: PreparedImports, agreed = false)
         operationId: action.payload.operationId,
         status: 'rejected',
         error: message,
+        // Another project closes that check, so the import tells it as a notification.
+        untold: isForOtherProject(state, {
+          projectGeneration: action.payload.prepared.expectedProjectGeneration,
+        }),
       },
     };
   }

@@ -81,6 +81,9 @@ type Review = {
 
 const OTHER_FILE =
   'Another file in this import is assigned to this key. Choose Change to assign a different key, or leave this file out.';
+/** It waits for the key that a person chose for it, and no other file gets that key meanwhile. */
+const reserves = ({ byHand, leftOut, reason }: ReviewRow) =>
+  byHand && !leftOut && reason === OTHER_FILE;
 /**
  * Gives a file its key, or says why somebody has to choose. The other files of the import count too.
  * What a person chose for a file outlives everything that is found out later: `byHand` for its key or
@@ -98,7 +101,9 @@ function withKey(
       inProject ||
       occupiedRootIndices(
         rows.filter(
-          (other) => other.asset.id !== id && other.include && other.destination !== 'unassigned',
+          (other) =>
+            other.asset.id !== id &&
+            ((other.include && other.destination !== 'unassigned') || (!byHand && reserves(other))),
         ),
         rootNote,
       ).length > 0;
@@ -131,6 +136,7 @@ const settled = (rows: ReviewRow[], zones: readonly MultisampleFile[]) =>
     ? rows
     : rows
         .filter(({ reason }) => reason === OTHER_FILE)
+        .sort((one, other) => Number(other.byHand ?? false) - Number(one.byHand ?? false))
         .reduce(
           (current, { asset, rootNote, byHand = false }) =>
             withKey(current, asset.id, rootNote, zones, byHand),
