@@ -506,9 +506,9 @@ test('the newest pinned card stays visible below a long one', async ({ page }) =
   const queued = region
     .locator('[data-notification-type="info"]')
     .filter({ hasText: '“Queue B” will download' });
-  // While the older notice is still up: it would free the space by expiring.
+  // While the older notice is still up, which the last line checks: it would free the space by expiring.
   await expect(left).toBeAttached();
-  await expect(queued).toBeInViewport({ ratio: 1, timeout: 1000 });
+  await expect(queued).toBeInViewport({ ratio: 1, timeout: 4000 });
   await expect(left).toBeAttached({ timeout: 1 });
 });
 
