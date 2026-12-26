@@ -215,6 +215,28 @@ describe('portable project archive', () => {
     });
   });
 
+  describe.each(['drumSettings', 'multisampleSettings'] as const)(
+    'the automatic zero crossing of an older backup, in the %s',
+    (settings) => {
+      const withSwitch = async (value: unknown) =>
+        importProjectArchive(
+          await rewriteManifest(
+            await exportProjectArchive(createProjectSnapshot(projectState())),
+            ({ project }) => Object.assign(project[settings], { autoZeroCrossing: value }),
+          ),
+        );
+      it.each([true, false])('is read and left out when it is %s', async (value) => {
+        expect((await withSwitch(value))[settings]).not.toHaveProperty('autoZeroCrossing');
+      });
+      it.each([
+        ['missing', undefined],
+        ['text', 'false'],
+      ])('is refused when it is %s', async (_what, value) => {
+        await expect(withSwitch(value)).rejects.toThrow(/autoZeroCrossing/);
+      });
+    },
+  );
+
   it('admits a near-limit complete manifest that its exporter can reopen', async () => {
     const state = projectState();
     state.importedDrumPreset = { type: 'drum', payload: 'd'.repeat(1_040_000) };
