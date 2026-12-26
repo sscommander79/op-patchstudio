@@ -11,7 +11,7 @@ import {
 } from './nativeAudioDecoder';
 import { audioContextManager } from './audioContext';
 import { readWavMetadataFromArrayBuffer } from './audio';
-import { parseCommChunk, parseMarkChunk, parseInstChunk } from './aifParser';
+import { completeAiffLoop, parseCommChunk, parseMarkChunk, parseInstChunk } from './aifParser';
 
 // Audio format types
 export type AudioFormat = 'wav' | 'aif' | 'aiff' | 'mp3' | 'm4a' | 'ogg' | 'flac';
@@ -32,6 +32,8 @@ export interface AudioMetadata {
   loopStart: number;
   loopEnd: number;
   hasLoopData: boolean;
+  /** Whether the file says that it loops, with both ends of the loop really in it. */
+  bringsLoop?: boolean;
   // Format-specific metadata
   isFloat?: boolean; // Whether audio data is floating point (32-bit float, etc.)
   /** Verified source-container dimensions, when a dedicated parser provides them. */
@@ -96,6 +98,7 @@ async function parseAifMetadata(
     let ssndOffset = 0;
     let ssndSize = 0;
     let foundLoopPoints = false;
+    let instOffset: number | undefined;
 
     // Marker table for loop points
     let markersList: Array<{ id: number; position: number; name: string }> = [];
@@ -150,6 +153,7 @@ async function parseAifMetadata(
 
       // Parse INST chunk for root note and loop marker references
       if (chunkId === 'INST') {
+        instOffset = chunkDataOffset;
         // Use the markersList from MARK chunk if available
         const instChunk = parseInstChunk(dataView, chunkDataOffset, markersList || []);
         // Get loop points from markers with validation
@@ -288,6 +292,7 @@ async function parseAifMetadata(
       loopStart: loopStartSeconds,
       loopEnd: loopEndSeconds,
       hasLoopData: foundLoopPoints,
+      bringsLoop: completeAiffLoop(dataView, instOffset, markersList, numSampleFrames),
       isFloat,
       rootNote: finalRootNote,
       sourceSampleRate: sampleRate,
@@ -403,6 +408,7 @@ export async function readAudioMetadataFromArrayBuffer(
           loopStart: wavMetadata.loopStart,
           loopEnd: wavMetadata.loopEnd,
           hasLoopData: wavMetadata.hasLoopData,
+          bringsLoop: wavMetadata.bringsLoop,
           isFloat: wavMetadata.isFloat,
           sourceSampleRate: wavMetadata.sampleRate,
           sourceChannels: wavMetadata.channels,

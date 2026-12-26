@@ -8,9 +8,17 @@ import {
   saveMultisampleSettingsAsDefault,
   storedMultisampleBase,
 } from '../../utils/defaultSettings';
+import { onlySomeBringLoops } from '../../utils/fileLoops';
 import { multisampleInstrumentResetActions } from '../../utils/instrumentReset';
 import { generateMultisamplePatch } from '../../utils/patchGeneration';
 import { deserializeProject, serializeProject } from '../../utils/projectSerialization';
+import { createLibraryPreset, deserializeLibraryPreset } from '../../utils/libraryUtils';
+import {
+  exportProjectArchive,
+  importProjectArchive,
+  PROJECT_ARCHIVE_LIMITS,
+  validateProjectArchiveMetadata,
+} from '../../utils/projectArchive';
 import type { PreparedAudioImport, PreparedImportAsset } from '../../utils/audioImport';
 
 /** Whether each file brings a loop: 'L' does, 'n' does not. */
@@ -37,7 +45,7 @@ function asset(kind: string, key: number): PreparedImportAsset {
     audioBuffer,
     metadata: {
       ...(kind === 'L'
-        ? { hasLoopData: true, loopStart: 0.3, loopEnd: 0.6 }
+        ? { hasLoopData: true, bringsLoop: true, loopStart: 0.3, loopEnd: 0.6 }
         : { hasLoopData: false, loopStart: 0.1, loopEnd: 0.9 }),
       bitDepth: 16,
       sampleRate: 8000,
@@ -107,7 +115,8 @@ describe('sounds with and without a loop in one instrument', () => {
     ['and more with a loop later', [add('LL', 40), add('n', 50), add('LLL', 60)]],
   ])('no sound loops because of another one: %s', async (_, steps) => {
     const state = run(fresh(), ...steps);
-    expect(loops(state)).toEqual([false, 'mixed']);
+    expect(loops(state)).toEqual([false, 'files']);
+    expect(onlySomeBringLoops(state)).toBe(true);
     expect(new Set(await regions(state))).toEqual(new Set([false]));
   });
   it('a recording has no loop', () => {
@@ -119,7 +128,7 @@ describe('sounds with and without a loop in one instrument', () => {
       } as unknown as AppAction;
     };
     expect(loops(run(fresh(), load(40, true)))).toEqual([true, 'files']);
-    expect(loops(run(fresh(), load(40, true), load(50, false)))).toEqual([false, 'mixed']);
+    expect(loops(run(fresh(), load(40, true), load(50, false)))).toEqual([false, 'files']);
   });
   it('replacing the only sound asks the new one', () => {
     const one = run(fresh(), add('L')),
@@ -138,6 +147,48 @@ describe('sounds with and without a loop in one instrument', () => {
     expect(
       loops(run(fresh(), add('n'), { type: 'CLEAR_MULTISAMPLE_FILE', payload: 0 }, add('L'))),
     ).toEqual([true, 'files']);
+  });
+  it('is worked out again after every change of the recordings', () => {
+    const zone = (index: number, included: boolean): AppAction => ({
+        type: 'UPDATE_MULTISAMPLE_FILE',
+        payload: { index, updates: { included } },
+      }),
+      remove = (payload: number): AppAction => ({ type: 'CLEAR_MULTISAMPLE_FILE', payload });
+    // The highest key comes first, so the one without a loop has index 0.
+    const both = run(fresh(), add('Ln'));
+    expect(loops(both)).toEqual([false, 'files']);
+    expect(loops(run(both, remove(0)))).toEqual([true, 'files']);
+    expect(loops(run(both, remove(1)))).toEqual([false, 'files']);
+    const without = run(both, zone(0, false));
+    expect(loops(without)).toEqual([true, 'files']);
+    expect(onlySomeBringLoops(without)).toBe(false);
+    expect(loops(run(without, zone(0, true)))).toEqual([false, 'files']);
+    expect(loops(run(without, zone(1, false)))).toEqual([false, 'files']);
+    // What counts is the file, and not where the loop has been put since.
+    const moved = { index: 1, updates: { loopStart: 0.1, loopEnd: 0.2 } };
+    expect(loops(run(without, { type: 'UPDATE_MULTISAMPLE_FILE', payload: moved }))).toEqual([
+      true,
+      'files',
+    ]);
+  });
+  it('follows Undo and Redo of a removal', () => {
+    let history = createHistory(run(fresh(), add('Ln')));
+    const step = (action: AppAction | { type: 'UNDO' | 'REDO' }) => {
+      history = reduceHistory(history, action, appReducer);
+      return loops(history.present);
+    };
+    expect(step({ type: 'CLEAR_MULTISAMPLE_FILE', payload: 0 })).toEqual([true, 'files']);
+    expect(step({ type: 'UNDO' })).toEqual([false, 'files']);
+    expect(step({ type: 'REDO' })).toEqual([true, 'files']);
+  });
+  it('a file that says nothing complete about its loop brings none', () => {
+    const half = add('L');
+    if (half.type !== 'COMMIT_PREPARED_IMPORTS') throw new Error('wrong action');
+    delete half.payload.prepared.assets[0].metadata.bringsLoop;
+    const state = run(fresh(), half);
+    expect(loops(state)).toEqual([false, 'files']);
+    // Its points are still where the file has them.
+    expect(state.multisampleFiles[0]).toMatchObject({ loopStart: 0.3, loopEnd: 0.6 });
   });
   it('is one step of Undo together with the files', () => {
     let history = createHistory(fresh());
@@ -201,13 +252,55 @@ describe('storing and resetting', () => {
   it('a new instrument goes on after a reload as it was', async () => {
     const state = await reopen(run(fresh(), add('LL')));
     expect(loops(state)).toEqual([true, 'files']);
-    expect(loops(run(state, add('n', 60, state.projectGeneration)))).toEqual([false, 'mixed']);
+    expect(loops(run(state, add('n', 60, state.projectGeneration)))).toEqual([false, 'files']);
   });
   const before = (settings: AppState['multisampleSettings']) => {
     delete settings.loopSetBy;
     settings.loopEnabled = true;
   };
+  it('also in a saved preset and in a project file, with what each sound brought', async () => {
+    const state = run(fresh(), add('Ln')),
+      remove: AppAction = { type: 'CLEAR_MULTISAMPLE_FILE', payload: 0 },
+      preset = await deserializeLibraryPreset(await createLibraryPreset(state, 'L', 'multisample')),
+      archive = await importProjectArchive(await exportProjectArchive(state));
+    for (const { multisampleFiles, multisampleSettings } of [preset, archive]) {
+      const opened = { ...state, multisampleFiles, multisampleSettings };
+      expect(loops(opened)).toEqual([false, 'files']);
+      expect(loops(run(opened, remove))).toEqual([true, 'files']);
+    }
+  });
   it('an instrument that was saved empty, before, starts as a new one', async () => {
+    expect(loops(await reopen(fresh(), before))).toEqual([false, 'files']);
+  });
+  it.each<[string, Partial<AppState['multisampleSettings']>]>([
+    ['the level, which does nothing while normalising is off', { normalizeLevel: -0.1 }],
+    ['the original quality, which a reset sets', { sampleRate: 0, bitDepth: 0, channels: 0 }],
+  ])('also with what was standard at some time: %s', async (_, set) => {
+    const state = await reopen(fresh(), (settings) => {
+      before(settings);
+      Object.assign(settings, set);
+    });
+    expect(loops(state)).toEqual([false, 'files']);
+  });
+  it.each<[string, Partial<AppState['multisampleSettings']>]>([
+    ['a name', { presetName: 'Strings' }],
+    ['a setting of the preset', { transpose: 12 }],
+    ['an envelope', { ampEnvelope: { attack: 1, decay: 2, sustain: 3, release: 4 } }],
+    ['the audio', { gain: 3 }],
+    ['the names of the files', { renameFiles: true }],
+    ['the format', { audioFormat: 'aiff' }],
+    ['what happens on release', { loopOnRelease: false }],
+  ])('but keeps its switch when somebody has set %s', async (_, set) => {
+    const state = await reopen(fresh(), (settings) => {
+      before(settings);
+      Object.assign(settings, set);
+    });
+    expect(loops(state)).toEqual([true, undefined]);
+  });
+  it('is new too when it has only what somebody keeps as a standard', async () => {
+    saveMultisampleSettingsAsDefault(
+      run(fresh(), { type: 'SET_MULTISAMPLE_VOLUME', payload: 40 }).multisampleSettings,
+    );
     expect(loops(await reopen(fresh(), before))).toEqual([false, 'files']);
   });
   it('but not when sounds are in it, or when it was switched on by somebody', async () => {
@@ -222,6 +315,68 @@ describe('storing and resetting', () => {
     expect(loops(reset)).toEqual([false, 'files']);
     expect(loops(run(reset, add('L', 40, 1)))).toEqual([true, 'files']);
   });
+  it.each(['chosen', undefined] as const)(
+    'a reset of the switch gives it back to the files, also when it was set by: %s',
+    (loopSetBy) => {
+      const state = run(fresh(), add('LL')),
+        set = (loopEnabled: boolean) => ({
+          ...state,
+          multisampleSettings: { ...state.multisampleSettings, loopEnabled, loopSetBy },
+        });
+      expect(loops(run(set(false), { type: 'RESET_MULTISAMPLE_LOOP' }))).toEqual([true, 'files']);
+      const none = { ...set(true), multisampleFiles: run(fresh(), add('nn')).multisampleFiles };
+      expect(loops(run(none, { type: 'RESET_MULTISAMPLE_LOOP' }))).toEqual([false, 'files']);
+    },
+  );
+});
+
+describe('the limits of a project', () => {
+  /** A project whose description has only so many bytes left. */
+  const nearlyFull = (state: AppState, left: number): AppState => {
+    const padded = (length: number) => ({
+      ...state,
+      importedMultisamplePreset: { type: 'multisampler', regions: [], x: 'x'.repeat(length) },
+    });
+    let low = 0,
+      high = PROJECT_ARCHIVE_LIMITS.manifestBytes;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      try {
+        validateProjectArchiveMetadata(padded(middle));
+        low = middle;
+      } catch {
+        high = middle - 1;
+      }
+    }
+    return padded(low - left);
+  };
+  const sizeOf = (state: AppState) =>
+    JSON.stringify(serializeProject(state, 'portable-project', { metadataOnly: true }).session)
+      .length;
+  it('are checked with the switch as it will be stored', () => {
+    const looping = run(fresh(), add('L')),
+      after = run(looping, add('n', 50));
+    expect(loops(after)).toEqual([false, 'files']);
+    // One sound more fits exactly, if looping stayed "true". It will be "false", which is one letter more.
+    const { multisampleFiles, selectedMultisample } = after,
+      wrong = { ...looping, multisampleFiles, selectedMultisample },
+      full = nearlyFull(wrong, 0),
+      start = {
+        ...full,
+        ...pick(looping),
+        importedMultisamplePreset: full.importedMultisamplePreset,
+      };
+    expect(sizeOf(after)).toBe(sizeOf(wrong) + 1);
+    const result = run(start, add('n', 50));
+    expect(() => validateProjectArchiveMetadata(result)).not.toThrow();
+    expect(result.multisampleFiles).toHaveLength(1);
+    expect(result.importCommitResult?.status).toBe('rejected');
+  });
+  const pick = ({ multisampleFiles, multisampleSettings, selectedMultisample }: AppState) => ({
+    multisampleFiles,
+    multisampleSettings,
+    selectedMultisample,
+  });
 });
 
 describe('an imported patch.json', () => {
@@ -235,17 +390,23 @@ describe('an imported patch.json', () => {
   it.each<[string, Array<boolean | undefined>, unknown[]]>([
     ['with loops', [true, true], [true, 'chosen']],
     ['without loops', [false], [false, 'chosen']],
-    ['with both', [true, false], [false, 'mixed']],
+    ['with both', [true, false], [false, 'chosen']],
     ['that says nothing about loops', [undefined], [false, 'files']],
     ['without sounds', [], [false, 'files']],
   ])('%s brings its own setting', (_, flags, result) => {
     expect(loops(run(fresh(), imported(flags)))).toEqual(result);
   });
-  it('changes nothing that somebody has set', () => {
+  it.each<[boolean, boolean[], boolean]>([
+    [true, [false], false],
+    [false, [true, true], true],
+    [true, [true, false], false],
+  ])('comes over a switch that was set to %s before', (payload, flags, result) => {
     expect(
-      loops(
-        run(fresh(), { type: 'SET_MULTISAMPLE_LOOP_ENABLED', payload: true }, imported([false])),
-      ),
-    ).toEqual([true, 'chosen']);
+      loops(run(fresh(), { type: 'SET_MULTISAMPLE_LOOP_ENABLED', payload }, imported(flags))),
+    ).toEqual([result, 'chosen']);
+  });
+  it('and files that are added afterwards do not change it', () => {
+    expect(loops(run(fresh(), imported([true]), add('n')))).toEqual([true, 'chosen']);
+    expect(loops(run(fresh(), imported([true, false]), add('LL')))).toEqual([false, 'chosen']);
   });
 });

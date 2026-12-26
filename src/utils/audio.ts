@@ -34,6 +34,8 @@ interface SmplChunk {
   loopStart: number;
   loopEnd: number;
   hasLoopData: boolean;
+  /** Whether both ends of that loop are really in the file. */
+  bringsLoop?: boolean;
 }
 
 interface WavMetadata extends Omit<WavHeader, 'containerBitDepth'>, SmplChunk {
@@ -115,6 +117,7 @@ export async function readWavMetadataFromArrayBuffer(
       loopStart: smplData.loopStart,
       loopEnd: smplData.loopEnd,
       hasLoopData: smplData.hasLoopData,
+      bringsLoop: smplData.bringsLoop,
       fileSize,
     };
   } catch (error) {
@@ -140,6 +143,7 @@ function parseSmplChunk(
   let loopStart = duration * 0.1; // 10% into the sample
   let loopEnd = duration * 0.9; // 90% into the sample
   let hasLoopData = false;
+  let bringsLoop = false;
 
   // Search for SMPL chunk
   while (offset < dataView.byteLength - 8) {
@@ -175,6 +179,8 @@ function parseSmplChunk(
           // RIFF smpl stores the final frame inclusively; app ranges are [start,end).
           loopEnd = (loopEndFrames + 1) / sampleRate;
           hasLoopData = true;
+          bringsLoop =
+            loopStartFrames < loopEndFrames && loopEndFrames < Math.round(duration * sampleRate);
         }
       }
       break;
@@ -200,6 +206,7 @@ function parseSmplChunk(
     loopStart,
     loopEnd,
     hasLoopData,
+    bringsLoop,
   };
 }
 

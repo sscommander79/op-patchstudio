@@ -5,6 +5,7 @@ import type { SessionData, SampleData } from './indexedDB';
 import {
   defaultDrumSettings,
   defaultMultisampleSettings,
+  isUntouchedInstrument,
   loadMultisampleDefaultSettings,
   storedMultisampleBase,
 } from './defaultSettings';
@@ -127,6 +128,7 @@ export function serializeProject(
         sourceIdentity: s.sourceIdentity,
         rootNote: s.rootNote,
         ...(s.included === undefined ? {} : { included: s.included }),
+        ...(s.bringsLoop && { bringsLoop: true }),
         note: s.note,
         inPoint: bounds.sample.start,
         outPoint: bounds.sample.end,
@@ -279,6 +281,7 @@ export async function deserializeProject(
         sourceIdentity: s.sourceIdentity,
         rootNote: s.rootNote,
         ...(s.included === undefined ? {} : { included: s.included }),
+        ...(s.bringsLoop && { bringsLoop: true }),
         note: s.note,
         inPoint: framesToSeconds(bounds.sample.start, decoded.audioBuffer.sampleRate),
         outPoint: framesToSeconds(bounds.sample.end, decoded.audioBuffer.sampleRate),
@@ -290,11 +293,17 @@ export async function deserializeProject(
   );
   const settings = restoreProjectSettings(session),
     { multisampleSettings: stored } = settings;
-  // Every project stores both instruments. One without sounds, from the time when looping was on at first,
-  // starts as a new one does now. Nobody has heard it, and nothing was exported from it.
-  if (!multisampleFiles.length && !settings.importedMultisamplePreset && stored.loopEnabled) {
+  // Every project stores both instruments. One in which nobody has put or set anything, from the time when
+  // looping was on at first, starts as a new one does now.
+  if (
+    !multisampleFiles.length &&
+    !settings.importedMultisamplePreset &&
+    stored.loopEnabled &&
+    !stored.loopSetBy &&
+    isUntouchedInstrument(stored)
+  ) {
     const { loopEnabled, loopSetBy } = loadMultisampleDefaultSettings();
-    if (!stored.loopSetBy) settings.multisampleSettings = { ...stored, loopEnabled, loopSetBy };
+    settings.multisampleSettings = { ...stored, loopEnabled, loopSetBy };
   }
   return { ...settings, drumSamples, multisampleFiles };
 }

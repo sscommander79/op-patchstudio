@@ -1,27 +1,35 @@
 import type { AppState } from '../context/AppContext';
 
-type Settings = AppState['multisampleSettings'];
+type Instrument = Pick<AppState, 'multisampleSettings' | 'multisampleFiles'>;
 
 /** Whether nobody has set the loop switch yet, so that the files decide. */
-export const filesDecideLoop = ({ loopSetBy }: Settings) =>
-  loopSetBy === 'files' || loopSetBy === 'mixed';
+export const filesDecideLoop = ({ loopSetBy }: AppState['multisampleSettings']) =>
+  loopSetBy === 'files';
+
+const inPreset = (files: AppState['multisampleFiles']) =>
+  files.filter(({ included, audioBuffer }) => included !== false && audioBuffer);
 
 /**
- * The switch counts for the whole instrument, and a new one starts without a loop. It goes on by itself
- * only when every sound brings a loop of its own. One sound without a loop turns it off again, so that no
- * sound starts to repeat because of another one. A switch that somebody has set is never touched.
- *
- * `own` says for each sound that was added whether it brought a loop, and `others` is how many there are
- * besides them.
+ * What the files say about the loop switch. It counts for the whole instrument, so it is on only when every
+ * recording in the preset brought a loop of its own. No sound starts to repeat because of another one.
  */
-export function withFileLoops(settings: Settings, others: number, own: boolean[]): Settings {
-  if (!own.length || !filesDecideLoop(settings)) return settings;
-  const all = own.every(Boolean),
-    before = others > 0 && (settings.loopSetBy === 'mixed' ? 'mixed' : settings.loopEnabled),
-    mixed = (!all && own.some(Boolean)) || (others > 0 && before !== all),
-    loopEnabled = all && !mixed,
-    loopSetBy = mixed ? 'mixed' : 'files';
-  return loopEnabled === settings.loopEnabled && loopSetBy === settings.loopSetBy
-    ? settings
-    : { ...settings, loopEnabled, loopSetBy };
+export function loopFromFiles(files: AppState['multisampleFiles']) {
+  const used = inPreset(files);
+  return used.length > 0 && used.every(({ bringsLoop }) => bringsLoop);
+}
+
+/** Whether looping is off because some recordings brought a loop and others did not. */
+export const onlySomeBringLoops = ({ multisampleSettings, multisampleFiles }: Instrument) =>
+  filesDecideLoop(multisampleSettings) &&
+  !loopFromFiles(multisampleFiles) &&
+  inPreset(multisampleFiles).some(({ bringsLoop }) => bringsLoop);
+
+/** The project with the loop switch as its files want it. One that somebody has set is never touched. */
+export function withFileLoops<T extends Instrument>(project: T): T {
+  const { multisampleSettings: settings, multisampleFiles } = project;
+  if (!filesDecideLoop(settings)) return project;
+  const loopEnabled = loopFromFiles(multisampleFiles);
+  return loopEnabled === settings.loopEnabled
+    ? project
+    : { ...project, multisampleSettings: { ...settings, loopEnabled } };
 }

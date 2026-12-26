@@ -47,6 +47,7 @@ function load(rootNote: number, hasLoopData = false) {
           loopStart: hasLoopData ? 0.2 : 0,
           loopEnd: hasLoopData ? 0.8 : 0,
           hasLoopData,
+          bringsLoop: hasLoopData,
         },
       },
     }),
@@ -134,6 +135,49 @@ it('says why looping is on or off', () => {
   fireEvent.click(looping());
   expect(looping()).toHaveAccessibleDescription('Each recording plays once.');
   expect(state.multisampleSettings.loopSetBy).toBe('chosen');
+});
+
+it('looping follows the recordings that are in the preset, also through Undo', async () => {
+  load(60, true);
+  load(72);
+  fireEvent.click(line());
+  const included = () =>
+    screen.getByRole('checkbox', { name: 'Include this recording in the preset' });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Selected recording' }), {
+    target: { value: state.multisampleFiles.findIndex(({ rootNote }) => rootNote === 72) },
+  });
+  expect(looping()).not.toBeChecked();
+  fireEvent.click(included());
+  expect(looping()).toBeChecked();
+  expect(looping()).toHaveAccessibleDescription(/your files bring loops/);
+  fireEvent.click(included());
+  expect(looping()).not.toBeChecked();
+  fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'ok' }));
+  });
+  expect(state.multisampleFiles).toHaveLength(1);
+  expect(looping()).toBeChecked();
+  edit({ type: 'UNDO' });
+  expect(looping()).not.toBeChecked();
+});
+
+it('offers to reset the loop switch only when it is not as the recordings want it', () => {
+  load(60, true);
+  fireEvent.click(line());
+  const reset = () => screen.getByRole('button', { name: 'reset settings' });
+  expect(reset()).toBeDisabled();
+  fireEvent.click(looping());
+  expect(looping()).not.toBeChecked();
+  expect(reset()).toBeEnabled();
+  fireEvent.click(looping());
+  expect(reset()).toBeDisabled();
+  fireEvent.click(looping());
+  fireEvent.click(reset());
+  expect(looping()).toBeChecked();
+  expect(looping()).toHaveAccessibleDescription(/your files bring loops/);
+  load(72);
+  expect(looping()).not.toBeChecked();
 });
 
 it('says once that C3 and C4 can both mean note 60', () => {

@@ -1,6 +1,7 @@
 import { SampleRateNotice } from '../common/SampleRateNotice';
 import { useMultisampleRootChoice } from './useMultisampleRootChoice';
 import { validateMultisampleZones, zoneConflictLabel } from '../../utils/multisampleZones';
+import { onlySomeBringLoops } from '../../utils/fileLoops';
 import { recordedNoteName } from './multisampleHelp';
 import { useEffect, useRef, useState } from 'react';
 import { useAppContext, type MultisampleFile } from '../../context/AppContext';
@@ -41,7 +42,7 @@ export function MultisampleFocusWorkspace({ selectedIndex, preview, onSelect, on
     ? settings.loopSetBy === 'files'
       ? 'On for all, because your files bring loops of their own.'
       : 'A held key repeats a part of the recording. Counts for all recordings.'
-    : settings.loopSetBy === 'mixed'
+    : onlySomeBringLoops(state)
       ? 'Off for all, because only some of your sounds bring a loop.'
       : 'Each recording plays once.';
 

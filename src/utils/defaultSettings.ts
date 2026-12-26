@@ -291,6 +291,31 @@ export function loadMultisampleDefaultSettings(): typeof defaultMultisampleSetti
   return defaultMultisampleSettings;
 }
 
+/** Whether settings are only what a new instrument has, by itself or as somebody keeps it as a standard. */
+export function isUntouchedInstrument(settings: AppState['multisampleSettings']): boolean {
+  const compared = (all: AppState['multisampleSettings']) => {
+    const { loopEnabled: _on, loopSetBy: _by, ...rest } = all;
+    return JSON.stringify(
+      Object.keys(defaultMultisampleSettings)
+        .filter((key): key is keyof typeof rest => key in rest)
+        .map((key) => {
+          // The level does nothing while normalising is off, and another one was standard in 2025.
+          if (key === 'normalizeLevel' && !rest.normalize) return null;
+          // Zero means "as in the original", which is also what a reset sets.
+          if (key === 'sampleRate' || key === 'bitDepth' || key === 'channels')
+            return rest[key] || defaultMultisampleSettings[key];
+          const value = rest[key];
+          return typeof value === 'object'
+            ? [value.attack, value.decay, value.sustain, value.release]
+            : value;
+        }),
+    );
+  };
+  return [defaultMultisampleSettings, loadMultisampleDefaultSettings()].some(
+    (standard) => compared(standard) === compared(settings),
+  );
+}
+
 // Load drum imported preset data
 export function loadDrumImportedPreset(): ImportedPresetJson | null {
   try {

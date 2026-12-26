@@ -392,6 +392,8 @@ function validateMultiReference(
   requireSafeInteger(value.rootNote, 0, 127, 'root note');
   if (value.included !== undefined && typeof value.included !== 'boolean')
     throw new Error('Invalid multisample inclusion');
+  if (value.bringsLoop !== undefined && typeof value.bringsLoop !== 'boolean')
+    throw new Error('Invalid multisample loop mark');
   if (value.sourceIdentity !== undefined)
     requireString(value.sourceIdentity, 'multisample source identity', 256);
   for (const key of ['inPoint', 'outPoint', 'loopStart', 'loopEnd'])

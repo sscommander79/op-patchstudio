@@ -15,6 +15,7 @@ import type { ExpectedAssetIdentity } from './recordingApplication';
 import { applyZeroCrossingToMarkers } from './audio';
 import { associateImportedCrossfades, keepCrossfades } from './importedCrossfade';
 import { validateProjectArchiveMetadata } from './projectArchive';
+import { withFileLoops } from './fileLoops';
 import { preflightAudioImport } from './audioImportPreflight';
 import { audioContextManager } from './audioContext';
 import { capital, DRUM_LAYOUT, namedPad } from './drumLayout';
@@ -403,6 +404,8 @@ function multisample(
     duration: audioBuffer.duration,
     isFloat: metadata.isFloat,
     sourceIdentity: asset.sourceIdentity,
+    // Of a file that was cut to a section, its loop is not used.
+    ...(metadata.bringsLoop && !asset.section && { bringsLoop: true }),
     ...(asset.section
       ? (() => {
           const bounds = normalizeSection(audioBuffer, asset.section);
@@ -539,7 +542,9 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
       }
       try {
         planProjectAudioCapacity([...drums, ...trial], []);
-        validateProjectArchiveMetadata({ ...state, drumSamples: drums, multisampleFiles: trial });
+        validateProjectArchiveMetadata(
+          withFileLoops({ ...state, drumSamples: drums, multisampleFiles: trial }),
+        );
         multis = trial;
         appliedIds.push(asset.id);
         assignedCount++;
@@ -562,7 +567,6 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
         )
       : associated;
   }
-  validateProjectArchiveMetadata({ ...state, drumSamples: drums, multisampleFiles: multis });
   return {
     drumSamples: drums,
     multisampleFiles: multis,

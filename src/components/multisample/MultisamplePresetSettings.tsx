@@ -5,7 +5,7 @@ import type { AppAction, AppState } from '../../context/AppContext';
 import { Select, SelectItem, Toggle, Slider } from '@carbon/react';
 import { ADSREnvelope } from '../common/ADSREnvelope';
 import { useProjectEditGesture } from '../../hooks/useProjectEditGesture';
-import { changedPresetSettings } from '../../utils/changedInstrumentSettings';
+import { changedLoop, changedPresetSettings } from '../../utils/changedInstrumentSettings';
 
 // ADSR Presets for different instrument types (copied from ADSREnvelope component)
 const ADSR_PRESETS = {
@@ -226,7 +226,8 @@ export function MultisamplePresetSettings({
     setExpandedSections((prev) => ({ ...prev, [section]: !prev[section] }));
   };
 
-  const hasPresetChanges = changedPresetSettings(settings) > 0;
+  const hasPresetChanges =
+    changedPresetSettings(settings) > 0 || changedLoop(settings, state.multisampleFiles);
 
   return (
     <div

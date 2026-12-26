@@ -120,6 +120,7 @@ export interface SessionData {
     sourceIdentity?: string;
     rootNote: number;
     included?: boolean;
+    bringsLoop?: boolean;
     note?: string;
     inPoint: number;
     outPoint: number;

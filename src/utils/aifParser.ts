@@ -311,6 +311,26 @@ export function parseInstChunk(
 }
 
 /**
+ * Whether the file says that it loops, with both ends inside it. A sustain loop with markers decides by its
+ * play mode. Without one, markers count that are named after both ends of a loop: "Start" alone names none.
+ */
+export function completeAiffLoop(
+  dataView: DataView,
+  instOffset: number | undefined,
+  markers: Array<{ id: number; position: number; name: string }>,
+  frames: number,
+): boolean {
+  const word = (at: number) => (instOffset === undefined ? 0 : dataView.getUint16(instOffset + at)),
+    [playMode, first, last] = [word(8), word(10), word(12)],
+    byId = (id: number) => markers.find((marker) => marker.id === id),
+    named = (end: string) =>
+      markers.find(({ name }) => ['loop', end].every((word) => name.toLowerCase().includes(word))),
+    [start, end] = first || last ? [byId(first), byId(last)] : [named('start'), named('end')];
+  if ((first || last) && !playMode) return false;
+  return Boolean(start && end && start.position < end.position && end.position <= frames);
+}
+
+/**
  * Find loop points from marker names (fallback when no INST chunk is present)
  * Improved with better marker name matching
  */

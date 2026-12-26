@@ -37,6 +37,7 @@ import { useInTopDialog } from '../../hooks/useOwnedDialog';
 import { useRecordingPreview } from '../../hooks/useRecordingPreview';
 import {
   changedInstrumentAudioSettings,
+  changedLoop,
   changedPresetSettings,
 } from '../../utils/changedInstrumentSettings';
 import type { RecorderRequest } from '../common/MainTabs';
@@ -524,7 +525,8 @@ export function MultisampleTool({
   const loopInPreset = !chosen;
   const changed =
     (chosen?.included === false ? 1 : 0) +
-    changedPresetSettings(settings, loopInPreset) +
+    (loopInPreset && changedLoop(settings, state.multisampleFiles) ? 1 : 0) +
+    changedPresetSettings(settings) +
     changedInstrumentAudioSettings(settings);
   return (
     <div className="studio-editor-root">

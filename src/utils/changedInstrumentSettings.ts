@@ -1,16 +1,16 @@
 import type { AppState } from '../context/AppContext';
 import { defaultMultisampleSettings as standard } from './defaultSettings';
-import { filesDecideLoop } from './fileLoops';
+import { filesDecideLoop, loopFromFiles } from './fileLoops';
 
 type Settings = AppState['multisampleSettings'];
 const count = (changes: boolean[]) => changes.filter(Boolean).length;
 
-/** Whether the loop switch was set by somebody to something else than a new instrument has. */
-const changedLoop = (settings: Settings) =>
-  !filesDecideLoop(settings) && settings.loopEnabled !== standard.loopEnabled;
+/** Whether the loop switch was set to something else than the recordings give. */
+export const changedLoop = (settings: Settings, files: AppState['multisampleFiles']) =>
+  !filesDecideLoop(settings) && settings.loopEnabled !== loopFromFiles(files);
 
-/** How many preset settings are not standard. The loop switch counts only where it is shown among them. */
-export function changedPresetSettings(settings: Settings, loopSwitch = true) {
+/** How many preset settings are not standard, without the loop switch. */
+export function changedPresetSettings(settings: Settings) {
   const single = [
     'playmode',
     'loopOnRelease',
@@ -25,7 +25,6 @@ export function changedPresetSettings(settings: Settings, loopSwitch = true) {
   ] as const;
   const stages = ['attack', 'decay', 'sustain', 'release'] as const;
   return count([
-    loopSwitch && changedLoop(settings),
     ...single.map((key) => settings[key] !== standard[key]),
     ...(['ampEnvelope', 'filterEnvelope'] as const).map((envelope) =>
       stages.some((stage) => settings[envelope][stage] !== standard[envelope][stage]),

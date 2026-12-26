@@ -1,5 +1,5 @@
 import { MultisampleRootChoiceProvider } from '../components/multisample/MultisampleRootChoiceProvider';
-import { filesDecideLoop, withFileLoops } from '../utils/fileLoops';
+import { withFileLoops } from '../utils/fileLoops';
 import {
   assignMultisampleZone,
   fullInstrument,
@@ -125,6 +125,8 @@ export interface MultisampleFile {
   isFloat?: boolean; // Whether sample is 32-bit float format
   /** Stable identity of the original imported source. */
   sourceIdentity?: string;
+  /** Whether its file brought a complete loop. Not said: it did not, or it was stored before that was kept. */
+  bringsLoop?: boolean;
 }
 
 export interface LoopCrossfadeProvenance {
@@ -218,10 +220,10 @@ export interface AppState {
     gain: number; // -30 to +20 dB
     loopEnabled: boolean;
     /**
-     * Who has set `loopEnabled`. While it is the files, it is on only when each of them brought a loop, and
-     * `mixed` says that some did and some did not. Nothing at all: stored before December 2026.
+     * Who has set `loopEnabled`. While it is the files, it is worked out after every change of them, see
+     * `withFileLoops`. Nothing at all: stored before December 2026.
      */
-    loopSetBy?: 'files' | 'mixed' | 'chosen';
+    loopSetBy?: 'files' | 'chosen';
     loopOnRelease: boolean;
     renameFiles: boolean; // Whether to rename files with preset name
     filenameSeparator: FilenameSeparator; // Separator for filename parts
@@ -639,7 +641,8 @@ const tellGone = (
 
 // Enhanced reducer function
 function appReducer(state: AppState, action: AppAction): AppState {
-  return reduceAppState(state, action);
+  // Whatever has changed the recordings, the loop switch follows them here, and nowhere else.
+  return withFileLoops(reduceAppState(state, action));
 }
 function reduceAppState(state: AppState, action: AppAction): AppState {
   switch (action.type) {
@@ -846,18 +849,10 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
       };
 
     case 'RESET_MULTISAMPLE_LOOP': {
-      const settings = state.multisampleSettings,
-        { loopEnabled, loopSetBy, loopOnRelease } = defaultMultisampleSettings;
+      const { loopSetBy, loopOnRelease } = defaultMultisampleSettings;
       return {
         ...state,
-        multisampleSettings: {
-          ...settings,
-          loopOnRelease,
-          ...(!state.multisampleFiles.length
-            ? { loopEnabled, loopSetBy }
-            : // What the files brought is the standard. Otherwise nobody knows any more what they brought.
-              !filesDecideLoop(settings) && { loopEnabled, loopSetBy: 'chosen' as const }),
-        },
+        multisampleSettings: { ...state.multisampleSettings, loopOnRelease, loopSetBy },
       };
     }
 
@@ -1705,6 +1700,7 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         fileSize: action.payload.metadata.fileSize,
         duration: action.payload.metadata.duration, // Use calculated duration from metadata
         isFloat: action.payload.metadata.isFloat,
+        bringsLoop: action.payload.metadata.bringsLoop,
       };
 
       if (action.payload.audioBuffer) {
@@ -1773,9 +1769,6 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
       return {
         ...state,
         multisampleFiles: updatedFiles,
-        multisampleSettings: withFileLoops(state.multisampleSettings, updatedFiles.length - 1, [
-          action.payload.metadata.hasLoopData,
-        ]),
         selectedMultisample: updatedFiles.findIndex(
           (zone) =>
             zone.file === assignedZone.file && zone.audioBuffer === assignedZone.audioBuffer,
@@ -2303,20 +2296,12 @@ function commitRecordings(state: AppState, action: PreparedRecordings, agreed = 
     const committed = finalizeRecordingApplication(action.payload.prepared, state);
     if (!committed.appliedIds.length)
       throw new Error(fullInstrument(state.multisampleFiles.length).refusal);
-    const candidate = {
+    const candidate = withFileLoops({
       ...state,
       drumSamples: committed.drumSamples,
       multisampleFiles: committed.multisampleFiles,
-      multisampleSettings:
-        action.payload.prepared.instrument === 'multisample'
-          ? withFileLoops(
-              state.multisampleSettings,
-              committed.multisampleFiles.length - committed.appliedIds.length,
-              committed.appliedIds.map(() => false),
-            )
-          : state.multisampleSettings,
       selectedMultisample: selectionAfter(state, committed),
-    };
+    });
     validateProjectArchiveMetadata(candidate);
     if (!agreed && !canRetainUndoSnapshot(state, candidate)) return askAboutUndo(state, action);
     return {
@@ -2367,25 +2352,16 @@ function commitImports(state: AppState, action: PreparedImports, agreed = false)
       throw new Error(
         committed.noRoom ?? 'No reviewed files could be added; the import review is unchanged.',
       );
-    const { drumSamples, multisampleFiles } = committed;
-    if (!agreed && !canRetainUndoSnapshot(state, { ...state, drumSamples, multisampleFiles }))
-      return askAboutUndo(state, action);
-    return {
+    const candidate = withFileLoops({
       ...state,
-      drumSamples,
-      multisampleFiles,
-      multisampleSettings:
-        prepared.instrument === 'multisample'
-          ? withFileLoops(
-              state.multisampleSettings,
-              multisampleFiles.length - committed.appliedIds.length,
-              // Of a file that was cut to a section, its loop is not used.
-              prepared.assets
-                .filter(({ id }) => committed.appliedIds.includes(id))
-                .map(({ metadata, section }) => metadata.hasLoopData && !section),
-            )
-          : state.multisampleSettings,
+      drumSamples: committed.drumSamples,
+      multisampleFiles: committed.multisampleFiles,
       selectedMultisample: selectionAfter(state, committed),
+    });
+    validateProjectArchiveMetadata(candidate);
+    if (!agreed && !canRetainUndoSnapshot(state, candidate)) return askAboutUndo(state, action);
+    return {
+      ...candidate,
       importCommitResult: {
         operationId: action.payload.operationId,
         status: 'committed',
