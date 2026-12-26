@@ -1,6 +1,7 @@
 import { evidenceFile as galleryEvidenceFile } from './evidence-helpers';
 import { test as base, expect, type Locator, type Page } from './control-audit-test';
 import { applyAudioImport } from './import-helpers';
+import { nativeControlKeys } from './keyboard-policy';
 import {
   downloadAdvanced,
   drumSource,
@@ -156,7 +157,10 @@ async function expectPresentation(page: Page, appearance: Appearance, theme: The
   ).toBeChecked();
 }
 
-/** Wait on observable state rather than a fixed sleep: lazy surfaces loaded, fonts ready, finite animations done. */
+/**
+ * Wait on observable state rather than a fixed sleep: lazy surfaces loaded, fonts ready, finite animations done.
+ * In a closed fold-out they never begin, and Firefox lists them all the same.
+ */
 async function settle(page: Page) {
   await expect(page.getByText(/^Loading (workspace|feedback|support)…$/)).toHaveCount(0);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
@@ -170,6 +174,7 @@ async function settle(page: Page) {
               .filter(
                 (animation) =>
                   animation.playState === 'running' &&
+                  (animation.effect as KeyframeEffect).target?.checkVisibility() &&
                   Number.isFinite(Number(animation.effect?.getComputedTiming().endTime)),
               ).length,
         ),
@@ -852,16 +857,20 @@ test.describe('keyboard', () => {
     for (const key of ['Tab', 'Shift+Tab'])
       for (let press = 0; press < presses; press++) {
         await page.keyboard.press(key);
-        expect(
-          await focusInside(dialog),
-          `${key} press ${press + 1} keeps focus inside the dialog`,
-        ).toBe(true);
+        // Safari leaves out buttons with these keys, and the dialog takes the focus back at once.
+        await expect
+          .poll(() => focusInside(dialog), {
+            message: `${key} press ${press + 1} keeps focus inside the dialog`,
+            timeout: 1_000,
+          })
+          .toBe(true);
       }
   }
 
   test('1440px: header order, workspace heading focus, and Help traps then returns focus', async ({
     page,
   }) => {
+    const { forward, backward } = await nativeControlKeys(page.context());
     await present(page, 1440, 'field', 'light');
     await page.goto('/');
     await expect(
@@ -870,7 +879,7 @@ test.describe('keyboard', () => {
     // The heading is focused after the header, so the header is walked backwards.
     const order: string[] = [];
     for (let press = 0; press < 10; press++) {
-      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press(backward);
       order.push(
         await page.evaluate(() => {
           const element = document.activeElement;
@@ -900,12 +909,12 @@ test.describe('keyboard', () => {
     const help = page.getByRole('dialog', { name: 'Help' });
     const close = help.getByRole('button', { name: 'Close Help', exact: true });
     await expect(close).toBeFocused();
-    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press(backward);
     // The last control is the last topic of the list, before the text of the guide.
     await expect(
       help.getByRole('navigation', { name: 'Help topics' }).getByRole('button').last(),
     ).toBeFocused();
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(forward);
     await expect(close).toBeFocused();
     await expectFocusTrapped(page, help);
     await page.screenshot({ path: await evidenceFile('keyboard/help-focus-trapped-1440.png') });
@@ -967,6 +976,7 @@ test.describe('keyboard', () => {
     page,
   }) => {
     test.setTimeout(120_000);
+    const { forward, backward } = await nativeControlKeys(page.context());
     await present(page, 390, 'field', 'dark');
     await gotoWorkspace(page, 'drum');
     await loadDemoKit(page, 'Keyboard kit');
@@ -1002,11 +1012,11 @@ test.describe('keyboard', () => {
       }),
       restore = recovery.getByRole('button', { name: 'Restore saved work', exact: true });
     await expect(restore).toBeFocused();
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(forward);
     await expect(discard).toBeFocused();
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(forward);
     await expect(restore, 'Tab wraps inside the recovery dialog').toBeFocused();
-    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press(backward);
     await expect(discard).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(recovery, 'Escape neither restores nor discards').toBeVisible();
