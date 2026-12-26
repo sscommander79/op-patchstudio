@@ -4,8 +4,8 @@ import { useAppContext } from '../../context/AppContext';
 import { usePatchGeneration } from '../../hooks/usePatchGeneration';
 import { AUDIO_CONSTANTS } from '../../utils/constants';
 import { buildDeviceExportPreflight, friendlySize } from '../../utils/deviceExportPreflight';
-import { indexedDB } from '../../utils/indexedDB';
-import { freePresetName, ownFolderStem } from '../../utils/presetNames';
+import { PLAIN_NAME, suggestPresetName } from '../../utils/libraryUtils';
+import { ownFolderStem } from '../../utils/presetNames';
 import { AccessibleDialog } from './AccessibleDialog';
 import { AdvancedSection } from './AdvancedSection';
 import { CopyToOpxy } from './CopyToOpxy';
@@ -15,23 +15,6 @@ interface ExportPreflightProps {
   instrument: 'drum' | 'multisample';
   onClose: () => void;
   returnFocus?: HTMLElement | null;
-}
-
-const PLAIN_NAME = { drum: 'Drum kit', multisample: 'Instrument' };
-
-/** The name for a project without one: the first that no preset in the Library has. */
-async function suggestName(instrument: 'drum' | 'multisample'): Promise<string> {
-  const plain = PLAIN_NAME[instrument];
-  try {
-    const saved = await indexedDB.getPresetSummaries();
-    return freePresetName(
-      plain,
-      saved.flatMap(({ name }) => (typeof name === 'string' ? [name] : [])),
-    );
-  } catch {
-    // A Library that cannot be read must not stop a download.
-    return plain;
-  }
 }
 
 export function ExportPreflight({ instrument, onClose, returnFocus }: ExportPreflightProps) {
@@ -51,7 +34,7 @@ export function ExportPreflight({ instrument, onClose, returnFocus }: ExportPref
   const [suggestion, setSuggestion] = useState(PLAIN_NAME[instrument]);
   useEffect(() => {
     let open = true;
-    void suggestName(instrument).then((free) => {
+    void suggestPresetName(instrument).then((free) => {
       if (open) setSuggestion(free);
     });
     return () => {

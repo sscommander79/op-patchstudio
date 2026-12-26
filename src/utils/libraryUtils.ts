@@ -199,9 +199,12 @@ export async function createLibraryPreset(
   };
 }
 
+/** What a project without a name is called, before its number. */
+export const PLAIN_NAME = { drum: 'Drum kit', multisample: 'Instrument' };
+
 /** The name for a project without one: the first that no preset in the Library has. */
 export async function suggestPresetName(type: 'drum' | 'multisample'): Promise<string> {
-  const plain = type === 'drum' ? 'Drum kit' : 'Instrument';
+  const plain = PLAIN_NAME[type];
   try {
     const saved = await indexedDB.getPresetSummaries();
     return freePresetName(
@@ -209,7 +212,7 @@ export async function suggestPresetName(type: 'drum' | 'multisample'): Promise<s
       saved.flatMap(({ name }) => (typeof name === 'string' ? [name] : [])),
     );
   } catch {
-    // Whether the Library can be used at all, the saving itself finds out.
+    // A Library that cannot be read stops no download, and saving finds it out by itself.
     return plain;
   }
 }
