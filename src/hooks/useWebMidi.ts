@@ -19,10 +19,6 @@ export interface WebMidiHookReturn {
   initialize: (options?: { automatic?: boolean }) => Promise<boolean>;
   refreshDevices: () => void;
   onMidiEvent: (callback: (event: MidiEvent) => void, channel?: number) => () => void;
-  offMidiEvent: () => void;
-  sendNoteOn: (note: number, velocity?: number, channel?: number) => void;
-  sendNoteOff: (note: number, velocity?: number, channel?: number) => void;
-  sendControlChange: (controller: number, value: number, channel?: number) => void;
 }
 // Note: All channel parameters use 1-16 numbering (MIDI standard), not 0-15
 
@@ -295,36 +291,6 @@ export function useWebMidi(): WebMidiHookReturn {
     };
   }, []);
 
-  const offMidiEvent = useCallback(() => {
-    // This is more complex to implement correctly with the current onMidiEvent structure.
-    // For now, the cleanup function returned by onMidiEvent should be used.
-    console.warn(
-      '[useWebMidi] offMidiEvent is not fully implemented. Use the cleanup function from onMidiEvent.',
-    );
-  }, []);
-
-  // MIDI output functions - all use 1-16 channel numbering for consistency
-  const sendNoteOn = useCallback((note: number, velocity: number = 127, channel: number = 1) => {
-    WebMidi.outputs.forEach((output: Output) => {
-      output.channels[channel]?.sendNoteOn(note, { rawAttack: velocity });
-    });
-  }, []);
-
-  const sendNoteOff = useCallback((note: number, velocity: number = 0, channel: number = 1) => {
-    WebMidi.outputs.forEach((output: Output) => {
-      output.channels[channel]?.sendNoteOff(note, { rawRelease: velocity });
-    });
-  }, []);
-
-  const sendControlChange = useCallback(
-    (controller: number, value: number, channel: number = 1) => {
-      WebMidi.outputs.forEach((output: Output) => {
-        output.channels[channel]?.sendControlChange(controller, value);
-      });
-    },
-    [],
-  );
-
   // Force refresh devices - useful for manual device detection
   const refreshDevices = useCallback(() => {
     if (WebMidi.enabled) {
@@ -338,9 +304,5 @@ export function useWebMidi(): WebMidiHookReturn {
     initialize,
     refreshDevices,
     onMidiEvent,
-    offMidiEvent,
-    sendNoteOn,
-    sendNoteOff,
-    sendControlChange,
   };
 }
