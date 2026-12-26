@@ -7,6 +7,7 @@ import {
   decisionsNow,
   drumRunNotes,
   onPadsNow,
+  padBlockedText,
   padConflict,
   padConflictText,
   padList,
@@ -55,8 +56,11 @@ describe('the plan of a drum run', () => {
   it.each([
     [
       { firstPad: 20, count: 5 },
-      /^5 pads from pad 21 would go past pad 24, the last one\. Record at most 4/,
+      /^5 pads from pad 21 would go past pad 24, the last one, so there is no pad for MIDI 40\. Record at most 4, or start at a lower pad\.$/,
     ],
+    [{ firstPad: 20, count: 8 }, /no pad for MIDI 40 to 43\. Record at most 4/],
+    // The notes end before the pads do.
+    [{ firstNote: 126, firstPad: 20, count: 8 }, /pad 24, the last one\. Record at most 4/],
     [{ firstNote: 120, count: 9 }, /past MIDI 127.*at most 8/],
     [{ count: 25 }, /1 to 24/],
     [{ count: 0 }, /1 to 24/],
@@ -128,6 +132,48 @@ describe('the plan of a drum run', () => {
     expect(padConflictText([decidePad(1, pads(), false)], kit)).toBe(
       'No recordings were added. Pad 2, kick alt, is used by “clap.wav”, which is shown on pad 6, hand clap. Move or swap it; then it goes to the pad that is shown.',
     );
+  });
+
+  describe('with sounds that are exported to the pads of others', () => {
+    /** Sounds on these pads, each exported to another one. All counted from 1. */
+    const old = (exported: Record<number, number>) =>
+        pads(
+          Object.fromEntries(
+            Object.keys(exported).map((pad) => [Number(pad) - 1, sound(`${pad}.wav`)]),
+          ),
+        ).map((sample, index) =>
+          exported[index + 1] ? { ...sample, assignedKey: exported[index + 1] - 1 } : sample,
+        ),
+      both = (kit: DrumSample[], count: number) => {
+        const decisions = decidePads([], [0, 1, 2, 3, 4, 5, 6], kit, 'replace'),
+          leftOut = DRUM_LAYOUT.map((_, index) => index).filter((index) => index >= count);
+        return [
+          planDrumRun(request({ count, decisions }), kit),
+          planLayoutRun({ layout: layout({ leftOut }), decisions }, kit),
+        ].map((plan) =>
+          plan.rows.map(({ padIndex, action }) =>
+            action === 'unseen'
+              ? padBlockedText(
+                  { padIndex, numbered: true },
+                  kit,
+                  decisions,
+                  plan.rows.map((row) => row.padIndex),
+                )!.match(/“.*”/)![0]
+              : action,
+          ),
+        );
+      };
+    it('does not count a pad as freed that is skipped itself, however long the chain', () => {
+      const chain = ['record', '“5.wav”', 'record', 'record', '“7.wav”'];
+      // Pad 5 is exported to 2, and pad 7, which is not in the run, to 5.
+      expect(both(old({ 2: 2, 5: 2, 7: 5 }), 5)).toEqual([chain, chain]);
+      const longer = ['“3.wav”', 'record', '“5.wav”', 'record', '“7.wav”'];
+      expect(both(old({ 1: 1, 3: 1, 5: 3, 7: 5 }), 5)).toEqual([longer, longer]);
+    });
+    it('replaces pads that free each other', () => {
+      const swapped = ['record', 'replace', 'record', 'record', 'replace'];
+      expect(both(old({ 2: 5, 5: 2 }), 5)).toEqual([swapped, swapped]);
+    });
   });
 
   it('has nothing to record when every pad is kept', () => {

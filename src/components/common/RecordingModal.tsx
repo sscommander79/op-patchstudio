@@ -574,6 +574,12 @@ export function RecordingModal({
       openLibraryRef.current = false;
       setConfirmDiscard(false);
     }, []);
+  /** The project that the recorder was opened in. A backup can finish opening while it is open. */
+  const openedIn = useRef<number | undefined>(undefined),
+    { projectGeneration = 0 } = state;
+  if (!isOpen) openedIn.current = undefined;
+  else openedIn.current ??= projectGeneration;
+  const isOtherProject = openedIn.current !== projectGeneration;
   useOwnedDialog({ active: isOpen, dialogRef, onClose: requestClose });
   useOwnedDialog({
     active: isOpen && confirmDiscard,
@@ -1947,6 +1953,7 @@ export function RecordingModal({
                   onKeyDown={ignoreHeldEnter}
                   onClick={again.onAgain}
                   disabled={again.disabled}
+                  aria-describedby={again.whyNot && `take-pad-${take.id}`}
                   style={button}
                 >
                   Record again
@@ -1954,6 +1961,8 @@ export function RecordingModal({
               )}
               {take.pad && (
                 <PadTake
+                  id={`take-pad-${take.id}`}
+                  whyNot={again?.whyNot}
                   destination={take.pad}
                   pads={state.drumSamples}
                   together={[
@@ -2374,6 +2383,12 @@ export function RecordingModal({
                 {way === 'one' ? 'Let the app play the notes' : 'Play the notes yourself'}
               </button>
             </p>
+            {isOtherProject && (
+              <p role="status">
+                Another project is open now. Your recordings are still here, and those that you add
+                go into the project that is open now.
+              </p>
+            )}
             {!supported && (
               <p role="alert">
                 Recording requires a supported browser on HTTPS; import an audio file instead.

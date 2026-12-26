@@ -112,22 +112,24 @@ export function validateStemSettings(settings: StemSettings) {
   ) {
     throw new Error('Choose one to eight unique tracks from 1 to 8.');
   }
-  const duration = stemDuration(settings);
+  const duration = stemDuration(settings),
+    fitsCapture = (seconds: number) =>
+      STEM_LIMITS.readinessMs +
+        settings.settleMs +
+        STEM_LIMITS.leadMs +
+        seconds * 1000 +
+        settings.latencyMs +
+        STEM_LIMITS.guardMs <=
+      STEM_LIMITS.captureSeconds * 1000;
   if (duration > STEM_LIMITS.outputSeconds) {
     const { outputSeconds } = STEM_LIMITS,
-      tailHelps = stemDuration({ ...settings, tailSeconds: 0 }) <= outputSeconds;
+      music = stemDuration({ ...settings, tailSeconds: 0 }),
+      tailHelps = music <= outputSeconds && fitsCapture(music);
     throw new Error(
       `Music plus tail must be ${outputSeconds} seconds or less. Use fewer bars${tailHelps ? ', or a shorter tail under Advanced' : ''}.`,
     );
   }
-  const captureMs =
-    STEM_LIMITS.readinessMs +
-    settings.settleMs +
-    STEM_LIMITS.leadMs +
-    duration * 1000 +
-    settings.latencyMs +
-    STEM_LIMITS.guardMs;
-  if (captureMs / 1000 > STEM_LIMITS.captureSeconds) {
+  if (!fitsCapture(duration)) {
     // Music and tail fit here, so more than a second of settling is always part of it.
     throw new Error(
       'These settings do not fit within the recorder’s 20 second capture limit. Use fewer bars, or a shorter settling time under Advanced.',
@@ -454,11 +456,11 @@ export class StemCaptureEngine {
     // A replacement's old take stays retained until the replacement succeeds.
     const fits = (
       part: Partial<StemSettings>,
-      { tracks = count, rate = sampleRate, width = channels } = {},
+      { tracks = count, rate = sampleRate, width = channels, used = usage.bytes } = {},
     ) => {
       const bytesOf = (seconds: number) => Math.ceil(seconds * rate) * width * 4;
       const peakBytes =
-        usage.bytes +
+        used +
         bytesOf(STEM_LIMITS.captureSeconds) +
         bytesOf(stemDuration({ ...settings, ...part })) * tracks;
       return (
@@ -473,15 +475,20 @@ export class StemCaptureEngine {
       fits({ tailSeconds: 0 }) && 'a shorter tail under Advanced',
       fits({}, { tracks: 1 }) && 'fewer tracks at a time',
     ].filter(Boolean);
-    const elsewhere = [
-      'Download what is in Review, then close this window and open it again',
-      fits({}, { rate: Math.min(sampleRate, 48_000) }) && 'use an input with a lower rate',
-      fits({}, { width: 1 }) && 'use an input in mono',
-    ].filter(Boolean);
+    const emptyReview = 'download what is in Review, then close this window and open it again',
+      rate = [48_000, 44_100, 32_000].find(
+        (lower) => lower < sampleRate && fits({}, { rate: lower }),
+      ),
+      elsewhere = [
+        fits({}, { used: 0 }) && emptyReview,
+        rate && `use an input at ${rate / 1000} kHz or lower`,
+        fits({}, { width: 1 }) && 'use an input in mono',
+      ].filter(Boolean);
+    const advice = here.length
+      ? `use ${here.join(', or ')}`
+      : elsewhere.join(', or ') || `${emptyReview}. Then choose fewer tracks at a time`;
     throw new Error(
-      `These recordings do not fit in the 64 MiB that this window can hold. ${
-        here.length ? `Use ${here.join(', or ')}` : elsewhere.join(', or ')
-      }.`,
+      `These recordings do not fit in the 64 MiB that this window can hold. ${advice[0].toUpperCase()}${advice.slice(1)}.`,
     );
   }
 

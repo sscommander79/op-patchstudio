@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { appReducer, useAppContext, type MultisampleFile } from '../../context/AppContext';
+import {
+  appReducer,
+  useAppContext,
+  type AppAction,
+  type MultisampleFile,
+} from '../../context/AppContext';
 import {
   nearestFreeRoot,
   validateMultisampleZones,
   type RootResolution,
 } from '../../utils/multisampleZones';
+import { questionText } from '../../utils/removalQuestion';
 import { AccessibleDialog } from '../common/AccessibleDialog';
 import { MultisampleRootChoiceContext, type MultisampleLoad } from './MultisampleRootChoiceContext';
 
@@ -115,9 +121,27 @@ export function MultisampleRootChoiceProvider({ children }: { children: ReactNod
       capacity: Boolean(intent.load && current.multisampleFiles.length >= 24),
     };
   };
+  /** What this answer does with an intent, as it was looked at. */
+  const actionFor = (
+    { generation: projectGeneration, load, updates }: Intent,
+    { current, index, occupants }: ReturnType<typeof inspect>,
+    resolution?: RootResolution,
+  ): AppAction => {
+    const answer = { resolution, replaces: resolution === 'replace' ? occupants : undefined };
+    if (load)
+      return { type: 'LOAD_MULTISAMPLE_FILE', payload: { ...load, ...answer }, projectGeneration };
+    const target = current.multisampleFiles[index],
+      expected = target.isLoaded ? target : undefined;
+    return {
+      type: 'UPDATE_MULTISAMPLE_FILE',
+      payload: { index, updates: updates!, expected, ...answer },
+      projectGeneration,
+    };
+  };
   const commit = (intent: Intent, resolution?: RootResolution) => {
     if (consumed.current.has(intent) || !intent.ready) return;
-    const { current, index, candidate, conflict, occupants, capacity } = inspect(intent);
+    const details = inspect(intent),
+      { current, candidate, conflict, capacity } = details;
     if (resolution === 'cancel') {
       finish(intent);
       return;
@@ -133,23 +157,7 @@ export function MultisampleRootChoiceProvider({ children }: { children: ReactNod
     if (conflict?.reason === 'invalid-root') return;
     if (conflict && !resolution) return;
     if (capacity && (resolution !== 'replace' || !conflict)) return;
-    const { generation: projectGeneration } = intent,
-      answer = { resolution, replaces: resolution === 'replace' ? occupants : undefined };
-    if (intent.load)
-      dispatch({
-        type: 'LOAD_MULTISAMPLE_FILE',
-        payload: { ...intent.load, ...answer },
-        projectGeneration,
-      });
-    else {
-      const target = current.multisampleFiles[index],
-        expected = target.isLoaded ? target : undefined;
-      dispatch({
-        type: 'UPDATE_MULTISAMPLE_FILE',
-        payload: { index, updates: intent.updates!, expected, ...answer },
-        projectGeneration,
-      });
-    }
+    dispatch(actionFor(intent, details, resolution));
     finish(intent);
   };
   const pending = queue[0];
@@ -187,7 +195,12 @@ export function MultisampleRootChoiceProvider({ children }: { children: ReactNod
                 : 'There are 24 recordings already, and no more fit. Remove one before adding this file, or cancel.'}
           </p>
           {count > 0 && (
-            <p>Replace removes {details.occupants.map(({ name }) => `“${name}”`).join(' and ')}.</p>
+            <p>
+              {questionText(details.current, {
+                message: `Replace removes ${details.occupants.map(({ name }) => `“${name}”`).join(' and ')}.`,
+                removes: actionFor(pending, details, 'replace'),
+              })}
+            </p>
           )}
           {details.capacity && (
             <p>There are 24 recordings already. The nearest free key cannot add another one.</p>

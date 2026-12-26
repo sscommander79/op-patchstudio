@@ -72,7 +72,12 @@ export interface AudioDevice {
   named?: boolean;
 }
 /** Records the note of a recording once more, to take its place. */
-export type RecordAgain = { onAgain: () => void; disabled: boolean };
+export type RecordAgain = {
+  onAgain: () => void;
+  disabled: boolean;
+  /** Why its pad cannot get a recording now. */
+  whyNot?: string;
+};
 /** What is still to be recorded, told as the user knows it. */
 export interface OpenNotes {
   /** Recordings that need another try, also when they were removed from review. */
@@ -103,8 +108,6 @@ const byPad = (notes: RunNote[]) =>
   [...notes].sort((a, b) => (a.pad && b.pad ? a.pad.padIndex - b.pad.padIndex : 0));
 /** Runs keep their number as long as the page is open, also when this panel is opened again. */
 let lastRun = 0;
-/** What `soundChanges` was when a run began. */
-const changesAtRun = new Map<number, number>();
 /** A take in review, as far as a retry needs to know it. */
 interface ReviewedTake {
   id: string;
@@ -514,13 +517,19 @@ export function AutoSamplingPanel(props: Props) {
   // It stays open when the recorder is closed, so this begins with what was answered in an earlier
   // visit, and not with what is there.
   const [soundsBefore] = useState(answeredChanges),
-    /** After which change its sound was said to be back, and whether only one could be meant then. */
-    [soundBack, setSoundBack] = useState<{ at: number; isClear: boolean } | undefined>(),
+    /**
+     * What `soundChanges` was when a run of this panel began, and which sound it recorded: the number
+     * after which that sound was first there.
+     */
+    [begun] = useState(() => new Map<number, { changes: number; sound: number }>()),
+    /** After which change a sound was said to be back, and which, if only one could be meant. */
+    [soundBack, setSoundBack] = useState<{ at: number; sound?: number } | undefined>(),
     [soundRefused, setSoundRefused] = useState(false),
     soundChanged = soundChanges !== soundsBefore,
     soundIsBack = soundBack?.at === soundChanges,
     /** Whether a note was recorded, or was to be, before the last change of the sound. */
-    isFromBefore = ({ run }: RunNote) => changesAtRun.get(run) !== soundChanges;
+    isFromBefore = ({ run }: RunNote) => begun.get(run)?.changes !== soundChanges,
+    isSameSound = (a: RunNote, b: RunNote) => begun.get(a.run)?.sound === begun.get(b.run)?.sound;
   if (chosenByHand !== audioSelectionVersion) {
     setChosenByHand(audioSelectionVersion);
     setWanted((current) => ({ ...current, input: audioDeviceId }));
@@ -654,6 +663,8 @@ export function AutoSamplingPanel(props: Props) {
   /** Asks for one after the other, and for the second also when the first was refused. */
   const connect = async (parts: readonly ('sound' | 'midi')[]) => {
     setError('');
+    // Before it is asked, because the last answer can be on the screen before this goes on.
+    connectedRef.current = true;
     if (parts.includes('sound') && onConnectSound) {
       setSoundAsked({ state: 'asking' });
       const reason = await onConnectSound().catch(messageOf);
@@ -661,7 +672,6 @@ export function AutoSamplingPanel(props: Props) {
       setSoundAsked(reason ? { state: 'refused', reason } : { state: 'ready' });
     }
     if (parts.includes('midi')) await enableMidi();
-    connectedRef.current = mountedRef.current;
   };
   const enableMidi = async () => {
     setMidiAsked({ state: 'asking' });
@@ -796,20 +806,27 @@ export function AutoSamplingPanel(props: Props) {
   useEffect(() => {
     if (checkReady) severalSounds.answerFor();
   }, [checkReady]);
-  /** The pads that can be recorded again. Two of them may use each other's pad. */
-  const padsAgain = [...unfinishedNotes, ...silentNotes, ...warnedTakes].flatMap(({ pad }) =>
-    pad ? [pad.padIndex] : [],
-  );
   // A note is missing until it was recorded. Another take or zone on its key does not change that:
   // a take that sounds an octave off may have been moved there.
-  const actionNow = ({ pad }: Pick<RunNote, 'pad'>) =>
+  type OnPad = Pick<RunNote, 'pad'>;
+  const /** What gets a recording in the same change: what one button records, and what is ticked. */
+    replacedWith = (together: readonly OnPad[]) => [
+      ...together.flatMap(({ pad }) => (pad ? [pad.padIndex] : [])),
+      ...ticked,
+    ],
+    actionNow = ({ pad }: OnPad, together: readonly OnPad[] = []) =>
       pad && drums
-        ? padAction(pad.padIndex, drums.pads, drums.decisions, [...padsAgain, ...ticked])
+        ? padAction(pad.padIndex, drums.pads, drums.decisions, replacedWith(together))
         : 'record',
+    whyNot = (note: OnPad, together: readonly OnPad[]) =>
+      note.pad && drums && actionNow(note, together) === 'unseen'
+        ? padBlockedText(note.pad, drums.pads, drums.decisions, replacedWith(together))
+        : undefined,
     // Nothing is played for a pad that is kept. Its notes come back when that is decided otherwise.
-    isWanted = (note: RunNote) => isPlayed(actionNow(note)),
-    missingNotes = byPad(unfinishedNotes.filter(isWanted)),
-    silentAgain = byPad(silentNotes.filter(isWanted)),
+    wantedOf = (notes: RunNote[]) =>
+      byPad(notes.filter((note) => isPlayed(actionNow(note, notes)))),
+    missingNotes = wantedOf(unfinishedNotes),
+    silentAgain = wantedOf(silentNotes),
     openPads = askedPads.filter((pad) => actionNow({ pad }) === 'undecided');
   useEffect(() => {
     if (askedPads.length && !openPads.length) setAskedPads([]);
@@ -823,21 +840,31 @@ export function AutoSamplingPanel(props: Props) {
   // A retry belongs to one take and sends its note again, whatever key the take is on by now. While
   // that take is in review, only that take is replaced. Once it was removed, the note is recorded as
   // a new take, unless another take of it is there already. Adding that one, or a take of the same
-  // note that was recorded later, settles the matter.
+  // note that was recorded later, settles the matter. The same note of another sound does not.
   const retries = warnedTakes.reduce<Retry[]>((all, warned) => {
     const { takeId } = warned;
     const take = reviewTakes?.find(({ id }) => id === takeId),
-      since = recorded.slice(recorded.findIndex((other) => other.takeId === takeId));
+      since = recorded.slice(recorded.findIndex((other) => other.takeId === takeId)),
+      isOtherSound = ({ id }: ReviewedTake) =>
+        recorded.some((other) => other.takeId === id && !isSameSound(other, warned));
     if (appliedTakeIds?.includes(takeId)) return all;
     if (take) all.push({ ...warned, replacedBytes: take.bytes, position: take.position });
     else if (!reviewTakes) all.push({ ...warned, replacedBytes: 0 });
     else if (
-      since.some((other) => sameNote(other, warned) && appliedTakeIds?.includes(other.takeId))
+      since.some(
+        (other) =>
+          sameNote(other, warned) &&
+          isSameSound(other, warned) &&
+          appliedTakeIds?.includes(other.takeId),
+      )
     )
       return all;
     else if (
       !reviewTakes.some(
-        (other) => other.sentNote === warned.note && other.padIndex === warned.pad?.padIndex,
+        (other) =>
+          other.sentNote === warned.note &&
+          other.padIndex === warned.pad?.padIndex &&
+          !isOtherSound(other),
       ) &&
       !all.some((retry) => sameNote(retry, warned))
     )
@@ -870,7 +897,8 @@ export function AutoSamplingPanel(props: Props) {
   // As text, so that it is only told when something in it is different.
   const openNotes = JSON.stringify({
     retries: retries.map((retry) => ({ takeId: retry.takeId, text: describe(retry) })),
-    missing: missingNotes.map(describe),
+    // Also one that has to wait for another pad.
+    missing: byPad(unfinishedNotes.filter((note) => actionNow(note) !== 'keep')).map(describe),
     silent: silentAgain.filter((note) => !isUnheard(note)).map(describe),
     unheard: unheard.map(describe),
   } satisfies OpenNotes);
@@ -1013,7 +1041,10 @@ export function AutoSamplingPanel(props: Props) {
       runId = ++runIdRef.current,
       evidenceGeneration = evidenceGenerationRef.current,
       runRouteKey = routeKey;
-    if (!earlier) changesAtRun.set(run, soundChanges);
+    // The note of another sound is not that note. When several earlier sounds waited as one was said
+    // to be back, nobody knows which, also when all but one are done since.
+    const soundNow = soundIsBack ? soundBack.sound : undefined;
+    if (!earlier) begun.set(run, { changes: soundChanges, sound: soundNow ?? soundChanges });
     /** What a drum kit records now, each note with its pad. */
     const kitNotes: RunNote[] | undefined = !kit
       ? undefined
@@ -1113,12 +1144,9 @@ export function AutoSamplingPanel(props: Props) {
       if (onlyNote === undefined) {
         // From here on what is played is either heard, silent once more, or unfinished. What is
         // still open for other pads or notes stays so.
-        // The note of another sound is not that note. When several earlier sounds waited as one was
-        // said to be back, nobody knows which, also when all but one are done since.
-        const isBack = soundIsBack && soundBack.isClear;
         const isOther = (note: RunNote) =>
           !planned.some((other) => (again ? sameRequest : samePlace)(other, note)) ||
-          (!again && isFromBefore(note) && !isBack);
+          (!again && isFromBefore(note) && soundNow === undefined);
         if (!again) setUnfinishedNotes((open) => open.filter(isOther));
         setSilentNotes((open) => open.filter(isOther));
       }
@@ -1602,7 +1630,15 @@ export function AutoSamplingPanel(props: Props) {
       ].filter(Boolean).length;
   const inReview = ({ takeId }: { takeId: string }) => reviewTakes?.some(({ id }) => id === takeId),
     /** Recordings that are not here any more have no row that could offer it. */
-    retriesHere = retries.filter((retry) => !inReview(retry) && isWanted(retry)),
+    retriesGone = retries.filter((retry) => !inReview(retry)),
+    retriesHere = retriesGone.filter((retry) => isPlayed(actionNow(retry, [retry]))),
+    /** Why notes that are still open cannot be recorded now. */
+    waitingFor = new Set([
+      ...[unfinishedNotes, silentNotes].flatMap((notes) =>
+        notes.map((note) => whyNot(note, notes)),
+      ),
+      ...retriesGone.map((retry) => whyNot(retry, [retry])),
+    ]),
     asksForSound =
       soundChanged &&
       !soundsRunning &&
@@ -1900,11 +1936,15 @@ export function AutoSamplingPanel(props: Props) {
               refused={soundRefused}
               disabled={running}
               onConfirm={(confirmed) => {
-                const waiting = [...unfinishedNotes, ...silentNotes, ...retries]
-                  .filter(isFromBefore)
-                  .map(({ run }) => changesAtRun.get(run));
+                const [sound, ...others] = new Set(
+                  [...unfinishedNotes, ...silentNotes, ...retries]
+                    .filter(isFromBefore)
+                    .map(({ run }) => begun.get(run)?.sound),
+                );
                 setSoundBack(
-                  confirmed ? { at: soundChanges, isClear: new Set(waiting).size < 2 } : undefined,
+                  confirmed
+                    ? { at: soundChanges, sound: others.length ? undefined : sound }
+                    : undefined,
                 );
                 severalSounds.answerFor(confirmed ? soundChanges : soundsBefore);
                 setSoundRefused(false);
@@ -1959,6 +1999,14 @@ export function AutoSamplingPanel(props: Props) {
               disabled={againBlocked}
             />
           )}
+          {[...waitingFor].map(
+            (text) =>
+              text && (
+                <p key={text} data-again-unseen>
+                  {text}
+                </p>
+              ),
+          )}
           {retriesHere.length > 0 && (
             <div className="studio-action-row">
               {retriesHere.map((retry) => (
@@ -1996,9 +2044,13 @@ export function AutoSamplingPanel(props: Props) {
       )}
       {children?.((takeId) => {
         const retry = hidden ? undefined : retries.find((one) => one.takeId === takeId);
-        return retry && isWanted(retry)
-          ? { onAgain: () => void begin(retry.note, { retry }), disabled: againBlocked }
-          : undefined;
+        if (!retry || actionNow(retry) === 'keep') return undefined;
+        const blocked = whyNot(retry, [retry]);
+        return {
+          onAgain: () => void begin(retry.note, { retry }),
+          disabled: againBlocked || !!blocked,
+          whyNot: blocked,
+        };
       })}
       {!hidden && (
         <AdvancedSection changed={changed}>

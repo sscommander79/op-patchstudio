@@ -1215,6 +1215,35 @@ describe('an earlier recording after several sounds', () => {
     expect(notesOn()).toEqual([60, 60]);
   });
 
+  it('that was clipped and removed is not settled by the same note of another sound, in review or added', async () => {
+    const user = open(),
+      recordFirst = async (isClipped = false) => {
+        await check(user);
+        clipped = isClipped;
+        await user.click(first());
+        await row();
+        await waitFor(() => expect(first()).toBeEnabled());
+      };
+    await recordFirst(true);
+    clipped = false;
+    await user.click(button(/^Remove .* of 1$/));
+    expect(button(AGAIN)).toBeEnabled();
+    await chooseSeveral(user);
+    await recordSeveral(user);
+    await finished();
+    await chooseOne(user);
+    await recordFirst();
+    expect(button(AGAIN)).toBeInTheDocument();
+    await user.click(button(/^Add .*sounds?/));
+    await screen.findByRole('group', { name: 'What is left' });
+    expect(button(AGAIN)).toBeInTheDocument();
+    // The one of its own settles it.
+    await check(user);
+    await user.click(confirm());
+    await user.click(button(AGAIN));
+    await waitFor(() => expect(screen.queryByRole('button', { name: AGAIN })).toBeNull());
+  });
+
   it('is settled by a new range once the user says that its sound is back', async () => {
     const user = open();
     await stopRange(user);

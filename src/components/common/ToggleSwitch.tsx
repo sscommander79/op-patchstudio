@@ -48,30 +48,39 @@ export function ToggleSwitch({
           if (!event.repeat) onToggle();
         }}
         onClick={disabled ? undefined : onToggle}
+        className="studio-toggle-switch"
+        // On a phone it takes the room of a finger, and what is drawn keeps its size in the middle.
         style={{
-          width: '32px',
-          height: '16px',
-          backgroundColor: pillBg,
-          borderRadius: '8px',
-          position: 'relative',
+          display: 'grid',
+          placeItems: 'center',
           cursor: disabled ? 'default' : 'pointer',
-          transition: 'all 0.2s ease',
           opacity: disabled ? 0.5 : 1,
         }}
       >
         <div
           style={{
-            width: '10px',
-            height: '10px',
-            backgroundColor: knobBg,
-            borderRadius: '50%',
-            position: 'absolute',
-            top: '3px',
-            left: `${knobLeft}px`,
-            transition: 'left 0.2s ease',
-            boxShadow: '0 1px 3px rgba(0, 0, 0, 0.3)',
+            width: '32px',
+            height: '16px',
+            backgroundColor: pillBg,
+            borderRadius: '8px',
+            position: 'relative',
+            transition: 'all 0.2s ease',
           }}
-        />
+        >
+          <div
+            style={{
+              width: '10px',
+              height: '10px',
+              backgroundColor: knobBg,
+              borderRadius: '50%',
+              position: 'absolute',
+              top: '3px',
+              left: `${knobLeft}px`,
+              transition: 'left 0.2s ease',
+              boxShadow: '0 1px 3px rgba(0, 0, 0, 0.3)',
+            }}
+          />
+        </div>
       </div>
       <span
         style={{

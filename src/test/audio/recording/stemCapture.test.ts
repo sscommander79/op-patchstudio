@@ -415,7 +415,7 @@ describe('StemCaptureEngine', () => {
     expect(callbacks).toHaveLength(1);
     // One bar without a tail cannot be shorter.
     expect(errors).toEqual([
-      'These recordings do not fit in the 64 MiB that this window can hold. Download what is in Review, then close this window and open it again, or use an input with a lower rate, or use an input in mono.',
+      'These recordings do not fit in the 64 MiB that this window can hold. Download what is in Review, then close this window and open it again, or use an input at 48 kHz or lower, or use an input in mono.',
     ]);
   });
 
@@ -423,6 +423,8 @@ describe('StemCaptureEngine', () => {
     [{ bars: 8, tailSeconds: 1 }, 'Use fewer bars, or a shorter tail under Advanced.'],
     [{ bars: 9, tailSeconds: 1 }, 'Use fewer bars.'],
     [{ bars: 9, tailSeconds: 0 }, 'Use fewer bars.'],
+    // Without the tail it is still too long, by the settling time.
+    [{ bars: 8, tailSeconds: 1, settleMs: 2000 }, 'Use fewer bars.'],
   ])('advises for a length of %o only what makes it fit', (length, advice) => {
     expect(() => validateStemSettings({ ...settings, ...length })).toThrow(
       new Error(`Music plus tail must be 16 seconds or less. ${advice}`),
@@ -455,7 +457,26 @@ describe('StemCaptureEngine', () => {
     ],
     // Nothing here makes it fit, and neither would another input.
     [{ bars: 4, tailSeconds: 1 }, 66e6, 48_000, `${REVIEW}.`],
-    [{ bars: 1, tailSeconds: 0 }, 59e6, 48_000, `${REVIEW}, or use an input in mono.`],
+    [
+      { bars: 1, tailSeconds: 0 },
+      59e6,
+      48_000,
+      `${REVIEW}, or use an input at 44.1 kHz or lower, or use an input in mono.`,
+    ],
+    // Four tracks of 14 seconds in Review, then five: also an empty Review is not enough.
+    [
+      { bars: 2, bpm: 40, tailSeconds: 2, tracks: [1, 2, 3, 4, 5] },
+      4 * 14 * 768_000,
+      96_000,
+      'Use an input at 32 kHz or lower.',
+    ],
+    // Nothing is enough by itself.
+    [
+      { bars: 2, bpm: 40, tailSeconds: 2, tracks: [1, 2, 3, 4, 5, 6, 7] },
+      66e6,
+      96_000,
+      `${REVIEW}. Then choose fewer tracks at a time.`,
+    ],
   ])('advises for a size only what makes it fit: %o, %d bytes, %d Hz', async (...values) => {
     const [part, bytes, sampleRate, advice] = values,
       errors: string[] = [],

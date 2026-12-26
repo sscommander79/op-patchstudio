@@ -385,6 +385,20 @@ describe('SliceAudioModal beginner workflow', () => {
     expect(screen.getByLabelText('Sound 2 Start frame')).toHaveValue(700);
   });
 
+  it('takes the minimum spacing once it is typed, not its first digits', async () => {
+    render(<SliceAudioModal {...props()} />);
+    await ready();
+    await advanced();
+    const spacing = screen.getByLabelText('Minimum spacing milliseconds');
+    await userEvent.clear(spacing);
+    await userEvent.type(spacing, '50');
+    expect(spacing).toHaveValue(50);
+    expect(screen.getByText('standard settings')).toBeVisible();
+    await userEvent.tab();
+    expect(spacing).toHaveValue(50);
+    expect(screen.getByText('1 changed')).toBeVisible();
+  });
+
   it('stands on free pads at the start, so Add is ready and closing asks nothing', async () => {
     const input = props(),
       analyzeAudio = vi.fn(analyzeSlices);

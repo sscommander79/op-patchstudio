@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRef } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -55,6 +55,23 @@ describe('focus in a dialog with a disabled area', () => {
     act(() => cancel().focus());
     await goRound([undoAgreement, apply, back, cancel]);
   });
+
+  it.each([
+    [false, 'Page after', 'First'],
+    [true, 'Page before', 'Last'],
+  ])(
+    'comes back when Safari leaves out the buttons at the end (backwards: %s)',
+    async (shiftKey, outside, end) => {
+      render(<Dialog question={false} />);
+      await waitFor(() => expect(button('First')).toHaveFocus());
+      const choice = screen.getByLabelText('Choice');
+      act(() => choice.focus());
+      fireEvent.keyDown(choice, { key: 'Tab', shiftKey });
+      // What that browser does then.
+      act(() => button(outside).focus());
+      await waitFor(() => expect(button(end)).toHaveFocus());
+    },
+  );
 
   it('goes back from the warning to the end of the dialog, not to the page', async () => {
     const user = userEvent.setup();

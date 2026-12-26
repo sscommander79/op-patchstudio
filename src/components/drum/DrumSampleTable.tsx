@@ -9,6 +9,8 @@ import { FileDetailsBadges } from '../common/FileDetailsBadges';
 import { DrumSampleSettingsModal } from './DrumSampleSettingsModal';
 import { IconButton } from '../common/IconButton';
 import { DRUM_LAYOUT } from '../../utils/drumLayout';
+import { moveBlockedText } from '../../utils/drumPlaces';
+import { trimmedFrames } from '../../utils/loopEditing';
 import { INTERNAL_SAMPLE_DRAG_TYPE } from '../../utils/externalFileIntake';
 import { AUDIO_FILE_ACCEPT } from '../../utils/audioFormats';
 
@@ -116,14 +118,7 @@ export function DrumSampleTable({
 
     try {
       await play(sample.audioBuffer, {
-        inFrame:
-          sample.inPoint !== undefined
-            ? Math.floor(sample.inPoint * sample.audioBuffer.sampleRate)
-            : 0,
-        outFrame:
-          sample.outPoint !== undefined
-            ? Math.floor(sample.outPoint * sample.audioBuffer.sampleRate)
-            : sample.audioBuffer.length,
+        ...trimmedFrames(sample.audioBuffer, sample),
         playbackRate: Math.pow(2, (sample.transpose || 0) / 12),
         gain: sample.gain || 0,
         pan: sample.pan || 0,
@@ -184,7 +179,18 @@ export function DrumSampleTable({
 
     // Handle sample assignment and swapping
     if (draggedItem !== null && draggedItem !== targetIndex) {
-      if (draggedItem < 24 && targetIndex < 24) {
+      const blocked = moveBlockedText(state.drumSamples, draggedItem, targetIndex);
+      if (blocked) {
+        dispatch({
+          type: 'ADD_NOTIFICATION',
+          payload: {
+            id: crypto.randomUUID(),
+            type: 'warning',
+            title: 'Nothing was moved',
+            message: blocked,
+          },
+        });
+      } else if (draggedItem < 24 && targetIndex < 24) {
         // Both are drum keys (0-23) - swap the samples while keeping key names fixed
         dispatch({
           type: 'SWAP_DRUM_SAMPLES',

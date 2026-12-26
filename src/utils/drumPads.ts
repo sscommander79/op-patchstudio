@@ -174,6 +174,21 @@ export const asDecided = (
     ? { ...pad, ...decidePad(pad.padIndex, pads, true) }
     : { ...pad, replace: false };
 /**
+ * The pads among these whose sounds really are replaced. One that cannot be used itself is skipped, so
+ * its sound stays and frees no other pad either. Pads that free each other are replaced together.
+ */
+function replacedPads(
+  pads: Pads,
+  decisions: readonly PadDecision[],
+  together: readonly number[],
+): number[] {
+  const replaced = together.filter(
+      (padIndex) => decisionNow(decisions, padIndex, pads) === 'replace',
+    ),
+    usable = replaced.filter((padIndex) => !replaceBlockedText(pads, { padIndex }, replaced));
+  return usable.length === replaced.length ? replaced : replacedPads(pads, decisions, usable);
+}
+/**
  * Why nothing can go to a pad, also not in the place of its sound, going by what is decided now.
  * `together` are the pads that get a recording in the same change. An answer about any other pad
  * does not free the pad that its sound is exported to.
@@ -183,12 +198,7 @@ export const padBlockedText = (
   pads: Pads,
   decisions: readonly PadDecision[],
   together: readonly number[],
-) =>
-  replaceBlockedText(
-    pads,
-    pad,
-    together.filter((padIndex) => decisionNow(decisions, padIndex, pads) === 'replace'),
-  );
+) => replaceBlockedText(pads, pad, replacedPads(pads, decisions, together));
 /** What a recording does with a pad, going by what is on it and decided about it now. */
 export const padAction = (
   padIndex: number,
@@ -241,9 +251,11 @@ export function planDrumRun(
     return refuse(`The first pad must be a whole number from 1 to ${DRUM_PADS}.`);
   if (!whole(count, 1, DRUM_PADS))
     return refuse(`The number of pads must be a whole number from 1 to ${DRUM_PADS}.`);
+  const without = firstNote + DRUM_PADS - firstPad,
+    lastNote = Math.min(127, firstNote + count - 1);
   if (firstPad + count > DRUM_PADS)
     return refuse(
-      `${count} pads from pad ${firstPad + 1} would go past pad ${DRUM_PADS}, the last one. Record at most ${DRUM_PADS - firstPad}, or start at a lower pad.`,
+      `${count} pads from pad ${firstPad + 1} would go past pad ${DRUM_PADS}, the last one${without > lastNote ? '' : `, so there is no pad for MIDI ${without}${lastNote > without ? ` to ${lastNote}` : ''}`}. Record at most ${DRUM_PADS - firstPad}, or start at a lower pad.`,
     );
   if (firstNote + count > 128)
     return refuse(

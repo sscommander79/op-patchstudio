@@ -123,6 +123,13 @@ export function useOwnedDialog({
       } else if (!event.shiftKey && none(Node.DOCUMENT_POSITION_FOLLOWING)) {
         event.preventDefault();
         first.focus();
+      } else {
+        // Safari may leave out buttons, and then the last control that it goes to can be any of them.
+        const end = event.shiftKey ? last : first;
+        setTimeout(() => {
+          if (dialogStack.at(-1) === token && !dialogRef.current?.contains(document.activeElement))
+            end.focus();
+        });
       }
     };
     document.addEventListener('keydown', key, true);

@@ -504,9 +504,11 @@ export function extractKeyIndexFromMarker(markerId: number, markerName: string):
     normalizedName = normalizedName.replace('clave alt', 'wood stick');
   }
 
-  // Try to extract from common drum sample names. The first pad whose name is contained decides.
-  const padIndex = DRUM_LAYOUT.findIndex(({ name }) => normalizedName.includes(name));
-  return padIndex < 0 ? null : padIndex;
+  // Try to extract from common drum sample names. The longest one decides: "kick alt" is no "kick".
+  const [longest] = DRUM_LAYOUT.map(({ name }) => name)
+    .filter((name) => normalizedName.includes(name))
+    .sort((a, b) => b.length - a.length);
+  return longest ? DRUM_LAYOUT.findIndex(({ name }) => name === longest) : null;
 }
 
 // Detect if a file is an OP-1 drum preset

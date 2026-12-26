@@ -5,6 +5,8 @@ import { onPadsNow, padConflict, padSound, type PadDestination } from '../../uti
 
 /** Where a recording of a drum kit goes, and what is decided about the sound that is there now. */
 export function PadTake({
+  id,
+  whyNot,
   destination,
   pads,
   together,
@@ -14,6 +16,10 @@ export function PadTake({
   open,
   onDecide,
 }: {
+  /** Of what is said about the pad. */
+  id: string;
+  /** Why the pad cannot get a recording now, if that is known already. */
+  whyNot?: string;
   destination: PadDestination;
   pads: readonly DrumSample[];
   /** The pads of all recordings that are ticked. */
@@ -29,7 +35,7 @@ export function PadTake({
 }) {
   const { padIndex } = destination,
     sound = padSound(pads, padIndex),
-    unseen = replaceBlockedText(pads, destination, together),
+    unseen = whyNot ?? replaceBlockedText(pads, destination, together),
     conflict = padConflict(onPadsNow(destination, pads), pads, together);
   return (
     <div
@@ -37,7 +43,7 @@ export function PadTake({
       data-pad-take={padIndex + 1}
       hidden={!open && !sound && !unseen && !shared}
     >
-      <p>
+      <p id={id}>
         <strong>{capital(padName(destination))}</strong>, recorded from {playedNote}.{' '}
         {unseen ?? (!sound && 'The pad is empty.')}
       </p>

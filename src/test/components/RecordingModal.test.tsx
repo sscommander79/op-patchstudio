@@ -7,6 +7,7 @@ import {
   initialState,
   useAppContext,
   type MultisampleFile,
+  type AppAction,
 } from '../../context/AppContext';
 import {
   RecordingModal,
@@ -514,6 +515,25 @@ function LegacyRootsHarness({ instrument }: { instrument: 'drum' | 'multisample'
   );
 }
 
+/** Opens a project without any sounds, as a backup that finishes opening does. */
+function OtherProject() {
+  const { dispatch } = useAppContext();
+  return (
+    <button
+      onClick={() =>
+        dispatch({
+          type: 'RESTORE_SESSION',
+          payload: { ...initialState } as unknown as Extract<
+            AppAction,
+            { type: 'RESTORE_SESSION' }
+          >['payload'],
+        })
+      }
+    >
+      Open another project
+    </button>
+  );
+}
 describe('RecordingModal review workflow', () => {
   beforeEach(() => {
     enableError = undefined;
@@ -2116,4 +2136,24 @@ describe('RecordingModal review workflow', () => {
     expect(spy.mock.calls[0][0].takes[0].section).toEqual({ inPoint: 0.2, outPoint: 0.8 });
     expect(spy.mock.calls[0][0].takes[0].audioBuffer.length).toBe(44100);
   });
+
+  it.each(['drum', 'multisample'] as const)(
+    'says that another project is open now and keeps the %s recordings',
+    async (instrument) => {
+      const user = userEvent.setup(),
+        said = () => screen.queryByText(/Another project is open now/);
+      render(
+        <AppContextProvider>
+          <OtherProject />
+          <Recorder instrument={instrument} target={{ kind: instrument }} start="one" />
+        </AppContextProvider>,
+      );
+      await user.click(screen.getByRole('button', { name: 'Start recording' }));
+      expect(await arrives(nameField, 'take-1')).toHaveValue('Recording 1');
+      expect(said()).toBeNull();
+      fireEvent.click(screen.getByText('Open another project'));
+      expect(said()).toHaveAttribute('role', 'status');
+      expect(nameField('take-1')).toHaveValue('Recording 1');
+    },
+  );
 });
