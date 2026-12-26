@@ -103,8 +103,6 @@ const byPad = (notes: RunNote[]) =>
   [...notes].sort((a, b) => (a.pad && b.pad ? a.pad.padIndex - b.pad.padIndex : 0));
 /** Runs keep their number as long as the page is open, also when this panel is opened again. */
 let lastRun = 0;
-/** What `soundChanges` was when a run began. */
-const changesAtRun = new Map<number, number>();
 /** A take in review, as far as a retry needs to know it. */
 interface ReviewedTake {
   id: string;
@@ -514,13 +512,19 @@ export function AutoSamplingPanel(props: Props) {
   // It stays open when the recorder is closed, so this begins with what was answered in an earlier
   // visit, and not with what is there.
   const [soundsBefore] = useState(answeredChanges),
-    /** After which change its sound was said to be back, and whether only one could be meant then. */
-    [soundBack, setSoundBack] = useState<{ at: number; isClear: boolean } | undefined>(),
+    /**
+     * What `soundChanges` was when a run of this panel began, and which sound it recorded: the number
+     * after which that sound was first there.
+     */
+    [begun] = useState(() => new Map<number, { changes: number; sound: number }>()),
+    /** After which change a sound was said to be back, and which, if only one could be meant. */
+    [soundBack, setSoundBack] = useState<{ at: number; sound?: number } | undefined>(),
     [soundRefused, setSoundRefused] = useState(false),
     soundChanged = soundChanges !== soundsBefore,
     soundIsBack = soundBack?.at === soundChanges,
     /** Whether a note was recorded, or was to be, before the last change of the sound. */
-    isFromBefore = ({ run }: RunNote) => changesAtRun.get(run) !== soundChanges;
+    isFromBefore = ({ run }: RunNote) => begun.get(run)?.changes !== soundChanges,
+    isSameSound = (a: RunNote, b: RunNote) => begun.get(a.run)?.sound === begun.get(b.run)?.sound;
   if (chosenByHand !== audioSelectionVersion) {
     setChosenByHand(audioSelectionVersion);
     setWanted((current) => ({ ...current, input: audioDeviceId }));
@@ -823,21 +827,31 @@ export function AutoSamplingPanel(props: Props) {
   // A retry belongs to one take and sends its note again, whatever key the take is on by now. While
   // that take is in review, only that take is replaced. Once it was removed, the note is recorded as
   // a new take, unless another take of it is there already. Adding that one, or a take of the same
-  // note that was recorded later, settles the matter.
+  // note that was recorded later, settles the matter. The same note of another sound does not.
   const retries = warnedTakes.reduce<Retry[]>((all, warned) => {
     const { takeId } = warned;
     const take = reviewTakes?.find(({ id }) => id === takeId),
-      since = recorded.slice(recorded.findIndex((other) => other.takeId === takeId));
+      since = recorded.slice(recorded.findIndex((other) => other.takeId === takeId)),
+      isOtherSound = ({ id }: ReviewedTake) =>
+        recorded.some((other) => other.takeId === id && !isSameSound(other, warned));
     if (appliedTakeIds?.includes(takeId)) return all;
     if (take) all.push({ ...warned, replacedBytes: take.bytes, position: take.position });
     else if (!reviewTakes) all.push({ ...warned, replacedBytes: 0 });
     else if (
-      since.some((other) => sameNote(other, warned) && appliedTakeIds?.includes(other.takeId))
+      since.some(
+        (other) =>
+          sameNote(other, warned) &&
+          isSameSound(other, warned) &&
+          appliedTakeIds?.includes(other.takeId),
+      )
     )
       return all;
     else if (
       !reviewTakes.some(
-        (other) => other.sentNote === warned.note && other.padIndex === warned.pad?.padIndex,
+        (other) =>
+          other.sentNote === warned.note &&
+          other.padIndex === warned.pad?.padIndex &&
+          !isOtherSound(other),
       ) &&
       !all.some((retry) => sameNote(retry, warned))
     )
@@ -1013,7 +1027,10 @@ export function AutoSamplingPanel(props: Props) {
       runId = ++runIdRef.current,
       evidenceGeneration = evidenceGenerationRef.current,
       runRouteKey = routeKey;
-    if (!earlier) changesAtRun.set(run, soundChanges);
+    // The note of another sound is not that note. When several earlier sounds waited as one was said
+    // to be back, nobody knows which, also when all but one are done since.
+    const soundNow = soundIsBack ? soundBack.sound : undefined;
+    if (!earlier) begun.set(run, { changes: soundChanges, sound: soundNow ?? soundChanges });
     /** What a drum kit records now, each note with its pad. */
     const kitNotes: RunNote[] | undefined = !kit
       ? undefined
@@ -1113,12 +1130,9 @@ export function AutoSamplingPanel(props: Props) {
       if (onlyNote === undefined) {
         // From here on what is played is either heard, silent once more, or unfinished. What is
         // still open for other pads or notes stays so.
-        // The note of another sound is not that note. When several earlier sounds waited as one was
-        // said to be back, nobody knows which, also when all but one are done since.
-        const isBack = soundIsBack && soundBack.isClear;
         const isOther = (note: RunNote) =>
           !planned.some((other) => (again ? sameRequest : samePlace)(other, note)) ||
-          (!again && isFromBefore(note) && !isBack);
+          (!again && isFromBefore(note) && soundNow === undefined);
         if (!again) setUnfinishedNotes((open) => open.filter(isOther));
         setSilentNotes((open) => open.filter(isOther));
       }
@@ -1900,11 +1914,15 @@ export function AutoSamplingPanel(props: Props) {
               refused={soundRefused}
               disabled={running}
               onConfirm={(confirmed) => {
-                const waiting = [...unfinishedNotes, ...silentNotes, ...retries]
-                  .filter(isFromBefore)
-                  .map(({ run }) => changesAtRun.get(run));
+                const [sound, ...others] = new Set(
+                  [...unfinishedNotes, ...silentNotes, ...retries]
+                    .filter(isFromBefore)
+                    .map(({ run }) => begun.get(run)?.sound),
+                );
                 setSoundBack(
-                  confirmed ? { at: soundChanges, isClear: new Set(waiting).size < 2 } : undefined,
+                  confirmed
+                    ? { at: soundChanges, sound: others.length ? undefined : sound }
+                    : undefined,
                 );
                 severalSounds.answerFor(confirmed ? soundChanges : soundsBefore);
                 setSoundRefused(false);
