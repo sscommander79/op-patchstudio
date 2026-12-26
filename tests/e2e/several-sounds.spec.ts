@@ -15,6 +15,8 @@ import { installSynth, LOW, type Told } from './fake-instruments';
 
 /** A page can stand still for some seconds on a loaded machine, as in `openWorkspace`. */
 const OPENING = { timeout: 20_000 };
+/** Firefox on GitHub needs 6 s for a note, so 30 s for a sound of five notes. */
+const A_RUN = { timeout: 120_000 };
 interface Synth {
   notes: number[][];
   storageFull: boolean;
@@ -77,9 +79,9 @@ const button = (dialog: Locator, name: string | RegExp) => dialog.getByRole('but
   summary = (dialog: Locator) =>
     dialog.getByRole('region', { name: 'Result of the last recording' });
 const heading = (dialog: Locator, name: string) =>
-  expect(summary(dialog).getByRole('heading', { name })).toBeVisible({ timeout: 60_000 });
+  expect(summary(dialog).getByRole('heading', { name })).toBeVisible(A_RUN);
 
-test.setTimeout(180_000);
+test.setTimeout(300_000);
 
 test('three sounds become three presets, one is corrected, and it opens from the Library', async ({
   page,
@@ -92,9 +94,7 @@ test('three sounds become three presets, one is corrected, and it opens from the
   await check(page, dialog);
   await start(dialog);
   await expect(button(dialog, 'Stop recording')).toBeFocused();
-  await expect(dialog.getByRole('heading', { name: /^Sound 2 of 3: “Lead”/ })).toBeVisible({
-    timeout: 30_000,
-  });
+  await expect(dialog.getByRole('heading', { name: /^Sound 2 of 3: “Lead”/ })).toBeVisible(A_RUN);
   await heading(dialog, 'All 3 sounds are saved in the Library');
   expect(await played(page)).toEqual(
     [1, 2, 3].flatMap((program) => [60, 63, 66, 69, 72].map((note) => [program, note])),
@@ -322,7 +322,7 @@ test('the list, the run and the summary fit small screens and large text', async
   await dialog.getByLabel('Program of sound 2').fill(String(LOW));
   await dialog.getByRole('radio', { name: /by hand$/ }).check();
   await start(dialog);
-  await expect(goOn(dialog)).toBeVisible({ timeout: 30_000 });
+  await expect(goOn(dialog)).toBeVisible(A_RUN);
   await fits('.studio-sounds-run', 1);
   await stop(dialog);
   await heading(dialog, '1 of 2 sounds is saved in the Library');
@@ -330,9 +330,7 @@ test('the list, the run and the summary fit small screens and large text', async
   await dialog.getByRole('radio', { name: /program change$/ }).check();
   await check(page, dialog);
   await start(dialog);
-  await expect(summary(dialog).getByRole('button', { name: /^Move 5/ })).toBeVisible({
-    timeout: 60_000,
-  });
+  await expect(summary(dialog).getByRole('button', { name: /^Move 5/ })).toBeVisible(A_RUN);
   await fits('.studio-sounds-summary', 1);
   // What goes on with those notes asks first which sound the instrument is on.
   await dialog.getByRole('radio', { name: /^One sound/ }).check();
