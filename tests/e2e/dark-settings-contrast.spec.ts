@@ -261,6 +261,19 @@ for (const appearance of ['field', 'opxy'] as const) {
           await expectReadable(dialog, name);
         });
 
+      test('drum demo kit: the main button of its question can be read', async ({ page }) => {
+        await gotoWorkspace(page, 'drum');
+        await uiReady(page, appearance, theme);
+        await drumAdvanced(page).click();
+        await page.getByRole('button', { name: 'Load demo kit', exact: true }).click();
+        await page.getByRole('button', { name: 'Add demo kit', exact: true }).click();
+        const add = page
+          .getByRole('dialog', { name: 'Add the demo kit' })
+          .getByRole('button', { name: 'Add to project', exact: true });
+        await expect(add).toBeEnabled();
+        await expectContrast(add, 'text', 4.5, 'Add to project');
+      });
+
       test('drum bulk edit: the enabled Apply action reads as enabled', async ({ page }) => {
         await gotoWorkspace(page, 'drum');
         await uiReady(page, appearance, theme);

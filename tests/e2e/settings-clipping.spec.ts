@@ -6,7 +6,9 @@ import {
   drumAdvanced,
   expectDrumLoaded,
   expectMultisampleLoaded,
+  gotoWorkspace,
   openAdvanced,
+  openEditorAdvanced,
 } from './workspace-actions';
 
 // Adapted from the device-check sweep: measure text as well as controls against every
@@ -527,3 +529,20 @@ for (const instrument of ['drum', 'multisample'] as const)
           }
         });
       }
+
+test('the switch between C3 and C4 keeps its shape at 390 px', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await gotoWorkspace(page, 'multisample');
+  await openEditorAdvanced(page);
+  const toggle = page.getByRole('switch', { name: 'c4=60', exact: true }),
+    // The finger gets more room than what is drawn.
+    size = (part: Locator) =>
+      part.evaluate((element) => {
+        const { width, height } = element.getBoundingClientRect();
+        return { width, height };
+      });
+  const target = await size(toggle);
+  expect(target.width).toBeGreaterThanOrEqual(44);
+  expect(target.height).toBeGreaterThanOrEqual(44);
+  expect(await size(toggle.locator('> *'))).toEqual({ width: 32, height: 16 });
+});

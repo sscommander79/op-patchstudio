@@ -265,6 +265,7 @@ body:has([role="dialog"][aria-modal="true"]) :is(.studio-pwa-notice, .studio-rea
     flex-shrink: 0;
     background: transparent !important;
   }
+  .studio-advanced-disclosure .studio-toggle-switch { min-inline-size: 44px; }
   .studio-advanced-disclosure .studio-envelope-header [role="switch"]::before {
     content: '';
     position: absolute;
@@ -1167,7 +1168,7 @@ p.studio-heard-note { margin: 0; font-size: .85rem; }
 /* F2: recording a drum kit automatically, each note for its own pad. Safari ignores min-height on a styled select, but not height. */
 .studio-kit-check, .studio-pad-take, .studio-pad-refusal { min-width: 0; box-sizing: border-box; overflow-wrap: anywhere; }
 /* The drum editor lets its buttons inherit their ink, which is that of the main button's surface. */
-[data-recording-modal] button.studio-button-primary { color: var(--studio-panel); }
+:is(.drum-design, [data-recording-modal]) button.studio-button-primary { color: var(--studio-panel); }
 /* The recorder: three steps on one page, what was recorded, and the closed line for the rest. */
 .studio-recorder { min-width: 0; margin: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
 .studio-recorder[data-studio-automatic-panel]:focus { outline: none; }
