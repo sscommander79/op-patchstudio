@@ -1,5 +1,8 @@
 import { defineConfig, devices } from '@playwright/test'
 
+// The CI job runs on a Mac where people run these tests too, so it has a port of its own.
+const port = process.env.CI ? 5296 : 5196
+
 // Pixel baselines for the launch surface and drum workbench. Baselines are recorded per platform
 // (the default -chromium-darwin suffix) and must be reviewed by a person before they are accepted.
 // Semantic and layout rules live in tests/e2e/studio-design-contract.spec.ts and run in CI.
@@ -19,7 +22,7 @@ export default defineConfig({
   expect: { timeout: 30_000, toHaveScreenshot: { threshold: 0.1, maxDiffPixels: 20, animations: 'disabled', caret: 'hide', scale: 'css' } },
   use: {
     ...devices['Desktop Chrome'],
-    baseURL: 'http://127.0.0.1:5196',
+    baseURL: `http://127.0.0.1:${port}`,
     deviceScaleFactor: 1,
     reducedMotion: 'reduce',
     locale: 'en-US',
@@ -27,8 +30,8 @@ export default defineConfig({
   },
   projects: [{ name: 'chromium' }],
   webServer: {
-    command: 'npm run dev -- --host 127.0.0.1 --port 5196 --strictPort',
-    url: 'http://127.0.0.1:5196',
+    command: `npm run dev -- --host 127.0.0.1 --port ${port} --strictPort`,
+    url: `http://127.0.0.1:${port}`,
     reuseExistingServer: false,
   },
 })
