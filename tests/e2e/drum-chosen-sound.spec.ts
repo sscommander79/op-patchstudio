@@ -12,9 +12,9 @@ import {
   projectAction,
 } from './workspace-actions';
 
-/** A tenth of a second, as a file that a person would choose. */
-function tone(name: string) {
-  const frames = 4800,
+/** A tenth of a second or longer, as a file that a person would choose. */
+function tone(name: string, seconds = 0.1) {
+  const frames = Math.round(48000 * seconds),
     buffer = Buffer.alloc(44 + frames * 2);
   buffer.write('RIFF');
   buffer.writeUInt32LE(buffer.length - 8, 4);
@@ -421,6 +421,35 @@ test.describe('a file that replaces the sound of an open window', () => {
       drumSound(page).getByRole('combobox', { name: 'Play mode', exact: true }),
     ).toHaveValue('gate');
     await expect(range(page)).toHaveText(/^0\.050–/);
+  });
+
+  test('gives the focus to Trim, also when its Pause was held and the sound has ended', async ({
+    page,
+  }) => {
+    await holdFile(page, 'slow.wav');
+    await gotoWorkspace(page, 'drum');
+    await drumAdvanced(page).click();
+    await press(page, 1);
+    await page.getByLabel('choose drum audio files').setInputFiles(tone('long.wav', 4));
+    await expect(heading(page)).toHaveText('long.wav');
+    await press(page, 2);
+    await page.getByLabel('choose drum audio files').setInputFiles(tone('slow.wav'));
+    await isHeld(page);
+    await press(page, 1);
+    await moveTo(page, 2);
+    await editor(page).getByRole('button', { name: 'Trim', exact: true }).click();
+    const control = (name: string) =>
+      zoomDialog(page).getByRole('button', { name, exact: true, includeHidden: true });
+    await control('Play').click();
+    await control('Pause').focus();
+    await expect(control('Pause')).toBeFocused();
+    await letGo(page);
+    const review = page.getByRole('dialog', { name: 'Import audio', exact: true });
+    await review.getByLabel('Destination for slow.wav', { exact: true }).selectOption('unassigned');
+    await expect(control('Pause')).toBeDisabled();
+    await applyAudioImport(page);
+    await expect(review).toBeHidden();
+    await expect(zoomDialog(page).locator(':focus')).toHaveCount(1);
   });
 
   test('leaves the marker that is moved in Trim', async ({ page }) => {
