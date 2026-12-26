@@ -7,6 +7,10 @@ import { AppContextProvider, useAppContext } from '../../context/AppContext';
 import { indexedDB, type PresetSummary } from '../../utils/indexedDB';
 import { downloadBlob } from '../../utils/patchGeneration';
 import * as batchExports from '../../utils/libraryBatchExport';
+import * as libraryUtils from '../../utils/libraryUtils';
+import { defaultDrumSettings, defaultMultisampleSettings } from '../../utils/defaultSettings';
+import { encodeStoredAudio } from '../../utils/storedAudio';
+import { checkedPreset } from '../utils/testHelpers';
 
 // The queue card, the page's live region and the controls, with the real provider and host.
 vi.mock('../../utils/indexedDB', async (importOriginal) => {
@@ -44,7 +48,7 @@ beforeEach(() => {
   vi.mocked(indexedDB.getPreset).mockImplementation(
     async (id) => (PRESETS.find((preset) => preset.id === id) ?? null) as never,
   );
-  vi.spyOn(batchExports, 'preflightSavedPreset').mockResolvedValue({ warnings: [], errors: [] });
+  vi.spyOn(batchExports, 'prepareSavedPreset').mockResolvedValue(checkedPreset([]));
   vi.spyOn(batchExports, 'renderSavedPreset').mockImplementation(
     () =>
       new Promise((resolve, reject) =>
@@ -255,4 +259,39 @@ it('does not let a press begun on a replaced card close its replacement', async 
   expect(card('Download waiting')).toBeInTheDocument();
   fireEvent.click(card('Download waiting')!);
   expect(card('Download waiting')).not.toBeInTheDocument();
+});
+
+it('decodes a preset once for one download', async () => {
+  vi.mocked(batchExports.prepareSavedPreset).mockRestore();
+  vi.mocked(batchExports.renderSavedPreset).mockRestore();
+  const audio = new AudioBuffer({ numberOfChannels: 1, length: 4, sampleRate: 44100 });
+  vi.mocked(indexedDB.getPreset).mockResolvedValue({
+    ...PRESETS[0],
+    data: {
+      drumSettings: defaultDrumSettings,
+      multisampleSettings: defaultMultisampleSettings,
+      multisampleFiles: [],
+      drumSamples: [
+        {
+          originalIndex: 0,
+          name: 'kick.wav',
+          file: new File(['source'], 'kick.wav'),
+          audioBlob: encodeStoredAudio(audio),
+          originalBitDepth: 16,
+          originalSampleRate: 44100,
+          originalChannels: 1,
+          isAssigned: true,
+          assignedKey: 0,
+          inPoint: 0,
+          outPoint: audio.duration,
+        },
+      ],
+    },
+  } as never);
+  const decode = vi.spyOn(libraryUtils, 'deserializeLibraryPreset');
+  await open();
+  download('Kit A');
+  await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(downloadBlob).mock.calls[0][1]).toBe('Kit A.preset.zip');
+  expect(decode).toHaveBeenCalledTimes(1);
 });

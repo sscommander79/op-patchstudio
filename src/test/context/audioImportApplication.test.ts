@@ -716,7 +716,6 @@ describe('reviewed audio import application', () => {
   it('preserves current multisample loop defaults, note labels, and imported crossfade association', () => {
     const asset = imported('loop', 'matched-C4.wav'),
       before = state({
-        multisampleSettings: { ...initialState.multisampleSettings, autoZeroCrossing: false },
         importedMultisamplePreset: {
           type: 'multisampler',
           regions: [{ sample: 'matched-C4.wav', framecount: 8, 'loop.crossfade': 2 }],
@@ -756,7 +755,6 @@ describe('reviewed audio import application', () => {
   it('rejects a final imported crossfade that becomes invalid only after audio association without changing project, history, or review', () => {
     const asset = imported('fractional', 'match.wav'),
       before = state({
-        multisampleSettings: { ...initialState.multisampleSettings, autoZeroCrossing: false },
         importedMultisamplePreset: {
           type: 'multisampler',
           regions: [{ sample: 'match.wav', framecount: 8, 'loop.crossfade': 0.5 }],
@@ -826,9 +824,7 @@ it('retains original imported audio while applying selected section and valid lo
         },
       ],
     },
-    state({
-      multisampleSettings: { ...initialState.multisampleSettings, autoZeroCrossing: false },
-    }),
+    state({}),
   );
   expect(result.multisampleFiles[0]).toMatchObject({
     inPoint: 2 / 8000,

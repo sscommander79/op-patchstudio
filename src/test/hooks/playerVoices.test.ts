@@ -116,7 +116,54 @@ describe('a voice that is replaced under its name', () => {
   });
 });
 
+describe('legato', () => {
+  const adsr = { attack: 0, decay: 0, sustain: 32767, release: 8000 };
+  const press = (player: ReturnType<typeof useAudioPlayer>, id: string, playbackRate = 1) =>
+    act(async () => {
+      await player.playWithADSR(numbered(8), id, { ...looped, adsr, playMode: 'legato', playbackRate }); // prettier-ignore
+    });
+  afterEach(() => vi.useRealTimers());
+
+  it('bends the voice that is held', async () => {
+    const { result } = renderHook(() => useAudioPlayer());
+    await press(result.current, 'multisample-60-1');
+    await press(result.current, 'multisample-62-2', 2);
+    expect(sources.map(({ playbackRate }) => playbackRate.value)).toEqual([2]);
+  });
+
+  it('gives a key its own voice during the release of the one before, and after it', async () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useAudioPlayer());
+    await press(result.current, 'multisample-60-1');
+    act(() => result.current.releaseNote('multisample-60-'));
+    await press(result.current, 'multisample-62-2', 2);
+    expect(sources.map(({ playbackRate }) => playbackRate.value)).toEqual([1, 2]);
+    expect(sources[1].start).toHaveBeenCalledTimes(1);
+
+    // The end of the first release leaves the second voice alone, and it is the one that is held now.
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(stopped()).toEqual([true, false]);
+    await press(result.current, 'multisample-64-3', 3);
+    expect(sources.map(({ playbackRate }) => playbackRate.value)).toEqual([1, 3]);
+
+    act(() => result.current.releaseNote('multisample-62-'));
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    await press(result.current, 'multisample-65-4', 4);
+    expect(sources.map(({ playbackRate }) => playbackRate.value)).toEqual([1, 3, 4]);
+    expect(stopped()).toEqual([true, true, false]);
+  });
+});
+
 describe('a preview of a part of a sound', () => {
+  it('plays a whole sound as it is, without a copy', async () => {
+    const { result } = renderHook(() => useAudioPlayer());
+    const sound = numbered(8);
+    await act(async () => {
+      await result.current.playWithADSR(sound, 'whole', { inFrame: 0, outFrame: 8 });
+    });
+    expect(sources[0].buffer).toBe(sound);
+  });
+
   it.each([
     [false, [2, 3, 4]],
     [true, [4, 3, 2]],

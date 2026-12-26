@@ -924,7 +924,6 @@ export function DrumTool({
                   normalizeLevel={state.drumSettings.normalizeLevel}
                   onNormalizeChange={handleNormalizeChange}
                   onNormalizeLevelChange={handleNormalizeLevelChange}
-                  autoZeroCrossing={state.drumSettings.autoZeroCrossing}
                   onAutoZeroCrossingChange={() => {
                     dispatch({ type: 'APPLY_ZERO_CROSSING_TO_ALL_DRUM_SAMPLES' });
                   }}

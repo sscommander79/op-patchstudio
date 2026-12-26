@@ -5,7 +5,7 @@ import { loopsByItself, ONLY_SOME_LOOP, onlySomeBringLoops } from '../../utils/f
 import { recordedNoteName } from './multisampleHelp';
 import { useEffect, useRef, useState } from 'react';
 import { useAppContext, type MultisampleFile } from '../../context/AppContext';
-import { useOpenedSound } from '../../hooks/useOpenedSound';
+import { useOpenedSound } from '../../hooks/useOpenedProject';
 import { useInTopDialog } from '../../hooks/useOwnedDialog';
 import type { RecordingPreview } from '../../hooks/useRecordingPreview';
 import { SmallWaveform } from '../common/SmallWaveform';

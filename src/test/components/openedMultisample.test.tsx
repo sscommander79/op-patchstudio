@@ -172,6 +172,7 @@ describe('what is saved before the screen shows what changed under the window', 
 });
 
 const question = () => screen.queryByText('are you sure you want to clear this sample?');
+const closedNotices = () => state.notifications.filter(({ title }) => title === 'window closed');
 const confirm = () =>
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'ok' }));
 it('removes the sound that was asked about, also when files arrive before the answer', async () => {
@@ -196,4 +197,18 @@ it('drops the question when another project is opened', async () => {
   act(openAnother);
   await waitFor(() => expect(question()).toBeNull());
   expect(Object.keys(starts())).toEqual(['8001.wav']);
+  // It says so, as the windows do and as the drum kit does.
+  expect(closedNotices()).toHaveLength(1);
+});
+it('says nothing of a window when the instrument itself was reset, and goes to the heading', async () => {
+  const { projectGeneration = 0 } = state;
+  fireEvent.click(screen.getByRole('button', { name: 'Reset whole instrument' }));
+  confirm();
+  await waitFor(() => expect(question()).toBeNull());
+  expect(state.multisampleFiles).toHaveLength(0);
+  expect(state.projectGeneration).toBe(projectGeneration + 1);
+  expect(closedNotices()).toEqual([]);
+  await waitFor(() =>
+    expect(screen.getByRole('heading', { name: 'Edit your recordings' })).toHaveFocus(),
+  );
 });

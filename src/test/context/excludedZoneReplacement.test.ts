@@ -23,6 +23,7 @@ import { createHistory, HISTORY_ASSET_BYTES, reduceHistory } from '../../utils/p
 import { deserializeProject, serializeProject } from '../../utils/projectSerialization';
 import { prepareRecordingApplication } from '../../utils/recordingApplication';
 import { sessionStorageIndexedDB } from '../../utils/sessionStorageIndexedDB';
+import { presetImportActions } from '../utils/testHelpers';
 import { duplicateZone } from '../fixtures/n5aLegacyDuplicates';
 
 type Route = 'recorder' | 'import';
@@ -849,10 +850,7 @@ describe('the crossfade of a zone that nobody chose', () => {
     it('comes from a preset that is loaded again, which is asked for all zones', async () => {
       const before = withPreset([included('tone.wav', 48), excluded('tone.wav')], 'tone.wav');
       const after = appReducer(before, await change(route, before, before.multisampleFiles[1]));
-      const again = appReducer(after, {
-        type: 'IMPORT_MULTISAMPLE_PRESET',
-        payload: preset('tone.wav'),
-      });
+      const again = presetImportActions(preset('tone.wav')).reduce(appReducer, after);
       expect(fadeOf(again, 48)).toBe(0.5);
     });
   });

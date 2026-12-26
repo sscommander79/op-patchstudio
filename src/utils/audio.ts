@@ -5,7 +5,8 @@ import { decodeAudioAtSourceRate, parseNativeAudioHeader } from './nativeAudioDe
 import { parseWavHeader, type WavHeader } from './wavHeader';
 import { sanitiseAudioBuffer } from './audioBufferSanitisation';
 import { audioContextManager } from './audioContext';
-import { AUDIO_CONSTANTS } from './constants';
+import { AUDIO_CONSTANTS, NOTE_NAMES } from './constants';
+import { padFileLabel } from './drumLayout';
 import type { FilenameSeparator } from './constants';
 import { audioBufferToWav } from './wavExport';
 import { convertedFrameCount } from './exportPlanning';
@@ -21,10 +22,6 @@ import { runPcmJob } from '../audio/processing/pcmWorkerClient';
 export { parseWavHeader } from './wavHeader';
 export { convertedFrameCount } from './exportPlanning';
 export { downmixStereoToMono } from './audioBufferConversion';
-
-// Constants preserved from legacy for compatibility
-const HEADER_LENGTH = 44;
-const PATCH_SIZE_LIMIT = 8 * 1024 * 1024; // 8mb limit for OP-XY
 
 // Audio processing constants
 // WAV format structures
@@ -502,32 +499,6 @@ export async function convertAudioFormat(
   return result;
 }
 
-// Calculate preset size with accurate conversion estimation
-export async function calculatePatchSize(
-  audioBuffers: AudioBuffer[],
-  options: ConversionOptions = {},
-): Promise<number> {
-  let totalSize = 0;
-
-  for (const buffer of audioBuffers) {
-    if (!buffer) continue;
-
-    const targetSampleRate = options.sampleRate || buffer.sampleRate;
-    const targetChannels = options.channels || buffer.numberOfChannels;
-    const targetBitDepth = options.bitDepth || 16;
-
-    // Calculate samples after conversion
-    const samples = convertedFrameCount(buffer.length, buffer.sampleRate, targetSampleRate);
-    const bytesPerSample = targetBitDepth === 12 ? 2 : Math.ceil(targetBitDepth / 8);
-
-    // WAV file size = header + (samples * channels * bytes per sample)
-    const fileSize = HEADER_LENGTH + samples * targetChannels * bytesPerSample;
-    totalSize += fileSize;
-  }
-
-  return totalSize;
-}
-
 // Find nearest zero crossing for clean sample trimming
 export function findNearestZeroCrossing(
   audioBuffer: AudioBuffer,
@@ -815,9 +786,6 @@ export function parseFilename(filename: string, mapping: 'C3' | 'C4' = 'C3'): [s
   return [baseName, parseInt(noteOrNumber, 10)];
 }
 
-export const NOTE_OFFSET = [33, 35, 24, 26, 28, 29, 31];
-export const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-
 export function midiNoteToString(value: number, mapping: 'C3' | 'C4' = 'C3'): string {
   if (value < 0 || value > 127) return '';
   const noteNumber = value % 12;
@@ -860,69 +828,12 @@ export function noteStringToMidiValue(note: string, mapping: 'C3' | 'C4' = 'C3')
   return (mapping === 'C3' ? (octave + 2) * 12 : (octave + 1) * 12) + semitone;
 }
 
-// Enhanced base template objects for OP-XY patches
-export const baseMultisampleJson = {
-  envelope: {
-    amp: { attack: 0, decay: 0, release: 32767, sustain: 32767 },
-    filter: { attack: 0, decay: 0, release: 0, sustain: 32767 },
-  },
-  fx: {
-    active: false,
-    params: [0, 0, 0, 0, 0, 0, 0, 0],
-    type: 'svf',
-  },
-  lfo: {
-    active: false,
-    params: [0, 0, 0, 0, 0, 0, 0, 0],
-    type: 'element',
-  },
-  octave: 0,
-  platform: 'OP-XY',
-  regions: [],
-  type: 'multisampler',
-  version: 4,
-};
-
-export const baseDrumJson = {
-  engine: {
-    bendrange: 8191,
-    highpass: 0,
-    modulation: {
-      aftertouch: { amount: 16383, target: 0 },
-    },
-    playmode: 'poly',
-    transpose: 0,
-    'velocity.sensitivity': 4915, // ~15% of 32767
-    volume: 26214, // ~80% of 32767
-    width: 0, // 0% stereo width
-  },
-  platform: 'OP-XY',
-  type: 'drum',
-  version: 4,
-};
-
 // Utility functions
 export function formatFileSize(bytes: number): string {
   if (bytes === 0) return '0 mb';
   if (bytes < 1024) return bytes + ' b';
   if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' kb';
   return (bytes / 1048576).toFixed(1) + ' mb';
-}
-
-export function isPatchSizeValid(sizeBytes: number): boolean {
-  return sizeBytes <= PATCH_SIZE_LIMIT;
-}
-
-export function getPatchSizeWarning(sizeBytes: number): string | null {
-  const percentage = (sizeBytes / PATCH_SIZE_LIMIT) * 100;
-
-  if (percentage >= 95) {
-    return 'Preset size too large - reduce sample rate, bit depth, or convert to mono';
-  } else if (percentage >= 75) {
-    return 'Approaching size limit - consider optimizing samples';
-  }
-
-  return null;
 }
 
 /**
@@ -955,37 +866,7 @@ export function generateFilename(
   const cleanPresetName = normalizedPresetName.replace(new RegExp(`[^${allowedChars}]`, 'g'), '');
 
   if (type === 'drum') {
-    // Short drum key labels by index (from DrumKeyboard.tsx)
-    // Updated to match current drum key mappings
-    const drumShortLabels = [
-      'KD1',
-      'KD2',
-      'SD1',
-      'SD2',
-      'RIM',
-      'CLP',
-      'TB',
-      'SH',
-      'CH',
-      'CL1',
-      'OH',
-      'CAB',
-      'LT1',
-      'RC',
-      'MT',
-      'CC',
-      'HT',
-      'COW',
-      'TRI',
-      'LT2',
-      'LC',
-      'WS',
-      'HC',
-      'GUI',
-    ];
-    const drumLabel = drumShortLabels[index] || `DRUM${index + 1}`;
-
-    return `${cleanPresetName}${separator}${drumLabel}.${extension}`;
+    return `${cleanPresetName}${separator}${padFileLabel(index)}.${extension}`;
   } else {
     // For multisample, use note names with proper MIDI mapping
     const noteString = midiNoteToString(index, mapping);

@@ -104,7 +104,8 @@ export function useSessionManagement() {
                 ? { status: 'saved', error: null, lastSavedAt: Date.now() }
                 : { status: 'idle' },
           });
-          if (revision.current.number !== savingRevision) saveRequested.current = true;
+          // What was asked for meanwhile is written already, unless something was edited since.
+          saveRequested.current = revision.current.number !== savingRevision;
         } catch (error) {
           saveRequested.current = false;
           if (attempt === saveAttempt.current)
@@ -128,7 +129,8 @@ export function useSessionManagement() {
     if (currentState.current.sessionSaveStatus === 'saved')
       dispatch({ type: 'SET_SESSION_SAVE_STATUS', payload: { status: 'idle' } });
     const timer = setTimeout(() => {
-      void saveSession();
+      // A write that ran meanwhile may have taken this edit with it.
+      if (currentState.current.sessionSaveStatus !== 'saved') void saveSession();
     }, 100);
     return () => clearTimeout(timer);
   }, [

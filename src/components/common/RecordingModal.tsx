@@ -22,6 +22,7 @@ import {
   type CaptureStatus,
   type SessionTake,
 } from '../../audio/recording/captureSession';
+import { InputLevel } from '../../audio/recording/inputLevel';
 import { closeContext } from '../../audio/recording/closeContext';
 import {
   prepareRecordingApplication,
@@ -264,7 +265,15 @@ export function RecordingModal({
   const [preRoll, setPreRoll] = useState(usualTrigger.preRoll),
     [silenceStop, setSilenceStop] = useState(usualTrigger.silenceStop),
     [durationLimit, setDurationLimit] = useState(LONGEST);
-  const [status, setStatus] = useState<CaptureStatus>({ state: 'idle' }),
+  const [level] = useState(() => new InputLevel()),
+    /** Its level and its length are older than those of `level`, which draws them by itself. */
+    [status, setInputStatus] = useState<CaptureStatus>({ state: 'idle' }),
+    setStatus = useCallback(
+      (value: CaptureStatus) => {
+        if (level.show(value)) setInputStatus(value);
+      },
+      [level],
+    ),
     [error, setError] = useState(''),
     [feedback, setFeedback] = useState(''),
     /** What the app's notifications announce as well. It is shown here, but not announced twice. */
@@ -698,7 +707,7 @@ export function RecordingModal({
       void dispose();
       void stopPreview();
     };
-  }, [dispatch, dispose, endChange, isOpen, readInputs, setOpenNotes, stopPreview]);
+  }, [dispatch, dispose, endChange, isOpen, readInputs, setOpenNotes, setStatus, stopPreview]);
   useEffect(() => {
     const receipt = state.recordingCommitResult;
     if (!operationRef.current || receipt?.operationId !== operationRef.current) return;
@@ -930,7 +939,7 @@ export function RecordingModal({
         onSilence: callbacks.onSilence,
       });
     },
-    [usage],
+    [setStatus, usage],
   );
   const retainAutomaticTake = useCallback(
     (result: AutoSampleResult & { run: number; pad?: PadDestination }, replaces?: string) => {
@@ -1601,8 +1610,6 @@ export function RecordingModal({
     .join(' ');
   const configured = !!sessionRef.current && status.state !== 'error',
     used = usage();
-  const peak = Math.max(0, ...(status.peaks || [0])),
-    takeSeconds = (status.elapsedFrames || 0) / (status.sampleRate || 1);
   /** Names the recording and the one that Replace swaps, from what is here now. */
   const zoneReplacementText = (zone: MultisampleFile) => {
     const { selected } = divideTakes(true),
@@ -1762,15 +1769,7 @@ export function RecordingModal({
       </div>
       <h3>2. Check</h3>
       <div data-studio-recording-status data-capture-state={status.state}>
-        <meter
-          aria-label="Input level"
-          min={0}
-          max={1}
-          high={0.99}
-          value={Math.min(1, peak)}
-          style={{ width: '100%' }}
-        />
-        Level {Math.round(peak * 100)}%{peak >= 0.99 ? ', too loud: turn the source down' : ''}
+        <LevelMeter level={level} />
       </div>
       <h3>3. Record</h3>
       <p>
@@ -1790,7 +1789,7 @@ export function RecordingModal({
           {canStop ? 'Stop recording' : mode === 'manual' ? 'Start recording' : 'Wait for sound'}
         </button>
         <span>
-          {takeSeconds.toFixed(2)} s of up to {durationLimit} s
+          <TakeSeconds level={level} /> s of up to {durationLimit} s
         </span>
       </div>
     </fieldset>
@@ -2507,6 +2506,39 @@ export function RecordingModal({
       </section>
     </div>
   );
+}
+
+/** An external store would be drawn sooner than the rest, and what is drawn with it as well. */
+function useInputLevel(level: InputLevel) {
+  const [status, setStatus] = useState(level.read);
+  useEffect(() => {
+    setStatus(level.read());
+    return level.subscribe(setStatus);
+  }, [level]);
+  return status;
+}
+
+function LevelMeter({ level }: { level: InputLevel }) {
+  const { peaks } = useInputLevel(level),
+    peak = Math.max(0, ...(peaks || [0]));
+  return (
+    <>
+      <meter
+        aria-label="Input level"
+        min={0}
+        max={1}
+        high={0.99}
+        value={Math.min(1, peak)}
+        style={{ width: '100%' }}
+      />
+      Level {Math.round(peak * 100)}%{peak >= 0.99 ? ', too loud: turn the source down' : ''}
+    </>
+  );
+}
+
+function TakeSeconds({ level }: { level: InputLevel }) {
+  const { elapsedFrames, sampleRate } = useInputLevel(level);
+  return ((elapsedFrames || 0) / (sampleRate || 1)).toFixed(2);
 }
 
 function Numeric({

@@ -42,7 +42,6 @@ export function changedInstrumentAudioSettings(settings: Settings) {
     settings.normalize,
     // The level does something only while normalising is on.
     settings.normalize && settings.normalizeLevel !== standard.normalizeLevel,
-    settings.autoZeroCrossing,
     settings.cutAtLoopEnd,
     settings.gain !== 0,
   ]);

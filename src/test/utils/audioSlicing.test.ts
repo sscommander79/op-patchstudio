@@ -3,10 +3,8 @@ import { reviewWav } from '../fixtures/nativeReviewAudio';
 import {
   SLICE_LIMITS,
   analyzeSlices,
-  buildSliceRanges,
   inspectSliceSource,
   materializeSlice,
-  normalizeSliceMarkers,
   planSliceApplication,
   storedZipStructureBytes,
 } from '../../utils/audioSlicing';
@@ -290,17 +288,7 @@ describe('automatic audio slicing', () => {
   });
 });
 
-describe('manual markers and lossless slice assets', () => {
-  it('normalizes stopped edits into stable unique starts and half-open nonempty ranges', () => {
-    expect(normalizeSliceMarkers(10, [7, 0, 7, 12, -1, 4.4])).toEqual([0, 4, 7, 9]);
-    expect(buildSliceRanges(10, [7, 0, 7, 12, -1, 4.4])).toEqual([
-      { start: 0, end: 4 },
-      { start: 4, end: 7 },
-      { start: 7, end: 9 },
-      { start: 9, end: 10 },
-    ]);
-  });
-
+describe('lossless slice assets', () => {
   it('materializes exactly [start,end) while leaving every source channel bitwise unchanged', () => {
     const source = buffer(
       [

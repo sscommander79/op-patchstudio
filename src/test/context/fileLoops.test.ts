@@ -20,6 +20,7 @@ import {
   validateProjectArchiveMetadata,
 } from '../../utils/projectArchive';
 import type { PreparedAudioImport, PreparedImportAsset } from '../../utils/audioImport';
+import { presetImportActions } from '../utils/testHelpers';
 
 /** Whether each file brings a loop: 'L' does, 'n' does not. */
 const add = (kinds: string, firstKey = 40, generation = 0): AppAction => ({
@@ -390,13 +391,11 @@ describe('the limits of a project', () => {
 });
 
 describe('an imported patch.json', () => {
-  const imported = (flags: Array<boolean | undefined>): AppAction => ({
-    type: 'IMPORT_MULTISAMPLE_PRESET',
-    payload: {
+  const imported = (flags: Array<boolean | undefined>) =>
+    presetImportActions({
       type: 'multisampler',
       regions: flags.map((flag) => (flag === undefined ? {} : { 'loop.enabled': flag })),
-    },
-  });
+    });
   it.each<[string, Array<boolean | undefined>, unknown[]]>([
     ['with loops', [true, true], [true, 'chosen']],
     ['without loops', [false], [false, 'chosen']],
@@ -405,7 +404,7 @@ describe('an imported patch.json', () => {
     ['that says nothing about loops', [undefined], [false, 'files']],
     ['without sounds', [], [false, 'files']],
   ])('%s brings its own setting', (_, flags, result) => {
-    expect(loops(run(fresh(), imported(flags)))).toEqual(result);
+    expect(loops(run(fresh(), ...imported(flags)))).toEqual(result);
   });
   it.each<[boolean, boolean[], boolean]>([
     [true, [false], false],
@@ -413,11 +412,11 @@ describe('an imported patch.json', () => {
     [true, [true, false], false],
   ])('comes over a switch that was set to %s before', (payload, flags, result) => {
     expect(
-      loops(run(fresh(), { type: 'SET_MULTISAMPLE_LOOP_ENABLED', payload }, imported(flags))),
+      loops(run(fresh(), { type: 'SET_MULTISAMPLE_LOOP_ENABLED', payload }, ...imported(flags))),
     ).toEqual([result, 'chosen']);
   });
   it('and files that are added afterwards do not change it', () => {
-    expect(loops(run(fresh(), imported([true]), add('n')))).toEqual([true, 'chosen']);
-    expect(loops(run(fresh(), imported([true, false]), add('LL')))).toEqual([false, 'chosen']);
+    expect(loops(run(fresh(), ...imported([true]), add('n')))).toEqual([true, 'chosen']);
+    expect(loops(run(fresh(), ...imported([true, false]), add('LL')))).toEqual([false, 'chosen']);
   });
 });

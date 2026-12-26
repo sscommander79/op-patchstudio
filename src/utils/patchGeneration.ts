@@ -14,7 +14,7 @@ import { exportAudioBuffer, getAudioFileExtension, type AudioFormat } from './au
 import { baseDrumJson } from '../components/drum/baseDrumJson';
 import { baseMultisampleJson } from '../components/multisample/baseMultisampleJson';
 import { internalToPercent, percentToInternal } from './valueConversions';
-import { mergeImportedDrumSettings, mergeImportedMultisampleSettings } from './jsonImport';
+import { mergeImportedSettings } from './jsonImport';
 import {
   allocateUniqueExportNames,
   channelRefusals,
@@ -455,7 +455,7 @@ export async function generateDrumPatch(
   const patchJson: DrumJson = JSON.parse(JSON.stringify(baseDrumJson));
   patchJson.name = sanitizeName(patchName);
   patchJson.regions = [];
-  mergeImportedDrumSettings(patchJson, state.importedDrumPreset);
+  mergeImportedSettings(patchJson, state.importedDrumPreset);
   applyDrumSettings(patchJson, state);
   const plans = planDrumSamples(state, audioFormat);
   const exported = await exportAll(plans, signal, (plan, shared) =>
@@ -522,7 +522,7 @@ export async function generateMultisamplePatch(
   const patchJson: MultisampleJson = JSON.parse(JSON.stringify(baseMultisampleJson));
   patchJson.name = sanitizeName(patchName);
   patchJson.regions = [];
-  mergeImportedMultisampleSettings(patchJson, state.importedMultisamplePreset);
+  mergeImportedSettings(patchJson, state.importedMultisamplePreset);
   applyMultisampleSettings(patchJson, state);
   const plans = planMultisampleSamples(state, audioFormat);
   const exported = await exportAll(plans, signal, (plan, shared) =>

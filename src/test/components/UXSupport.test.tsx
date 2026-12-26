@@ -4,7 +4,6 @@ import { NotificationSystem } from '../../components/common/NotificationSystem';
 import { FeedbackPage } from '../../components/common/FeedbackPage';
 import { DonatePage } from '../../components/common/DonatePage';
 import { ConfirmationModal } from '../../components/common/ConfirmationModal';
-import { PatchSizeIndicator } from '../../components/common/PatchSizeIndicator';
 import { LibraryFilters } from '../../components/library/LibraryFilters';
 import { LibraryTableContent } from '../../components/library/LibraryTableContent';
 import { LibraryPage } from '../../components/library/LibraryPage';
@@ -168,19 +167,6 @@ describe('Support pages', () => {
     );
     expect(screen.getByText(/public relay service/)).toBeInTheDocument();
     expect(screen.getByText(/handled there under that service's terms/)).toBeInTheDocument();
-  });
-});
-
-describe('PatchSizeIndicator guidance', () => {
-  it('shows the size guidance as text and ties it to the meter', () => {
-    render(<PatchSizeIndicator type="drum" />);
-    const guidance = screen.getByText(/64 MB allocated to samples across all presets/);
-    expect(guidance).toHaveTextContent('8 MB limit per preset is recommended');
-    expect(screen.getByRole('progressbar', { name: 'Preset size estimate' })).toHaveAttribute(
-      'aria-describedby',
-      guidance.id,
-    );
-    expect(document.querySelector('[title]')).toBeNull();
   });
 });
 

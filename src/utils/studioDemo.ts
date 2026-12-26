@@ -224,10 +224,6 @@ export async function generateStudioSeedKit(
   return { recipeId: STUDIO_SEED_RECIPE_ID, samples };
 }
 
-export function studioSeedRecipes() {
-  return VOICES.map((recipe) => ({ ...recipe }));
-}
-
 export interface PreparedStudioSeedOperation {
   operationId: string;
   expectedProjectGeneration: number;

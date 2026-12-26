@@ -1,5 +1,18 @@
-import type { AppState } from '../../context/AppContext';
+import type { AppAction, AppState } from '../../context/AppContext';
 import { AUDIO_CONSTANTS } from '../../utils/constants';
+import { validatePresetJson } from '../../utils/presetImport';
+import type { prepareSavedPreset } from '../../utils/libraryBatchExport';
+
+/** What the app sends when a patch.json is opened: it is checked, then asked for, then taken over. */
+export function presetImportActions(preset: Record<string, unknown>): AppAction[] {
+  const operationId = 'preset-import';
+  const instrument = preset.type === 'drum' ? 'drum' : 'multisample';
+  const result = validatePresetJson(preset, instrument === 'drum' ? 'drum' : 'multisampler');
+  return [
+    { type: 'BEGIN_PRESET_IMPORT', payload: { operationId } },
+    { type: 'COMMIT_PRESET_IMPORT', payload: { operationId, instrument, result } },
+  ];
+}
 
 // Helper function to create complete multisample settings for tests
 export function createCompleteMultisampleSettings(
@@ -12,7 +25,6 @@ export function createCompleteMultisampleSettings(
     presetName: '',
     normalize: false,
     normalizeLevel: AUDIO_CONSTANTS.MULTISAMPLE_NORMALIZATION_LEVEL, // Use constant for multisample normalization level
-    autoZeroCrossing: true,
     cutAtLoopEnd: false,
     gain: 0,
     loopEnabled: true,
@@ -45,3 +57,9 @@ export function createCompleteMultisampleSettings(
     ...overrides,
   };
 }
+
+/** What a saved preset is before it is rendered, for tests in which the renderer is a stand-in. */
+export const checkedPreset = (warnings: string[]) =>
+  ({ preflight: { warnings, errors: [] as string[] } }) as unknown as Awaited<
+    ReturnType<typeof prepareSavedPreset>
+  >;

@@ -148,9 +148,8 @@ describe('durable storage behavior', () => {
       success: true,
     });
     const preset = (await db.getAllPresets())[0];
-    const { blobToAudioBuffer } = await import('../../utils/libraryUtils');
     const stored = preset.data as { drumSamples: Array<{ audioBlob: Blob }> };
-    const audio = await blobToAudioBuffer(stored.drumSamples[0].audioBlob, new AudioContext());
+    const audio = await decodeStoredAudio(stored.drumSamples[0].audioBlob, new AudioContext());
     expect(Array.from(audio.getChannelData(0))).toEqual([
       Math.fround(0.12345678),
       1.25,

@@ -45,11 +45,9 @@ const heldReads = (page: Page) => page.evaluate(() => (window as unknown as Gate
 /** Lets the running export finish while the next one stays held at its first decode. */
 async function finishRunningExport(page: Page, files: Download[]) {
   const finished = files.length + 1;
-  // An export decodes once to check the preset and once to build it.
-  for (let decode = 0; decode < 2; decode++) {
-    await expect.poll(() => heldReads(page)).toBe(1);
-    await page.evaluate(() => (window as unknown as Gate).advanceAudioReads());
-  }
+  // An export decodes once, to check the preset and to build it.
+  await expect.poll(() => heldReads(page)).toBe(1);
+  await page.evaluate(() => (window as unknown as Gate).advanceAudioReads());
   await expect.poll(() => files.length).toBe(finished);
   await expect.poll(() => heldReads(page)).toBe(1);
 }

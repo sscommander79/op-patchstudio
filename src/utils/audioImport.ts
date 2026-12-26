@@ -12,7 +12,6 @@ import type { IntakeFileRecord } from './externalFileIntake';
 import { midiNoteToString } from './audio';
 import { planProjectAudioCapacity } from './audioSlicing';
 import type { ExpectedAssetIdentity } from './recordingApplication';
-import { applyZeroCrossingToMarkers } from './audio';
 import { associateImportedCrossfades, keepCrossfades } from './importedCrossfade';
 import { validateProjectArchiveMetadata } from './projectArchive';
 import { withFileLoops } from './fileLoops';
@@ -516,24 +515,8 @@ export function finalizeAudioImport(prepared: PreparedAudioImport, state: AppSta
         retainedIds.push(asset.id);
         continue;
       }
-      let added = multisample(asset, rootNote, state.midiNoteMapping);
+      const added = multisample(asset, rootNote, state.midiNoteMapping);
       if (chosen) added.included = chosen.included;
-      if (state.multisampleSettings.autoZeroCrossing) {
-        const adjusted = applyZeroCrossingToMarkers(
-          asset.audioBuffer,
-          added.inPoint,
-          added.outPoint,
-          added.loopStart,
-          added.loopEnd,
-        );
-        added = {
-          ...added,
-          inPoint: adjusted.inPoint,
-          outPoint: adjusted.outPoint,
-          loopStart: adjusted.loopStart ?? added.loopStart,
-          loopEnd: adjusted.loopEnd ?? added.loopEnd,
-        };
-      }
       if (chosen) trial.splice(chosenIndex, 0, added);
       else {
         trial.push(added);

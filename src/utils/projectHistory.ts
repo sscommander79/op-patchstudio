@@ -211,8 +211,11 @@ export function reduceHistory(
   const next = reduce(h.present, action);
   if (action.type === 'RESTORE_SESSION') return createHistory(next);
   if (sameProject(h.present, next)) return { ...h, present: next };
+  // What a held slider moves is undone to where it was taken, so its steps need no copy.
+  if (h.group && !isOwnStep(action))
+    return boundHistory({ ...h, present: applySnapshot(next, next) });
   const before = selectEditableProject(h.present);
-  if (h.group && isOwnStep(action)) {
+  if (h.group) {
     const settled = finishGroup(h);
     return boundHistory({
       ...settled,
@@ -223,7 +226,6 @@ export function reduceHistory(
       group: { token: h.group.token, before: selectEditableProject(next) },
     });
   }
-  if (h.group) return boundHistory({ ...h, present: applySnapshot(next, next) });
   return boundHistory({
     ...h,
     present: applySnapshot(next, next),

@@ -13,6 +13,7 @@ import { AUDIO_CONSTANTS } from '../../utils/constants';
 import { encodeStoredAudio } from '../../utils/storedAudio';
 import type { PresetSummary } from '../../utils/indexedDB';
 import * as batchExports from '../../utils/libraryBatchExport';
+import { checkedPreset } from '../utils/testHelpers';
 import { projectEditIdentityMatches } from '../../utils/projectEditIdentity';
 
 const stableDispatch = vi.hoisted(() => vi.fn());
@@ -1252,7 +1253,9 @@ describe('LibraryPage', () => {
       await screen.findByText('Drum Kit 1');
       fireEvent.click(screen.getByRole('button', { name: 'Download Drum Kit 1' }));
       await waitFor(() =>
-        expect(screen.getByLabelText('Library export preflight')).toHaveTextContent('changed to 24-bit'),
+        expect(screen.getByLabelText('Library export preflight')).toHaveTextContent(
+          'changed to 24-bit',
+        ),
       );
       expect(mockGenerateDrumPatch).not.toHaveBeenCalled();
       expect(mockDownloadBlob).not.toHaveBeenCalled();
@@ -1272,7 +1275,9 @@ describe('LibraryPage', () => {
       });
       await waitFor(() => expect(mockDownloadBlob).toHaveBeenCalledOnce());
       expect(screen.getByLabelText('Library export preflight')).toBeVisible();
-      expect(screen.getByLabelText('Library export preflight')).toHaveTextContent('changed to 24-bit');
+      expect(screen.getByLabelText('Library export preflight')).toHaveTextContent(
+        'changed to 24-bit',
+      );
     },
   );
 
@@ -1373,10 +1378,9 @@ describe('LibraryPage', () => {
     };
     function holdRenders() {
       const renders: Render[] = [];
-      vi.spyOn(batchExports, 'preflightSavedPreset').mockImplementation(async (preset) => ({
-        warnings: [`${preset.name} note`],
-        errors: [],
-      }));
+      vi.spyOn(batchExports, 'prepareSavedPreset').mockImplementation(async (preset) =>
+        checkedPreset([`${preset.name} note`]),
+      );
       vi.spyOn(batchExports, 'renderSavedPreset').mockImplementation(
         (preset) =>
           new Promise((resolve, reject) =>
@@ -1850,8 +1854,8 @@ describe('LibraryPage', () => {
         if (stage === 'reading')
           mockIndexedDB.getPreset.mockImplementationOnce(() => held(mockPresets[0]));
         if (stage === 'checking')
-          vi.mocked(batchExports.preflightSavedPreset).mockImplementationOnce(() =>
-            held({ warnings: ['late warning'], errors: [] }),
+          vi.mocked(batchExports.prepareSavedPreset).mockImplementationOnce(() =>
+            held(checkedPreset(['late warning'])),
           );
         await open();
         download('Drum Kit 1');

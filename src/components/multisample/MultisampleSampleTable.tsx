@@ -6,7 +6,7 @@ import { FileDetailsBadges } from '../common/FileDetailsBadges';
 import { SmallWaveform } from '../common/SmallWaveform';
 import { EnhancedTooltip } from '../common/EnhancedTooltip';
 import { WaveformZoomModal } from '../common/WaveformZoomModal';
-import { useOpenedSound } from '../../hooks/useOpenedSound';
+import { useOpenedSound } from '../../hooks/useOpenedProject';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 
 import { midiNoteToString, noteStringToMidiValue } from '../../utils/audio';

@@ -1,6 +1,6 @@
 import React, { Fragment, useRef, useState, useEffect } from 'react';
 import { useAppContext } from '../../context/AppContext';
-import { useOpenedSound } from '../../hooks/useOpenedSound';
+import { useOpenedSound } from '../../hooks/useOpenedProject';
 import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 
 import { SmallWaveform } from '../common/SmallWaveform';

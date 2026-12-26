@@ -6,7 +6,7 @@ import { useAudioPlayer } from '../../hooks/useAudioPlayer';
 import { AUDIO_FILE_ACCEPT } from '../../utils/audioFormats';
 import { capital, DRUM_PADS, namedPad } from '../../utils/drumLayout';
 import { SmallWaveform } from '../common/SmallWaveform';
-import { useOpenedSound } from '../../hooks/useOpenedSound';
+import { useOpenedSound } from '../../hooks/useOpenedProject';
 import { DrumFunctionButton } from './DrumDesignPrimitives';
 import { WaveformZoomModal } from '../common/WaveformZoomModal';
 

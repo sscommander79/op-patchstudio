@@ -11,7 +11,6 @@ import { BuildIdentityNotice } from './components/common/BuildIdentityNotice';
 import { Footer } from './components/common/Footer';
 import { SessionRestorationModal } from './components/common/SessionRestorationModal';
 import { useSessionManagement } from './hooks/useSessionManagement';
-import { registerOverlayControl } from './components/common/WaveformEditor';
 import { ProjectKeyboardShortcuts } from './components/common/ProjectKeyboardShortcuts';
 import { AudioImportProvider } from './components/common/AudioImportProvider';
 import { AppearanceSwitch } from './components/common/AppearanceSwitch';
@@ -46,11 +45,6 @@ function ThemePicker() {
   );
 }
 
-// Retained API for waveform callers. Small screens open the requested editor
-// directly; the studio never blocks work behind an orientation requirement.
-export const triggerRotateOverlay = (zoomCallback?: () => void) => zoomCallback?.();
-export const hideRotateOverlay = () => undefined;
-
 function AppContent() {
   const { state, dispatch } = useAppContext();
   const { resolved } = useStudioTheme();
@@ -64,10 +58,6 @@ function AppContent() {
   const lastRoute = useRef(window.location.hash);
   const { loadSession, declineSessionRestoration, saveSession, recoveryPending, recoveryError } =
     useSessionManagement();
-
-  useEffect(() => {
-    registerOverlayControl((callback) => callback?.());
-  }, []);
 
   useEffect(() => {
     const handleHashChange = () => {

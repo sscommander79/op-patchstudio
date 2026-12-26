@@ -27,7 +27,6 @@ vi.mock('../../hooks/useFileUpload', () => ({
 
 vi.mock('../../utils/audio', () => ({
   audioBufferToWav: vi.fn(() => new ArrayBuffer(8)),
-  getPatchSizeWarning: vi.fn(() => ({ warning: false, percentage: 0 })),
   formatFileSize: vi.fn((bytes: number) => `${bytes} bytes`),
 }));
 
@@ -90,55 +89,6 @@ vi.mock('../../components/common/AudioProcessingSection', () => ({
   ),
 }));
 
-vi.mock('../../components/common/GeneratePresetSection', () => ({
-  GeneratePresetSection: ({
-    hasChangesFromDefaults,
-    renameFiles,
-    onRenameFilesChange,
-    filenameSeparator,
-    onFilenameSeparatorChange,
-    onResetAll,
-    onSaveToLibrary,
-    onDownloadPreset,
-    onSaveSettingsAsDefault,
-  }: {
-    hasChangesFromDefaults: boolean;
-    renameFiles: boolean;
-    onRenameFilesChange(value: boolean): void;
-    filenameSeparator: string;
-    onFilenameSeparatorChange(value: string): void;
-    onResetAll(): void;
-    onSaveToLibrary(): void;
-    onDownloadPreset(): void;
-    onSaveSettingsAsDefault(): void;
-  }) => (
-    <div data-testid="generate-preset-section">
-      <span data-testid="has-changes-from-defaults">{hasChangesFromDefaults.toString()}</span>
-      <button onClick={onResetAll}>reset all</button>
-      <button onClick={onSaveSettingsAsDefault}>save as default</button>
-      <button onClick={onSaveToLibrary}>save to library</button>
-      <button onClick={onDownloadPreset}>download preset</button>
-      <input
-        data-testid="rename-files-toggle"
-        type="checkbox"
-        checked={renameFiles}
-        onChange={(e) => onRenameFilesChange(e.target.checked)}
-      />
-      <select
-        data-testid="filename-separator-select"
-        value={filenameSeparator}
-        onChange={(e) => onFilenameSeparatorChange(e.target.value)}
-      >
-        <option value=" ">space</option>
-        <option value="-">hyphen</option>
-      </select>
-    </div>
-  ),
-}));
-
-vi.mock('../../components/common/PatchSizeIndicator', () => ({
-  PatchSizeIndicator: () => <div data-testid="patch-size-indicator" />,
-}));
 vi.mock('../../components/common/FileDetailsBadges', () => ({
   FileDetailsBadges: () => <div data-testid="file-details-badges" />,
 }));
@@ -246,7 +196,6 @@ describe('DrumTool', () => {
       presetName: '',
       normalize: false,
       normalizeLevel: AUDIO_CONSTANTS.DRUM_NORMALIZATION_LEVEL,
-      autoZeroCrossing: false,
       renameFiles: false, // always present
       filenameSeparator: ' ', // always present
       audioFormat: 'wav',

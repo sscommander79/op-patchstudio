@@ -19,6 +19,7 @@ import type {
   MultisampleFile,
 } from '../../context/AppContext';
 import { useStudioCanvasColors } from '../../hooks/useStudioCanvasTheme';
+import { getPeakSummary, queryPeaks } from '../../utils/waveformPeaks';
 import { useOwnedDialog } from '../../hooks/useOwnedDialog';
 
 type Marker = 'in' | 'out' | 'loopStart' | 'loopEnd';
@@ -359,6 +360,7 @@ export function WaveformZoomModal({
     if (!context || canvas.width <= 0 || canvas.height <= 0) return;
     const { width, height } = canvas;
     const samples = audioBuffer.getChannelData(0);
+    const [peaks] = getPeakSummary(audioBuffer).channels;
     context.clearRect(0, 0, width, height);
     context.fillStyle = canvasColors.outside;
     context.fillRect(0, 0, width, height);
@@ -372,20 +374,8 @@ export function WaveformZoomModal({
     context.fillStyle = canvasColors.waveform;
     const step = Math.max(1, Math.ceil(samples.length / width));
     for (let pixel = 0; pixel < width; pixel += 1) {
-      let minimum = 1;
-      let maximum = -1;
-      for (let offset = 0; offset < step; offset += 1) {
-        const value = samples[pixel * step + offset];
-        if (value === undefined) break;
-        minimum = Math.min(minimum, value);
-        maximum = Math.max(maximum, value);
-      }
-      context.fillRect(
-        pixel,
-        ((1 + minimum) * height) / 2,
-        1,
-        Math.max(1, ((maximum - minimum) * height) / 2),
-      );
+      const { min, max } = queryPeaks(peaks, pixel * step, (pixel + 1) * step, samples);
+      context.fillRect(pixel, ((1 + min) * height) / 2, 1, Math.max(1, ((max - min) * height) / 2));
     }
     const markers: Array<[Marker, number, string]> = [
       ['in', draft.sample.start, canvasColors.waveform],
@@ -431,7 +421,6 @@ export function WaveformZoomModal({
     window.addEventListener('resize', resize);
     return () => window.removeEventListener('resize', resize);
   }, [audioBuffer, draw, isOpen]);
-  useEffect(draw, [draw]);
 
   const snapFrame = useCallback(
     (frame: number): number => {

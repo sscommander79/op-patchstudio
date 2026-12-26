@@ -305,7 +305,6 @@ describe('sounds that find their pad by themselves', () => {
 
 it('moves start and end of one sound to zero crossings with the settings that everyone has', () => {
   open({ 0: sound('kick.wav', 0) });
-  expect(state.drumSettings.autoZeroCrossing).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Apply zero crossing', hidden: true }));
   const { inPoint, outPoint } = state.drumSamples[0];
   expect(inPoint).toBeGreaterThan(0);

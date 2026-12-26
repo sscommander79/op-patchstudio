@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  calculatePatchSize,
   downmixStereoToMono,
   readWavMetadataFromArrayBuffer,
 } from '../../utils/audio';
@@ -62,12 +61,6 @@ describe('PCM conversion correctness', () => {
     expect(decoded[0]).toBe(-32752);
     expect(decoded[51]).toBe(0);
     expect(decoded[101]).toBe(32752);
-  });
-
-  it('estimates 12-bit WAV exports using their 16-bit container width', async () => {
-    const source = new AudioBuffer({ numberOfChannels: 2, length: 102, sampleRate: 48_000 });
-
-    await expect(calculatePatchSize([source], { bitDepth: 12 })).resolves.toBe(44 + 102 * 2 * 2);
   });
 
   it.each([8, 24])(

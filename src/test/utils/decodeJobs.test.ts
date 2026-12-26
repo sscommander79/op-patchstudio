@@ -3,7 +3,7 @@ import { answerPcmRequest, type PcmReply, type PcmRequest } from '../../audio/pr
 import { PcmWorkerClient, type PcmWorkerPort } from '../../audio/processing/pcmWorkerClient';
 import { prepareAudioImportFiles } from '../../utils/audioImport';
 import { audioBufferToAiff } from '../../utils/aiffExport';
-import { readAudioMetadata } from '../../utils/audioFormats';
+import { readAudioMetadata, readAudioMetadataFromArrayBuffer } from '../../utils/audioFormats';
 import { audioContextManager } from '../../utils/audioContext';
 import {
   decodeAudioAtSourceRate,
@@ -59,6 +59,24 @@ describe('decode jobs', () => {
       expect(seen.decodes.at(-1)!.bytes).toBe((500 * 2 * header.bitDepth) / 8);
       expect([...new Uint8Array(bytes)]).toEqual(before);
     }
+  });
+
+  it('reads an AIFF where it is, without a copy of the whole file', async () => {
+    const bytes = await (await audioBufferToAiff(tone())).arrayBuffer();
+    const before = [...new Uint8Array(bytes)];
+    const slice = vi.spyOn(bytes, 'slice');
+    const { audioBuffer, fileSize } = await readAudioMetadataFromArrayBuffer(
+      bytes,
+      'tone.aif',
+      bytes.byteLength,
+    );
+    expect(audioBuffer.length).toBe(500);
+    expect(fileSize).toBe(before.length);
+    const wholeCopies = slice.mock.results.filter(
+      ({ value }) => (value as ArrayBuffer).byteLength === before.length,
+    );
+    expect(wholeCopies).toHaveLength(0);
+    expect([...new Uint8Array(bytes)]).toEqual(before);
   });
 
   it('keeps the complete source for the resampled fallback after a native decode failed', async () => {

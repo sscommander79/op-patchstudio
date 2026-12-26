@@ -33,7 +33,8 @@ export function libraryPresetFolderNames(
   );
 }
 
-async function prepareSavedPreset(preset: LibraryPreset) {
+/** The decoded preset and what the export will say about it. Whoever keeps it keeps all its audio. */
+export async function prepareSavedPreset(preset: LibraryPreset) {
   const project = await deserializeLibraryPreset(preset);
   const drumSamples: AppState['drumSamples'] = [...initialState.drumSamples];
   for (const sample of project.drumSamples) {
@@ -63,20 +64,16 @@ export async function preflightSavedPreset(preset: LibraryPreset) {
   return { warnings: preflight.warnings, errors: preflight.errors };
 }
 
-/** Aborting `signal` drops the audio jobs, so they do not run ahead of the next export's. */
+/**
+ * Aborting `signal` drops the audio jobs, so they do not run ahead of the next export's.
+ * A preset that is already `prepared` is not decoded again.
+ */
 export async function renderSavedPreset(
   preset: LibraryPreset,
   signal?: AbortSignal,
+  prepared?: Awaited<ReturnType<typeof prepareSavedPreset>>,
 ): Promise<Blob> {
-  const prepared = await prepareSavedPreset(preset);
-  return renderPreparedPreset(preset, prepared, signal);
-}
-
-async function renderPreparedPreset(
-  preset: LibraryPreset,
-  { state, instrument, preflight }: Awaited<ReturnType<typeof prepareSavedPreset>>,
-  signal: AbortSignal | undefined,
-): Promise<Blob> {
+  const { state, instrument, preflight } = prepared ?? (await prepareSavedPreset(preset));
   if (preflight.errors.length) throw new Error(`${preset.name}: ${preflight.errors.join(' ')}`);
   if (instrument === 'drum') {
     const exportState = {

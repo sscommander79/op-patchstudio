@@ -23,7 +23,6 @@ vi.mock('../../utils/audio', async (importOriginal) => {
   return {
     midiNoteToString,
     audioBufferToWav: vi.fn(() => new ArrayBuffer(8)),
-    getPatchSizeWarning: vi.fn(() => ({ warning: false, percentage: 0 })),
   };
 });
 vi.mock('../../hooks/useFileUpload', () => ({
@@ -55,23 +54,6 @@ vi.mock('../../components/common/RecordingModal', () => ({
 vi.mock('../../components/common/AudioProcessingSection', () => ({
   AudioProcessingSection: () => (
     <div data-testid="audio-processing-section">Audio Processing Section</div>
-  ),
-}));
-
-vi.mock('../../components/common/GeneratePresetSection', () => ({
-  GeneratePresetSection: ({
-    hasChangesFromDefaults,
-    onSaveSettingsAsDefault,
-  }: {
-    hasChangesFromDefaults: boolean;
-    onSaveSettingsAsDefault?: () => void;
-  }) => (
-    <div data-testid="generate-preset-section">
-      <span data-testid="has-changes-from-defaults">{hasChangesFromDefaults.toString()}</span>
-      {onSaveSettingsAsDefault && (
-        <button onClick={onSaveSettingsAsDefault}>save as default</button>
-      )}
-    </div>
   ),
 }));
 

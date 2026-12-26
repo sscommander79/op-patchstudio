@@ -32,7 +32,6 @@ describe('AudioFormatControls project preservation', () => {
       normalizeLevel: -3,
       onNormalizeChange: vi.fn(),
       onNormalizeLevelChange: vi.fn(),
-      autoZeroCrossing: false,
       onAutoZeroCrossingChange: vi.fn(),
     };
     const view = render(<AudioFormatControls {...common} samples={[]} />);

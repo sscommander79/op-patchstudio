@@ -1,35 +1,38 @@
 /**
- * The 24 drum pads of the OP-XY: the sound that each is named after, and the note that plays that
- * sound on a General MIDI drum kit. The note only matters for recording from an instrument. The key
+ * The 24 drum pads of the OP-XY: the sound that each is named after, the short label on its key, and
+ * the note that plays that sound on a General MIDI drum kit. The note only matters for recording from an instrument. The key
  * that plays a pad on the OP-XY depends on the pad alone.
  */
 export const DRUM_LAYOUT = [
-  { name: 'kick', note: 36 },
-  { name: 'kick alt', note: 35 },
-  { name: 'snare', note: 38 },
-  { name: 'snare alt', note: 40 },
-  { name: 'rim', note: 37 },
-  { name: 'hand clap', note: 39 },
-  { name: 'tambourine', note: 54 },
-  { name: 'shaker', note: 70 },
-  { name: 'closed hi-hat', note: 42 },
-  { name: 'clave', note: 75 },
-  { name: 'open hi-hat', note: 46 },
-  { name: 'cabasa', note: 69 },
-  { name: 'low tom', note: 45 },
-  { name: 'ride cymbal', note: 51 },
-  { name: 'mid-tom', note: 47 },
-  { name: 'crash cymbal', note: 49 },
-  { name: 'hi-tom', note: 50 },
-  { name: 'cowbell', note: 56 },
-  { name: 'triangle', note: 81 },
-  { name: 'low tom alt', note: 41 },
-  { name: 'low conga', note: 64 },
-  { name: 'wood stick', note: 76 },
-  { name: 'hi-conga', note: 63 },
-  { name: 'guiro', note: 73 },
-] as const satisfies ReadonlyArray<{ name: string; note: number }>;
+  { name: 'kick', label: 'KD1', note: 36 },
+  { name: 'kick alt', label: 'KD2', note: 35 },
+  { name: 'snare', label: 'SD1', note: 38 },
+  { name: 'snare alt', label: 'SD2', note: 40 },
+  { name: 'rim', label: 'RIM', note: 37 },
+  { name: 'hand clap', label: 'CLP', note: 39 },
+  { name: 'tambourine', label: 'TB', note: 54 },
+  { name: 'shaker', label: 'SH', note: 70 },
+  { name: 'closed hi-hat', label: 'CH', note: 42 },
+  { name: 'clave', label: 'CL', note: 75 },
+  { name: 'open hi-hat', label: 'OH', note: 46 },
+  { name: 'cabasa', label: 'CAB', note: 69 },
+  { name: 'low tom', label: 'LT1', note: 45 },
+  { name: 'ride cymbal', label: 'RC', note: 51 },
+  { name: 'mid-tom', label: 'MT', note: 47 },
+  { name: 'crash cymbal', label: 'CC', note: 49 },
+  { name: 'hi-tom', label: 'HT', note: 50 },
+  { name: 'cowbell', label: 'COW', note: 56 },
+  { name: 'triangle', label: 'TRI', note: 81 },
+  { name: 'low tom alt', label: 'LT2', note: 41 },
+  { name: 'low conga', label: 'LC', note: 64 },
+  { name: 'wood stick', label: 'WS', note: 76 },
+  { name: 'hi-conga', label: 'HC', note: 63 },
+  { name: 'guiro', label: 'GUI', note: 73 },
+] as const satisfies ReadonlyArray<{ name: string; label: string; note: number }>;
 export const DRUM_PADS = DRUM_LAYOUT.length;
+/** The label of a pad in the names of exported files. Pad 10 is CL1 there, as it always was. */
+export const padFileLabel = (padIndex: number): string =>
+  padIndex === 9 ? 'CL1' : (DRUM_LAYOUT[padIndex]?.label ?? `DRUM${padIndex + 1}`);
 
 /** "pad 9, closed hi-hat", counted as the user sees it. */
 export const namedPad = (padIndex: number) => `pad ${padIndex + 1}, ${DRUM_LAYOUT[padIndex].name}`;

@@ -6,6 +6,7 @@ import { Select, SelectItem, Toggle, Slider } from '@carbon/react';
 import { ADSREnvelope } from '../common/ADSREnvelope';
 import { useProjectEditGesture } from '../../hooks/useProjectEditGesture';
 import { changedLoop, changedPresetSettings } from '../../utils/changedInstrumentSettings';
+import { NOTE_NAMES } from '../../utils/constants';
 import { ONLY_SOME_LOOP, onlySomeBringLoops } from '../../utils/fileLoops';
 
 // ADSR Presets for different instrument types (copied from ADSREnvelope component)
@@ -158,8 +159,6 @@ export function MultisamplePresetSettings({
     // TypeScript cannot retain that correlation while constructing a generic object.
     dispatch({ type: SETTING_ACTION_TYPES[key], payload: value } as ScalarSettingAction<K>);
   };
-
-  const noteNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
   const handleImportClick = () => {
     fileInputRef.current?.click();
@@ -575,7 +574,7 @@ export function MultisamplePresetSettings({
                         onChange={(e) => setSetting('tuningRoot', parseInt(e.target.value))}
                         size="sm"
                       >
-                        {noteNames.map((note, index) => (
+                        {NOTE_NAMES.map((note, index) => (
                           <SelectItem key={index} value={index.toString()} text={note} />
                         ))}
                       </Select>
