@@ -448,5 +448,16 @@ describe('OP-1 Drum Preset Parser', () => {
       const claveAltUpperIndex = extractKeyIndexFromMarker(-1, 'CLAVE ALT');
       expect(claveAltUpperIndex).toBe(21);
     });
+
+    it.each([
+      ['Kick alt', 1],
+      ['my snare alt', 3],
+      ['low tom alt', 19],
+      ['kick', 0],
+      ['low tom', 12],
+      ['noise', null],
+    ])('puts %s on the pad whose whole name it has', (name, pad) => {
+      expect(extractKeyIndexFromMarker(-1, name)).toBe(pad);
+    });
   });
 });
