@@ -118,7 +118,7 @@ export async function readWavMetadataFromArrayBuffer(
       bringsLoop: native.estimatedFrames
         ? hasLoopData &&
           loopStart < loopEnd &&
-          Math.round(loopEnd * header.sampleRate) <= Math.round(duration * header.sampleRate)
+          Math.round(loopEnd * audioBuffer.sampleRate) <= audioBuffer.length
         : smplData.bringsLoop,
       fileSize,
     };

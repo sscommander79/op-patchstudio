@@ -4,7 +4,8 @@ import { appReducer, initialState } from '../../context/AppContext';
 import { generateMultisamplePatch } from '../../utils/patchGeneration';
 import { audioBufferToAiff } from '../../utils/aiffExport';
 import { audioBufferToWav } from '../../utils/wavExport';
-import { nativeAudioDecoder } from '../../utils/nativeAudioDecoder';
+import { audioContextManager } from '../../utils/audioContext';
+import { nativeAudioDecoder, NativeRateDecodeError } from '../../utils/nativeAudioDecoder';
 import { readWavMetadataFromArrayBuffer } from '../../utils/audio';
 import { readAudioMetadataFromArrayBuffer } from '../../utils/audioFormats';
 
@@ -407,6 +408,37 @@ describe('what counts as a loop that the file brings', () => {
       loopStart: 2 / 48_000,
     });
   });
+  it.each([
+    [2_176, false],
+    [2_177, true],
+  ])(
+    'a compressed WAV of 22,050 Hz that is decoded to %s frames of 48,000 Hz',
+    async (frames, result) => {
+      const file = await bytes(
+          await audioBufferToWav(buffer(20), 16, { loopStart: 0, loopEnd: 1_000 }),
+        ),
+        view = new DataView(file.buffer),
+        format = chunk(file, 'fmt ', true).offset;
+      view.setUint16(format, 2, true);
+      view.setUint32(format + 4, 22_050, true);
+      view.setUint32(chunk(file, 'smpl', true).offset + 48, 999, true);
+      vi.spyOn(nativeAudioDecoder, 'decode').mockRejectedValue(
+        new NativeRateDecodeError(22_050, new Error('not here')),
+      );
+      vi.spyOn(audioContextManager, 'getAudioContext').mockResolvedValue({
+        sampleRate: 48_000,
+        decodeAudioData: async () => buffer(frames),
+      } as unknown as AudioContext);
+      const metadata = await readWavMetadataFromArrayBuffer(
+        exactBuffer(file),
+        'a.wav',
+        file.length,
+        undefined,
+        true,
+      );
+      expect(metadata).toMatchObject({ loopEnd: 1_000 / 22_050, bringsLoop: result });
+    },
+  );
   it.each<[string, Marker[], number | undefined]>([
     [
       'a sustain loop',
