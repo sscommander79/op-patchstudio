@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppContextProvider, useAppContext, type AppAction } from '../../context/AppContext';
 import { useFileUpload } from '../../hooks/useFileUpload';
 import { readAudioMetadata } from '../../utils/audioFormats';
+import * as projectHistory from '../../utils/projectHistory';
 import { duplicateZone } from '../fixtures/n5aLegacyDuplicates';
 vi.mock('../../utils/audioFormats', async (original) => ({
   ...(await original<typeof import('../../utils/audioFormats')>()),
@@ -154,6 +155,26 @@ it('hosts a dialog for a hook-only consumer and resolves two queued drops in FIF
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(screen.getByLabelText('Zone state')).toHaveTextContent('["first.wav",59]');
   expect(screen.getByLabelText('Zone state')).toHaveTextContent('["second.wav",61]');
+});
+it('says before a replacement when it is too large for Undo', async () => {
+  const fits = vi.spyOn(projectHistory, 'canRetainUndoSnapshot').mockReturnValue(false);
+  try {
+    setup();
+    fireEvent.click(screen.getByText('Occupy 60'));
+    fireEvent.click(screen.getByText('First drop'));
+    const dialog = await screen.findByRole('dialog', { name: 'Root note already assigned' });
+    expect(dialog).toHaveTextContent(
+      'Replace removes “existing.wav”. This is too large for Undo, so you cannot take it back.',
+    );
+    const [before, after] = fits.mock.lastCall!;
+    expect(before.multisampleFiles.map(({ name }) => name)).toEqual(['existing.wav']);
+    expect(after.multisampleFiles.map(({ name }) => name)).toEqual(['first.wav']);
+    fits.mockReturnValue(true);
+    fireEvent.click(screen.getByText('Second drop'));
+    await waitFor(() => expect(dialog).not.toHaveTextContent('too large for Undo'));
+  } finally {
+    fits.mockRestore();
+  }
 });
 it.each([true, false])(
   'revalidates latest occupancy after decode (initially occupied: %s)',
