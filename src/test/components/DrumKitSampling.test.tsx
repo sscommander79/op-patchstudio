@@ -1709,6 +1709,37 @@ describe('a kit after several sounds were recorded', () => {
     await user.click(button(again));
     await waitFor(() => expect(notesOn()).toContain(37));
   });
+
+  it('keeps apart what two sounds left for one pad, also after both were recorded again', async () => {
+    const { user } = await openKit(2),
+      retries = () => screen.queryAllByRole('button', { name: AGAIN });
+    silent = new Set([36]);
+    await run(user, 1);
+    await selectAnother();
+    await hear(user);
+    await run(user, 2);
+    silent = new Set();
+    clipped = new Set([36]);
+    await user.click(screen.getByRole('checkbox', { name: /^The right sound is selected/ }));
+    await user.click(button('Record the 2 silent notes again'));
+    await finished(4);
+    for (const remove of screen.getAllByRole('button', { name: /^Remove .* of \d+$/ }).reverse())
+      await user.click(remove);
+    clipped = new Set();
+    await finished(0);
+    expect(retries().map((one) => one.textContent)).toEqual([
+      expect.stringMatching(/, run 1 of 2 again$/),
+      expect.stringMatching(/, run 2 of 2 again$/),
+    ]);
+    midi.outputs[0].send.mockClear();
+    await user.click(retries()[0]);
+    await finished(1);
+    expect(retries()).toHaveLength(1);
+    await user.click(retries()[0]);
+    await finished(2);
+    expect(notesOn()).toEqual([36, 36]);
+    expect(retries()).toEqual([]);
+  });
 });
 
 describe('the sound check of a kit', () => {

@@ -1664,23 +1664,113 @@ describe('an earlier recording after another instrument was chosen', () => {
     expect(sent()).toEqual([]);
   });
 
+  /** Leaves both notes of a range open. */
+  async function stopRange(user: User) {
+    await check(user);
+    const note = gate();
+    holdNote = note.closed;
+    await user.click(start());
+    await waitFor(() => expect(notesOn()).toHaveLength(1));
+    await user.click(button('Stop recording'));
+    note.open();
+    holdNote = undefined;
+    await waitFor(() => expect(start()).toBeEnabled());
+  }
+  const connected = (...outputs: typeof midi.outputs) => {
+    midi.outputs.splice(0, midi.outputs.length, ...outputs);
+    portsChanged();
+  };
+
+  it('is offered again when its output comes back under another id', async () => {
+    const synth = midi.outputs[0],
+      back = { ...synth, id: 'back' },
+      user = open();
+    try {
+      await stopRange(user);
+      // As long as its own output is there, another one of that name is another instrument.
+      connected(synth, second, back);
+      type('Notes go to (MIDI)', 'back');
+      expect(missing()).toEqual([]);
+      expect(elsewhere()).toBe(
+        'Still open: 2 notes on Synth, MIDI channel 1. Choose that output and channel to record them.',
+      );
+      connected(second);
+      type('Notes go to (MIDI)', 'other');
+      expect(missing()).toEqual([]);
+      expect(elsewhere()).toBe(
+        'Still open: 2 notes on Synth, MIDI channel 1 (not connected). Connect that output again, then choose it and its channel to record them.',
+      );
+      connected(second, back);
+      expect(elsewhere()).toMatch(/^Still open: 2 notes on Synth, MIDI channel 1\. Choose/);
+      type('Notes go to (MIDI)', 'back');
+      expect(elsewhere()).toBe('');
+      expect(missing()).toHaveLength(2);
+      // It is the same instrument for what is recorded now, too.
+      await check(user);
+      await user.click(start());
+      await waitFor(() => expect(notesOn()).toEqual([48, 60]));
+      await waitFor(() => expect(start()).toBeEnabled());
+      expect(missing()).toEqual([]);
+    } finally {
+      midi.outputs.splice(0, midi.outputs.length, synth, second);
+    }
+  });
+
+  it('is told for each of two outputs with one name, and stays with its own', async () => {
+    const synth = midi.outputs[0],
+      twin = { ...synth, id: 'twin' },
+      user = open();
+    try {
+      connected(synth, twin, second);
+      await stopRange(user);
+      type('Notes go to (MIDI)', 'twin');
+      await stopRange(user);
+      type('Notes go to (MIDI)', 'other');
+      expect(elsewhere()).toBe(
+        'Still open: 2 notes on Synth, MIDI channel 1; 2 notes on Synth, MIDI channel 1. Choose that output and channel to record them.',
+      );
+      // The other one was there all the time, so it is not the one that comes back.
+      connected(twin, second);
+      type('Notes go to (MIDI)', 'twin');
+      expect(missing()).toHaveLength(2);
+      expect(elsewhere()).toMatch(
+        /^Still open: 2 notes on Synth, MIDI channel 1 \(not connected\)/,
+      );
+    } finally {
+      midi.outputs.splice(0, midi.outputs.length, synth, second);
+    }
+  });
+
+  it('has the same number of its run on its button as in the summary', async () => {
+    const user = open(),
+      recordClipped = async (takes: number) => {
+        await check(user);
+        clipped = true;
+        await user.click(first());
+        await waitFor(() => expect(screen.getAllByRole('group', { name: /^Recording .* of \d+$/ })).toHaveLength(takes)); // prettier-ignore
+        await waitFor(() => expect(first()).toBeEnabled());
+        clipped = false;
+      };
+    await recordClipped(1);
+    await user.click(button(/^Remove .* of 1$/));
+    await chooseSeveral(user);
+    type('Loading time', 0);
+    ['Bass', 'Brass'].forEach((name, index) => type(`Name of sound ${index + 1}`, name));
+    await check(user);
+    await user.click(start());
+    await finished();
+    await user.click(screen.getByRole('radio', { name: /^One sound/ }));
+    // The second one stays in review, where its row offers it.
+    await recordClipped(1);
+    expect(button(/48\), run 1 of 2 again$/)).toBeInTheDocument();
+  });
+
   it('is asked about for each instrument when several sounds were recorded since', async () => {
     const user = open(),
-      confirm = () => screen.queryByRole('checkbox', { name: /^The right sound is selected/ }),
-      stopRange = async () => {
-        await check(user);
-        const note = gate();
-        holdNote = note.closed;
-        await user.click(start());
-        await waitFor(() => expect(notesOn()).toHaveLength(1));
-        await user.click(button('Stop recording'));
-        note.open();
-        holdNote = undefined;
-        await waitFor(() => expect(start()).toBeEnabled());
-      };
-    await stopRange();
+      confirm = () => screen.queryByRole('checkbox', { name: /^The right sound is selected/ });
+    await stopRange(user);
     type('MIDI channel', 2);
-    await stopRange();
+    await stopRange(user);
     await chooseSeveral(user);
     type('Loading time', 0);
     ['Bass', 'Brass'].forEach((name, index) => type(`Name of sound ${index + 1}`, name));

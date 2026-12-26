@@ -95,6 +95,19 @@ interface RunNote {
   /** The drum pad it is for. A multisample has none. */
   pad?: PadDestination;
 }
+/** What a run began with. */
+interface RunStart {
+  /** What `soundChanges` was. */
+  changes: number;
+  /** Which sound it recorded: the number after which that was first there. */
+  sound: number;
+  channel: number;
+  /** The output by its id and its name, and the ids of all that were connected then. */
+  output: string;
+  name?: string;
+  connected: readonly string[];
+}
+const routeName = ({ name, channel }: RunStart) => `${name}, MIDI channel ${channel}`;
 /** Two runs of a drum kit can play one note for different pads, or different notes for one pad. */
 const sameNote = (a: RunNote, b: RunNote) =>
   a.note === b.note && a.pad?.padIndex === b.pad?.padIndex;
@@ -516,14 +529,7 @@ export function AutoSamplingPanel(props: Props) {
   // It stays open when the recorder is closed, so this begins with what was answered in an earlier
   // visit, and not with what is there.
   const [soundsBefore] = useState(answeredChanges),
-    /**
-     * What `soundChanges` was when a run of this panel began, and which sound it recorded: the number
-     * after which that sound was first there, and the output and channel of its instrument, with what
-     * the user knows them by.
-     */
-    [begun] = useState(
-      () => new Map<number, { changes: number; sound: number; on: string; name: string }>(),
-    ),
+    [begun] = useState(() => new Map<number, RunStart>()),
     /** The instrument that is chosen now, also while it is not connected. */
     on = `${settings.channel} ${wanted.output}`,
     /**
@@ -534,14 +540,33 @@ export function AutoSamplingPanel(props: Props) {
     [soundRefused, setSoundRefused] = useState(false),
     soundChanged = soundChanges !== soundsBefore,
     soundIsBack = soundBack?.at === soundChanges && soundBack.on === on,
+    /**
+     * The output of a run, if it is connected. Once its id is gone, one that came with the same name
+     * is that output. One that was there beside it is not.
+     */
+    outputNow = ({ output, name, connected }: RunStart) => {
+      const same = outputs.some(({ id }) => id === output)
+        ? [output]
+        : outputs
+            .filter((other) => other.name === name && !connected.includes(other.id))
+            .map(({ id }) => id);
+      return same.includes(wanted.output) ? wanted.output : same.at(0);
+    },
+    instrumentOf = ({ run }: RunNote) => {
+      const from = begun.get(run)!;
+      return `${from.channel} ${outputNow(from) ?? from.output}`;
+    },
     /** Whether the instrument of a note is the chosen one. On any other the note is another sound. */
-    isHere = ({ run }: RunNote) => begun.get(run)?.on === on,
+    isHere = (note: RunNote) => instrumentOf(note) === on,
     /** Whether a note was recorded, or was to be, before the last change of the sound. */
     isFromBefore = ({ run }: RunNote) => begun.get(run)?.changes !== soundChanges,
-    isSameSound = (a: RunNote, b: RunNote) => {
-      const [one, other] = [begun.get(a.run), begun.get(b.run)];
-      return one?.sound === other?.sound && one?.on === other?.on;
-    };
+    isSameSound = (a: RunNote, b: RunNote) =>
+      begun.get(a.run)?.sound === begun.get(b.run)?.sound && instrumentOf(a) === instrumentOf(b),
+    /** What to do first for notes of another instrument. */
+    wayBack = (isConnected: boolean) =>
+      isConnected
+        ? 'Choose that output and channel'
+        : 'Connect that output again, then choose it and its channel';
   if (chosenByHand !== audioSelectionVersion) {
     setChosenByHand(audioSelectionVersion);
     setWanted((current) => ({ ...current, input: audioDeviceId }));
@@ -835,12 +860,12 @@ export function AutoSamplingPanel(props: Props) {
     whyNot = (note: OnPad, together: readonly OnPad[]) =>
       actionNow(note, together) === 'unseen' ? blockedText(note, together) : undefined,
     /** One note alone is played before its pad is decided, so it is refused before that as well. */
-    whyNoRetry = (retry: RunNote) =>
-      actionNow(retry) === 'keep'
-        ? undefined
-        : isHere(retry)
-          ? blockedText(retry, [retry])
-          : `This recording comes from ${begun.get(retry.run)?.name}. Choose that output and channel to record it again.`,
+    whyNoRetry = (retry: RunNote) => {
+      if (actionNow(retry) === 'keep') return undefined;
+      if (isHere(retry)) return blockedText(retry, [retry]);
+      const from = begun.get(retry.run)!;
+      return `This recording comes from ${routeName(from)}. ${wayBack(!!outputNow(from))} to record it again.`;
+    },
     // Nothing is played for a pad that is kept. Its notes come back when that is decided otherwise.
     wantedOf = (notes: RunNote[]) =>
       byPad(notes.filter((note) => isPlayed(actionNow(note, notes)))),
@@ -1065,8 +1090,10 @@ export function AutoSamplingPanel(props: Props) {
         changes: soundChanges,
         // Below zero nobody knows which sound it is, so it is none of the others.
         sound: soundIsBack ? (soundBack.sound ?? -soundChanges) : soundChanges,
-        on,
-        name: `${outputs.find(({ id }) => id === outputId)?.name}, MIDI channel ${settings.channel}`,
+        channel: settings.channel,
+        output: wanted.output,
+        name: outputs.find(({ id }) => id === outputId)?.name,
+        connected: outputs.map(({ id }) => id),
       });
     /** What a drum kit records now, each note with its pad. */
     const kitNotes: RunNote[] | undefined = !kit
@@ -1660,13 +1687,17 @@ export function AutoSamplingPanel(props: Props) {
     /** Recordings that are not here any more have no row that could offer it. */
     retriesGone = retries.filter((retry) => !inReview(retry)),
     retriesHere = retriesGone.filter((retry) => actionNow(retry) !== 'keep' && !whyNoRetry(retry)),
-    /** How many notes are still open for each other instrument, by what the user knows it by. */
-    elsewhere = [...unfinishedNotes, ...silentNotes, ...retriesGone]
-      .filter((note) => !isHere(note) && actionNow(note) !== 'keep')
-      .reduce((counts, { run }) => {
-        const { name } = begun.get(run)!;
-        return counts.set(name, (counts.get(name) ?? 0) + 1);
-      }, new Map<string, number>()),
+    /** How many notes are still open for each other instrument. */
+    elsewhere = [
+      ...[...unfinishedNotes, ...silentNotes, ...retriesGone]
+        .filter((note) => !isHere(note) && actionNow(note) !== 'keep')
+        .reduce((all, note) => {
+          const key = instrumentOf(note),
+            { from, count } = all.get(key) ?? { from: begun.get(note.run)!, count: 0 };
+          return all.set(key, { from, count: count + 1 });
+        }, new Map<string, { from: RunStart; count: number }>())
+        .values(),
+    ],
     /** Why notes that are still open cannot be recorded now. */
     waitingFor = new Set([
       ...[unfinishedNotes, silentNotes].flatMap((notes) =>
@@ -2042,13 +2073,16 @@ export function AutoSamplingPanel(props: Props) {
                 </p>
               ),
           )}
-          {elsewhere.size > 0 && (
+          {elsewhere.length > 0 && (
             <p data-open-elsewhere>
               Still open:{' '}
-              {[...elsewhere]
-                .map(([name, count]) => `${count} ${count === 1 ? 'note' : 'notes'} on ${name}`)
+              {elsewhere
+                .map(
+                  ({ from, count }) =>
+                    `${count} ${count === 1 ? 'note' : 'notes'} on ${routeName(from)}${outputNow(from) ? '' : ' (not connected)'}`,
+                )
                 .join('; ')}
-              . Choose that output and channel to record them.
+              . {wayBack(elsewhere.every(({ from }) => outputNow(from)))} to record them.
             </p>
           )}
           {retriesHere.length > 0 && (
@@ -2062,7 +2096,7 @@ export function AutoSamplingPanel(props: Props) {
                   disabled={againBlocked}
                   style={button}
                 >
-                  Record {describeOne(retry, retriesHere)} again
+                  Record {describeOne(retry, retries)} again
                 </button>
               ))}
             </div>

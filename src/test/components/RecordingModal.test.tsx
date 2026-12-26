@@ -2190,5 +2190,10 @@ describe('RecordingModal review workflow', () => {
       await screen.findByText(/^Another project was opened, so nothing was added/),
     ).toBeVisible();
     expect(nameField('take-1')).toBeInTheDocument();
+    // Nothing is being added any more, so the next one is an ordinary recording.
+    await user.click(screen.getByRole('button', { name: 'Start recording' }));
+    expect(await arrives(nameField, 'take-2')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /^Select .* 2 of 2$/ })).toBeChecked();
+    expect(screen.queryByText(/was still being recorded when you added/)).toBeNull();
   });
 });
