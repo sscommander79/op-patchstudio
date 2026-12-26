@@ -45,10 +45,13 @@ interface ZipEntryInfo {
   directory: boolean;
 }
 
+/** A switch that is gone. Older versions of the app refuse a backup without it. */
+const OLD_SWITCH = { autoZeroCrossing: false };
+
 function archiveProject(session: SessionData): ArchiveManifestV1['project'] {
   return {
-    drumSettings: session.drumSettings,
-    multisampleSettings: session.multisampleSettings,
+    drumSettings: { ...OLD_SWITCH, ...session.drumSettings },
+    multisampleSettings: { ...OLD_SWITCH, ...session.multisampleSettings },
     drumSamples: session.drumSamples,
     multisampleFiles: session.multisampleFiles,
     selectedMultisample: session.selectedMultisample,
@@ -734,6 +737,8 @@ export async function importProjectArchive(blob: Blob): Promise<RestoredProject>
     )
       throw new Error('Multisample markers are outside the audio bounds');
   }
+  for (const settings of [manifest.project.drumSettings, manifest.project.multisampleSettings])
+    for (const name of Object.keys(OLD_SWITCH)) Reflect.deleteProperty(settings, name);
   const session: SessionData = {
     id: 'portable-project',
     timestamp: 0,

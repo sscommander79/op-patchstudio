@@ -18,7 +18,6 @@ interface AudioProcessingSectionProps {
   normalizeLevel: number;
   onNormalizeChange: (enabled: boolean) => void;
   onNormalizeLevelChange: (level: number) => void;
-  autoZeroCrossing: boolean;
   onAutoZeroCrossingChange: () => void;
   cutAtLoopEnd?: boolean;
   onCutAtLoopEndChange?: (enabled: boolean) => void;
@@ -40,7 +39,6 @@ export function AudioProcessingSection({
   normalizeLevel,
   onNormalizeChange,
   onNormalizeLevelChange,
-  autoZeroCrossing,
   onAutoZeroCrossingChange,
   cutAtLoopEnd = false,
   onCutAtLoopEndChange,
@@ -74,7 +72,6 @@ export function AudioProcessingSection({
       (type === 'drum'
         ? AUDIO_CONSTANTS.DRUM_NORMALIZATION_LEVEL
         : AUDIO_CONSTANTS.MULTISAMPLE_NORMALIZATION_LEVEL) ||
-    autoZeroCrossing !== false || // Default is false
     (type === 'multisample' && cutAtLoopEnd !== false) ||
     (type === 'multisample' && gain !== 0);
 

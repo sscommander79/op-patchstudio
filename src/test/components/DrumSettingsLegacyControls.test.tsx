@@ -35,14 +35,13 @@ beforeEach(() => {
     importPresetFile: vi.fn(async () => {}),
     state: {
       ...initialState,
-      drumSettings: { ...initialState.drumSettings, autoZeroCrossing: true },
       drumSamples: [sample, ...initialState.drumSamples.slice(1)],
     },
     dispatch,
   });
 });
 afterEach(cleanup);
-it('legacy zero-crossing action stays in the draft and Cancel discards it', () => {
+it('zero crossing is offered with the settings that everyone has, stays in the draft and Cancel discards it', () => {
   const close = vi.fn();
   render(<DrumSampleSettingsModal isOpen onClose={close} sampleIndex={0} />);
   const before = screen.getByTestId('markers').textContent;

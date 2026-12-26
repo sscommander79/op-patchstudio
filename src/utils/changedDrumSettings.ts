@@ -27,6 +27,5 @@ export function changedKitSettings(settings: AppState['drumSettings']) {
     settings.normalize,
     // The level does something only while normalising is on.
     settings.normalize && settings.normalizeLevel !== standard.normalizeLevel,
-    settings.autoZeroCrossing,
   ]);
 }

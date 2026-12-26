@@ -12,7 +12,6 @@ export const defaultDrumSettings: AppState['drumSettings'] = {
   presetName: '',
   normalize: false,
   normalizeLevel: AUDIO_CONSTANTS.DRUM_NORMALIZATION_LEVEL, // Use constant for drum normalization level
-  autoZeroCrossing: false, // Disable automatic zero-crossing detection by default
   renameFiles: false,
   filenameSeparator: ' ',
   audioFormat: 'wav', // Default to WAV format
@@ -32,7 +31,6 @@ export const defaultMultisampleSettings: AppState['multisampleSettings'] = {
   presetName: '',
   normalize: false,
   normalizeLevel: AUDIO_CONSTANTS.MULTISAMPLE_NORMALIZATION_LEVEL, // Use constant for multisample normalization level
-  autoZeroCrossing: false, // Disable automatic zero-crossing detection by default
   cutAtLoopEnd: false,
   gain: 0,
   loopEnabled: false,
@@ -100,7 +98,6 @@ export function saveDrumSettingsAsDefault(
         presetName: settings.presetName,
         normalize: settings.normalize,
         normalizeLevel: settings.normalizeLevel,
-        autoZeroCrossing: settings.autoZeroCrossing, // Save the new setting
         renameFiles: settings.renameFiles,
         filenameSeparator: settings.filenameSeparator,
         audioFormat: settings.audioFormat,
@@ -143,7 +140,6 @@ export function saveMultisampleSettingsAsDefault(
         presetName: settings.presetName,
         normalize: settings.normalize,
         normalizeLevel: settings.normalizeLevel,
-        autoZeroCrossing: settings.autoZeroCrossing, // Save the new setting
         cutAtLoopEnd: settings.cutAtLoopEnd,
         gain: settings.gain,
         // What the files of this instrument brought is no choice for the next one.

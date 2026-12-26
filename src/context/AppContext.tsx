@@ -30,7 +30,7 @@ import {
   loadDrumImportedPreset,
   loadMultisampleImportedPreset,
 } from '../utils/defaultSettings';
-import { applyZeroCrossingToMarkers, snapMarkersToZeroCrossings } from '../utils/audio';
+import { snapMarkersToZeroCrossings } from '../utils/audio';
 import { hydrateMultisampleSettings } from '../utils/jsonImport';
 import type { ImportedPresetJson } from '../utils/jsonImport';
 import type { RestoredProject } from '../utils/projectSerialization';
@@ -194,7 +194,6 @@ export interface AppState {
     presetName: string;
     normalize: boolean;
     normalizeLevel: number; // -6.0 to 0.0 dB
-    autoZeroCrossing: boolean; // Enable automatic zero-crossing detection
     renameFiles: boolean; // Whether to rename files with preset name
     filenameSeparator: FilenameSeparator; // Separator for filename parts
     audioFormat: 'wav' | 'aiff'; // Audio export format
@@ -215,7 +214,6 @@ export interface AppState {
     presetName: string;
     normalize: boolean;
     normalizeLevel: number; // -6.0 to 0.0 dB
-    autoZeroCrossing: boolean; // Enable automatic zero-crossing detection
     cutAtLoopEnd: boolean;
     gain: number; // -30 to +20 dB
     loopEnabled: boolean;
@@ -321,7 +319,6 @@ export type AppAction =
   | { type: 'SET_DRUM_PRESET_NAME'; payload: string }
   | { type: 'SET_DRUM_NORMALIZE'; payload: boolean }
   | { type: 'SET_DRUM_NORMALIZE_LEVEL'; payload: number }
-  | { type: 'SET_DRUM_AUTO_ZERO_CROSSING'; payload: boolean }
   | { type: 'SET_DRUM_RENAME_FILES'; payload: boolean }
   | { type: 'SET_DRUM_FILENAME_SEPARATOR'; payload: FilenameSeparator }
   | { type: 'SET_DRUM_AUDIO_FORMAT'; payload: 'wav' | 'aiff' }
@@ -336,7 +333,6 @@ export type AppAction =
   | { type: 'SET_MULTISAMPLE_PRESET_NAME'; payload: string }
   | { type: 'SET_MULTISAMPLE_NORMALIZE'; payload: boolean }
   | { type: 'SET_MULTISAMPLE_NORMALIZE_LEVEL'; payload: number }
-  | { type: 'SET_MULTISAMPLE_AUTO_ZERO_CROSSING'; payload: boolean }
   | { type: 'SET_MULTISAMPLE_RENAME_FILES'; payload: boolean }
   | { type: 'SET_MULTISAMPLE_FILENAME_SEPARATOR'; payload: FilenameSeparator }
   | { type: 'SET_MULTISAMPLE_AUDIO_FORMAT'; payload: 'wav' | 'aiff' }
@@ -362,8 +358,6 @@ export type AppAction =
       type: 'SET_MULTISAMPLE_FILTER_ENVELOPE';
       payload: { attack: number; decay: number; sustain: number; release: number };
     }
-  | { type: 'APPLY_ZERO_CROSSING_TO_DRUM_SAMPLE'; payload: number }
-  | { type: 'APPLY_ZERO_CROSSING_TO_MULTISAMPLE_FILE'; payload: number }
   | { type: 'APPLY_ZERO_CROSSING_TO_ALL_DRUM_SAMPLES' }
   | { type: 'APPLY_ZERO_CROSSING_TO_ALL_MULTISAMPLE_FILES' }
   | {
@@ -733,12 +727,6 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         drumSettings: { ...state.drumSettings, normalizeLevel: action.payload },
       };
 
-    case 'SET_DRUM_AUTO_ZERO_CROSSING':
-      return {
-        ...state,
-        drumSettings: { ...state.drumSettings, autoZeroCrossing: action.payload },
-      };
-
     case 'SET_DRUM_RENAME_FILES':
       return {
         ...state,
@@ -836,12 +824,6 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
       return {
         ...state,
         multisampleSettings: { ...state.multisampleSettings, normalizeLevel: action.payload },
-      };
-
-    case 'SET_MULTISAMPLE_AUTO_ZERO_CROSSING':
-      return {
-        ...state,
-        multisampleSettings: { ...state.multisampleSettings, autoZeroCrossing: action.payload },
       };
 
     case 'SET_MULTISAMPLE_RENAME_FILES':
@@ -996,91 +978,6 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
           filterEnvelope: action.payload,
         },
       };
-
-    case 'APPLY_ZERO_CROSSING_TO_DRUM_SAMPLE': {
-      const sampleIndex = action.payload;
-      const updatedDrumSamples = [...state.drumSamples];
-      const sampleToApply = updatedDrumSamples[sampleIndex];
-
-      if (!sampleToApply?.isLoaded) {
-        console.error('Cannot apply zero-crossing to unloaded sample');
-        return state;
-      }
-
-      // Calculate initial marker positions
-      const initialInPoint = 0;
-      const initialOutPoint = sampleToApply.audioBuffer!.duration;
-
-      // Apply zero-crossing detection if enabled
-      let finalInPoint = initialInPoint;
-      let finalOutPoint = initialOutPoint;
-
-      if (state.drumSettings.autoZeroCrossing) {
-        const result = applyZeroCrossingToMarkers(
-          sampleToApply.audioBuffer!,
-          initialInPoint,
-          initialOutPoint,
-        );
-        finalInPoint = result.inPoint;
-        finalOutPoint = result.outPoint;
-      }
-
-      updatedDrumSamples[sampleIndex] = {
-        ...sampleToApply,
-        inPoint: finalInPoint,
-        outPoint: finalOutPoint,
-        hasBeenEdited: true,
-      };
-
-      return { ...state, drumSamples: updatedDrumSamples };
-    }
-
-    case 'APPLY_ZERO_CROSSING_TO_MULTISAMPLE_FILE': {
-      const fileIndex = action.payload;
-      const updatedMultisampleFiles = [...state.multisampleFiles];
-      const fileToApply = updatedMultisampleFiles[fileIndex];
-
-      if (!fileToApply?.isLoaded) {
-        console.error('Cannot apply zero-crossing to unloaded multisample file');
-        return state;
-      }
-
-      // Calculate initial marker positions
-      const initialInPoint = 0;
-      const initialOutPoint = fileToApply.audioBuffer!.duration;
-      const initialLoopStart = fileToApply.loopStart;
-      const initialLoopEnd = fileToApply.loopEnd;
-
-      // Apply zero-crossing detection if enabled
-      let finalInPoint = initialInPoint;
-      let finalOutPoint = initialOutPoint;
-      let finalLoopStart = initialLoopStart;
-      let finalLoopEnd = initialLoopEnd;
-
-      if (state.multisampleSettings.autoZeroCrossing && fileToApply.audioBuffer) {
-        const result = applyZeroCrossingToMarkers(
-          fileToApply.audioBuffer,
-          initialInPoint,
-          initialOutPoint,
-          initialLoopStart,
-          initialLoopEnd,
-        );
-        finalInPoint = result.inPoint;
-        finalOutPoint = result.outPoint;
-        finalLoopStart = result.loopStart ?? initialLoopStart;
-        finalLoopEnd = result.loopEnd ?? initialLoopEnd;
-      }
-
-      updatedMultisampleFiles[fileIndex] = {
-        ...fileToApply,
-        inPoint: finalInPoint,
-        outPoint: finalOutPoint,
-        loopStart: finalLoopStart,
-        loopEnd: finalLoopEnd,
-      };
-
-      return { ...state, multisampleFiles: updatedMultisampleFiles };
-    }
 
     case 'APPLY_ZERO_CROSSING_TO_ALL_DRUM_SAMPLES': {
       const updatedDrumSamples = state.drumSamples.map((sample) => {
@@ -1693,36 +1590,6 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         }
       }
 
-      // Calculate initial marker positions
-      const initialInPoint = 0;
-      const initialOutPoint = action.payload.metadata.duration;
-      const initialLoopStart = action.payload.metadata.hasLoopData
-        ? action.payload.metadata.loopStart
-        : action.payload.metadata.duration * 0.2;
-      const initialLoopEnd = action.payload.metadata.hasLoopData
-        ? action.payload.metadata.loopEnd
-        : action.payload.metadata.duration * 0.8;
-
-      // Apply zero-crossing detection if enabled and audioBuffer is available
-      let finalInPoint = initialInPoint;
-      let finalOutPoint = initialOutPoint;
-      let finalLoopStart = initialLoopStart;
-      let finalLoopEnd = initialLoopEnd;
-
-      if (state.multisampleSettings.autoZeroCrossing && action.payload.audioBuffer) {
-        const result = applyZeroCrossingToMarkers(
-          action.payload.audioBuffer,
-          initialInPoint,
-          initialOutPoint,
-          initialLoopStart,
-          initialLoopEnd,
-        );
-        finalInPoint = result.inPoint;
-        finalOutPoint = result.outPoint;
-        finalLoopStart = result.loopStart ?? initialLoopStart;
-        finalLoopEnd = result.loopEnd ?? initialLoopEnd;
-      }
-
       const newMultisampleFile: MultisampleFile = {
         ...initialMultisampleFile,
         file: action.payload.file,
@@ -1731,11 +1598,14 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         isLoaded: action.payload.audioBuffer !== null, // Only mark as loaded if we have an audioBuffer
         rootNote: detectedMidiNote, // Set the actual MIDI note number
         note: detectedNote,
-        inPoint: finalInPoint,
-        outPoint: finalOutPoint,
-        // Use adjusted loop points
-        loopStart: finalLoopStart,
-        loopEnd: finalLoopEnd,
+        inPoint: 0,
+        outPoint: action.payload.metadata.duration,
+        loopStart: action.payload.metadata.hasLoopData
+          ? action.payload.metadata.loopStart
+          : action.payload.metadata.duration * 0.2,
+        loopEnd: action.payload.metadata.hasLoopData
+          ? action.payload.metadata.loopEnd
+          : action.payload.metadata.duration * 0.8,
         // Store metadata
         originalBitDepth: action.payload.metadata.bitDepth,
         originalSampleRate:
@@ -1753,8 +1623,8 @@ function reduceAppState(state: AppState, action: AppAction): AppState {
         const normalized = normalizeSecondRanges(
           action.payload.audioBuffer.length,
           action.payload.audioBuffer.sampleRate,
-          { start: finalInPoint, end: finalOutPoint },
-          { start: finalLoopStart, end: finalLoopEnd },
+          { start: newMultisampleFile.inPoint, end: newMultisampleFile.outPoint },
+          { start: newMultisampleFile.loopStart, end: newMultisampleFile.loopEnd },
         );
         newMultisampleFile.inPoint = framesToSeconds(
           normalized.sample.start,

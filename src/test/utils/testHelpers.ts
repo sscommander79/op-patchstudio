@@ -24,7 +24,6 @@ export function createCompleteMultisampleSettings(
     presetName: '',
     normalize: false,
     normalizeLevel: AUDIO_CONSTANTS.MULTISAMPLE_NORMALIZATION_LEVEL, // Use constant for multisample normalization level
-    autoZeroCrossing: true,
     cutAtLoopEnd: false,
     gain: 0,
     loopEnabled: true,

@@ -34,6 +34,7 @@ interface TestArchiveManifest {
   version: number;
   project: {
     drumSettings: { sampleRate: number | string };
+    multisampleSettings: object;
     drumSamples: Array<{
       originalIndex: number;
       sampleId: string;
@@ -190,6 +191,14 @@ async function rewriteManifest(blob: Blob, change: (manifest: TestArchiveManifes
 }
 
 describe('portable project archive', () => {
+  it('can still be opened by an older version, which wants the automatic zero crossing', async () => {
+    const archive = await exportProjectArchive(createProjectSnapshot(projectState()));
+    await rewriteManifest(archive, ({ project }) => {
+      expect(project.drumSettings).toHaveProperty('autoZeroCrossing', false);
+      expect(project.multisampleSettings).toHaveProperty('autoZeroCrossing', false);
+    });
+  });
+
   it('admits a near-limit complete manifest that its exporter can reopen', async () => {
     const state = projectState();
     state.importedDrumPreset = { type: 'drum', payload: 'd'.repeat(1_040_000) };

@@ -464,45 +464,43 @@ export function DrumSampleSettingsModal({
               >
                 <i aria-hidden="true" className="fa fa-search-plus" />
               </button>
-              {state.drumSettings.autoZeroCrossing && (
-                <button
-                  type="button"
-                  style={{
-                    marginTop: '0.5rem',
-                    padding: '0.5rem 1.25rem',
-                    border: 'none',
-                    borderRadius: '6px',
-                    background: c.action,
-                    color: 'var(--studio-accent-text)',
-                    fontSize: '0.9rem',
-                    fontWeight: 500,
-                    cursor: 'pointer',
-                    minHeight: '44px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.5rem',
-                  }}
-                  onClick={() => {
-                    if (!sample.audioBuffer) return;
-                    const snapped = applyZeroCrossingToMarkers(
-                      sample.audioBuffer,
-                      localInPoint ?? sample.inPoint,
-                      localOutPoint ?? sample.outPoint,
-                    );
-                    // Keep the draft intact when no positive-length snapped range exists.
-                    if (snapped.outPoint <= snapped.inPoint) return;
-                    setLocalInPoint(snapped.inPoint);
-                    setLocalOutPoint(snapped.outPoint);
-                  }}
-                >
-                  <i
-                    aria-hidden="true"
-                    className="fas fa-wave-square"
-                    style={{ fontSize: '1rem' }}
-                  ></i>
-                  Apply zero crossing
-                </button>
-              )}
+              <button
+                type="button"
+                style={{
+                  marginTop: '0.5rem',
+                  padding: '0.5rem 1.25rem',
+                  border: 'none',
+                  borderRadius: '6px',
+                  background: c.action,
+                  color: 'var(--studio-accent-text)',
+                  fontSize: '0.9rem',
+                  fontWeight: 500,
+                  cursor: 'pointer',
+                  minHeight: '44px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                }}
+                onClick={() => {
+                  if (!sample.audioBuffer) return;
+                  const snapped = applyZeroCrossingToMarkers(
+                    sample.audioBuffer,
+                    localInPoint ?? sample.inPoint,
+                    localOutPoint ?? sample.outPoint,
+                  );
+                  // Keep the draft intact when no positive-length snapped range exists.
+                  if (snapped.outPoint <= snapped.inPoint) return;
+                  setLocalInPoint(snapped.inPoint);
+                  setLocalOutPoint(snapped.outPoint);
+                }}
+              >
+                <i
+                  aria-hidden="true"
+                  className="fas fa-wave-square"
+                  style={{ fontSize: '1rem' }}
+                ></i>
+                Apply zero crossing
+              </button>
               {showZoomModal && (
                 <WaveformZoomModal
                   isOpen={showZoomModal}

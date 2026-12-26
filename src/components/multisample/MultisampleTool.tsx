@@ -766,7 +766,6 @@ export function MultisampleTool({
               normalizeLevel={settings.normalizeLevel}
               onNormalizeChange={handleNormalizeChange}
               onNormalizeLevelChange={handleNormalizeLevelChange}
-              autoZeroCrossing={settings.autoZeroCrossing}
               onAutoZeroCrossingChange={() => {
                 dispatch({ type: 'APPLY_ZERO_CROSSING_TO_ALL_MULTISAMPLE_FILES' });
               }}

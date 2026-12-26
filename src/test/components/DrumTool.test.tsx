@@ -196,7 +196,6 @@ describe('DrumTool', () => {
       presetName: '',
       normalize: false,
       normalizeLevel: AUDIO_CONSTANTS.DRUM_NORMALIZATION_LEVEL,
-      autoZeroCrossing: false,
       renameFiles: false, // always present
       filenameSeparator: ' ', // always present
       audioFormat: 'wav',

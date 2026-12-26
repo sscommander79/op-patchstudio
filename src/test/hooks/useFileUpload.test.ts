@@ -64,7 +64,6 @@ describe('useFileUpload', () => {
           presetName: '',
           normalize: false,
           normalizeLevel: 0,
-          autoZeroCrossing: false,
           presetSettings: {
             playmode: 'poly' as const,
             transpose: 0,
