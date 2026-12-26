@@ -9,6 +9,7 @@ import {
   type ProjectSnapshot,
   type RestoredProject,
 } from './projectSerialization';
+import { markStoredAudioChecked, STORED_AUDIO_TYPE } from './storedAudio';
 
 export const PROJECT_ARCHIVE_MANIFEST = 'manifest.json';
 export const PROJECT_ARCHIVE_TYPE = 'application/vnd.op-patchstudio.project+zip';
@@ -315,7 +316,7 @@ function inspectAudio(bytes: Uint8Array, label: string) {
   for (let offset = 24; offset < bytes.length; offset += 4)
     if (!Number.isFinite(view.getFloat32(offset, true)))
       throw new Error(`Nonfinite audio sample: ${label}`);
-  return { channels, frames, sampleRate, duration: frames / sampleRate };
+  return { channels, frames, sampleRate };
 }
 
 function validateDrumReference(
@@ -708,17 +709,23 @@ export async function importProjectArchive(blob: Blob): Promise<RestoredProject>
     const sourceBytes = sample.sourcePath ? await extract(sample.sourcePath) : undefined;
     if (sourceBytes && sourceBytes.byteLength !== sample.size)
       throw new Error(`Source size mismatch: ${sample.name}`);
+    const data = new Blob([audioBytes], { type: STORED_AUDIO_TYPE });
+    markStoredAudioChecked(data);
     sampleMap.set(sample.id, {
       ...sample,
-      data: new Blob([audioBytes], { type: 'application/vnd.op-patchstudio.float32' }),
+      data,
       sourceFile: sourceBytes ? new Blob([sourceBytes], { type: sample.type }) : undefined,
       createdAt: 0,
     });
   }
-  const byId = new Map(manifest.samples.map((sample) => [sample.id, sample]));
+  // What the project says of each sound is what was found in its audio, so that is not read again.
+  const byId = new Map(manifest.samples.map((sample) => [sample.id, sample.audio])),
+    lastSecond = (id: string) => {
+      const { frames, sampleRate } = byId.get(id)!;
+      return frames / sampleRate + 1 / sampleRate;
+    };
   for (const ref of manifest.project.drumSamples) {
-    const info = inspectAudio(await extract(byId.get(ref.sampleId)!.audioPath), ref.sampleId);
-    const legacyMaximum = info.duration + 1 / info.sampleRate;
+    const legacyMaximum = lastSecond(ref.sampleId);
     if (
       ref.settings.inPoint < 0 ||
       ref.settings.outPoint < 0 ||
@@ -728,8 +735,7 @@ export async function importProjectArchive(blob: Blob): Promise<RestoredProject>
       throw new Error('Drum sample markers are outside the audio bounds');
   }
   for (const ref of manifest.project.multisampleFiles) {
-    const info = inspectAudio(await extract(byId.get(ref.sampleId)!.audioPath), ref.sampleId);
-    const legacyMaximum = info.duration + 1 / info.sampleRate;
+    const legacyMaximum = lastSecond(ref.sampleId);
     if (
       ![ref.inPoint, ref.outPoint, ref.loopStart, ref.loopEnd].every(
         (value) => value >= 0 && value <= legacyMaximum,

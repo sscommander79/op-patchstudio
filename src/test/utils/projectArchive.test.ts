@@ -191,6 +191,22 @@ async function rewriteManifest(blob: Blob, change: (manifest: TestArchiveManifes
 }
 
 describe('portable project archive', () => {
+  it('checks each value of the audio once when it is opened, and reads it once more to copy it', async () => {
+    const state = projectState(),
+      archive = await exportProjectArchive(createProjectSnapshot(state)),
+      values = [...state.drumSamples, ...state.multisampleFiles].reduce(
+        (sum, { audioBuffer }) =>
+          sum + (audioBuffer ? audioBuffer.length * audioBuffer.numberOfChannels : 0),
+        0,
+      );
+    const reads = vi.spyOn(DataView.prototype, 'getFloat32');
+    const opened = await importProjectArchive(archive);
+    const { length } = reads.mock.calls;
+    reads.mockRestore();
+    expect(opened.drumSamples.filter((sample) => sample?.isLoaded)).toHaveLength(2);
+    expect(length / values).toBe(2);
+  });
+
   it('can still be opened by an older version, which wants the automatic zero crossing', async () => {
     const archive = await exportProjectArchive(createProjectSnapshot(projectState()));
     await rewriteManifest(archive, ({ project }) => {
