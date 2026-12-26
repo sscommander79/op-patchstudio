@@ -10,6 +10,7 @@ import {
   type AppState,
 } from '../../context/AppContext';
 import * as projectArchive from '../../utils/projectArchive';
+import * as studioDemo from '../../utils/studioDemo';
 import type { RestoredProject } from '../../utils/projectSerialization';
 
 vi.mock('../../hooks/useAudioPlayer', () => ({
@@ -158,6 +159,27 @@ it.each(questions.filter(([what]) => what !== 'Studio Seed'))(
     expect(notices()).not.toContain(CLOSED);
   },
 );
+
+it('Studio Seed: its own kit makes a new project, and no window is said to be closed', async () => {
+  vi.spyOn(studioDemo, 'generateStudioSeedKit').mockResolvedValue({} as never);
+  vi.spyOn(studioDemo, 'finalizeStudioSeedOperation').mockImplementation((now) => ({
+    drumSamples: now.drumSamples,
+    drumSettings: now.drumSettings,
+    importedDrumPreset: null,
+    assignedCount: 10,
+    unassignedCount: 0,
+    selectedIndex: 0,
+  }));
+  start();
+  const before = state.projectGeneration!;
+  const dialog = ask('Add demo kit');
+  await act(async () =>
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Replace drum kit' })),
+  );
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(state.projectGeneration).toBe(before + 1);
+  expect(notices()).toEqual(['10 sounds assigned']);
+});
 
 it('Remove takes the sound it was asked about, wherever that is by now', async () => {
   start();
