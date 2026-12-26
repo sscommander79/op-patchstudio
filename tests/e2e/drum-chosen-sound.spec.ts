@@ -123,7 +123,7 @@ const lookAtFiles = (page: Page) =>
 /** Two sounds that wait without a pad, through the review of an import. */
 async function addWaiting(page: Page, names: string[]) {
   await lookAtFiles(page).check();
-  await page.getByLabel('choose drum audio files').setInputFiles(names.map(tone));
+  await page.getByLabel('choose drum audio files').setInputFiles(names.map((name) => tone(name)));
   const review = page.getByRole('dialog', { name: 'Import audio', exact: true });
   for (const name of names)
     await review.getByLabel(`Destination for ${name}`, { exact: true }).selectOption('unassigned');
@@ -736,7 +736,7 @@ test('a sound that was added is chosen when its check closes, although others we
   await press(page, 24);
   await page
     .getByLabel('choose drum audio files')
-    .setInputFiles(['a.wav', 'b.wav', 'c.wav'].map(tone));
+    .setInputFiles(['a.wav', 'b.wav', 'c.wav'].map((name) => tone(name)));
   const review = page.getByRole('dialog', { name: 'Import audio', exact: true }),
     add = review.getByRole('button', { name: ADD_SOUNDS }),
     include = (name: string) =>
