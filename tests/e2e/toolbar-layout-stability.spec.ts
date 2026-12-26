@@ -1,5 +1,75 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { installToolbarStorageControl, writeCompetingRevision } from './toolbar-storage-control';
+
+const retrySave = (within: Locator) =>
+  within.getByRole('button', { name: 'Retry save', exact: true });
+
+/** Another tab saves something else, and this one hears of it. */
+async function saveInAnotherTab(page: Page, context: BrowserContext) {
+  const other = await context.newPage();
+  await other.route('**/*', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<title>Competing tab</title>' }),
+  );
+  await other.goto('/');
+  await writeCompetingRevision(other);
+  await other.close();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+}
+
+/** The project files on the page about copying: two buttons, and what they have to tell. */
+const projectFiles = (page: Page) => page.getByRole('region', { name: 'Keep your project' });
+
+async function openProjectFiles(page: Page, workspace: 'drum' | 'multisample') {
+  // The page shows the files of the whole project, whichever instrument was open before.
+  await page.goto(`/#/studio/${workspace}`, { waitUntil: 'domcontentloaded' });
+  await page
+    .getByRole('navigation', { name: 'Workspace' })
+    .getByRole('button', { name: 'Copy to OP-XY', exact: true })
+    .click();
+  await expect(projectFiles(page)).toBeVisible();
+}
+
+/** Where the two buttons are, after a check that both are whole, large enough and inside. */
+async function measureFileButtons(files: Locator, context: string) {
+  const layout = await files.evaluate((root) => {
+    const bounds = (element: Element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x: x + scrollX, y: y + scrollY, width, height };
+    };
+    const row = root.querySelector('.studio-action-row')!;
+    return {
+      container: root.clientWidth,
+      page: document.documentElement.clientWidth,
+      gap: parseFloat(getComputedStyle(row).columnGap),
+      row: bounds(row),
+      buttons: [...row.querySelectorAll('button')].map((button) => ({
+        name: button.textContent!.trim(),
+        cut: button.scrollWidth > button.clientWidth || button.scrollHeight > button.clientHeight,
+        ...bounds(button),
+      })),
+    };
+  });
+  const { buttons, row, gap } = layout;
+  expect(
+    buttons.map(({ name }) => name),
+    context,
+  ).toEqual(['Back up project', 'Open project']);
+  for (const { name, cut, x, width, height } of buttons) {
+    expect(cut, `${context}: all of “${name}” can be read`).toBe(false);
+    expect(height, `${context}: ${name}`).toBeGreaterThanOrEqual(44);
+    expect(x, `${context}: ${name}`).toBeGreaterThanOrEqual(row.x - 1);
+    expect(x + width, `${context}: ${name}`).toBeLessThanOrEqual(row.x + row.width + 1);
+    expect(x + width, `${context}: ${name}`).toBeLessThanOrEqual(layout.page);
+  }
+  const [first, second] = buttons;
+  // Side by side whenever there is room for both, and otherwise one below the other.
+  if (first.width + gap + second.width <= row.width - 1) {
+    expect(Math.abs(first.y - second.y), context).toBeLessThanOrEqual(1);
+    expect(second.x, context).toBeGreaterThanOrEqual(first.x + first.width);
+  } else if (second.y !== first.y)
+    expect(second.y, context).toBeGreaterThanOrEqual(first.y + first.height);
+  return layout;
+}
 
 for (const workspace of ['drum', 'multisample'] as const) {
   for (const fileActions of [false, true]) {
@@ -24,18 +94,111 @@ for (const workspace of ['drum', 'multisample'] as const) {
         ]),
       ];
       for (const width of widths) {
-        test(`${workspace}: ${fileActions ? 'file actions' : 'editor'} ${width}px ${fontPercent}%: actions stay fixed across real save states`, async ({
+        if (fileActions) {
+          test(`${workspace}: file actions ${width}px ${fontPercent}%: actions stay fixed across real save states`, async ({
+            page,
+            context,
+          }, testInfo) => {
+            await page.setViewportSize({ width, height: width === 390 ? 640 : 720 });
+            await page.clock.install();
+            await installToolbarStorageControl(page);
+            await openProjectFiles(page, workspace);
+            await page.addStyleTag({ content: `html { font-size: ${fontPercent}% !important; }` });
+            await page.evaluate(() => document.fonts.ready);
+            const files = projectFiles(page);
+            const alert = files.getByRole('alert');
+            const measurements: Array<{
+              status: string;
+              buttons: Awaited<ReturnType<typeof measureFileButtons>>['buttons'];
+            }> = [];
+            const record = async (status: string) => {
+              const { buttons } = await measureFileButtons(files, `${width}px/${status}`);
+              measurements.push({ status, buttons });
+            };
+            /** This page has no status of its own, so the editor tells which state it is. */
+            const inEditor = async (status: string, edit?: string) => {
+              await page.goto(`/#/studio/${workspace}`);
+              if (edit) await page.getByLabel('Instrument name', { exact: true }).fill(edit);
+              await expect(page.locator('.studio-toolbar .studio-save-state')).toHaveText(status);
+              await page.goto('/#/studio/transfer');
+              await expect(files).toBeVisible();
+            };
+            const puts = () => page.evaluate(() => window.toolbarStorage.puts);
+
+            await inEditor('Checking saved work…');
+            await record('Checking saved work…');
+            await page.evaluate(() => window.toolbarStorage.release());
+            await inEditor('Ready to edit');
+            await record('Ready to edit');
+            const browserNow = await page.evaluate(() => Date.now());
+            await page.clock.pauseAt(new Date(browserNow + 60_000));
+            await page.evaluate(() => {
+              window.toolbarStorage.saving = true;
+            });
+            await inEditor('Unsaved changes', `${workspace} layout`);
+            await record('Unsaved changes');
+            await page.clock.resume();
+            await expect
+              .poll(() => page.evaluate(() => window.toolbarStorage.pending.length))
+              .toBeGreaterThan(0);
+            await inEditor('Saving…');
+            await record('Saving…');
+            await page.evaluate(() => window.toolbarStorage.release());
+            await inEditor('Saved in this browser');
+            await record('Saved in this browser');
+            await expect(alert).toHaveCount(0);
+
+            // The save fails while this page is open, after an Undo with the keyboard.
+            await page.evaluate(() => {
+              window.toolbarStorage.fail = true;
+            });
+            await page.keyboard.press('ControlOrMeta+z');
+            await expect(alert).toHaveText('Toolbar storage quota exceeded');
+            await expect(alert).toBeVisible();
+            await record('Save failed · Retry');
+            const retry = retrySave(files);
+            await retry.scrollIntoViewIfNeeded();
+            await expect(retry).toBeInViewport({ ratio: 1 });
+            const attempts = await puts();
+            await page.evaluate(() => {
+              window.toolbarStorage.fail = false;
+            });
+            await retry.click();
+            await expect.poll(puts).toBeGreaterThan(attempts);
+            await expect(alert).toHaveCount(0);
+            await expect(retry).toHaveCount(0);
+            await record('Saved in this browser');
+            await saveInAnotherTab(page, context);
+            await expect(alert).toContainText('another tab');
+            await expect(alert).toBeVisible();
+            await expect(retry).toHaveCount(0);
+            await record('Save failed · Retry');
+            await testInfo.attach('toolbar-geometry', {
+              body: JSON.stringify({ width, fontPercent, fileActions, measurements }),
+              contentType: 'application/json',
+            });
+            const shifts = measurements.flatMap(({ status, buttons }) =>
+              buttons.flatMap((button, index) =>
+                (['x', 'y', 'width', 'height'] as const).flatMap((axis) => {
+                  const shift = button[axis] - measurements[0].buttons[index][axis];
+                  return Math.abs(shift) > 0.5 ? [{ status, name: button.name, axis, shift }] : [];
+                }),
+              ),
+            );
+            expect(shifts, 'No action may move or resize by more than 0.5 CSS px').toEqual([]);
+          });
+          continue;
+        }
+        test(`${workspace}: editor ${width}px ${fontPercent}%: actions stay fixed across real save states`, async ({
           page,
           context,
         }, testInfo) => {
           await page.setViewportSize({ width, height: width === 390 ? 640 : 720 });
           await page.clock.install();
           await installToolbarStorageControl(page);
-          await page.goto(`/#/studio/${fileActions ? 'transfer' : workspace}`, {
+          await page.goto(`/#/studio/${workspace}`, {
             waitUntil: 'domcontentloaded',
           });
-          if (fileActions)
-            await page.getByLabel('Instrument to save or download').selectOption(workspace);
           await page.addStyleTag({ content: `html { font-size: ${fontPercent}% !important; }` });
           const toolbar = page.getByRole('region', {
             name: 'Instrument project controls',
@@ -83,7 +246,7 @@ for (const workspace of ['drum', 'multisample'] as const) {
               .locator('.studio-toolbar-main')
               .evaluate((el) => el.clientWidth);
             expect(result.name.width).toBeGreaterThanOrEqual(Math.min(260, available) - 1);
-            if (!fileActions && available >= Math.max(59.75 * result.rootFont, 956)) {
+            if (available >= Math.max(59.75 * result.rootFont, 956)) {
               expect(
                 result.nameGroupWidth,
                 `${workspace}/${width}px/${fontPercent}%/${intended}: >=10% one-row name slack`,
@@ -105,7 +268,7 @@ for (const workspace of ['drum', 'multisample'] as const) {
                   clientHeight: element.clientHeight,
                 };
               });
-              const label = `${workspace}/${fileActions}/${fontPercent}%/${intended}`;
+              const label = `${workspace}/${fontPercent}%/${intended}`;
               expect(text.whiteSpace, label).not.toBe('nowrap');
               expect(text.textOverflow, label).not.toBe('ellipsis');
               expect(text.scrollWidth, label).toBeLessThanOrEqual(text.clientWidth);
@@ -118,7 +281,6 @@ for (const workspace of ['drum', 'multisample'] as const) {
           };
           const baseline = await measure('Checking saved work…');
           expect(baseline.controls.map(({ name }) => name)).toEqual([
-            ...(fileActions ? ['Back up project', 'Open project'] : []),
             'Undo',
             'Redo',
             'Project',
@@ -162,7 +324,7 @@ for (const workspace of ['drum', 'multisample'] as const) {
           // This test opened Project to measure its actions. Dismiss it before
           // exercising Retry, then reopen it for the remaining geometry samples.
           await projectMenu.click();
-          const retry = toolbar.getByRole('button', { name: 'Retry save', exact: true });
+          const retry = retrySave(toolbar);
           await retry.scrollIntoViewIfNeeded();
           await expect(retry).toBeVisible();
           await expect(retry).toBeInViewport({ ratio: 1 });
@@ -179,14 +341,7 @@ for (const workspace of ['drum', 'multisample'] as const) {
           // Reset scrolling before comparing absolute viewport rectangles.
           await page.evaluate(() => window.scrollTo(0, 0));
           await record('Saved in this browser');
-          const other = await context.newPage();
-          await other.route('**/*', (route) =>
-            route.fulfill({ contentType: 'text/html', body: '<title>Competing tab</title>' }),
-          );
-          await other.goto('/');
-          await writeCompetingRevision(other);
-          await other.close();
-          await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+          await saveInAnotherTab(page, context);
           await record('Save failed · Retry');
           await expect(alert).toContainText('another tab');
           await expect(alert).toBeVisible();
@@ -329,17 +484,94 @@ function expectStableToolbarControls(
   }
 }
 
+function containerEdges(fontPercent: number, rootFont: number, fileActions: boolean) {
+  // The 1500px page cap leaves at most 1370px at 200% after the measured
+  // offset: the 59.75rem/67.5rem edges are unreachable, not test-only widened.
+  return [
+    ...(fontPercent === 125
+      ? []
+      : [
+          { label: '12rem', pixels: 12 * rootFont },
+          { label: '32rem', pixels: 32 * rootFont },
+        ]),
+    ...(fontPercent === 200
+      ? []
+      : [
+          { label: '59.75rem', pixels: 59.75 * rootFont },
+          // The old 64rem edge is masked; the transition is at 67.5rem/1080px.
+          { label: '64rem', pixels: 64 * rootFont },
+          // The transfer page is at most 1328px wide at 125%. Its actions always have their own
+          // row, so this edge changes nothing there, and the earlier one stays as a sample.
+          fileActions && fontPercent === 125
+            ? { label: '65rem', pixels: 65 * rootFont }
+            : { label: '67.5rem', pixels: 67.5 * rootFont },
+        ]),
+    ...(fontPercent === 125
+      ? []
+      : [
+          { label: '956px', pixels: 956 },
+          // Retain the old full-row floor as a masked regression sample.
+          { label: '1023px', pixels: 1023 },
+          { label: '1080px', pixels: 1080 },
+        ]),
+  ];
+}
+
 for (const workspace of ['drum', 'multisample'] as const) {
   for (const fileActions of [false, true]) {
     for (const fontPercent of [75, 100, 125, 200]) {
-      test(`${workspace}: ${fileActions ? 'file actions' : 'editor'} consolidated real container edges ${fontPercent}%`, async ({
+      if (fileActions) {
+        test(`${workspace}: file actions consolidated real container edges ${fontPercent}%`, async ({
+          page,
+        }, testInfo) => {
+          await page.setViewportSize({ width: 1280, height: 900 });
+          await openProjectFiles(page, workspace);
+          const files = projectFiles(page);
+          const setFont = async (percent: number) => {
+            await page.addStyleTag({ content: `html { font-size: ${percent}% !important; }` });
+            return page.evaluate(() =>
+              parseFloat(getComputedStyle(document.documentElement).fontSize),
+            );
+          };
+          const rootFont = await setFont(fontPercent);
+          await page.evaluate(() => document.fonts.ready);
+          const at = (pixels: number, label: string) =>
+            test.step(`${workspace}/transfer ${fontPercent}% ${label}`, async () => {
+              await resizeToolbarContainer(page, files, pixels, label);
+              const layout = await measureFileButtons(files, label);
+              expect(layout.container, label).toBe(pixels);
+              await testInfo.attach(`files-container-${label}`, {
+                body: JSON.stringify({ label, fontPercent, layout }),
+                contentType: 'application/json',
+              });
+              return layout;
+            });
+          for (const { label, pixels } of containerEdges(fontPercent, rootFont, true))
+            for (const side of [-1, 1])
+              await at(Math.round(pixels) + side, `${label}${side < 0 ? '-1' : '+1'}px`);
+          if (fontPercent === 75)
+            for (const edge of [1023, 1080]) await at(edge, `equality at ${edge}px`);
+          if (fontPercent === 200) {
+            await page.setViewportSize({ width: 3000, height: 900 });
+            const at3000 = await files.evaluate((element) => element.clientWidth);
+            await page.setViewportSize({ width: 4000, height: 900 });
+            const layout = await measureFileButtons(files, '200% maximum container');
+            expect(layout.container, 'production width cap').toBe(at3000);
+          }
+          if (fontPercent === 75) {
+            const smallRoot = await setFont(50);
+            const layout = await at(62 * smallRoot, '8px root, 62rem phone container');
+            expect(layout.page).toBeLessThanOrEqual(640);
+          }
+        });
+        continue;
+      }
+      test(`${workspace}: editor consolidated real container edges ${fontPercent}%`, async ({
         page,
       }, testInfo) => {
         await page.setViewportSize({ width: 1280, height: 900 });
         await installToolbarStorageControl(page);
-        await page.goto(`/#/studio/${fileActions ? 'transfer' : workspace}`);
-        if (fileActions)
-          await page.getByLabel('Instrument to save or download').selectOption(workspace);
+        await page.goto(`/#/studio/${workspace}`);
         await page.addStyleTag({ content: `html { font-size: ${fontPercent}% !important; }` });
         const toolbar = page.getByRole('region', {
           name: 'Instrument project controls',
@@ -352,42 +584,13 @@ for (const workspace of ['drum', 'multisample'] as const) {
         const rootFont = await page.evaluate(() =>
           parseFloat(getComputedStyle(document.documentElement).fontSize),
         );
-        // The 1500px page cap leaves at most 1370px at 200% after the measured
-        // offset: the 59.75rem/67.5rem edges are unreachable, not test-only widened.
-        const boundaries = [
-          ...(fontPercent === 125
-            ? []
-            : [
-                { label: '12rem', pixels: 12 * rootFont },
-                { label: '32rem', pixels: 32 * rootFont },
-              ]),
-          ...(fontPercent === 200
-            ? []
-            : [
-                { label: '59.75rem', pixels: 59.75 * rootFont },
-                // The old 64rem edge is masked; the transition is at 67.5rem/1080px.
-                { label: '64rem', pixels: 64 * rootFont },
-                // The transfer page is at most 1328px wide at 125%. Its actions always have their own
-                // row, so this edge changes nothing there, and the earlier one stays as a sample.
-                fileActions && fontPercent === 125
-                  ? { label: '65rem', pixels: 65 * rootFont }
-                  : { label: '67.5rem', pixels: 67.5 * rootFont },
-              ]),
-          ...(fontPercent === 125
-            ? []
-            : [
-                { label: '956px', pixels: 956 },
-                // Retain the old full-row floor as a masked regression sample.
-                { label: '1023px', pixels: 1023 },
-                { label: '1080px', pixels: 1080 },
-              ]),
-        ];
+        const boundaries = containerEdges(fontPercent, rootFont, false);
         // At 75% the pixel floors mask the rem edges; at 125% rem guards decide.
         // At 100% 59.75rem/956px and 67.5rem/1080px coincide. At 200% the
         // unreachable rem floors keep both sides of every px sample stacked.
         for (const boundary of boundaries) {
           for (const side of [-1, 1]) {
-            const context = `${workspace}/${fileActions ? 'transfer' : 'editor'} ${fontPercent}% ${boundary.label}${side < 0 ? '-1' : '+1'}px`;
+            const context = `${workspace}/editor ${fontPercent}% ${boundary.label}${side < 0 ? '-1' : '+1'}px`;
             await test.step(context, async () => {
               await resizeToolbarContainer(page, main, boundary.pixels + side, context);
               const layout = await toolbarLayout(toolbar);
@@ -397,7 +600,7 @@ for (const workspace of ['drum', 'multisample'] as const) {
                 Math.min(260, layout.container) - 1,
               );
               expectNoToolbarOverlap(layout, context);
-              const oneRow = !fileActions && layout.container >= Math.max(59.75 * rootFont, 956);
+              const oneRow = layout.container >= Math.max(59.75 * rootFont, 956);
               const compact = oneRow && layout.container <= Math.max(67.5 * rootFont, 1080);
               if (oneRow) {
                 expect(
@@ -488,7 +691,6 @@ for (const workspace of ['drum', 'multisample'] as const) {
                   breakpoint: boundary.label,
                   side,
                   fontPercent,
-                  fileActions,
                   layout,
                 }),
                 contentType: 'application/json',
@@ -496,7 +698,7 @@ for (const workspace of ['drum', 'multisample'] as const) {
             });
           }
         }
-        if (fontPercent === 100 && !fileActions) {
+        if (fontPercent === 100) {
           for (const viewport of [1024, 1440]) {
             await test.step(`${workspace}: ${viewport}px viewport contract`, async () => {
               await page.setViewportSize({ width: viewport, height: 900 });
@@ -515,7 +717,7 @@ for (const workspace of ['drum', 'multisample'] as const) {
         }
         if (fontPercent === 75) {
           for (const edge of [1023, 1080]) {
-            await test.step(`${workspace}/${fileActions}: 75% equality at ${edge}px`, async () => {
+            await test.step(`${workspace}: 75% equality at ${edge}px`, async () => {
               await resizeToolbarContainer(page, main, edge);
               const layout = await toolbarLayout(toolbar);
               expect(
@@ -523,23 +725,16 @@ for (const workspace of ['drum', 'multisample'] as const) {
                 'exact bounding-box equality',
               ).toBeLessThan(0.01);
               expectNoToolbarOverlap(layout, `${edge}px equality`);
-              if (!fileActions) {
-                expect(layout.name.width).toBeGreaterThanOrEqual(
-                  (layout.label.width + layout.nameGap + 260) * 1.1,
-                );
-                expect(layout.short.display).not.toBe('none');
-                expect(layout.toolbar.height).toBeLessThanOrEqual(64);
-              } else {
-                expect(layout.actions.y).toBeGreaterThanOrEqual(
-                  Math.max(layout.name.bottom, layout.status.bottom),
-                );
-                expect(layout.short.display).toBe('none');
-              }
+              expect(layout.name.width).toBeGreaterThanOrEqual(
+                (layout.label.width + layout.nameGap + 260) * 1.1,
+              );
+              expect(layout.short.display).not.toBe('none');
+              expect(layout.toolbar.height).toBeLessThanOrEqual(64);
             });
           }
         }
         if (fontPercent === 200) {
-          const context = `${workspace}/${fileActions ? 'transfer' : 'editor'} 200% maximum container`;
+          const context = `${workspace}/editor 200% maximum container`;
           await page.setViewportSize({ width: 3000, height: 900 });
           const at3000 = await main.evaluate((element) => element.clientWidth);
           await page.setViewportSize({ width: 4000, height: 900 });
@@ -565,7 +760,7 @@ for (const workspace of ['drum', 'multisample'] as const) {
           const smallRoot = await page.evaluate(() =>
             parseFloat(getComputedStyle(document.documentElement).fontSize),
           );
-          const context = `${workspace}/${fileActions ? 'transfer' : 'editor'} 8px root, 62rem phone container`;
+          const context = `${workspace}/editor 8px root, 62rem phone container`;
           await resizeToolbarContainer(page, main, 62 * smallRoot, context);
           const layout = await toolbarLayout(toolbar);
           expect(layout.viewport, context).toBeLessThanOrEqual(640);
@@ -665,14 +860,7 @@ for (const workspace of ['drum', 'multisample'] as const) {
       });
       await toolbar.getByRole('button', { name: 'Retry save', exact: true }).click();
       await check('Saved in this browser', 'Saved');
-      const other = await context.newPage();
-      await other.route('**/*', (route) =>
-        route.fulfill({ contentType: 'text/html', body: '<title>Competing tab</title>' }),
-      );
-      await other.goto('/');
-      await writeCompetingRevision(other);
-      await other.close();
-      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await saveInAnotherTab(page, context);
       await check('Save failed · Retry', 'Save failed');
       await expect(toolbar.getByRole('alert')).toContainText('another tab');
       await expect(toolbar.getByRole('button', { name: 'Retry save', exact: true })).toHaveCount(0);
@@ -686,13 +874,16 @@ for (const workspace of ['drum', 'multisample'] as const) {
 
 for (const width of [390, 320]) {
   for (const fileActions of [false, true]) {
-    test(`the open project menu lies within a screen of ${width}px (${fileActions ? 'file actions' : 'editor'})`, async ({
+    test(`${fileActions ? 'the project files lie' : 'the open project menu lies'} within a screen of ${width}px`, async ({
       page,
     }) => {
       await page.setViewportSize({ width, height: 720 });
-      await page.goto(`/#/studio/${fileActions ? 'transfer' : 'drum'}`, {
-        waitUntil: 'domcontentloaded',
-      });
+      if (fileActions) {
+        await openProjectFiles(page, 'drum');
+        await measureFileButtons(projectFiles(page), `${width}px`);
+        return;
+      }
+      await page.goto('/#/studio/drum', { waitUntil: 'domcontentloaded' });
       const menu = page.locator('details.studio-project-menu');
       await menu.locator('summary').click();
       const actions = menu.getByRole('button');
