@@ -163,8 +163,8 @@
 .studio-opxy-art-bracket { fill: none; stroke: var(--opxy-screen-ink); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .studio-opxy-art-lane { fill: #111111; }
 .studio-opxy-art-clip { fill: var(--opxy-screen-mid); }
-/* Launch meta markers: filled square = loaded, hollow square = workflow hint. No dots that read as a live REC lamp. */
-:root[data-studio-appearance="opxy"] .studio-launch-meta[data-state="loaded"]::before,
+/* Launch meta marker: a filled square = loaded. No dots that read as a live REC lamp. */
+:root[data-studio-appearance="opxy"] .studio-launch-meta[data-state="loaded"]::before { width: 8px; height: 8px; border-radius: 0; background: var(--studio-system-graphite); }
 
 /* ---------- Editors ---------- */
 :root[data-studio-appearance="opxy"] .studio-editor-command-bar button:first-child { background: var(--studio-system-graphite); color: var(--studio-system-panel); }
