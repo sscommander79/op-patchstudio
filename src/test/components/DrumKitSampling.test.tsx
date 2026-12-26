@@ -2922,7 +2922,7 @@ describe('a kit in order, of which nobody knows the sounds', () => {
     await user.click(screen.getByRole('radio', { name: /^Keep/ }));
     expect(plan()).toMatch(/Pad 5 keeps its sound and is not recorded\./);
     set('First pad', 20);
-    expect(startProblem()).toMatch(/^16 pads from pad 20 would go past pad 24, the last one\./);
+    expect(startProblem()).toMatch(/^16 pads from pad 20 would go past pad 24, the last one, so there is no pad for MIDI 41 to 51\./);
     noSoundIsNamed();
   });
 });
