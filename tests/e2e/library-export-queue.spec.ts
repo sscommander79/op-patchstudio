@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { applyAudioImport } from './import-helpers';
 import { nativeControlKeys } from './keyboard-policy';
-import { openWorkspace, projectAction } from './workspace-actions';
+import { openWorkspace, saveToLibrary } from './workspace-actions';
 
 interface Gate {
   holdAudioReads(): void;
@@ -83,7 +83,7 @@ async function savePresets(page: Page, names: string[]) {
   await applyAudioImport(page);
   await page.getByLabel('Instrument name', { exact: true }).fill(names[0]);
   await page.getByLabel('Instrument name', { exact: true }).blur();
-  await projectAction(page, 'Save to library');
+  await saveToLibrary(page);
   await expect(
     page.getByText(`Saved playable instrument “${names[0]}” to the library in this browser.`, {
       exact: true,

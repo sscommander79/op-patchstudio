@@ -25,8 +25,7 @@ test('one recording uses musical import review and finishes in the editable inst
     page.getByRole('region', { name: 'Multisample instrument, 1 of 24 loaded' }),
   ).toBeVisible();
   await page.getByRole('textbox', { name: 'Instrument name', exact: true }).fill('Journey test');
-  await page.getByText('Project', { exact: true }).click();
-  await page.getByRole('button', { name: 'Save to library', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(
     page.getByRole('status').filter({
       hasText: 'Saved playable instrument “Journey test” to the library in this browser.',
@@ -86,9 +85,7 @@ test('transfer exposes real backup actions and describes manual device copying',
   await expect(
     page.getByRole('button', { name: 'Back up project', exact: true }).first(),
   ).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: 'Download OP-XY preset', exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download for OP-XY', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'How to copy to OP-XY' })).toBeVisible();
   await expect(
     page.getByText('The app cannot confirm that you copied or played it on your OP-XY.'),

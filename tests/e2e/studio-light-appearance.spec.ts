@@ -7,6 +7,7 @@ import {
   showDrumPads,
   expectMultisampleLoaded,
   gotoWorkspace,
+  saveToLibrary,
 } from './workspace-actions';
 import { applyAudioImport } from './import-helpers';
 
@@ -473,9 +474,9 @@ test.describe('OP-XY light appearance', () => {
 
         await page
           .getByRole('region', { name: 'Instrument project controls', exact: true })
-          .getByRole('button', { name: 'Download OP-XY preset', exact: true })
+          .getByRole('button', { name: 'Download for OP-XY', exact: true })
           .click();
-        const exportDialog = page.getByRole('dialog', { name: 'Export OP-XY preset' });
+        const exportDialog = page.getByRole('dialog', { name: 'Download for OP-XY' });
         await expect(exportDialog).toBeVisible();
         for (const summary of await exportDialog.locator('details:not([open]) > summary').all())
           await summary.click();
@@ -551,11 +552,7 @@ test.describe('OP-XY light appearance', () => {
         await expect(
           page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded' }),
         ).toBeVisible();
-        await page.locator('details.studio-project-menu > summary').click();
-        await page
-          .locator('.studio-project-menu-popover')
-          .getByRole('button', { name: 'Save to library', exact: true })
-          .click();
+        await saveToLibrary(page);
         await expect(page.getByText(/saved to library|Saved/i).first()).toBeVisible();
         await page
           .getByRole('navigation', { name: 'Workspace' })

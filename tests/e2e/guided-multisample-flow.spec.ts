@@ -8,10 +8,10 @@ import {
   recordings,
   startButton,
 } from './recorder-actions';
-import { expectMultisampleLoaded, gotoWorkspace, projectAction } from './workspace-actions';
+import { expectMultisampleLoaded, gotoWorkspace, saveToLibrary } from './workspace-actions';
 
 // Run only with the isolated fake-device configuration; never touches physical devices.
-for (const next of ['Save to library', 'Download OP-XY preset'])
+for (const next of ['Save', 'Download for OP-XY'])
   test(`guided hardware flow checks, captures and adds, and goes on with ${next}`, async ({
     page,
     context,
@@ -125,8 +125,8 @@ for (const next of ['Save to library', 'Download OP-XY preset'])
     await expect(recorder).toBeHidden();
     await expect(page.getByRole('heading', { name: 'Edit your recordings' })).toBeFocused();
     await expectMultisampleLoaded(page, 2);
-    if (next === 'Save to library') {
-      await projectAction(page, next);
+    if (next === 'Save') {
+      await saveToLibrary(page);
       await expect(
         page.getByText(
           'Saved playable instrument “Guided audit capture” to the library in this browser.',
@@ -136,7 +136,7 @@ for (const next of ['Save to library', 'Download OP-XY preset'])
     } else {
       await page.getByRole('button', { name: next, exact: true }).click();
       await expect(
-        page.getByRole('dialog', { name: 'Export OP-XY preset', exact: true }),
+        page.getByRole('dialog', { name: 'Download for OP-XY', exact: true }),
       ).toBeVisible();
     }
   });

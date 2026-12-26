@@ -156,7 +156,7 @@ describe('a project that was saved after the old way of moving', () => {
     return withSounds(samples);
   };
   const says =
-    /“101\.wav” is on pad 1 here and exported to pad 2; .*; and 22 more\. “Download OP-XY preset” shows the whole list/;
+    /“101\.wav” is on pad 1 here and exported to pad 2; .*; and 22 more\. “Download for OP-XY” shows the whole list/;
   const swap = (state: AppState, fromIndex: number, toIndex: number) =>
     appReducer(state, { type: 'SWAP_DRUM_SAMPLES', payload: { fromIndex, toIndex } });
   const keys = (state: AppState) =>

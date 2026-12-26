@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { applyAudioImport, lookAtFiles } from './import-helpers';
 import {
+  downloadAdvanced,
   drumAdvanced,
   chooseDrumPadFile,
   downloadDevicePreset,
@@ -93,8 +94,9 @@ for (const instrument of ['drum', 'multisample'] as const) {
         .async('uint8array'),
     ).toEqual(originalAudio);
 
-    await page.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
-    const preflight = page.getByRole('dialog', { name: 'Export OP-XY preset', exact: true });
+    await page.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
+    const preflight = page.getByRole('dialog', { name: 'Download for OP-XY', exact: true });
+    await downloadAdvanced(preflight).click();
     await preflight.getByRole('button', { name: 'Find fit plan', exact: true }).focus();
     await page.keyboard.press('Enter');
     await expect(preflight.getByRole('status', { name: 'Fit plan' })).toContainText(
@@ -119,7 +121,7 @@ for (const instrument of ['drum', 'multisample'] as const) {
 
 async function downloadedAudio(page: Page, preflight: ReturnType<Page['getByRole']>) {
   const event = page.waitForEvent('download');
-  await preflight.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
+  await preflight.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
   const download = await event;
   expect(await download.failure()).toBeNull();
   const path = await download.path();
@@ -171,8 +173,10 @@ test('F2: an over-budget multisample fit matches the real downloaded audio byte 
   await page
     .getByRole('textbox', { name: 'Instrument name', exact: true })
     .fill('Measured real reduction');
-  await page.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Export OP-XY preset', exact: true });
+  await page.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Download for OP-XY', exact: true });
+  // Over the limit it is in view, without Advanced.
+  await expect(dialog.getByText('Too large for the OP-XY.')).toBeVisible();
   await dialog.getByRole('button', { name: 'Find fit plan', exact: true }).click();
   const status = dialog.getByRole('status', { name: 'Fit plan' });
   await expect(status).toContainText('22.05 kHz', { timeout: 60_000 });
@@ -181,6 +185,8 @@ test('F2: an over-budget multisample fit matches the real downloaded audio byte 
   expect(measured).toBeLessThanOrEqual(8_388_608);
   await dialog.getByRole('button', { name: 'Apply fit plan', exact: true }).click();
   await expect(dialog.getByText(/Fit plan applied/)).toBeVisible();
+  // The result stays where it is, although the preset is small enough now.
+  await expect(dialog.getByText('Too large for the OP-XY.')).toBeHidden();
   const actual = await downloadedAudio(page, dialog);
   expect(actual.files).toBe(1);
   expect(actual.bytes).toBe(measured);
@@ -211,9 +217,10 @@ test('F2: a drum download with unassigned audio included matches the displayed m
   await page
     .getByRole('textbox', { name: 'Instrument name', exact: true })
     .fill('Measured unassigned audio');
-  await page.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Export OP-XY preset', exact: true });
-  await dialog.getByRole('checkbox', { name: /Include 1 unassigned sample/ }).check();
+  await page.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Download for OP-XY', exact: true });
+  await downloadAdvanced(dialog).click();
+  await dialog.getByRole('checkbox', { name: 'Include 1 sound without a pad' }).check();
   await dialog.getByRole('button', { name: 'Find fit plan', exact: true }).click();
   const status = dialog.getByRole('status', { name: 'Fit plan' });
   await expect(status).toContainText('Already fits.');

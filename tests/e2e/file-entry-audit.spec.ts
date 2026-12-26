@@ -1,6 +1,7 @@
 import { sineWav } from '../../src/test/fixtures/nativeRateAudio';
 import { readCurrentSession } from './indexeddb-helpers';
 import {
+  downloadAdvanced,
   drumAdvanced,
   drumSource,
   expectDrumLoaded,
@@ -304,17 +305,17 @@ test('export preflight edits name and includes unassigned sound only when reques
   await review.getByLabel('Destination for kick.wav', { exact: true }).selectOption('pad:0');
   await review.getByLabel('Destination for spare.wav', { exact: true }).selectOption('unassigned');
   await applyAudioImport(page);
-  await page.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Export OP-XY preset', exact: true });
-  await dialog.getByLabel('Instrument name', { exact: true }).fill('Audited export');
-  await dialog.getByText('File naming and format', { exact: true }).click();
+  await page.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Download for OP-XY', exact: true });
+  await dialog.getByLabel('Name', { exact: true }).fill('Audited export');
+  await downloadAdvanced(dialog).click();
   await expect(dialog.getByRole('combobox', { name: 'Audio format', exact: true })).toBeVisible();
-  const option = dialog.getByRole('checkbox', { name: /Include 1 unassigned sample/ });
+  const option = dialog.getByRole('checkbox', { name: 'Include 1 sound without a pad' });
   await expect(option).not.toBeChecked();
   for (const include of [false, true]) {
     await option.setChecked(include);
     const pending = page.waitForEvent('download');
-    await dialog.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
     const download = await pending;
     expect(await download.failure()).toBeNull();
     const zip = await JSZip.loadAsync(await readFile((await download.path())!));
@@ -325,7 +326,7 @@ test('export preflight edits name and includes unassigned sound only when reques
     );
     for (const region of patch.regions) expect(zip.file(region.sample)).not.toBeNull();
   }
-  const link = dialog.getByRole('link', { name: 'Open the current OP-XY transfer guide' }),
+  const link = dialog.getByRole('link', { name: 'Open the official OP-XY guide' }),
     href = await link.getAttribute('href');
   const opening = page.waitForEvent('popup');
   await link.click();
@@ -606,11 +607,11 @@ for (const mode of ['native', 'fallback'] as const) {
         page.locator('.sample-rate-notice').filter({ hasText: notice }).first(),
       ).toBeVisible();
     }
-    await page.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
-    const preflight = page.getByRole('dialog', { name: 'Export OP-XY preset', exact: true });
+    await page.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
+    const preflight = page.getByRole('dialog', { name: 'Download for OP-XY', exact: true });
     if (mode === 'fallback') await expect(preflight.getByText(notice)).toBeVisible();
     const downloadEvent = page.waitForEvent('download');
-    await preflight.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click();
+    await preflight.getByRole('button', { name: 'Download for OP-XY', exact: true }).click();
     const download = await downloadEvent;
     expect(await download.failure()).toBeNull();
     const zip = await JSZip.loadAsync(await readFile((await download.path())!));

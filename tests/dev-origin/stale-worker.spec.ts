@@ -136,8 +136,7 @@ test('the dev server retires a legacy OP-PatchStudio worker without reloading ta
   await expect(
     page.getByRole('region', { name: 'Drum pad instrument, 10 of 24 loaded' }),
   ).toBeVisible(preparation);
-  await page.locator('details.studio-project-menu summary').click();
-  await page.getByRole('button', { name: 'Save to library', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(
     page.getByText('Saved drum kit “Studio Seed” to the library in this browser.'),
   ).toBeVisible(preparation);

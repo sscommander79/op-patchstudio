@@ -68,7 +68,7 @@ describe('visible multisample root conflicts', () => {
     expect(
       screen.getByRole('checkbox', { name: 'Include this zone in device export' }),
     ).toBeChecked();
-    expect(screen.getByRole('button', { name: /Download.*preset/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Download for OP-XY' })).toBeDisabled();
     expect(
       screen.getAllByText(/Root-note conflict.*legacy-a.wav.*legacy-b.wav/).length,
     ).toBeGreaterThan(0);
@@ -78,9 +78,11 @@ describe('visible multisample root conflicts', () => {
       ...legacyDuplicateState(),
       multisampleFiles: [duplicateZone('a.wav', 48), duplicateZone('b.wav', 60)],
     };
-    vi.mocked(useAppContext).mockReturnValue({ importPresetFile: vi.fn(async () => {}), state, dispatch } as unknown as ReturnType<
-      typeof useAppContext
-    >);
+    vi.mocked(useAppContext).mockReturnValue({
+      importPresetFile: vi.fn(async () => {}),
+      state,
+      dispatch,
+    } as unknown as ReturnType<typeof useAppContext>);
     render(focus());
     fireEvent.click(screen.getByRole('button', { name: 'Change assignment' }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Assign to key' }), {
@@ -132,9 +134,11 @@ it.each([null, NaN, 60.5, -1, 128])(
   (rootNote) => {
     const state = legacyDuplicateState();
     state.multisampleFiles = [{ ...duplicateZone('invalid.wav'), rootNote: rootNote as number }];
-    vi.mocked(useAppContext).mockReturnValue({ importPresetFile: vi.fn(async () => {}), state, dispatch } as ReturnType<
-      typeof useAppContext
-    >);
+    vi.mocked(useAppContext).mockReturnValue({
+      importPresetFile: vi.fn(async () => {}),
+      state,
+      dispatch,
+    } as ReturnType<typeof useAppContext>);
     function EditInvalid() {
       const choice = useMultisampleRootChoice();
       return (
@@ -167,7 +171,11 @@ it('table Enter commits through blur once, so one Cancel closes the only queued 
     ...legacyDuplicateState(),
     multisampleFiles: [duplicateZone('high.wav', 72), duplicateZone('low.wav', 60)],
   };
-  vi.mocked(useAppContext).mockReturnValue({ importPresetFile: vi.fn(async () => {}), state, dispatch } as ReturnType<typeof useAppContext>);
+  vi.mocked(useAppContext).mockReturnValue({
+    importPresetFile: vi.fn(async () => {}),
+    state,
+    dispatch,
+  } as ReturnType<typeof useAppContext>);
   render(
     <MultisampleSampleTable
       onFileUpload={vi.fn()}

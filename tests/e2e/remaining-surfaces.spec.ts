@@ -7,7 +7,7 @@ import {
   expectMultisampleLoaded,
   gotoWorkspace,
   openWorkspace,
-  projectAction,
+  saveToLibrary,
 } from './workspace-actions';
 
 // Remaining surface gallery. Covers surfaces the exhaustive gallery only touches in passing: every Help
@@ -447,7 +447,7 @@ async function libraryJourney(page: Page, s: Surface) {
   await expectDrumLoaded(page, 10);
   await instrumentName(page).fill('Remaining kit');
   await instrumentName(page).blur();
-  await projectAction(page, 'Save to library');
+  await saveToLibrary(page);
   await expect(
     page.getByText('Saved drum kit “Remaining kit” to the library in this browser.', {
       exact: true,

@@ -1,5 +1,5 @@
 import { test, expect } from './control-audit-test';
-import { drumAdvanced, gotoWorkspace, projectAction, openWorkspace } from './workspace-actions';
+import { drumAdvanced, gotoWorkspace, saveToLibrary, openWorkspace } from './workspace-actions';
 
 test('Escape discards demo and library dialog drafts without changing saved content', async ({
   page,
@@ -17,7 +17,7 @@ test('Escape discards demo and library dialog drafts without changing saved cont
   await expect(demo).toBeHidden();
   await expect(count).toBeVisible();
   await page.getByRole('textbox', { name: 'Instrument name', exact: true }).fill('Escape audit');
-  await projectAction(page, 'Save to library');
+  await saveToLibrary(page);
   await expect(
     page.getByText('Saved drum kit “Escape audit” to the library in this browser.', {
       exact: true,
