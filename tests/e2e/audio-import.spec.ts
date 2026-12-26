@@ -502,11 +502,11 @@ test('eight files are a downloaded kit after four clicks, and more files need no
     page.getByText('8 sounds are on pads. 2 by order only: Loop A, Take 7.', { exact: true }),
   ).toBeVisible();
 
-  await page.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click(); // 3
-  const window = page.getByRole('dialog', { name: 'Export OP-XY preset' });
-  await window.getByLabel('Instrument name', { exact: true }).fill('Eight');
+  await page.getByRole('button', { name: 'Download for OP-XY', exact: true }).click(); // 3
+  const window = page.getByRole('dialog', { name: 'Download for OP-XY' });
+  await window.getByLabel('Name', { exact: true }).fill('Eight');
   const download = page.waitForEvent('download');
-  await window.getByRole('button', { name: 'Download OP-XY preset', exact: true }).click(); // 4
+  await window.getByRole('button', { name: 'Download for OP-XY', exact: true }).click(); // 4
   await download;
   await window.getByRole('button', { name: 'Close', exact: true }).click();
 
